@@ -890,7 +890,7 @@ try {
         case 'poster':
             $path = $argv[2] ?? null;
             if ($path === null) {
-                fwrite(STDERR, "usage: phlix poster <image> [width] [height] [--mode=auto|halfblock|quarterblock|ascii|ansi256|truecolor|sixel|kitty|iterm2]\n");
+                fwrite(STDERR, "usage: phlix poster <image> [width] [height] [--mode=auto|halfblock|quarterblock|ascii|ansi256|truecolor|sixel|kitty|iterm2]  (aliases: half/quarter/ansi + chafa — 13 modes accepted, see: phlix help)\n");
                 exit(2);
             }
             echo (new PosterSpike())->render($path, $intArg(3, 40), isset($argv[4]) && ctype_digit((string) $argv[4]) ? (int) $argv[4] : null, $mode), "\n";

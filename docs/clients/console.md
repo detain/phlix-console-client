@@ -47,9 +47,9 @@ Phlix deployments have two kinds of backends and one channel between them:
   **Federation Shares** is outgoing ones (what your hub has shared away),
   and **Invite Links** mints the tokens that grant other people access.
 - **Relay** — the WebSocket tunnel a hub uses to reach your server without
-  a public address. The console is on the executing end of it: `bin/phlix
-  watch` runs on a server, listens on the relay, and plays what the hub
-  delivers (see [Hub relay consumer (`watch`)](#hub-relay-consumer-watch)).
+  a public address. The console is on the receiving end of it: `bin/phlix
+  watch` runs on a server, listens on the relay, and prints the play request
+  the TUI would open (see [Hub relay consumer (`watch`)](#hub-relay-consumer-watch)).
 
 The player's **SyncPlay watch parties** are unrelated to all of this: they
 talk to your server's own sync endpoint, not to a hub.
@@ -285,8 +285,9 @@ and `version` never exit 2, they are the recovery path).
 
 ### Hub relay consumer (`watch`)
 
-`bin/phlix watch` connects to the hub relay and dispatches delivered
-`play_media` commands to the player — headless, no TTY required. It needs
+`bin/phlix watch` connects to the hub relay and prints delivered
+`play_media` requests — the play request the TUI would open (`phlix run` is
+the playback surface) — headless, no TTY required. It needs
 the hub URL, the hub-side server id, and a token (a ready-made relay token,
 or a hub user access token it exchanges for one on each connect).
 
@@ -314,8 +315,8 @@ replacements. (`--hub-token-stdin` / `--relay-token-stdin` read the
 whole of STDIN as the token, trailing newline trimmed.)
 
 `--once` is the one-shot form of the same consumer: `watch` waits for a single
-`play_media` command, dispatches it, and exits; `--timeout SECS` (default 30)
-bounds that wait. Exit codes: 0 = a command was dispatched, 1 = the run ended
+`play_media` command, prints it, and exits; `--timeout SECS` (default 30)
+bounds that wait. Exit codes: 0 = a command was received and printed, 1 = the run ended
 without one (the connection failed, or a `--once` wait timed out), 2 = usage
 error (bad flag or value).
 

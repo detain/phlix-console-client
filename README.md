@@ -302,7 +302,8 @@ PHLIX_HUB_TOKEN="$TOKEN" bin/phlix watch --once --timeout 60
 ```
 
 `watch` connects to the hub's SyncPlay relay (`ws(s)://{hub}:8804/syncplay/{server_id}`)
-and dispatches every delivered `play_media` command to the player. Four environment
+and prints the play request the TUI would open (the interactive `phlix run` is the
+playback surface). Four environment
 variables drive it — `PHLIX_HUB_URL`, `PHLIX_HUB_SERVER_ID`, `PHLIX_HUB_TOKEN` (a hub
 user access token, exchanged for a relay token on each connect) and `PHLIX_RELAY_TOKEN`
 (a ready-made relay token; skips minting) — each overridden by its flag (`--hub`,
@@ -316,7 +317,7 @@ environment or `--hub-token-stdin` / `--relay-token-stdin`: literal argv secrets
 world-readable via `ps(1)`, so the literal `--hub-token` / `--relay-token` flags were
 removed and now exit 2 with a migration hint. `--once` waits for a single play command
 and exits, giving up after `--timeout`
-seconds (default 30). Exit codes: 0 = a command was dispatched, 1 = the run ended
+seconds (default 30). Exit codes: 0 = a command was received and printed, 1 = the run ended
 without one (the connection failed, or a `--once` wait timed out), 2 = usage
 error (bad flag or value).
 
