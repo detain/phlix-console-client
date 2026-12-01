@@ -12,7 +12,8 @@ namespace Phlix\Console\Msg;
 use SugarCraft\Core\Msg;
 
 /**
- * An invite link was revoked — the screen drops the row from its list.
+ * An invite link was revoked — the screen toasts and re-reads the list
+ * from the server.
  */
 final readonly class InviteLinkRevokedMsg implements Msg
 {
