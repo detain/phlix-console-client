@@ -61,6 +61,12 @@ use function React\Promise\reject;
  * 401 (a single shared refresh is reused across concurrent calls). Token
  * changes (login + refresh) fire the {@see ApiClient::onTokenChanged()} hook so
  * the caller can persist them.
+ *
+ * Scope note: the server's quick-connect pairing family (`/auth/quick-connect*`
+ * and `GET /auth/identities`) is deliberately not called here — keyboardless
+ * sign-in is a web/TV-surface affordance, and the terminal's join path today is
+ * the typed login/register flow. The gap is tracked in the Backlog section of
+ * docs/dev/client-console.md.
  */
 final class ApiClient
 {

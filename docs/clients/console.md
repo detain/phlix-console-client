@@ -257,6 +257,15 @@ an account on that server yet, press `s` at the sign-in prompt to open the
 `POST /api/v1/auth/register`); a server that requires approval reports your
 account as pending, and one with signups disabled says so.
 
+**Connect by code — web/TV only today.** Other Phlix surfaces offer a
+quick-connect pairing flow for keyboardless sign-in: the unsigned-in device
+shows a short code and a companion where you are already signed in approves
+it (the server's `/api/v1/auth/quick-connect*` family). The terminal does
+**not** implement that flow — neither the code display nor the companion
+approve leg — so the console signs in only with username/email and password
+(or `s` to register, above). This is a documented gap, not a hidden one;
+the backlog row in the developer guide tracks it.
+
 ### Command inventory
 
 | Command | What it does |

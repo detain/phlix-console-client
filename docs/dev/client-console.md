@@ -616,6 +616,22 @@ API traffic, log temporarily in `BrowserTransport.php`.
 
 ## Backlog
 
+- **Quick-connect pairing (connect by code).** The server's keyboardless
+  sign-in family — `POST /api/v1/auth/quick-connect/initiate`,
+  `GET /api/v1/auth/quick-connect/{code}/status`,
+  `POST /api/v1/auth/quick-connect/{code}/approve`,
+  `POST /api/v1/auth/quick-connect/{code}/token`, plus
+  `GET /api/v1/auth/identities` — is advertised by the vendored route
+  manifest (`tests/fixtures/server-route-manifest.json`) but has zero
+  callers in `src/`. The flow is a web/TV-surface affordance today: a code
+  is shown on the unsigned-in device and approved from a signed-in
+  companion. A console implementation (code display at the sign-in prompt,
+  or a companion approve screen) is the natural join path for a terminal
+  with no comfortable keyboard, but it is unfunded; the gap is disclosed in
+  `docs/clients/console.md` ("Connect by code — web/TV only today") and
+  honestly noted in `src/Api/ApiClient.php`. This row is the deliberately-
+  deferred documentation branch of finding phlix-console-once-063; building
+  the flow needs an owner funding decision, not just an executor.
 - **User-side Live TV screen (watching).** The only Live TV surface today is
   the admin management screen (`src/Screen/AdminLiveTvScreen.php`): tuners,
   channels, guide, recording schedules and series rules. Listing recordings
