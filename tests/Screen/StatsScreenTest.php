@@ -7,6 +7,7 @@ namespace Phlix\Console\Tests\Screen;
 use Phlix\Console\Api\Admin\AdminClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\AuthError;
+use Phlix\Console\Api\Transport;
 use Phlix\Console\Msg\InitMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
@@ -16,6 +17,8 @@ use Phlix\Console\Screen\StatsScreen;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
 use React\EventLoop\Loop;
+use React\Http\Message\Response;
+use React\Promise\Deferred;
 use React\Promise\PromiseInterface;
 use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Core\BatchMsg;
@@ -407,5 +410,114 @@ final class StatsScreenTest extends TestCase
         self::assertStringNotContainsString('Press r to retry.', $view, 'the error body is gone once data lands');
         self::assertStringNotContainsString('Could not reach the server', $view);
         self::assertStringContainsString('Playback:', $view);
+    }
+
+    /**
+     * [phlix-console-screens-048] The rapid-'r' gate: while a fetch is in
+     * flight, refresh presses must issue nothing. The old arm re-fired the
+     * overview fan-out on every keystroke, stacking requests whose results
+     * landed in arrival order.
+     */
+    public function testRapidRefreshPressesAreGatedWhileFetching(): void
+    {
+        $transport = (new FakeTransport())->pending();
+        $screen = $this->screenWith($transport);
+
+        ($screen->init())();
+        $issued = $transport->requestCount();
+        self::assertGreaterThan(0, $issued, 'init armed the overview fan-out');
+
+        [$same, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'r'));
+        self::assertSame($screen, $same);
+        self::assertNull($cmd, "'r' while loading is ignored instead of stacking a fetch");
+        self::assertSame($issued, $transport->requestCount());
+
+        [, $cmd2] = $screen->update(new KeyMsg(KeyType::Char, 'r'));
+        self::assertNull($cmd2);
+        self::assertSame($issued, $transport->requestCount(), 'repeated presses do not accumulate requests');
+    }
+
+    /**
+     * [phlix-console-screens-048] Last-writer-wins attribution: fetches carry
+     * a generation armed in the update flow, and a response settling for a
+     * superseded generation resolves to nothing dispatchable. Driven with
+     * controllable deferreds: gen 1 fans out (slow), a re-init supersedes it
+     * with gen 2 (fresh) while gen 1 is still outstanding, gen 2 answers
+     * FIRST, then the slow gen 1 answers — and must never touch the frame.
+     */
+    public function testSupersededSlowResponseNeverOverwritesTheFreshFrame(): void
+    {
+        $transport = new class implements Transport {
+            /** @var list<Deferred> */
+            public array $deferreds = [];
+
+            public function send(string $method, string $url, array $headers, string $body): PromiseInterface
+            {
+                $deferred = new Deferred();
+                $this->deferreds[] = $deferred;
+
+                return $deferred->promise();
+            }
+        };
+        $screen = new StatsScreen(new AdminClient(new ApiClient('https://srv', $transport)));
+
+        // Generation 1: the slow fetch — four legs stay outstanding.
+        $slow = ($screen->init())();
+        self::assertInstanceOf(AsyncCmd::class, $slow);
+        self::assertCount(4, $transport->deferreds);
+        self::assertNull(
+            $screen->update(new KeyMsg(KeyType::Char, 'r'))[1],
+            "'r' stays gated while the stale fetch is in flight",
+        );
+
+        // Generation 2 supersedes it from a re-init (the only way to hold two
+        // fetches in flight — the gate blocks the stacking path by design).
+        [, $reinitCmd] = $screen->update(new InitMsg());
+        self::assertNotNull($reinitCmd);
+        $fresh = $reinitCmd();
+        self::assertInstanceOf(AsyncCmd::class, $fresh);
+        self::assertCount(8, $transport->deferreds);
+
+        // The FRESH fetch answers first and owns the frame.
+        $this->answerLegs(array_slice($transport->deferreds, 4, 4), [
+            ['data' => [['play_count' => 7, 'completed_count' => 1]]],
+            ['data' => [['item_count' => 5, 'total_bytes' => 500]]],
+            ['data' => []],
+            ['data' => []],
+        ]);
+        $msg = $this->await($fresh->promise);
+        self::assertInstanceOf(StatsLoadedMsg::class, $msg);
+        [$screen] = $screen->update($msg);
+        self::assertStringContainsString('Plays: 7', $screen->view());
+
+        // The slow generation-1 response lands LATE — dropped by attribution.
+        $this->answerLegs(array_slice($transport->deferreds, 0, 4), [
+            ['data' => [['play_count' => 3, 'completed_count' => 1]]],
+            ['data' => [['item_count' => 9, 'total_bytes' => 900]]],
+            ['data' => []],
+            ['data' => []],
+        ]);
+        $late = $this->await($slow->promise);
+        self::assertNull($late, 'a superseded generation resolves to nothing dispatchable');
+
+        $view = $screen->view();
+        self::assertStringContainsString('Plays: 7', $view, 'the fresh frame stands');
+        self::assertStringNotContainsString('Plays: 3', $view, 'the slow stale response never reaches the frame');
+    }
+
+    /**
+     * Resolve outstanding fetch legs (FIFO order as sent: playback, storage,
+     * top_media, top_users) with canned JSON envelopes.
+     *
+     * @param list<Deferred>                $legs
+     * @param list<array<string, mixed>>    $bodies
+     */
+    private function answerLegs(array $legs, array $bodies): void
+    {
+        foreach ($legs as $i => $deferred) {
+            $deferred->resolve(
+                new Response(200, ['Content-Type' => 'application/json'], (string) json_encode($bodies[$i])),
+            );
+        }
     }
 }

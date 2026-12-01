@@ -55,6 +55,14 @@ use SugarCraft\Core\SubscriptionCapable;
  * on LIST payloads, so both lines silently printed 0): playback is a list of
  * per-date rows and storage is a list of per-library snapshot rows, rendered
  * here as sums.
+ *
+ * Refresh discipline [phlix-console-screens-048]: 'r' is gated on the
+ * in-flight flag (rapid presses can no longer stack overview fetches), every
+ * fetch is armed with a generation stamp MUTATED IN THE UPDATE FLOW (the
+ * loading write used to live inside the command body, outside update()), and
+ * a response settling for a superseded generation resolves to null — which
+ * the runner never dispatches — so the newest fetch always owns the frame
+ * regardless of arrival order (last-writer-wins).
  */
 final class StatsScreen implements Model, Breadcrumbed, Themed
 {
@@ -64,7 +72,17 @@ final class StatsScreen implements Model, Breadcrumbed, Themed
 
     private const HINT = 'Esc  back      r  refresh';
 
-    private bool $loading = false;
+    /**
+     * Fetch state as an ArrayObject on purpose [phlix-console-screens-048]:
+     * the resize/crumbs clones copy scalars by value, but a fetch armed before
+     * a clone still has to compare against the LIVE model's counter — an
+     * ArrayObject is carried by reference, so every clone of this screen
+     * shares one generation/load flag. Keys: 'generation' (int, bumped per
+     * armed fetch) and 'loading' (bool, a fetch is in flight).
+     *
+     * @var \ArrayObject<string, bool|int>
+     */
+    private \ArrayObject $fetchState;
 
     /** @var array<string, mixed> */
     private array $stats = [];
@@ -79,11 +97,12 @@ final class StatsScreen implements Model, Breadcrumbed, Themed
         private int $cols = 80,
         private int $rows = 24,
     ) {
+        $this->fetchState = new \ArrayObject(['generation' => 0, 'loading' => false]);
     }
 
     public function init(): \Closure
     {
-        return $this->fetchCmd();
+        return $this->beginFetch();
     }
 
     /** @return array{self, ?\Closure} */
@@ -94,7 +113,10 @@ final class StatsScreen implements Model, Breadcrumbed, Themed
         }
 
         return match (true) {
-            $msg instanceof InitMsg => [$this, $this->fetchCmd()],
+            // A re-init supersedes an in-flight fetch: beginFetch() arms a new
+            // generation, so the older response becomes undeliverable
+            // [phlix-console-screens-048].
+            $msg instanceof InitMsg => [$this, $this->beginFetch()],
             $msg instanceof KeyMsg => $this->handleKey($msg),
             $msg instanceof StatsLoadedMsg => $this->onLoaded($msg),
             $msg instanceof StatsFailedMsg => $this->onFailed($msg),
@@ -129,18 +151,32 @@ final class StatsScreen implements Model, Breadcrumbed, Themed
         return $next;
     }
 
-    private function fetchCmd(): \Closure
+    /**
+     * Arm a fetch from the update flow: the loading flag and the generation
+     * stamp are mutated HERE, synchronously, instead of inside the command
+     * body [phlix-console-screens-048 — this file's own mutation-in-update
+     * convention]. The error is left for the settling message to own: body()
+     * checks loading first, so a retry shows the spinner either way.
+     */
+    private function beginFetch(): \Closure
     {
-        return Cmd::promise(fn (): PromiseInterface => $this->doFetchCmd());
+        $this->fetchState['loading'] = true;
+        $generation = (int) $this->fetchState['generation'] + 1;
+        $this->fetchState['generation'] = $generation;
+
+        return $this->fetchCmd($generation);
+    }
+
+    private function fetchCmd(int $generation): \Closure
+    {
+        return Cmd::promise(fn (): PromiseInterface => $this->doFetchCmd($generation));
     }
 
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
 
-    /** @return PromiseInterface<Msg> */
-    private function doFetchCmd(): PromiseInterface
+    /** @return PromiseInterface<Msg|null> */
+    private function doFetchCmd(int $generation): PromiseInterface
     {
-        $this->loading = true;
-
         return $this->adminClient->statsOverview()
             ->then(static fn (array $stats): Msg => new StatsLoadedMsg($stats))
             ->catch(fn (\Throwable $e): Msg => match (true) {
@@ -154,13 +190,18 @@ final class StatsScreen implements Model, Breadcrumbed, Themed
                 default => new StatsFailedMsg(
                     ExceptionSentences::sentence($e, 'stats overview', 'Could not load the server statistics.'),
                 ),
-            });
+            })
+            // Attribution [phlix-console-screens-048]: a response settling for
+            // a superseded generation resolves to null, which the runner never
+            // dispatches — the newest fetch armed always owns the frame, no
+            // matter in which order the responses land (last-writer-wins).
+            ->then(fn (Msg $msg): ?Msg => $generation === (int) $this->fetchState['generation'] ? $msg : null);
     }
 
     /** @return array{self, null} */
     private function onLoaded(StatsLoadedMsg $msg): array
     {
-        $this->loading = false;
+        $this->fetchState['loading'] = false;
         $this->error = null;
         $this->stats = $msg->stats;
 
@@ -170,7 +211,7 @@ final class StatsScreen implements Model, Breadcrumbed, Themed
     /** @return array{self, null} */
     private function onFailed(StatsFailedMsg $msg): array
     {
-        $this->loading = false;
+        $this->fetchState['loading'] = false;
         $this->error = $msg->message;
 
         return [$this, null];
@@ -185,7 +226,14 @@ final class StatsScreen implements Model, Breadcrumbed, Themed
         }
 
         if ($msg->rune === 'r') {
-            return [$this, $this->fetchCmd()];
+            // Gating [phlix-console-screens-048]: a fetch is already in
+            // flight — pressing 'r' rapidly must not stack overview requests,
+            // the spinner owns the frame until the live fetch settles.
+            if ((bool) $this->fetchState['loading']) {
+                return [$this, null];
+            }
+
+            return [$this, $this->beginFetch()];
         }
 
         return [$this, null];
@@ -195,7 +243,7 @@ final class StatsScreen implements Model, Breadcrumbed, Themed
 
     private function body(): string
     {
-        if ($this->loading) {
+        if ((bool) $this->fetchState['loading']) {
             return "\n\n  Loading stats…";
         }
 
