@@ -58,6 +58,15 @@ final class MusicArtistsScreen implements Breadcrumbed, Themed
      * @var array<int, MusicArtist>
      */
     private array $artists = [];
+    /**
+     * The lowest/highest absolute index present in {@see $artists}, merged in
+     * per range arrival from that page's own bounds. The store hands ranges
+     * over ksort-ed, so a page's ends are its array's first/last keys — no
+     * scan of the ever-growing loaded map is ever needed again [screens-061].
+     * Meaningful while {@see $artists} is non-empty; a fresh screen reads [0, 0].
+     */
+    private int $loadedMin = 0;
+    private int $loadedMax = 0;
     private int $total = 0;
     private int $selected = 0;
     private bool $loaded = false;
@@ -208,9 +217,17 @@ final class MusicArtistsScreen implements Breadcrumbed, Themed
         }
 
         // Extend the requested window to cover what we now have loaded.
-        $minIndex = $next->artists === [] ? 0 : min(array_keys($next->artists));
-        $maxIndex = $next->artists === [] ? 0 : max(array_keys($next->artists));
-        $next->requestedRange = [$minIndex, $maxIndex];
+        // A scroll to the end of a large artist list used to rescan the whole
+        // sparse map on every arrival; merging this page's own bounds (its
+        // ksort-ed first/last keys, O(1)) keeps it O(1) per arrival [screens-061].
+        $pageMin = array_key_first($range->artists);
+        $pageMax = array_key_last($range->artists);
+        if ($pageMin !== null && $pageMax !== null) {
+            $wasEmpty = $this->artists === [];
+            $next->loadedMin = $wasEmpty ? $pageMin : min($this->loadedMin, $pageMin);
+            $next->loadedMax = $wasEmpty ? $pageMax : max($this->loadedMax, $pageMax);
+        }
+        $next->requestedRange = $next->artists === [] ? [0, 0] : [$next->loadedMin, $next->loadedMax];
 
         return [$next, null];
     }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Tests\Screen;
 
 use Phlix\Console\Api\ApiClient;
+use Phlix\Console\Api\Dto\Album;
 use Phlix\Console\Msg\MusicFailedMsg;
 use Phlix\Console\Msg\MusicRangeLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
@@ -284,6 +285,41 @@ final class MusicScreenTest extends TestCase
         [$reloaded] = $down->update(new MusicRangeLoadedMsg(new MusicRange([0 => $loaded->selectedAlbum()], 1), 0));
 
         self::assertSame(0, $reloaded->selectedIndex(), 'the cursor is clamped into the smaller list');
+    }
+
+    public function testLoadedWindowBoundsUnionAcrossArrivals(): void
+    {
+        // The per-arrival bounds merge incrementally [screens-061]: a distant
+        // window landing later extends the tracked window, it never replaces
+        // it. Walking between the two pages stays inside the union, so no
+        // refetch is armed. A "last arrival wins" bound would arm one at 0 -> 1.
+        $album = new Album('Abbey Road', 'The Beatles', 1969, 17, []);
+        $screen = $this->screenWith((new FakeTransport())->pending());
+
+        [$near] = $screen->update(new MusicRangeLoadedMsg(new MusicRange([0 => $album, 1 => $album], 5000), 0));
+        [$wide] = $near->update(new MusicRangeLoadedMsg(new MusicRange([100 => $album, 101 => $album], 5000), 0));
+
+        [$step1, $cmd1] = $wide->update(new KeyMsg(KeyType::Down));
+        self::assertNull($cmd1, '0 -> 1 stays inside the merged window [0, 101]');
+
+        [$step2, $cmd2] = $step1->update(new KeyMsg(KeyType::Down));
+        self::assertNull($cmd2, 'the gap between the windows is covered by the union bounds');
+        self::assertSame(2, $step2->selectedIndex());
+    }
+
+    public function testFirstArrivalBoundsComeFromThePageNotFromTheSentinel(): void
+    {
+        // The tracked bounds start as a [0, 0] sentinel and are initialised
+        // from the first arrival — a first page that does not include index 0
+        // must not leave 0 treated as loaded (a plain min-merge over the
+        // sentinel would arm no fetch here; the exact bounds arm one).
+        $album = new Album('Kind of Blue', null, null, 5, []);
+        $screen = $this->screenWith((new FakeTransport())->pending());
+
+        [$distant] = $screen->update(new MusicRangeLoadedMsg(new MusicRange([100 => $album, 101 => $album], 5000), 0));
+
+        [, $cmd] = $distant->update(new KeyMsg(KeyType::Down));
+        self::assertNotNull($cmd, '1 sits below the loaded window [100, 101]: a fetch is armed');
     }
 
     public function testBreadcrumbLabelAndWithCrumbs(): void
