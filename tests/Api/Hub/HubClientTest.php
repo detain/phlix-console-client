@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Tests\Api\Hub;
 
 use Phlix\Console\Api\ApiClient;
+use Phlix\Console\Api\ApiError;
 use Phlix\Console\Api\Hub\HubClient;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Tests\Api\FakeTransport;
@@ -249,6 +250,110 @@ final class HubClientTest extends TestCase
         self::assertSame('POST', $transport->lastRequest()['method']);
         self::assertStringContainsString('/api/v1/me/federation/library-shares/incoming/in-1/accept', $transport->lastRequest()['url']);
         self::assertSame('', $message);
+    }
+
+    public function testRejectSharePostsTheIncomingRejectVerbAndResolvesEmpty(): void
+    {
+        // Sibling verb of acceptShare on the reject arm: the success body is
+        // the offer row `{id, status: 'rejected', accepted_by}` (hub
+        // FederationController rejectIncomingOffer) — again NO `message`, so
+        // the same void semantics resolve '' and the screen discards the
+        // value. The URL pin keeps the verb from silently aiming at /accept.
+        $transport = (new FakeTransport())->json(200, [
+            'id' => 'in/1',
+            'status' => 'rejected',
+            'accepted_by' => null,
+        ]);
+
+        $message = $this->await($this->hubWith($transport)->rejectShare('in/1'));
+
+        self::assertSame('POST', $transport->lastRequest()['method']);
+        self::assertStringContainsString('/api/v1/me/federation/library-shares/incoming/in%2F1/reject', $transport->lastRequest()['url']);
+        self::assertSame('', $message, 'void semantics: a messageless body yields the always-"" string');
+    }
+
+    public function testRevokeInviteDeletesTheInviteLinkAndResolvesEmptyOnHubNoContent(): void
+    {
+        // Hub truth (InviteLinkController delete verb): success is 204 with NO
+        // body, so the client rides the empty decode to '' exactly like its
+        // sibling verb removeShare — the settle is the signal and the screen
+        // re-reads the server-owned list.
+        $transport = (new FakeTransport())->raw(204, '');
+
+        $message = $this->await($this->hubWith($transport)->revokeInvite('inv/1'));
+
+        self::assertSame('DELETE', $transport->lastRequest()['method']);
+        self::assertStringContainsString('/api/v1/me/invite-links/inv%2F1', $transport->lastRequest()['url']);
+        self::assertSame('', $message);
+    }
+
+    // ---- ApiError pass-through (S-api-22: phlix-console-api-038) ----------
+
+    public function testSharedWithMeSkipsNonArrayRowsThroughTheSharedKernel(): void
+    {
+        // The row guard is a property of the SHARED incomingOfferRows→mapList
+        // kernel, so the degraded-list tolerance must hold under the
+        // sharedWithMe name too, not only under its federationSharesIncoming
+        // twin. Same hostile-list shape as the kernel pin, different public
+        // door.
+        $transport = (new FakeTransport())->json(200, [
+            'incoming_offers' => ['ok', 42, null, ['id' => 'in-7', 'library_name' => 'TV']],
+        ]);
+
+        $parsed = $this->await($this->hubWith($transport)->sharedWithMe());
+
+        self::assertSame([['id' => 'in-7', 'library_name' => 'TV']], $parsed);
+    }
+
+    public function testAcceptShareRejectsWithTheHubErrorTextOnAlreadyResponded(): void
+    {
+        // Hub truth (FederationController acceptIncomingOffer): an already
+        // answered offer is a 409 carrying `{error: 'offer_already_responded'}`.
+        // The screen's sentence is built from this text, so the client seam
+        // must deliver the typed ApiError intact — message, statusCode and
+        // decoded body — never swallow it or re-type it as a generic failure.
+        $transport = (new FakeTransport())->json(409, ['error' => 'offer_already_responded']);
+
+        try {
+            $this->await($this->hubWith($transport)->acceptShare('in-1'));
+            self::fail('the 409 must reject with the hub error text');
+        } catch (ApiError $error) {
+            self::assertSame('offer_already_responded', $error->getMessage());
+            self::assertSame(409, $error->statusCode);
+            self::assertSame('offer_already_responded', $error->body['error']);
+        }
+    }
+
+    public function testRejectShareRejectsWithTheHubErrorTextOnUnknownOffer(): void
+    {
+        // Sibling rejection: the reject verb against an unknown id answers 404
+        // `offer_not_found`. Same pass-through law: the server error string
+        // arrives verbatim as the ApiError message.
+        $transport = (new FakeTransport())->json(404, ['error' => 'offer_not_found']);
+
+        try {
+            $this->await($this->hubWith($transport)->rejectShare('nope'));
+            self::fail('the 404 must reject with the hub error text');
+        } catch (ApiError $error) {
+            self::assertSame('offer_not_found', $error->getMessage());
+            self::assertSame(404, $error->statusCode);
+        }
+    }
+
+    public function testRevokeInviteRejectsWithTheHubErrorTextOnUnknownLink(): void
+    {
+        // The invite delete surfaces the hub's 404 on an unknown/already
+        // revoked link as the server error text; ApiError pass-through is what
+        // lets the screen distinguish 'gone' from a network failure.
+        $transport = (new FakeTransport())->json(404, ['error' => 'invite_link_not_found']);
+
+        try {
+            $this->await($this->hubWith($transport)->revokeInvite('gone'));
+            self::fail('the 404 must reject with the hub error text');
+        } catch (ApiError $error) {
+            self::assertSame('invite_link_not_found', $error->getMessage());
+            self::assertSame(404, $error->statusCode);
+        }
     }
 
     // ---- helpers -------------------------------------------------------
