@@ -209,7 +209,9 @@ final class HubRelayConsumerTest extends TestCase
             'server_id' => 'srv-123',
             'media_id' => 'media-456',
             'title' => 'Dune',
-            'issued_at' => 1750000000,
+            // Fresh within STALE_COMMAND_HORIZON_SECONDS: ingestion drops
+            // stale frames, so dispatch-path fixtures must carry live ones.
+            'issued_at' => time(),
             'source' => 'alexa',
         ], JSON_THROW_ON_ERROR);
 
@@ -258,12 +260,161 @@ final class HubRelayConsumerTest extends TestCase
             'server_id' => 'srv-123',
             'media_id' => 'm',
             'title' => 'T',
-            'issued_at' => 1750000000,
+            'issued_at' => time(),
         ], JSON_THROW_ON_ERROR);
 
         // Must not throw — the socket's message handler survives consumer errors.
-        $this->invokeHandleFrame($consumer, $raw);
+        // The swallowed failure is error_log'd now (playback-021), so route
+        // the expected line into a scratch sink to keep the test output clean.
+        $logFile = tempnam(sys_get_temp_dir(), 'phlix-hr-');
+        self::assertIsString($logFile);
+        $previous = ini_get('error_log');
+        ini_set('error_log', $logFile);
+        try {
+            $this->invokeHandleFrame($consumer, $raw);
+        } finally {
+            ini_set('error_log', $previous === false ? '' : (string) $previous);
+        }
+        unlink($logFile);
         $this->addToAssertionCount(1);
+    }
+
+    /**
+     * phlix-console-playback-021: a throwing pending-command handler must not
+     * fail dark. One line (class + message) reaches error_log — the
+     * sanctioned off-tty sink the S-playback-01 boot redirect routes to the
+     * app log dir — and the handler still does not escape (socket contract).
+     */
+    public function testHandlerThrowIsErrorLoggedThroughTheRecordingSink(): void
+    {
+        $consumer = new HubRelayConsumer(
+            hubBaseUrl: 'http://hub.example.com',
+            serverId: 'srv-123',
+            tokenProvider: static fn (): string => 'relay-token',
+            onPendingCommand: static function (): void {
+                throw new \RuntimeException('loader exploded');
+            },
+        );
+
+        $raw = json_encode([
+            'type' => 'pending_command',
+            'command' => 'play_media',
+            'server_id' => 'srv-123',
+            'media_id' => 'm',
+            'title' => 'T',
+            'issued_at' => time(),
+        ], JSON_THROW_ON_ERROR);
+
+        $logFile = tempnam(sys_get_temp_dir(), 'phlix-hr-');
+        self::assertIsString($logFile);
+        $previous = ini_get('error_log');
+        ini_set('error_log', $logFile);
+        try {
+            $this->invokeHandleFrame($consumer, $raw);
+        } finally {
+            ini_set('error_log', $previous === false ? '' : (string) $previous);
+        }
+
+        $written = (string) file_get_contents($logFile);
+        unlink($logFile);
+
+        self::assertStringContainsString('Hub relay pending-command handler error', $written);
+        self::assertStringContainsString('RuntimeException', $written);
+        self::assertStringContainsString('loader exploded', $written);
+    }
+
+    /**
+     * phlix-console-playback-059: a well-formed frame whose issued_at is
+     * older than the documented horizon is a replay, not an instruction, and
+     * is dropped at ingestion. Inside the horizon it dispatches, and a
+     * slightly future issued_at (clock skew) is deliberately NOT rejected —
+     * the rule governs only the stale side. All cases carry margins so a
+     * one-second `time()` tick cannot flip an assertion.
+     */
+    public function testStaleIssuedAtFrameIsDroppedBeyondTheDocumentedHorizon(): void
+    {
+        $received = [];
+        $consumer = new HubRelayConsumer(
+            hubBaseUrl: 'http://hub.example.com',
+            serverId: 'srv-123',
+            tokenProvider: static fn (): string => 'relay-token',
+            onPendingCommand: static function (PendingPlayMediaCommand $command) use (&$received): void {
+                $received[] = $command->mediaId;
+            },
+        );
+
+        $frame = static fn (int $issuedAt): string => (string) json_encode([
+            'type' => 'pending_command',
+            'command' => 'play_media',
+            'server_id' => 'srv-123',
+            'media_id' => 'media-' . $issuedAt,
+            'title' => 'T',
+            'issued_at' => $issuedAt,
+        ], JSON_THROW_ON_ERROR);
+
+        $now = time();
+
+        // Beyond the horizon: dropped as a stale replay (margin so a
+        // time() tick between fixture build and ingestion cannot flip it).
+        $this->invokeHandleFrame(
+            $consumer,
+            $frame($now - HubRelayConsumer::STALE_COMMAND_HORIZON_SECONDS - 5),
+        );
+        self::assertSame([], $received, 'a frame beyond the horizon must never dispatch');
+
+        // Comfortably fresh: dispatches (the horizon is the documented
+        // strict `>` boundary, so a few seconds of skew inside it cannot
+        // flip the case).
+        $this->invokeHandleFrame($consumer, $frame($now - 5));
+        self::assertCount(1, $received);
+
+        // Future issued_at (clock skew): dispatched, not rejected.
+        $this->invokeHandleFrame($consumer, $frame($now + 10));
+        self::assertCount(2, $received);
+    }
+
+    /**
+     * phlix-console-playback-063 (pinned as shipped): the substring
+     * pre-filter only ACCELERATES rejection — it never replaces validation.
+     * A frame lacking the literal is dropped without the full decode; a
+     * non-command frame that carries the token INCIDENTALLY (e.g. a
+     * room_state title naming it) still faces the complete shape validation
+     * and is still dropped. Genuine command frames carry the literal as
+     * produced by the hub's json_encode and keep dispatching (pinned by
+     * testHandleFrameDispatchesParsedCommandToConsumer).
+     */
+    public function testPrefilterSkipsDecodeOnlyForFramesThatCannotParse(): void
+    {
+        $received = [];
+        $consumer = new HubRelayConsumer(
+            hubBaseUrl: 'http://hub.example.com',
+            serverId: 'srv-123',
+            tokenProvider: static fn (): string => 'relay-token',
+            onPendingCommand: static function (PendingPlayMediaCommand $command) use (&$received): void {
+                $received[] = $command;
+            },
+        );
+
+        // No token anywhere: fast-skip path.
+        $this->invokeHandleFrame($consumer, json_encode([
+            'type' => 'room_state',
+            'room' => 'x',
+        ], JSON_THROW_ON_ERROR));
+        $this->invokeHandleFrame($consumer, 'garbage');
+
+        // Token present but only incidentally: passes the pre-filter, dies
+        // at the full parse (wrong type, then wrong command) — the filter
+        // does not make the parser blind.
+        $this->invokeHandleFrame($consumer, json_encode([
+            'type' => 'room_state',
+            'name' => 'pending_command is not this frame',
+        ], JSON_THROW_ON_ERROR));
+        $this->invokeHandleFrame($consumer, json_encode([
+            'type' => 'pending_command',
+            'command' => 'resume',
+        ], JSON_THROW_ON_ERROR));
+
+        self::assertSame([], $received, 'no non-pending_command frame may reach the dispatch point');
     }
 
     public function testNotOpenWithoutSocket(): void

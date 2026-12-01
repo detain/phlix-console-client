@@ -34,9 +34,13 @@ use Workerman\Timer;
  *   tokens are refused by design — this class never puts one there.
  * - **Vocabulary** — the relay's own JSON frames (`group_join`, `playback_*`,
  *   `room_state`, `pending_command`, …). ONLY `pending_command` /
- *   `play_media` is consumed here (S93's frame); everything else is ignored.
+ *   `play_media` is consumed here (S93's frame); everything else is ignored,
+ *   fast-skipped by a substring pre-filter before the full decode.
  *   The frame is parsed at this boundary (parse-don't-validate): a typed
- *   command comes out, garbage yields `null` and is dropped.
+ *   command comes out, garbage yields `null` and is dropped. A well-formed
+ *   command whose `issued_at` is older than
+ *   {@see self::STALE_COMMAND_HORIZON_SECONDS} is dropped at ingestion as a
+ *   stale replay, not dispatched.
  * - **Lifecycle** — open-whenever: `open()` connects immediately and keeps the
  *   socket up with a capped, self-terminating reconnect ladder until `close()`.
  *   The token is re-read on EVERY (re)connect attempt because relay tokens
@@ -65,6 +69,19 @@ final class HubRelayConsumer
      * Base delay in seconds for the exponential backoff ladder.
      */
     public const RECONNECT_BASE_DELAY_SECONDS = 1.0;
+
+    /**
+     * Freshness horizon for delivered frames (phlix-console-playback-059).
+     *
+     * The hub's `PendingCommandDispatcher` stamps `issued_at = time()` and
+     * pushes immediately (no server-side queue), so a frame arriving more
+     * than this many seconds after it was issued is a replay or an anomalous
+     * delay — not current user intent — and {@see handleFrame()} drops it at
+     * ingestion instead of loading old media. The horizon rejects only the
+     * stale side: a slightly future `issued_at` (hub/client clock skew) is
+     * dispatched normally.
+     */
+    public const STALE_COMMAND_HORIZON_SECONDS = 60;
 
     private ?AsyncTcpConnection $socket = null;
     private int $reconnectAttempts = 0;
@@ -446,21 +463,52 @@ final class HubRelayConsumer
     /**
      * Route one inbound relay frame to the dispatch point.
      *
-     * Frames that are not a valid `pending_command` / `play_media` are dropped
-     * at the parse boundary. A throwing consumer must not kill the socket's
-     * message handler — the hub keeps the connection either way.
+     * Ingestion is three guards deep, cheapest first (phlix-console-playback-
+     * 063 / -059), and a handler failure is loud but survivable
+     * (phlix-console-playback-021). Frames that are not a valid
+     * `pending_command` / `play_media` are dropped; a throwing consumer no
+     * longer fails dark — it is error_log'd and the socket stays open (the
+     * hub keeps the connection either way).
      */
     private function handleFrame(string $raw): void
     {
+        // Substring pre-filter (phlix-console-playback-063): the relay also
+        // pumps group_join / room_state / playback_* frames through this
+        // socket, and decoding each one only to discard it was one wasted
+        // branch on the hot pump. The hub's json_encode never escapes any
+        // character of the token, so every real `pending_command` frame
+        // carries the literal — a frame lacking it can never survive the
+        // full parse either. This only ACCELERATES rejection: a frame that
+        // contains the token incidentally (e.g. a room_state title naming
+        // it) still faces the complete validation below and is still
+        // dropped by shape.
+        if (!str_contains($raw, 'pending_command')) {
+            return;
+        }
+
         $command = self::parsePendingCommandFrame($raw);
         if ($command === null) {
             return;
         }
 
+        // Freshness horizon (phlix-console-playback-059, see
+        // {@see STALE_COMMAND_HORIZON_SECONDS}): a well-formed but stale
+        // frame is a replay, not an instruction.
+        if (time() - $command->issuedAt > self::STALE_COMMAND_HORIZON_SECONDS) {
+            return;
+        }
+
         try {
             ($this->onPendingCommand)($command);
-        } catch (\Throwable) {
-            // ignore consumer errors; the socket stays open
+        } catch (Throwable $throwable) {
+            // The socket must stay open, but the failure never goes silent
+            // (phlix-console-playback-021): one line to error_log — the
+            // sanctioned sink, which S-playback-01's boot redirect routes to
+            // the app log dir so it cannot splice the TUI canvas.
+            error_log(
+                'Hub relay pending-command handler error: '
+                . $throwable::class . ': ' . $throwable->getMessage()
+            );
         }
     }
 

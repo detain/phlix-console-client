@@ -16,7 +16,9 @@ namespace Phlix\Console\Api\SyncPlay;
  * Parsed at the boundary by {@see HubRelayConsumer::parsePendingCommandFrame()}:
  * every field here is already validated — and terminal-control-free (the
  * string fields are sanitized by the parser), so consumers can trust it
- * without re-checking. `issuedAt` is Unix seconds.
+ * without re-checking. `issuedAt` is Unix seconds; ingestion freshness is
+ * enforced by the consumer, not the parser — see
+ * {@see HubRelayConsumer::STALE_COMMAND_HORIZON_SECONDS}.
  */
 final readonly class PendingPlayMediaCommand
 {
