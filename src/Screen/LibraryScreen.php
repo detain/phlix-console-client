@@ -18,7 +18,6 @@ use Phlix\Console\Media\PosterCardFactory;
 use Phlix\Console\Media\PosterLoadResult;
 use Phlix\Console\Media\PosterLoader;
 use Phlix\Console\Msg\FacetsLoadedMsg;
-use Phlix\Console\Msg\FetchFacetsMsg;
 use Phlix\Console\Msg\GridPosterLoadedMsg;
 use Phlix\Console\Msg\LetterIndexLoadedMsg;
 use Phlix\Console\Msg\LibraryFailedMsg;
