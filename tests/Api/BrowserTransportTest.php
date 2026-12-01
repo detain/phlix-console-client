@@ -8,9 +8,12 @@ use Phlix\Console\Api\BrowserTransport;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use React\EventLoop\Loop;
+use React\Http\Browser;
 use React\Http\HttpServer;
 use React\Http\Message\Response;
 use React\Promise\PromiseInterface;
+use React\Socket\Connector;
+use React\Socket\ConnectorInterface;
 use React\Socket\SocketServer;
 
 /**
@@ -100,52 +103,100 @@ final class BrowserTransportTest extends \PHPUnit\Framework\TestCase
     }
 
     /**
-     * Tests that GET with a genuine connection error (non-routable IP) triggers
-     * the retry mechanism exactly once, resulting in 2 total attempts.
+     * GET with a genuine transport error must EXECUTE the retry arm: with
+     * MAX_RETRIES=1 the total is the initial attempt plus one retry = exactly
+     * 2 connection attempts.
      *
-     * Note: Due to the await() implementation stopping the loop immediately on
-     * rejection, this test cannot directly verify the retry count. The test
-     * verifies that a connection error results in a RuntimeException being thrown.
-     * The retry logic is exercised by the code path but timing prevents formal
-     * verification in this test context.
+     * The fixture is a bind-then-close loopback port: binding reserves an
+     * ephemeral 127.0.0.1 port, closing the listener frees it, and the kernel
+     * refuses every connect to a closed loopback port IMMEDIATELY
+     * (ECONNREFUSED) — no timeout, no external network, no environment
+     * sensitivity. Attempts are counted exactly by wrapping the real
+     * Connector in the Browser we inject into the transport, so this asserts
+     * the attempt count rather than merely the eventual exception.
      */
     public function testGetWithConnectionErrorIsAttemptedExactlyTwice(): void
     {
-        $this->markTestSkipped('Environment-sensitive: requires network stack to immediately refuse connections, not timeout');
+        $port = $this->bindThenClosePort();
+        $connector = $this->countingConnector();
+        $transport = new BrowserTransport(new Browser($connector));
 
-        $transport = new BrowserTransport();
+        $error = null;
+        try {
+            $this->await($transport->send('GET', "http://127.0.0.1:{$port}/", [], ''));
+        } catch (\Throwable $e) {
+            $error = $e;
+        }
 
-        // 10.255.255.1 is a non-routable IP - connection will fail immediately.
-        $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessage('Connection refused');
-
-        $this->await($transport->send('GET', 'http://10.255.255.1:9999/', [], ''), 30.0);
+        self::assertInstanceOf(\RuntimeException::class, $error, 'GET against a refused port must reject');
+        self::assertStringContainsString('Connection refused', $error->getMessage());
+        self::assertSame(2, $connector->attempts, 'GET is idempotent: initial attempt plus exactly one retry');
     }
 
     /**
-     * Tests that POST with a genuine connection error (non-routable IP) does NOT
-     * trigger a retry, resulting in exactly 1 attempt.
-     *
-     * POST is not idempotent, so even on connection errors we must not retry
-     * to avoid double-submission.
-     *
-     * Note: Due to the await() implementation stopping the loop immediately on
-     * rejection, this test cannot directly verify the single-attempt behavior.
-     * The test verifies that a connection error results in a RuntimeException
-     * being thrown. The non-retry logic for POST is exercised by the code path
-     * but timing prevents formal verification in this test context.
+     * POST with a genuine transport error must NOT retry: POST is not
+     * idempotent, so a second submission must be impossible even on failure —
+     * exactly 1 connection attempt. Same bind-then-close loopback fixture as
+     * the GET arm.
      */
     public function testPostWithConnectionErrorIsAttemptedExactlyOnce(): void
     {
-        $this->markTestSkipped('Environment-sensitive: requires network stack to immediately refuse connections, not timeout');
+        $port = $this->bindThenClosePort();
+        $connector = $this->countingConnector();
+        $transport = new BrowserTransport(new Browser($connector));
 
-        $transport = new BrowserTransport();
+        $error = null;
+        try {
+            $this->await($transport->send('POST', "http://127.0.0.1:{$port}/", [], ''));
+        } catch (\Throwable $e) {
+            $error = $e;
+        }
 
-        // 10.255.255.1 is a non-routable IP - connection will fail immediately.
-        $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessage('Connection refused');
+        self::assertInstanceOf(\RuntimeException::class, $error, 'POST against a refused port must reject');
+        self::assertStringContainsString('Connection refused', $error->getMessage());
+        self::assertSame(1, $connector->attempts, 'POST is non-idempotent: exactly one attempt, never retried');
+    }
 
-        $this->await($transport->send('POST', 'http://10.255.255.1:9999/', [], ''), 30.0);
+    /**
+     * Bind an ephemeral 127.0.0.1 listener, then close it. The freed port
+     * refuses connects at the kernel level instantly — the deterministic
+     * transport error the retry-coverage arms need, replacing the old
+     * non-routable-IP approach that was skipped as environment-sensitive.
+     */
+    private function bindThenClosePort(): int
+    {
+        $socket = new SocketServer('127.0.0.1:0');
+        $port = (int) parse_url((string) $socket->getAddress(), PHP_URL_PORT);
+        $socket->close();
+
+        return $port;
+    }
+
+    /**
+     * A real React\Socket Connector that counts every connect() call, so a
+     * test can assert BrowserTransport's exact number of transport attempts.
+     *
+     * @return ConnectorInterface&object{attempts: int}
+     */
+    private function countingConnector(): ConnectorInterface
+    {
+        return new class implements ConnectorInterface {
+            public int $attempts = 0;
+
+            private Connector $inner;
+
+            public function __construct()
+            {
+                $this->inner = new Connector();
+            }
+
+            public function connect($uri): PromiseInterface
+            {
+                $this->attempts++;
+
+                return $this->inner->connect($uri);
+            }
+        };
     }
 
     /** @param array<string,string> $seen */
