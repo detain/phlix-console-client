@@ -40,7 +40,7 @@ final readonly class MusicArtist
             imageUrl: Coerce::nstr($data['image_url'] ?? null),
             albumCount: Coerce::int($data['album_count'] ?? 0),
             trackCount: Coerce::int($data['track_count'] ?? 0),
-            albumsTruncated: (bool) ($data['albums_truncated'] ?? false),
+            albumsTruncated: Coerce::bool($data['albums_truncated'] ?? false),
             albums: Coerce::stringList($data['albums'] ?? null),
         );
     }

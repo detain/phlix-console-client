@@ -82,8 +82,8 @@ final readonly class MediaItem
             streamUrl: Coerce::nstr($data['stream_url'] ?? null),
             createdAt: Coerce::nstr($data['created_at'] ?? null),
             updatedAt: Coerce::nstr($data['updated_at'] ?? null),
-            isFavorite: (bool) ($data['is_favorite'] ?? false),
-            watched: (bool) ($data['watched'] ?? false),
+            isFavorite: Coerce::bool($data['is_favorite'] ?? false),
+            watched: Coerce::bool($data['watched'] ?? false),
             likeLevel: self::coerceLikeLevel($data['like_level'] ?? null),
         );
     }
@@ -91,14 +91,16 @@ final readonly class MediaItem
     /**
      * Coerce a like_level value to the valid [-2, 2] integer range.
      *
+     * Parsing is delegated to {@see Coerce::int()} — the same numeric SSOT
+     * every other field in this DTO already uses: ints/floats/numeric strings
+     * convert, anything else (null, bools, arrays, non-numeric strings such as
+     * "false") lands on the 0 default, then the value is clamped to range.
+     *
      * @param mixed $value
      */
     private static function coerceLikeLevel(mixed $value): int
     {
-        if (!is_int($value) && !is_float($value) && !is_string($value)) {
-            return 0;
-        }
-        $int = (int) $value;
+        $int = Coerce::int($value);
 
         return match (true) {
             $int < -2 => -2,
@@ -145,8 +147,8 @@ final readonly class MediaItem
             streamUrl: null,
             createdAt: Coerce::nstr($row['created_at'] ?? null),
             updatedAt: Coerce::nstr($row['updated_at'] ?? null),
-            isFavorite: (bool) ($row['is_favorite'] ?? false),
-            watched: (bool) ($row['watched'] ?? false),
+            isFavorite: Coerce::bool($row['is_favorite'] ?? false),
+            watched: Coerce::bool($row['watched'] ?? false),
             likeLevel: self::coerceLikeLevel($row['like_level'] ?? null),
         );
     }

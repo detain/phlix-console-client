@@ -124,4 +124,26 @@ final class MediaRatingsTest extends TestCase
 
         self::assertCount(1, $ratings->ratings);
     }
+
+    public function testFromArrayWithNumericStringAggregateScore(): void
+    {
+        $ratings = MediaRatings::fromArray([
+            'item_id' => 'movie-123',
+            'ratings' => [],
+            'aggregate_score' => '8.25',
+        ]);
+
+        self::assertSame(8.25, $ratings->aggregateScore, 'numeric string parses through Coerce::nfloat');
+    }
+
+    public function testFromArrayWithStringFalseAggregateScore(): void
+    {
+        $ratings = MediaRatings::fromArray([
+            'item_id' => 'movie-123',
+            'ratings' => [],
+            'aggregate_score' => 'false',
+        ]);
+
+        self::assertNull($ratings->aggregateScore, 'string "false" is non-numeric text, not an aggregate');
+    }
 }

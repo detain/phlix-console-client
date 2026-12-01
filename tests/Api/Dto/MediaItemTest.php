@@ -214,4 +214,84 @@ final class MediaItemTest extends TestCase
         self::assertFalse(MediaItem::fromArray(['id' => 'm', 'name' => 'M', 'type' => 'movie'])->isContainer());
         self::assertFalse(MediaItem::fromArray(['id' => 'e', 'name' => 'E', 'type' => 'episode'])->isContainer());
     }
+
+    public function testBooleanFieldsCoerceStringForms(): void
+    {
+        // The server may hand back booleans as "true"/"false" text (raw metadata
+        // paths) or as 0/1 ints and "0"/"1" numeric strings (PDO-era shapes).
+        // A raw (bool) cast read string "false" as TRUE; Coerce::bool is the SSOT.
+        $item = MediaItem::fromArray([
+            'id' => 'x',
+            'name' => 'Bool',
+            'is_favorite' => 'false',
+            'watched' => 'true',
+        ]);
+
+        self::assertFalse($item->isFavorite, 'string "false" is absent, not a truthy PHP string');
+        self::assertTrue($item->watched);
+
+        $item = MediaItem::fromArray([
+            'id' => 'x',
+            'name' => 'Bool',
+            'is_favorite' => '1',
+            'watched' => '0',
+        ]);
+
+        self::assertTrue($item->isFavorite);
+        self::assertFalse($item->watched);
+
+        $item = MediaItem::fromArray([
+            'id' => 'x',
+            'name' => 'Bool',
+            'is_favorite' => 1,
+            'watched' => 0,
+        ]);
+
+        self::assertTrue($item->isFavorite);
+        self::assertFalse($item->watched);
+
+        $item = MediaItem::fromArray([
+            'id' => 'x',
+            'name' => 'Bool',
+            'is_favorite' => true,
+            'watched' => false,
+        ]);
+
+        self::assertTrue($item->isFavorite);
+        self::assertFalse($item->watched);
+    }
+
+    public function testFromContinueWatchingCoercesStringForms(): void
+    {
+        $item = MediaItem::fromContinueWatching([
+            'media_item_id' => 'm1',
+            'name' => 'Bare',
+            'type' => 'movie',
+            'is_favorite' => 'false',
+            'watched' => 'true',
+        ]);
+
+        self::assertFalse($item->isFavorite);
+        self::assertTrue($item->watched);
+    }
+
+    public function testLikeLevelCoercesStringFormsAndClamps(): void
+    {
+        // like_level parses through Coerce::int (numeric strings convert, the
+        // string "false" and other non-numeric text land on 0) and clamps to the
+        // valid [-2, 2] range.
+        $level = static fn (mixed $value): int => MediaItem::fromArray(
+            ['id' => 'x', 'name' => 'L', 'like_level' => $value],
+        )->likeLevel;
+
+        self::assertSame(1, $level('1'));
+        self::assertSame(2, $level('3'), 'out-of-range numeric string clamps up');
+        self::assertSame(-2, $level('-5'), 'out-of-range negative numeric string clamps down');
+        self::assertSame(0, $level('false'), 'string "false" is not a like level');
+        self::assertSame(0, $level('not-a-number'));
+        self::assertSame(2, $level(7));
+        self::assertSame(-2, $level(-3));
+        self::assertSame(0, $level(null));
+        self::assertSame(0, MediaItem::fromArray(['id' => 'x', 'name' => 'L'])->likeLevel);
+    }
 }

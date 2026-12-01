@@ -75,4 +75,17 @@ final class RatingTest extends TestCase
 
         self::assertSame(0.0, $rating->score);
     }
+
+    public function testFromArrayWithStringFalseScore(): void
+    {
+        // A raw (bool)-style reading would treat text "false" as truthy; the
+        // score parses through Coerce::float, so non-numeric text is 0.0.
+        $rating = Rating::fromArray([
+            'id' => 1,
+            'media_item_id' => 'm1',
+            'score' => 'false',
+        ]);
+
+        self::assertSame(0.0, $rating->score, 'string "false" is non-numeric text, not a score');
+    }
 }

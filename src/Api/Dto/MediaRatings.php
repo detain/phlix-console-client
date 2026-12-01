@@ -43,9 +43,7 @@ final readonly class MediaRatings
         return new self(
             itemId: Coerce::str($data['item_id'] ?? $data['media_item_id'] ?? ''),
             ratings: $ratings,
-            aggregateScore: isset($data['aggregate_score']) && is_numeric($data['aggregate_score'])
-                ? (float) $data['aggregate_score']
-                : null,
+            aggregateScore: Coerce::nfloat($data['aggregate_score'] ?? null),
         );
     }
 

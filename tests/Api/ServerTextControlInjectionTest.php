@@ -665,11 +665,10 @@ final class ServerTextControlInjectionTest extends TestCase
     public function testDtoParseLayerHasNoUnregisteredRawIsStringPassThroughs(): void
     {
         // file => [measured is_string token count, why the site is cleared]
+        // (MediaItem.php's old numeric decode guard in coerceLikeLevel was
+        // S-api-13-converted to Coerce::int, so its exemption retired with it —
+        // the stale-exemption arm below is what makes trimming mandatory.)
         $registry = [
-            'MediaItem.php' => [
-                1,
-                'numeric decode guard (!is_int && !is_float && !is_string), not a string pass-through',
-            ],
             'RecentlyWatchedItem.php' => [
                 1,
                 'json_decode input guard, not a string pass-through',

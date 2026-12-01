@@ -44,7 +44,7 @@ final readonly class Rating
             mediaItemId: Coerce::str($data['media_item_id'] ?? ''),
             source: Coerce::str($data['source'] ?? 'user'),
             type: Coerce::str($data['type'] ?? 'user'),
-            score: is_numeric($data['score'] ?? null) ? (float) $data['score'] : 0.0,
+            score: Coerce::float($data['score'] ?? null),
             votes: Coerce::nint($data['votes'] ?? null),
         );
     }
