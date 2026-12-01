@@ -58,8 +58,14 @@ final class AuthStore
                 } else {
                     $this->tokens->setForServer($this->serverId, $bundle);
                 }
-            } catch (\Throwable) {
-                // ignore — the in-memory token still works for this session
+            } catch (\Throwable $error) {
+                // Best-effort: the in-memory token still works for this session —
+                // but never silent. A read-only mount or full disk means a just-
+                // logged-in user loses their token at next boot with nothing to
+                // explain why; leave a trace on the sanctioned log surface
+                // (estate pattern: the same one ExceptionSentences/ApiClient use)
+                // [review console-api-043].
+                error_log('AuthStore::onTokenChanged persist failed: ' . $error->getMessage(), 0);
             }
         });
     }
@@ -154,11 +160,21 @@ final class AuthStore
                 if ($stampServer !== null) {
                     // The validation that just succeeded IS the provenance
                     // proof: stamp the bundle to the server that minted it.
+                    // Stamp the client's CURRENT token, not the pre-captured
+                    // bundle: me() may have transparently rotated mid-call, in
+                    // which case the persist hook already saved the NEWER bundle
+                    // keyed to this server — re-persisting the captured one would
+                    // clobber it and hand next boot a refresh token the server
+                    // already invalidated (login loop) [review console-api-016].
+                    $current = $this->api->token() ?? $bundle;
                     try {
-                        $this->tokens->setForServer($stampServer, $bundle);
+                        $this->tokens->setForServer($stampServer, $current);
                         $this->tokens->clearLegacy();
-                    } catch (\Throwable) {
-                        // best-effort stamp — the live session is valid either way
+                    } catch (\Throwable $error) {
+                        // best-effort stamp — the live session is valid either
+                        // way, but the failure is logged, never silent
+                        // [review console-api-043].
+                        error_log('AuthStore::restore migration stamp failed: ' . $error->getMessage(), 0);
                     }
                 }
 
