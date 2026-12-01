@@ -20,8 +20,16 @@ namespace Phlix\Console\Api\Dto;
  * server's subtitle rows at the boundary, which is why PlayerScreen's subtitle
  * menu could never open.
  *
- * Sources and markers are kept as raw maps for now; the player (Phase 4) will
- * give them dedicated value types once their use is concrete.
+ * S-api-23 (finding phlix-console-api-040): sources and markers are typed.
+ * `media_sources[]` rows are parsed into {@see MediaSource}, and the `markers`
+ * map — the server's `SkipButtonSpec::toArray()` flat shape (`skip_intro_start`
+ * /`skip_intro_end`, `skip_outro_start`/`skip_outro_end`, nullable seconds) —
+ * into two {@see Marker} skip windows, reusing the same value type
+ * {@see PlaybackMarkers} models for the distinct `/playback-info` route. A
+ * window is present only when BOTH bounds are numeric (a half window is no
+ * window, fail-closed), and every leaf crosses Coerce (sanitize-on-strings) at
+ * ingest — the DTO boundary is the sanitizer, so no unsanitized server string
+ * survives for a future renderer to paint into the frame.
  *
  * NOTE: the pre-flight ABR ladder preview (`quality_ladder`) is NOT part of
  * this shape — it is served by the DISTINCT `GET /api/v1/media/{id}/playback-info`
@@ -33,8 +41,7 @@ namespace Phlix\Console\Api\Dto;
 final readonly class PlaybackInfo
 {
     /**
-     * @param list<array<string,mixed>> $mediaSources
-     * @param array<string,mixed>       $markers
+     * @param list<MediaSource>         $mediaSources
      * @param list<StreamAudioTrack>    $audioTracks
      * @param list<StreamSubtitleTrack> $subtitleTracks
      */
@@ -43,7 +50,8 @@ final readonly class PlaybackInfo
         public string $name,
         public string $type,
         public array $mediaSources,
-        public array $markers,
+        public ?Marker $introSkip,
+        public ?Marker $outroSkip,
         public array $audioTracks = [],
         public array $subtitleTracks = [],
     ) {
@@ -54,24 +62,35 @@ final readonly class PlaybackInfo
      */
     public static function fromArray(array $data): self
     {
-        $sources = [];
-        foreach (Coerce::map($data['media_sources'] ?? null) as $source) {
-            if (is_array($source)) {
-                // Coerce::map() re-keys to array<string,mixed>; a bare is_array()
-                // narrowing only yields array<mixed,mixed>, which does not satisfy
-                // the constructor's list<array<string,mixed>> under PHPStan level 9.
-                $sources[] = Coerce::map($source);
-            }
-        }
+        $markers = Coerce::map($data['markers'] ?? null);
 
         return new self(
             id: Coerce::str($data['id'] ?? ''),
             name: Coerce::str($data['name'] ?? ''),
             type: Coerce::str($data['type'] ?? ''),
-            mediaSources: $sources,
-            markers: Coerce::map($data['markers'] ?? null),
+            mediaSources: MediaSource::listFromArray($data['media_sources'] ?? null),
+            introSkip: self::skipWindow($markers, 'skip_intro'),
+            outroSkip: self::skipWindow($markers, 'skip_outro'),
             audioTracks: StreamAudioTrack::listFromArray($data['audio_tracks'] ?? null),
             subtitleTracks: StreamSubtitleTrack::listFromArray($data['subtitle_tracks'] ?? null),
         );
+    }
+
+    /**
+     * One `skip_<kind>_start`/`skip_<kind>_end` pair from the flat
+     * SkipButtonSpec map, or null when either bound is absent or non-numeric.
+     *
+     * @param array<string,mixed> $markers
+     */
+    private static function skipWindow(array $markers, string $kind): ?Marker
+    {
+        $start = Coerce::nfloat($markers[$kind . '_start'] ?? null);
+        $end = Coerce::nfloat($markers[$kind . '_end'] ?? null);
+
+        if ($start === null || $end === null) {
+            return null;
+        }
+
+        return new Marker($start, $end);
     }
 }

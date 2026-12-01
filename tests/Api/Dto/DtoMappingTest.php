@@ -186,14 +186,16 @@ final class DtoMappingTest extends TestCase
                 ['id' => 'default', 'container' => 'mkv', 'direct_play' => true],
                 'bogus',
             ],
-            'markers' => ['intro' => ['start' => 0, 'end' => 90]],
+            'markers' => ['skip_intro_start' => 0, 'skip_intro_end' => 90],
         ]);
 
         self::assertSame('m1', $info->id);
         self::assertSame('The Matrix', $info->name);
         self::assertCount(1, $info->mediaSources, 'non-array sources are dropped');
-        self::assertSame('default', $info->mediaSources[0]['id']);
-        self::assertArrayHasKey('intro', $info->markers);
+        self::assertSame('default', $info->mediaSources[0]->id);
+        self::assertTrue($info->mediaSources[0]->directPlay);
+        self::assertSame(0.0, $info->introSkip?->start);
+        self::assertSame(90.0, $info->introSkip?->end);
     }
 
     public function testPlaybackInfoDefaults(): void
@@ -203,7 +205,8 @@ final class DtoMappingTest extends TestCase
         self::assertSame('', $info->name);
         self::assertSame('', $info->type);
         self::assertSame([], $info->mediaSources);
-        self::assertSame([], $info->markers);
+        self::assertNull($info->introSkip);
+        self::assertNull($info->outroSkip);
     }
 
     public function testPlaybackInfoIgnoresQualityLadderKey(): void

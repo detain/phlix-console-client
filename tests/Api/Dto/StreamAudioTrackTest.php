@@ -155,7 +155,10 @@ final class StreamAudioTrackTest extends TestCase
         self::assertSame('m1', $info->id);
         self::assertSame('movie', $info->type);
         self::assertCount(1, $info->mediaSources);
-        self::assertSame(5.0, $info->markers['skip_intro_start']);
+        self::assertSame(5.0, $info->introSkip?->start);
+        self::assertSame(30.0, $info->introSkip?->end);
+        self::assertSame(90.0, $info->outroSkip?->start);
+        self::assertSame(100.0, $info->outroSkip?->end);
         self::assertContainsOnlyInstancesOf(StreamAudioTrack::class, $info->audioTracks);
         self::assertCount(2, $info->audioTracks);
         self::assertSame('en - Commentary (2 ch)', $info->audioTracks[1]->displayLabel());
@@ -166,6 +169,7 @@ final class StreamAudioTrackTest extends TestCase
         $info = PlaybackInfo::fromArray(['id' => 'm1', 'name' => 'X', 'type' => 'movie', 'media_sources' => [['id' => 'default']]]);
 
         self::assertSame([], $info->audioTracks, 'an older server omitting the key is not an error');
-        self::assertSame([], $info->markers);
+        self::assertNull($info->introSkip);
+        self::assertNull($info->outroSkip);
     }
 }
