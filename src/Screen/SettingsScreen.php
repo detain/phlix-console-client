@@ -11,9 +11,9 @@ namespace Phlix\Console\Screen;
 
 use Phlix\Console\Config\Config;
 use Phlix\Console\I18n\Lang;
-use Phlix\Console\Msg\LogoutMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\OpenServersMsg;
+use Phlix\Console\Msg\RequestLogoutMsg;
 use Phlix\Console\Msg\SettingsSavedMsg;
 use Phlix\Console\Store\AuthStore;
 use Phlix\Console\Ui\Chrome;
@@ -129,7 +129,7 @@ final class SettingsScreen implements Model, Themed, HostsTextInput
             && ($msg->rune === 'l' || $msg->rune === 'L')
             && !$this->isEditingText()
         ) {
-            return [$this, Cmd::send(new LogoutMsg())];
+            return [$this, Cmd::send(new RequestLogoutMsg())];
         }
 
         // 'S'/'s' → open servers screen (same intercept-before-form law, same

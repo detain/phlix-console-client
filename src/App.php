@@ -46,7 +46,6 @@ use Phlix\Console\Msg\OpenAdminSectionMsg;
 use Phlix\Console\Msg\OpenAdminUserProfilesMsg;
 use Phlix\Console\Msg\OpenAdminParentalControlsMsg;
 use Phlix\Console\Msg\LoginSucceededMsg;
-use Phlix\Console\Msg\LogoutMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\OpenLoginMsg;
 use Phlix\Console\Msg\OpenRegisterMsg;
@@ -921,7 +920,6 @@ final class App implements Model
             NavigateBackMsg::class => static fn (App $app, Msg $msg): array => [$app->popScreen(), null],
             GoHomeMsg::class => static fn (App $app, Msg $msg): array => $app->goHome(),
             RequestLogoutMsg::class => $requestLogout,
-            LogoutMsg::class => $requestLogout, // the alias rides the same handler
             RequestQuitMsg::class => static fn (App $app, Msg $msg): array => $app->requestQuit(),
             PaletteLibrariesLoadedMsg::class => static function (App $app, Msg $msg): array {
                 assert($msg instanceof PaletteLibrariesLoadedMsg);

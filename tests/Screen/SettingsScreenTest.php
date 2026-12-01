@@ -6,9 +6,9 @@ namespace Phlix\Console\Tests\Screen;
 
 use Phlix\Console\Api\Dto\AuthUser;
 use Phlix\Console\Config\Config;
-use Phlix\Console\Msg\LogoutMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\OpenServersMsg;
+use Phlix\Console\Msg\RequestLogoutMsg;
 use Phlix\Console\Msg\SettingsSavedMsg;
 use Phlix\Console\Screen\SettingsScreen;
 use Phlix\Console\Screen\Themed;
@@ -270,7 +270,7 @@ final class SettingsScreenTest extends TestCase
 
     // ---- L / S key handlers --------------------------------------------
 
-    public function testLKeyEmitsLogoutMsg(): void
+    public function testLKeyEmitsRequestLogoutMsg(): void
     {
         $screen = SettingsScreen::create($this->makeAuthStore(), $this->makeConfig('Daylight', 8));
 
@@ -278,7 +278,7 @@ final class SettingsScreenTest extends TestCase
 
         self::assertInstanceOf(\Closure::class, $cmd);
         $msg = $cmd();
-        self::assertInstanceOf(LogoutMsg::class, $msg);
+        self::assertInstanceOf(RequestLogoutMsg::class, $msg);
     }
 
     public function testSKeyEmitsOpenServersMsg(): void
@@ -298,7 +298,7 @@ final class SettingsScreenTest extends TestCase
     // fell through to the form and did nothing. The hint is the app's own
     // instruction; what it prints must be what the screen accepts.
 
-    public function testUppercaseLKeyEmitsLogoutMsgLikeTheHintAdvertises(): void
+    public function testUppercaseLKeyEmitsRequestLogoutMsgLikeTheHintAdvertises(): void
     {
         $screen = SettingsScreen::create($this->makeAuthStore(), $this->makeConfig('Daylight', 8));
 
@@ -306,7 +306,7 @@ final class SettingsScreenTest extends TestCase
 
         self::assertInstanceOf(\Closure::class, $cmd);
         $msg = $cmd();
-        self::assertInstanceOf(LogoutMsg::class, $msg, 'uppercase L must log out, not fall through');
+        self::assertInstanceOf(RequestLogoutMsg::class, $msg, 'uppercase L must log out, not fall through');
     }
 
     public function testUppercaseSKeyEmitsOpenServersMsgLikeTheHintAdvertises(): void
@@ -345,7 +345,7 @@ final class SettingsScreenTest extends TestCase
 
         [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'l'));
         $msg = $cmd !== null ? $cmd() : null;
-        self::assertNotInstanceOf(LogoutMsg::class, $msg, "'l' while editing must type, not log out");
+        self::assertNotInstanceOf(RequestLogoutMsg::class, $msg, "'l' while editing must type, not log out");
 
         [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 's'));
         $msg = $cmd !== null ? $cmd() : null;
@@ -369,18 +369,18 @@ final class SettingsScreenTest extends TestCase
     {
         // Uppercase follows the same capture-text law: shift produces a printable
         // rune, so while the Input is focused 'L' is content, not a command. The
-        // a11y critical-1 advertised-pair law (testUppercaseLKeyEmitsLogoutMsg)
+        // a11y critical-1 advertised-pair law (testUppercaseLKeyEmitsRequestLogoutMsg)
         // pins that the very same key still fires at rest on the Select.
         $screen = SettingsScreen::create($this->makeAuthStore(), $this->makeConfig('Nocturne', 4));
         $screen = $this->toInterval($screen);
 
         [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'L'));
         $msg = $cmd !== null ? $cmd() : null;
-        self::assertNotInstanceOf(LogoutMsg::class, $msg, "'L' while editing must type, not log out");
+        self::assertNotInstanceOf(RequestLogoutMsg::class, $msg, "'L' while editing must type, not log out");
 
         $rested = SettingsScreen::create($this->makeAuthStore(), $this->makeConfig('Nocturne', 4));
         [, $cmd] = $rested->update(new KeyMsg(KeyType::Char, 'L'));
         self::assertInstanceOf(\Closure::class, $cmd);
-        self::assertInstanceOf(LogoutMsg::class, $cmd(), 'at rest the advertised uppercase shortcut stays live');
+        self::assertInstanceOf(RequestLogoutMsg::class, $cmd(), 'at rest the advertised uppercase shortcut stays live');
     }
 }
