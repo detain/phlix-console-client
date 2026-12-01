@@ -19,10 +19,17 @@ use Phlix\Console\Config\TokenStore;
 use Phlix\Console\Media\PosterLoader;
 use Phlix\Console\Msg\SwitchServerMsg;
 use Phlix\Console\Store\AuthStore;
+use Phlix\Console\Store\AudiobooksStore;
+use Phlix\Console\Store\BooksStore;
 use Phlix\Console\Store\FacetsStore;
+use Phlix\Console\Store\FavoritesStore;
 use Phlix\Console\Store\LibrariesStore;
 use Phlix\Console\Store\MediaStore;
+use Phlix\Console\Store\MusicArtistsStore;
+use Phlix\Console\Store\MusicStore;
+use Phlix\Console\Store\PhotosStore;
 use Phlix\Console\Tests\Support\DeferredTransport;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use SugarCraft\Image\Mosaic;
 
@@ -193,5 +200,104 @@ final class ServerSwitchInvalidationTest extends TestCase
         $transport->respondJson($base + 1, ['items' => [['id' => 'new', 'name' => 'Fresh', 'type' => 'movie']], 'total' => 1, 'offset' => 0, 'limit' => 18]);
         self::assertNotNull($pending, 'the post-switch caller receives the new server\'s page');
         self::assertSame('Fresh', $pending->items[0]->name);
+    }
+
+    /**
+     * The paged store family (music / books / audiobooks / photos / artists)
+     * plus favorites now live on the App [phlix-console-api-006]: one instance
+     * for the whole session, so a switch must wipe every one of them — a page
+     * fetched from the old server must never render after the base URL moved.
+     *
+     * @return array<string, array{0: class-string, 1: string, 2: \Closure(ApiClient): object, 3: \Closure(object): void, 4: array<string, mixed>}>
+     */
+    public static function appHeldPagedStores(): array
+    {
+        return [
+            'music' => [
+                MusicStore::class, 'music',
+                static fn (ApiClient $api): MusicStore => new MusicStore($api, 60.0, static fn (): float => 1000.0),
+                static function (MusicStore $store): void { $store->ensureRange(0, 24, 100); },
+                ['albums' => [[
+                    'name' => 'Abbey Road', 'artist' => 'The Beatles', 'year' => 1969, 'track_count' => 1,
+                    'tracks' => [['id' => 't1', 'name' => 'x', 'metadata' => ['title' => 'Come Together', 'duration_secs' => 259]]],
+                ]], 'total' => 1, 'limit' => 100, 'offset' => 0],
+            ],
+            'books' => [
+                BooksStore::class, 'books',
+                static fn (ApiClient $api): BooksStore => new BooksStore($api, 60.0, static fn (): float => 1000.0),
+                static function (BooksStore $store): void { $store->page("lib-1", 24, 0); },
+                ['books' => [['id' => 'b1', 'name' => 'x.epub', 'path' => '/x/x.epub', 'metadata' => ['title' => 'Dune', 'author' => 'Frank Herbert']]], 'limit' => 24, 'offset' => 0],
+            ],
+            'audiobooks' => [
+                AudiobooksStore::class, 'audiobooks',
+                static fn (ApiClient $api): AudiobooksStore => new AudiobooksStore($api, 60.0, static fn (): float => 1000.0),
+                static function (AudiobooksStore $store): void { $store->page("lib-1", 100, 0); },
+                ['audiobooks' => [['id' => 'a1', 'title' => 'Dune', 'metadata' => ['author' => 'Frank Herbert']]], 'limit' => 100, 'offset' => 0],
+            ],
+            'photos' => [
+                PhotosStore::class, 'photos',
+                static fn (ApiClient $api): PhotosStore => new PhotosStore($api, 60.0, static fn (): float => 1000.0),
+                static function (PhotosStore $store): void { $store->albums("lib-1"); },
+                ['albums' => [[
+                    'id' => 'album-1', 'date' => '2023-11-14', 'photo_count' => 1,
+                    'cover_photo' => ['id' => 'p1', 'name' => 'a.jpg', 'thumbnail_url' => '/t/p1', 'full_url' => '/f/p1'],
+                    'photos' => [['id' => 'p1', 'name' => 'a.jpg', 'thumbnail_url' => '/t/p1', 'full_url' => '/f/p1']],
+                ]]],
+            ],
+            'musicArtists' => [
+                MusicArtistsStore::class, 'musicArtists',
+                static fn (ApiClient $api): MusicArtistsStore => new MusicArtistsStore($api, 60.0, static fn (): float => 1000.0),
+                static function (MusicArtistsStore $store): void { $store->ensureRange(0, 9, 10); },
+                ['artists' => [['name' => '0'], ['name' => '1'], ['name' => '2'], ['name' => '3'], ['name' => '4'], ['name' => '5'], ['name' => '6'], ['name' => '7'], ['name' => '8'], ['name' => '9']], 'total' => 100, 'limit' => 10, 'offset' => 0],
+            ],
+            'favorites' => [
+                FavoritesStore::class, 'favorites',
+                static fn (ApiClient $api): FavoritesStore => new FavoritesStore($api, 60.0, static fn (): float => 1000.0),
+                static function (FavoritesStore $store): void { $store->page(); },
+                ['items' => [['id' => 'm1', 'name' => 'Movie One', 'type' => 'movie']], 'total' => 1, 'limit' => 100, 'offset' => 0],
+            ],
+        ];
+    }
+
+    #[DataProvider('appHeldPagedStores')]
+    public function testServerSwitchInvalidatesEveryAppHeldPagedStore(
+        string $class,
+        string $param,
+        \Closure $makeStore,
+        \Closure $load,
+        array $payload,
+    ): void {
+        $transport = new DeferredTransport();
+        $api = new ApiClient('https://one.example', $transport);
+        $config = new Config(
+            servers: [
+                new ServerEntry(id: 's1', label: 'One', url: 'https://one.example'),
+                new ServerEntry(id: 's2', label: 'Two', url: 'https://two.example'),
+            ],
+            activeServerId: 's1',
+        );
+        $store = $makeStore($api);
+        $app = new App(
+            $config,
+            new AuthStore($api, TokenStore::default()),
+            $api,
+            new LibrariesStore($api, 60.0, static fn (): float => 1000.0),
+            new MediaStore($api, 60.0, static fn (): float => 1000.0),
+            new PosterLoader(Mosaic::halfBlock()),
+            [],
+            ...[$param => $store],
+        );
+
+        $load($store);
+        $transport->respondJson(0, $payload);
+        self::assertSame(1, $transport->requestCount(), $class.': precondition — the load fetched once');
+        $load($store);
+        self::assertSame(1, $transport->requestCount(), $class.': a repeat load within the TTL rides the App-held cache');
+
+        $app->update(new SwitchServerMsg('s2'));
+
+        $load($store);
+        self::assertSame(2, $transport->requestCount(), $class.': the switch drops the cached page, so it refetches');
+        self::assertStringStartsWith('https://two.example', $transport->requests[1]['url'], $class.': the refetch is addressed to the new server');
     }
 }

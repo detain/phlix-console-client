@@ -249,6 +249,28 @@ final class App implements Model
     private readonly FacetsStore $facets;
 
     /**
+     * The App-shared paged stores and favorites cache. One instance of each
+     * lives for the whole App (copies forward it), so re-opening a music /
+     * books / audiobooks / photos / artists / favorites screen within the
+     * store TTL refetches nothing, and {@see onServerSwitch()} wipes every
+     * cache from a single place [phlix-console-api-006]. ArtistAlbumsStore
+     * stays per-open: its slot is keyed to one artist, and one App field
+     * cannot hold a map of them without copy-forwarding a cache that dies on
+     * the next artist anyway.
+     */
+    private readonly MusicStore $music;
+
+    private readonly BooksStore $books;
+
+    private readonly AudiobooksStore $audiobooks;
+
+    private readonly PhotosStore $photos;
+
+    private readonly MusicArtistsStore $musicArtists;
+
+    private readonly FavoritesStore $favorites;
+
+    /**
      * The Program whose exit signals must tear down model-owned subprocesses
      * ({@see armSignalTeardown()}); null until bin/phlix arms the run. Set once
      * on the boot instance; the handler reaches the ACTIVE model via the
@@ -267,6 +289,12 @@ final class App implements Model
      * @param int $shimmerPhase the current loading-skeleton animation phase, applied to a {@see Shimmering} top screen each render (advances only while a Loadable top screen is loading)
      * @param bool $shimmerTicking whether the gated shimmer animation tick is already in flight (so any update landing on a loading screen doesn't start a SECOND chain)
      * @param ?FacetsStore $facets the App-shared facets store; null builds one over $api — every copy forwards the same instance so a server switch wipes the library-keyed slots once
+     * @param ?MusicStore $music the App-shared album grid store; null builds one over $api [phlix-console-api-006]
+     * @param ?BooksStore $books the App-shared books store; null builds one over $api [phlix-console-api-006]
+     * @param ?AudiobooksStore $audiobooks the App-shared audiobooks store; null builds one over $api [phlix-console-api-006]
+     * @param ?PhotosStore $photos the App-shared photos store; null builds one over $api [phlix-console-api-006]
+     * @param ?MusicArtistsStore $musicArtists the App-shared artists store; null builds one over $api [phlix-console-api-006]
+     * @param ?FavoritesStore $favorites the App-shared favorites store; null builds one over $api — user-scoped, so {@see goBrowse()} drops its slot on every authenticated entry [phlix-console-api-006]
      */
     public function __construct(
         private readonly Config $config,
@@ -289,11 +317,23 @@ final class App implements Model
         private readonly int $shimmerPhase = 0,
         private readonly bool $shimmerTicking = false,
         ?FacetsStore $facets = null,
+        ?MusicStore $music = null,
+        ?BooksStore $books = null,
+        ?AudiobooksStore $audiobooks = null,
+        ?PhotosStore $photos = null,
+        ?MusicArtistsStore $musicArtists = null,
+        ?FavoritesStore $favorites = null,
     ) {
         $this->toast = $toast ?? self::defaultToast();
         $this->theme = $theme ?? Theme::nocturne();
         $this->audioFactory = $audioFactory ?? MusicSession::productionAudioFactory();
         $this->facets = $facets ?? new FacetsStore($api);
+        $this->music = $music ?? new MusicStore($api);
+        $this->books = $books ?? new BooksStore($api);
+        $this->audiobooks = $audiobooks ?? new AudiobooksStore($api);
+        $this->photos = $photos ?? new PhotosStore($api);
+        $this->musicArtists = $musicArtists ?? new MusicArtistsStore($api);
+        $this->favorites = $favorites ?? new FavoritesStore($api);
     }
 
     private static function defaultToast(): Toast
@@ -311,7 +351,8 @@ final class App implements Model
         'config', 'auth', 'api', 'libraries', 'media', 'posters', 'stack',
         'bootCmd', 'cols', 'rows', 'toast', 'toastTicking', 'palette', 'theme',
         'nowPlaying', 'audioFactory', 'metricsVisible', 'shimmerPhase',
-        'shimmerTicking', 'facets',
+        'shimmerTicking', 'facets', 'music', 'books', 'audiobooks',
+        'photos', 'musicArtists', 'favorites',
     ];
 
     /**
@@ -343,7 +384,10 @@ final class App implements Model
      *     palette?: ?CommandPalette, theme?: ?Theme,
      *     nowPlaying?: ?NowPlayingSession, audioFactory?: ?\Closure,
      *     metricsVisible?: bool, shimmerPhase?: int,
-     *     shimmerTicking?: bool, facets?: FacetsStore
+     *     shimmerTicking?: bool, facets?: FacetsStore,
+     *     music?: MusicStore, books?: BooksStore,
+     *     audiobooks?: AudiobooksStore, photos?: PhotosStore,
+     *     musicArtists?: MusicArtistsStore, favorites?: FavoritesStore
      * } $overrides
      */
     private function copyWith(array $overrides = []): self
@@ -374,7 +418,10 @@ final class App implements Model
      *     palette: ?CommandPalette, theme: Theme,
      *     nowPlaying: ?NowPlayingSession, audioFactory: \Closure,
      *     metricsVisible: bool, shimmerPhase: int,
-     *     shimmerTicking: bool, facets: FacetsStore
+     *     shimmerTicking: bool, facets: FacetsStore,
+     *     music: MusicStore, books: BooksStore,
+     *     audiobooks: AudiobooksStore, photos: PhotosStore,
+     *     musicArtists: MusicArtistsStore, favorites: FavoritesStore
      * }
      */
     private function copyDefaults(): array
@@ -400,6 +447,12 @@ final class App implements Model
             'shimmerPhase' => $this->shimmerPhase,
             'shimmerTicking' => $this->shimmerTicking,
             'facets' => $this->facets,
+            'music' => $this->music,
+            'books' => $this->books,
+            'audiobooks' => $this->audiobooks,
+            'photos' => $this->photos,
+            'musicArtists' => $this->musicArtists,
+            'favorites' => $this->favorites,
         ];
     }
 
@@ -1669,12 +1722,17 @@ final class App implements Model
     private function goBrowse(AuthUser $user, ?Config $config = null): array
     {
         $config ??= $this->config;
-        $favoritesStore = new FavoritesStore($this->api);
+        // The favorites slot is user-scoped: every authenticated entry passes
+        // through here (boot restore, login), so its cache is dropped before
+        // the App-shared store is handed to BrowseScreen. Repeat opens inside
+        // one session still ride the TTL; one user's list never serves the
+        // next [phlix-console-api-006].
+        $this->favorites->invalidate();
         $screen = new BrowseScreen(
             $user,
             $this->libraries,
             $this->media,
-            $favoritesStore,
+            $this->favorites,
             $this->posters,
             $this->api->baseUrl(),
             cols: $this->cols,
@@ -1815,16 +1873,16 @@ final class App implements Model
         // the lazy-cover grid; everything else (movie / tv / series) gets the
         // virtualized poster grid.
         if ($type === 'music') {
-            $screen = new MusicScreen(new MusicStore($this->api), cols: $this->cols, rows: $this->rows);
+            $screen = new MusicScreen($this->music, cols: $this->cols, rows: $this->rows);
 
             return [$this->push(Route::Music, $screen), $screen->init()];
         }
         if ($type === 'book') {
-            // A BooksStore is built locally (the App holds no books field) so no
-            // with*/boot threading is needed; the library's item count seeds the
+            // The App-held BooksStore (no per-open construction) lets a re-open
+            // within the TTL ride the cache; the library's item count seeds the
             // grid total (the /books endpoint sends none).
             $screen = new BooksScreen(
-                new BooksStore($this->api),
+                $this->books,
                 $this->posters,
                 $this->api->baseUrl(),
                 $libraryId,
@@ -1837,12 +1895,12 @@ final class App implements Model
             return [$this->push(Route::Books, $screen), $screen->init()];
         }
         if ($type === 'audiobook') {
-            // An AudiobooksStore is built locally (the App holds no audiobooks
-            // field, like BooksStore); the screen pages lazily, fetching one
+            // The App-held AudiobooksStore (no per-open construction, like
+            // BooksStore); the screen pages lazily, fetching one
             // viewport-plus-overscan window via AudiobooksStore::ensureRange()
             // and extending it on scroll.
             $screen = new AudiobooksScreen(
-                new AudiobooksStore($this->api),
+                $this->audiobooks,
                 $libraryId,
                 $name,
                 cols: $this->cols,
@@ -1852,11 +1910,11 @@ final class App implements Model
             return [$this->push(Route::Audiobooks, $screen), $screen->init()];
         }
         if ($type === 'photo') {
-            // A PhotosStore is built locally (the App holds no photos field, like
+            // The App-held PhotosStore (no per-open construction, like
             // BooksStore); the store fetches every album (each with its photos and
             // signed thumbnails) in one call, so the screen needs no item count.
             $screen = new PhotosScreen(
-                new PhotosStore($this->api),
+                $this->photos,
                 $this->posters,
                 $this->api->baseUrl(),
                 $libraryId,
@@ -1897,7 +1955,7 @@ final class App implements Model
     private function openMusicArtists(): array
     {
         $screen = new MusicArtistsScreen(
-            new MusicArtistsStore($this->api),
+            $this->musicArtists,
             cols: $this->cols,
             rows: $this->rows,
         );
@@ -1908,6 +1966,10 @@ final class App implements Model
     /** @return array{App, ?\Closure} */
     private function openMusicForArtist(string $artistName): array
     {
+        // ArtistAlbumsStore stays per-open: its cache is bound to one artist,
+        // so an App field could not serve a second artist without holding a
+        // map that a server switch would have to sweep anyway — the store's
+        // TTL window keeps repeat visits to the SAME artist cheap [006].
         $screen = new ArtistAlbumsScreen(
             new ArtistAlbumsStore($this->api, $artistName),
             $artistName,
@@ -1921,10 +1983,11 @@ final class App implements Model
     /** @return array{App, ?\Closure} */
     private function openBook(string $id, string $title): array
     {
-        // A fresh BooksStore (the App holds no books field) — the detail fetches
-        // the signed cover/download URLs the grid's list rows lack.
+        // The App-held BooksStore (shared with BooksScreen, so the grid page a
+        // row came from is already cached) — the detail fetches the signed
+        // cover/download URLs the grid's list rows lack.
         $screen = new BookDetailScreen(
-            new BooksStore($this->api),
+            $this->books,
             $this->posters,
             $this->api->baseUrl(),
             $id,
@@ -1939,13 +2002,14 @@ final class App implements Model
     /** @return array{App, ?\Closure} */
     private function openAudiobook(string $id, string $title): array
     {
-        // A fresh AudiobooksStore (the App holds no audiobooks field) — the
-        // detail fetches the chapter list and the signed stream URL the list lacks.
+        // The App-held AudiobooksStore (shared with AudiobooksScreen, so the
+        // list page is already cached) — the detail fetches the chapter list
+        // and the signed stream URL the list lacks.
         // The screen is now a pure chapter list that EMITS play/control Msgs; the
         // App owns the audiobook audio (AudiobookSession), so the screen needs no
         // base URL / audio factory and is no longer Teardownable.
         $screen = new AudiobookDetailScreen(
-            new AudiobooksStore($this->api),
+            $this->audiobooks,
             $id,
             $title,
             cols: $this->cols,
@@ -1974,13 +2038,14 @@ final class App implements Model
     /** @return array{App, ?\Closure} */
     private function openPhoto(PhotoAlbum $album, int $index): array
     {
-        // A PhotosStore is built locally (the App holds no photos field, like
-        // BookDetailScreen) — the viewer fetches each photo's EXIF off its detail;
+        // The App-held PhotosStore (shared with PhotosScreen, like
+        // BookDetailScreen's books store) — the viewer fetches each photo's
+        // EXIF off its detail;
         // the album already carries the signed `full_url`s for the images.
         $screen = new PhotoViewerScreen(
             $album,
             $index,
-            new PhotosStore($this->api),
+            $this->photos,
             $this->posters,
             $this->api->baseUrl(),
             cols: $this->cols,
@@ -2012,7 +2077,7 @@ final class App implements Model
         }
 
         $screen = new PhotosScreen(
-            new PhotosStore($this->api),
+            $this->photos,
             $this->posters,
             $this->api->baseUrl(),
             $libraryId,
@@ -2031,7 +2096,7 @@ final class App implements Model
             $id,
             $name,
             $this->media,
-            new FavoritesStore($this->api),
+            $this->favorites,
             $this->posters,
             $this->api->baseUrl(),
             cols: $this->cols,
@@ -2098,8 +2163,7 @@ final class App implements Model
     /** @return array{App, ?\Closure} */
     private function openFavorites(): array
     {
-        $favoritesStore = new FavoritesStore($this->api);
-        $screen = new FavoritesScreen($favoritesStore, $this->cols, $this->rows);
+        $screen = new FavoritesScreen($this->favorites, $this->cols, $this->rows);
 
         return [$this->push(Route::Favorites, $screen), $screen->init()];
     }
@@ -2218,6 +2282,14 @@ final class App implements Model
         $this->libraries->invalidate();
         $this->media->invalidate();
         $this->facets->invalidate();
+        // Every App-held paged store joins the sweep: a page fetched from the
+        // old server must never render on the new one [phlix-console-api-006].
+        $this->music->invalidate();
+        $this->books->invalidate();
+        $this->audiobooks->invalidate();
+        $this->photos->invalidate();
+        $this->musicArtists->invalidate();
+        $this->favorites->invalidate();
 
         // Move the client and the auth store to the new server TOGETHER — the
         // (id, URL) pair is what the per-server token keying hangs off
@@ -2365,8 +2437,10 @@ final class App implements Model
     /**
      * Open one admin section (from the menu). Each wired section pushes its screen
      * with an {@see AdminClient} built LOCALLY from the shared {@see ApiClient} (the
-     * App holds no AdminClient field — mirroring the BooksStore-built-locally
-     * pattern). Any not-yet-wired section is a no-op (the menu only emits available
+     * App holds no AdminClient field — the paged stores moved to App fields
+     * [phlix-console-api-006]; the admin client is a write-side proxy with no
+     * cache to share, so it stays built per-open). Any not-yet-wired section is
+     * a no-op (the menu only emits available
      * sections).
      *
      * @return array{App, ?\Closure}
@@ -2898,14 +2972,14 @@ final class App implements Model
 
     /**
      * Persist an audiobook session's position fire-and-forget: a failed save
-     * NEVER disrupts playback (both arms swallow to null). The App holds no
-     * AudiobooksStore field, so one is built locally from $this->api (like the
-     * open-handlers do). The report reads the SESSION's current chapter / completed
+     * NEVER disrupts playback (both arms swallow to null). The write rides the
+     * App-held AudiobooksStore (saveProgress caches nothing, so it is inert to
+     * the shared slots). The report reads the SESSION's current chapter / completed
      * chapters / percent.
      */
     private function reportProgressCmd(AudiobookSession $session): \Closure
     {
-        $store = new AudiobooksStore($this->api);
+        $store = $this->audiobooks;
 
         return Cmd::promise(static fn (): PromiseInterface => $store->saveProgress(
             $session->audiobookId(),

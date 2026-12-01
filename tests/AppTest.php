@@ -40,6 +40,7 @@ use Phlix\Console\Msg\OpenAlbumMsg;
 use Phlix\Console\Msg\OpenAudiobookMsg;
 use Phlix\Console\Msg\OpenBookMsg;
 use Phlix\Console\Msg\OpenDetailMsg;
+use Phlix\Console\Msg\OpenFavoritesMsg;
 use Phlix\Console\Msg\OpenLibraryMsg;
 use Phlix\Console\Msg\OpenPhotoAlbumMsg;
 use Phlix\Console\Msg\OpenPhotoMsg;
@@ -741,6 +742,66 @@ final class AppTest extends TestCase
         self::assertInstanceOf(MusicScreen::class, $music->screen());
         self::assertSame(2, $music->stackDepth(), 'music is pushed onto Browse');
         self::assertInstanceOf(\Closure::class, $cmd, 'the music screen fetches its albums on push');
+    }
+
+    public function testReopeningAMusicLibraryWithinTheTtlRefetchesNothing(): void
+    {
+        // The paging stores are App-held now [phlix-console-api-006]: leaving
+        // a music screen and re-opening it within the TTL rides the same
+        // cache — no second /music/albums request.
+        $transport = (new FakeTransport())
+            ->json(200, [
+                'access_token' => 'a', 'refresh_token' => 'r', 'token_type' => 'Bearer', 'expires_in' => 3600,
+                'user' => ['id' => 'u1', 'username' => 'joe', 'is_admin' => 0, 'status' => 'active'],
+            ])
+            ->json(200, [
+                'albums' => [[
+                    'name' => 'Abbey Road', 'artist' => 'The Beatles', 'year' => 1969, 'track_count' => 1,
+                    'tracks' => [['id' => 't1', 'name' => 'x', 'metadata' => ['title' => 'Come Together', 'duration_secs' => 259]]],
+                ]],
+                'total' => 1, 'limit' => 100, 'offset' => 0,
+            ]);
+        [$app, $auth] = $this->makeApp('https://srv', $transport);
+        $this->await($auth->login('joe', 'secret'));
+        [$browse] = $app->update(new LoginSucceededMsg($auth->currentUser() ?? AuthUser::fromArray([])));
+
+        [$music, $cmd] = $browse->update(new OpenLibraryMsg('lib-music', 'Tunes', 'music'));
+        $this->drainBatchCmds($cmd);
+        $afterFirst = $transport->requestCount();
+        self::assertGreaterThan(1, $afterFirst, 'precondition: the first open fetched the album page');
+
+        [$back] = $music->update(new NavigateBackMsg());
+        [$again, $cmd2] = $back->update(new OpenLibraryMsg('lib-music', 'Tunes', 'music'));
+        $this->drainBatchCmds($cmd2);
+
+        self::assertSame(Route::Music, $again->route(), 'sanity: the re-open pushed the screen again');
+        self::assertSame($afterFirst, $transport->requestCount(), 'the re-open rides the App-held store cache — zero refetches');
+    }
+
+    public function testReopeningFavoritesWithinTheTtlRefetchesNothing(): void
+    {
+        // Favorites is App-held too, but goBrowse() (every authenticated entry)
+        // drops its slot so a later user never sees an earlier one's list.
+        $transport = (new FakeTransport())
+            ->json(200, [
+                'access_token' => 'a', 'refresh_token' => 'r', 'token_type' => 'Bearer', 'expires_in' => 3600,
+                'user' => ['id' => 'u1', 'username' => 'joe', 'is_admin' => 0, 'status' => 'active'],
+            ])
+            ->json(200, ['items' => [['id' => 'm1', 'name' => 'Movie One', 'type' => 'movie']], 'total' => 1, 'limit' => 100, 'offset' => 0]);
+        [$app, $auth] = $this->makeApp('https://srv', $transport);
+        $this->await($auth->login('joe', 'secret'));
+        [$browse] = $app->update(new LoginSucceededMsg($auth->currentUser() ?? AuthUser::fromArray([])));
+
+        [$favorites, $cmd] = $browse->update(new OpenFavoritesMsg());
+        $this->drainBatchCmds($cmd);
+        $afterFirst = $transport->requestCount();
+        self::assertGreaterThan(1, $afterFirst, 'precondition: the first favorites open fetched');
+
+        [$back] = $favorites->update(new NavigateBackMsg());
+        [$again, $cmd2] = $back->update(new OpenFavoritesMsg());
+        $this->drainBatchCmds($cmd2);
+
+        self::assertSame($afterFirst, $transport->requestCount(), 'the re-open rides the App-held favorites cache');
     }
 
     public function testANonMusicLibraryStillPushesTheLibraryScreen(): void
