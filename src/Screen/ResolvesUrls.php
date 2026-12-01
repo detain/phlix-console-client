@@ -38,19 +38,36 @@ trait ResolvesUrls
     }
 
     /**
-     * resolveUrl() PLUS the media-authority gate [M-CONSOLE-55]: a server-
+     * resolveUrl() PLUS the media-authority gate [M-CONSOLE-55] and the
+     * explicit scheme allow-list [phlix-console-playback-051]: a server-
      * supplied URL destined for a playback/download sink is honoured only when
-     * hosted at (or beneath) the configured server's host. A foreign host
-     * resolves to '' — every caller already treats an empty source URL as its
-     * failure signal ("no playable source", the transcode arm, the error
-     * toast), so the refusal lands on existing UX with zero new states.
-     * Artwork keeps using plain resolveUrl()/PosterFetchPolicy on purpose:
-     * cross-host CDN art is absolute by server design and display-only.
+     * it declares http(s) (or no scheme at all, the relative-path and
+     * dev/selftest local-clip arms) AND is hosted at (or beneath) the
+     * configured server's host. A foreign host — or any other declared scheme
+     * such as file:// or phony:// — resolves to ''; every caller already
+     * treats an empty source URL as its failure signal ("no playable source",
+     * the transcode arm, the error toast), so the refusal lands on existing UX
+     * with zero new states. Artwork keeps using plain resolveUrl()/
+     * PosterFetchPolicy on purpose: cross-host CDN art is absolute by server
+     * design and display-only.
      */
     private function resolveMediaUrl(string $url): string
     {
+        // Allow-list on the raw input, before the join: the old gate only
+        // pinned hosts of http(s) values and let any other declared scheme be
+        // re-homed under the server root toward the ffmpeg spawn.
+        if (self::schemeOffTheMediaAllowList($url)) {
+            return '';
+        }
+
         $resolved = $this->resolveUrl($url);
         if ($resolved === '') {
+            return '';
+        }
+
+        // Same law on the joined value: a mis-set (non-http) baseUrl could
+        // re-attach an unlisted scheme the input arm never saw.
+        if (self::schemeOffTheMediaAllowList($resolved)) {
             return '';
         }
 
@@ -62,5 +79,16 @@ trait ResolvesUrls
         }
 
         return ServerAuthority::trusted($this->baseUrl, $resolved) ? $resolved : '';
+    }
+
+    /**
+     * Does $value declare an RFC 3986 scheme that is NOT http or https? A
+     * value with no declared scheme (relative path, bare local path) answers
+     * false and keeps the join/passthrough behaviour it has always had.
+     */
+    private static function schemeOffTheMediaAllowList(string $value): bool
+    {
+        return preg_match('#^[a-z][a-z0-9+.\-]*:#i', $value) === 1
+            && preg_match('#^https?://#i', $value) !== 1;
     }
 }

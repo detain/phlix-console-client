@@ -2096,4 +2096,33 @@ final class PlayerScreenTest extends TestCase
 
         self::assertSame('https://srv/api/v1/media/m1/stream', $this->streamUrlOf($screen));
     }
+
+    // ---- scheme allow-list (phlix-console-playback-051) ----------------
+
+    public function testAFileSchemeStreamUrlIsRefusedAtTheResolver(): void
+    {
+        // The old gate only pinned hosts of http(s) values and passed every
+        // other declared scheme through toward the ffmpeg spawn. A server-
+        // supplied file:// source must collapse to the empty-source arm
+        // before it ever reaches a player command.
+        [$screen] = $this->screen(streamUrl: 'file:///etc/passwd');
+
+        self::assertSame('', $this->streamUrlOf($screen), 'file:// must be refused at the resolver [playback-051]');
+    }
+
+    public function testAPhonySchemeStreamUrlIsRefusedAtTheResolver(): void
+    {
+        [$screen] = $this->screen(streamUrl: 'phony://host/movie.mp4');
+
+        self::assertSame('', $this->streamUrlOf($screen), 'any scheme off the http(s) allow-list must be refused [playback-051]');
+    }
+
+    public function testHttpAndHttpsStreamUrlsStayOnTheSchemeAllowList(): void
+    {
+        [$plain] = $this->screen(streamUrl: 'http://srv/media/m1/stream');
+        self::assertSame('http://srv/media/m1/stream', $this->streamUrlOf($plain), 'http is an allow-listed media scheme');
+
+        [$tls] = $this->screen(streamUrl: 'https://cdn.srv/media/m1/stream?sig=1');
+        self::assertSame('https://cdn.srv/media/m1/stream?sig=1', $this->streamUrlOf($tls), 'https is an allow-listed media scheme');
+    }
 }
