@@ -203,6 +203,7 @@ diagnostics commands probe over HTTP with fixed timeouts (10 s in `doctor`,
 | `PHLIX_HUB_TOKEN` | — | `watch`: hub user access token used to mint relay tokens (the `--hub-token` flag was removed) |
 | `PHLIX_RELAY_TOKEN` | — | `watch`: ready-made relay token, skips minting (the `--relay-token` flag was removed) |
 | `PHLIX_SYNCPLAY_WS_SCHEME` | from config | Force the SyncPlay WebSocket dial scheme (`ws` or `wss`), overriding the https/http inference and the `syncplay_ws_scheme` config value; a malformed value refuses to start the service rather than dial silently |
+| `NO_MOTION` / `PHLIX_NO_ANIMATION` | unset | Reduced-motion opt-out — either variable set to any non-empty value other than `0`, `false`, `no` or `off` stops the loading-skeleton shimmer everywhere: every skeleton renders as a static placeholder and the app never arms the animation tick. `NO_MOTION` is the community-standard name and `PHLIX_NO_ANIMATION` its `PHLIX_`-namespaced twin; both are environment-only with no `config.json` counterpart (see the reduced-motion note under "Accessibility and basic terminals") |
 
 ## Languages
 
@@ -399,8 +400,14 @@ header brand and status hints emit plain text — while **content widgets**
 (rating stars, recommendation badges, card titles, the clear-rating mark,
 cast-avatar backgrounds) carry the historical palette. Under `NO_COLOR` those
 widget colours drop to attribute-only output too (the bold emphasis on stars,
-badges and the danger mark survives), so a screen reader still sees the same
-text and structure as everywhere else. A basic `TERM` is different: the
+badges and the danger mark survives). The honest statement about assistive
+tech is narrower: a screen reader consumes the character grid, not the
+styling, so on the plain text tiers it reads the same labels and layout with
+or without a palette — while every surviving cue (hue, bold, reverse video)
+remains a visual signal it never receives. The graphics poster tiers are
+visual-only by nature: `halfblock` shading and the sixel/kitty/iTerm2
+protocols paint posters as block glyphs or inline-image escapes that carry no
+readable text at all. A basic `TERM` is different: the
 full-window app is never colour-only-safe on a line-mode terminal, which is why
 `phlix run` refuses it outright rather than painting a degraded screen.
 `NO_COLOR` never triggers that refusal — it is a colour preference, not a
@@ -438,7 +445,10 @@ statement about what the terminal can draw.
   actually loading and stops the moment it is not, so an idle screen is
   perfectly still. The sweep is a position animation, not a colour one:
   `NO_COLOR` removes its palette but the band still moves while a list
-  loads, and there is no static-skeleton opt-out yet.
+  loads. A reduced-motion opt-out ships: set `NO_MOTION` or
+  `PHLIX_NO_ANIMATION` to any non-empty value other than `0`/`false`/`no`/
+  `off` and the shimmer never runs — every skeleton renders as a static
+  placeholder and the app does not arm the tick at all.
 
 ### Keybindings
 
