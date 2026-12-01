@@ -48,13 +48,11 @@ use Phlix\Console\Msg\SessionStartedMsg;
 use Phlix\Console\Msg\StreamLimitExceededMsg;
 use Phlix\Console\Msg\SiblingsLoadedMsg;
 use Phlix\Console\Msg\ShowToastMsg;
-use Phlix\Console\Msg\SubtitleDownloadedMsg;
 use Phlix\Console\Msg\SubtitleVttLoadedMsg;
 use Phlix\Console\Msg\SyncPlayDisconnectedMsg;
 use Phlix\Console\Msg\SyncPlayFailedMsg;
 use Phlix\Console\Msg\SyncPlayHostChangedMsg;
 use Phlix\Console\Msg\SyncPlayJoinedMsg;
-use Phlix\Console\Msg\SyncPlayLeftMsg;
 use Phlix\Console\Msg\SyncPlayMemberJoinedMsg;
 use Phlix\Console\Msg\SyncPlayMemberLeftMsg;
 use Phlix\Console\Msg\SyncPlayPlaybackCommandMsg;
@@ -534,9 +532,6 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         if ($msg instanceof SyncPlayJoinedMsg) {
             return $this->onSyncPlayJoined($msg->room);
         }
-        if ($msg instanceof SyncPlayLeftMsg) {
-            return $this->onSyncPlayLeft();
-        }
         if ($msg instanceof SyncPlayFailedMsg) {
             return $this->onSyncPlayFailed($msg->reason);
         }
@@ -582,21 +577,6 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
             // never rebuild, and playback keeps decoding at the pre-resize geometry.
             return $this->forwardToInner($msg);
         }
-        if ($msg instanceof SubtitleDownloadedMsg) {
-            // A new external subtitle was downloaded — invalidate the cached track
-            // list so the next toggleCaptions() call re-fetches the fresh list.
-            if ($msg->mediaId === $this->item->id) {
-                $next = clone $this;
-                $next->captionsFetched = false;
-                // Clear the parsed captions so the new track will be picked fresh.
-                $next->captions = null;
-
-                return [$next, null];
-            }
-
-            return [$this, null];
-        }
-
         return [$this, null];
     }
 
@@ -2366,20 +2346,6 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
                 ),
             ),
         )];
-    }
-
-    /** @return array{self, ?\Closure} */
-    private function onSyncPlayLeft(): array
-    {
-        $next = clone $this;
-        $next->syncPlayModal = null;
-        $next->syncPlayRoomName = null;
-        $next->syncPlayMemberCount = 0;
-        $next->syncPlayStatus = Lang::t('syncplay.status_not_in_group');
-
-        $this->syncPlayService->leaveRoom();
-
-        return [$next, null];
     }
 
     /**
