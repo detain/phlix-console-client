@@ -94,6 +94,37 @@ final class CoerceTest extends TestCase
         self::assertNull(Coerce::nint(false));
     }
 
+    public function testNintReturnsNullForNonFiniteNumerics(): void
+    {
+        // is_numeric('1e400') is true, but (int) of the INF it folds to via
+        // the cast is 0 on this build — non-finite numerics are absent, not zero.
+        self::assertNull(Coerce::nint('1e400'));
+        self::assertNull(Coerce::nint(1e400));
+        self::assertNull(Coerce::nint(INF));
+        self::assertNull(Coerce::nint(-INF));
+        self::assertNull(Coerce::nint(NAN));
+    }
+
+    public function testNintReturnsNullForOutOfRangeNumerics(): void
+    {
+        // Finite but beyond the int range: (int) would wrap silently
+        // ((int)1e30 is garbage), so they coerce to absent instead.
+        self::assertNull(Coerce::nint('1e19'));
+        self::assertNull(Coerce::nint(9.3e18));
+        self::assertNull(Coerce::nint('-1e30'));
+        // json_decode yields float 2^63 for integers past PHP_INT_MAX;
+        // casting that wraps to PHP_INT_MIN.
+        self::assertNull(Coerce::nint(json_decode('9223372036854775808')));
+    }
+
+    public function testNintCoercesBoundaryNumerics(): void
+    {
+        // The PHP_INT_MAX sentinel still lands exactly.
+        self::assertSame(PHP_INT_MAX, Coerce::nint('9223372036854775807'));
+        // The largest float below 2^63 is within range and casts without wrap.
+        self::assertSame(9223372036854774784, Coerce::nint(9223372036854774784.0));
+    }
+
     // ---- int ----
 
     public function testIntUsesDefaultWhenNull(): void
@@ -104,6 +135,22 @@ final class CoerceTest extends TestCase
     public function testIntUsesDefaultWhenEmpty(): void
     {
         self::assertSame(5, Coerce::int('', 5));
+    }
+
+    public function testIntUsesDefaultForNonFiniteNumeric(): void
+    {
+        // Pinned clamp: '1e400' passes is_numeric yet folds to INF — it must
+        // take the default, never the platform-dependent (int) overflow.
+        self::assertSame(0, Coerce::int('1e400'));
+        self::assertSame(7, Coerce::int('1e400', 7));
+    }
+
+    public function testIntUsesDefaultForBooleans(): void
+    {
+        // Doc-truth pin: int() never tolerated true|false (is_numeric excludes
+        // bools); callers wanting truthy coercion use bool().
+        self::assertSame(0, Coerce::int(true));
+        self::assertSame(9, Coerce::int(false, 9));
     }
 
     // ---- nfloat ----

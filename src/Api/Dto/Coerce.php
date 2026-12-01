@@ -57,17 +57,47 @@ final class Coerce
         return $string === '' ? null : $string;
     }
 
-    /** Coerce a numeric value to int, or null when absent/non-numeric. */
+    /**
+     * Coerce a numeric value to int, or null when absent, non-numeric, or too
+     * large to live in an int. Non-finite and out-of-range numerics never reach
+     * the (int) cast, which folds them silently: (int)'1e400' and (int)NAN are
+     * 0 on this build, (int)1e30 wraps to garbage, and a float holding exactly
+     * 2^63 (what json_decode yields for an integer over PHP_INT_MAX) casts to
+     * PHP_INT_MIN. Absent is the honest answer for a number that cannot fit.
+     * The rounding of the range test is float-wide, so a string spelling
+     * PHP_INT_MAX itself still coerces exactly (its float form sits on, not
+     * past, the boundary).
+     */
     public static function nint(mixed $value): ?int
     {
         if ($value === null || $value === '' || !is_numeric($value)) {
             return null;
         }
 
+        if (is_int($value)) {
+            return $value;
+        }
+
+        $number = (float) $value;
+        if (!is_finite($number) || $number < (float) PHP_INT_MIN || $number > (float) PHP_INT_MAX) {
+            return null;
+        }
+
+        if (is_float($value) && $number >= (float) PHP_INT_MAX) {
+            // (float)PHP_INT_MAX rounds up to 2^63, one past the int range;
+            // only a float-typed value can actually sit on it (an integral
+            // string saturates instead), and casting it wraps to PHP_INT_MIN.
+            return null;
+        }
+
         return (int) $value;
     }
 
-    /** Coerce to int with a default (server sends 0|1, "0"|"1", true|false). */
+    /**
+     * Coerce to int with a default (server sends 0|1, "0"|"1"). Booleans are
+     * not numeric and take the default — use {@see bool()} for truthy
+     * encodings.
+     */
     public static function int(mixed $value, int $default = 0): int
     {
         return self::nint($value) ?? $default;
