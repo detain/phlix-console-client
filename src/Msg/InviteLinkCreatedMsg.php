@@ -11,6 +11,10 @@ namespace Phlix\Console\Msg;
 
 use SugarCraft\Core\Msg;
 
+/**
+ * An invite link was created — carries the hub's link row for the screen to
+ * adopt into its list and reveal the shareable URL.
+ */
 final readonly class InviteLinkCreatedMsg implements Msg
 {
     /**
