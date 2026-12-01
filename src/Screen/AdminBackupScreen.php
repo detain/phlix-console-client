@@ -43,7 +43,8 @@ use SugarCraft\Forms\Form;
  * Actions operate on the selected backup or the schedule: `c` create (with an
  * optional inline label via a sugar-forms input — empty allowed → null), `x`
  * delete (a y/n confirm), `R` restore (a STRONG confirm whose prompt warns it
- * OVERWRITES current data — only `y` performs it), `s` upload to S3 (a y/n
+ * OVERWRITES current data — it fires only after the word `restore` is typed,
+ * never on a reflex `y`), `s` upload to S3 (a y/n
  * confirm), `e` edit the schedule (a small two-field numeric sugar-forms form,
  * each validated > 0), `r` refresh. On success the server `message` is toasted
  * and the list (and schedule, when changed) refetched; on failure the server
@@ -268,6 +269,28 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
     /** @return array{self, ?\Closure} */
     private function handleConfirmKey(KeyMsg $msg, BackupPendingAction $pending): array
     {
+        // [review console__admin #009] Restore is destructive: a bare 'y' must
+        // not perform an overwrite-restore. It is confirmed by typing the fixed
+        // word 'restore' — the AdminLibrariesScreen delete-all /
+        // LibraryPendingAction idiom.
+        if ($pending->action === self::ACTION_RESTORE) {
+            // Modifier-free typing only [M-CONSOLE-65 / CONSOLIDATED M16]:
+            // ctrl/alt combos carry commands, not text.
+            if ($msg->type === KeyType::Char && $msg->rune !== '' && !$msg->ctrl && !$msg->alt) {
+                $next = $pending->withTyped($msg->rune);
+                if ($next->isConfirmed()) {
+                    return $this->fire($next);
+                }
+
+                return [$this->withPending($next), null];
+            }
+            if ($msg->type === KeyType::Escape) {
+                return [$this->cancelPending(), null];
+            }
+
+            return [$this, null];
+        }
+
         if ($msg->type === KeyType::Char && $msg->rune === 'y') {
             return $this->fire($pending);
         }
@@ -477,6 +500,15 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
     {
         $next = clone $this;
         $next->pending = new BackupPendingAction($action, $backup);
+
+        return $next;
+    }
+
+    /** Swap in a new immutable version of the armed confirm (typed-word growth). */
+    private function withPending(BackupPendingAction $pending): self
+    {
+        $next = clone $this;
+        $next->pending = $pending;
 
         return $next;
     }

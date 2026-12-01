@@ -350,7 +350,7 @@ final class AdminBackupScreenTest extends TestCase
         self::assertSame(ToastType::Error, $this->firstToast($this->collectCmd($batch))->type);
     }
 
-    // ---- restore STRONG confirm ----------------------------------------
+    // ---- restore STRONG confirm (typed word, phlix-console-admin-009) --
 
     public function testRArmsAStrongRestoreConfirmThatWarnsOfOverwrite(): void
     {
@@ -362,10 +362,12 @@ final class AdminBackupScreenTest extends TestCase
         $view = $armed->view();
         self::assertStringContainsString("Restore 'nightly'?", $view);
         self::assertStringContainsString('OVERWRITES current data', $view);
-        self::assertStringContainsString('(y/n)', $view);
+        // [phlix-console-admin-009] the gate is a typed word, not (y/n).
+        self::assertStringContainsString("Type 'restore' to confirm", $view);
+        self::assertStringNotContainsString('(y/n)', $view, 'a destructive restore must not offer the reflex y/n gate');
     }
 
-    public function testRestoreYPerformsIt(): void
+    public function testRestoreTypedWordPerformsIt(): void
     {
         $transport = (new FakeTransport())
             ->json(200, $this->backupsEnvelope())
@@ -376,8 +378,18 @@ final class AdminBackupScreenTest extends TestCase
         $screen = $this->loaded($transport);
 
         [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'R'));
-        [$busy, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'y'));
+
+        // Everything but the final rune: still armed, nothing fired.
+        $partial = $this->type($armed, 'restor');
+        self::assertInstanceOf(AdminBackupScreen::class, $partial);
+        self::assertFalse($partial->isBusy());
+        self::assertSame('restor', $partial->pendingAction()?->typed);
+        self::assertSame(2, $transport->requestCount(), 'no request until the whole word is typed');
+
+        // The instant the word matches, restore fires.
+        [$busy, $cmd] = $partial->update(new KeyMsg(KeyType::Char, 'e'));
         self::assertTrue($busy->isBusy());
+        self::assertNull($busy->pendingAction(), 'a confirmed restore clears the pending action');
 
         $done = $this->runCmd($cmd);
         self::assertInstanceOf(AdminBackupActionDoneMsg::class, $done);
@@ -385,15 +397,48 @@ final class AdminBackupScreenTest extends TestCase
         self::assertStringContainsString('/api/v1/admin/backup/b-1/restore', $transport->requestAt(2)['url']);
     }
 
-    public function testRestoreNCancelsWithoutFiring(): void
+    public function testRestoreBareYNoLongerFires(): void
     {
-        // n must cancel and never hit the restore endpoint.
+        // [phlix-console-admin-009] the acceptance law: a reflex 'y' must never
+        // execute an overwrite-restore; it only lands in the typed buffer.
+        $transport = $this->loadTransport();
+        $screen = $this->loaded($transport);
+
+        [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'R'));
+        [$afterY, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'y'));
+
+        self::assertNull($cmd, 'a bare y on the restore confirm fires nothing');
+        self::assertFalse($afterY->isBusy());
+        self::assertSame('y', $afterY->pendingAction()?->typed, 'y is just a typed character now');
+        self::assertSame(2, $transport->requestCount(), 'no restore request was made');
+    }
+
+    public function testRestoreWrongWordNeverFires(): void
+    {
+        $transport = $this->loadTransport();
+        $screen = $this->loaded($transport);
+
+        [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'R'));
+        // 'restorx' fills the 7-char buffer; further keys cannot repair it.
+        $wrong = $this->type($armed, 'restorxe');
+        self::assertInstanceOf(AdminBackupScreen::class, $wrong);
+        self::assertFalse($wrong->isBusy());
+        self::assertSame('restorx', $wrong->pendingAction()?->typed, 'the buffer caps at the word length');
+        self::assertSame(2, $transport->requestCount(), 'a wrong word fires nothing');
+    }
+
+    public function testRestoreTypedBufferIgnoresModifierChords(): void
+    {
+        // [M-CONSOLE-65 / CONSOLIDATED M16] ctrl/alt chords carry commands,
+        // not text — they must never type into the confirmation buffer.
         $screen = $this->loaded($this->loadTransport());
         [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'R'));
 
-        [$cancelled, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'n'));
-        self::assertNull($cmd, 'n on a restore confirm fires nothing');
-        self::assertNull($cancelled->pendingAction());
+        foreach (str_split('restore') as $rune) {
+            [$armed] = $armed->update(new KeyMsg(KeyType::Char, $rune, ctrl: true));
+        }
+
+        self::assertSame('', $armed->pendingAction()?->typed, 'ctrl chords must not fill the restore buffer');
     }
 
     public function testRestoreEscCancelsWithoutFiring(): void
@@ -426,7 +471,9 @@ final class AdminBackupScreenTest extends TestCase
         $screen = $this->loaded($transport);
 
         [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'R'));
-        [$busy, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'y'));
+        // Arm through the partial word, then the final rune fires the restore.
+        $partial = $this->type($armed, 'restor');
+        [$busy, $cmd] = $partial->update(new KeyMsg(KeyType::Char, 'e'));
         $failed = $this->runCmd($cmd);
         self::assertInstanceOf(AdminBackupActionFailedMsg::class, $failed);
         self::assertSame('Checksum mismatch', $failed->message);
@@ -600,7 +647,7 @@ final class AdminBackupScreenTest extends TestCase
         $screen = $this->loaded($transport);
 
         [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'R'));
-        [$busy] = $armed->update(new KeyMsg(KeyType::Char, 'y'));
+        $busy = $this->type($armed, 'restore');
         self::assertTrue($busy->isBusy());
 
         [$still, $cmd] = $busy->update(new KeyMsg(KeyType::Char, 'x'));
@@ -738,7 +785,7 @@ final class AdminBackupScreenTest extends TestCase
         $screen = $this->loaded($transport);
 
         [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'R'));
-        [$busy] = $armed->update(new KeyMsg(KeyType::Char, 'y'));
+        $busy = $this->type($armed, 'restore');
 
         self::assertTrue($busy->isBusy());
         self::assertStringContainsString('Working', $busy->view());

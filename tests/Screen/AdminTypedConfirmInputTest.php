@@ -19,6 +19,10 @@ namespace Phlix\Console\Tests\Screen;
 
 use Phlix\Console\Api\Admin\AdminClient;
 use Phlix\Console\Api\ApiClient;
+use Phlix\Console\Api\Dto\Admin\Backup;
+use Phlix\Console\Api\Dto\Admin\BackupSchedule;
+use Phlix\Console\Msg\AdminBackupsLoadedMsg;
+use Phlix\Console\Screen\AdminBackupScreen;
 use Phlix\Console\Screen\AdminPluginUpdateScreen;
 use Phlix\Console\Screen\AdminServerRestartScreen;
 use Phlix\Console\Tests\Api\FakeTransport;
@@ -250,5 +254,59 @@ final class AdminTypedConfirmInputTest extends TestCase
     private function adminClientWith(FakeTransport $transport): AdminClient
     {
         return new AdminClient(new ApiClient('https://srv', $transport));
+    }
+
+    // ---- the backup restore typed buffer [phlix-console-admin-009] ------
+    //
+    // Restore moved from a reflex y/n gate to the family typed-word law: the
+    // buffer grows on plain runes only, caps at len('restore') = 7 CODEPOINTS,
+    // and the word fires the moment it matches. Same codepoint law as the two
+    // admin screens above, now extended to the pending-action family seat this
+    // screen adopted.
+
+    /** A loaded backup screen with the destructive restore confirm armed. */
+    private function armedRestoreScreen(): AdminBackupScreen
+    {
+        $screen = new AdminBackupScreen($this->adminClient(), cols: 120, rows: 40);
+        [$loaded] = $screen->update(new AdminBackupsLoadedMsg(
+            [new Backup('b-1', 'nightly', '2026-06-26 12:00:00', 1048576, false)],
+            new BackupSchedule(7, 5, null),
+        ));
+        [$armed] = $loaded->update(new KeyMsg(KeyType::Char, 'R'));
+
+        return $armed;
+    }
+
+    public function testTheRestoreConfirmBufferCountsCodepointsNotBytes(): void
+    {
+        $screen = $this->armedRestoreScreen();
+
+        // Six 3-byte runes: byte math (strlen >= 7) would have stopped at 3;
+        // the codepoint cap keeps all six.
+        foreach (self::RUNES as $rune) {
+            [$screen] = $screen->update(new KeyMsg(KeyType::Char, $rune));
+        }
+        // A seventh codepoint exactly fills the cap; an eighth is refused.
+        [$screen] = $screen->update(new KeyMsg(KeyType::Char, '品'));
+        [$screen] = $screen->update(new KeyMsg(KeyType::Char, '猫'));
+
+        self::assertSame('上海猫空茶水品', $screen->pendingAction()?->typed);
+        self::assertStringContainsString("Type 'restore' to confirm: 上海猫空茶水品", $screen->view());
+    }
+
+    public function testChordsNeverTypeIntoTheRestoreConfirmation(): void
+    {
+        // Both modifier families in one pass: ctrl chords (M16 idiom) and alt
+        // chords must never feed the destructive buffer.
+        $screen = $this->armedRestoreScreen();
+
+        foreach (str_split('restore') as $rune) {
+            [$screen] = $screen->update(new KeyMsg(KeyType::Char, $rune, ctrl: true));
+        }
+        foreach (str_split('restore') as $rune) {
+            [$screen] = $screen->update(new KeyMsg(KeyType::Char, $rune, alt: true));
+        }
+
+        self::assertSame('', $screen->pendingAction()?->typed, 'modifier chords must not fill the restore confirm buffer');
     }
 }
