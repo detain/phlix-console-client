@@ -23,8 +23,13 @@ use Phlix\Console\Screen\AdminPluginUpdateScreen;
 use Phlix\Console\Screen\AdminServerRestartScreen;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
+use React\EventLoop\StreamSelectLoop;
 use SugarCraft\Core\KeyType;
+use SugarCraft\Core\Model;
 use SugarCraft\Core\Msg\KeyMsg;
+use SugarCraft\Core\Program;
+use SugarCraft\Core\ProgramOptions;
+use SugarCraft\Core\Util\Ansi;
 
 final class AdminTypedConfirmInputTest extends TestCase
 {
@@ -171,5 +176,79 @@ final class AdminTypedConfirmInputTest extends TestCase
         }
 
         self::assertSame('', $this->typed($screen), 'alt+letter chords must not fill the update confirm buffer');
+    }
+
+    // ---- accept/reject through a real Program [phlix-console-admin-001] ----
+    //
+    // The typed-confirm gate above hands update() a Cmd on acceptance. Until
+    // the S-admin-01 cure that Cmd was a bare closure returning a raw
+    // PromiseInterface; Program::scheduleCmd does `dispatch($cmd())` with a
+    // `dispatch(Msg $msg)` parameter under strict_types, so confirming the
+    // restart TypeError'd inside the future-tick queue and killed the client —
+    // no test drove this Cmd through the Program, so the suite stayed green on
+    // the crashing path. These two tests run the WHOLE flow through a real
+    // Program (scheduleCmd -> AsyncCmd -> promise -> dispatch), the CON-S6
+    // idiom, and fail with exactly that TypeError if the wrap is removed.
+
+    public function testAcceptedRestartTravelsThroughARealProgramWithoutTypeErrors(): void
+    {
+        $transport = (new FakeTransport())->json(200, ['success' => true, 'message' => 'Restart signal sent']);
+        $final = $this->runRestartThroughProgram($transport, 'restart');
+
+        self::assertSame(1, $transport->requestCount(), 'the accepted restart fired exactly one API call');
+        self::assertSame('POST', $transport->lastRequest()['method']);
+        self::assertStringContainsString('/api/v1/admin/restart', $transport->lastRequest()['url']);
+
+        $view = Ansi::strip($final->view());
+        self::assertStringContainsString('The restart was accepted', $view, 'the ack must surface through the Program as operator-outcome copy [phlix-console-admin-055]');
+        self::assertStringNotContainsString('cycling', $view);
+    }
+
+    public function testRejectedRestartNeverTouchesTheRailThroughARealProgram(): void
+    {
+        $transport = (new FakeTransport())->json(200, ['success' => true, 'message' => 'Restart signal sent']);
+        $final = $this->runRestartThroughProgram($transport, 'restarx');
+
+        self::assertSame(0, $transport->requestCount(), 'a wrong confirmation word must never touch the restart rail');
+        self::assertStringContainsString("Type 'restart'", Ansi::strip($final->view()), 'the gate stays armed after a rejected word');
+    }
+
+    /**
+     * Drive 'r', type $word, Enter through a real Program and return the final
+     * model (CON-S6 harness: StreamSelectLoop + select()able socket-pair input
+     * + memory-stream output).
+     */
+    private function runRestartThroughProgram(FakeTransport $transport, string $word): Model
+    {
+        $screen = new AdminServerRestartScreen($this->adminClientWith($transport));
+
+        $loop = new StreamSelectLoop();
+        // select()able input (a memory stream is not): one end of a socket pair.
+        $pair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP)
+            ?: throw new \RuntimeException('socket pair unavailable');
+        $program = new Program($screen, new ProgramOptions(
+            input: $pair[0],
+            output: fopen('php://memory', 'r+') ?: throw new \RuntimeException('memory stream unavailable'),
+            loop: $loop,
+            windowSize: ['cols' => 100, 'rows' => 30],
+        ));
+
+        $program->send(new KeyMsg(KeyType::Char, 'r'));
+        foreach (str_split($word) as $rune) {
+            $program->send(new KeyMsg(KeyType::Char, $rune));
+        }
+        $program->send(new KeyMsg(KeyType::Enter));
+        $loop->addTimer(0.3, static fn () => $program->quit());
+
+        $final = $program->run();
+        fclose($pair[0]);
+        fclose($pair[1]);
+
+        return $final;
+    }
+
+    private function adminClientWith(FakeTransport $transport): AdminClient
+    {
+        return new AdminClient(new ApiClient('https://srv', $transport));
     }
 }

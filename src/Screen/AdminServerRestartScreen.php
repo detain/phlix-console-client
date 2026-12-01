@@ -88,7 +88,11 @@ final class AdminServerRestartScreen implements Breadcrumbed, Themed
 
     private function restartCmd(): \Closure
     {
-        return function (): \React\Promise\PromiseInterface {
+        // Cmd::promise wraps the chain as an AsyncCmd (a Msg); a bare closure
+        // returning the promise would be handed to the Program, dispatched as a
+        // Msg, and TypeError inside the future-tick queue — killing the client
+        // the moment the operator confirms the restart [phlix-console-admin-001].
+        return Cmd::promise(function (): \React\Promise\PromiseInterface {
             return $this->admin->restartServer()->then(
                 static fn (string $message): Msg => new AdminServerRestartDoneMsg($message),
                 static function (\Throwable $e): \React\Promise\PromiseInterface {
@@ -99,7 +103,7 @@ final class AdminServerRestartScreen implements Breadcrumbed, Themed
                     );
                 },
             );
-        };
+        });
     }
 
     /** @return array{self, ?\Closure} */
@@ -201,7 +205,7 @@ final class AdminServerRestartScreen implements Breadcrumbed, Themed
         if ($this->restarting || $this->ack !== null) {
             $ack = $this->ack ?? 'Restart signal sent.';
 
-            return "\n  {$ack}\n\n  The server acknowledged the restart signal. Workers are cycling now; the master itself never stopped.\n\n  Press Esc to close this screen.";
+            return "\n  {$ack}\n\n  The restart was accepted; the service is briefly unavailable as it reloads; this console stays connected.\n\n  Press Esc to close this screen.";
         }
         if ($this->error !== null) {
             return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  Press r to retry.";
@@ -212,7 +216,7 @@ final class AdminServerRestartScreen implements Breadcrumbed, Themed
             '',
             '  ' . $accent->render('Press r') . ' to restart the server.',
             '  This will interrupt all active streams.',
-            '  A graceful reload re-forks the workers after in-flight requests drain.',
+            '  The reload waits for in-flight requests to finish; the service is briefly unavailable.',
         ];
 
         return implode("\n", $lines);
