@@ -14,15 +14,20 @@ use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Msg\SyncPlayDisconnectedMsg;
 use Phlix\Console\Msg\SyncPlayFailedMsg;
 use Phlix\Console\Msg\SyncPlayGroupStateMsg;
+use Phlix\Console\Msg\SyncPlayGroupsLoadedMsg;
 use Phlix\Console\Msg\SyncPlayJoinedMsg;
 use Phlix\Console\Msg\SyncPlayHostChangedMsg;
 use Phlix\Console\Msg\SyncPlayMemberJoinedMsg;
+use Phlix\Console\Msg\SyncPlayMemberLeftMsg;
 use Phlix\Console\Msg\SyncPlayPlaybackCommandMsg;
 use Phlix\Console\Screen\PlayerScreen;
 use Phlix\Console\Tests\Api\FakeTransport;
+use Phlix\Console\Ui\SyncPlayModal;
 use PHPUnit\Framework\TestCase;
 use SugarCraft\Core\Msg;
+use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
+use SugarCraft\Core\KeyType;
 
 /**
  * Tests that SyncPlay callbacks registered in PlayerScreen produce the expected messages.
@@ -486,5 +491,175 @@ final class PlayerScreenSyncPlayTest extends TestCase
         $msg = $cmd();
         $this->assertInstanceOf(ShowToastMsg::class, $msg);
         $this->assertSame('SyncPlay: boom', $msg->message);
+    }
+
+    // ---- Member-count law (S-playback-08 / phlix-console-playback-020) -----
+
+    /**
+     * Drive a server-shaped frame through the service's real wire path.
+     *
+     * @param array<string, mixed> $frame
+     */
+    private function dispatchFrame(PlayerScreen $screen, array $frame): void
+    {
+        $ref = new \ReflectionClass($screen);
+        $svc = $ref->getProperty('syncPlayService');
+        $svc->setAccessible(true);
+        /** @var SyncPlayService $service */
+        $service = $svc->getValue($screen);
+
+        $handle = new \ReflectionMethod($service, 'handleMessage');
+        $handle->setAccessible(true);
+        $handle->invoke($service, json_encode($frame, JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * @param array<string, array<string, mixed>> $members keyed by session id
+     * @return array<string, mixed>
+     */
+    private function groupStateFrame(array $members, int $memberCount): array
+    {
+        return [
+            'type' => 'syncplay_group_state',
+            'protocol_version' => 1,
+            'group' => [
+                'members' => $members,
+                'host_id' => array_key_first($members),
+                'member_count' => $memberCount,
+            ],
+        ];
+    }
+
+    /**
+     * Roster-rebuild-before-diff law: handleGroupState replaces $members
+     * BEFORE it diffs and fires onMemberLeft, so when the UI sees a
+     * SyncPlayMemberLeftMsg the authoritative getMemberCount() already
+     * excludes the leaver. The handler must read the count plain (like the
+     * joined/group-state handlers): the old `max(1, getMemberCount() - 1)`
+     * subtracted a second time, rendering N-2 after one departure.
+     * [review console__playback-020]
+     */
+    public function testMemberLeftHandlerReadsTheRebuiltRosterCount(): void
+    {
+        $screen = $this->createScreen();
+
+        // The post-departure roster (A, B remain; C left) is what the service
+        // holds by the time a member-left event reaches the screen.
+        $this->dispatchFrame($screen, $this->groupStateFrame([
+            'member-a' => ['id' => 'member-a', 'name' => 'Alice', 'is_host' => true],
+            'member-b' => ['id' => 'member-b', 'name' => 'Bob', 'is_host' => false],
+        ], 2));
+
+        // Drain the seeded group-state event: overlay shows 2 members.
+        [$two] = $screen->update(new WindowSizeMsg(80, 24));
+        $this->assertSame(2, $two->syncPlayMemberCount());
+
+        // The departure-diff event lands on top of the rebuilt roster: the
+        // count must stay 2, never drop to 1.
+        [$after] = $two->update(new SyncPlayMemberLeftMsg('member-c'));
+        $this->assertSame(
+            2,
+            $after->syncPlayMemberCount(),
+            'a 2-member roster renders 2 after one member left',
+        );
+    }
+
+    /**
+     * Full wire sequence: 3 members, then a state frame with 2 — the pair of
+     * events handleGroupState queues (member-left, then group-state) must
+     * settle on the authoritative count, whatever order they drain in.
+     */
+    public function testMemberLeftViaWireSettlesOnRebuiltRosterCount(): void
+    {
+        $screen = $this->createScreen();
+
+        $this->dispatchFrame($screen, $this->groupStateFrame([
+            'member-a' => ['id' => 'member-a', 'name' => 'Alice', 'is_host' => true],
+            'member-b' => ['id' => 'member-b', 'name' => 'Bob', 'is_host' => false],
+            'member-c' => ['id' => 'member-c', 'name' => 'Cleo', 'is_host' => false],
+        ], 3));
+        [$three] = $screen->update(new WindowSizeMsg(80, 24));
+        $this->assertSame(3, $three->syncPlayMemberCount());
+
+        $this->dispatchFrame($three, $this->groupStateFrame([
+            'member-a' => ['id' => 'member-a', 'name' => 'Alice', 'is_host' => true],
+            'member-b' => ['id' => 'member-b', 'name' => 'Bob', 'is_host' => false],
+        ], 2));
+        [$after] = $three->update(new WindowSizeMsg(80, 24));
+        $this->assertSame(2, $after->syncPlayMemberCount());
+    }
+
+    // ---- Late group-list vs the create form (S-playback-08 / playback-036) --
+
+    /**
+     * A slow-server SyncPlayGroupsLoadedMsg used to replace the modal
+     * unconditionally — landing while the user typed a room name wiped the
+     * half-filled creation form. The refresh may only touch the rooms-list
+     * view; every other state (create form, join in flight, visible error)
+     * must survive the late response. [review console__playback-036]
+     */
+    public function testGroupsLoadedPreservesHalfTypedRoomName(): void
+    {
+        // Seed the modal exactly as openSyncPlayModal() builds it on 'y';
+        // the key path behind the ready-gate is out of scope here, and
+        // handleKey captures every keystroke once a modal is open.
+        $screen = $this->withModal($this->createScreen(), SyncPlayModal::open([], 80, 24));
+        $this->assertSame(0, $this->modal($screen)->state());
+        $listed = $screen;
+
+        // Cursor starts on "Create new room": Enter enters the name form.
+        [$form] = $listed->update(new KeyMsg(KeyType::Enter));
+        $this->assertSame(1, $this->modal($form)->state());
+
+        // Type half a room name.
+        $typed = $form;
+        foreach (['M', 'o', 'v', 'i', 'e'] as $rune) {
+            [$typed] = $typed->update(new KeyMsg(KeyType::Char, $rune));
+        }
+        $this->assertSame('Movie', $this->modal($typed)->roomName());
+
+        // The late list response lands mid-typing.
+        [$after] = $typed->update(new SyncPlayGroupsLoadedMsg([
+            new SyncPlayGroup('r1', 'Some Public Room', true, 4),
+        ]));
+
+        $preserved = $this->modal($after);
+        $this->assertSame(1, $preserved->state(), 'still on the create form');
+        $this->assertSame('Movie', $preserved->roomName(), 'the half-typed room name survives');
+
+        // The gate must not invert: on the list view the refresh still lands.
+        [$refreshed] = $listed->update(new SyncPlayGroupsLoadedMsg([
+            new SyncPlayGroup('r1', 'Some Public Room', true, 4),
+        ]));
+        $listModal = $this->modal($refreshed);
+        $this->assertSame(0, $listModal->state());
+        $this->assertCount(1, $listModal->rooms(), 'the list view still refreshes');
+    }
+
+    /**
+     * Read the private syncPlayModal off a (possibly cloned) screen model.
+     */
+    private function modal(PlayerScreen $screen): SyncPlayModal
+    {
+        $ref = new \ReflectionClass($screen);
+        $p = $ref->getProperty('syncPlayModal');
+        $p->setAccessible(true);
+        $modal = $p->getValue($screen);
+        $this->assertInstanceOf(SyncPlayModal::class, $modal);
+
+        return $modal;
+    }
+
+    /**
+     * Seed the private syncPlayModal on a fresh screen model.
+     */
+    private function withModal(PlayerScreen $screen, SyncPlayModal $modal): PlayerScreen
+    {
+        $ref = new \ReflectionClass($screen);
+        $p = $ref->getProperty('syncPlayModal');
+        $p->setAccessible(true);
+        $p->setValue($screen, $modal);
+
+        return $screen;
     }
 }

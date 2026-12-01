@@ -2313,6 +2313,15 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
             return [$this, null];
         }
 
+        // Refresh only on the rooms-list view. The list load is async, so a
+        // late SyncPlayGroupsLoadedMsg from a slow server used to replace the
+        // modal unconditionally — wiping a half-typed room name, a join in
+        // flight (state 2) or an error the user is still reading (state 3).
+        // [review console__playback-036]
+        if ($this->syncPlayModal->state() !== 0) {
+            return [$this, null];
+        }
+
         $next = clone $this;
         $next->syncPlayModal = SyncPlayModal::open($rooms, $this->cols, $this->rows);
 
@@ -2390,7 +2399,13 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     private function onSyncPlayMemberLeft(string $memberId): array
     {
         $next = clone $this;
-        $next->syncPlayMemberCount = max(1, $this->syncPlayService->getMemberCount() - 1);
+        // Read the authoritative roster plain, like the joined/group-state
+        // handlers: handleGroupState rebuilds the members list BEFORE it
+        // diffs and fires this callback, so getMemberCount() already
+        // excludes the leaver — the old `max(1, count - 1)` subtracted a
+        // second time and an N-member roster rendered N-2 after one
+        // departure. [review console__playback-020]
+        $next->syncPlayMemberCount = $this->syncPlayService->getMemberCount();
         $next->syncPlayStatus = $this->syncPlayService->getSyncStatus();
 
         return [$next, null];
