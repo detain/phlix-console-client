@@ -200,6 +200,14 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     private ?string $transcodeJob = null;
     private ?float $transcodeProgress = null;
     /**
+     * The first prepare-failure sentence that armed the transcode fallback.
+     * Rendered alongside the fallback state, and folded ahead of the final
+     * error when the fallback also fails, so the specific codec/fault reason
+     * is never hidden behind the generic transcode wording
+     * [review phlix-console-playback-061].
+     */
+    private ?string $prepareFailureReason = null;
+    /**
      * The ABR ladder rungs the active transcode exposes (highest-first), or []
      * for a direct-played / legacy item with no per-rung choice.
      *
@@ -682,6 +690,11 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
             $body = $this->transcoding
                 ? sprintf("\n  Preparing playback (transcoding… %d%%)", (int) round($this->transcodeProgress ?? 0.0))
                 : "\n  Preparing playback…";
+            if ($this->prepareFailureReason !== null) {
+                // Keep the direct-play diagnostic on screen while the fallback runs
+                // [review phlix-console-playback-061]; budget it like the error line.
+                $body .= "\n  " . Truncate::withEllipsis($this->prepareFailureReason, $this->cols - 6);
+            }
 
             return Chrome::frame($this->item->name, $body, 'Esc  back', $this->cols, $this->rows, theme: $this->theme());
         }
@@ -1334,6 +1347,10 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
      * (the file may have a codec/container ffmpeg here can't direct-play);
      * thereafter (or if the transcode path also fails) show the error.
      *
+     * The first failure sentence is retained on the fallback screen and folded
+     * into the final error, so the specific reason stays visible through the
+     * generic transcode path [review phlix-console-playback-061].
+     *
      * @return array{self, ?\Closure}
      */
     private function onPrepareFailed(string $reason): array
@@ -1342,11 +1359,12 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
             $next = clone $this;
             $next->transcodeTried = true;
             $next->transcoding = true;
+            $next->prepareFailureReason = $reason;
 
             return [$next, $this->startTranscodeCmd()];
         }
 
-        return [$this->withError($reason), null];
+        return [$this->withError($this->withPrepareFailure($reason)), null];
     }
 
     private function startTranscodeCmd(): \Closure
@@ -1413,7 +1431,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     private function onTranscodeStatus(TranscodeJob $job): array
     {
         if ($job->isFailed()) {
-            return [$this->withError(self::PREPARE_FAILED), null];
+            return [$this->withError($this->withPrepareFailure(self::PREPARE_FAILED)), null];
         }
 
         $next = clone $this;
@@ -1837,6 +1855,9 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         $next->qualityMenu = null;
         $next->selectedQuality = $menu->isAuto() ? null : $rendition?->id;
         $next->inner = null; // show "Preparing…" while the new quality spins up
+        // A user-initiated rebuild is a fresh prepare — the fallback
+        // diagnostic no longer describes what the screen is waiting for.
+        $next->prepareFailureReason = null;
         $next->pendingSeek = ($position !== null && $position > self::RESUME_FLOOR) ? $position : null;
 
         return [$next, $this->buildPlayerCmd($target)];
@@ -2698,6 +2719,23 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         $next->error = $error;
 
         return $next;
+    }
+
+    /**
+     * Fold the retained first prepare-failure sentence ahead of a
+     * fallback-path error so BOTH render — the generic transcode wording on
+     * its own would erase the diagnostic [review phlix-console-playback-061].
+     * A no-op when nothing was retained, or when the incoming reason already
+     * carries it (a repeated failure with the same sentence).
+     */
+    private function withPrepareFailure(string $reason): string
+    {
+        $first = $this->prepareFailureReason;
+        if ($first === null || $first === '' || str_contains($reason, $first)) {
+            return $reason;
+        }
+
+        return $first . ' ' . $reason;
     }
 
     // ---- accessors (for tests) ----------------------------------------

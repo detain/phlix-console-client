@@ -424,6 +424,63 @@ final class PlayerScreenTest extends TestCase
         self::assertStringContainsString('Could not prepare this title for playback.', $next->view());
     }
 
+    /**
+     * phlix-console-playback-061: the specific direct-play failure sentence
+     * must stay visible through the transcode fallback — rendered alongside
+     * the fallback state, and folded ahead of the canonical transcode sentence
+     * when the fallback itself fails — instead of being erased behind it.
+     */
+    public function testPrepareFailureReasonStaysVisibleThroughTheTranscodeFallback(): void
+    {
+        [$screen] = $this->screen();
+
+        // Direct-play prepare fails with a specific reason → the fallback arms.
+        [$fallback] = $screen->update(new PlayerPrepareFailedMsg('Could not start playback.'));
+        self::assertTrue($fallback->isTranscoding(), 'the fallback switched to the transcode path');
+
+        // The preparing render carries BOTH sentences: fallback state + first reason.
+        $view = $fallback->view();
+        self::assertStringContainsString('Preparing playback', $view);
+        self::assertStringContainsString(
+            'Could not start playback.',
+            $view,
+            'the first prepare-failure reason stays visible during the fallback',
+        );
+
+        // A failed transcode job keeps BOTH sentences in the final error,
+        // first reason leading, canonical transcode sentence following.
+        [$failed] = $fallback->update(new TranscodeStatusMsg(new TranscodeJob('j1', 'failed', '', 0.0, false)));
+        self::assertSame(
+            'Could not start playback. Could not prepare this title for playback.',
+            $failed->error(),
+        );
+    }
+
+    /**
+     * The rejected transcode START (second PlayerPrepareFailedMsg arm) folds
+     * the retained reason the same way; and with nothing retained the
+     * canonical sentence renders alone (idempotence of the fold).
+     */
+    public function testRejectedTranscodeStartStillCarriesTheFirstReason(): void
+    {
+        [$screen] = $this->screen();
+        [$fallback] = $screen->update(new PlayerPrepareFailedMsg('This title has no playable source.'));
+
+        [$failed] = $fallback->update(new PlayerPrepareFailedMsg('Could not prepare this title for playback.'));
+        self::assertSame(
+            'This title has no playable source. Could not prepare this title for playback.',
+            $failed->error(),
+        );
+
+        // A repeated failure with the SAME sentence does not double it up.
+        [$repeat] = $failed->update(new PlayerPrepareFailedMsg('Could not prepare this title for playback.'));
+        self::assertSame(
+            'This title has no playable source. Could not prepare this title for playback.',
+            $repeat->error(),
+            'the fold is idempotent',
+        );
+    }
+
     public function testFactoryFailureBecomesAPrepareFailure(): void
     {
         $factory = static fn (string $url, int $c, int $r): Player => throw new \RuntimeException('ffmpeg missing');
