@@ -29,6 +29,7 @@ return [
 
     // ---- Errors (shared failure surface — ExceptionSentences) ------
     'errors.network' => 'Impossible de joindre le serveur. Vérifiez l’URL et votre connexion.',
+    'errors.invalid_response' => 'Le serveur a renvoyé une réponse invalide. Veuillez réessayer.',
     'errors.unexpected' => 'Une erreur est survenue. Consultez le journal pour plus de détails.',
 
     // ---- RecommendationsScreen ----------------------------------------

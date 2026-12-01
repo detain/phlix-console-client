@@ -29,6 +29,7 @@ return [
 
     // ---- Errors (shared failure surface — ExceptionSentences) ------
     'errors.network' => 'Impossibile contattare il server. Controlla l’URL e la connessione.',
+    'errors.invalid_response' => 'Il server ha restituito una risposta non valida. Riprova.',
     'errors.unexpected' => 'Qualcosa è andato storto. Controlla il log per i dettagli.',
 
     // ---- RecommendationsScreen ----------------------------------------

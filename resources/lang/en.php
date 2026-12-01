@@ -26,6 +26,7 @@ return [
 
     // ---- Errors (shared failure surface — ExceptionSentences) ------
     'errors.network' => 'Could not reach the server. Check the URL and your connection.',
+    'errors.invalid_response' => 'The server sent a malformed response. Please try again.',
     'errors.unexpected' => 'Something went wrong. Check the log for details.',
 
     // ---- RecommendationsScreen ----------------------------------------

@@ -29,6 +29,7 @@ return [
 
     // ---- Errors (shared failure surface — ExceptionSentences) ------
     'errors.network' => 'Der Server ist nicht erreichbar. Prüfe die URL und deine Netzwerkverbindung.',
+    'errors.invalid_response' => 'Der Server hat eine fehlerhafte Antwort gesendet. Bitte versuche es erneut.',
     'errors.unexpected' => 'Etwas ist schiefgelaufen. Details stehen im Protokoll.',
 
     // ---- RecommendationsScreen ----------------------------------------

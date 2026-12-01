@@ -34,6 +34,7 @@ return [
 
     // ---- Errors (shared failure surface — ExceptionSentences) ------
     'errors.network' => 'Não foi possível contatar o servidor. Verifique a URL e a sua conexão.',
+    'errors.invalid_response' => 'O servidor retornou uma resposta inválida. Tente novamente.',
     'errors.unexpected' => 'Algo deu errado. Consulte o log para mais detalhes.',
 
     // ---- RecommendationsScreen ----------------------------------------

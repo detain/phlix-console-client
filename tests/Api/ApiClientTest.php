@@ -32,6 +32,7 @@ use Phlix\Console\Api\Dto\TranscodeJob;
 use Phlix\Console\Api\Dto\Trickplay;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\I18n\ExceptionSentences;
+use Phlix\Console\I18n\Lang;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use React\EventLoop\Loop;
@@ -1800,6 +1801,173 @@ final class ApiClientTest extends TestCase
         self::assertNotInstanceOf(NetworkError::class, $error);
         self::assertSame(502, $error->statusCode);
         self::assertSame('Request failed (HTTP 502)', $error->getMessage());
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function provideNonArrayEnvelopeData(): array
+    {
+        return [
+            'string' => ['{"success":true,"data":"x"}'],
+            'null' => ['{"success":true,"data":null}'],
+            'int' => ['{"success":true,"data":42}'],
+        ];
+    }
+
+    /**
+     * [review console-api-012] Envelope data that is not a JSON object/array is a
+     * server contract break: it must fail closed as the typed ApiError with the
+     * curated invalid-response sentence — previously it escaped decode()'s
+     * ': array' return type as a raw TypeError through every consumer's
+     * instanceof cascade.
+     */
+    #[DataProvider('provideNonArrayEnvelopeData')]
+    public function testNonArrayEnvelopeDataThrowsTypedApiErrorNotTypeError(string $body): void
+    {
+        $t = (new FakeTransport())->raw(200, $body);
+        $client = new ApiClient(self::BASE, $t);
+        $client->setToken(new TokenBundle('t', 'r'));
+
+        $error = $this->awaitError($client->send('GET', '/api/v1/libraries'));
+
+        self::assertInstanceOf(ApiError::class, $error);
+        self::assertNotInstanceOf(NetworkError::class, $error);
+        self::assertSame(200, $error->statusCode);
+        self::assertSame(Lang::t('errors.invalid_response'), $error->getMessage());
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function provideScalarJsonBodies(): array
+    {
+        return [
+            'int' => ['42', 'int'],
+            'string' => ['"hello"', 'string'],
+            'bool' => ['true', 'bool'],
+            'null' => ['null', 'null'],
+            'float' => ['3.5', 'float'],
+        ];
+    }
+
+    /**
+     * [review console-api-013] Valid JSON that is not an object/array is NOT a
+     * payload: only ''/whitespace fold to the empty success []. A scalar 2xx
+     * body rejects as the curated NetworkError family (a captive portal can
+     * serve anything parseable); the type diagnostic rides the previous chain
+     * to the log only, and nothing retries.
+     */
+    #[DataProvider('provideScalarJsonBodies')]
+    public function testScalarValidJsonBodyRejectsAsCuratedNetworkError(string $body, string $typeWord): void
+    {
+        $t = (new FakeTransport())->raw(200, $body);
+        $client = new ApiClient(self::BASE, $t);
+        $client->setToken(new TokenBundle('t', 'r'));
+
+        $error = $this->awaitError($client->send('GET', '/api/v1/libraries'));
+
+        self::assertInstanceOf(NetworkError::class, $error);
+        self::assertSame(ExceptionSentences::network(), $error->getMessage());
+        self::assertSame(0, $error->statusCode);
+        self::assertNull($error->body);
+        $previous = $error->getPrevious();
+        self::assertInstanceOf(\UnexpectedValueException::class, $previous);
+        self::assertStringContainsString('HTTP 200', $previous->getMessage());
+        self::assertStringContainsString('got ' . $typeWord, $previous->getMessage());
+        self::assertSame(1, $t->requestCount());
+    }
+
+    public function testScalarBodyOnNonSuccessStatusKeepsStatusBearingApiError(): void
+    {
+        // A scalar on a 5xx stays the generic status-bearing ApiError — the
+        // decode shape law only hardens paths that would otherwise "succeed".
+        $t = (new FakeTransport())->raw(500, '42');
+        $client = new ApiClient(self::BASE, $t);
+        $client->setToken(new TokenBundle('t', 'r'));
+
+        $error = $this->awaitError($client->send('GET', '/api/v1/libraries'));
+
+        self::assertInstanceOf(ApiError::class, $error);
+        self::assertNotInstanceOf(NetworkError::class, $error);
+        self::assertSame(500, $error->statusCode);
+        self::assertSame('Request failed (HTTP 500)', $error->getMessage());
+    }
+
+    public function testErrorEnvelopeMessageAndBodyLeavesAreDisplaySanitized(): void
+    {
+        // [review console-api-044] The message is display-sanitized at capture
+        // and every string leaf of the attached body at throw time, so a screen
+        // echoing $error->body[...] cannot bypass the sanitizer.
+        $t = (new FakeTransport())->json(200, [
+            'success' => false,
+            'message' => "failed\x1b[2;3;999H quiet",
+            'detail' => ['inner' => "host\x07\x7f\x00 tail"],
+        ]);
+        $client = new ApiClient(self::BASE, $t);
+        $client->setToken(new TokenBundle('t', 'r'));
+
+        $error = $this->awaitError($client->send('GET', '/api/v1/libraries'));
+
+        self::assertInstanceOf(ApiError::class, $error);
+        self::assertDisplayInert($error->getMessage(), 'failed');
+        $body = $error->body;
+        self::assertIsArray($body);
+        self::assertIsString($body['detail']['inner']);
+        self::assertDisplayInert($body['detail']['inner'], 'tail');
+    }
+
+    public function testAuthErrorBodyLeavesAreDisplaySanitized(): void
+    {
+        $t = (new FakeTransport())->json(401, [
+            'error' => "bad token \x1b[31m",
+            'detail' => ['hint' => "see \x07 docs"],
+        ]);
+        $client = new ApiClient(self::BASE, $t);
+        $client->setToken(new TokenBundle('t', '', 'Bearer', null)); // no refresh: 401 surfaces directly
+
+        $error = $this->awaitError($client->send('GET', '/api/v1/libraries'));
+
+        self::assertInstanceOf(AuthError::class, $error);
+        self::assertDisplayInert($error->getMessage(), 'bad token');
+        $body = $error->body;
+        self::assertIsArray($body);
+        self::assertIsString($body['detail']['hint']);
+        self::assertDisplayInert($body['detail']['hint'], 'docs');
+    }
+
+    public function testLargeValidEnvelopeDecodesIntact(): void
+    {
+        // [review console-api-017] The full-body trim copy is reachable only on
+        // the json_decode failure path now; a large valid body decodes and
+        // resolves untouched (no ~1MB transient per successful request).
+        $items = [];
+        for ($i = 0; $i < 2000; $i++) {
+            $items[] = ['id' => $i, 'name' => str_repeat('phlix-', 100) . $i];
+        }
+        $body = json_encode(['success' => true, 'data' => ['items' => $items]]);
+        self::assertIsString($body);
+        self::assertGreaterThan(1_000_000, strlen($body));
+
+        $t = (new FakeTransport())->raw(200, $body);
+        $client = new ApiClient(self::BASE, $t);
+        $client->setToken(new TokenBundle('t', 'r'));
+
+        $result = $this->await($client->send('GET', '/api/v1/libraries'));
+
+        self::assertSame(['items' => $items], $result);
+    }
+
+    /**
+     * Terminal-control posture (mirrors ServerTextControlInjectionTest): none of
+     * the hostile bytes survive, and the visible text does.
+     */
+    private function assertDisplayInert(string $text, string $mustKeep): void
+    {
+        foreach (["\x1b", "\x07", "\x7f", "\x00"] as $hostile) {
+            self::assertStringNotContainsString($hostile, $text);
+        }
+        self::assertStringContainsString($mustKeep, $text);
     }
 
     public function testServerErrorBecomesApiError(): void

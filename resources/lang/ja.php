@@ -29,6 +29,7 @@ return [
 
     // ---- Errors (shared failure surface — ExceptionSentences) ------
     'errors.network' => 'サーバーに接続できませんでした。URL と接続を確認してください。',
+    'errors.invalid_response' => 'サーバーから不正な形式の応答が返されました。もう一度お試しください。',
     'errors.unexpected' => '問題が発生しました。詳細はログを確認してください。',
 
     // ---- RecommendationsScreen ----------------------------------------

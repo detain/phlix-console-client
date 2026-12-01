@@ -1565,7 +1565,9 @@ final class ApiClient
      *
      * For 2xx responses: if the body contains {success:false}, throws ApiError with
      * the message from the "message" or "error" key. If {success:true,data:...} is
-     * present, returns only the "data" key. Bare objects and arrays pass through
+     * present, returns only the "data" key — whose value must itself be an array,
+     * or the call fails closed with a typed ApiError [review console-api-012].
+     * Bare objects and arrays pass through
      * unchanged — a top-level JSON LIST therefore keeps its integer keys, which is
      * why the declared shape is array-key, not string (callers reaching for named
      * keys guard with `?? null` and Coerce::map; the annotation states the same
@@ -1581,7 +1583,13 @@ final class ApiClient
      * {@see NetworkError} carrying the curated {@see ExceptionSentences::network()}
      * sentence, and the "invalid JSON" diagnostic rides the previous chain to
      * the log only (the ExceptionSentences doctrine; precedent: the bin/phlix
-     * selftest decode-ok check, which FAILs the same body). The single exempt
+     * selftest decode-ok check, which FAILs the same body). The same curated
+     * family rejects a VALID-JSON scalar body (a bare 42/"hello"/true/null):
+     * only ''/whitespace folds to the empty success [review console-api-013].
+     * The emptiness trim copy is confined to the json_decode failure path so
+     * healthy bodies never pay it [review console-api-017], and the body
+     * attached to every thrown error has its string leaves display-sanitized
+     * at throw time [review console-api-044]. The single exempt
      * caller is the logout ack ladder ($ackOnly), where an HTML 200 is the
      * followed 302 to /login and is a documented success (see logoutAt()).
      *
@@ -1597,28 +1605,54 @@ final class ApiClient
     {
         $status = $response->getStatusCode();
         $raw = (string) $response->getBody();
-        $decoded = [];
-        if (trim($raw) !== '') {
-            try {
-                $decoded = json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
-            } catch (\JsonException $e) {
-                if ($status >= 200 && $status < 300 && !$ackOnly) {
-                    throw new NetworkError(
-                        ExceptionSentences::network(),
+
+        try {
+            $decoded = json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
+        } catch (\JsonException $e) {
+            // [review console-api-017] The full-body trim copy is confined to
+            // this failure path: a healthy response never pays it. Empty and
+            // whitespace-only bodies both land here (json_decode rejects
+            // them) and fold to the empty success payload the docblock
+            // sanctions.
+            if (trim($raw) !== '' && $status >= 200 && $status < 300 && !$ackOnly) {
+                throw new NetworkError(
+                    ExceptionSentences::network(),
+                    0,
+                    null,
+                    new \UnexpectedValueException(
+                        "invalid JSON in HTTP {$status} response body: {$e->getMessage()}",
                         0,
-                        null,
-                        new \UnexpectedValueException(
-                            "invalid JSON in HTTP {$status} response body: {$e->getMessage()}",
-                            0,
-                            $e,
-                        ),
-                    );
-                }
-                // Non-2xx: the status already fails the call; the generic
-                // "Request failed (HTTP n)" fallback below names it.
+                        $e,
+                    ),
+                );
             }
+            // Whitespace-only (a sanctioned empty payload), or a non-2xx whose
+            // status already fails the call: the generic "Request failed
+            // (HTTP n)" fallback below names it.
+            $decoded = [];
         }
-        $data = is_array($decoded) ? $decoded : [];
+
+        if (!is_array($decoded)) {
+            // [review console-api-013] Valid JSON that is not an object or
+            // array (a bare 42, "hello", true or null) is NOT a payload:
+            // only ''/whitespace folds to the empty success []. A scalar 2xx
+            // is as unusable as a captive-portal page, so it rejects with the
+            // same curated NetworkError family the JsonException arm mints;
+            // the type diagnostic rides the previous chain to the log only.
+            if ($status >= 200 && $status < 300 && !$ackOnly) {
+                throw new NetworkError(
+                    ExceptionSentences::network(),
+                    0,
+                    null,
+                    new \UnexpectedValueException(
+                        'expected a JSON object or array in HTTP ' . $status
+                            . ' response body, got ' . get_debug_type($decoded),
+                    ),
+                );
+            }
+            $decoded = [];
+        }
+        $data = $decoded;
 
         if ($status >= 200 && $status < 300) {
             // Centralised envelope handling: {success:false} is an error,
@@ -1630,9 +1664,24 @@ final class ApiClient
                         : (isset($data['error']) && is_string($data['error'])
                             ? Sanitize::untrustedForDisplay($data['error'])
                             : 'Request failed');
-                    throw new ApiError($message, $status, $data);
+                    throw new ApiError($message, $status, self::sanitizeDisplayLeaves($data));
                 }
                 if ($data['success'] === true && array_key_exists('data', $data)) {
+                    // [review console-api-012] The envelope's data member must
+                    // be the object/array payload the ': array' return type
+                    // promises. {"success":true,"data":"x"|null|42} is a server
+                    // contract break, not a payload: it fails closed with the
+                    // typed ApiError (like the JsonException arm's posture)
+                    // instead of escaping as a raw TypeError through every
+                    // consumer's instanceof cascade.
+                    if (!is_array($data['data'])) {
+                        throw new ApiError(
+                            Lang::t('errors.invalid_response'),
+                            $status,
+                            self::sanitizeDisplayLeaves($data),
+                        );
+                    }
+
                     return $data['data'];
                 }
             }
@@ -1645,10 +1694,32 @@ final class ApiClient
             : "Request failed (HTTP {$status})";
 
         if ($status === 401) {
-            throw new AuthError($message, 401, $data);
+            throw new AuthError($message, 401, self::sanitizeDisplayLeaves($data));
         }
 
-        throw new ApiError($message, $status, $data);
+        throw new ApiError($message, $status, self::sanitizeDisplayLeaves($data));
+    }
+
+    /**
+     * [review console-api-044] decode() hands the server body to every thrown
+     * ApiError/AuthError as its `body:` member; the message gets
+     * {@see Sanitize::untrustedForDisplay()} but raw leaves would defer that
+     * boundary to every consumer. Sanitize each string leaf recursively at
+     * throw time (the error path has no perf pressure) so a screen echoing
+     * `$error->body['detail']` cannot bypass the display sanitizer.
+     *
+     * @param array<array-key,mixed> $body
+     * @return array<array-key,mixed>
+     */
+    private static function sanitizeDisplayLeaves(array $body): array
+    {
+        array_walk_recursive($body, static function (mixed &$value): void {
+            if (is_string($value)) {
+                $value = Sanitize::untrustedForDisplay($value);
+            }
+        });
+
+        return $body;
     }
 
     /**
