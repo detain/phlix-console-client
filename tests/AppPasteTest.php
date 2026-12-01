@@ -52,7 +52,10 @@ use SugarCraft\Image\Mosaic;
  *  - headline symptom: a paste into the login field lands in the form value;
  *  - invisible format chars (ZWSP, bidi) are stripped, never carried silently;
  *  - the MAX_PASTE_REPLAY_KEYS=4096 cap (hostile-clipboard DoS valve);
- *  - an all-filtered paste produces no Cmd churn at all.
+ *  - an all-filtered paste produces no Cmd churn at all;
+ *  - pasted gate runes (':', '/') still reach their overlays after the
+ *    S-shell-11 chord-choke relocation — a replayed key is modifier-free,
+ *    so the choke ahead of the gates cannot swallow a paste.
  *
  * Mutation teeth, measured: drop the dispatch branch → all 7 consumption
  * pins red / the entry-pin green (PasteMsg falls through to the catch-all,
@@ -347,6 +350,24 @@ final class AppPasteTest extends TestCase
 
         self::assertSame($app, $next);
         self::assertNull($cmd, 'an all-filtered paste must not emit empty Cmd churn');
+    }
+
+    /**
+     * S-shell-11 [phlix-console-shell-024] relocated the modifier-chord choke
+     * ahead of the palette/search gates; a replayed paste key carries no
+     * modifiers (App::pasteAsKeys never sets ctrl/alt), so the move must not
+     * turn a pasted ':' or '/' into a choked chord. The typed-parity law
+     * survives the reordering on both overlays.
+     */
+    public function testPastedGateRunesStillReachTheirGates(): void
+    {
+        [$next, $cmd] = $this->paletteApp()->update(new PasteMsg(':'));
+        $afterColon = $this->replay($next, $this->pasteKeys($cmd));
+        self::assertNotNull($afterColon->palette(), 'a pasted colon must open the palette, as a typed one does');
+
+        [$next, $cmd] = $this->paletteApp()->update(new PasteMsg('/'));
+        $afterSlash = $this->replay($next, $this->pasteKeys($cmd));
+        self::assertSame(Route::Search, $afterSlash->route(), 'a pasted slash must open global search');
     }
 }
 

@@ -679,6 +679,25 @@ final class App implements Model
         if ($this->palette !== null && $msg instanceof KeyMsg) {
             return $this->handlePaletteKey($this->palette, $msg);
         }
+        // [CON-3] Modifier-chord choke — run AHEAD of the palette/search gates
+        // [phlix-console-shell-024]: screen key arms match on the rune alone
+        // (`y` confirms, `q` quits), and a terminal reports Ctrl-Y / Alt-Q with
+        // that same rune — so no gate may consume a raw chord either. Sitting
+        // below the gates, an Alt+':' / Alt+'/' chord opened the palette/search
+        // through the gates' rune-only match before the choke ever ran; the
+        // predicates now reject alt as well (parity with the `?` gate,
+        // [phlix-console-shell-029]) and this placement makes the class
+        // structurally impossible. Ctrl-C never reaches here (the interrupt arm
+        // in update() runs first); Ctrl-K is the one chord these gates
+        // legitimately consume, exempted only while the palette is available —
+        // logged out it is choked, or delivered to an opted-in screen, exactly
+        // as it was when this arm sat below the gates.
+        if ($msg instanceof KeyMsg && $this->isModifierChord($msg)
+            && !($this->isPaletteToggle($msg) && $this->paletteAndSearchAvailable())
+            && !$this->topTakesModifierChords()) {
+            return [$this, null];
+        }
+
         // The palette + global search are meaningless before login (every action
         // needs a session), and on the pre-login auth forms `:`/`/` are literal
         // characters of a server URL / credentials. So all three triggers are
@@ -701,15 +720,6 @@ final class App implements Model
             if ($msg instanceof KeyMsg && $this->isKeyHelpKey($msg)) {
                 return $this->openKeyHelp();
             }
-        }
-
-        // [CON-3] Modifier-chord choke: screen key arms match on the rune alone
-        // (`y` confirms, `q` quits), and a terminal reports Ctrl-Y / Alt-Q with
-        // that same rune. Ctrl-C / Ctrl-K never reach here (interrupt + palette
-        // gates above), so any other ctrl/alt Char|Space key is dropped unless
-        // the top screen owns a typed buffer and opted in.
-        if ($msg instanceof KeyMsg && $this->isModifierChord($msg) && !$this->topTakesModifierChords()) {
-            return [$this, null];
         }
 
         if ($msg instanceof BootResolvedMsg) {
@@ -1401,9 +1411,13 @@ final class App implements Model
 
     private function isColonPaletteOpen(KeyMsg $msg): bool
     {
+        // Alt is rejected for parity with the `?` gate [phlix-console-shell-029]:
+        // a terminal reports Alt-':' with the bare rune, and a chord must not
+        // pop the palette.
         return $msg->type === KeyType::Char
             && $msg->rune === ':'
             && !$msg->ctrl
+            && !$msg->alt
             && !$this->topCapturesPrintables();
     }
 
@@ -1542,9 +1556,12 @@ final class App implements Model
 
     private function isSearchKey(KeyMsg $msg): bool
     {
+        // Alt is rejected for parity with the `?` gate [phlix-console-shell-029]:
+        // Alt-'/' reports the bare rune and must not open global search.
         return $msg->type === KeyType::Char
             && $msg->rune === '/'
             && !$msg->ctrl
+            && !$msg->alt
             && !$this->topCapturesPrintables();
     }
 

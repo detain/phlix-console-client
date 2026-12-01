@@ -66,3 +66,28 @@ document. `tests/Docs/VendorPatchesDocsTest.php` pins the current state — no
 patches, no tooling, grep-only enforcement — by deriving it from the workflow,
 `composer.json`, `.gitignore`, and the filesystem at runtime, and reddens when
 the world moves without the prose.
+
+## Upstream Report Items (write-ups only — no vendor patches)
+
+Two sugar-core behaviors this app compensates for locally. Neither is patched
+here (the policy above forbids it); these are the records to carry to upstream
+issues so the fixes land where they belong.
+
+1. **`InputReader` surfaces raw control bytes as plain Char keys**
+   [phlix-console-shell-024 class]. Bytes that do not decode as control KEYS
+   (0x00, 0x1C-0x1F, 0x7F) arrive as ordinary `KeyMsg(KeyType::Char, ...)`
+   with `ctrl: false`, so every rune-matching consumer in every app inherits
+   the problem of control characters rendering into text surfaces. The console
+   defends at the single choke point all Char consumers route through
+   (`App::dispatch` filters `\p{C}` runes exactly as `App::pasteAsKeys()`
+   filters them out of pastes); the elegant home for the filter is the reader
+   itself, where it would protect every downstream app at once.
+
+2. **Paste-replay semantics belong to the reader, not to each app.** The
+   console carries `App::pasteAsKeys()` (flatten line endings, drop tabs,
+   strip invisible `\p{C}` chars, space → `KeyType::Space`, cap the replay at
+   4096 keys) because `InputReader`/`Program` delivers one `PasteMsg` while
+   every text surface consumes only KeyMsgs [review console__tuispec M44].
+   Any app hosting text input must re-implement the same replay today; if
+   `Program` expanded pastes into the key sequence the terminal would emit
+   for identical typed characters, that bug class would be removed estate-wide.
