@@ -69,6 +69,18 @@ use function React\Promise\reject;
  * The App holds NO AdminClient field — it is built locally in the App's
  * admin-section handler from the shared {@see ApiClient} (mirroring the
  * BooksStore-built-locally pattern), so admin code needs no constructor wiring.
+ *
+ * MAINTENANCE IS WEB-PORTAL SURFACE. The server exposes eight one-off admin
+ * maintenance routes under `/api/v1/admin/maintenance/` — the GETs `tasks`,
+ * `jobs` and `jobs/{id}` plus the POSTs `storage-snapshot`, `reap-scan-jobs`,
+ * `reap-transcode-jobs`, `cleanup-orphaned-stats` and `dedupe-paths`
+ * ({@see \Phlix\Server\Http\Controllers\Admin\MaintenanceController}), the
+ * backend of the web portal's admin Tasks page. This client deliberately
+ * binds none of them: a console maintenance tab is unfunded, and the
+ * Filesystem screen is a directory browser, not a maintenance surface. The
+ * scope is documented in docs/clients/console.md (administration section);
+ * should the decision flip, the routes belong here as sibling methods plus a
+ * manual row — never as ad-hoc calls from a screen.
  */
 final class AdminClient
 {

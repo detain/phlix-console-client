@@ -615,6 +615,14 @@ timeshift streams (the server advertises `/livetv/recording/{id}/stream` and
 its timeshift routes, but the console has no caller for them). Live watching
 and recording playback are deferred to the server's web portal.
 
+**Server maintenance tasks are web-portal only.** The server's admin Tasks
+page offers the one-off maintenance runs — queue a storage snapshot, reap
+stale scan jobs, fail wedged transcodes, delete orphaned stats rows, merge
+duplicate paths — over its `/api/v1/admin/maintenance/...` routes. The
+console deliberately binds none of them, and its Filesystem screen above is
+a directory browser, not a maintenance surface. Run those tasks from the
+server's web portal.
+
 ### Downloads
 
 On the media detail screen, `d` downloads the focused item to disk: the client
