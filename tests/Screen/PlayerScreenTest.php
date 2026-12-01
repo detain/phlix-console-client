@@ -481,6 +481,30 @@ final class PlayerScreenTest extends TestCase
         self::assertSame(0.0, $seeked->position(), '← at the start clamps to 0');
     }
 
+    /**
+     * A scrub keypress must not run a synchronous throwaway decode.
+     *
+     * seekBy() used to call Player::frameAt() on EVERY left/right arrow: two
+     * extra decoder reopens and a blocking frame read whose result was stored
+     * in a field nothing rendered. The seek's own playhead rebuild is the only
+     * reopen a scrub may cause; the extra two would re-introduce the stall.
+     */
+    public function testScrubKeypressRunsOnlyTheSeekReopenNoThumbnailDecode(): void
+    {
+        [$screen, $decoder] = $this->screen();
+        $ready = $this->ready($screen);
+
+        $before = $decoder->reopenCount();
+        [$seeked] = $ready->update(new KeyMsg(KeyType::Right));
+
+        self::assertSame(10.0, $seeked->position(), '→ still seeks +10s');
+        self::assertSame(
+            $before + 1,
+            $decoder->reopenCount(),
+            'a scrub performs exactly the seek reopen — no synchronous frameAt() thumbnail decode',
+        );
+    }
+
     public function testTickPumpsTheInnerPlayer(): void
     {
         $ready = $this->ready($this->screen()[0]);
