@@ -226,9 +226,12 @@ the catalogs carry the media **detail** screens, the player hint line, the
 grid filter bar, the "For You" recommendations, the SyncPlay error sentences
 and the shared error/session arms (an expired sign-in localizes everywhere it
 can strike), the sign-in, registration, settings and server-management
-screens (`auth.*`, `settings.*`, `server.*` keys), and the headings, titles
-and footers of the browsable and playable *chrome* — the library grid,
-search, playlists, favorites, watch history. Still-rendered-English surfaces:
+screens (`auth.*`, `settings.*`, `server.*` keys), and the body/count/loading
+lines of the browsable and playable surfaces — the library grid and search
+localize their loading, item-count and toast copy, while the playlists,
+favorites and watch-history screens localize the shared session/error
+sentences. The frame titles and footer key hints of those browse screens are
+not catalog keys and still render English. Still-rendered-English surfaces:
 the album and photo-album screens, the hub-sharing screens (shared-with-me,
 invite links, federation shares) and the typed-confirm prompts; on the
 localized surfaces a few field labels and hints still predate their screen's
