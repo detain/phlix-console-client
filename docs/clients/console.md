@@ -298,9 +298,9 @@ bin/phlix watch --hub https://hub.example --server-id srv-7 \
 Why the ladder exists (CWE-214): a secret passed as a command-line
 argument is visible in `ps(1)` / `/proc/<pid>/cmdline` to every local user
 for the whole life of the process, and stays in shell history. The
-`--hub-token` / `--relay-token` flags are kept for script compatibility —
-they still work, but print a `warning:` line on stderr naming the env and
-STDIN replacements. (`--hub-token-stdin` / `--relay-token-stdin` read the
+`--hub-token` / `--relay-token` flags were therefore removed: passing one
+is rejected with a usage error (exit 2) naming the env and STDIN
+replacements. (`--hub-token-stdin` / `--relay-token-stdin` read the
 whole of STDIN as the token, trailing newline trimmed.)
 
 `--once` is the one-shot form of the same consumer: `watch` waits for a single

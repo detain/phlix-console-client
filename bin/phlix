@@ -327,12 +327,13 @@ $cmd = $argv[1] ?? 'help';
  *
  * Every option falls back to its environment variable so a headless watch
  * process can be configured without CLI flags. Secrets have a carrier ladder
- * (M-CONSOLE-35, CWE-214): env first, then `--hub-token-stdin` /
- * `--relay-token-stdin` (read from STDIN at resolution time), then the
- * DEPRECATED literal argv flags — which still parse (scripts stay alive)
- * but warn loudly the instant the literal is accepted (R-CONSOLE-11: the
- * warning was moved from `runWatch` to here, so a later malformed flag
- * can no longer kill the run before the exposure is named). Unknown
+ * (M-CONSOLE-35, CWE-214): env, or `--hub-token-stdin` /
+ * `--relay-token-stdin` (read from STDIN at resolution time). The former
+ * literal argv flags `--hub-token` / `--relay-token` were removed (CON-69):
+ * passing one is rejected with a usage error (exit 2) whose message names
+ * the safe carriers (R-CONSOLE-11: the refusal happens here at parse time,
+ * so a later malformed flag can no longer kill the run before the exposure
+ * is named). Unknown
  * options, value-taking options without a value, and malformed values
  * (e.g. a non-numeric `--timeout`) are usage errors (exit 2).
  *
@@ -534,8 +535,8 @@ function mintRelayToken(string $hubUrl, string $serverId, string $hubToken): ?st
  * load-a-new-title path. The token provider re-reads on every (re)connect:
  * a ready-made relay token is used as-is, otherwise one is minted from the
  * hub with the hub user token. Secret carriers follow the M-CONSOLE-35
- * ladder: env, then `--hub-token-stdin` / `--relay-token-stdin`, then the
- * DEPRECATED literal argv flags (accepted, warned). `--once` connects,
+ * ladder: env, or `--hub-token-stdin` / `--relay-token-stdin`; the removed
+ * literal argv flags are rejected with a usage error (exit 2). `--once` connects,
  * waits for ONE frame (or
  * `--timeout` seconds) and exits.
  *
