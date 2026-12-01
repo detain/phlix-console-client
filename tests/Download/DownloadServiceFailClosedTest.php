@@ -27,6 +27,12 @@ use function React\Promise\resolve;
  * stream wrapper the download root is pointed at: its writes fail outright
  * (`false`) or stop short after a byte budget, exactly the two shapes a full
  * disk produces through fwrite().
+ *
+ * The publish half covers the no-clobber law [phlix-console-playback-024]:
+ * an existing target is never renamed onto (POSIX rename() would silently
+ * clobber it, Windows rename() would die EEXIST), and the boot sweep covers
+ * the crash-fragment custody [phlix-console-playback-025]: only stale files
+ * shaped like this client's own `<name>.tmp.<hex16>` fragments are removed.
  */
 final class DownloadServiceFailClosedTest extends TestCase
 {
@@ -393,6 +399,167 @@ final class DownloadServiceFailClosedTest extends TestCase
         $this->assertSingleRejection($rejected, 'Cannot open temporary file');
         self::assertFalse($body->isReadable(), 'nowhere to write: the body is closed');
     }
+
+    /** Create this suite's scratch download directory (download() does it otherwise). */
+    private function makeScratchDir(): void
+    {
+        if (!is_dir($this->scratchDir)) {
+            self::assertTrue(mkdir($this->scratchDir, 0o700, true));
+        }
+    }
+
+    public function testARedownloadDoesNotClobberAnExistingTargetOnPosix(): void
+    {
+        // [phlix-console-playback-024, POSIX arm] rename() onto an existing
+        // path silently REPLACES it — the prior completed download is lost.
+        $this->makeScratchDir();
+        self::assertNotFalse(file_put_contents($this->scratchDir . '/show.mp4', 'PRIOR'));
+
+        $body = new ThroughStream();
+        [$resolved, $rejected] = $this->start($this->service($body, ['Content-Type' => 'video/mp4']));
+
+        $body->write('hello');
+        $body->end();
+
+        self::assertCount(0, $rejected, 'a re-download still succeeds — refusal is not the law, survival is');
+        self::assertCount(1, $resolved);
+        /** @var DownloadResult $result */
+        $result = $resolved[0];
+        self::assertSame('show (1).mp4', $result->filename, 'the fresh bytes take the next free version name');
+        self::assertSame($this->scratchDir . '/show (1).mp4', $result->url);
+        self::assertSame('hello', file_get_contents($result->url));
+        self::assertSame(
+            'PRIOR',
+            file_get_contents($this->scratchDir . '/show.mp4'),
+            'the already-downloaded file is never clobbered',
+        );
+        $files = $this->scratchFiles();
+        sort($files);
+        self::assertSame(
+            [$this->scratchDir . '/show (1).mp4', $this->scratchDir . '/show.mp4'],
+            $files,
+            'the tmp is consumed; nothing else is left behind',
+        );
+    }
+
+    public function testARedownloadIsNeverRenamedOntoAnExistingTargetUnderWindowsEexist(): void
+    {
+        // [phlix-console-playback-024, Windows arm] Windows rename() fails
+        // with EEXIST when the destination exists, so every re-download died
+        // there with the generic move-failure message. The no-clobber reserve
+        // makes that rename never attempted.
+        $this->useDiskFullRoot();
+        DiskFullStreamWrapper::$renameFailsOnExisting = true;
+        $prior = DiskFullStreamWrapper::SCHEME . '://dl/show.mp4';
+        DiskFullStreamWrapper::$files[$prior] = 'PRIOR';
+
+        $body = new ThroughStream();
+        [$resolved, $rejected] = $this->start($this->service($body, ['Content-Type' => 'video/mp4']));
+
+        $body->write('hello');
+        $body->end();
+
+        self::assertCount(0, $rejected, 'an existing target must not kill a re-download on Windows');
+        self::assertCount(1, $resolved);
+        /** @var DownloadResult $result */
+        $result = $resolved[0];
+        self::assertSame(DiskFullStreamWrapper::SCHEME . '://dl/show (1).mp4', $result->url);
+        self::assertSame('show (1).mp4', $result->filename);
+        self::assertSame(
+            ['PRIOR', 'hello'],
+            [DiskFullStreamWrapper::$files[$prior], DiskFullStreamWrapper::$files[$result->url]],
+            'the prior file survives and the fresh bytes land beside it',
+        );
+    }
+
+    public function testAVersionExhaustedNameIsRefusedWithNothingConsumed(): void
+    {
+        $this->useDiskFullRoot();
+        $seed = [DiskFullStreamWrapper::SCHEME . '://dl/show.mp4' => 'PRIOR'];
+        for ($n = 1; $n <= DownloadService::MAX_NAME_VERSIONS; $n++) {
+            $seed[sprintf('%s://dl/show (%d).mp4', DiskFullStreamWrapper::SCHEME, $n)] = 'PRIOR';
+        }
+        DiskFullStreamWrapper::$files = $seed;
+
+        $body = new ThroughStream();
+        [$resolved, $rejected] = $this->start($this->service($body, ['Content-Type' => 'video/mp4']));
+
+        $body->write('hello');
+        $body->end();
+
+        self::assertCount(0, $resolved);
+        $this->assertSingleRejection($rejected, 'already exists');
+        self::assertSame(
+            $seed,
+            DiskFullStreamWrapper::$files,
+            'the refusal consumes no name and unlinks its tmp',
+        );
+        self::assertFalse($body->isReadable(), 'the refused body is closed');
+    }
+
+    public function testTheStartupSweepRemovesOnlyStaleOwnedFragments(): void
+    {
+        // [phlix-console-playback-025] age-boundary custody: only fragments
+        // THIS client mints (name + '.tmp.' + 16 lowercase hex) that are older
+        // than the floor may go; finals, young fragments, and look-alikes stay.
+        $this->makeScratchDir();
+        $stale = $this->scratchDir . '/show.mp4.tmp.0123456789abcdef';
+        $fresh = $this->scratchDir . '/clip.mp4.tmp.fedcba9876543210';
+        $final = $this->scratchDir . '/old-final.mp4';
+        $lookalike = $this->scratchDir . '/notes.tmp.pdf';
+        $upperHex = $this->scratchDir . '/caps.mp4.tmp.0123456789ABCDEF';
+        foreach ([$stale, $fresh, $final, $lookalike, $upperHex] as $path) {
+            self::assertNotFalse(file_put_contents($path, 'DATA'));
+        }
+        $now = time();
+        touch($stale, $now - 3_700);
+        touch($fresh, $now - 3_500);
+        touch($final, $now - 9_999);
+        touch($lookalike, $now - 9_999);
+        touch($upperHex, $now - 9_999);
+
+        self::assertSame(1, DownloadService::sweepInterruptedTemporaries($this->scratchDir, 3_600));
+        self::assertFileDoesNotExist($stale, 'a stale crash fragment is swept');
+        self::assertFileExists($fresh, 'a young fragment may belong to a live sibling process');
+        self::assertFileExists($final, 'the sweep never touches the final file, however old');
+        self::assertFileExists($lookalike, 'a user *.tmp.* file this client did not mint is not its custody');
+        self::assertFileExists($upperHex, 'only the exact mint shape (.tmp. + lowercase hex run) is owned');
+    }
+
+    public function testTheStartupSweepDefaultsToTheConfiguredRootAndOneHour(): void
+    {
+        self::assertSame(3_600, DownloadService::STALE_TMP_MAX_AGE_SECONDS);
+
+        // PHLIX_DOWNLOAD_DIR already points at the scratch dir (setUp).
+        $this->makeScratchDir();
+        $stale = $this->scratchDir . '/phlix_m1.mp4.tmp.deadbeefdeadbeef';
+        self::assertNotFalse(file_put_contents($stale, 'DATA'));
+        touch($stale, time() - DownloadService::STALE_TMP_MAX_AGE_SECONDS - 60);
+
+        self::assertSame(
+            1,
+            DownloadService::sweepInterruptedTemporaries(),
+            'no-argument sweep resolves the same download directory the service itself uses',
+        );
+
+        self::assertSame(
+            0,
+            DownloadService::sweepInterruptedTemporaries($this->scratchDir . '-absent'),
+            'a download dir that was never created is a no-op, not an error',
+        );
+    }
+
+    public function testTheBootPathSweepsTheDownloadDirectory(): void
+    {
+        $source = file_get_contents(dirname(__DIR__, 2) . '/src/App.php');
+        self::assertIsString($source);
+        self::assertStringContainsString('use Phlix\Console\Download\DownloadService;', $source);
+        self::assertStringContainsString(
+            'DownloadService::sweepInterruptedTemporaries();',
+            $source,
+            'App::boot() must sweep crash fragments on every launch [phlix-console-playback-025]',
+        );
+    }
 }
 
 /**
@@ -413,6 +580,9 @@ final class DiskFullStreamWrapper
     /** Make fopen() of any path through the wrapper fail (unwritable root). */
     public static bool $openFails = false;
 
+    /** Windows EEXIST semantics: rename() onto an existing destination fails. */
+    public static bool $renameFailsOnExisting = false;
+
     public static ?int $byteBudget = null;
 
     public static int $bytesWritten = 0;
@@ -427,6 +597,7 @@ final class DiskFullStreamWrapper
         self::$files = [];
         self::$writeReturnsFalse = false;
         self::$openFails = false;
+        self::$renameFailsOnExisting = false;
         self::$byteBudget = null;
         self::$bytesWritten = 0;
     }
@@ -477,6 +648,9 @@ final class DiskFullStreamWrapper
     {
         if (!isset(self::$files[$from])) {
             return false;
+        }
+        if (self::$renameFailsOnExisting && isset(self::$files[$to])) {
+            return false; // Windows EEXIST: a destination that exists blocks the move.
         }
         self::$files[$to] = self::$files[$from];
         unset(self::$files[$from]);

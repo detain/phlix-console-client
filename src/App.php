@@ -30,6 +30,7 @@ use Phlix\Console\Audio\AudiobookSession;
 use Phlix\Console\Audio\MusicSession;
 use Phlix\Console\Audio\NowPlayingSession;
 use Phlix\Console\Config\Config;
+use Phlix\Console\Download\DownloadService;
 use Phlix\Console\I18n\ExceptionSentences;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\I18n\Locale;
@@ -428,6 +429,12 @@ final class App implements Model
         // shipped in resources/lang/ (es, fr, de, it, pt-br, ja — else en),
         // which affects all Lang::t() calls throughout the app.
         T::setLocale(Locale::current());
+
+        // A crash mid-download leaves a 0600 '<name>.tmp.<hex>' fragment no
+        // later operation ever claims. At boot nothing of ours is in flight, so
+        // stale fragments are reclaimed here — sweep only inside its own mint
+        // shape, never finals, never young fragments [phlix-console-playback-025].
+        DownloadService::sweepInterruptedTemporaries();
 
         // The persisted theme name (if any) maps to a preset; an absent / unknown
         // name falls back to Nocturne (the identity look) via Theme::byName().

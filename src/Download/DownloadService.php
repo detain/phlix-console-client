@@ -28,6 +28,12 @@ use function React\Promise\reject;
  * declared Content-Length, a stream that errors, closes early or stalls past
  * the idle timeout all reject the download and unlink the partial file — only
  * a complete, fully written body is renamed into place.
+ *
+ * Publishes never clobber [phlix-console-playback-024]: the destination is
+ * reserved as the first free version of the name (an already-downloaded file
+ * survives; Windows rename()-onto-existing never fires), and a body that was
+ * interrupted before its rename can be reclaimed at the next boot by
+ * {@see sweepInterruptedTemporaries()} [phlix-console-playback-025].
  */
 final class DownloadService
 {
@@ -104,6 +110,27 @@ final class DownloadService
     private const MEDIA_ID_PATTERN = '/^[\w-]{1,64}$/';
 
     /**
+     * How many versioned names ('stem (1).ext' … 'stem (N).ext') the
+     * no-clobber publish will try before refusing [phlix-console-playback-024].
+     */
+    public const MAX_NAME_VERSIONS = 100;
+
+    /**
+     * Age floor for the boot sweep [phlix-console-playback-025]: a crash
+     * fragment only becomes reclaimable once no realistic live download could
+     * still own it. One hour sits far past the idle-stall ceiling.
+     */
+    public const STALE_TMP_MAX_AGE_SECONDS = 3_600;
+
+    /**
+     * The exact mint shape of an interrupted temp file —
+     * `<anything>.tmp.` plus 16 lowercase hex chars. The sweep claims only
+     * what this client could have written: a user's 'notes.tmp.pdf', a final
+     * media file, or a foreign uppercase-hex lookalike stays untouched.
+     */
+    private const TMP_FRAGMENT_PATTERN = '/^.+\.tmp\.[0-9a-f]{16}$/';
+
+    /**
      * Host authority for media URLs this service may fetch [M-CONSOLE-55];
      * null = unconstrained (construction without a server base — tests and
      * any future non-server flows). The production wiring passes the server
@@ -128,7 +155,7 @@ final class DownloadService
         // Redirects are followed by hand (see fetch()) so every hop re-runs the
         // media-authority law [CON-4]; an injected Browser is the test seam.
         $this->browser = $browser ?? (new Browser())->withFollowRedirects(false);
-        $this->downloadDir = $this->resolveDownloadDir();
+        $this->downloadDir = self::resolveDownloadDir();
         $this->serverBase = $serverBase;
         $this->maxBytes = max(1, $maxBytes);
         $this->loop = $loop;
@@ -236,7 +263,7 @@ final class DownloadService
         // Use ReactPHP browser to make the streaming request
         $this->fetch($signedUrl, 0)
             ->then(
-                function ($response) use ($filepath, $filename, $deferred): void {
+                function ($response) use ($filepath, $deferred): void {
                     // Get content length if available. A declared length is a
                     // promise the body must keep [CON-9]: $declared records
                     // whether one was made at all (0 is a valid declaration).
@@ -398,7 +425,6 @@ final class DownloadService
                         $fail,
                         $finalTmpFilepath,
                         $finalFilepath,
-                        $filename,
                         $deferred,
                         $totalBytes,
                         $declared,
@@ -412,12 +438,31 @@ final class DownloadService
                             $fail("Download incomplete: received {$receivedBytes} of {$totalBytes} bytes.");
                             return;
                         }
+                        // Reserve the publish destination BEFORE moving: it must
+                        // be vacant. A rename onto an existing path silently
+                        // clobbers the prior download on POSIX and dies EEXIST
+                        // on Windows [phlix-console-playback-024]. While the
+                        // handle is still open, a refusal routes through $fail,
+                        // which closes the handle and unlinks our tmp.
+                        $publishedFilepath = self::reservePublishPath($finalFilepath);
+                        if ($publishedFilepath === null) {
+                            $fail(
+                                "Download refused: \"{$finalFilepath}\" already exists and every"
+                                . ' version of that name is taken.',
+                            );
+                            return;
+                        }
                         if (!@fclose($handle)) {
                             $fail('Download could not be written to disk (is the disk full?).');
                             return;
                         }
-                        if (!@rename($finalTmpFilepath, $finalFilepath)) {
-                            $fail("Failed to move downloaded file to: {$finalFilepath}");
+                        if (!@rename($finalTmpFilepath, $publishedFilepath)) {
+                            // The reserved path was vacant at check time; a
+                            // failure here means another process claimed the
+                            // name in the race window or an I/O fault. Either
+                            // way only OUR tmp is unlinked by $fail — nothing
+                            // that already exists on disk is disturbed.
+                            $fail("Failed to move downloaded file to: {$publishedFilepath}");
                             return;
                         }
                         $settled = true;
@@ -425,9 +470,13 @@ final class DownloadService
                             $loop->cancelTimer($idleTimer);
                             $idleTimer = null;
                         }
+                        // The result reports the name ACTUALLY published — the
+                        // file the user finds may be a version of the one they
+                        // asked for, and a lie about the path is worse than a
+                        // rename they can see.
                         $deferred->resolve(new DownloadResult(
-                            url: $finalFilepath,
-                            filename: $filename,
+                            url: $publishedFilepath,
+                            filename: basename($publishedFilepath),
                             size: $receivedBytes,
                             totalBytes: $totalBytes,
                         ));
@@ -460,16 +509,92 @@ final class DownloadService
     }
 
     /**
+     * First free publish path for {@see $finalFilepath} [phlix-console-playback-024].
+     *
+     * The final path itself when nothing occupies it, else the first free
+     * 'stem (N).ext' version. Returns null only when every version is taken —
+     * the caller must then refuse rather than clobber or die on a rename
+     * Windows would block with EEXIST.
+     */
+    private static function reservePublishPath(string $finalFilepath): ?string
+    {
+        if (!file_exists($finalFilepath)) {
+            return $finalFilepath;
+        }
+
+        $extension = pathinfo($finalFilepath, PATHINFO_EXTENSION);
+        $stem = $extension === ''
+            ? $finalFilepath
+            : substr($finalFilepath, 0, -strlen($extension) - 1);
+
+        for ($version = 1; $version <= self::MAX_NAME_VERSIONS; $version++) {
+            $candidate = $stem . ' (' . $version . ')' . ($extension === '' ? '' : '.' . $extension);
+            if (!file_exists($candidate)) {
+                return $candidate;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Reclaim crash fragments left in the download directory [phlix-console-playback-025].
+     *
+     * A process that dies between the tmp fopen and the publish rename leaves a
+     * 0600 '&lt;name&gt;.tmp.&lt;16 hex&gt;' file nothing else ever claims. Called
+     * from App::boot() — before this process has any download in flight — and
+     * still custody-tight for siblings: only the exact mint shape older than
+     * {@see STALE_TMP_MAX_AGE_SECONDS} is removed; finals, young fragments,
+     * unknown-mtime files, and look-alikes outside the shape are left alone.
+     *
+     * @return int number of fragments removed (0 when the directory is absent)
+     */
+    public static function sweepInterruptedTemporaries(
+        ?string $downloadDir = null,
+        int $maxAgeSeconds = self::STALE_TMP_MAX_AGE_SECONDS,
+    ): int {
+        $dir = $downloadDir ?? self::resolveDownloadDir();
+        if (!is_dir($dir)) {
+            return 0;
+        }
+        $entries = @scandir($dir);
+        if (!is_array($entries)) {
+            return 0;
+        }
+
+        $deadline = time() - max(0, $maxAgeSeconds);
+        $removed = 0;
+        foreach ($entries as $entry) {
+            if ($entry === '.' || $entry === '..') {
+                continue;
+            }
+            $path = $dir . '/' . $entry;
+            if (preg_match(self::TMP_FRAGMENT_PATTERN, $entry) !== 1 || !is_file($path)) {
+                continue;
+            }
+            $mtime = @filemtime($path);
+            if (!is_int($mtime) || $mtime > $deadline) {
+                continue; // Young or undatable: not ours to remove.
+            }
+            if (@unlink($path)) {
+                $removed++;
+            }
+        }
+
+        return $removed;
+    }
+
+    /**
      * Resolve the download directory from environment or default.
      */
-    private function resolveDownloadDir(): string
+    private static function resolveDownloadDir(): string
     {
         // getenv() over the superglobals: one true process-environment read
         // (putenv lands here; $_ENV only when variables_order says so).
         $dir = getenv(self::ENV_DOWNLOAD_DIR);
 
         if (is_string($dir) && $dir !== '') {
-            return $this->expandPath($dir);
+            return self::expandPath($dir);
         }
 
         // Default to ~/Downloads
@@ -488,7 +613,7 @@ final class DownloadService
     /**
      * Expand ~ and environment variables in a path.
      */
-    private function expandPath(string $path): string
+    private static function expandPath(string $path): string
     {
         if (str_starts_with($path, '~')) {
             /** @var string $home */
