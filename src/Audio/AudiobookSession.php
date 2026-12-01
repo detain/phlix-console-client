@@ -30,7 +30,10 @@ use SugarCraft\Video\AudioPlayer;
  *
  * Immutable, clone-mutate (like {@see MusicSession}): every transition returns a
  * copy. Only {@see teardown()} mutates `$this` in place — it stops the underlying
- * {@see AudioPlayer} subprocess (idempotent). The {@see $audiobook},
+ * {@see AudioPlayer} subprocess (idempotent). The {@see $chapterIndexMemo} is
+ * likewise mutated in place, but it is a private search cache that is revalidated
+ * against the current position on every use — observable state stays copy-only.
+ * The {@see $audiobook},
  * {@see $chapters} and {@see $audiobookId} are stable collaborators (readonly);
  * the rest is mutable view-state (PHP forbids reassigning a readonly property
  * even on a clone, so the mutated fields cannot be readonly — immutability is
@@ -43,6 +46,14 @@ use SugarCraft\Video\AudioPlayer;
 final class AudiobookSession implements NowPlayingSession
 {
     private bool $tornDown = false;
+
+    /**
+     * Memoized answer of {@see currentChapterIndex()} for the chapter list this
+     * session holds. Never trusted blindly: it is only returned after being
+     * re-validated against the CURRENT position, so a clone-mutated copy (seek,
+     * tick) can never read a stale index. Internal-only — not observable state.
+     */
+    private ?int $chapterIndexMemo = null;
 
     /** The audiobook id (stable; == $audiobook->id), used for progress saves. */
     private readonly string $audiobookId;
@@ -154,6 +165,19 @@ final class AudiobookSession implements NowPlayingSession
     /**
      * The index of the chapter whose [startMs, endMs) contains the current
      * position (or the last chapter starting at/before it); 0 when no chapters.
+     *
+     * The chapter list is a sorted, non-overlapping timeline — startMs
+     * ascending and each endMs not past the next startMs (endMs <= 0 means the
+     * chapter runs to the next marker / end of stream). On such a timeline the
+     * scan reduces to "the last chapter that started at/before the position,
+     * else 0", found by binary search in O(log n) instead of the O(n) walk.
+     *
+     * The playhead advances one second per tick, so the answer usually is
+     * unchanged between calls: a previously computed index is reused in O(1)
+     * whenever its chapter still contains the current position; otherwise it
+     * is recomputed and re-memoized. Every clone (withPositionMs/ticked)
+     * carries the memo, but the containment re-validation makes a carried memo
+     * serve only positions it genuinely covers.
      */
     public function currentChapterIndex(): int
     {
@@ -161,17 +185,48 @@ final class AudiobookSession implements NowPlayingSession
             return 0;
         }
 
-        $index = 0;
-        foreach ($this->chapters as $i => $chapter) {
-            if ($this->positionMs >= $chapter->startMs && ($chapter->endMs <= 0 || $this->positionMs < $chapter->endMs)) {
-                return $i;
-            }
-            if ($chapter->startMs <= $this->positionMs) {
-                $index = $i;
+        $positionMs = $this->positionMs;
+
+        $memo = $this->chapterIndexMemo;
+        if ($memo !== null && $this->chapterContains($memo, $positionMs)) {
+            return $memo;
+        }
+
+        $index = $this->searchChapterIndex($positionMs);
+        $this->chapterIndexMemo = $index;
+
+        return $index;
+    }
+
+    /** True when the chapter at $index covers $positionMs on the timeline. */
+    private function chapterContains(int $index, int $positionMs): bool
+    {
+        $chapter = $this->chapters[$index];
+
+        return $positionMs >= $chapter->startMs && ($chapter->endMs <= 0 || $positionMs < $chapter->endMs);
+    }
+
+    /**
+     * Binary search for the last chapter starting at/before $positionMs; 0
+     * when the position precedes every chapter (the legacy fallback index).
+     */
+    private function searchChapterIndex(int $positionMs): int
+    {
+        $low = 0;
+        $high = count($this->chapters) - 1;
+        $lastStarted = 0;
+
+        while ($low <= $high) {
+            $mid = intdiv($low + $high, 2);
+            if ($this->chapters[$mid]->startMs <= $positionMs) {
+                $lastStarted = $mid;
+                $low = $mid + 1;
+            } else {
+                $high = $mid - 1;
             }
         }
 
-        return $index;
+        return $lastStarted;
     }
 
     /**

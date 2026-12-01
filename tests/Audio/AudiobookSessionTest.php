@@ -172,6 +172,155 @@ final class AudiobookSessionTest extends TestCase
         self::assertSame(1, $this->session(positionMs: 8_000_000)->currentChapterIndex());
     }
 
+    public function testCurrentChapterIndexIsZeroBeforeTheFirstChapterStarts(): void
+    {
+        // Late-opening timeline: a position before every start still yields the
+        // legacy fallback index 0.
+        $opensAtTen = AudiobookChapter::fromArray(
+            ['index' => 0, 'title' => 'Ch 0', 'start_ms' => 10_000, 'end_ms' => 20_000, 'duration_ms' => 10_000],
+            0,
+        );
+        $opensAtTwenty = AudiobookChapter::fromArray(
+            ['index' => 1, 'title' => 'Ch 1', 'start_ms' => 20_000, 'end_ms' => 30_000, 'duration_ms' => 10_000],
+            1,
+        );
+        $chapters = [$opensAtTen, $opensAtTwenty];
+
+        self::assertSame(0, $this->session(chapters: $chapters, positionMs: 0)->currentChapterIndex());
+        self::assertSame(0, $this->session(chapters: $chapters, positionMs: 9_999)->currentChapterIndex());
+        self::assertSame(0, $this->session(chapters: $chapters, positionMs: 10_000)->currentChapterIndex());
+    }
+
+    // ---- chapter index: binary search vs linear-scan oracle ------------
+
+    /**
+     * The pre-optimisation linear scan, kept verbatim as the test oracle: the
+     * binary search + memo must return exactly this for every probe position.
+     */
+    private static function linearChapterIndex(array $chapters, int $positionMs): int
+    {
+        if ($chapters === []) {
+            return 0;
+        }
+
+        $index = 0;
+        foreach ($chapters as $i => $chapter) {
+            if ($positionMs >= $chapter->startMs && ($chapter->endMs <= 0 || $positionMs < $chapter->endMs)) {
+                return $i;
+            }
+            if ($chapter->startMs <= $positionMs) {
+                $index = $i;
+            }
+        }
+
+        return $index;
+    }
+
+    /**
+     * A deterministic sorted, non-overlapping chapter ladder: 1..15-minute
+     * chapters, sometimes separated by short gaps (seed % 4), and a tail
+     * chapter with an unknown end (seed % 3) — the shapes the server produces.
+     *
+     * @return list<AudiobookChapter>
+     */
+    private static function chapterLadder(int $seed, int $count): array
+    {
+        mt_srand($seed);
+
+        $chapters = [];
+        $start = 0;
+        for ($i = 0; $i < $count; $i++) {
+            $durationMs = mt_rand(1, 900) * 1000;
+            $isLast = $i === $count - 1;
+            $endMs = $isLast && $seed % 3 === 0 ? 0 : $start + $durationMs;
+            $gapMs = $seed % 4 === 0 ? mt_rand(0, 30) * 1000 : 0;
+
+            $chapters[] = AudiobookChapter::fromArray([
+                'index' => $i,
+                'title' => "Ch $i",
+                'start_ms' => $start,
+                'end_ms' => $endMs,
+                'duration_ms' => $durationMs,
+            ], $i);
+
+            $start = $endMs > 0 ? $endMs + $gapMs : $start + $durationMs;
+        }
+
+        return $chapters;
+    }
+
+    /**
+     * Property-style equality: over generated ladders (deterministic seeds),
+     * the binary-search implementation returns exactly the linear scan at
+     * every chapter boundary ±1, every midpoint, 0, and past the end.
+     */
+    public function testCurrentChapterIndexEqualsLinearScanAcrossGeneratedLadders(): void
+    {
+        for ($seed = 1; $seed <= 24; $seed++) {
+            $chapters = self::chapterLadder($seed, 1 + $seed % 40);
+
+            $positions = [0, 1];
+            foreach ($chapters as $chapter) {
+                $positions[] = max(0, $chapter->startMs - 1);
+                $positions[] = $chapter->startMs;
+                $positions[] = $chapter->startMs + 1;
+                $positions[] = $chapter->endMs > 0
+                    ? intdiv($chapter->startMs + $chapter->endMs, 2)
+                    : $chapter->startMs + intdiv($chapter->durationMs, 2);
+                if ($chapter->endMs > 0) {
+                    $positions[] = max(0, $chapter->endMs - 1);
+                    $positions[] = $chapter->endMs;
+                    $positions[] = $chapter->endMs + 1;
+                }
+            }
+            $last = $chapters[count($chapters) - 1];
+            $positions[] = $last->startMs + 5_000_000;
+            $positions[] = $last->startMs + ($last->endMs > 0 ? $last->endMs - $last->startMs : $last->durationMs) + 1;
+
+            foreach (array_unique($positions) as $positionMs) {
+                $session = $this->session(chapters: $chapters, positionMs: $positionMs);
+
+                self::assertSame(
+                    self::linearChapterIndex($chapters, $positionMs),
+                    $session->currentChapterIndex(),
+                    "seed $seed at position $positionMs",
+                );
+            }
+        }
+    }
+
+    /**
+     * The memo path under real playback: a long clone chain of +1s ticks must
+     * agree with the oracle at every step (memo hits and recomputes alike),
+     * and seeks forward/backward through the same chain must never serve a
+     * stale memoized index.
+     */
+    public function testChapterIndexMemoTracksTheOracleAcrossTicksAndSeeks(): void
+    {
+        $chapters = self::chapterLadder(101, 30);
+        $session = $this->session(chapters: $chapters, positionMs: 0);
+
+        for ($tick = 1; $tick <= 2_000; $tick++) {
+            $session = $session->ticked();
+
+            self::assertSame(
+                self::linearChapterIndex($chapters, $session->positionMs()),
+                $session->currentChapterIndex(),
+                "tick $tick",
+            );
+        }
+
+        foreach ([9_000_000, 1, 4_500_000, 0, 12_345_678, 29_999_999, 2_000] as $positionMs) {
+            $session = $session->withPositionMs($positionMs);
+
+            self::assertSame(
+                self::linearChapterIndex($chapters, $positionMs),
+                $session->currentChapterIndex(),
+                "seek to $positionMs",
+            );
+        }
+    }
+
     public function testCompletedChapterIndicesAreTheOnesFullyBehind(): void
     {
         self::assertSame([], $this->session(positionMs: 0)->completedChapterIndices());
