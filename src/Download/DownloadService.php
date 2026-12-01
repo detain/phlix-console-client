@@ -208,7 +208,7 @@ final class DownloadService
         }
 
         // Ensure download directory exists — created PRIVATE (0700, chmod
-        // defeats the process umask so the mode is the declared one) [m5].
+        // defeats the process umask so the mode is the declared one).
         if (!is_dir($this->downloadDir)) {
             $created = @mkdir($this->downloadDir, self::PRIVATE_DIR_MODE, true);
             if (!$created && !is_dir($this->downloadDir)) {
@@ -291,7 +291,7 @@ final class DownloadService
                     }
 
                     // Downloads are written private regardless of the process
-                    // umask [m5]. (chmod-by-path, not fchmod: this estate's PHP
+                    // umask. (chmod-by-path, not fchmod: this estate's PHP
                     // build has no fchmod — measured function_exists false.)
                     @chmod($finalTmpFilepath, self::PRIVATE_FILE_MODE);
 
@@ -369,7 +369,7 @@ final class DownloadService
                         }
                         $chunk = (string) $chunk;
                         $length = strlen($chunk);
-                        // Streamed-size guard [m5]: checked BEFORE the write,
+                        // Streamed-size guard: checked BEFORE the write,
                         // so an absent or lying Content-Length cannot smuggle
                         // an unbounded body and the disk never holds a byte
                         // past the ceiling.

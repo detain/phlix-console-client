@@ -228,6 +228,14 @@ File-based token persistence. Reads/writes `token.json`, keyed by server id;
 bundles found in the legacy flat single-token format are migrated under the
 `legacy` server id on load.
 
+Auth carrier provenance (internal — not cited in the user manual): the console
+is a headless device-class client and never a cookie-credentialed browser
+session — it has no cookie jar. Tokens travel on the HTTP API as an
+`Authorization` header and on the SyncPlay socket as the two-entry `bearer`
+subprotocol; that carrier shape is permanent for device-class clients, not a
+stopgap awaiting cookie custody (estate cookie-auth design, COOKIE-DESIGN
+§2.1/§4.6, owner ruling D6c, 2026-11-05).
+
 ### `PosterLoader` (`src/Media/PosterLoader.php`)
 
 Fetches poster images for a media item and tiles them using the active
@@ -570,7 +578,7 @@ reachability against the configured server.
   for surfaces the user reads
 - Docblocks where the contract is not obvious from the signature —
   types and names carry the rest (measured coverage is nowhere near
-  "all public methods", so the guide no longer claims it [m61])
+  "all public methods", so the guide no longer claims it)
 - No `var_dump`, `print_r`, or debug output
 - Promises are React\Promise — never `yield` (no async/await syntax)
 - A Cmd returns `?Msg` or an `AsyncCmd` (`Cmd::promise`) — never a `\Generator`; the Program does not drive generators
