@@ -6,7 +6,7 @@ namespace Phlix\Console\Tests\Screen;
 
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Msg\AudiobooksFailedMsg;
-use Phlix\Console\Msg\AudiobooksLoadedMsg;
+use Phlix\Console\Msg\AudiobooksRangeLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\OpenAudiobookMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
@@ -25,11 +25,15 @@ use SugarCraft\Core\Msg\WindowSizeMsg;
 
 final class AudiobooksScreenTest extends TestCase
 {
-    private function screenWith(FakeTransport $transport, ?string $libraryId = 'lib-ab', string $name = 'Listens'): AudiobooksScreen
-    {
+    private function screenWith(
+        FakeTransport $transport,
+        ?string $libraryId = 'lib-ab',
+        string $name = 'Listens',
+        int $total = 0,
+    ): AudiobooksScreen {
         $api = new ApiClient('https://srv', $transport);
 
-        return new AudiobooksScreen(new AudiobooksStore($api), $libraryId, $name, cols: 120, rows: 40);
+        return new AudiobooksScreen(new AudiobooksStore($api), $libraryId, $name, cols: 120, rows: 40, total: $total);
     }
 
     /** The `{ "audiobooks": [ … ] }` envelope with two audiobooks. */
@@ -59,27 +63,42 @@ final class AudiobooksScreenTest extends TestCase
         ]];
     }
 
-    /** Load audiobooks into the screen (init → AudiobooksLoadedMsg → update). */
+    /** A page envelope whose audiobook ids/titles equal their absolute index. */
+    private function indexPage(int $offset, int $count, int $limit = 100): array
+    {
+        $audiobooks = [];
+        for ($i = 0; $i < $count; $i++) {
+            $abs = $offset + $i;
+            $audiobooks[] = ['id' => (string) $abs, 'title' => "Book {$abs}", 'metadata' => ['author' => 'A']];
+        }
+
+        return ['audiobooks' => $audiobooks, 'limit' => $limit, 'offset' => $offset];
+    }
+
+    /** Load audiobooks into the screen (init → AudiobooksRangeLoadedMsg → update). */
     private function loaded(): AudiobooksScreen
     {
         $screen = $this->screenWith((new FakeTransport())->json(200, $this->audiobooksResponse()));
         $msg = $this->runCmd($screen->init());
-        self::assertInstanceOf(AudiobooksLoadedMsg::class, $msg);
+        self::assertInstanceOf(AudiobooksRangeLoadedMsg::class, $msg);
 
         return $screen->update($msg)[0];
     }
 
-    public function testInitFetchesAudiobooksFromTheAudiobooksEndpoint(): void
+    public function testInitFetchesExactlyOneWindowPage(): void
     {
+        // Census (S-api-10 acceptance): opening the screen issues ONE page
+        // request — the visible window plus overscan — not a serial drain.
         $transport = (new FakeTransport())->json(200, $this->audiobooksResponse());
         $screen = $this->screenWith($transport);
 
         $msg = $this->runCmd($screen->init());
 
-        self::assertInstanceOf(AudiobooksLoadedMsg::class, $msg);
+        self::assertInstanceOf(AudiobooksRangeLoadedMsg::class, $msg);
         self::assertCount(2, $msg->audiobooks);
         self::assertSame('Dune', $msg->audiobooks[0]->title);
         self::assertStringContainsString('/api/v1/audiobooks', $transport->requestAt(0)['url']);
+        self::assertSame(1, $transport->requestCount(), 'screen open = one page request');
     }
 
     public function testInitScopesTheFetchToTheLibrary(): void
@@ -201,10 +220,11 @@ final class AudiobooksScreenTest extends TestCase
         self::assertSame(1, $down->selectedIndex());
         self::assertSame('Untitled Listen', $down->selectedAudiobook()?->title);
 
-        // Down again clamps at the last audiobook (only two).
+        // Down again: the two-item page arrived short of its window, so the
+        // list is exhausted — the pinned cursor is a no-op, not a fetch.
         [$clamped, $cmd] = $down->update(new KeyMsg(KeyType::Down));
         self::assertSame(1, $clamped->selectedIndex());
-        self::assertSame($down, $clamped, 'a clamped move is a no-op');
+        self::assertSame($down, $clamped, 'a clamped move at the exhausted end is a no-op');
         self::assertNull($cmd);
 
         // Up at the top clamps at 0.
@@ -212,6 +232,61 @@ final class AudiobooksScreenTest extends TestCase
         self::assertSame(0, $up->selectedIndex());
         [$topClamped] = $up->update(new KeyMsg(KeyType::Up));
         self::assertSame($up, $topClamped, 'up at the top is a no-op');
+    }
+
+    public function testPinnedDownFetchesTheNextWindowPastTheLoadedPage(): void
+    {
+        // A full first page means the list is NOT exhausted: walking the
+        // cursor past every loaded index fetches the next page block, and the
+        // short tail page then marks the end (no fetch beyond it).
+        $transport = (new FakeTransport())
+            ->json(200, $this->indexPage(0, 100))
+            ->json(200, $this->indexPage(100, 2));
+        $screen = $this->screenWith($transport);
+        [$s] = $screen->update($this->runCmd($screen->init()));
+        self::assertSame(1, $transport->requestCount(), 'open = one page request');
+
+        $fetches = 0;
+        for ($i = 0; $i < 120; $i++) {
+            [$s, $cmd] = $s->update(new KeyMsg(KeyType::Down));
+            if ($cmd !== null) {
+                $msg = $this->runCmd($cmd);
+                self::assertInstanceOf(AudiobooksRangeLoadedMsg::class, $msg);
+                [$s] = $s->update($msg);
+                $fetches++;
+            }
+        }
+
+        self::assertGreaterThan(1, $transport->requestCount(), 'walking past the loaded page fetched more');
+        $offsets = [];
+        for ($r = 0; $r < $transport->requestCount(); $r++) {
+            if (preg_match('/offset=(\d+)/', $transport->requestAt($r)['url'], $m) === 1) {
+                $offsets[] = (int) $m[1];
+            }
+        }
+        self::assertContains(100, $offsets, 'the next page block was requested');
+        self::assertSame(101, $s->selectedIndex(), 'the cursor walked onto the tail page');
+        self::assertSame('101', $s->selectedAudiobook()?->id);
+
+        [$after, $cmd] = $s->update(new KeyMsg(KeyType::Down));
+        self::assertSame($after, $s, 'pinned at the exhausted end is a no-op');
+        self::assertNull($cmd, 'the short tail page marked the list exhausted');
+    }
+
+    public function testKnownTotalBoundsTheCursorToTheItemCount(): void
+    {
+        // Rewritten clamp law (windowed model): a KNOWN total bounds the
+        // window up-front — the page that carries two items is filtered to
+        // index 0, so the cursor can never step onto an out-of-list row.
+        $transport = (new FakeTransport())->json(200, $this->audiobooksResponse());
+        $screen = $this->screenWith($transport, 'lib-ab', 'Listens', total: 1);
+        [$s] = $screen->update($this->runCmd($screen->init()));
+
+        self::assertSame(0, $s->selectedIndex());
+        self::assertCount(1, $s->audiobooks(), 'the window clamped to the known total');
+        [$pinned, $cmd] = $s->update(new KeyMsg(KeyType::Down));
+        self::assertSame($pinned, $s, 'down at the last known index is a no-op');
+        self::assertNull($cmd, 'a known total never fetches past its end');
     }
 
     public function testEnterOpensTheSelectedAudiobook(): void
@@ -276,6 +351,19 @@ final class AudiobooksScreenTest extends TestCase
         self::assertNull($msgCmd);
     }
 
+    public function testStaleGenerationArrivalIsDropped(): void
+    {
+        // An arrival whose fetch was superseded (older generation) must not
+        // splice into the live screen. The loaded() harness screen sits at
+        // generation 1 (its single init fetch); 0 is always stale for it.
+        $loaded = $this->loaded();
+        [$before, $cmd] = $loaded->update(new KeyMsg(KeyType::Down));
+
+        [$after, $afterCmd] = $before->update(new AudiobooksRangeLoadedMsg([], 0, 5));
+        self::assertSame($before, $after, 'a superseded fetch is discarded');
+        self::assertNull($afterCmd);
+    }
+
     public function testResizeStillRenders(): void
     {
         [$small] = $this->loaded()->update(new WindowSizeMsg(60, 20));
@@ -283,18 +371,6 @@ final class AudiobooksScreenTest extends TestCase
 
         [$big] = $this->loaded()->update(new WindowSizeMsg(100, 40));
         self::assertStringContainsString('Dune', $big->view());
-    }
-
-    public function testSelectionClampsWhenAReloadReturnsFewerAudiobooks(): void
-    {
-        // Select the second audiobook, then a fresh (smaller) result lands.
-        $loaded = $this->loaded();
-        [$down] = $loaded->update(new KeyMsg(KeyType::Down));
-        self::assertSame(1, $down->selectedIndex());
-
-        [$reloaded] = $down->update(new AudiobooksLoadedMsg([$loaded->selectedAudiobook()]));
-
-        self::assertSame(0, $reloaded->selectedIndex(), 'the cursor is clamped into the smaller list');
     }
 
     public function testBreadcrumbLabelAndWithCrumbs(): void
@@ -315,7 +391,7 @@ final class AudiobooksScreenTest extends TestCase
         self::assertStringContainsString('Audiobooks', $screen->view(), 'the fallback title fills the header');
     }
 
-    public function testAudiobooksAccessorReturnsTheLoadedAudiobooks(): void
+    public function testAudiobooksAccessorReturnsTheLoadedWindow(): void
     {
         $loaded = $this->loaded();
 

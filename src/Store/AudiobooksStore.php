@@ -26,18 +26,15 @@ use function React\Promise\resolve;
  * details and chapter lists over the {@see ApiClient} with a short TTL,
  * de-duplicating concurrent fetches. Mirrors {@see BooksStore}.
  *
- * The screen uses {@see ensureRange()} to fetch only the visible window (plus
- * overscan), so even a large library scrolls smoothly. Progress is never
- * cached (it must always be read fresh).
+ * The screen pages lazily through {@see ensureRange()}: it fetches only the
+ * window it displays (plus overscan) and extends the range on scroll, so a
+ * large library never drains the whole endpoint. The `/audiobooks` endpoint
+ * carries no total, so a known item count is passed to {@see ensureRange()}
+ * purely to clamp the window (0 means "unknown"). Progress is never cached
+ * (it must always be read fresh).
  */
 final class AudiobooksStore
 {
-    /** The server caps a page at 100; a full page means there may be more. */
-    private const PAGE_SIZE = 100;
-
-    /** A hard safety ceiling on the page loop (100 * 50 = 5000 audiobooks). */
-    private const MAX_PAGES = 50;
-
     /** Maximum number of page entries to cache. */
     private const PAGE_CAPACITY = 2000;
 
@@ -49,12 +46,6 @@ final class AudiobooksStore
 
     /** @var array<string, PromiseInterface<AudiobookPage>>  page key → in-flight fetch */
     private array $inFlight = [];
-
-    /** @var LruMap<mixed> */
-    private LruMap $allLists;
-
-    /** @var array<string, PromiseInterface<list<Audiobook>>>  library key → in-flight all() fetch */
-    private array $allInFlight = [];
 
     /** @var LruMap<mixed> */
     private LruMap $audiobooks;
@@ -89,7 +80,6 @@ final class AudiobooksStore
     ) {
         $this->clock = $clock ?? static fn (): float => microtime(true);
         $this->pages = LruMap::new(self::PAGE_CAPACITY);
-        $this->allLists = LruMap::new(self::PAGE_CAPACITY);
         $this->audiobooks = LruMap::new(self::ITEM_CAPACITY);
         $this->chapters = LruMap::new(self::ITEM_CAPACITY);
     }
@@ -205,91 +195,8 @@ final class AudiobooksStore
     }
 
     /**
-     * The full audiobook list for a library (or all libraries when `$libraryId`
-     * is null), TTL-cached and de-duplicated. On a miss it pages through the
-     * server's 100-capped endpoint, accumulating every audiobook.
-     *
-     * @return PromiseInterface<list<Audiobook>>
-     */
-    public function all(?string $libraryId, bool $force = false): PromiseInterface
-    {
-        $key = $libraryId ?? '';
-        $now = ($this->clock)();
-
-        $entry = $this->allLists->peek($key);
-        /** @var array{list: list<Audiobook>, at: float}|null $entry */
-        if (!$force && $entry !== null && ($now - $entry['at']) < $this->ttl) {
-            $cached = $this->allLists->get($key);
-            /** @var array{list: list<Audiobook>, at: float} $cached */
-            return resolve($cached['list']);
-        }
-
-        // Coalesce concurrent fetches of the same library. Drive a Deferred so
-        // the guard is registered before the inner request chain can settle
-        // (react may resolve synchronously) and cleared exactly once.
-        if (isset($this->allInFlight[$key])) {
-            return $this->allInFlight[$key];
-        }
-
-        /** @var Deferred<list<Audiobook>> $deferred */
-        $deferred = new Deferred();
-        $this->allInFlight[$key] = $deferred->promise();
-        $epoch = $this->epoch;
-
-        // The recursive page chain rides this one Deferred; the guard lives on
-        // the final settle, so an invalidate during the loop drops the whole
-        // stale accumulation instead of poisoning allLists.
-        $this->fetchAllPages($libraryId, 0, 0, [])->then(
-            function (array $list) use ($key, $now, $epoch, $deferred): void {
-                if ($epoch === $this->epoch) {
-                    $this->allLists->put($key, ['list' => $list, 'at' => $now]);
-                    unset($this->allInFlight[$key]);
-                }
-                $deferred->resolve($list);
-            },
-            function (\Throwable $error) use ($key, $epoch, $deferred): void {
-                if ($epoch === $this->epoch) {
-                    unset($this->allInFlight[$key]);
-                }
-                $deferred->reject($error);
-            },
-        );
-
-        return $deferred->promise();
-    }
-
-    /**
-     * Fetch one page at `$offset`, append it to `$accumulated`, then either
-     * resolve the full list (a short or empty page, or the safety cap) or chain
-     * the next page. A recursive promise chain so the whole loop rides the one
-     * Deferred {@see all()} registered for dedup.
-     *
-     * @param list<Audiobook> $accumulated
-     *
-     * @return PromiseInterface<list<Audiobook>>
-     */
-    private function fetchAllPages(?string $libraryId, int $offset, int $pageCount, array $accumulated): PromiseInterface
-    {
-        return $this->api->audiobooks($libraryId, self::PAGE_SIZE, $offset)->then(
-            function (AudiobookPage $page) use ($libraryId, $offset, $pageCount, $accumulated): PromiseInterface {
-                foreach ($page->audiobooks as $audiobook) {
-                    $accumulated[] = $audiobook;
-                }
-
-                // A short (or empty) page means the library is exhausted; the
-                // safety cap stops a misbehaving server from looping forever.
-                if (count($page->audiobooks) < self::PAGE_SIZE || ($pageCount + 1) >= self::MAX_PAGES) {
-                    return resolve($accumulated);
-                }
-
-                return $this->fetchAllPages($libraryId, $offset + self::PAGE_SIZE, $pageCount + 1, $accumulated);
-            },
-        );
-    }
-
-    /**
      * A single audiobook's detail — the shape that adds the signed stream URL
-     * the list omits — TTL-cached and de-duplicated like {@see all()}.
+     * the list omits — TTL-cached and de-duplicated like {@see page()}.
      *
      * @return PromiseInterface<Audiobook>
      */
@@ -411,8 +318,6 @@ final class AudiobooksStore
         ++$this->epoch;
         $this->pages->clear();
         $this->inFlight = [];
-        $this->allLists->clear();
-        $this->allInFlight = [];
         $this->audiobooks->clear();
         $this->audiobooksInFlight = [];
         $this->chapters->clear();

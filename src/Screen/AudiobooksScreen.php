@@ -13,10 +13,11 @@ use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\Audiobook;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\AudiobooksFailedMsg;
-use Phlix\Console\Msg\AudiobooksLoadedMsg;
+use Phlix\Console\Msg\AudiobooksRangeLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\OpenAudiobookMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
+use Phlix\Console\Store\AudiobookRange;
 use Phlix\Console\Store\AudiobooksStore;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\Table;
@@ -36,10 +37,18 @@ use SugarCraft\Core\SubscriptionCapable;
  * detail (an {@see OpenAudiobookMsg} the App turns into an
  * {@see AudiobookDetailScreen}), Esc/q go back.
  *
- * The list is fetched once via {@see AudiobooksStore::all()} (the store pages
- * through the server's 100-capped endpoint, accumulating every audiobook).
+ * The list windows lazily through {@see AudiobooksStore::ensureRange()}: the
+ * screen fetches only the window around the cursor (plus overscan) and a Down
+ * press pinned at the bottom of the loaded window fetches the next one, so
+ * opening a large library issues ONE page request instead of draining the
+ * endpoint. The `/audiobooks` endpoint carries no total, so the known item
+ * count is an optional constructor argument (0 = unknown): when unknown, a
+ * window that arrives short of its requested end marks the list exhausted.
+ *
  * Stable collaborators are readonly; the mutable view state is private and
- * copied via clone-mutate (the established screen idiom).
+ * copied via clone-mutate (the established screen idiom), while the fetch
+ * bookkeeping (generation / requested window) rides the instance that issued
+ * the fetch, mirroring {@see MusicScreen}.
  */
 final class AudiobooksScreen implements Breadcrumbed, Themed
 {
@@ -53,32 +62,47 @@ final class AudiobooksScreen implements Breadcrumbed, Themed
     private const AUTHOR_WIDTH = 24;
     private const NARRATOR_WIDTH = 20;
     private const DURATION_WIDTH = 10;
+    /** The server caps a page at 100; windows are requested in page blocks. */
+    private const PAGE_LIMIT = 100;
+    /** Rows fetched beyond the cursor before the next window is requested. */
+    private const OVERSCAN = 5;
 
-    /** @var list<Audiobook> */
+    /** @var array<int, Audiobook> sparse map keyed by ABSOLUTE index */
     private array $audiobooks = [];
+    private int $loadedMin = 0;
+    private int $loadedMax = 0;
+    private int $total;
+    /** Unknown-total bookkeeping: a short arrival means nothing lives beyond it. */
+    private bool $exhausted = false;
     private int $selected = 0;
     private bool $loaded = false;
     private ?string $error = null;
+    private int $generation = 0;
+    /** @var array{int, int} inclusive absolute window the screen is covering */
+    private array $requestedRange = [0, -1];
     /** @var list<string> */
     private array $crumbs = [];
 
+    /**
+     * @param int $total  known number of audiobooks in the library, or 0 for
+     *                    unknown (the endpoint sends no total — the screen then
+     *                    bounds the cursor by the loaded window and infers the
+     *                    end of the list from a short arrival)
+     */
     public function __construct(
         private readonly AudiobooksStore $store,
         private readonly ?string $libraryId,
         private readonly string $name,
         private int $cols = 80,
         private int $rows = 24,
+        int $total = 0,
     ) {
+        $this->total = max(0, $total);
     }
 
     public function init(): \Closure
     {
-        return Cmd::promise(fn () => $this->store->all($this->libraryId)->then(
-            static fn (array $audiobooks): Msg => new AudiobooksLoadedMsg($audiobooks),
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new AudiobooksFailedMsg('Could not load this library.'),
-        ));
+        return $this->fetchRange(0, $this->initialWindowEnd());
     }
 
     /** @return array{self, ?\Closure} */
@@ -90,8 +114,8 @@ final class AudiobooksScreen implements Breadcrumbed, Themed
         if ($msg instanceof KeyMsg) {
             return $this->handleKey($msg);
         }
-        if ($msg instanceof AudiobooksLoadedMsg) {
-            return [$this->withAudiobooks($msg->audiobooks), null];
+        if ($msg instanceof AudiobooksRangeLoadedMsg) {
+            return $this->onAudiobooksRange($msg);
         }
         if ($msg instanceof AudiobooksFailedMsg) {
             return [$this->withError($msg->reason), null];
@@ -105,6 +129,74 @@ final class AudiobooksScreen implements Breadcrumbed, Themed
         return Chrome::frame($this->title(), $this->body(), self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
+    // ---- fetching ------------------------------------------------------
+
+    /**
+     * Request the window [$start, $end] from the store under a fresh
+     * generation, so an arrival of an earlier fetch is dropped once the
+     * screen moved on. Windows already covering the request (TTL pages)
+     * settle without any network at the store layer.
+     */
+    private function fetchRange(int $start, int $end): \Closure
+    {
+        $this->requestedRange = [max(0, $start), $end];
+        ++$this->generation;
+        $generation = $this->generation;
+
+        return Cmd::promise(fn () => $this->store->ensureRange($this->libraryId, $this->total, $start, $end, self::PAGE_LIMIT)->then(
+            fn (AudiobookRange $range): Msg => new AudiobooksRangeLoadedMsg($range->audiobooks, $generation, $end),
+            static fn (\Throwable $e): Msg => $e instanceof AuthError
+                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
+                : new AudiobooksFailedMsg('Could not load this library.'),
+        ));
+    }
+
+    /** @return array{self, ?\Closure} */
+    private function onAudiobooksRange(AudiobooksRangeLoadedMsg $msg): array
+    {
+        if ($msg->generation !== $this->generation) {
+            return [$this, null];
+        }
+
+        $next = clone $this;
+        foreach ($msg->audiobooks as $index => $audiobook) {
+            $next->audiobooks[$index] = $audiobook;
+        }
+
+        if ($msg->audiobooks !== []) {
+            $keys = array_keys($msg->audiobooks);
+            $first = min($keys);
+            $last = max($keys);
+            if ($this->audiobooks === []) {
+                $next->loadedMin = $first;
+                $next->loadedMax = $last;
+            } else {
+                $next->loadedMin = min($next->loadedMin, $first);
+                $next->loadedMax = max($next->loadedMax, $last);
+            }
+            // The window the screen now covers without asking again is exactly
+            // what has landed (the store ksorts arrivals).
+            $next->requestedRange = [$next->loadedMin, $next->loadedMax];
+        }
+
+        if ($next->total === 0) {
+            $lastKey = $msg->audiobooks === [] ? -1 : max(array_keys($msg->audiobooks));
+            if ($lastKey < $msg->requestedEnd) {
+                // A short arrival means the server has nothing beyond it.
+                $next->exhausted = true;
+            }
+        }
+
+        $next->loaded = true;
+        $next->error = null;
+        $count = $next->totalCount();
+        if ($count > 0 && $next->selected >= $count) {
+            $next->selected = $count - 1;
+        }
+
+        return [$next, null];
+    }
+
     // ---- input ---------------------------------------------------------
 
     /** @return array{self, ?\Closure} */
@@ -114,37 +206,57 @@ final class AudiobooksScreen implements Breadcrumbed, Themed
             return [$this, Cmd::send(new NavigateBackMsg())];
         }
         if ($msg->type === KeyType::Enter) {
-            if ($this->audiobooks === []) {
+            $audiobook = $this->audiobooks[$this->selected] ?? null;
+            if ($audiobook === null) {
                 return [$this, null];
             }
-            $audiobook = $this->audiobooks[$this->selected];
 
             return [$this, Cmd::send(new OpenAudiobookMsg($audiobook->id, $audiobook->title))];
         }
         if ($msg->type === KeyType::Up) {
-            return [$this->moveSelection(-1), null];
+            return $this->moveSelection(-1);
         }
         if ($msg->type === KeyType::Down) {
-            return [$this->moveSelection(1), null];
+            return $this->moveSelection(1);
         }
 
         return [$this, null];
     }
 
-    private function moveSelection(int $delta): self
+    /** @return array{self, ?\Closure} */
+    private function moveSelection(int $delta): array
     {
-        $count = count($this->audiobooks);
+        $count = $this->totalCount();
         if ($count === 0) {
-            return $this;
+            return [$this, null];
         }
-        $selected = max(0, min($count - 1, $this->selected + $delta));
-        if ($selected === $this->selected) {
-            return $this;
-        }
-        $next = clone $this;
-        $next->selected = $selected;
+        $nextSelected = max(0, min($count - 1, $this->selected + $delta));
 
-        return $next;
+        if ($nextSelected === $this->selected) {
+            // Pinned at the bottom with an unknown total and no exhaustion
+            // marker yet: fetch the next window; the cursor moves as soon as
+            // the items land (each press coalesces into one page request at
+            // the store).
+            if ($this->total === 0 && !$this->exhausted && $delta > 0) {
+                $start = $this->loadedMax + 1;
+
+                return [$this, $this->fetchRange($start, $start + $this->fetchAhead())];
+            }
+
+            return [$this, null];
+        }
+
+        $next = clone $this;
+        $next->selected = $nextSelected;
+
+        if ($nextSelected < $next->requestedRange[0] || $nextSelected > $next->requestedRange[1]) {
+            $start = max(0, $nextSelected - $next->fetchAhead());
+            $end = min($count - 1, $nextSelected + $next->fetchAhead());
+
+            return [$next, $next->fetchRange($start, $end)];
+        }
+
+        return [$next, null];
     }
 
     // ---- rendering -----------------------------------------------------
@@ -161,8 +273,24 @@ final class AudiobooksScreen implements Breadcrumbed, Themed
             return "\n  No audiobooks in this library.";
         }
 
+        $vRows = $this->viewportRows();
+        $lastIndex = $this->total > 0 ? $this->total - 1 : $this->loadedMax;
+        $start = max(0, min($this->selected - $vRows + 1, max(0, $lastIndex - $vRows + 1)));
+        $end = min($lastIndex, $this->selected + $vRows - 1);
+        if ($end < $start) {
+            $end = $start;
+        }
+
         $rows = [];
-        foreach ($this->audiobooks as $audiobook) {
+        $relativeSelected = 0;
+        for ($i = $start; $i <= $end; $i++) {
+            $audiobook = $this->audiobooks[$i] ?? null;
+            if ($audiobook === null) {
+                continue;
+            }
+            if ($i === $this->selected) {
+                $relativeSelected = count($rows);
+            }
             $duration = $audiobook->durationLabel();
             $rows[] = [
                 $audiobook->title,
@@ -177,7 +305,7 @@ final class AudiobooksScreen implements Breadcrumbed, Themed
             ['title' => 'Author', 'width' => self::AUTHOR_WIDTH],
             ['title' => 'Narrator', 'width' => self::NARRATOR_WIDTH],
             ['title' => 'Duration', 'width' => self::DURATION_WIDTH, 'align' => 'right'],
-        ], $rows, $this->selected, $this->cols - 4, $this->viewportRows());
+        ], $rows, $relativeSelected, $this->cols - 4, $vRows);
     }
 
     private function viewportRows(): int
@@ -188,6 +316,24 @@ final class AudiobooksScreen implements Breadcrumbed, Themed
         return max(1, Chrome::bodyHeight($this->rows) - 2);
     }
 
+    /** The number of list positions the cursor may address. */
+    private function totalCount(): int
+    {
+        return $this->total > 0 ? $this->total : count($this->audiobooks);
+    }
+
+    /** Rows fetched on each side of the cursor when a move needs new pages. */
+    private function fetchAhead(): int
+    {
+        return max(1, $this->viewportRows() - 1 + self::OVERSCAN);
+    }
+
+    /** The first window: the viewport plus overscan, one page request at most. */
+    private function initialWindowEnd(): int
+    {
+        return max(0, $this->viewportRows() - 1 + self::OVERSCAN);
+    }
+
     /** The library name when known, else a generic "Audiobooks" fallback. */
     private function title(): string
     {
@@ -195,18 +341,6 @@ final class AudiobooksScreen implements Breadcrumbed, Themed
     }
 
     // ---- immutable copies (clone-mutate) -------------------------------
-
-    /** @param list<Audiobook> $audiobooks */
-    private function withAudiobooks(array $audiobooks): self
-    {
-        $next = clone $this;
-        $next->audiobooks = $audiobooks;
-        $next->loaded = true;
-        $next->error = null;
-        $next->selected = $audiobooks === [] ? 0 : min($this->selected, count($audiobooks) - 1);
-
-        return $next;
-    }
 
     private function withError(string $error): self
     {
@@ -254,7 +388,7 @@ final class AudiobooksScreen implements Breadcrumbed, Themed
         return $this->selected;
     }
 
-    /** @return list<Audiobook> */
+    /** @return array<int, Audiobook> the loaded window, keyed by absolute index */
     public function audiobooks(): array
     {
         return $this->audiobooks;

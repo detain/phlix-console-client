@@ -439,22 +439,25 @@ final class StoreGenerationEpochTest extends TestCase
         self::assertSame(2, $transport->requestCount(), 'the stale audiobooks page write was not cached');
     }
 
-    public function testStaleAudiobooksAllWriteDoesNotClearAFreshInFlightFetch(): void
+    public function testStaleAudiobooksPageWriteDoesNotClearAFreshInFlightFetch(): void
     {
         $transport = new DeferredTransport();
         $store = new AudiobooksStore(new ApiClient('https://old.example', $transport), 60.0, $this->fixedClock());
 
-        $this->track($store->all(null));
+        $this->track($store->page(null, 100, 0));
         $store->invalidate();
-        $fresh = $this->track($store->all(null));
+        $fresh = $this->track($store->page(null, 100, 0));
 
+        // The stale chain settles mid-flight; its (epoch-discarded) write must
+        // not free the fresh chain's in-flight slot.
         $transport->respondJson(0, $this->audiobooksPage());
-        $this->track($store->all(null));
-        self::assertSame(2, $transport->requestCount(), 'the fresh all() chain still coalesces callers');
+        $late = $this->track($store->page(null, 100, 0));
+        self::assertSame(2, $transport->requestCount(), 'the fresh audiobooks chain still coalesces callers');
 
         $transport->respondJson(1, $this->audiobooksPage());
-        self::assertCount(1, $fresh->value);
-        self::assertSame(2, $transport->requestCount(), 'the fresh list is cached');
+        self::assertSame($fresh->value, $late->value, 'the late caller rode the fresh chain');
+        $this->track($store->page(null, 100, 0));
+        self::assertSame(2, $transport->requestCount(), 'the fresh page is cached');
     }
 
     /**

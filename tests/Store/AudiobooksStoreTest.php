@@ -78,47 +78,65 @@ final class AudiobooksStoreTest extends TestCase
         ]];
     }
 
-    // ---- all() ---------------------------------------------------------
+    // ---- page() / ensureRange() windows --------------------------------
 
-    public function testAllFetchesASinglePageLibraryInOneRequest(): void
+    public function testScreenOpenWindowIsASinglePageRequest(): void
     {
-        // A 3-book library: the single page is short (< 100) so the loop stops
-        // after one fetch and returns all of it.
+        // Census (S-api-10 acceptance): the screen-open shape — an
+        // ensureRange over a window that fits in one page — issues exactly
+        // ONE page request, not a serial 50-page drain.
         $transport = (new FakeTransport())->json(200, $this->audiobooksPage(0, 3));
         $store = new AudiobooksStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
 
-        $all = $this->await($store->all('lib-1'));
+        $range = $this->await($store->ensureRange('lib-1', 3, 0, 2));
 
-        self::assertContainsOnlyInstancesOf(Audiobook::class, $all);
-        self::assertSame(['0', '1', '2'], array_map(static fn (Audiobook $a): string => $a->id, $all));
-        self::assertSame(1, $transport->requestCount(), 'a short first page needs only one fetch');
+        self::assertSame([0, 1, 2], array_keys($range->audiobooks), 'arrival keyed by absolute index');
+        self::assertContainsOnlyInstancesOf(Audiobook::class, $range->audiobooks);
+        self::assertSame(1, $transport->requestCount(), 'one window, one page request');
         self::assertStringContainsString('/api/v1/audiobooks?', $transport->requestAt(0)['url']);
         self::assertStringContainsString('library_id=lib-1', $transport->requestAt(0)['url']);
         self::assertStringContainsString('limit=100', $transport->requestAt(0)['url']);
         self::assertStringContainsString('offset=0', $transport->requestAt(0)['url']);
     }
 
-    public function testAllLoopsEveryPageOfAMultiPageLibraryInOrder(): void
+    public function testWindowSpanningAPageBoundaryFetchesBothPages(): void
     {
-        // Page 1 is full (100) → there may be more; page 2 is short (40) → stop.
         $transport = (new FakeTransport())
             ->json(200, $this->audiobooksPage(0, 100))
             ->json(200, $this->audiobooksPage(100, 40));
         $store = new AudiobooksStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
 
-        $all = $this->await($store->all('lib-1'));
+        $range = $this->await($store->ensureRange('lib-1', 140, 90, 105));
 
-        self::assertCount(140, $all, 'both pages are accumulated');
-        self::assertSame('0', $all[0]->id, 'first page comes first');
-        self::assertSame('99', $all[99]->id);
-        self::assertSame('100', $all[100]->id, 'second page is concatenated in order');
-        self::assertSame('139', $all[139]->id);
-        self::assertSame(2, $transport->requestCount(), 'exactly two fetches: a full page then a short page');
+        self::assertSame(range(90, 105), array_keys($range->audiobooks));
+        self::assertSame('90', $range->audiobooks[90]->id, 'the first page contributes the leading edge');
+        self::assertSame('105', $range->audiobooks[105]->id, 'the second page contributes the trailing edge');
+        self::assertSame(2, $transport->requestCount(), 'a boundary-spanning window fetches exactly two pages');
         self::assertStringContainsString('offset=0', $transport->requestAt(0)['url']);
         self::assertStringContainsString('offset=100', $transport->requestAt(1)['url']);
     }
 
-    public function testAllCachesWithinTtl(): void
+    public function testFetchMoreExtendsTheWindowPastTheFirstPage(): void
+    {
+        // The screen's fetch-more: a second window starting past the first
+        // page extends coverage with a new page request (offsets 0 then 100).
+        $transport = (new FakeTransport())
+            ->json(200, $this->audiobooksPage(0, 100))
+            ->json(200, $this->audiobooksPage(100, 12));
+        $store = new AudiobooksStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
+
+        $first = $this->await($store->ensureRange('lib-1', 0, 0, 99));
+        $more = $this->await($store->ensureRange('lib-1', 0, 100, 111));
+
+        self::assertSame(range(0, 99), array_keys($first->audiobooks));
+        self::assertSame(range(100, 111), array_keys($more->audiobooks), 'the fetch-more window carries the next block');
+        self::assertSame('100', $more->audiobooks[100]->id);
+        self::assertSame(2, $transport->requestCount());
+        self::assertStringContainsString('offset=0', $transport->requestAt(0)['url']);
+        self::assertStringContainsString('offset=100', $transport->requestAt(1)['url']);
+    }
+
+    public function testRepeatedWindowIsCachedWithinTtl(): void
     {
         $now = 1000.0;
         $clock = static function () use (&$now): float {
@@ -127,18 +145,18 @@ final class AudiobooksStoreTest extends TestCase
         $transport = (new FakeTransport())->json(200, $this->audiobooksPage(0, 3));
         $store = new AudiobooksStore(new ApiClient('https://srv', $transport), 60.0, $clock);
 
-        $first = $this->await($store->all('lib-1'));
-        self::assertCount(3, $first);
+        $first = $this->await($store->ensureRange('lib-1', 3, 0, 2));
+        self::assertCount(3, $first->audiobooks);
         self::assertSame(1, $transport->requestCount());
 
-        // Within TTL → cached, no second request.
+        // Within TTL → the page is served from cache, no second request.
         $now = 1030.0;
-        $cached = $this->await($store->all('lib-1'));
-        self::assertCount(3, $cached);
-        self::assertSame(1, $transport->requestCount(), 'cached within TTL');
+        $again = $this->await($store->ensureRange('lib-1', 3, 0, 2));
+        self::assertCount(3, $again->audiobooks);
+        self::assertSame(1, $transport->requestCount(), 'cached page within TTL');
     }
 
-    public function testAllRefetchesAfterTtlExpiry(): void
+    public function testWindowRefetchesAfterTtlExpiry(): void
     {
         $now = 1000.0;
         $clock = static function () use (&$now): float {
@@ -149,69 +167,69 @@ final class AudiobooksStoreTest extends TestCase
             ->json(200, $this->audiobooksPage(0, 5));
         $store = new AudiobooksStore(new ApiClient('https://srv', $transport), 60.0, $clock);
 
-        self::assertCount(2, $this->await($store->all('lib-1')));
+        self::assertCount(2, $this->await($store->page('lib-1', 100, 0))->audiobooks);
 
         $now = 1070.0;
-        self::assertCount(5, $this->await($store->all('lib-1')));
+        self::assertCount(5, $this->await($store->page('lib-1', 100, 0))->audiobooks);
         self::assertSame(2, $transport->requestCount(), 'refetched after TTL expiry');
     }
 
-    public function testAllForceBypassesTheCache(): void
+    public function testPageForceBypassesTheCache(): void
     {
         $transport = (new FakeTransport())
             ->json(200, $this->audiobooksPage(0, 2))
             ->json(200, $this->audiobooksPage(0, 5));
         $store = new AudiobooksStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
 
-        $this->await($store->all('lib-1'));
-        $forced = $this->await($store->all('lib-1', force: true));
+        $this->await($store->page('lib-1', 100, 0));
+        $forced = $this->await($store->page('lib-1', 100, 0, force: true));
 
-        self::assertCount(5, $forced);
+        self::assertCount(5, $forced->audiobooks);
         self::assertSame(2, $transport->requestCount(), 'force refetches even within TTL');
     }
 
-    public function testAllIsKeyedByLibraryId(): void
+    public function testPagesAreKeyedByLibraryId(): void
     {
         $transport = (new FakeTransport())
             ->json(200, $this->audiobooksPage(0, 2))
             ->json(200, $this->audiobooksPage(0, 5));
         $store = new AudiobooksStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
 
-        $libA = $this->await($store->all('lib-A'));
-        $libB = $this->await($store->all('lib-B'));
+        $libA = $this->await($store->page('lib-A', 100, 0));
+        $libB = $this->await($store->page('lib-B', 100, 0));
 
-        self::assertCount(2, $libA);
-        self::assertCount(5, $libB);
+        self::assertCount(2, $libA->audiobooks);
+        self::assertCount(5, $libB->audiobooks);
         self::assertSame(2, $transport->requestCount(), 'a different library is a different cache key');
         self::assertStringContainsString('library_id=lib-A', $transport->requestAt(0)['url']);
         self::assertStringContainsString('library_id=lib-B', $transport->requestAt(1)['url']);
     }
 
-    public function testAllWithNullLibraryOmitsLibraryIdAndCachesUnderTheEmptyKey(): void
+    public function testPageWithNullLibraryOmitsLibraryIdAndCachesUnderTheEmptyKey(): void
     {
         $transport = (new FakeTransport())->json(200, $this->audiobooksPage(0, 2));
         $store = new AudiobooksStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
 
-        $this->await($store->all(null));
-        $this->await($store->all(null)); // cached
+        $this->await($store->page(null, 100, 0));
+        $this->await($store->page(null, 100, 0)); // cached
 
-        self::assertSame(1, $transport->requestCount(), 'the null-library list is cached under the empty key');
+        self::assertSame(1, $transport->requestCount(), 'the null-library page is cached under the empty key');
         self::assertStringNotContainsString('library_id', $transport->requestAt(0)['url']);
     }
 
-    public function testConcurrentAllFetchesAreDeduplicated(): void
+    public function testConcurrentPageFetchesAreDeduplicated(): void
     {
         $transport = (new FakeTransport())->pending();
         $store = new AudiobooksStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
 
-        $first = $store->all('lib-1');
-        $second = $store->all('lib-1');
+        $first = $store->page('lib-1', 100, 0);
+        $second = $store->page('lib-1', 100, 0);
 
         self::assertSame($first, $second, 'a concurrent fetch shares the in-flight promise');
         self::assertSame(1, $transport->requestCount(), 'only one underlying request');
     }
 
-    public function testFailedAllFetchClearsInFlightSoARetryRefetches(): void
+    public function testFailedPageFetchClearsInFlightSoARetryRefetches(): void
     {
         $transport = (new FakeTransport())
             ->fail(new \RuntimeException('boom'))
@@ -220,14 +238,14 @@ final class AudiobooksStoreTest extends TestCase
 
         $error = null;
         try {
-            $this->await($store->all('lib-1'));
+            $this->await($store->page('lib-1', 100, 0));
         } catch (\Throwable $e) {
             $error = $e;
         }
         self::assertNotNull($error, 'first fetch rejects');
 
-        $all = $this->await($store->all('lib-1'));
-        self::assertCount(3, $all, 'retry succeeds because in-flight was cleared');
+        $page = $this->await($store->page('lib-1', 100, 0));
+        self::assertCount(3, $page->audiobooks, 'retry succeeds because in-flight was cleared');
         self::assertSame(2, $transport->requestCount());
     }
 
@@ -441,24 +459,24 @@ final class AudiobooksStoreTest extends TestCase
     public function testInvalidateForcesARefetchOfEveryCache(): void
     {
         $transport = (new FakeTransport())
-            ->json(200, $this->audiobooksPage(0, 2))   // all() #1
+            ->json(200, $this->audiobooksPage(0, 2))   // page() #1
             ->json(200, $this->audiobookResponse('First'))   // audiobook() #1
             ->json(200, $this->chaptersResponse('First'))    // chapters() #1
-            ->json(200, $this->audiobooksPage(0, 5))   // all() #2
+            ->json(200, $this->audiobooksPage(0, 5))   // page() #2
             ->json(200, $this->audiobookResponse('Second'))  // audiobook() #2
             ->json(200, $this->chaptersResponse('Second'));  // chapters() #2
         $store = new AudiobooksStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
 
-        self::assertCount(2, $this->await($store->all('lib-1')));
+        self::assertCount(2, $this->await($store->page('lib-1', 100, 0))->audiobooks);
         self::assertSame('First', $this->await($store->audiobook('a1'))->title);
         self::assertSame('First', $this->await($store->chapters('a1'))[0]->title);
 
         $store->invalidate();
 
-        self::assertCount(5, $this->await($store->all('lib-1')));
+        self::assertCount(5, $this->await($store->page('lib-1', 100, 0))->audiobooks);
         self::assertSame('Second', $this->await($store->audiobook('a1'))->title);
         self::assertSame('Second', $this->await($store->chapters('a1'))[0]->title);
-        self::assertSame(6, $transport->requestCount(), 'invalidate clears the list, detail and chapter caches');
+        self::assertSame(6, $transport->requestCount(), 'invalidate clears the page, detail and chapter caches');
     }
 
     /**
