@@ -225,12 +225,14 @@ Coverage is **partial**, and the split is by surface, not by language:
 the catalogs carry the media **detail** screens, the player hint line, the
 grid filter bar, the "For You" recommendations, the SyncPlay error sentences
 and the shared error/session arms (an expired sign-in localizes everywhere it
-can strike). The browsable and playable *chrome* — the library grid, search,
-playlists, favorites, watch history — plus the sign-in and registration
-forms, the settings screens, server management, album and photo screens, the
-hub-sharing screens and the typed-confirm prompts render English
-hard-coded strings; on those screens only the shared expiry/error sentence
-localizes. The authoritative per-screen list lives in [the i18n
+can strike), the sign-in, registration, settings and server-management
+screens (`auth.*`, `settings.*`, `server.*` keys), and the headings, titles
+and footers of the browsable and playable *chrome* — the library grid,
+search, playlists, favorites, watch history. Still-rendered-English surfaces:
+the album and photo-album screens, the hub-sharing screens (shared-with-me,
+invite links, federation shares) and the typed-confirm prompts; on the
+localized surfaces a few field labels and hints still predate their screen's
+full conversion. The authoritative per-screen list lives in [the i18n
 guide](../i18n.md) under "Remaining Screens".
 
 The contributor-side story (adding screens, adding locales)
