@@ -2565,8 +2565,13 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
             return '';
         }
 
-        $text = Width::truncate(str_replace("\n", '  ', $text), max(1, $this->cols - 2));
-        $pad = max(0, intdiv($this->cols - Width::of($text), 2));
+        // CU-054 sibling: the caption rides a full frame row, so it truncates
+        // and pads by conservative cells — a ▶/⏸ inside cue text the scorer
+        // calls 1 cell is charged 2 by an emoji-aware terminal, which would
+        // push the row to cols+1, DECAWM-wrap it, and scroll the pixel
+        // payloads out from under the absolute chrome.
+        $text = DisplayCells::truncate(str_replace("\n", '  ', $text), max(1, $this->cols - 2));
+        $pad = max(0, intdiv($this->cols - DisplayCells::string($text), 2));
 
         return str_repeat(' ', $pad) . Style::new()->bold()->render($text);
     }

@@ -336,6 +336,30 @@ final class PlayerScreenTest extends TestCase
         self::assertLessThanOrEqual(80, DisplayCells::string($status), 'the up-next row fits 80 emoji-aware cells');
     }
 
+    public function testTheCaptionLineWithWideGlyphsFitsEmojiAwareCells(): void
+    {
+        // Convict: a cue packed with ▶ glyphs (scored 1 cell, charged 2 by
+        // emoji-aware terminals) was Width-truncated to EXACTLY the cols-2
+        // budget and centered from the vendor width, so the row occupied
+        // cols+1 cells, DECAWM-wrapped, and scrolled the pixel payloads under
+        // the absolute chrome. The caption must be cut and padded by
+        // conservative cells so the row never exceeds the frame width.
+        $on = $this->readyWithCaptions(
+            [['index' => 0, 'default' => true, 'language' => 'eng', 'label' => 'English', 'codec' => 'subrip']],
+            "WEBVTT\n\n00:00:00.000 --> 00:00:20.000\n" . str_repeat('▶x', 50),
+        );
+
+        $caption = null;
+        foreach (explode("\n", $on->view()) as $line) {
+            if (str_contains($line, '▶x')) {
+                $caption = $line; // only the cue pairs ▶ with x — the status glyph never does
+            }
+        }
+
+        self::assertNotNull($caption, 'the cue renders its caption row');
+        self::assertLessThanOrEqual(80, DisplayCells::string($caption), 'the caption row fits 80 emoji-aware cells');
+    }
+
     // ---- build / direct-play -------------------------------------------
 
     public function testInitBuildsThePlayerAndAutoPlays(): void
