@@ -242,4 +242,5 @@ return [
     'keys.title' => 'Keyboard shortcuts',
     'keys.hint' => 'Esc  back      ↑/↓  scroll',
     'quality.auto' => 'Auto (recommended)',
+    'books.read_hint' => 'Open this URL in a browser to read:',
 ];

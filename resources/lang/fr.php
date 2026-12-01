@@ -242,4 +242,5 @@ return [
     'keys.title' => 'Raccourcis clavier',
     'keys.hint' => 'Échap  retour      ↑/↓  défiler',
     'quality.auto' => 'Auto (recommandé)',
+    'books.read_hint' => 'Ouvrez cette URL dans un navigateur pour lire :',
 ];

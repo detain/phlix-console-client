@@ -242,4 +242,5 @@ return [
     'keys.title' => 'Tastenkürzel',
     'keys.hint' => 'Esc  zurück      ↑/↓  scrollen',
     'quality.auto' => 'Auto (empfohlen)',
+    'books.read_hint' => 'Diese URL im Browser öffnen, um zu lesen:',
 ];

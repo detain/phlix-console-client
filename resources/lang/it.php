@@ -242,4 +242,5 @@ return [
     'keys.title' => 'Scorciatoie da tastiera',
     'keys.hint' => 'Esc  indietro      ↑/↓  scorri',
     'quality.auto' => 'Auto (consigliato)',
+    'books.read_hint' => 'Apri questo URL nel browser per leggere:',
 ];

@@ -37,7 +37,9 @@ use SugarCraft\Style\Style;
  *
  * There is no in-terminal reader (§6.9), so the screen surfaces the book's
  * signed `download_url` as copyable text with a hint to open it in a browser or
- * e-reader. The full {@see Book} (with its signed cover/download/read URLs) is
+ * e-reader, and — when the detail mints one — the signed `read_url` as a second
+ * copyable open-in-browser action alongside it (§6.9 in-browser read). The full
+ * {@see Book} (with its signed cover/download/read URLs) is
  * fetched via {@see BooksStore::book()}; the cover renders asynchronously so the
  * screen appears instantly with a dim placeholder.
  *
@@ -188,6 +190,18 @@ final class BookDetailScreen implements Breadcrumbed, Themed
             }
         } else {
             $lines[] = Width::truncate(self::NO_DOWNLOAD, $width);
+        }
+        if ($book->readUrl !== null && $book->readUrl !== '') {
+            // The detail also mints a signed in-browser read URL [review
+            // console-once-065]: still no in-terminal reader (§6.9), so offer
+            // the read with the same open-in-browser copyable-text idiom as
+            // the download, wrapped for the same reason (a cut-off signed URL
+            // is useless).
+            $lines[] = '';
+            $lines[] = Width::truncate(Lang::t('books.read_hint'), $width);
+            foreach (explode("\n", Width::wrap($this->resolveUrl($book->readUrl), $width)) as $urlLine) {
+                $lines[] = $urlLine;
+            }
         }
 
         return implode("\n", $lines);

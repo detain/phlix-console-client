@@ -242,4 +242,5 @@ return [
     'keys.title' => 'キーボードショートカット',
     'keys.hint' => 'Esc  戻る      ↑/↓  スクロール',
     'quality.auto' => '自動 (推奨)',
+    'books.read_hint' => 'この URL をブラウザで開いて読んでください：',
 ];

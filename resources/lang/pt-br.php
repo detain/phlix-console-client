@@ -247,4 +247,5 @@ return [
     'keys.title' => 'Atalhos de teclado',
     'keys.hint' => 'Esc  voltar      ↑/↓  rolar',
     'quality.auto' => 'Auto (recomendado)',
+    'books.read_hint' => 'Abra esta URL em um navegador para ler:',
 ];

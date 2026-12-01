@@ -138,6 +138,38 @@ final class BookDetailScreenTest extends TestCase
         self::assertStringContainsString('deadbeefcafe', $plain, 'the URL tail survives (wrapped, not truncated)');
     }
 
+    public function testReadUrlOffersTheBrowserReadAction(): void
+    {
+        // [review console-once-065] The detail mints a signed read_url; the
+        // screen must offer the open action alongside the download, surfaced
+        // as copyable text with an open-in-browser hint (the repo's URL
+        // idiom — there is no in-terminal reader).
+        $view = $this->loaded()->view();
+
+        self::assertStringContainsString('Open this URL in a browser to read', $view, 'the read hint is shown');
+        self::assertStringContainsString('https://srv/api/v1/books/b1/read?sig=rd', $view, 'the signed read URL is copyable text');
+        self::assertStringContainsString('/api/v1/books/b1/download?sig=dl', $view, 'the download action stays');
+    }
+
+    public function testNullReadUrlOmitsTheReadAction(): void
+    {
+        $view = $this->loaded(['read_url' => null])->view();
+
+        self::assertStringNotContainsString('Open this URL in a browser to read', $view);
+        self::assertStringNotContainsString('/read?sig=', $view);
+        self::assertStringContainsString('/api/v1/books/b1/download?sig=dl', $view, 'the download action is unaffected');
+    }
+
+    public function testReadUrlIsOfferedEvenWhenTheDownloadIsMissing(): void
+    {
+        // A row with no download still offers the in-browser read (and
+        // honestly notes the missing download).
+        $view = $this->loaded(['download_url' => null])->view();
+
+        self::assertStringContainsString('No download is available', $view);
+        self::assertStringContainsString('https://srv/api/v1/books/b1/read?sig=rd', $view);
+    }
+
     public function testFormatUppercasedFromTheExtension(): void
     {
         $view = $this->loaded(['path' => '/library/book.pdf'])->view();
