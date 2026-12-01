@@ -13,6 +13,7 @@ use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Cast\CastClient;
 use Phlix\Console\Api\Dto\Cast\CastDevice;
 use Phlix\Console\Api\Dto\Cast\CastStatus;
+use Phlix\Console\Api\Dto\Coerce;
 use Phlix\Console\Api\Dto\MediaItem;
 use Phlix\Console\I18n\ExceptionSentences;
 use Phlix\Console\I18n\Lang;
@@ -318,8 +319,11 @@ final class CastScreen implements Breadcrumbed, Themed
         $next->paused = false;
         $next->state = null;
         // Initialize position from the item's runtime (seconds → ms); the status
-        // poll will overwrite this with the live position once available.
-        $next->positionMs = ($this->item->runtime ?? $this->item->duration) * 1000;
+        // poll will overwrite this with the live position once available. The
+        // multiply is saturating: a hostile runtime that survived nint() at
+        // PHP_INT_MAX must not overflow into a float TypeError on the write.
+        $seconds = $this->item->runtime ?? $this->item->duration ?? 0;
+        $next->positionMs = Coerce::clampedMul($seconds, 1000);
         // Arm a fresh poll generation for this device.
         $next->pollEpoch = $this->pollEpoch + 1;
 
@@ -359,7 +363,17 @@ final class CastScreen implements Breadcrumbed, Themed
     /** @return array{self, ?\Closure} */
     private function seekBy(CastDevice $device, int $deltaMs): array
     {
-        $targetMs = max(0, $this->positionMs + $deltaMs);
+        // The transport key arm already refuses to seek without a known
+        // position; the local narrowing keeps the arithmetic total under
+        // strict analysis as well.
+        $positionMs = $this->positionMs;
+        if ($positionMs === null) {
+            return [$this, null];
+        }
+
+        // Saturating: → at the int ceiling stays an int (plain + would promote
+        // to float and TypeError the strict ?int write below).
+        $targetMs = max(0, Coerce::clampedAdd($positionMs, $deltaMs));
         $next = clone $this;
         $next->positionMs = $targetMs;
         $promise = $this->cast->seek($device, $targetMs);

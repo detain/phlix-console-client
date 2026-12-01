@@ -435,6 +435,24 @@ final class CastClientTest extends TestCase
         self::assertSame(50000000, $this->body($transport, 0)['position_ticks'], 'ticks = ms * 10000');
     }
 
+    public function testSeekDlnaSaturatesTicksWithoutScientificNotation(): void
+    {
+        // Acceptance pin [S-playback-27]: a max-range seek must stay int-formatted
+        // on the wire — plain `* 10000` would promote to float and json_encode
+        // scientific notation the device cannot parse.
+        $transport = (new FakeTransport())->json(200, ['position' => '00:00:05']);
+        $device = CastDevice::fromDlna(['udn' => 'uuid:1', 'friendly_name' => 'Samsung TV']);
+
+        $this->await($this->clientWith($transport)->seek($device, PHP_INT_MAX));
+
+        $raw = $transport->requestAt(0)['body'];
+        self::assertStringNotContainsString('E+', $raw, 'ticks must never land in scientific notation');
+        self::assertStringNotContainsString('e+', $raw, 'ticks must never land in scientific notation');
+        $ticks = json_decode($raw, true)['position_ticks'];
+        self::assertIsInt($ticks);
+        self::assertSame(PHP_INT_MAX, $ticks, 'the product saturates at the int ceiling');
+    }
+
     public function testSeekRokuResolvesEmptyWithoutARequest(): void
     {
         $transport = new FakeTransport();

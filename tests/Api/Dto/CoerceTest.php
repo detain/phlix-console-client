@@ -125,6 +125,42 @@ final class CoerceTest extends TestCase
         self::assertSame(9223372036854774784, Coerce::nint(9223372036854774784.0));
     }
 
+    public function testNintReturnsNullForHugeJsonIntegers(): void
+    {
+        // Acceptance pin [S-playback-27]: a 1e30-scale number — whether it
+        // arrives as a JSON-decoded float or an exponent string — coerces to
+        // absent, never to a PHP_INT_MAX sentinel masquerading as a real
+        // position down the cast path.
+        self::assertNull(Coerce::nint(json_decode('1e30')));
+        self::assertNull(Coerce::nint('1e30'));
+    }
+
+    // ---- clamped arithmetic ----
+
+    public function testClampedMulKeepsInRangeProductsIntact(): void
+    {
+        self::assertSame(50000000, Coerce::clampedMul(5000, 10000));
+        self::assertSame(-1000, Coerce::clampedMul(-1, 1000));
+        self::assertSame(0, Coerce::clampedMul(PHP_INT_MAX, 0));
+    }
+
+    public function testClampedMulSaturatesInsteadOfPromotingToFloat(): void
+    {
+        self::assertSame(PHP_INT_MAX, Coerce::clampedMul(PHP_INT_MAX, 10000));
+        self::assertSame(PHP_INT_MIN, Coerce::clampedMul(PHP_INT_MAX, -2));
+        self::assertSame(PHP_INT_MIN, Coerce::clampedMul(PHP_INT_MIN, 2));
+        self::assertSame(PHP_INT_MAX, Coerce::clampedMul(PHP_INT_MIN, -3));
+    }
+
+    public function testClampedAddSaturatesInsteadOfPromotingToFloat(): void
+    {
+        self::assertSame(8, Coerce::clampedAdd(5, 3));
+        self::assertSame(-2, Coerce::clampedAdd(-5, 3));
+        self::assertSame(PHP_INT_MAX, Coerce::clampedAdd(PHP_INT_MAX, 60000));
+        self::assertSame(PHP_INT_MIN, Coerce::clampedAdd(PHP_INT_MIN, -60000));
+        self::assertSame(PHP_INT_MAX - 10000, Coerce::clampedAdd(PHP_INT_MAX, -10000));
+    }
+
     // ---- int ----
 
     public function testIntUsesDefaultWhenNull(): void

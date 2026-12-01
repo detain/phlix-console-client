@@ -742,6 +742,50 @@ final class CastScreenTest extends TestCase
         self::assertSame(50000, $next->positionMs());
     }
 
+    public function testSeekFromSaturatedPositionStaysIntAndNeverThrows(): void
+    {
+        // Acceptance pin [S-playback-27]: a hostile status that adopts
+        // PHP_INT_MAX as its position must not turn → into a float TypeError;
+        // the seek add saturates and the screen keeps a real int.
+        $transport = $this->fullDiscovery()->json(200, ['state' => 'PLAYING']);
+        $screen = $this->picker($transport);
+        [$tp] = $screen->update(new CastStartedMsg($this->device(CastBackend::Chromecast)));
+
+        [$maxed] = $tp->update(new CastStatusLoadedMsg($tp->pollEpoch(), new CastStatus(true, 'PLAYING', PHP_INT_MAX)));
+        self::assertSame(PHP_INT_MAX, $maxed->positionMs());
+
+        [$seeked, $cmd] = $maxed->update(new KeyMsg(KeyType::Right));
+        self::assertSame(PHP_INT_MAX, $seeked->positionMs(), '→ at the int ceiling saturates, never wraps');
+        $this->runCmd($cmd);
+        $body = json_decode($transport->requests[4]['body'], true);
+        self::assertSame(PHP_INT_MAX, $body['position_ms'], 'the seek ships an int');
+
+        [$back] = $maxed->update(new KeyMsg(KeyType::Left, shift: true));
+        self::assertSame(PHP_INT_MAX - 60000, $back->positionMs(), '← still moves normally from the ceiling');
+    }
+
+    public function testHostileRuntimeSeedSaturatesWithoutTypeError(): void
+    {
+        // The onCastStarted seed multiplies runtime × 1000: a wire value at
+        // PHP_INT_MAX must saturate into a real int, never promote to float
+        // and TypeError the strict ?int property write.
+        $item = MediaItem::fromArray([
+            'id' => 'm-7',
+            'name' => 'The Matrix',
+            'type' => 'movie',
+            'poster_url' => 'https://srv.example/p/m-7.jpg',
+            'runtime' => PHP_INT_MAX,
+            'stream_url' => 'https://srv.example/media/m-7/stream?sig=x',
+        ]);
+        $api = new ApiClient(self::BASE, $this->fullDiscovery());
+        $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
+        $screen = $this->pickerOn(new CastScreen(new CastClient($api), $item, self::BASE, cols: 120, rows: 40));
+
+        [$tp] = $screen->update(new CastStartedMsg($this->device(CastBackend::Chromecast)));
+
+        self::assertSame(PHP_INT_MAX, $tp->positionMs(), 'runtime × 1000 saturates at the int ceiling');
+    }
+
     public function testActionDoneAdoptsTheNewState(): void
     {
         $tp = $this->transport(CastBackend::Chromecast);

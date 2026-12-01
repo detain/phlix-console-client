@@ -209,7 +209,9 @@ final class CastClient
         }
 
         $body = $device->backend === CastBackend::Dlna
-            ? ['position_ticks' => $positionMs * 10000]
+            // Saturating: a max-range seek must never ship scientific-notation
+            // ticks to a device that parses them as a number.
+            ? ['position_ticks' => Coerce::clampedMul($positionMs, 10000)]
             : ['position_ms' => $positionMs];
 
         return $this->api->send('POST', $device->backend->devicePath($device->id) . '/seek', [], $body)

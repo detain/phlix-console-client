@@ -103,6 +103,54 @@ final class Coerce
         return self::nint($value) ?? $default;
     }
 
+    /**
+     * Multiply two ints, saturating at the int boundary instead of silently
+     * promoting to float. Plain `*` overflows into a float, which TypeErrors
+     * on a strict-typed int property write and renders into JSON as
+     * scientific notation ("1.0E+25") — poison for device wire values like
+     * DLNA position ticks. The guard compares the operands against the
+     * boundary quotient, so no intermediate ever leaves the int range and
+     * the saturation direction is total (zero factors return early).
+     */
+    public static function clampedMul(int $value, int $factor): int
+    {
+        if ($value === 0 || $factor === 0) {
+            return 0;
+        }
+
+        // |value| * |factor| stays in range exactly while |value| fits under
+        // the int ceiling divided by the factor magnitude. A factor of
+        // PHP_INT_MIN leaves only |value| <= 1 in range, and those products
+        // are the int extremes this clamp already returns.
+        $limit = intdiv(PHP_INT_MAX, abs($factor));
+
+        if (abs($value) <= $limit) {
+            return $value * $factor;
+        }
+
+        return (($value > 0) === ($factor > 0)) ? PHP_INT_MAX : PHP_INT_MIN;
+    }
+
+    /**
+     * Add two ints, saturating at the int boundary instead of silently
+     * promoting to float (the overflow companion to {@see clampedMul()}):
+     * a seek delta applied to a saturated position stays a real int.
+     * The boundary test is phrased as a difference ($a against MAX - $b),
+     * which cannot itself overflow for the sign it guards.
+     */
+    public static function clampedAdd(int $a, int $b): int
+    {
+        if ($b > 0 && $a > PHP_INT_MAX - $b) {
+            return PHP_INT_MAX;
+        }
+
+        if ($b < 0 && $a < PHP_INT_MIN - $b) {
+            return PHP_INT_MIN;
+        }
+
+        return $a + $b;
+    }
+
     /** Coerce a numeric value to float, or null when absent/non-numeric. */
     public static function nfloat(mixed $value): ?float
     {
