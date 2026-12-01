@@ -25,7 +25,7 @@ return [
     'auth.register_weak_password' => 'パスワードが弱すぎます。より強いパスワードを選んでください。',
     'auth.register_failed' => '登録に失敗しました。もう一度お試しください。',
     'auth.signin_failed' => 'サインインできませんでした。もう一度お試しください。',
-    'auth.logout_revoke_failed' => 'サーバー側でサインアウトできませんでした。このデバイスからはサインアウト済みです。',
+    'auth.signout_revoke_failed' => 'サーバー側でサインアウトできませんでした。このデバイスからはサインアウト済みです。',
 
     // ---- Errors (shared failure surface — ExceptionSentences) ------
     'errors.network' => 'サーバーに接続できませんでした。URL と接続を確認してください。',

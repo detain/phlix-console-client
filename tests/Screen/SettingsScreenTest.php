@@ -326,7 +326,7 @@ final class SettingsScreenTest extends TestCase
 
         $view = $screen->view();
 
-        self::assertStringContainsString('L  logout', $view, 'the hint prints the uppercase key');
+        self::assertStringContainsString('L  sign out', $view, 'the hint prints the uppercase key');
         self::assertStringContainsString('S  servers', $view, 'both cases are handled');
     }
 

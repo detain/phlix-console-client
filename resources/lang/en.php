@@ -22,7 +22,7 @@ return [
     'auth.register_weak_password' => 'Your password is too weak. Please choose a stronger one.',
     'auth.register_failed' => 'Registration failed. Please try again.',
     'auth.signin_failed' => 'Could not sign in. Please try again.',
-    'auth.logout_revoke_failed' => 'Could not sign out on the server. You are signed out on this device.',
+    'auth.signout_revoke_failed' => 'Could not sign out on the server. You are signed out on this device.',
 
     // ---- Errors (shared failure surface — ExceptionSentences) ------
     'errors.network' => 'Could not reach the server. Check the URL and your connection.',
@@ -208,9 +208,9 @@ return [
     'server.insecure_typed' => '⚠ http:// sends your password and session tokens unencrypted. Use https:// unless this is a trusted local network.',
     'server.invalid_url' => 'Enter a valid server URL (e.g. https://phlix.example.com).',
     'settings.heading' => 'Settings',
-    'settings.logged_in_as' => 'Logged in as {name}',
+    'settings.logged_in_as' => 'Signed in as {name}',
     'settings.server_line' => 'Server: {url}',
-    'settings.footer' => 'L  logout      S  servers      Enter  save      Esc  cancel',
+    'settings.footer' => 'L  sign out      S  servers      Enter  save      Esc  cancel',
     'syncplay.modal_none' => '(none available)',
     'syncplay.modal_more' => '… and {count} more',
     'syncplay.modal_hint_list' => '↑↓ select  Enter confirm  Esc cancel',

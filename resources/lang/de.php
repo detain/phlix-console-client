@@ -25,7 +25,7 @@ return [
     'auth.register_weak_password' => 'Dein Passwort ist zu schwach. Bitte wähle ein sichereres.',
     'auth.register_failed' => 'Die Registrierung ist fehlgeschlagen. Bitte versuche es erneut.',
     'auth.signin_failed' => 'Anmeldung fehlgeschlagen. Bitte versuche es erneut.',
-    'auth.logout_revoke_failed' => 'Abmelden auf dem Server war nicht möglich. Auf diesem Gerät bist du abgemeldet.',
+    'auth.signout_revoke_failed' => 'Abmelden auf dem Server war nicht möglich. Auf diesem Gerät bist du abgemeldet.',
 
     // ---- Errors (shared failure surface — ExceptionSentences) ------
     'errors.network' => 'Der Server ist nicht erreichbar. Prüfe die URL und deine Netzwerkverbindung.',

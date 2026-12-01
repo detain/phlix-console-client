@@ -30,7 +30,7 @@ return [
     'auth.register_weak_password' => 'Sua senha é muito fraca. Escolha uma mais forte.',
     'auth.register_failed' => 'Falha no cadastro. Tente novamente.',
     'auth.signin_failed' => 'Não foi possível entrar. Tente novamente.',
-    'auth.logout_revoke_failed' => 'Não foi possível sair no servidor. Você saiu deste dispositivo.',
+    'auth.signout_revoke_failed' => 'Não foi possível sair no servidor. Você saiu deste dispositivo.',
 
     // ---- Errors (shared failure surface — ExceptionSentences) ------
     'errors.network' => 'Não foi possível contatar o servidor. Verifique a URL e a sua conexão.',

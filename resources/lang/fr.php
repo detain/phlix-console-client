@@ -25,7 +25,7 @@ return [
     'auth.register_weak_password' => 'Votre mot de passe est trop faible. Veuillez en choisir un plus robuste.',
     'auth.register_failed' => 'L’inscription a échoué. Veuillez réessayer.',
     'auth.signin_failed' => 'Connexion impossible. Veuillez réessayer.',
-    'auth.logout_revoke_failed' => 'La déconnexion n’a pas pu aboutir sur le serveur. Vous êtes bien déconnecté sur cet appareil.',
+    'auth.signout_revoke_failed' => 'La déconnexion n’a pas pu aboutir sur le serveur. Vous êtes bien déconnecté sur cet appareil.',
 
     // ---- Errors (shared failure surface — ExceptionSentences) ------
     'errors.network' => 'Impossible de joindre le serveur. Vérifiez l’URL et votre connexion.',

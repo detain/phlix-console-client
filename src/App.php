@@ -1774,7 +1774,7 @@ final class App implements Model
         return [$app, Cmd::batch($init, Cmd::promise(
             static fn (): PromiseInterface => $revoke->then(
                 static fn (array $_): ?Msg => null,
-                static fn (\Throwable $e): Msg => ShowToastMsg::warning(Lang::t('auth.logout_revoke_failed')),
+                static fn (\Throwable $e): Msg => ShowToastMsg::warning(Lang::t('auth.signout_revoke_failed')),
             ),
         ))];
     }
@@ -2321,7 +2321,7 @@ final class App implements Model
         return [$this->withConfig($newConfig), Cmd::batch(Cmd::send($toast), Cmd::promise(
             fn (): PromiseInterface => $this->api->logoutAt($removed->url, $bundle)->then(
                 static fn (array $_): ?Msg => null,
-                static fn (\Throwable $e): Msg => ShowToastMsg::warning(Lang::t('auth.logout_revoke_failed')),
+                static fn (\Throwable $e): Msg => ShowToastMsg::warning(Lang::t('auth.signout_revoke_failed')),
             ),
         ))];
     }

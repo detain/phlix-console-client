@@ -25,7 +25,7 @@ return [
     'auth.register_weak_password' => 'La tua password è troppo debole. Scegline una più sicura.',
     'auth.register_failed' => 'Registrazione non riuscita. Riprova.',
     'auth.signin_failed' => 'Accesso non riuscito. Riprova.',
-    'auth.logout_revoke_failed' => 'Impossibile disconnettersi sul server. Su questo dispositivo sei già uscito.',
+    'auth.signout_revoke_failed' => 'Impossibile disconnettersi sul server. Su questo dispositivo sei già uscito.',
 
     // ---- Errors (shared failure surface — ExceptionSentences) ------
     'errors.network' => 'Impossibile contattare il server. Controlla l’URL e la connessione.',
