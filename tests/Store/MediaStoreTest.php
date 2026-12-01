@@ -87,6 +87,43 @@ final class MediaStoreTest extends TestCase
         self::assertSame(2, $transport->requestCount(), 'invalidate forces a refetch');
     }
 
+    /**
+     * Pin (acceptance): an expired continue-watching slot is not resident after
+     * a read touch — the single-slot leg of the CachePolicy expire-on-touch law.
+     * The transport hangs every request, so the only way the seeded slot can
+     * disappear is the expire-on-touch nulling in continueWatching(); a
+     * refuse-but-keep implementation (stale hit refused, entry left resident)
+     * fails this assertion.
+     */
+    public function testExpiredContinueSlotIsNotResidentAfterAStoreRead(): void
+    {
+        $now = 1000.0;
+        $clock = static function () use (&$now): float {
+            return $now;
+        };
+        $store = new MediaStore(
+            new ApiClient('https://srv', (new FakeTransport())->pending()),
+            60.0,
+            $clock,
+        );
+
+        $items = [ContinueWatchingItem::fromArray([
+            'media_item_id' => 'm1',
+            'name' => 'Show',
+            'position_ticks' => 5,
+            'duration_ticks' => 10,
+        ])];
+        (new \ReflectionProperty(MediaStore::class, 'continue'))->setValue($store, ['items' => $items, 'at' => 1000.0]);
+
+        $now = 1000.0 + 60.0;
+        $store->continueWatching();
+
+        self::assertNull(
+            (new \ReflectionProperty(MediaStore::class, 'continue'))->getValue($store),
+            'the expired slot was dropped on the read touch',
+        );
+    }
+
     /** A `/media` page response with items whose id == their absolute index. */
     private function pageResponse(int $offset, int $count, int $total, int $limit): array
     {
