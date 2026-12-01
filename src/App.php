@@ -405,6 +405,13 @@ final class App implements Model
         PosterLoader $posters,
         ?\Closure $audioFactory = null,
     ): self {
+        // PHP diagnostics (the SyncPlay service, the hub relay, the Workerman
+        // bridge and ExceptionSentences all log through error_log()) must land
+        // in the app's own log dir before the TUI claims the terminal — the
+        // default CLI sink is stderr, i.e. onto the alternate-screen canvas
+        // [phlix-console-playback-030].
+        self::redirectErrorLogOffTty();
+
         // Detect and set the terminal locale from $LANG / $LC_ALL / $LC_MESSAGES.
         // Locale::current() resolves the raw environment value onto a catalog
         // shipped in resources/lang/ (es, fr, de, it, pt-br, ja — else en),
@@ -422,6 +429,33 @@ final class App implements Model
         }
 
         return new self($config, $auth, $api, $libraries, $media, $posters, [], self::restoreCmd($auth, $api, $config), theme: $theme, audioFactory: $audioFactory);
+    }
+
+    /**
+     * Point PHP's error_log sink at a file under the app config dir.
+     *
+     * error_log() is the sanctioned diagnostics surface in this app; with the
+     * default CLI sink that stream is stderr, which {@see Program} renders on
+     * — a stray warning would splice text into the alternate-screen TUI
+     * [phlix-console-playback-030]. Redirecting the sink once at boot sends
+     * every later diagnostic to disk instead.
+     *
+     * Same custody idiom as {@see Config::preparePosterCacheDir()}: 0700 at
+     * construction, heal-on-existing, silent when the path cannot be honoured
+     * — a missed redirect must never block boot, stderr remains the fallback.
+     */
+    private static function redirectErrorLogOffTty(): void
+    {
+        $dir = Config::dir() . '/logs';
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0o700, true);
+        }
+        if (!is_dir($dir)) {
+            return;
+        }
+        @chmod($dir, 0o700);
+
+        ini_set('error_log', $dir . '/phlix-error.log');
     }
 
     public function init(): ?\Closure

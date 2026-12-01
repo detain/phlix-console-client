@@ -150,6 +150,12 @@ final class AppTest extends TestCase
     protected function tearDown(): void
     {
         $this->prevXdg === false ? putenv('XDG_CONFIG_HOME') : putenv('XDG_CONFIG_HOME=' . $this->prevXdg);
+        // boot() may have created the error-log dir [phlix-console-playback-030];
+        // clear it before the top-level sweep so the scratch dir fully vanishes.
+        foreach (glob($this->dir . '/phlix/logs/*') ?: [] as $f) {
+            @unlink($f);
+        }
+        @rmdir($this->dir . '/phlix/logs');
         foreach (glob($this->dir . '/phlix/*') ?: [] as $f) {
             @unlink($f);
         }
@@ -268,6 +274,57 @@ final class AppTest extends TestCase
         [$next] = $app->update($resolved);
         self::assertSame(Route::Login, $next->route());
         self::assertInstanceOf(LoginScreen::class, $next->screen());
+    }
+
+    // [phlix-console-playback-030] PHP diagnostics ride the error_log() sink
+    // (SyncPlay/relay/bridge/ExceptionSentences); with the default CLI sink
+    // that stream is stderr — onto the alternate-screen TUI canvas. boot()
+    // must redirect it into the app's own log dir.
+
+    public function testBootRedirectsTheErrorLogSinkOffTheTty(): void
+    {
+        $previous = ini_get('error_log');
+        try {
+            $this->makeApp('https://srv', new FakeTransport());
+
+            $sink = ini_get('error_log');
+            self::assertIsString($sink, 'boot() must point error_log at a file');
+            self::assertStringStartsWith($this->dir . '/phlix/logs/', $sink, 'the sink lives in the app log dir');
+            self::assertSame('phlix-error.log', basename($sink));
+            self::assertDirectoryExists($this->dir . '/phlix/logs');
+        } finally {
+            if ($previous === false) {
+                ini_restore('error_log');
+            } else {
+                ini_set('error_log', (string) $previous);
+            }
+        }
+    }
+
+    // A broken config dir must not block the redirect's host: boot() stays
+    // silent there and the default sink survives untouched.
+
+    public function testBootLeavesTheErrorLogSinkAloneWhenTheLogDirCannotBeBuilt(): void
+    {
+        $previous = ini_get('error_log');
+        @mkdir($this->dir, 0o700, true);
+        file_put_contents($this->dir . '/phlix', 'i am a file, not a dir');
+        try {
+            $this->makeApp('https://srv', new FakeTransport());
+
+            self::assertStringNotContainsString(
+                $this->dir . '/phlix/logs/',
+                (string) ini_get('error_log'),
+                'an unhonourable log path must never steal the sink (stderr stays the fallback)',
+            );
+        } finally {
+            @unlink($this->dir . '/phlix');
+            if ($previous === false) {
+                ini_restore('error_log');
+            } else {
+                ini_set('error_log', (string) $previous);
+            }
+        }
     }
 
     // [review console__qa m-3, M-CONSOLE-51] A config file that exists but
