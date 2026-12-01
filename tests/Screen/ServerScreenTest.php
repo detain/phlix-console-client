@@ -67,12 +67,12 @@ final class ServerScreenTest extends TestCase
         if ($cmd !== null) {
             self::assertNotInstanceOf(SubmitServerMsg::class, $cmd());
         }
-        // One imperative voice for field validation [review console__writer
-        // #10 / CU-035]: the empty-URL refusal is the house imperative, the
-        // 'Please enter' validation family retires with this wave (advisory
-        // 'Please …' sentences elsewhere stay by design).
-        self::assertSame('Enter a server URL.', $next->error);
-        self::assertStringContainsString('Enter a server URL.', $next->view());
+        // The empty submit speaks the catalog's server.invalid_url sentence —
+        // the same refusal the shape gate gives, one sentence from one key
+        // [review console__screens-033 / S-screens-22; the imperative-voice
+        // law of console__writer #10 / CU-035 now lives in the catalog value].
+        self::assertSame('Enter a valid server URL (e.g. https://phlix.example.com).', $next->error);
+        self::assertStringContainsString('Enter a valid server URL (e.g. https://phlix.example.com).', $next->view());
     }
 
     // [review console__qa m-2, M-CONSOLE-50] A structurally impossible URL was

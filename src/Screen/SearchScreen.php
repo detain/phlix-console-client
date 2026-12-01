@@ -33,6 +33,7 @@ use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Core\SubscriptionCapable;
+use SugarCraft\Core\Util\Width;
 use SugarCraft\Fuzzy\Highlighter;
 use SugarCraft\Fuzzy\Matcher\SmithWatermanMatcher;
 use SugarCraft\Gallery\PosterGrid;
@@ -128,9 +129,12 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
         // The typed query is arbitrary user text [review console__uxdesign,
         // M-CONSOLE-70]: unbounded, it wraps inside the content panel and
         // silently steals a row from the results viewport below. The panel is
-        // cols - 4 cells; 'Search: ' costs 8, the ▏ cursor costs 1.
-        $query = Truncate::withEllipsis($this->searchText, $this->cols - 13);
-        $inputLine = 'Search: ' . $query . '▏';
+        // cols - 4 cells; the label costs its own display width (the catalog's
+        // filter.search_label — 'Search: ' is 8 cells in en, [review
+        // console__screens-033 / S-screens-22]), the ▏ cursor costs 1.
+        $label = Lang::t('filter.search_label');
+        $query = Truncate::withEllipsis($this->searchText, $this->cols - 4 - Width::string($label) - 1);
+        $inputLine = $label . $query . '▏';
 
         if ($this->error !== null) {
             // Same law for the wire reason (capped at 160 cells upstream, still

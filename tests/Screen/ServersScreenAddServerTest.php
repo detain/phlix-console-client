@@ -9,7 +9,6 @@ use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\OpenServersMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Screen\CapturesSlash;
-use Phlix\Console\Screen\ServerScreen;
 use Phlix\Console\Screen\ServersScreen;
 use PHPUnit\Framework\TestCase;
 use SugarCraft\Core\BatchMsg;
@@ -125,9 +124,11 @@ final class ServersScreenAddServerTest extends TestCase
 
         self::assertInstanceOf(ServersScreen::class, $next);
         self::assertStringContainsString('Add a server', $next->view(), 'the form stays open for a retry');
-        // The add-form speaks the wizard's one validation voice from one const
-        // [review console__writer #10 + #15 / CU-035 + CU-039].
-        self::assertSame(ServerScreen::EMPTY_URL_ERROR, $next->error);
+        // The add-form speaks the catalog's one validation sentence
+        // (server.invalid_url), the wizard's own refusal voice
+        // [review console__screens-033 / S-screens-22 + writer #10 + #15 /
+        // CU-035 + CU-039].
+        self::assertSame('Enter a valid server URL (e.g. https://phlix.example.com).', $next->error);
         self::assertStringNotContainsString('Please', $next->view());
         if ($cmd !== null) {
             self::assertNotInstanceOf(BatchMsg::class, $cmd(), 'no AddServerMsg may fire without a URL');

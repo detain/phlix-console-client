@@ -39,10 +39,14 @@ final class ServerScreen implements Model, Themed, CapturesSlash, TakesModifierC
     use ThemedScreen;
 
     /**
-     * The one validation sentence for an empty URL submit, shared by this
-     * wizard, the ServersScreen add-form, and the App submit chokepoint —
-     * imperative voice, matching the sibling form validations [review
-     * console__writer #10 + #15 / CU-035 + CU-039].
+     * The last raw-literal home of the empty-URL sentence, kept only for the
+     * App submit chokepoint's belt guard. The wizard and the ServersScreen
+     * add-form now speak the catalog key `server.invalid_url` — the shipped
+     * imperative the shape gate already used [review console__screens-033 /
+     * S-screens-22; the voice law of console__writer #10 + #15 / CU-035 +
+     * CU-039 moves into the catalog value with the adoption].
+     * UserSentenceSingleSourceTest pins this literal at exactly one src/ home
+     * until the App belt adopts the key in turn.
      */
     public const EMPTY_URL_ERROR = 'Enter a server URL.';
 
@@ -94,7 +98,7 @@ final class ServerScreen implements Model, Themed, CapturesSlash, TakesModifierC
             $url = Config::normalizeUrl($form->getString('server'));
             if ($url === '') {
                 $fresh = self::buildForm();
-                return [new self($fresh, self::EMPTY_URL_ERROR, $this->cols, $this->rows), $fresh->init()];
+                return [new self($fresh, Lang::t('server.invalid_url'), $this->cols, $this->rows), $fresh->init()];
             }
 
             // Shape gate [review console__qa m-2, M-CONSOLE-50]: a URL that
@@ -118,7 +122,7 @@ final class ServerScreen implements Model, Themed, CapturesSlash, TakesModifierC
         // the validation error rather than silently ignoring the submit attempt.
         if ($msg instanceof KeyMsg && $msg->type === KeyType::Enter && trim($form->getString('server')) === '') {
             $fresh = self::buildForm();
-            return [new self($fresh, self::EMPTY_URL_ERROR, $this->cols, $this->rows), $fresh->init()];
+            return [new self($fresh, Lang::t('server.invalid_url'), $this->cols, $this->rows), $fresh->init()];
         }
 
         return [new self($form, $this->error, $this->cols, $this->rows), $cmd];

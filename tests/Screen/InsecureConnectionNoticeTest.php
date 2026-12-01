@@ -63,7 +63,10 @@ final class InsecureConnectionNoticeTest extends TestCase
         $screen = $this->keyA(ServersScreen::create([new ServerEntry(id: 's1', label: 'Main', url: 'https://good.tld')], 's1'));
         $screen = $this->type($screen, 'http://lab.local:8096');
 
-        self::assertStringContainsString(self::WARNING, $screen->view(), 'the add-server form names the exposure while typing');
+        // The add-form now speaks the catalog sentence the credential forms
+        // use (auth.insecure_warning), not a raw copy of the wizard's
+        // [review console__screens-033 / S-screens-22].
+        self::assertStringContainsString('⚠ This server uses an insecure connection (http)', $screen->view(), 'the add-server form names the exposure while typing');
     }
 
     public function testServerManagerMarksSavedHttpServersAndLeavesTlsUnmarked(): void

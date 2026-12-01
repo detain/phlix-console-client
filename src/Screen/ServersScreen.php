@@ -12,6 +12,7 @@ namespace Phlix\Console\Screen;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Config\Config;
 use Phlix\Console\Config\ServerEntry;
+use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\AddServerMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\OpenServersMsg;
@@ -333,7 +334,7 @@ final class ServersScreen implements Model, Themed, CapturesSlash
                 $this->activeServerId,
                 $this->selectedIndex,
                 false,
-                ServerScreen::EMPTY_URL_ERROR,
+                Lang::t('server.invalid_url'),
                 $this->cols,
                 $this->rows,
                 $fresh,
@@ -382,11 +383,12 @@ final class ServersScreen implements Model, Themed, CapturesSlash
                 $lines[] = '';
             }
             // Live insecure warning while typing the URL [review
-            // console__secaudit, M-CONSOLE-52] — same law as ServerScreen.
+            // console__secaudit, M-CONSOLE-52] — the same catalog sentence the
+            // login/register surfaces speak; this screen's raw two-line copy
+            // retired to it [review console__screens-033 / S-screens-22].
             $typed = Config::normalizeUrl($this->addForm->getString('server_url'));
             if ($typed !== '' && Config::isInsecureUrl($typed)) {
-                $lines[] = '  ⚠ http:// sends your password and session tokens unencrypted.';
-                $lines[] = '    Use https:// unless this is a trusted local network.';
+                $lines[] = '  ' . Lang::t('auth.insecure_warning');
                 $lines[] = '';
             }
             $formBody = implode("\n", $lines) . $this->addForm->view();

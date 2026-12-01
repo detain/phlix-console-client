@@ -183,7 +183,7 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
             // First-load: a full-body shimmer skeleton (animated by the App's
             // gated shimmer tick via $this->shimmerPhase) under a "Loading…" line,
             // until the first window (and the A–Z index) arrives.
-            $body = 'Loading…' . "\n\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 2), $this->shimmerPhase(), $this->theme());
+            $body = Lang::t('detail.loading') . "\n\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 2), $this->shimmerPhase(), $this->theme());
 
             return Chrome::frame($this->name, $body, $this->filtering ? self::FILTER_HINT : self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
