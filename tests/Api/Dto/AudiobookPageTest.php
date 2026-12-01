@@ -72,4 +72,33 @@ final class AudiobookPageTest extends TestCase
         self::assertSame(50, $page->limit);
         self::assertSame(200, $page->offset);
     }
+
+    /**
+     * phlix-console-api-030 behavior change (disclosed): a server payload
+     * without `limit` now reads the returned page length, not 0 — shared
+     * with the other four *Page DTOs via {@see \Phlix\Console\Api\Dto\PageEnvelope}.
+     */
+    public function testMissingServerLimitReadsPageLengthNotZero(): void
+    {
+        $page = AudiobookPage::fromArray([
+            'audiobooks' => [
+                ['id' => 'a1', 'name' => 'x.m4b'],
+                ['id' => 'a2', 'name' => 'y.m4b'],
+                ['id' => 'a3', 'name' => 'z.m4b'],
+            ],
+        ]);
+
+        self::assertSame(3, $page->limit, 'missing server limit reads page-size [api-030]');
+        self::assertSame(0, $page->offset);
+    }
+
+    public function testNonNumericLimitFallsBackToPageLength(): void
+    {
+        $page = AudiobookPage::fromArray([
+            'audiobooks' => [['id' => 'a1', 'name' => 'x.m4b']],
+            'limit' => '',
+        ]);
+
+        self::assertSame(1, $page->limit);
+    }
 }

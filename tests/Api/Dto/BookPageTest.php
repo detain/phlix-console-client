@@ -72,4 +72,40 @@ final class BookPageTest extends TestCase
         self::assertSame(30, $page->limit);
         self::assertSame(60, $page->offset);
     }
+
+    /**
+     * phlix-console-api-030 behavior change (disclosed): a server payload
+     * without `limit` now reads the returned page length, not 0 — the same
+     * default the other four *Page DTOs already had, now shared through
+     * {@see \Phlix\Console\Api\Dto\PageEnvelope}.
+     */
+    public function testMissingServerLimitReadsPageLengthNotZero(): void
+    {
+        $page = BookPage::fromArray([
+            'books' => [
+                ['id' => 'b1', 'name' => 'a.epub'],
+                ['id' => 'b2', 'name' => 'b.pdf'],
+            ],
+        ]);
+
+        self::assertSame(2, $page->limit, 'missing server limit reads page-size [api-030]');
+        self::assertSame(0, $page->offset);
+    }
+
+    public function testNonNumericLimitFallsBackToPageLength(): void
+    {
+        $page = BookPage::fromArray([
+            'books' => [['id' => 'b1', 'name' => 'a.epub']],
+            'limit' => 'not-a-number',
+        ]);
+
+        self::assertSame(1, $page->limit);
+    }
+
+    public function testEmptyPayloadWithNoRowsStillReadsZeroLimit(): void
+    {
+        $page = BookPage::fromArray(['limit' => null]);
+
+        self::assertSame(0, $page->limit, 'page length zero is the honest default for an empty page');
+    }
 }

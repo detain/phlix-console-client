@@ -12,7 +12,8 @@ namespace Phlix\Console\Api\Dto;
 /**
  * A page of music artists, mirroring the server's `/music/artists` shape
  * `{artists:[…], total, limit, offset}`. Artists are raw rows mapped through
- * {@see MusicArtist::fromArray()}. Immutable.
+ * {@see MusicArtist::fromArray()}. The `limit`/`offset`/`total` trio parse and
+ * the paging rule are shared via {@see PageEnvelope}. Immutable.
  */
 final readonly class MusicArtistPage
 {
@@ -39,19 +40,19 @@ final readonly class MusicArtistPage
             }
         }
 
-        $count = count($artists);
+        $page = PageEnvelope::fromArray($data, count($artists));
 
         return new self(
             artists: $artists,
-            total: Coerce::int($data['total'] ?? $count, $count),
-            limit: Coerce::int($data['limit'] ?? $count, $count),
-            offset: Coerce::int($data['offset'] ?? 0),
+            total: $page->total,
+            limit: $page->limit,
+            offset: $page->offset,
         );
     }
 
     /** Whether more artists exist beyond this page. */
     public function hasMore(): bool
     {
-        return $this->offset + count($this->artists) < $this->total;
+        return PageEnvelope::hasMoreBeyond($this->offset, count($this->artists), $this->total);
     }
 }

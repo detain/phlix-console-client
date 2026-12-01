@@ -12,7 +12,8 @@ namespace Phlix\Console\Api\Dto;
 /**
  * A page of photo albums, mirroring the server's `/photo/albums` shape
  * `{albums:[…], total, limit, offset}`. Albums are raw rows mapped through
- * {@see PhotoAlbum::fromArray()}. Immutable.
+ * {@see PhotoAlbum::fromArray()}. The `limit`/`offset`/`total` trio parse and
+ * the paging rule are shared via {@see PageEnvelope}. Immutable.
  */
 final readonly class PhotoAlbumPage
 {
@@ -39,19 +40,19 @@ final readonly class PhotoAlbumPage
             }
         }
 
-        $count = count($albums);
+        $page = PageEnvelope::fromArray($data, count($albums));
 
         return new self(
             albums: $albums,
-            total: Coerce::int($data['total'] ?? $count, $count),
-            limit: Coerce::int($data['limit'] ?? $count, $count),
-            offset: Coerce::int($data['offset'] ?? 0),
+            total: $page->total,
+            limit: $page->limit,
+            offset: $page->offset,
         );
     }
 
     /** Whether more albums exist beyond this page. */
     public function hasMore(): bool
     {
-        return $this->offset + count($this->albums) < $this->total;
+        return PageEnvelope::hasMoreBeyond($this->offset, count($this->albums), $this->total);
     }
 }

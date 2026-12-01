@@ -15,7 +15,10 @@ namespace Phlix\Console\Api\Dto;
  *
  * The server sends NO total count (the list is capped server-side at 100), so
  * like {@see BookPage} this DTO has no `total`. Its `audiobooks` are raw list
- * rows mapped through {@see Audiobook::fromArray()}. Immutable.
+ * rows mapped through {@see Audiobook::fromArray()}. The `limit`/`offset` trio
+ * parse is shared via {@see PageEnvelope}: a missing server `limit` reads as
+ * the returned page length, not 0 (unified with the other page DTOs,
+ * phlix-console-api-030). Immutable.
  */
 final readonly class AudiobookPage
 {
@@ -41,10 +44,12 @@ final readonly class AudiobookPage
             }
         }
 
+        $page = PageEnvelope::fromArray($data, count($audiobooks));
+
         return new self(
             audiobooks: $audiobooks,
-            limit: Coerce::int($data['limit'] ?? 0),
-            offset: Coerce::int($data['offset'] ?? 0),
+            limit: $page->limit,
+            offset: $page->offset,
         );
     }
 }

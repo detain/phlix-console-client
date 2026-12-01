@@ -11,7 +11,8 @@ namespace Phlix\Console\Api\Dto;
 
 /**
  * A page of media items, mirroring `GET /api/v1/media`'s
- * `{items, total, offset, limit}` shape. Immutable.
+ * `{items, total, offset, limit}` shape. The `limit`/`offset`/`total` trio
+ * parse and the paging rule are shared via {@see PageEnvelope}. Immutable.
  */
 final readonly class MediaPage
 {
@@ -38,19 +39,19 @@ final readonly class MediaPage
             }
         }
 
-        $count = count($items);
+        $page = PageEnvelope::fromArray($data, count($items));
 
         return new self(
             items: $items,
-            total: Coerce::int($data['total'] ?? $count, $count),
-            offset: Coerce::int($data['offset'] ?? 0),
-            limit: Coerce::int($data['limit'] ?? $count, $count),
+            total: $page->total,
+            offset: $page->offset,
+            limit: $page->limit,
         );
     }
 
     /** Whether more items exist beyond this page. */
     public function hasMore(): bool
     {
-        return $this->offset + count($this->items) < $this->total;
+        return PageEnvelope::hasMoreBeyond($this->offset, count($this->items), $this->total);
     }
 }

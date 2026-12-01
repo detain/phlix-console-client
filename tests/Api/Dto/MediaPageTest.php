@@ -96,4 +96,26 @@ final class MediaPageTest extends TestCase
 
         self::assertFalse($page->hasMore());
     }
+
+    /**
+     * phlix-console-api-030: the trio parse now lives in the shared
+     * {@see \Phlix\Console\Api\Dto\PageEnvelope}; MediaPage's existing
+     * page-length defaults are unchanged, pinned here for non-numeric input.
+     */
+    public function testNonNumericLimitAndTotalFallBackToPageLength(): void
+    {
+        $page = MediaPage::fromArray([
+            'items' => [
+                ['id' => 'm1', 'name' => 'Movie 1', 'type' => 'movie'],
+                ['id' => 'm2', 'name' => 'Movie 2', 'type' => 'movie'],
+            ],
+            'total' => 'n/a',
+            'limit' => null,
+            'offset' => 'x',
+        ]);
+
+        self::assertSame(2, $page->limit);
+        self::assertSame(2, $page->total);
+        self::assertSame(0, $page->offset);
+    }
 }
