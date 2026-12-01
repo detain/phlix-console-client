@@ -11,6 +11,7 @@ namespace Phlix\Console\Api;
 
 use React\Http\Browser;
 use React\Promise\PromiseInterface;
+use React\Socket\Connector;
 
 /**
  * Default {@see Transport} backed by ReactPHP's HTTP Browser.
@@ -19,8 +20,21 @@ use React\Promise\PromiseInterface;
  * responses resolve like any other (the ApiClient maps status → typed error);
  * only genuine transport failures reject.
  *
- * Timeout is set to 15 seconds and retry logic is applied for idempotent
- * GET/HEAD requests on connection/timeout errors.
+ * TLS never rides implicit defaults [finding console-api-041]: when this class
+ * builds its own Browser it pins an explicit ssl context (verify_peer,
+ * verify_peer_name, capture_peer_cert) and honours a CA bundle override —
+ * constructor argument or the PHLIX_TLS_CA_BUNDLE environment variable (env
+ * beats parameter, house doctrine). An unreadable override fails loudly at
+ * construction; a silently ignored CA pin is a security trap.
+ *
+ * Each send() gets TWO timeouts: the per-request header timeout
+ * ($timeoutSeconds, react/http `withTimeout` — restarts per hop) and an
+ * AGGREGATE deadline ($totalDeadlineSeconds, defaulting to the header
+ * timeout) that bounds the WHOLE redirect/retry chain [finding
+ * console-api-024]: react/http's timeout covers headers only, so a server
+ * that sends headers and stalls the body forever would otherwise hang the
+ * client indefinitely. Retry logic is applied for idempotent GET/HEAD
+ * requests on connection/timeout errors, inside that same budget.
  */
 final class BrowserTransport implements Transport
 {
@@ -49,6 +63,13 @@ final class BrowserTransport implements Transport
     private const MAX_REDIRECTS = 10;
 
     /**
+     * Environment variable naming a CA bundle (PEM file) that the TLS pin
+     * uses INSTEAD of the system trust store. Read fresh at construction;
+     * beats the constructor parameter (house env-doctrine).
+     */
+    public const ENV_TLS_CA_BUNDLE = 'PHLIX_TLS_CA_BUNDLE';
+
+    /**
      * The underlying ReactPHP HTTP Browser used to send requests.
      *
      * Configured with `withRejectErrorResponse(false)` so 4xx/5xx resolve
@@ -59,14 +80,73 @@ final class BrowserTransport implements Transport
     private readonly Browser $browser;
 
     /**
-     * @param float $timeoutSeconds Request timeout in seconds, defaults to 15.0
+     * Aggregate deadline (seconds) bounding one send() across ALL redirect
+     * hops, retries and retry delays — headers-only per-hop timeouts cannot.
      */
-    public function __construct(?Browser $browser = null, float $timeoutSeconds = 15.0)
-    {
-        $this->browser = ($browser ?? new Browser())
+    private readonly float $deadlineSeconds;
+
+    /**
+     * @param ?Browser       $browser              Injection seam (tests); when null a Browser is
+     *                                             built with the pinned TLS context below.
+     * @param float          $timeoutSeconds       Per-request header timeout in seconds, defaults
+     *                                             to 15.0 (restarts on each redirect hop).
+     * @param ?string        $caBundle             PEM CA bundle for the pinned TLS context;
+     *                                             PHLIX_TLS_CA_BUNDLE (env) beats this parameter.
+     *                                             Null with no env keeps the system trust store
+     *                                             (verification stays ON).
+     * @param ?float         $totalDeadlineSeconds Aggregate whole-chain deadline in seconds;
+     *                                             null/≤0 falls back to $timeoutSeconds.
+     * @throws \RuntimeException When a configured CA bundle is not a readable file.
+     */
+    public function __construct(
+        ?Browser $browser = null,
+        float $timeoutSeconds = 15.0,
+        ?string $caBundle = null,
+        ?float $totalDeadlineSeconds = null,
+    ) {
+        $caFile = self::resolveCaBundle($caBundle);
+        $this->browser = ($browser ?? new Browser(new Connector(['tls' => self::tlsContext($caFile)])))
             ->withRejectErrorResponse(false)
             ->withFollowRedirects(false)
             ->withTimeout($timeoutSeconds);
+        $this->deadlineSeconds = $totalDeadlineSeconds !== null && $totalDeadlineSeconds > 0.0
+            ? $totalDeadlineSeconds
+            : $timeoutSeconds;
+    }
+
+    /**
+     * Env-beats-parameter CA override [finding console-api-041]; a configured
+     * bundle that is not readable fails loudly instead of silently riding the
+     * system store the operator meant to replace.
+     */
+    private static function resolveCaBundle(?string $caBundle): ?string
+    {
+        $env = getenv(self::ENV_TLS_CA_BUNDLE);
+        $caFile = $env !== false && $env !== '' ? $env : $caBundle;
+        if ($caFile !== null && !is_readable($caFile)) {
+            throw new \RuntimeException('TLS CA bundle is not readable: ' . $caFile);
+        }
+
+        return $caFile;
+    }
+
+    /**
+     * Explicit client TLS context — verification ON, peer cert captured, optional pinned CA.
+     *
+     * @return array{verify_peer: bool, verify_peer_name: bool, capture_peer_cert: bool, cafile?: string}
+     */
+    private static function tlsContext(?string $caFile): array
+    {
+        $context = [
+            'verify_peer' => true,
+            'verify_peer_name' => true,
+            'capture_peer_cert' => true,
+        ];
+        if ($caFile !== null) {
+            $context['cafile'] = $caFile;
+        }
+
+        return $context;
     }
 
     /**
@@ -75,7 +155,14 @@ final class BrowserTransport implements Transport
      */
     public function send(string $method, string $url, array $headers, string $body): PromiseInterface
     {
-        return $this->followRedirects($method, $url, $headers, $body, self::originOf($url), 0);
+        // The aggregate deadline covers hops + retries + delays: react/http's
+        // withTimeout is headers-only, so bound the WHOLE chain here instead
+        // [finding console-api-024]. On expiry the inner promise is cancelled,
+        // tearing the stalled socket down.
+        return \React\Promise\Timer\timeout(
+            $this->followRedirects($method, $url, $headers, $body, self::originOf($url), 0),
+            $this->deadlineSeconds,
+        );
     }
 
     /**
@@ -149,27 +236,133 @@ final class BrowserTransport implements Transport
         return $scheme . '://' . strtolower($parts['host']) . ':' . $port;
     }
 
-    /** Resolve a Location against the current URL; null when not http(s). */
+    /**
+     * Resolve a Location against the current URL per RFC 3986 §5.2/§5.3
+     * [finding console-api-023]: dot-segments are removed, a query-only
+     * reference (`?y`) keeps the current path, a relative reference against
+     * an empty base path gains its leading `/`, and a `#fragment` never rides
+     * onto the next hop. Path-only $current (no scheme/host) resolves to a
+     * path-only result. Null when the target is not http(s)-resolvable.
+     */
     public static function resolveLocation(string $current, string $location): ?string
     {
         if (preg_match('#^[a-z][a-z0-9+.-]*:#i', $location) === 1) {
             return self::originOf($location) === null ? null : $location;
         }
-        $parts = parse_url($current);
-        if (!is_array($parts) || !isset($parts['scheme'], $parts['host'])) {
+        $fragment = strpos($location, '#');
+        if ($fragment !== false) {
+            $location = substr($location, 0, $fragment);
+        }
+        $ref = parse_url($location);
+        $base = parse_url($current);
+        if (!is_array($ref) || !is_array($base)) {
             return null;
         }
-        $authority = $parts['scheme'] . '://' . $parts['host'] . (isset($parts['port']) ? ':' . $parts['port'] : '');
-        if (str_starts_with($location, '//')) {
-            return $parts['scheme'] . ':' . $location;
+        $hasAuthority = isset($base['scheme'], $base['host']);
+        if (!$hasAuthority && (isset($base['scheme']) || str_starts_with($location, '//'))) {
+            // scheme-without-host parse shape, or protocol-relative reference
+            // against a base with no authority: refuse rather than invent one.
+            return null;
         }
-        if (str_starts_with($location, '/')) {
-            return $authority . $location;
+        $prefix = '';
+        if ($hasAuthority) {
+            $prefix = strtolower($base['scheme']) . '://' . strtolower($base['host']);
+            if (isset($base['port'])) {
+                $prefix .= ':' . $base['port'];
+            }
         }
-        $path = $parts['path'] ?? '/';
-        $dir = substr($path, 0, (int) strrpos($path, '/') + 1);
+        $refPath = $ref['path'] ?? '';
+        $refQuery = array_key_exists('query', $ref) ? $ref['query'] : null;
 
-        return $authority . $dir . $location;
+        if (str_starts_with($location, '//')) {
+            // Authority reference: base scheme wins, reference host/port + path;
+            // userinfo is never carried across a redirect.
+            $schemePart = isset($base['scheme']) ? strtolower($base['scheme']) : null;
+            if ($schemePart === null) {
+                return null; // belt for the guard above: a '//' ref needs a base scheme
+            }
+            $hostPort = strtolower((string) ($ref['host'] ?? ''));
+            if (isset($ref['port'])) {
+                $hostPort .= ':' . $ref['port'];
+            }
+
+            return $schemePart . '://' . $hostPort
+                . self::removeDotSegments($refPath)
+                . self::renderQuery($refQuery);
+        }
+        if ($refPath === '') {
+            // RFC 3986 §5.3: empty reference path keeps the BASE path verbatim
+            // (no dot-segment surgery) and takes the reference query, falling
+            // back to the base query.
+            $path = $base['path'] ?? '';
+            $query = $refQuery ?? (array_key_exists('query', $base) ? $base['query'] : null);
+
+            return $prefix . $path . self::renderQuery($query);
+        }
+        $path = $refPath[0] === '/'
+            ? self::removeDotSegments($refPath)
+            : self::removeDotSegments(self::mergePaths($base['path'] ?? '', $refPath, $hasAuthority));
+
+        return $prefix . $path . self::renderQuery($refQuery);
+    }
+
+    /** RFC 3986 §5.3 merge_paths, for reference paths not starting with '/'. */
+    private static function mergePaths(string $basePath, string $refPath, bool $hasAuthority): string
+    {
+        if ($hasAuthority && $basePath === '') {
+            return '/' . $refPath;
+        }
+        if ($basePath === '') {
+            return $refPath;
+        }
+        $slash = strrpos($basePath, '/');
+
+        return ($slash === false ? '' : substr($basePath, 0, $slash + 1)) . $refPath;
+    }
+
+    /** RFC 3986 §5.2.4 remove_dot_segments. */
+    private static function removeDotSegments(string $path): string
+    {
+        $input = $path;
+        $output = '';
+        while ($input !== '') {
+            if (str_starts_with($input, '../')) {
+                $input = substr($input, 3);
+            } elseif (str_starts_with($input, './')) {
+                $input = substr($input, 2);
+            } elseif (str_starts_with($input, '/./')) {
+                $input = '/' . substr($input, 3);
+            } elseif ($input === '/.') {
+                $input = '/';
+            } elseif (str_starts_with($input, '/../')) {
+                $input = '/' . substr($input, 4);
+                $slash = strrpos($output, '/');
+                $output = $slash === false ? '' : substr($output, 0, $slash);
+            } elseif ($input === '/..') {
+                $input = '/';
+                $slash = strrpos($output, '/');
+                $output = $slash === false ? '' : substr($output, 0, $slash);
+            } elseif ($input === '.' || $input === '..') {
+                $input = '';
+            } else {
+                $next = strpos($input, '/', $input[0] === '/' ? 1 : 0);
+                if ($next === false) {
+                    $output .= $input;
+                    $input = '';
+                } else {
+                    $output .= substr($input, 0, $next);
+                    $input = substr($input, $next);
+                }
+            }
+        }
+
+        return $output;
+    }
+
+    /** @param string|null $query Query WITHOUT leading '?'; null renders nothing. */
+    private static function renderQuery(?string $query): string
+    {
+        return $query === null ? '' : '?' . $query;
     }
 
     /**
@@ -198,8 +391,13 @@ final class BrowserTransport implements Transport
      * @param array<string,string> $headers
      * @return PromiseInterface<\Psr\Http\Message\ResponseInterface>
      */
-    private function retryableRequest(string $method, string $url, array $headers, string $body, int $attempt): PromiseInterface
-    {
+    private function retryableRequest(
+        string $method,
+        string $url,
+        array $headers,
+        string $body,
+        int $attempt
+    ): PromiseInterface {
         /** @var PromiseInterface<\Psr\Http\Message\ResponseInterface> $requestPromise */
         $requestPromise = $this->browser->request($method, $url, $headers, $body);
 
@@ -221,8 +419,13 @@ final class BrowserTransport implements Transport
      * @param array<string,string> $headers
      * @return PromiseInterface<\Psr\Http\Message\ResponseInterface>
      */
-    private function delayAndRetry(string $method, string $url, array $headers, string $body, int $attempt): PromiseInterface
-    {
+    private function delayAndRetry(
+        string $method,
+        string $url,
+        array $headers,
+        string $body,
+        int $attempt
+    ): PromiseInterface {
         return \React\Promise\Timer\sleep(self::RETRY_DELAY_SECONDS)->then(
             function () use ($method, $url, $headers, $body, $attempt): PromiseInterface {
                 return $this->retryableRequest($method, $url, $headers, $body, $attempt + 1);
