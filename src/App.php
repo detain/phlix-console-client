@@ -2529,9 +2529,13 @@ final class App implements Model
         // A Cmd must return ?Msg or an AsyncCmd (Cmd::promise) — the Program never
         // drives a Generator — so the PUT rides Cmd::promise and a failure
         // resolves to the warning toast Msg.
+        // The wire payload carries `theme` only. The photo slideshow interval is
+        // a device-local Config value: the server's updateSettings allowlist has
+        // no column for it, so sending it was a phantom — silently dropped
+        // server-side (phlix-console-once-032). The interval still persists
+        // locally above and flows into future photo slideshows via $newConfig.
         $serverCmd = Cmd::promise(static fn () => $api->putUserSettings([
             'theme' => $newConfig->theme,
-            'slideshow_interval' => $newConfig->slideshowInterval,
         ])->then(
             static fn (mixed $_): ?Msg => null,
             static fn (\Throwable $e): Msg => ShowToastMsg::warning(

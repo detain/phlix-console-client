@@ -2115,6 +2115,57 @@ final class AppTest extends TestCase
     }
 
     /**
+     * Server wire truth (phlix-server src/Auth/UserRepository.php updateSettings
+     * — the six allowedFields plus the specially-handled theme column; verified
+     * against the server tree 2026-12-01): every key the console PUTs to
+     * /api/v1/users/me/settings must be one the server will actually persist.
+     * The historical slideshow-interval key was a phantom — no server column,
+     * silently dropped while the endpoint still answered 200
+     * (phlix-console-once-032) — so the payload is pinned to
+     * server allowedFields ∪ {theme}, and saveSettings' exact wire shape
+     * (theme only; the interval is device-local) is pinned end-to-end.
+     */
+    public function testSettingsSavePayloadKeysStayWithinTheServerAllowList(): void
+    {
+        $serverAllowed = [
+            'theme', // validated + persisted to user_profiles.active_theme_id
+            'max_streams',
+            'max_bitrate',
+            'preferred_audio_language',
+            'preferred_subtitle_language',
+            'subtitle_mode',
+            'default_content_rating',
+        ];
+
+        // [0] answers the login, [1] the settings PUT.
+        $transport = (new FakeTransport())
+            ->json(200, [
+                'access_token' => 'a', 'refresh_token' => 'r', 'token_type' => 'Bearer', 'expires_in' => 3600,
+                'user' => ['id' => 'u1', 'username' => 'joe', 'is_admin' => 0, 'status' => 'active'],
+            ])
+            ->json(200, ['settings' => (object) []]);
+        [$app, $auth] = $this->makeApp('https://srv', $transport);
+        $this->await($auth->login('joe', 'secret'));
+        [$browse] = $app->update(new LoginSucceededMsg($auth->currentUser() ?? AuthUser::fromArray([])));
+        [$settings] = $browse->update(new OpenSettingsMsg());
+        [, $cmd] = $settings->update(new SettingsSavedMsg('Midnight', 12));
+
+        $async = $cmd();
+        self::assertInstanceOf(\SugarCraft\Core\AsyncCmd::class, $async);
+        $this->await($async->promise);
+
+        $put = $transport->requests[1];
+        self::assertSame('PUT', $put['method']);
+        $body = json_decode((string) $put['body'], true);
+        self::assertIsArray($body, 'the settings PUT body is a JSON object');
+        foreach (array_keys($body) as $key) {
+            self::assertContains($key, $serverAllowed, "settings PUT key '{$key}' is not accepted by the server");
+        }
+        self::assertSame(['theme'], array_keys($body), 'saveSettings sends theme only — the interval is device-local');
+        self::assertSame('midnight', $body['theme']);
+    }
+
+    /**
      * CON-2: the server-sync Cmd must be one the Program can drive (an
      * AsyncCmd, never a Generator), and a failed PUT resolves to a warning
      * toast Msg rather than escaping.
