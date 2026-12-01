@@ -51,54 +51,77 @@ final readonly class MediaQuery
     public function withOffset(int $offset): self
     {
         return new self(
-            $this->libraryId,
-            $this->search,
-            $this->parentId,
-            $this->topLevel,
-            $this->sort,
-            $this->order,
-            $this->genres,
-            $this->yearFrom,
-            $this->yearTo,
-            $this->ratings,
-            $this->actors,
-            $this->match,
-            $this->limit,
-            $offset,
+            libraryId: $this->libraryId,
+            search: $this->search,
+            parentId: $this->parentId,
+            topLevel: $this->topLevel,
+            sort: $this->sort,
+            order: $this->order,
+            genres: $this->genres,
+            yearFrom: $this->yearFrom,
+            yearTo: $this->yearTo,
+            ratings: $this->ratings,
+            actors: $this->actors,
+            match: $this->match,
+            limit: $this->limit,
+            offset: $offset,
         );
     }
 
     public function withLimit(int $limit): self
     {
         return new self(
-            $this->libraryId,
-            $this->search,
-            $this->parentId,
-            $this->topLevel,
-            $this->sort,
-            $this->order,
-            $this->genres,
-            $this->yearFrom,
-            $this->yearTo,
-            $this->ratings,
-            $this->actors,
-            $this->match,
-            $limit,
-            $this->offset,
+            libraryId: $this->libraryId,
+            search: $this->search,
+            parentId: $this->parentId,
+            topLevel: $this->topLevel,
+            sort: $this->sort,
+            order: $this->order,
+            genres: $this->genres,
+            yearFrom: $this->yearFrom,
+            yearTo: $this->yearTo,
+            ratings: $this->ratings,
+            actors: $this->actors,
+            match: $this->match,
+            limit: $limit,
+            offset: $this->offset,
         );
     }
 
     /**
      * A stable identity for this query *ignoring paging* — the cache key a
      * store uses to group pages of the same filtered result set.
+     *
+     * The key is the plain percent-encoded filter string, not a digest: the
+     * old json+sha1 cost was paid on every call (pageKey builds it per
+     * lookup) for a value nobody outside this process ever reads — every
+     * consumer is a process-local in-memory LruMap ({@see \Phlix\Console\Store\MediaStore}).
+     * A digest adds no separation and hides the key's shape. http_build_query
+     * self-labels each field, drops nulls (null is the only state that
+     * renders as absence), and escapes ':' / '=' / '&' so the key stays
+     * collision-free when pageKey joins paging onto it with ':'. The
+     * separator is pinned because the default follows the
+     * arg_separator.output ini — byte-stability across hosts demands an
+     * explicit '&'. The value differs from the retired sha1 era; that is a
+     * process-local cache-invalidation event only, no persisted keys exist.
+     * Memoizing the string instead would mutate this readonly object on read.
      */
     public function cacheKey(): string
     {
-        return sha1((string) json_encode([
-            $this->libraryId, $this->search, $this->parentId, $this->topLevel,
-            $this->sort, $this->order, $this->genres, $this->yearFrom, $this->yearTo,
-            $this->ratings, $this->actors, $this->match,
-        ]));
+        return http_build_query([
+            'libraryId' => $this->libraryId,
+            'search' => $this->search,
+            'parentId' => $this->parentId,
+            'topLevel' => $this->topLevel,
+            'sort' => $this->sort,
+            'order' => $this->order,
+            'genres' => $this->genres,
+            'yearFrom' => $this->yearFrom,
+            'yearTo' => $this->yearTo,
+            'ratings' => $this->ratings,
+            'actors' => $this->actors,
+            'match' => $this->match,
+        ], arg_separator: '&');
     }
 
     /**
