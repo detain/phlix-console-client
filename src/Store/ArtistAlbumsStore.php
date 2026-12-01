@@ -62,9 +62,12 @@ final class ArtistAlbumsStore
         }
 
         $start = max(0, $start);
-        $windowEnd = max($start, $end - 1);
         $firstOffset = intdiv($start, $limit) * $limit;
-        $lastOffset = intdiv($windowEnd, $limit) * $limit;
+        // $end is inclusive: the page containing index $end is the last page the
+        // window needs. ($end - 1 under-fetched whenever $end landed on a page
+        // start — end % limit === 0 — silently dropping the boundary item
+        // [S-api-07 / phlix-console-api-001].)
+        $lastOffset = intdiv($end, $limit) * $limit;
 
         /** @var array<int, PromiseInterface<AlbumPage>> $promises */
         $promises = [];

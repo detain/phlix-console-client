@@ -221,6 +221,30 @@ final class MediaStoreTest extends TestCase
         self::assertStringContainsString('offset=0', $transport->requestAt(0)['url']);
     }
 
+    /**
+     * [S-api-07] The window is INCLUSIVE of $end, so a window of
+     * [limit-1, limit] must fetch the page containing item `limit` — the
+     * boundary where $end is the first index of the next page. The old
+     * $end - 1 window calculation under-fetched here and dropped the item.
+     */
+    public function testEnsureRangeBoundaryWindowFetchesItemOnPageStart(): void
+    {
+        // limit=10: window [9, 10] spans page@0 (items 0-9) AND page@10 (items 10-19).
+        $transport = (new FakeTransport())
+            ->json(200, $this->pageResponse(0, 10, 50, 10))
+            ->json(200, $this->pageResponse(10, 10, 50, 10));
+        $store = new MediaStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
+        $query = MediaQuery::forLibrary('lib', limit: 10);
+
+        $range = $this->await($store->ensureRange($query, 9, 10));
+
+        self::assertSame([9, 10], array_keys($range->items), 'inclusive window covers the page-start boundary item');
+        self::assertSame('10', $range->items[10]->id, 'item at index `limit` is fetched, not silently dropped');
+        self::assertSame(2, $transport->requestCount(), 'both covering pages fetched');
+        self::assertStringContainsString('offset=0', $transport->requestAt(0)['url']);
+        self::assertStringContainsString('offset=10', $transport->requestAt(1)['url']);
+    }
+
     public function testConcurrentPageFetchesAreDeduplicated(): void
     {
         $transport = (new FakeTransport())->pending();

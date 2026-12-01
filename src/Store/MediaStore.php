@@ -304,10 +304,10 @@ final class MediaStore
      *
      * @return PromiseInterface<MediaRange>
      *
-     * @note The $windowEnd calculation uses max($start, $end - 1) to ensure the
-     *       last page is included in the fetch even when $end falls exactly on
-     *       a page boundary. Without this, lastOffset would under-fetch and miss
-     *       items at the boundary of the final page.
+     * @note The window is inclusive of $end, so the last page to fetch is the
+     *       page that CONTAINS $end itself: lastOffset = intdiv($end, $limit) *
+     *       $limit. Subtracting 1 from $end before dividing under-fetched the
+     *       boundary page whenever $end fell on the first index of a page.
      */
     public function ensureRange(MediaQuery $query, int $start, int $end): PromiseInterface
     {
@@ -317,11 +317,12 @@ final class MediaStore
 
         $start = max(0, $start);
         $limit = max(1, $query->limit);
-        // Use windowEnd to ensure we fetch all pages needed to cover items from $start to $end.
-        // $end is inclusive, so windowEnd = $end - 1. Using max() handles edge case where $end < $start.
-        $windowEnd = max($start, $end - 1);
         $firstOffset = intdiv($start, $limit) * $limit;
-        $lastOffset = intdiv($windowEnd, $limit) * $limit;
+        // $end is inclusive: the page containing index $end is the last page the
+        // window needs. Computing it from $end - 1 under-fetched whenever $end
+        // fell on the first index of a page (end % limit === 0), silently
+        // dropping the boundary item [S-api-07 / phlix-console-api-001].
+        $lastOffset = intdiv($end, $limit) * $limit;
 
         /** @var array<int, PromiseInterface<MediaPage>> $promises */
         $promises = [];

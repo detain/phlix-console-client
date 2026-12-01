@@ -164,10 +164,10 @@ final class BooksStore
      *
      * @return PromiseInterface<array<int, Book>>
      *
-     * @note The $windowEnd calculation uses max($start, $end - 1) to ensure the
-     *       last page is included in the fetch even when $end falls exactly on
-     *       a page boundary. Without this, lastOffset would under-fetch and miss
-     *       items at the boundary of the final page.
+     * @note The window is inclusive of $end, so the last page to fetch is the
+     *       page that CONTAINS $end itself: lastOffset = intdiv($end, $limit) *
+     *       $limit. Subtracting 1 from $end before dividing under-fetched the
+     *       boundary page whenever $end fell on the first index of a page.
      */
     public function ensureRange(?string $libraryId, int $total, int $start, int $end, int $limit = 50): PromiseInterface
     {
@@ -182,9 +182,12 @@ final class BooksStore
             return resolve([]);
         }
 
-        $windowEnd = max($start, $end - 1);
         $firstOffset = intdiv($start, $limit) * $limit;
-        $lastOffset = intdiv($windowEnd, $limit) * $limit;
+        // $end is inclusive: the page containing index $end is the last page the
+        // window needs. ($end - 1 under-fetched whenever $end landed on a page
+        // start — end % limit === 0 — silently dropping the boundary item
+        // [S-api-07 / phlix-console-api-001].)
+        $lastOffset = intdiv($end, $limit) * $limit;
 
         /** @var array<int, PromiseInterface<BookPage>> $promises */
         $promises = [];
