@@ -73,8 +73,14 @@ final class WebSocketDialer
         $peerName = $host;
         $sniEnabled = true;
         if (str_starts_with($host, '[')) {
-            $bareHost = trim($host, '[]');
-            if (filter_var($bareHost, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false) {
+            // Strict bracket parse: exactly one wrap, no brackets inside.
+            // trim() would silently strip the surplus from "[[::1]]",
+            // "[::1]]" or "[[::1" and let their valid-looking cores pass
+            // filter_var, so the shape is checked before the address.
+            if (
+                preg_match('/^\[(?P<addr>[^\[\]]+)\]$/', $host, $matches) !== 1 ||
+                filter_var($matches['addr'], FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false
+            ) {
                 throw new InvalidArgumentException(
                     sprintf('WebSocketDialer received a malformed IPv6 literal host, got "%s"', $url),
                 );
@@ -89,7 +95,7 @@ final class WebSocketDialer
             // (phlix-console-playback-071). SNI stays off (RFC 6066 bars IP
             // literals from server_name); the name check still rides
             // peer_name against the SAN.
-            $peerName = $bareHost;
+            $peerName = $matches['addr'];
             $sniEnabled = false;
         }
 

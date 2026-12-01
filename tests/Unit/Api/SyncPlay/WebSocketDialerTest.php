@@ -237,6 +237,30 @@ final class WebSocketDialerTest extends TestCase
     }
 
     /** @return array<string, array{string}> */
+    public static function multiBracketedHostProvider(): array
+    {
+        return [
+            // parse_url keeps these whole hosts; the bracket SHAPE, not just
+            // the trimmed core, must be refused — trim-only validation let
+            // them construct with a mismatched remoteHost/peer_name pair.
+            'doubled brackets around a valid address' => ['wss://[[::1]]:8097/syncplay/room'],
+            'surplus trailing bracket' => ['wss://[::1]]:8097/x'],
+            'unclosed doubled opening bracket' => ['wss://[[::1:8097/syncplay/room'],
+        ];
+    }
+
+    #[DataProvider('multiBracketedHostProvider')]
+    public function testMultiBracketedHostIsRejectedBeforeThePumpGuard(string $url): void
+    {
+        Worker::$globalEvent = null;
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('WebSocketDialer received a malformed IPv6 literal host');
+
+        WebSocketDialer::dial($url);
+    }
+
+    /** @return array<string, array{string}> */
     public static function nonWebSocketUrlProvider(): array
     {
         return [
