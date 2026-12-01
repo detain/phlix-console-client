@@ -31,12 +31,6 @@ use function React\Promise\resolve;
  */
 final class MediaStore
 {
-    /** Maximum number of page entries to cache. */
-    private const PAGE_CAPACITY = 2000;
-
-    /** Maximum number of item/detail entries to cache. */
-    private const ITEM_CAPACITY = 500;
-
     /** @var LruMap<mixed> */
     private LruMap $pages;
 
@@ -93,11 +87,11 @@ final class MediaStore
         ?\Closure $clock = null,
     ) {
         $this->clock = $clock ?? static fn (): float => microtime(true);
-        $this->pages = LruMap::new(self::PAGE_CAPACITY);
-        $this->letterIndexes = LruMap::new(self::PAGE_CAPACITY);
-        $this->items = LruMap::new(self::ITEM_CAPACITY);
-        $this->ratings = LruMap::new(self::ITEM_CAPACITY);
-        $this->chapters = LruMap::new(self::ITEM_CAPACITY);
+        $this->pages = LruMap::new(CachePolicy::PAGE_CAPACITY);
+        $this->letterIndexes = LruMap::new(CachePolicy::PAGE_CAPACITY);
+        $this->items = LruMap::new(CachePolicy::ITEM_CAPACITY);
+        $this->ratings = LruMap::new(CachePolicy::ITEM_CAPACITY);
+        $this->chapters = LruMap::new(CachePolicy::ITEM_CAPACITY);
     }
 
     public function api(): ApiClient
@@ -113,13 +107,12 @@ final class MediaStore
         $key = $this->pageKey($query);
         $now = ($this->clock)();
 
-        // Use peek() to check existence and TTL without promoting an expired entry.
-        $entry = $this->pages->peek($key);
+        // freshEntry(): checks TTL without promoting, and evicts an expired
+        // entry the moment it is touched (see CachePolicy).
+        $entry = CachePolicy::freshEntry($this->pages, $key, $now, $this->ttl, $force);
         /** @var array{page: MediaPage, at: float}|null $entry */
-        if (!$force && $entry !== null && ($now - $entry['at']) < $this->ttl) {
-            $cached = $this->pages->get($key);
-            /** @var array{page: MediaPage, at: float} $cached */
-            return resolve($cached['page']);
+        if ($entry !== null) {
+            return resolve($entry['page']);
         }
 
         // Coalesce concurrent fetches of the same page so a scroll that revisits
@@ -165,12 +158,10 @@ final class MediaStore
     {
         $now = ($this->clock)();
 
-        $entry = $this->items->peek($id);
+        $entry = CachePolicy::freshEntry($this->items, $id, $now, $this->ttl, $force);
         /** @var array{item: MediaItem, at: float}|null $entry */
-        if (!$force && $entry !== null && ($now - $entry['at']) < $this->ttl) {
-            $cached = $this->items->get($id);
-            /** @var array{item: MediaItem, at: float} $cached */
-            return resolve($cached['item']);
+        if ($entry !== null) {
+            return resolve($entry['item']);
         }
 
         if (isset($this->itemsInFlight[$id])) {
@@ -211,12 +202,10 @@ final class MediaStore
     {
         $now = ($this->clock)();
 
-        $entry = $this->ratings->peek($id);
+        $entry = CachePolicy::freshEntry($this->ratings, $id, $now, $this->ttl, $force);
         /** @var array{ratings: MediaRatings, at: float}|null $entry */
-        if (!$force && $entry !== null && ($now - $entry['at']) < $this->ttl) {
-            $cached = $this->ratings->get($id);
-            /** @var array{ratings: MediaRatings, at: float} $cached */
-            return resolve($cached['ratings']);
+        if ($entry !== null) {
+            return resolve($entry['ratings']);
         }
 
         if (isset($this->ratingsInFlight[$id])) {
@@ -257,12 +246,10 @@ final class MediaStore
     {
         $now = ($this->clock)();
 
-        $entry = $this->chapters->peek($id);
+        $entry = CachePolicy::freshEntry($this->chapters, $id, $now, $this->ttl, $force);
         /** @var array{chapters: list<Chapter>, at: float}|null $entry */
-        if (!$force && $entry !== null && ($now - $entry['at']) < $this->ttl) {
-            $cached = $this->chapters->get($id);
-            /** @var array{chapters: list<Chapter>, at: float} $cached */
-            return resolve($cached['chapters']);
+        if ($entry !== null) {
+            return resolve($entry['chapters']);
         }
 
         if (isset($this->chaptersInFlight[$id])) {
@@ -358,12 +345,10 @@ final class MediaStore
         $key = $query->cacheKey();
         $now = ($this->clock)();
 
-        $entry = $this->letterIndexes->peek($key);
+        $entry = CachePolicy::freshEntry($this->letterIndexes, $key, $now, $this->ttl, $force);
         /** @var array{index: LetterIndex, at: float}|null $entry */
-        if (!$force && $entry !== null && ($now - $entry['at']) < $this->ttl) {
-            $cached = $this->letterIndexes->get($key);
-            /** @var array{index: LetterIndex, at: float} $cached */
-            return resolve($cached['index']);
+        if ($entry !== null) {
+            return resolve($entry['index']);
         }
 
         if (isset($this->letterIndexesInFlight[$key])) {
@@ -401,7 +386,13 @@ final class MediaStore
     {
         $now = ($this->clock)();
 
-        if (!$force && $this->continue !== null && ($now - $this->continue['at']) < $this->ttl) {
+        // Expire-on-touch (CachePolicy law): a stale single-slot entry is
+        // dropped when read, never left resident behind a refused hit.
+        if ($this->continue !== null && ($now - $this->continue['at']) >= $this->ttl) {
+            $this->continue = null;
+        }
+
+        if (!$force && $this->continue !== null) {
             return resolve($this->continue['items']);
         }
 

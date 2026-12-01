@@ -55,7 +55,7 @@ final class MusicStore
         ?\Closure $clock = null,
     ) {
         $this->clock = $clock ?? static fn (): float => microtime(true);
-        $this->pages = LruMap::new(64); // enough for several pages of scrolling
+        $this->pages = LruMap::new(CachePolicy::PAGE_CAPACITY);
     }
 
     /**
@@ -112,12 +112,10 @@ final class MusicStore
         $key = "{$offset}:{$limit}";
         $now = ($this->clock)();
 
-        $entry = $this->pages->peek($key);
+        $entry = CachePolicy::freshEntry($this->pages, $key, $now, $this->ttl);
         /** @var array{page: \Phlix\Console\Api\Dto\AlbumPage, at: float}|null $entry */
-        if ($entry !== null && ($now - $entry['at']) < $this->ttl) {
-            $cached = $this->pages->get($key);
-            /** @var array{page: \Phlix\Console\Api\Dto\AlbumPage, at: float} $cached */
-            return resolve($cached['page']);
+        if ($entry !== null) {
+            return resolve($entry['page']);
         }
 
         if (isset($this->inFlight[$key])) {

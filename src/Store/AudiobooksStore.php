@@ -35,12 +35,6 @@ use function React\Promise\resolve;
  */
 final class AudiobooksStore
 {
-    /** Maximum number of page entries to cache. */
-    private const PAGE_CAPACITY = 2000;
-
-    /** Maximum number of item/detail entries to cache. */
-    private const ITEM_CAPACITY = 500;
-
     /** @var LruMap<mixed> */
     private LruMap $pages;
 
@@ -79,9 +73,9 @@ final class AudiobooksStore
         ?\Closure $clock = null,
     ) {
         $this->clock = $clock ?? static fn (): float => microtime(true);
-        $this->pages = LruMap::new(self::PAGE_CAPACITY);
-        $this->audiobooks = LruMap::new(self::ITEM_CAPACITY);
-        $this->chapters = LruMap::new(self::ITEM_CAPACITY);
+        $this->pages = LruMap::new(CachePolicy::PAGE_CAPACITY);
+        $this->audiobooks = LruMap::new(CachePolicy::ITEM_CAPACITY);
+        $this->chapters = LruMap::new(CachePolicy::ITEM_CAPACITY);
     }
 
     /**
@@ -96,12 +90,10 @@ final class AudiobooksStore
         $key = ($libraryId ?? '') . '|' . $limit . '|' . $offset;
         $now = ($this->clock)();
 
-        $entry = $this->pages->peek($key);
+        $entry = CachePolicy::freshEntry($this->pages, $key, $now, $this->ttl, $force);
         /** @var array{page: AudiobookPage, at: float}|null $entry */
-        if (!$force && $entry !== null && ($now - $entry['at']) < $this->ttl) {
-            $cached = $this->pages->get($key);
-            /** @var array{page: AudiobookPage, at: float} $cached */
-            return resolve($cached['page']);
+        if ($entry !== null) {
+            return resolve($entry['page']);
         }
 
         // Coalesce concurrent fetches of the same page. Drive a Deferred so the
@@ -204,12 +196,10 @@ final class AudiobooksStore
     {
         $now = ($this->clock)();
 
-        $entry = $this->audiobooks->peek($id);
+        $entry = CachePolicy::freshEntry($this->audiobooks, $id, $now, $this->ttl, $force);
         /** @var array{audiobook: Audiobook, at: float}|null $entry */
-        if (!$force && $entry !== null && ($now - $entry['at']) < $this->ttl) {
-            $cached = $this->audiobooks->get($id);
-            /** @var array{audiobook: Audiobook, at: float} $cached */
-            return resolve($cached['audiobook']);
+        if ($entry !== null) {
+            return resolve($entry['audiobook']);
         }
 
         if (isset($this->audiobooksInFlight[$id])) {
@@ -249,12 +239,10 @@ final class AudiobooksStore
     {
         $now = ($this->clock)();
 
-        $entry = $this->chapters->peek($id);
+        $entry = CachePolicy::freshEntry($this->chapters, $id, $now, $this->ttl, $force);
         /** @var array{chapters: list<AudiobookChapter>, at: float}|null $entry */
-        if (!$force && $entry !== null && ($now - $entry['at']) < $this->ttl) {
-            $cached = $this->chapters->get($id);
-            /** @var array{chapters: list<AudiobookChapter>, at: float} $cached */
-            return resolve($cached['chapters']);
+        if ($entry !== null) {
+            return resolve($entry['chapters']);
         }
 
         if (isset($this->chaptersInFlight[$id])) {

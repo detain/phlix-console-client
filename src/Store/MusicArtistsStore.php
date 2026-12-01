@@ -54,7 +54,7 @@ final class MusicArtistsStore
         ?\Closure $clock = null,
     ) {
         $this->clock = $clock ?? static fn (): float => microtime(true);
-        $this->pages = LruMap::new(64);
+        $this->pages = LruMap::new(CachePolicy::PAGE_CAPACITY);
     }
 
     /**
@@ -111,12 +111,10 @@ final class MusicArtistsStore
         $key = "{$offset}:{$limit}";
         $now = ($this->clock)();
 
-        $entry = $this->pages->peek($key);
+        $entry = CachePolicy::freshEntry($this->pages, $key, $now, $this->ttl);
         /** @var array{page: \Phlix\Console\Api\Dto\MusicArtistPage, at: float}|null $entry */
-        if ($entry !== null && ($now - $entry['at']) < $this->ttl) {
-            $cached = $this->pages->get($key);
-            /** @var array{page: \Phlix\Console\Api\Dto\MusicArtistPage, at: float} $cached */
-            return resolve($cached['page']);
+        if ($entry !== null) {
+            return resolve($entry['page']);
         }
 
         if (isset($this->inFlight[$key])) {

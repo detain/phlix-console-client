@@ -31,12 +31,6 @@ use function React\Promise\resolve;
  */
 final class PhotosStore
 {
-    /** Maximum number of page entries to cache. */
-    private const PAGE_CAPACITY = 2000;
-
-    /** Maximum number of item/detail entries to cache. */
-    private const ITEM_CAPACITY = 500;
-
     /** @var LruMap<mixed> */
     private LruMap $pages;
 
@@ -77,8 +71,8 @@ final class PhotosStore
         ?\Closure $clock = null,
     ) {
         $this->clock = $clock ?? static fn (): float => microtime(true);
-        $this->pages = LruMap::new(self::PAGE_CAPACITY);
-        $this->photos = LruMap::new(self::ITEM_CAPACITY);
+        $this->pages = LruMap::new(CachePolicy::PAGE_CAPACITY);
+        $this->photos = LruMap::new(CachePolicy::ITEM_CAPACITY);
     }
 
     /**
@@ -211,12 +205,10 @@ final class PhotosStore
         $key = "{$libraryId}:{$offset}:{$limit}";
         $now = ($this->clock)();
 
-        $entry = $this->pages->peek($key);
+        $entry = CachePolicy::freshEntry($this->pages, $key, $now, $this->ttl);
         /** @var array{page: PhotoAlbumPage, at: float}|null $entry */
-        if ($entry !== null && ($now - $entry['at']) < $this->ttl) {
-            $cached = $this->pages->get($key);
-            /** @var array{page: PhotoAlbumPage, at: float} $cached */
-            return resolve($cached['page']);
+        if ($entry !== null) {
+            return resolve($entry['page']);
         }
 
         if (isset($this->inFlight[$key])) {
@@ -257,12 +249,10 @@ final class PhotosStore
     {
         $now = ($this->clock)();
 
-        $entry = $this->photos->peek($id);
+        $entry = CachePolicy::freshEntry($this->photos, $id, $now, $this->ttl, $force);
         /** @var array{photo: Photo, at: float}|null $entry */
-        if (!$force && $entry !== null && ($now - $entry['at']) < $this->ttl) {
-            $cached = $this->photos->get($id);
-            /** @var array{photo: Photo, at: float} $cached */
-            return resolve($cached['photo']);
+        if ($entry !== null) {
+            return resolve($entry['photo']);
         }
 
         if (isset($this->photosInFlight[$id])) {

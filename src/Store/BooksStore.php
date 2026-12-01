@@ -27,12 +27,6 @@ use function React\Promise\resolve;
  */
 final class BooksStore
 {
-    /** Maximum number of page entries to cache. */
-    private const PAGE_CAPACITY = 2000;
-
-    /** Maximum number of item/detail entries to cache. */
-    private const ITEM_CAPACITY = 500;
-
     /** @var LruMap<mixed> */
     private LruMap $pages;
 
@@ -65,8 +59,8 @@ final class BooksStore
         ?\Closure $clock = null,
     ) {
         $this->clock = $clock ?? static fn (): float => microtime(true);
-        $this->pages = LruMap::new(self::PAGE_CAPACITY);
-        $this->books = LruMap::new(self::ITEM_CAPACITY);
+        $this->pages = LruMap::new(CachePolicy::PAGE_CAPACITY);
+        $this->books = LruMap::new(CachePolicy::ITEM_CAPACITY);
     }
 
     /**
@@ -80,12 +74,10 @@ final class BooksStore
         $key = ($libraryId ?? '') . '|' . $limit . '|' . $offset;
         $now = ($this->clock)();
 
-        $entry = $this->pages->peek($key);
+        $entry = CachePolicy::freshEntry($this->pages, $key, $now, $this->ttl, $force);
         /** @var array{page: BookPage, at: float}|null $entry */
-        if (!$force && $entry !== null && ($now - $entry['at']) < $this->ttl) {
-            $cached = $this->pages->get($key);
-            /** @var array{page: BookPage, at: float} $cached */
-            return resolve($cached['page']);
+        if ($entry !== null) {
+            return resolve($entry['page']);
         }
 
         // Coalesce concurrent fetches of the same page. Drive a Deferred so the
@@ -129,12 +121,10 @@ final class BooksStore
     {
         $now = ($this->clock)();
 
-        $entry = $this->books->peek($id);
+        $entry = CachePolicy::freshEntry($this->books, $id, $now, $this->ttl, $force);
         /** @var array{book: Book, at: float}|null $entry */
-        if (!$force && $entry !== null && ($now - $entry['at']) < $this->ttl) {
-            $cached = $this->books->get($id);
-            /** @var array{book: Book, at: float} $cached */
-            return resolve($cached['book']);
+        if ($entry !== null) {
+            return resolve($entry['book']);
         }
 
         if (isset($this->booksInFlight[$id])) {
