@@ -10,9 +10,17 @@ declare(strict_types=1);
 namespace Phlix\Console;
 
 /**
- * The top-level screen the {@see App} is showing. The App hand-rolls routing
- * (sugar-core's ScreenStack discards a nested screen's updated model, so it
- * can't host a stateful form) — this enum names the current destination.
+ * The top-level screen the {@see App} is showing — this enum names the
+ * destination carried by each frame of the App's own screen stack.
+ *
+ * The stack was hand-rolled when sugar-core's ScreenStack gave no way to
+ * write a nested screen's updated model back. That gap is closed in the
+ * current vendor contract: Program persists a pushed screen's next model
+ * through its persistScreenModel channel (ScreenStack::replaceCurrentModel),
+ * so a stateful form hosted on the vendor stack now round-trips. Moving the
+ * App's frames onto the vendor stack is therefore feasible but deliberately
+ * deferred — these frames also carry teardown and config bookkeeping the
+ * vendor stack does not model. Follow-up recorded in docs/dev/upstream-lifts.md.
  */
 enum Route
 {
