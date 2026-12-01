@@ -35,6 +35,16 @@ final class SleepTimer
     private bool $active = false;
     /** Index into PRESETS, or -1 when cancelled/inactive. */
     private int $selectedPresetIndex = -1;
+    /**
+     * Generation guard, mirroring the App playTrack epoch pattern: bumped on
+     * every start/cancel. Each tick chain captures the generation it was
+     * scheduled under and self-cancels (produces null, which Cmd::tick
+     * documents as "skip the dispatch") when a newer start has superseded it.
+     * This makes a double start safe without the caller needing an isActive
+     * check: only the newest chain ever dispatches a SleepTimerTickMsg, so
+     * the countdown always runs down at one decrement per second.
+     */
+    private int $generation = 0;
 
     /**
      * Start the timer from a preset index (0-based into PRESETS).
@@ -48,11 +58,12 @@ final class SleepTimer
         }
 
         $minutes = self::PRESETS[$presetIndex];
+        $this->generation++;
         $this->remainingSeconds = $minutes * 60;
         $this->active = true;
         $this->selectedPresetIndex = $presetIndex;
 
-        return ['timer' => $this, 'cmd' => $this->tickCmd()];
+        return ['timer' => $this, 'cmd' => $this->tickCmd($this->generation)];
     }
 
     /**
@@ -62,6 +73,7 @@ final class SleepTimer
      */
     public function cancel(): array
     {
+        $this->generation++;
         $this->remainingSeconds = null;
         $this->active = false;
         $this->selectedPresetIndex = -1;
@@ -91,7 +103,7 @@ final class SleepTimer
             return ['timer' => $this, 'cmd' => fn (): Msg => new SleepTimerFireMsg()];
         }
 
-        return ['timer' => $this, 'cmd' => $this->tickCmd()];
+        return ['timer' => $this, 'cmd' => $this->tickCmd($this->generation)];
     }
 
     /**
@@ -103,10 +115,19 @@ final class SleepTimer
         return new SleepTimerTickMsg($this->remainingSeconds ?? 0);
     }
 
-    private function tickCmd(): \Closure
+    /**
+     * Schedule the next one-second tick for the chain started under
+     * $generation. When a later start/cancel bumps the generation, the
+     * closure produces null instead of a SleepTimerTickMsg, so Program
+     * skips the dispatch and the stale chain self-cancels.
+     */
+    private function tickCmd(int $generation): \Closure
     {
-        return Cmd::tick(1.0, function (): Msg {
-            /** @var SleepTimerTickMsg */
+        return Cmd::tick(1.0, function () use ($generation): ?Msg {
+            if (!$this->active || $generation !== $this->generation) {
+                return null;
+            }
+
             return $this->dispatchTick();
         });
     }

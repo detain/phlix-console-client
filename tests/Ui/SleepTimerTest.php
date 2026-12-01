@@ -152,6 +152,100 @@ final class SleepTimerTest extends TestCase
         self::assertSame([15, 30, 45, 60, 90, 120], SleepTimer::PRESETS);
     }
 
+    public function testASupersededStartSelfCancelsItsTickChain(): void
+    {
+        $timer = new SleepTimer();
+
+        $first = $timer->startFromPreset(0); // 15 minutes = 900 seconds
+        $second = $timer->startFromPreset(0); // same timer, started again
+
+        self::assertNotNull($first['cmd']);
+        self::assertNotNull($second['cmd']);
+
+        $stale = ($first['cmd'])();
+        self::assertInstanceOf(\SugarCraft\Core\TickRequest::class, $stale);
+        $live = ($second['cmd'])();
+        self::assertInstanceOf(\SugarCraft\Core\TickRequest::class, $live);
+
+        // The generation guard: the old chain produces null, so Program
+        // skips the dispatch and no decrement ever happens for it.
+        self::assertNull(($stale->produce)(), 'a superseded chain must self-cancel');
+
+        // The newest chain still drives the countdown normally.
+        self::assertInstanceOf(SleepTimerTickMsg::class, ($live->produce)());
+        $result = $timer->tick();
+        self::assertSame(900 - 1, $timer->remainingSeconds());
+        self::assertNotNull($result['cmd']);
+        $followUp = ($result['cmd'])();
+        self::assertInstanceOf(\SugarCraft\Core\TickRequest::class, $followUp);
+        self::assertInstanceOf(SleepTimerTickMsg::class, ($followUp->produce)());
+    }
+
+    public function testADoubleStartRunsDownAtOneSecondPerTickNotTwo(): void
+    {
+        $timer = new SleepTimer();
+
+        $first = $timer->startFromPreset(0); // 900 seconds
+        $second = $timer->startFromPreset(0); // restart: both Cmds are in flight
+
+        /** @var list<\Closure> $live */
+        $live = [];
+        foreach ([$first['cmd'], $second['cmd']] as $cmd) {
+            self::assertNotNull($cmd);
+            $request = $cmd();
+            self::assertInstanceOf(\SugarCraft\Core\TickRequest::class, $request);
+            $live[] = $request->produce;
+        }
+
+        // Simulate the loop: each second, every live chain produces its Msg;
+        // a null production retires the chain, a tick Msg goes through the
+        // screen path (tick()) which may re-arm exactly one follow-up chain.
+        $seconds = 0;
+        $fires = 0;
+        while ($live !== []) {
+            $seconds++;
+            self::assertLessThan(1000, $seconds, 'tick chains must terminate');
+
+            $next = [];
+            foreach ($live as $produce) {
+                $msg = $produce();
+                if ($msg === null) {
+                    continue;
+                }
+                self::assertInstanceOf(SleepTimerTickMsg::class, $msg);
+
+                ['cmd' => $followUp] = $timer->tick();
+                if ($followUp === null) {
+                    continue;
+                }
+                $produced = $followUp();
+                if ($produced instanceof SleepTimerFireMsg) {
+                    $fires++;
+                } elseif ($produced instanceof \SugarCraft\Core\TickRequest) {
+                    $next[] = $produced->produce;
+                }
+            }
+            $live = $next;
+        }
+
+        self::assertSame(1, $fires, 'a 15 minute timer fires exactly once');
+        self::assertSame(900, $seconds, 'the countdown runs one second per tick, not two');
+    }
+
+    public function testCancelSelfCancelsAnAlreadyArmedTickChain(): void
+    {
+        $timer = new SleepTimer();
+
+        $started = $timer->startFromPreset(0);
+        self::assertNotNull($started['cmd']);
+        $request = ($started['cmd'])();
+        self::assertInstanceOf(\SugarCraft\Core\TickRequest::class, $request);
+
+        $timer->cancel();
+
+        self::assertNull(($request->produce)(), 'a cancelled chain must self-cancel');
+    }
+
     /** @return array<string, array{int, int}> */
     public static function presetProvider(): array
     {
