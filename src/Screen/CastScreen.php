@@ -578,7 +578,7 @@ final class CastScreen implements Breadcrumbed, Themed
         return max(1, Chrome::bodyHeight($this->rows) - 3);
     }
 
-    /** Resolve a (possibly relative) URL against the server base; absolute/empty pass through. */
+    /** The highlighted device in the list (null when the selection is out of range). */
     private function selectedDevice(): ?CastDevice
     {
         return $this->devices[$this->selected] ?? null;

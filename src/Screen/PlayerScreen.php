@@ -877,8 +877,9 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     // ---- resume --------------------------------------------------------
 
     /**
-     * Look up this item's saved position in continue-watching → ResumeInfoMsg
-     * (null when absent / near-complete / on any error — best-effort).
+     * Look up this item's saved position in continue-watching → ResumeInfoMsg.
+     * Null when absent, near-complete (at/past {@see self::COMPLETE_THRESHOLD}),
+     * or on any error — best-effort.
      */
     private function fetchResume(): \Closure
     {
@@ -887,6 +888,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         return Cmd::promise(fn (): PromiseInterface => $this->api->continueWatching()->then(
             static function (array $items) use ($id): Msg {
                 foreach ($items as $cw) {
+                    // Resume only below the completion cutoff — the same threshold named by self::COMPLETE_THRESHOLD.
                     if ($cw->item->id === $id && $cw->positionTicks > 0 && $cw->progress() < 0.95) {
                         return new ResumeInfoMsg($cw->positionTicks / self::TICKS_PER_SECOND);
                     }
@@ -1730,7 +1732,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         $next->inner = $nextInner;
 
         // The episode just ended → start the up-next countdown if there's a next one.
-        // completeSession must be called BEFORE api->api->, exactly as in the natural-end path.
+        // completeSession must be called BEFORE endSession, exactly as in the natural-end path.
         if ($nextInner->ended && !$inner->ended && $this->upNext === null && $this->nextItem() !== null) {
             $next->upNext = self::UP_NEXT_COUNTDOWN;
             $sessionId = $this->sessionId;
@@ -1743,7 +1745,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
             return [$next, $this->upNextTickCmd()];
         }
 
-        // Fire completeSession once when playback reaches 95% or natural end.
+        // Fire completeSession once when playback reaches self::COMPLETE_THRESHOLD of the duration, or its natural end.
         if (!$this->completeSent) {
             $duration = $nextInner->duration();
             $position = $nextInner->position();
@@ -2681,7 +2683,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         return $this->resolveMediaUrl($this->item->streamUrl ?? '');
     }
 
-    /** Resolve a (possibly relative) URL against the server base; absolute/empty pass through. */
+    /** Rows available for content inside the frame (CHROME_ROWS of chrome reserved). */
     private function innerRows(): int
     {
         return max(4, $this->rows - self::CHROME_ROWS);
