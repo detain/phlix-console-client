@@ -48,16 +48,53 @@ final class RegisterScreen implements Model, Themed, CapturesSlash, TakesModifie
 
     public static function create(?string $error = null, int $cols = 80, int $rows = 24, bool $insecureServer = false): self
     {
-        return new self(self::buildForm(), $error, false, $cols, $rows, $insecureServer);
+        return new self(self::buildForm($cols), $error, false, $cols, $rows, $insecureServer);
     }
 
-    private static function buildForm(): Form
+    /**
+     * Editable window that fits the frame [review console screens-053]: the
+     * Chrome content panel is cols-4 cells and each input line carries the
+     * 2-cell '> ' prompt plus one cell for the cursor, leaving cols-7 for
+     * the value — an uncapped value would render in full and have its tail
+     * (caret included) silently clipped by the frame.
+     */
+    private static function inputWidth(int $cols): int
     {
+        return max(8, $cols - 7);
+    }
+
+    private static function buildForm(int $cols): Form
+    {
+        $width = self::inputWidth($cols);
+
         return Form::new(
-            Input::new('username')->withTitle('Username')->required(),
-            Input::new('email')->withTitle('Email')->required(),
-            Input::new('password')->withTitle('Password')->withPassword()->required(),
+            Input::new('username')->withTitle('Username')->withWidth($width)->required(),
+            Input::new('email')->withTitle('Email')->withWidth($width)->required(),
+            Input::new('password')->withTitle('Password')->withPassword()->withWidth($width)->required(),
         );
+    }
+
+    /**
+     * Re-aim the input windows for a new terminal width [review console
+     * screens-053] — carried fields keep their typed values and focus; the
+     * form frozen mid-signup is passed through untouched.
+     */
+    private function resizedForm(int $cols): Form
+    {
+        if ($this->submitting) {
+            return $this->form;
+        }
+
+        $width   = self::inputWidth($cols);
+        $focused = $this->form->focusedField();
+        $fields  = [];
+        foreach ($this->form->activeFields() as $field) {
+            $fields[] = $field instanceof Input ? $field->withWidth($width) : $field;
+        }
+
+        $form = Form::new(...$fields);
+
+        return $focused !== null ? $form->withFocus($focused->key()) : $form;
     }
 
     public function init(): ?\Closure
@@ -68,7 +105,7 @@ final class RegisterScreen implements Model, Themed, CapturesSlash, TakesModifie
     public function update(Msg $msg): array
     {
         if ($msg instanceof WindowSizeMsg) {
-            return [new self($this->form, $this->error, $this->submitting, $msg->cols, $msg->rows, $this->insecureServer), null];
+            return [new self($this->resizedForm($msg->cols), $this->error, $this->submitting, $msg->cols, $msg->rows, $this->insecureServer), null];
         }
 
         // Freeze input while a registration request is in flight.

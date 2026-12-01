@@ -51,12 +51,26 @@ final class LoginScreen implements Model, Themed, CapturesSlash, TakesModifierCh
 
     public static function create(?string $error = null, int $cols = 80, int $rows = 24, bool $insecureServer = false, string $prefillUsername = ''): self
     {
-        return new self(self::buildForm($prefillUsername), $error, false, $cols, $rows, $insecureServer);
+        return new self(self::buildForm($cols, $prefillUsername), $error, false, $cols, $rows, $insecureServer);
     }
 
-    private static function buildForm(string $prefillUsername = ''): Form
+    /**
+     * Editable window that fits the frame [review console screens-053]: the
+     * Chrome content panel is cols-4 cells and each input line carries the
+     * 2-cell '> ' prompt plus one cell for the cursor, leaving cols-7 for
+     * the value. Without a cap an uncapped value renders in full and the
+     * frame silently clips its tail — caret and text alike can sit beyond
+     * the visible border.
+     */
+    private static function inputWidth(int $cols): int
     {
-        $username = Input::new('username')->withTitle('Username');
+        return max(8, $cols - 7);
+    }
+
+    private static function buildForm(int $cols, string $prefillUsername = ''): Form
+    {
+        $width    = self::inputWidth($cols);
+        $username = Input::new('username')->withTitle('Username')->withWidth($width);
         if ($prefillUsername !== '') {
             // [review console m49] a failed sign-in must not make the user
             // retype the part they got right — the username is not secret.
@@ -65,8 +79,31 @@ final class LoginScreen implements Model, Themed, CapturesSlash, TakesModifierCh
 
         return Form::new(
             $username->required(),
-            Input::new('password')->withTitle('Password')->withPassword()->required(),
+            Input::new('password')->withTitle('Password')->withPassword()->withWidth($width)->required(),
         );
+    }
+
+    /**
+     * Re-aim the input windows for a new terminal width [review console
+     * screens-053] — carried fields keep their typed values and focus; the
+     * form frozen mid-sign-in is passed through untouched.
+     */
+    private function resizedForm(int $cols): Form
+    {
+        if ($this->submitting) {
+            return $this->form;
+        }
+
+        $width   = self::inputWidth($cols);
+        $focused = $this->form->focusedField();
+        $fields  = [];
+        foreach ($this->form->activeFields() as $field) {
+            $fields[] = $field instanceof Input ? $field->withWidth($width) : $field;
+        }
+
+        $form = Form::new(...$fields);
+
+        return $focused !== null ? $form->withFocus($focused->key()) : $form;
     }
 
     public function init(): ?\Closure
@@ -77,7 +114,7 @@ final class LoginScreen implements Model, Themed, CapturesSlash, TakesModifierCh
     public function update(Msg $msg): array
     {
         if ($msg instanceof WindowSizeMsg) {
-            return [new self($this->form, $this->error, $this->submitting, $msg->cols, $msg->rows, $this->insecureServer), null];
+            return [new self($this->resizedForm($msg->cols), $this->error, $this->submitting, $msg->cols, $msg->rows, $this->insecureServer), null];
         }
 
         // 's' → go to the registration screen.

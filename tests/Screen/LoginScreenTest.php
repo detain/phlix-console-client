@@ -7,12 +7,14 @@ namespace Phlix\Console\Tests\Screen;
 use Phlix\Console\Msg\SubmitLoginMsg;
 use Phlix\Console\Screen\CapturesSlash;
 use Phlix\Console\Screen\LoginScreen;
+use Phlix\Console\Screen\RegisterScreen;
 use PHPUnit\Framework\TestCase;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Model;
 use SugarCraft\Core\Msg\KeyMsg;
 use Phlix\Console\Msg\RequestQuitMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
+use SugarCraft\Core\Util\Width;
 
 final class LoginScreenTest extends TestCase
 {
@@ -111,5 +113,65 @@ final class LoginScreenTest extends TestCase
 
         self::assertStringContainsString('Sign in', $view);
         self::assertStringContainsString('Invalid username or password.', $view);
+    }
+
+    /**
+     * [review console screens-053] On a 42-col terminal the uncapped sugar-forms
+     * input renders the whole value and the Chrome frame silently clips its
+     * tail — text and caret alike — past the right border. Pin: every form
+     * line at 42 cols fits the frame's content budget (cols - 4). Red on the
+     * parent: the value lines measured 42 and 43 cells against the 38-cell
+     * budget (probe on the uncapped fields).
+     */
+    public function testNarrowTerminalFormRowsFitTheFrameBudget(): void
+    {
+        $screen = $this->type(LoginScreen::create(cols: 42, rows: 24), str_repeat('x', 40));
+        [$screen] = $screen->update(new KeyMsg(KeyType::Tab));   // → password
+        $screen = $this->type($screen, str_repeat('y', 40));
+        self::assertInstanceOf(LoginScreen::class, $screen);
+
+        foreach (explode("\n", $screen->form->view()) as $line) {
+            self::assertLessThanOrEqual(38, Width::string($line), "form line escapes the 42-col frame: {$line}");
+        }
+    }
+
+    /**
+     * [review console screens-053] A live resize to 42 cols must re-aim the
+     * input windows: lines back inside the budget, typed text intact, and the
+     * caret still on the field the user was editing.
+     */
+    public function testNarrowResizeReaimsTheInputWindows(): void
+    {
+        $screen = $this->type(LoginScreen::create(cols: 80, rows: 24), str_repeat('x', 60));
+        [$screen] = $screen->update(new KeyMsg(KeyType::Tab));   // → password
+        $screen = $this->type($screen, str_repeat('y', 60));
+        self::assertInstanceOf(LoginScreen::class, $screen);
+
+        [$next] = $screen->update(new WindowSizeMsg(42, 24));
+        self::assertInstanceOf(LoginScreen::class, $next);
+
+        foreach (explode("\n", $next->form->view()) as $line) {
+            self::assertLessThanOrEqual(38, Width::string($line), "after resize to 42 cols: {$line}");
+        }
+
+        self::assertSame(str_repeat('x', 60), $next->form->getString('username'), 'a resize must not drop typed text');
+        $focused = $next->form->focusedField();
+        self::assertNotNull($focused);
+        self::assertSame('password', $focused->key(), 'the caret stays on the field being edited');
+    }
+
+    /** [review console screens-053] Same law for the registration form. */
+    public function testRegisterNarrowTerminalFormRowsFitTheFrameBudget(): void
+    {
+        $screen = $this->type(RegisterScreen::create(cols: 42, rows: 24), str_repeat('u', 40));
+        [$screen] = $screen->update(new KeyMsg(KeyType::Tab));   // → email
+        $screen = $this->type($screen, str_repeat('m', 40));
+        [$screen] = $screen->update(new KeyMsg(KeyType::Tab));   // → password
+        $screen = $this->type($screen, str_repeat('p', 40));
+        self::assertInstanceOf(RegisterScreen::class, $screen);
+
+        foreach (explode("\n", $screen->form->view()) as $line) {
+            self::assertLessThanOrEqual(38, Width::string($line), "form line escapes the 42-col frame: {$line}");
+        }
     }
 }
