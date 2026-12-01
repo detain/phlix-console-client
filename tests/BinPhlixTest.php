@@ -289,9 +289,10 @@ final class BinPhlixTest extends TestCase
      * docs/dev/client-console.md states `run --selftest` "Runs without a
      * TTY", and CI leans on it. Pinned to an empty scratch HOME it must
      * still run the check ladder (config-loaded FAILs, exit 1) and must
-     * never reach the exit-2 TTY refusal. The scratch HOME staying empty is
-     * part of the contract: the refusal and the short-circuited selftest
-     * write no config.
+     * never reach the exit-2 TTY refusal. The scratch HOME law: the
+     * selftest writes no config — the only artifact boot may leave is the
+     * 0700 error-log sink dir [screens-007]; config.json and token.json
+     * must stay absent.
      */
     public function testRunSelftestStaysHeadlessUnderNonTtyStdin(): void
     {
@@ -313,14 +314,25 @@ final class BinPhlixTest extends TestCase
                 $result['stdout'],
                 '--selftest must still print its check ladder',
             );
-            $this->assertSame(
-                array_diff(scandir($fakeHome), ['.', '..']),
-                [],
-                'headless run --selftest with no config must write nothing into HOME',
+            $this->assertFileDoesNotExist(
+                $fakeHome . '/.config/phlix/config.json',
+                'headless run --selftest with no config must not write a config file',
             );
+            $this->assertFileDoesNotExist(
+                $fakeHome . '/.config/phlix/token.json',
+                'headless run --selftest must not write a token file',
+            );
+            $phlixDir = $fakeHome . '/.config/phlix';
+            if (is_dir($phlixDir)) {
+                $this->assertSame(
+                    ['.', '..', 'logs'],
+                    array_values((array) scandir($phlixDir)),
+                    'the only HOME artifact boot may create is the error-log sink dir [screens-007]',
+                );
+            }
         } finally {
             if (is_dir($fakeHome)) {
-                rmdir($fakeHome);
+                exec('rm -rf ' . escapeshellarg($fakeHome));
             }
         }
     }
@@ -606,6 +618,73 @@ final class BinPhlixTest extends TestCase
             'return self::basicTerminal();',
             (string) file_get_contents('src/Ui/Theme.php'),
             'colorSuppressed() must delegate its TERM arm to the shared predicate',
+        );
+    }
+
+    /**
+     * [review console__screens-007] error_log()'s CLI default sink is stderr
+     * — the same stream the alternate-screen TUI renders on, so exception
+     * diagnostics spliced text onto live canvas rows. Boot must redirect the
+     * sink to a file under the config dir BEFORE any command dispatches.
+     * Structural pins, mirroring the repo's source-walk doctrine: the
+     * redirect exists, names a file rooted at Config::dir() (never a
+     * hardcoded HOME), the eager call is present, and it sits above the
+     * command switch so every path (run, watch, poster, frame) inherits it.
+     */
+    public function testBootRedirectsErrorLogToAFileBeforeTheCommandSwitch(): void
+    {
+        $source = (string) file_get_contents($this->binPath);
+
+        $this->assertStringContainsString(
+            "ini_set('error_log', \$dir . '/phlix-error.log');",
+            $source,
+            'bin/phlix must redirect the error_log sink to a file [screens-007]'
+        );
+        $this->assertStringContainsString(
+            "Config::dir() . '/logs'",
+            $source,
+            'the sink path derives from Config::dir(), not a hardcoded HOME [screens-007]'
+        );
+        $this->assertStringContainsString(
+            'phlixBootErrorLogSink();',
+            $source,
+            'the redirect must run eagerly at boot, not from a command arm [screens-007]'
+        );
+
+        $redirectAt = strpos($source, 'phlixBootErrorLogSink();');
+        $switchAt = strpos($source, 'switch ($cmd)');
+        $this->assertNotFalse($redirectAt);
+        $this->assertNotFalse($switchAt);
+        $this->assertLessThan(
+            $switchAt,
+            $redirectAt,
+            'the eager redirect call must sit above the command switch [screens-007]'
+        );
+    }
+
+    /**
+     * Behavioural twin: a real child boot under a fresh scratch HOME must
+     * honour the redirect — the 0700 sink directory is created by boot
+     * itself before a command that performs no other filesystem writes
+     * runs. `help` is exactly that command: fixed string, exit 0.
+     */
+    public function testBootCreatesTheErrorLogSinkDirUnderTheScratchHome(): void
+    {
+        $home = $this->scratchHome();
+
+        $result = $this->runPhlixWithDeadline(['help'], 8.0, $home);
+
+        $this->assertFalse($result['timedOut']);
+        $this->assertSame(0, $result['exitCode']);
+        $this->assertStringContainsString('phlix — Phlix console client', $result['stdout']);
+
+        $logDir = $home . '/.config/phlix/logs';
+        $this->assertDirectoryExists($logDir, 'boot must create the error_log sink dir under HOME [screens-007]');
+        clearstatcache();
+        $this->assertSame(
+            '0700',
+            substr(sprintf('%o', (int) fileperms($logDir)), -4),
+            'the sink dir keeps the 0700 custody idiom [screens-007]'
         );
     }
 

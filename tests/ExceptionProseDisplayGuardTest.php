@@ -38,7 +38,10 @@ use RuntimeException;
  *
  * Scope is the render surface: `error_log()` sinks (DownloadService, the
  * WS callback guards) are where the diagnostics are SUPPOSED to land and
- * are deliberately outside this law.
+ * are deliberately outside this law. The sinks' own venue is pinned by
+ * {@see testTheErrorLogSinkIsAFileNotTheRenderSurface()}: boot redirects
+ * error_log to a file so even the sanctioned sink can never be the canvas
+ * [review console__screens-007].
  */
 final class ExceptionProseDisplayGuardTest extends TestCase
 {
@@ -123,6 +126,42 @@ final class ExceptionProseDisplayGuardTest extends TestCase
             $users,
             'The M15 sweep left fewer than twenty screens consuming the chokepoint — something'
             . ' re-inlined raw prose or the sanitizer went unused again.',
+        );
+    }
+
+    /**
+     * [review console__screens-007] the law's second half: the LOG surface
+     * must not be the render surface either. error_log()'s CLI default sink
+     * is stderr — under the alternate-screen TUI the very canvas the
+     * renderer paints, so a sanctioned diagnostic (this file's own scope
+     * excludes error_log sites) still spliced raw text onto live rows.
+     * Boot (bin/phlix) redirects the sink to a file under the config dir,
+     * and App::boot repeats the redirect as the library-consumer belt
+     * [phlix-console-playback-030]. Structural pair-pin: both seats keep
+     * their ini_set to a file path, so neither leg can quietly regress to
+     * the stderr venue.
+     */
+    public function testTheErrorLogSinkIsAFileNotTheRenderSurface(): void
+    {
+        $root = self::repoRoot();
+
+        $bin = (string) file_get_contents($root . '/bin/phlix');
+        $this->assertStringContainsString(
+            "ini_set('error_log'",
+            $bin,
+            'bin/phlix lost its boot redirect of the error_log sink [screens-007]'
+        );
+        $this->assertStringContainsString(
+            "Config::dir() . '/logs'",
+            $bin,
+            'the boot sink must be a file under the config dir, not a hardcoded path [screens-007]'
+        );
+
+        $app = (string) file_get_contents($root . '/src/App.php');
+        $this->assertStringContainsString(
+            "ini_set('error_log', \$dir . '/phlix-error.log')",
+            $app,
+            'App::boot must keep the file-sink belt for library consumers [screens-007 / playback-030]'
         );
     }
 

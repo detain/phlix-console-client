@@ -132,7 +132,13 @@ final class ExceptionSentences
         return preg_match('/[.!?…]$/u', $sentence) === 1 ? $sentence : $sentence . '.';
     }
 
-    /** Diagnostic prose goes here — the log surface, never the render surface. */
+    /**
+     * Diagnostic prose goes here — the log surface, never the render surface.
+     * The log surface itself is off-canvas by venue: bin/phlix redirects
+     * error_log to a file under the config dir at boot and App::boot repeats
+     * the belt, so under the alternate-screen TUI this sink can only be the
+     * file, never stderr-painted rows [review console__screens-007].
+     */
     private static function log(string $context, \Throwable $e): void
     {
         $line = $e::class . ': ' . $e->getMessage();

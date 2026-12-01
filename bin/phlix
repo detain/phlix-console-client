@@ -108,6 +108,39 @@ if (!class_exists(Program::class)) {
 }
 
 /**
+ * Redirect PHP's error_log sink to a file under the app config dir before
+ * any command runs [review console__screens-007].
+ *
+ * The CLI default sink is stderr; under `phlix run` the alternate-screen TUI
+ * renders on that same stream, so every error_log() diagnostic — the
+ * ExceptionSentences chokepoint, the WS callback guards, the Workerman
+ * bridge — could splice raw transport prose onto the canvas (QA reproduced
+ * a failed login painting ECONNREFUSED text onto visible rows). Redirecting
+ * at the shell entrypoint covers every command path, including emitters
+ * that run before App::boot(); boot's own redirect
+ * (phlix-console-playback-030) stays the belt for library consumers.
+ *
+ * Same custody idiom as Config::preparePosterCacheDir(): 0700 at
+ * construction, heal-on-existing, silent when the path cannot be honoured —
+ * a missed redirect must never block boot, stderr remains PHP's fallback.
+ */
+function phlixBootErrorLogSink(): void
+{
+    $dir = Config::dir() . '/logs';
+    if (!is_dir($dir)) {
+        @mkdir($dir, 0o700, true);
+    }
+    if (!is_dir($dir)) {
+        return;
+    }
+    @chmod($dir, 0o700);
+
+    ini_set('error_log', $dir . '/phlix-error.log');
+}
+
+phlixBootErrorLogSink();
+
+/**
  * Builds the full production object graph — shared by `run` and `run --selftest`.
  *
  * @return array{config: Config, auth: AuthStore, api: ApiClient, libraries: LibrariesStore, media: MediaStore, posters: PosterLoader}
