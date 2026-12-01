@@ -326,7 +326,11 @@ final class WorkermanEventBridge implements EventInterface
      *
      * Idempotent: a second stop() is a no-op. Any registration attempted
      * after stop() throws LogicException — the loop is winding down, so late
-     * work fails loud instead of silently leaking onto a detached loop.
+     * work fails loud instead of silently leaking onto a detached loop. When
+     * this bridge is the installed pump, stop() also vacates the
+     * Worker::$globalEvent seam so the next dial can installOnce a fresh
+     * bridge (phlix-console-playback-069); a bridge that does not own the
+     * slot leaves any other pump untouched.
      */
     public function stop(): void
     {
@@ -354,6 +358,22 @@ final class WorkermanEventBridge implements EventInterface
             $this->loop->removeSignal($signal, $listener);
         }
         $this->signals = [];
+
+        // Reset the install seam (phlix-console-playback-069): a stopped pump
+        // that keeps holding Worker::$globalEvent turns installOnce()'s
+        // conservative "a pump already exists" gate into a permanent lock-out —
+        // every later SyncPlay/relay dial resolves this drained bridge at
+        // connect() time and dies on refuseLateWork()'s LogicException for the
+        // life of the process. Vacating the slot lets the next dial's
+        // installOnce re-arm a fresh bridge (which rewires the Timer facade via
+        // Timer::init); until that reinstall, a stray vendor Timer::add() still
+        // lands on this bridge's loud refusal — never a silent leak onto a
+        // detached loop. Identity-guarded: a hand-built bridge, or one standing
+        // while runWatch's Select owns the slot, must never vacate a pump that
+        // is not it. Plain assignment — stop()'s never-throws law (above) holds.
+        if (Worker::$globalEvent === $this) {
+            Worker::$globalEvent = null;
+        }
     }
 
     public function getTimerCount(): int

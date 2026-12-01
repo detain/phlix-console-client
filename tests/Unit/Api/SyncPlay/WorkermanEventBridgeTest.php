@@ -515,6 +515,82 @@ final class WorkermanEventBridgeTest extends TestCase
     }
 
     /**
+     * phlix-console-playback-069: a watchdog stop() used to be terminal for the
+     * process — stop() drained the bridge but left it installed as
+     * Worker::$globalEvent, so installOnce()'s "a pump already exists" gate
+     * never re-installed and every later dial died on the drained bridge's
+     * refuseLateWork() LogicException for the life of the process (the finding:
+     * silent-until-crash). stop() now vacates the seam, identity-guarded, so the
+     * next dial re-arms a fresh live bridge through the normal install path.
+     */
+    public function testStopOfTheInstalledBridgeVacatesTheSeamSoAFreshDialReinstallsThePump(): void
+    {
+        Worker::$globalEvent = null;
+        WorkermanEventBridge::installOnce($this->loop);
+
+        $first = Worker::$globalEvent;
+        if (!$first instanceof WorkermanEventBridge) {
+            self::fail('installOnce must leave its own bridge as Worker::$globalEvent');
+        }
+
+        // Watchdog path verbatim: a throwing dispatch drains the bridge.
+        $fired = 0;
+        $first->repeat(0.01, static function () use (&$fired): void {
+            $fired++;
+            throw new RuntimeException('BRIDGE_WATCHDOG_SEAM_BOOM');
+        });
+        $capture = $this->captureErrorLog(fn () => $this->loop->firePeriodic(0));
+        self::assertStringContainsString('BRIDGE_WATCHDOG_SEAM_BOOM', $capture);
+        self::assertSame(1, $fired, 'the watchdog drained the pump exactly once');
+        self::assertSame(0, $first->getTimerCount(), 'and left nothing behind');
+
+        // The seam law (red before the reset exists): a drained installed bridge
+        // must not keep holding the slot.
+        self::assertNull(Worker::$globalEvent, 'a stopped installed bridge must vacate Worker::$globalEvent');
+
+        // The fresh dial: the normal boot funnel re-installs, not LogicExceptions.
+        WorkermanEventBridge::installOnce($this->loop);
+        $second = Worker::$globalEvent;
+        self::assertInstanceOf(WorkermanEventBridge::class, $second, 'a fresh dial must re-install a live pump');
+        self::assertNotSame($first, $second, 'the reinstalled pump is a new bridge, not the drained corpse');
+        self::assertSame($second, $this->readTimerEvent(), 'the re-install re-arms the Timer facade onto the fresh pump');
+
+        $stream = fopen('php://temp', 'rb');
+        self::assertIsResource($stream);
+        // AsyncTcpConnection::connect resolves Worker::$globalEvent and
+        // registers readable — the exact call that used to die on the corpse.
+        $second->onReadable($stream, static function (): void {
+            // Registration is the subject, not invocation.
+        });
+        self::assertArrayHasKey((int) $stream, $this->loop->readListeners, 'the fresh dial must register, not throw');
+
+        // The drained corpse keeps its loud-refusal law forever after.
+        try {
+            $first->onReadable($stream, static function (): void {
+                // Never reached: the refusal is the subject.
+            });
+            self::fail('the stopped bridge must keep refusing late work after the seam reset');
+        } catch (LogicException $e) {
+            self::assertStringContainsString('after stop()', $e->getMessage());
+        }
+    }
+
+    /**
+     * Identity guard for the seam reset: only the bridge that actually owns
+     * Worker::$globalEvent may vacate it. A hand-built bridge stopping must
+     * never pull a runWatch-installed Select out of the slot.
+     */
+    public function testStopOfAnUninstalledBridgeNeverVacatesAnotherPumpsSeam(): void
+    {
+        $select = new Select();
+        Worker::$globalEvent = $select;
+
+        $this->bridge->stop();
+
+        self::assertSame($select, Worker::$globalEvent, 'only the installed bridge may vacate the seam');
+    }
+
+    /**
      * Review follow-up (i), the happy funnel: installOnce must arm the watch-path
      * error handler (bin/phlix:479-484 parity — "logs and stops cleanly instead
      * of escaping run() with a raw trace"). A throwing pump dispatch is
