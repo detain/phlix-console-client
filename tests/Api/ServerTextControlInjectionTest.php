@@ -666,19 +666,6 @@ final class ServerTextControlInjectionTest extends TestCase
     {
         // file => [measured is_string token count, why the site is cleared]
         $registry = [
-            'Admin/TranscodingAccelerators.php' => [
-                2,
-                'table-only fields; app Ui\Table::render → sugar-table Column::renderCell'
-                    . ' → Sanitize::value neutralises at render (r1 re-probe)',
-            ],
-            'Admin/AcceleratorInfo.php' => [
-                2,
-                'table-only fields; sugar-table render boundary (r1 re-probe)',
-            ],
-            'Admin/ToneMappingSettings.php' => [
-                1,
-                'table-only field; sugar-table render boundary (r1 re-probe)',
-            ],
             'MediaItem.php' => [
                 1,
                 'numeric decode guard (!is_int && !is_float && !is_string), not a string pass-through',
@@ -695,6 +682,9 @@ final class ServerTextControlInjectionTest extends TestCase
             'Admin/Parental/AccessSchedule.php',
             'Admin/ServerSetting.php',
             'Admin/PluginSettingField.php',
+            'Admin/AcceleratorInfo.php',
+            'Admin/ToneMappingSettings.php',
+            'Admin/TranscodingAccelerators.php',
             'MusicArtist.php',
         ];
 

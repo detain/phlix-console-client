@@ -33,11 +33,9 @@ final readonly class ToneMappingSettings
      */
     public static function fromArray(array $data): self
     {
-        $mode = $data['tone_mapping_mode'] ?? 'zscale';
-
         return new self(
-            is_string($mode) ? $mode : 'zscale',
-            (bool) ($data['prefer_hdr_output'] ?? false),
+            toneMappingMode: Coerce::str($data['tone_mapping_mode'] ?? null, 'zscale'),
+            preferHdrOutput: Coerce::bool($data['prefer_hdr_output'] ?? false),
         );
     }
 
