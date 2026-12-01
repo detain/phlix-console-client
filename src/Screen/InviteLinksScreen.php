@@ -12,7 +12,6 @@ namespace Phlix\Console\Screen;
 use Phlix\Console\Api\Dto\Coerce;
 use Phlix\Console\Api\Hub\HubClient;
 use Phlix\Console\I18n\ExceptionSentences;
-use Phlix\Console\Msg\InitMsg;
 use Phlix\Console\Msg\InviteLinkCreatedMsg;
 use Phlix\Console\Msg\InviteLinkRevokedMsg;
 use Phlix\Console\Msg\InviteLinksFailedMsg;
@@ -94,10 +93,6 @@ final class InviteLinksScreen implements Model, Breadcrumbed, Themed, Loadable, 
     {
         if ($msg instanceof WindowSizeMsg) {
             return [$this->resizedTo($msg->cols, $msg->rows), null];
-        }
-
-        if ($msg instanceof InitMsg) {
-            return [$this, null];
         }
 
         if ($msg instanceof KeyMsg) {

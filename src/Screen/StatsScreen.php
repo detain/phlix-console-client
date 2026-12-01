@@ -15,7 +15,6 @@ use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\Coerce;
 use Phlix\Console\I18n\ExceptionSentences;
 use Phlix\Console\I18n\Lang;
-use Phlix\Console\Msg\InitMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\StatsFailedMsg;
@@ -113,10 +112,6 @@ final class StatsScreen implements Model, Breadcrumbed, Themed
         }
 
         return match (true) {
-            // A re-init supersedes an in-flight fetch: beginFetch() arms a new
-            // generation, so the older response becomes undeliverable
-            // [phlix-console-screens-048].
-            $msg instanceof InitMsg => [$this, $this->beginFetch()],
             $msg instanceof KeyMsg => $this->handleKey($msg),
             $msg instanceof StatsLoadedMsg => $this->onLoaded($msg),
             $msg instanceof StatsFailedMsg => $this->onFailed($msg),

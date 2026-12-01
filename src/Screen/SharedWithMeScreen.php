@@ -12,7 +12,6 @@ namespace Phlix\Console\Screen;
 use Phlix\Console\Api\Dto\Coerce;
 use Phlix\Console\Api\Hub\HubClient;
 use Phlix\Console\I18n\ExceptionSentences;
-use Phlix\Console\Msg\InitMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\SharedWithMeActionDoneMsg;
 use Phlix\Console\Msg\SharedWithMeFailedMsg;
@@ -97,10 +96,6 @@ final class SharedWithMeScreen implements Model, Breadcrumbed, Themed, Loadable,
     {
         if ($msg instanceof WindowSizeMsg) {
             return [$this->resizedTo($msg->cols, $msg->rows), null];
-        }
-
-        if ($msg instanceof InitMsg) {
-            return [$this, null];
         }
 
         if ($msg instanceof KeyMsg) {

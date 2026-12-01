@@ -15,7 +15,6 @@ use Phlix\Console\I18n\ExceptionSentences;
 use Phlix\Console\Msg\FederationShareActionDoneMsg;
 use Phlix\Console\Msg\FederationSharesFailedMsg;
 use Phlix\Console\Msg\FederationSharesOutgoingLoadedMsg;
-use Phlix\Console\Msg\InitMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
@@ -101,10 +100,6 @@ final class FederationSharesScreen implements Model, Breadcrumbed, Themed, Loada
     {
         if ($msg instanceof WindowSizeMsg) {
             return [$this->resizedTo($msg->cols, $msg->rows), null];
-        }
-
-        if ($msg instanceof InitMsg) {
-            return [$this, null];
         }
 
         if ($msg instanceof KeyMsg) {

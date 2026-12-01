@@ -8,7 +8,6 @@ use Phlix\Console\Api\Admin\AdminClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Transport;
-use Phlix\Console\Msg\InitMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\StatsFailedMsg;
@@ -261,20 +260,6 @@ final class StatsScreenTest extends TestCase
         self::assertNull($cmd);
     }
 
-    public function testInitMsgTriggersFetch(): void
-    {
-        $transport = (new FakeTransport())
-            ->json(200, ['data' => [['date' => '2026-01-01', 'play_count' => 2, 'total_duration' => 20, 'completed_count' => 1]]])
-            ->json(200, ['data' => [['id' => '1', 'recorded_at' => '2026-01-01', 'library_id' => 'lib1', 'media_type' => 'video', 'item_count' => 2, 'total_bytes' => 256, 'transcode_cache_bytes' => 0]]])
-            ->json(200, ['data' => []])
-            ->json(200, ['data' => []]);
-        $screen = $this->screenWith($transport);
-
-        [$same, $cmd] = $screen->update(new InitMsg());
-        self::assertSame($screen, $same);
-        self::assertNotNull($cmd);
-    }
-
     /** A transport scripted with four empty success responses (all stats legs). */
     private function emptyStatsTransport(): FakeTransport
     {
@@ -472,9 +457,7 @@ final class StatsScreenTest extends TestCase
 
         // Generation 2 supersedes it from a re-init (the only way to hold two
         // fetches in flight — the gate blocks the stacking path by design).
-        [, $reinitCmd] = $screen->update(new InitMsg());
-        self::assertNotNull($reinitCmd);
-        $fresh = $reinitCmd();
+        $fresh = ($screen->init())();
         self::assertInstanceOf(AsyncCmd::class, $fresh);
         self::assertCount(8, $transport->deferreds);
 
