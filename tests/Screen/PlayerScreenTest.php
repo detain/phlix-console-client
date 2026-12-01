@@ -583,6 +583,47 @@ final class PlayerScreenTest extends TestCase
         self::assertNotSame($before->cellsH, $after->cellsH, 'height must rebuild too');
     }
 
+    /**
+     * phlix-console-playback-039: a resize arriving while the player is still
+     * preparing has no inner to forward to — the screen must not silently drop
+     * it. Feeding a spawn built at the stale geometry (the buildPlayer closure
+     * captured the screen's construction-time size) must surface a replayed
+     * resize for the CURRENT terminal: fire every tick leg the ready Cmd
+     * produces and assert a ResizeRebuildMsg is among them, then feed it back
+     * and check the inner actually rebuilt at 120 x innerRows(40) = 120 x 36.
+     */
+    public function testResizeDuringPrepareIsReplayedWhenThePlayerSpawns(): void
+    {
+        [$screen, $decoder] = $this->screen();
+
+        [$resized] = $screen->update(new WindowSizeMsg(120, 40));
+        self::assertFalse($resized->isReady(), 'the spawn has not landed yet');
+
+        // The prepare resolves against the STALE build-time geometry — 80 cols
+        // by 10 rows, exactly the terminal as it looked before the resize.
+        $stale = Player::fromDecoder($decoder, fps: 24.0, totalFrames: 2400, cellsW: 80, cellsH: 10, videoPath: '/fake', paused: true);
+        [$ready, $cmd] = $resized->update(new PlayerReadyMsg($stale));
+
+        self::assertNotNull($cmd, 'auto-play arms the tick chain');
+        $rebuild = null;
+        foreach ($this->firedTickMsgs($cmd) as $fired) {
+            if ($fired instanceof ResizeRebuildMsg) {
+                $rebuild = $fired;
+            }
+        }
+        self::assertNotNull($rebuild, 'the spawn must replay the deferred resize (arm the inner rebuild)');
+
+        [$applied] = $ready->update($rebuild);
+
+        $after = $applied->player();
+        self::assertInstanceOf(Player::class, $after);
+        // The replayed WindowSizeMsg carried the CURRENT size: cols 120, and
+        // rows = innerRows() 40 minus the screen's 4 chrome rows (36, within
+        // the Player's row clamp).
+        self::assertSame(120, $after->cellsW, 'the replayed resize must carry the CURRENT width');
+        self::assertSame(36, $after->cellsH, 'height must rebuild to the current innerRows');
+    }
+
     // ---- teardown ------------------------------------------------------
 
     public function testEscapeTearsDownAndNavigatesBack(): void
@@ -2043,6 +2084,38 @@ final class PlayerScreenTest extends TestCase
         }
 
         return $result instanceof Msg ? $result : null;
+    }
+
+    /**
+     * The Msgs a (possibly batched) tick Cmd produces when its timers fire —
+     * the debounce/frame-pump legs in a shape a test can inspect. AsyncCmd and
+     * plain Msg legs are not ticks and are skipped, mirroring runBatch's filter.
+     *
+     * @return list<Msg>
+     */
+    private function firedTickMsgs(?\Closure $cmd): array
+    {
+        if ($cmd === null) {
+            return [];
+        }
+        $result = $cmd();
+        $legs = $result instanceof BatchMsg ? $result->cmds : [static fn () => $result];
+
+        $msgs = [];
+        foreach ($legs as $leg) {
+            if (!$leg instanceof \Closure) {
+                continue;
+            }
+            $fired = $leg();
+            if ($fired instanceof TickRequest) {
+                $msg = ($fired->produce)();
+                if ($msg instanceof Msg) {
+                    $msgs[] = $msg;
+                }
+            }
+        }
+
+        return $msgs;
     }
 
     private function await(PromiseInterface $promise, float $timeout = 5.0): mixed

@@ -240,6 +240,12 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     private ?ChapterList $chapterMenu = null;
     /** A one-shot seek (seconds) to re-apply once a quality-switch rebuild becomes ready. */
     private ?float $pendingSeek = null;
+    /**
+     * True when a WindowSizeMsg arrived while the player was still preparing
+     * (inner null); onReady replays the CURRENT geometry to the spawn so the
+     * deferred resize is not lost (finding phlix-console-playback-039).
+     */
+    private bool $deferredResize = false;
     /** The SyncPlay service for group playback sync. */
     private SyncPlayService $syncPlayService;
     /** The open SyncPlay modal, or null when closed. */
@@ -1429,6 +1435,16 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     /** @return array{self, ?\Closure} */
     private function onReady(Player $player): array
     {
+        // A resize that arrived while preparing had no inner to forward to;
+        // replay the CURRENT geometry now that the spawn is here, so the player
+        // is laid out for the live terminal instead of its stale build-time
+        // size (finding phlix-console-playback-039). Like any resize, this arms
+        // the inner's debounced rebuild rather than reshaping it in place.
+        $deferred = null;
+        if ($this->deferredResize) {
+            [$player, $deferred] = $player->update(new WindowSizeMsg($this->cols, $this->innerRows()));
+        }
+
         // Auto-play: Space toggles the inner player out of its paused initial
         // state — it starts audio and arms the tick chain. The returned Cmd is
         // that first tick, which flows back up to drive the frame pump. Alongside
@@ -1438,6 +1454,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         $next = clone $this;
         $next->inner = $started instanceof Player ? $started : $player;
         $next->completeSent = false;
+        $next->deferredResize = false;
         // A mid-playback quality switch rebuilt the player — re-seek to where the
         // viewer was (applied before resume, which is a no-op once resumed).
         if ($next->pendingSeek !== null) {
@@ -1447,17 +1464,23 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         // If the resume position resolved before the player was ready, apply it now.
         $next->applyResumeInPlace();
 
+        // Compose the surfaced ticks: the auto-play tick, plus the replayed
+        // resize's debounce arm when one was deferred (order: resize first, it
+        // only schedules a timer; the frame pump follows).
+        $cmds = array_values(array_filter([$deferred, $tick], static fn (?\Closure $c): bool => $c !== null));
+
         // Open a playback session only the first time a player becomes ready; a
         // quality switch reuses the live session rather than spawning a duplicate.
         // Guarded on the SYNCHRONOUS $sessionRequested flag, not the async
         // $sessionId (see its docblock) — a quality-switch rebuild can become
         // ready again before the first createSession round-trip has resolved.
         if ($this->sessionRequested) {
-            return [$next, $tick];
+            return [$next, $cmds === [] ? null : (count($cmds) === 1 ? $cmds[0] : Cmd::batch(...$cmds))];
         }
         $next->sessionRequested = true;
+        $cmds[] = $this->createSessionCmd();
 
-        return [$next, Cmd::batch($tick, $this->createSessionCmd())];
+        return [$next, Cmd::batch(...$cmds)];
     }
 
     /**
@@ -2516,6 +2539,12 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
 
             return [$next, $cmd];
         }
+
+        // Still preparing — there is no inner player to forward to yet. Remember
+        // that the geometry moved so onReady replays the CURRENT size when the
+        // spawn lands, instead of leaving it at its stale build-time layout
+        // (finding phlix-console-playback-039).
+        $next->deferredResize = true;
 
         return [$next, null];
     }
