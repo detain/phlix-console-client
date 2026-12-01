@@ -47,6 +47,7 @@ return [
     'detail.missing_episodes_load_failed' => 'Impossible de charger les épisodes manquants.',
     'detail.children_load_failed' => 'Impossible de charger ce contenu.',
     'detail.rating_save_failed' => "Impossible d’enregistrer la note : ",
+    'detail.rating_save_unconfirmed' => "le serveur n’a pas confirmé la modification.",
     'detail.play_notice' => "▶  Ce titre n’a aucune source lisible.",
     'detail.actions_hint' => '▶  p  Lire      Esc  Retour',
     'detail.hint' => "↑↓  défilez le résumé      p  lire      s  aléatoire      C  distribution      r  noter      F  favori      w  vu      l  j’aime      j  je n’aime pas      d  télécharger      u  sous-titres      Esc  retour",

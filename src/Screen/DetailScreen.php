@@ -756,7 +756,13 @@ final class DetailScreen implements Breadcrumbed, Themed
         return [
             $next,
             Cmd::promise(fn () => $apiPromise->then(
-                static fn (bool $result): Msg => new RatingSetMsg($result),
+                // Type-as-error [review console__msg-005]: a falsy boundary result is a
+                // failure, never a success-claiming RatingSetMsg — route it to the
+                // failed arm with an app-supplied sentence so the handler reverts and
+                // toasts instead of silently blessing it.
+                static fn (bool $result): Msg => $result
+                    ? new RatingSetMsg()
+                    : new RatingSetFailedMsg(Lang::t('detail.rating_save_unconfirmed')),
                 static fn (\Throwable $e): Msg => new RatingSetFailedMsg(ExceptionSentences::sentence($e, 'detail-screen')),
             )),
         ];

@@ -47,6 +47,7 @@ return [
     'detail.missing_episodes_load_failed' => 'Impossibile caricare gli episodi mancanti.',
     'detail.children_load_failed' => 'Impossibile caricare questo contenuto.',
     'detail.rating_save_failed' => 'Impossibile salvare la valutazione: ',
+    'detail.rating_save_unconfirmed' => 'il server non ha confermato la modifica.',
     'detail.play_notice' => '▶  Questo titolo non ha una sorgente riproducibile.',
     'detail.actions_hint' => '▶  p  Riproduci      Esc  Indietro',
     'detail.hint' => '↑↓  scorri sinossi      p  riproduci      s  casuale      C  cast      r  valuta      F  preferito      w  visto      l  mi piace      j  non mi piace      d  scarica      u  sottotitoli      Esc  indietro',

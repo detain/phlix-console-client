@@ -47,6 +47,7 @@ return [
     'detail.missing_episodes_load_failed' => 'Fehlende Folgen konnten nicht geladen werden.',
     'detail.children_load_failed' => 'Dieser Inhalt konnte nicht geladen werden.',
     'detail.rating_save_failed' => 'Bewertung konnte nicht gespeichert werden: ',
+    'detail.rating_save_unconfirmed' => 'der Server hat die Änderung nicht bestätigt.',
     'detail.play_notice' => '▶  Dieser Titel hat keine abspielbare Quelle.',
     'detail.actions_hint' => '▶  p  Abspielen      Esc  Zurück',
     'detail.hint' => '↑↓  Handlung scrollen      p  abspielen      s  Zufall      C  Besetzung      r  bewerten      F  Favorit      w  gesehen      l  Daumen hoch      j  Daumen runter      d  herunterladen      u  Untertitel      Esc  zurück',
