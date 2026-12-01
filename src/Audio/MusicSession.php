@@ -22,8 +22,10 @@ use SugarCraft\Video\AudioPlayer;
  * Rendered by the persistent {@see \Phlix\Console\Ui\NowPlayingBar} on the bottom
  * row of every screen.
  *
- * Immutable, clone-mutate (like a screen): every transition (pause/resume, a new
- * track, a position tick) returns a copy. Only {@see teardown()} mutates `$this`
+ * Immutable, clone-mutate (like a screen): every view-state transition
+ * (pause/resume, a position tick, an epoch bump) returns a copy; a new track is
+ * a FRESH session the App builds after stopping the old player (never a
+ * mid-flight player swap on a live clone). Only {@see teardown()} mutates `$this`
  * in place — it stops the underlying {@see AudioPlayer} subprocess (idempotent).
  *
  * The {@see $epoch} is the playback heartbeat generation: it is bumped on every
@@ -180,22 +182,6 @@ final class MusicSession implements NowPlayingSession
     public function ticked(): static
     {
         return $this->withPositionSecs($this->positionSecs + 1);
-    }
-
-    /**
-     * Switch to a different track of the same album under a new player (used by
-     * next/prev and auto-advance): the position resets to 0 and paused clears.
-     * The caller supplies the new epoch separately via {@see withEpoch()}.
-     */
-    public function withTrack(int $index, AudioPlayer $player): static
-    {
-        $next = clone $this;
-        $next->player = $player;
-        $next->trackIndex = $index;
-        $next->positionSecs = 0;
-        $next->paused = false;
-
-        return $next;
     }
 
     /** Stop the underlying audio subprocess (idempotent — leaving the app calls this). */

@@ -169,22 +169,6 @@ final class MusicSessionTest extends TestCase
         self::assertSame(2, $bumped->epoch());
     }
 
-    public function testWithTrackResetsPositionAndPauseUnderANewPlayer(): void
-    {
-        $np = $this->session(index: 0, paused: true, position: 99, epoch: 3);
-        $newPlayer = new FakeAudioPlayer('v');
-
-        $next = $np->withTrack(1, $newPlayer);
-
-        self::assertNotSame($np, $next);
-        self::assertSame(1, $next->trackIndex());
-        self::assertSame($newPlayer, $next->player(), 'the new track plays under the new player');
-        self::assertSame(0, $next->positionSecs(), 'position resets on a new track');
-        self::assertFalse($next->paused(), 'a new track starts unpaused');
-        self::assertSame(3, $next->epoch(), 'withTrack leaves the epoch to the caller');
-        self::assertSame('Something', $next->title());
-    }
-
     // ---- teardown ------------------------------------------------------
 
     public function testTeardownStopsThePlayer(): void
