@@ -152,6 +152,21 @@ final class CoerceTest extends TestCase
         self::assertSame(PHP_INT_MAX, Coerce::clampedMul(PHP_INT_MIN, -3));
     }
 
+    public function testClampedMulSaturatesWithoutThrowingOnPhpIntMinFactor(): void
+    {
+        // Hostile pin [S-playback-27 r1]: a factor of PHP_INT_MIN used to
+        // crash the quotient guard — abs(PHP_INT_MIN) overflows to float and
+        // intdiv() TypeErrors on it under strict types, reintroducing the
+        // exact crash class this step bans on a nint()-producible int. The
+        // path must return a saturated int, direction by the sign of the
+        // true product (same rule as the tests above), with no throw.
+        self::assertSame(PHP_INT_MIN, Coerce::clampedMul(1, PHP_INT_MIN));   // exact product, in range
+        self::assertSame(PHP_INT_MAX, Coerce::clampedMul(-1, PHP_INT_MIN));  // true product 2^63, saturates up
+        self::assertSame(PHP_INT_MIN, Coerce::clampedMul(2, PHP_INT_MIN));   // true product -2^64, saturates down
+        self::assertSame(PHP_INT_MAX, Coerce::clampedMul(-2, PHP_INT_MIN));  // true product 2^64, saturates up
+        self::assertSame(0, Coerce::clampedMul(0, PHP_INT_MIN));             // zero short-circuit stays total
+    }
+
     public function testClampedAddSaturatesInsteadOfPromotingToFloat(): void
     {
         self::assertSame(8, Coerce::clampedAdd(5, 3));

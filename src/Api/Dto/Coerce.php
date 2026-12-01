@@ -118,10 +118,18 @@ final class Coerce
             return 0;
         }
 
+        if ($factor === PHP_INT_MIN) {
+            // The one factor the quotient guard below cannot see: abs() of
+            // PHP_INT_MIN overflows to float and intdiv() rejects a float
+            // divisor under strict types. A factor of PHP_INT_MIN multiplies
+            // in range only for value === 1 (the exact product PHP_INT_MIN);
+            // every other product saturates by the sign of the true value,
+            // the same direction the generic rule below applies.
+            return $value < 0 ? PHP_INT_MAX : PHP_INT_MIN;
+        }
+
         // |value| * |factor| stays in range exactly while |value| fits under
-        // the int ceiling divided by the factor magnitude. A factor of
-        // PHP_INT_MIN leaves only |value| <= 1 in range, and those products
-        // are the int extremes this clamp already returns.
+        // the int ceiling divided by the factor magnitude.
         $limit = intdiv(PHP_INT_MAX, abs($factor));
 
         if (abs($value) <= $limit) {
