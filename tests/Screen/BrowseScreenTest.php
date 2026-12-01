@@ -383,6 +383,142 @@ final class BrowseScreenTest extends TestCase
         self::assertStringContainsString('R  refresh', $next->view(), 'the empty-state hint, whose keys are live by the round-2 fold');
     }
 
+    // ---- S-screens-06: 'R' refresh lifecycle + watch-filter state ----------
+    // [review console-screens-004, phlix-console-screens-018]
+
+    public function testRefreshSuspendsTheTerminalEmptyStateUntilLibrariesReAnswer(): void
+    {
+        // 'R' cleared every rail but left librariesLoaded true, so the WHOLE
+        // refetch window painted the terminal "No libraries yet." panel over
+        // an account whose shelves were merely in flight. The honest shape:
+        // the same spinner a cold boot shows during the refetch, and the
+        // terminal panel only once the libraries leg ANSWERS empty again.
+        $transport = (new FakeTransport())
+            ->json(200, ['items' => []])                              // continue-watching
+            ->json(200, ['items' => []])                              // most-watched
+            ->json(200, ['items' => []])                              // next-up
+            ->json(200, ['libraries' => []]);                         // libraries (still none)
+
+        [$screen] = $this->screenWith($transport)->update(new LibrariesLoadedMsg([]));
+        self::assertStringContainsString('No libraries yet.', $screen->view(), 'a zero answer makes the terminal state honest BEFORE the refresh');
+
+        [$pending, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'R'));
+        self::assertInstanceOf(\Closure::class, $cmd);
+        self::assertStringNotContainsString('No libraries yet.', $pending->view(), 'the refetch window must not claim the account has no libraries');
+        self::assertStringContainsString('Loading', $pending->view(), '…and it rides the same honest spinner a cold boot shows');
+
+        foreach ($this->runBatch($cmd) as $msg) {
+            [$pending] = $pending->update($msg);
+        }
+
+        self::assertStringContainsString('No libraries yet.', $pending->view(), 'the terminal panel re-arms only when the libraries leg answers empty again');
+    }
+
+    public function testRefreshClearsTheFavoritesBadgeSoItNeverAdvertisesOverUnfilteredRails(): void
+    {
+        // The 'R' batch re-queries the browse feeds WITHOUT a favorites
+        // parameter, but watchFilter survived the refresh — leaving
+        // "♥ Favorites" in the hint over freshly-fetched UNFILTERED rails.
+        // 'R' now resets the cycle to All [review console-screens-018].
+        $transport = (new FakeTransport())
+            ->json(200, [
+                'items' => [['id' => 'f1', 'name' => 'F', 'type' => 'movie', 'poster_url' => null]],
+                'total' => 1,
+                'limit' => 18,
+                'offset' => 0,
+            ])                                                                  // fetchFavorites
+            ->json(200, ['items' => []])                                        // R: continue-watching
+            ->json(200, ['items' => [['id' => 'mw1', 'name' => 'M', 'type' => 'movie', 'poster_url' => null]]]) // R: most-watched
+            ->json(200, ['items' => []])                                        // R: next-up
+            ->json(200, ['libraries' => [['id' => 'lib-a', 'name' => 'Movies', 'type' => 'movie']]]); // R: libraries
+
+        [$screen] = $this->screenWith($transport, cols: 168)->update(new LibrariesLoadedMsg([$this->library('lib-a', 'Movies')]));
+        [$screen] = $screen->update(new KeyMsg(KeyType::Char, 'a')); // All → Watched
+        [$screen] = $screen->update(new KeyMsg(KeyType::Char, 'a')); // Watched → Unwatched
+        [$screen, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'a')); // → Favorites
+
+        foreach ($this->runBatch($cmd) as $msg) {
+            [$screen] = $screen->update($msg);
+        }
+
+        self::assertSame(['favorites'], $screen->railIds(), 'the conviction state: favorites raised');
+        self::assertStringContainsString('a  filter(♥ Favorites)', $screen->view());
+
+        [$pending, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'R'));
+        foreach ($this->runBatch($cmd) as $msg) {
+            [$pending] = $pending->update($msg);
+        }
+
+        self::assertSame(['most-watched', 'lib-a'], $pending->railIds(), 'the refresh restored the plain browse feeds');
+        self::assertStringContainsString('a  filter(All)', $pending->view(), 'the badge resets with the data it describes');
+        self::assertStringNotContainsString('♥ Favorites', $pending->view(), '…and the stale favorites label is gone');
+    }
+
+    public function testRefreshReZeroesTheMostWatchedPagingOffset(): void
+    {
+        // ']' pages most-watched ±20 from mostWatchedOffset; the offset
+        // survived 'R', so the next ']' after a refresh jumped two pages deep
+        // into a list the user had just re-zeroed [review console-screens-018].
+        $transport = (new FakeTransport())
+            ->json(200, ['items' => []])                                        // first ']' page (offset=20)
+            ->json(200, ['items' => []])                                        // R: continue-watching
+            ->json(200, ['items' => [['id' => 'mw1', 'name' => 'M', 'type' => 'movie', 'poster_url' => null]]]) // R: most-watched
+            ->json(200, ['items' => []])                                        // R: next-up
+            ->json(200, ['libraries' => [['id' => 'lib-a', 'name' => 'Movies', 'type' => 'movie']]]) // R: libraries
+            ->json(200, ['items' => []]);                                       // second ']' page (offset=20, NOT 40)
+
+        [$screen] = $this->screenWith($transport)->update(new LibrariesLoadedMsg([$this->library('lib-a', 'Movies')]));
+        [$screen] = $screen->update(new BrowseMostWatchedLoadedMsg([
+            MediaItem::fromArray(['id' => 'mw1', 'name' => 'M', 'type' => 'movie']),
+        ]));
+        self::assertSame(['most-watched', 'lib-a'], $screen->railIds(), 'most-watched focused at cursor 0');
+
+        [$screen, $cmd] = $screen->update(new KeyMsg(KeyType::Char, ']'));
+        $this->runCmd($cmd);
+        self::assertStringContainsString('offset=20', (string) $transport->lastRequest()['url'], 'the first page steps 20 deep');
+
+        [$pending, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'R'));
+        foreach ($this->runBatch($cmd) as $msg) {
+            [$pending] = $pending->update($msg);
+        }
+        self::assertSame(['most-watched', 'lib-a'], $pending->railIds(), 'the refreshed rail set refocuses most-watched at the top');
+
+        [, $cmd] = $pending->update(new KeyMsg(KeyType::Char, ']'));
+        $this->runBatch($cmd);
+        $url = (string) $transport->lastRequest()['url'];
+        self::assertStringContainsString('/api/v1/media/most-watched', $url, 'the second page targets the same rail');
+        self::assertStringContainsString('offset=20', $url, 'after a refresh the FIRST page step is 20, not 40 — the offset was re-zeroed');
+    }
+
+    public function testStragglerContinueLegUnderTheFavoritesFilterKeepsFavoritesNotUnwatched(): void
+    {
+        // matchesWatchFilter had no FILTER_FAVORITES arm, so a continue-
+        // watching leg still in flight when the 'a' cycle reached Favorites
+        // fell into the unwatched FALLBACK — rendering a not-favorite,
+        // unwatched card under the "♥ Favorites" badge and dropping the
+        // favorite that WAS watched [review console-screens-018].
+        $screen = $this->favoritesRaisedOverZeroLibraries();
+
+        $watchedFavorite = ContinueWatchingItem::fromArray([
+            'media_item_id' => 'cw-fav', 'name' => 'Fav Run', 'position_ticks' => 4, 'duration_ticks' => 10,
+            'metadata' => ['poster_url' => 'https://p/fav.jpg'], 'is_favorite' => true, 'watched' => true,
+        ]);
+        $unwatchedStranger = ContinueWatchingItem::fromArray([
+            'media_item_id' => 'cw-new', 'name' => 'Fresh', 'position_ticks' => 2, 'duration_ticks' => 10,
+            'metadata' => ['poster_url' => 'https://p/new.jpg'], 'is_favorite' => false, 'watched' => false,
+        ]);
+
+        [$next] = $screen->update(new ContinueWatchingLoadedMsg([$watchedFavorite, $unwatchedStranger]));
+
+        $cards = $next->rail('continue')?->cards ?? [];
+        self::assertSame(
+            ['cw-fav'],
+            array_map(static fn ($c) => $c->id, $cards),
+            'under the Favorites filter only favorites land on the rail — the watched favorite stays, the unwatched non-favorite goes'
+        );
+        self::assertSame(['favorites'], $next->railIds(), 'the straggler builds its rail behind the favorites display, not instead of it');
+    }
+
     public function testLibrariesLoadedCreatesEmptyRailsAndFetchesMedia(): void
     {
         [$next, $cmd] = $this->screen()->update(new LibrariesLoadedMsg([

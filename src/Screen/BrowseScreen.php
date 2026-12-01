@@ -639,6 +639,23 @@ final class BrowseScreen implements Breadcrumbed, Themed
             $next = $next->withFavoritesRail(null);
             $next = $next->withMostWatchedRail(null);
             $next = $next->withNextUpRail(null);
+            // [review console-screens-004] The arm cleared the rails but left
+            // librariesLoaded true, so view()'s terminal "No libraries yet."
+            // branch (ids empty + error null + librariesLoaded) painted over
+            // the WHOLE refetch window — a confident lie about an account that
+            // has shelves until the libraries leg lands. Lower the flag: the
+            // refresh window rides the same honest spinner a cold boot shows,
+            // and the terminal arm re-arms truthfully when onLibraries()
+            // answers empty again [review console-screens-004].
+            $next->librariesLoaded = false;
+            // [review console-screens-018] The filter badge and the paging
+            // offset are per-fetch state: kept across 'R' they advertise
+            // "♥ Favorites" over freshly-fetched UNFILTERED rails (the batch
+            // below re-queries continue/most-watched/next-up/libraries with
+            // no favorites parameter) and park the next ']' two pages deep in
+            // a list the user just re-zeroed. A refresh resets both.
+            $next = $next->withWatchFilter(self::FILTER_ALL);
+            $next = $next->withMostWatchedOffset(0);
 
             return [$next, Cmd::batch($next->fetchContinueWatching(), $next->fetchMostWatched(), $next->fetchNextUp(), $next->fetchLibraries())];
         }
@@ -1194,16 +1211,20 @@ final class BrowseScreen implements Breadcrumbed, Themed
      * FILTER_ALL: all items match.
      * FILTER_WATCHED: only items with watched=true match.
      * FILTER_UNWATCHED: only items with watched=false match.
+     * FILTER_FAVORITES: only items with isFavorite=true match — the arm was
+     * missing [review console-screens-018], so a straggler continue-watching
+     * or shelf leg landing while the Favorites step of the 'a' cycle was
+     * active fell into the unwatched default and rendered NOT-favorites
+     * cards under the "♥ Favorites" badge.
      */
     private function matchesWatchFilter(\Phlix\Console\Api\Dto\MediaItem $item): bool
     {
-        if ($this->watchFilter === self::FILTER_ALL) {
-            return true;
-        }
-
-        return $this->watchFilter === self::FILTER_WATCHED
-            ? $item->watched
-            : !$item->watched;
+        return match ($this->watchFilter) {
+            self::FILTER_WATCHED => $item->watched,
+            self::FILTER_UNWATCHED => !$item->watched,
+            self::FILTER_FAVORITES => $item->isFavorite,
+            default => true,
+        };
     }
 
     // ---- immutable copies (clone-mutate) -------------------------------
