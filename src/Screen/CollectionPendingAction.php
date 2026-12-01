@@ -13,23 +13,33 @@ use Phlix\Console\Api\Dto\MediaItem;
 
 /**
  * Tracks the typed "delete" confirmation for a collection deletion.
+ * Immutable.
  */
-final class CollectionPendingAction
+final readonly class CollectionPendingAction
 {
-    private string $typed = '';
-
+    /**
+     * @param string    $action     One of: 'delete'
+     * @param MediaItem $collection The collection being acted upon
+     * @param string    $typed      Accumulated typed characters (for typed confirmation)
+     */
     public function __construct(
-        private readonly string $action,
-        private readonly MediaItem $collection,
+        public string $action,
+        public MediaItem $collection,
+        public string $typed = '',
     ) {
     }
 
+    /**
+     * With an additional typed character.
+     */
     public function withTyped(string $rune): self
     {
-        $next = clone $this;
-        $next->typed .= $rune;
+        // Only accumulate up to 6 characters ("delete" = 6 chars) — the
+        // Playlist/LibraryPendingAction donor cap: overshooting keeps the
+        // frozen prefix instead of a string that can never confirm.
+        $next = $this->typed . $rune;
 
-        return $next;
+        return new self($this->action, $this->collection, mb_strlen($next, 'UTF-8') > 6 ? $this->typed : $next);
     }
 
     public function isConfirmed(): bool
@@ -37,6 +47,10 @@ final class CollectionPendingAction
         return $this->typed === 'delete';
     }
 
+    /**
+     * Accessor kept for the CollectionsScreen call site; the underlying
+     * property is public readonly per the sibling idiom.
+     */
     public function getCollection(): MediaItem
     {
         return $this->collection;
