@@ -333,6 +333,73 @@ final class ConfigTest extends TestCase
         self::assertNull(Config::load($path)->loadError);
     }
 
+    public function testSyncPlayWsSchemeNormalisesAndRoundTrips(): void
+    {
+        // S-playback-11 escape hatch: 'WSS://' carries the same meaning as the
+        // bare word; the stored value is always the normalised lowercase form.
+        @mkdir($this->dir, 0o700, true);
+        $path = $this->dir . '/config.json';
+        file_put_contents($path, '{"syncplay_ws_scheme":"WSS://"}');
+
+        $loaded = Config::load($path);
+
+        self::assertSame('wss', $loaded->syncPlayWsScheme, "'WSS://' must normalise to 'wss'");
+        self::assertNull($loaded->loadError, 'a valid scheme is never garbage');
+
+        $loaded->save($path);
+        self::assertSame('wss', Config::load($path)->syncPlayWsScheme, 'save() must persist the scheme');
+    }
+
+    public function testSyncPlayWsSchemeJsonNullIsExplicitDefaultNotGarbage(): void
+    {
+        @mkdir($this->dir, 0o700, true);
+        $path = $this->dir . '/config.json';
+        file_put_contents($path, '{"syncplay_ws_scheme":null}');
+
+        $loaded = Config::load($path);
+
+        self::assertNull($loaded->syncPlayWsScheme);
+        self::assertNull($loaded->loadError, 'JSON null means infer-from-https — never an ignored-key diagnostic');
+    }
+
+    public function testSyncPlayWsSchemeGarbageJoinsTheIgnoredList(): void
+    {
+        @mkdir($this->dir, 0o700, true);
+        $path = $this->dir . '/config.json';
+        file_put_contents($path, '{"syncplay_ws_scheme":"tls"}');
+
+        $loaded = Config::load($path);
+
+        self::assertNull($loaded->syncPlayWsScheme);
+        self::assertNotNull($loaded->loadError, 'a scheme this client cannot honour must not load silently [m51]');
+        self::assertStringContainsString('syncplay_ws_scheme', $loaded->loadError);
+    }
+
+    public function testWithCopiesPreserveSyncPlayWsScheme(): void
+    {
+        // Same law as loadError's [CU-043]: a copy that drops the knob turns a
+        // deliberate scheme back into silent inference mid-session.
+        $base = new Config(
+            servers: [new ServerEntry(id: 's1', label: 'First', url: 'https://a.example')],
+            activeServerId: 's1',
+            syncPlayWsScheme: 'ws',
+        );
+
+        $copies = [
+            'withTheme' => static fn (Config $c): Config => $c->withTheme('midnight'),
+            'withSlideshowInterval' => static fn (Config $c): Config => $c->withSlideshowInterval(90),
+            'withActiveServerId' => static fn (Config $c): Config => $c->withActiveServerId('s1'),
+            'withServers' => static fn (Config $c): Config => $c->withServers(
+                [new ServerEntry(id: 's2', label: 'Second', url: 'https://b.example')],
+            ),
+            'withServerUrl' => static fn (Config $c): Config => $c->withServerUrl('https://c.example'),
+            'withServerSettings' => static fn (Config $c): Config => $c->withServerSettings(['theme' => 'daylight']),
+        ];
+        foreach ($copies as $name => $copy) {
+            self::assertSame('ws', $copy($base)->syncPlayWsScheme, "{$name} must forward syncPlayWsScheme");
+        }
+    }
+
     public function testPreparePosterCacheDirIsCreatedOwnerOnly(): void
     {
         // [review console m45] 0700 at construction — BEFORE the vendored

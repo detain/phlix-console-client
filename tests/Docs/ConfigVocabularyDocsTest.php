@@ -74,6 +74,7 @@ final class ConfigVocabularyDocsTest extends TestCase
         'active_server_id',
         'servers',
         'slideshow_interval',
+        'syncplay_ws_scheme',
         'theme',
     ];
 

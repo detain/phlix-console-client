@@ -60,6 +60,27 @@ final class SyncPlayService
     public const DEFAULT_WS_PORT = 8097;
 
     /**
+     * Escape-hatch environment variable for the SyncPlay WebSocket scheme
+     * (S-playback-11): `ws` or `wss` forces the dial explicitly, overriding
+     * the https/http inference from the server base URL. Read once at
+     * construction; a malformed value fails loudly, never silently ignored.
+     * Precedence: this env var > the `syncplay_ws_scheme` config knob passed
+     * as {@see self::$wsScheme} > inference — matching the documented
+     * "env beats config.json" doctrine for every PHLIX_* variable.
+     */
+    public const ENV_WS_SCHEME = 'PHLIX_SYNCPLAY_WS_SCHEME';
+
+    /**
+     * One honest sentence for the inferred-wss trap: a `wss://` dial that dies
+     * with a TLS-transport signature against a server whose base is https
+     * most likely hit the plaintext-only :8097 SyncPlay worker. Surfacing raw
+     * OpenSSL prose on the toast would read as generic failure with no way
+     * out; this names the cause AND the escape hatch.
+     */
+    public const TLS_ESCAPE_HATCH_HINT = 'wss:// SyncPlay dial failed — the :8097 worker may be plaintext-only. '
+        . 'Set syncplay_ws_scheme (config.json) or ' . self::ENV_WS_SCHEME . '=ws to force the scheme.';
+
+    /**
      * Bearer sub-protocol marker offered in the `Sec-WebSocket-Protocol`
      * handshake header, mirroring the server constant
      * `SyncPlayAuthMiddleware::BEARER_SUBPROTOCOL` (phlix-server 424c14d0).
@@ -145,22 +166,82 @@ final class SyncPlayService
     private \Closure $connectionFactory;
 
     /**
+     * Resolved explicit WebSocket scheme ('ws'|'wss') or null to infer from
+     * the session's server base URL (https → wss, else ws). See
+     * {@see ENV_WS_SCHEME} for the escape hatch this carries.
+     */
+    private readonly ?string $wsScheme;
+
+    /**
+     * Exactly-once latch for {@see TLS_ESCAPE_HATCH_HINT} per join/create
+     * chain (reset by {@see self::startFreshLadder()}).
+     */
+    private bool $tlsHonestSurfaced = false;
+
+    /**
      * @param (callable(string):AsyncTcpConnection)|null $connectionFactory
      * @param int|null                                    $wsPort SyncPlay WebSocket port override;
      *                                                            null → {@see DEFAULT_WS_PORT}.
+     * @param string|null                                 $wsSchemeOverride explicit 'ws'/'wss' for the
+     *                                                            SyncPlay dial; null → infer from the
+     *                                                            server URL. {@see ENV_WS_SCHEME}
+     *                                                            (env) takes precedence over this
+     *                                                            parameter, per the documented
+     *                                                            env-over-config doctrine.
      */
     public function __construct(
         private readonly ApiClient $api,
         ?LoopInterface $loop = null,
         ?callable $connectionFactory = null,
         private readonly ?int $wsPort = null,
+        ?string $wsSchemeOverride = null,
     ) {
         $this->loop = $loop;
         $this->timeSync = new TimeSync();
         $this->memberId = $this->generateMemberId();
+        $this->wsScheme = self::resolveScheme($wsSchemeOverride);
         $this->connectionFactory = $connectionFactory !== null
             ? \Closure::fromCallable($connectionFactory)
             : static fn (string $url): AsyncTcpConnection => WebSocketDialer::dial($url);
+    }
+
+    /**
+     * Resolve the effective dial scheme: environment escape hatch first,
+     * then the constructor parameter (the config.json knob), then inference
+     * (null). A malformed value in either explicit source throws loudly at
+     * construction — a silently-ignored transport knob is exactly the
+     * fail-closed theater this hatch exists to prevent.
+     */
+    private static function resolveScheme(?string $wsSchemeOverride): ?string
+    {
+        $fromEnv = getenv(self::ENV_WS_SCHEME);
+        if (is_string($fromEnv) && $fromEnv !== '') {
+            return self::normalizeScheme($fromEnv, 'environment variable ' . self::ENV_WS_SCHEME);
+        }
+
+        if ($wsSchemeOverride !== null && $wsSchemeOverride !== '') {
+            return self::normalizeScheme($wsSchemeOverride, 'syncplay_ws_scheme');
+        }
+
+        return null;
+    }
+
+    /**
+     * Parse a scheme word at a trust boundary: 'ws'/'wss' case-insensitively,
+     * with the '://' transport suffix tolerated. Everything else is loud.
+     */
+    private static function normalizeScheme(string $value, string $source): string
+    {
+        $candidate = strtolower(rtrim(trim($value), ':/'));
+        if ($candidate === 'ws' || $candidate === 'wss') {
+            return $candidate;
+        }
+
+        throw new \InvalidArgumentException(sprintf(
+            'SyncPlay WebSocket scheme from %s must be "ws" or "wss", got "%s".',
+            $source,
+            $value,
+        ));
     }
 
     // ---- Public API ----------------------------------------------------
@@ -593,7 +674,7 @@ final class SyncPlayService
             $detail = self::describeConnectionError($code, $message);
 
             $this->connected = false;
-            ($this->onError ?? fn () => null)('websocket_error', $detail);
+            ($this->onError ?? fn () => null)('websocket_error', $this->honestErrorSurface($detail));
 
             try {
                 $deferred->reject(new \RuntimeException('WebSocket connection failed: ' . $detail));
@@ -698,6 +779,50 @@ final class SyncPlayService
         $this->cancelReconnectTimer();
         $this->reconnectAttempts = 0;
         $this->reconnecting = false;
+        $this->tlsHonestSurfaced = false;
+    }
+
+    /**
+     * Decide what the error surface shows for one failed rung.
+     *
+     * The inferred-https→wss trap (finding console-playback-047): against a
+     * server whose :8097 worker terminates no TLS, the handshake dies with
+     * raw OpenSSL prose and the user sees noise, not the exit door. When the
+     * scheme was INFERRED (no explicit override — the caller already knows
+     * what it asked for) and the failure carries a TLS-transport signature,
+     * surface {@see TLS_ESCAPE_HATCH_HINT} exactly once per chain; every
+     * later rung keeps the raw detail, and the deferred rejection always
+     * carries the full raw detail for the log surface.
+     */
+    private function honestErrorSurface(string $detail): string
+    {
+        if (
+            $this->wsScheme === null
+            && !$this->tlsHonestSurfaced
+            && self::carriesTlsSignature($detail)
+        ) {
+            $this->tlsHonestSurfaced = true;
+
+            return self::TLS_ESCAPE_HATCH_HINT;
+        }
+
+        return $detail;
+    }
+
+    /**
+     * Recognise the transport-layer fingerprints of a wss dial against a
+     * plaintext listener (OpenSSL alert strings observed on this estate).
+     */
+    private static function carriesTlsSignature(string $detail): bool
+    {
+        $needle = strtolower($detail);
+        foreach (['ssl', 'tls', 'handshake', 'wrong version', 'unknown protocol', 'packet length'] as $signature) {
+            if (str_contains($needle, $signature)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -715,7 +840,10 @@ final class SyncPlayService
             $this->reconnecting = false;
             ($this->onError ?? fn () => null)(
                 'reconnect_exhausted',
-                sprintf('SyncPlay reconnect stopped after %d failed attempts', self::MAX_RECONNECT_ATTEMPTS),
+                sprintf('SyncPlay reconnect stopped after %d failed attempts', self::MAX_RECONNECT_ATTEMPTS)
+                    . ($this->tlsHonestSurfaced
+                        ? ' — a plaintext-only :8097 worker can cause this; see ' . self::ENV_WS_SCHEME . '.'
+                        : ''),
             );
 
             return;
@@ -747,7 +875,12 @@ final class SyncPlayService
             // timer dispatch — it would kill the pump the whole TUI runs on.
             // Surface it on the error channel and climb to the next rung.
             try {
-                $this->connectWebSocket($session);
+                // The dial failed asynchronously: its onError handler has
+                // already surfaced the event and armed the next rung; consume
+                // the rung's rejection so react/promise never prints an
+                // "Unhandled promise rejection" notice for a controlled retry.
+                $this->connectWebSocket($session)->then(null, static function (): void {
+                });
             } catch (\Throwable $throwable) {
                 ($this->onError ?? static fn (): null => null)(
                     'websocket_connect_failed',
@@ -793,10 +926,17 @@ final class SyncPlayService
      * default connection seam ({@see WebSocketDialer}) translates it
      * into Workerman v5.2.2's two-layer TLS form — the vendor has no
      * `Protocols\Wss` class and would throw at construction otherwise.
+     *
+     * Escape hatch (S-playback-11): when an explicit scheme is resolved
+     * ({@see self::$wsScheme} — env PHLIX_SYNCPLAY_WS_SCHEME or the
+     * syncplay_ws_scheme config knob) it wins over the https/http
+     * inference, so an https API base whose :8097 worker serves plaintext
+     * can still dial ws:// deliberately.
      */
     private function buildWebSocketUrl(SyncPlaySession $session): string
     {
-        $scheme = str_starts_with($session->serverUrl, 'https://') ? 'wss://' : 'ws://';
+        $scheme = ($this->wsScheme
+            ?? (str_starts_with($session->serverUrl, 'https://') ? 'wss' : 'ws')) . '://';
         $host = parse_url($session->serverUrl, PHP_URL_HOST);
         if (!is_string($host) || $host === '') {
             throw new \InvalidArgumentException(

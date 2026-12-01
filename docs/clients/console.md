@@ -153,7 +153,7 @@ Within that directory:
 
 | File | Purpose |
 | --- | --- |
-| `config.json` | Server entries, active server, theme, slideshow interval — render mode is NOT stored here; it is chosen per invocation with `--mode` (see Render modes) |
+| `config.json` | Server entries, active server, theme, slideshow interval, `syncplay_ws_scheme` (explicit `ws`/`wss` override for the SyncPlay dial; unset infers from the server URL) — render mode is NOT stored here; it is chosen per invocation with `--mode` (see Render modes) |
 | `token.json` | Auth tokens (access + refresh, keyed by server id) |
 | `posters/` | Poster image cache (tiled per render mode) |
 
@@ -172,7 +172,7 @@ permanent for device-class clients, not a stopgap awaiting cookie custody.
 | `label` | `Server` | Name shown in the server switcher |
 | `url` | — | API base URL (e.g. `https://host:8096` or, on a LAN, `http://192.168.1.20:8096` — the HTTP worker) |
 | `hub_id` | unset | Hub this server belongs to (relay/remote features) |
-| `ws_port` | `8097` | Dedicated SyncPlay WebSocket port: the client dials `ws(s)://{host}:{ws_port}/syncplay/{room}` and carries the JWT in the `Sec-WebSocket-Protocol: bearer, <jwt>` handshake header (never in the URL). Keep the stock `8097` — the `:8096` HTTP worker never upgrades WebSockets. |
+| `ws_port` | `8097` | Dedicated SyncPlay WebSocket port: the client dials `ws(s)://{host}:{ws_port}/syncplay/{room}` and carries the JWT in the `Sec-WebSocket-Protocol: bearer, <jwt>` handshake header (never in the URL). Keep the stock `8097` — the `:8096` HTTP worker never upgrades WebSockets. The `:8097` worker may serve plaintext only; if a `wss://` dial (https server URL) fails at the TLS layer, set the top-level `syncplay_ws_scheme` knob to `ws` — or `PHLIX_SYNCPLAY_WS_SCHEME=ws` — to force the scheme. |
 
 #### Insecure (`http://`) servers
 
@@ -202,6 +202,7 @@ diagnostics commands probe over HTTP with fixed timeouts (10 s in `doctor`,
 | `PHLIX_HUB_SERVER_ID` | — | `watch`: hub-side server id — the id the hub assigns your server when it pairs (list yours with `GET /api/v1/me/servers` on the hub; preferred over `--server-id`) |
 | `PHLIX_HUB_TOKEN` | — | `watch`: hub user access token used to mint relay tokens (the `--hub-token` flag was removed) |
 | `PHLIX_RELAY_TOKEN` | — | `watch`: ready-made relay token, skips minting (the `--relay-token` flag was removed) |
+| `PHLIX_SYNCPLAY_WS_SCHEME` | from config | Force the SyncPlay WebSocket dial scheme (`ws` or `wss`), overriding the https/http inference and the `syncplay_ws_scheme` config value; a malformed value refuses to start the service rather than dial silently |
 
 ## Languages
 

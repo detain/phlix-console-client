@@ -426,6 +426,7 @@ final class ScreenGuideDocsTest extends TestCase
                 'PHLIX_POSTER_CONCURRENCY',
                 'PHLIX_RELAY_TOKEN',
                 'PHLIX_SERVER_URL',
+                'PHLIX_SYNCPLAY_WS_SCHEME',
             ],
             self::shippedEnvVars(),
             'The bin/+src/ quoted-literal env census moved; re-derive it from the read sites and '

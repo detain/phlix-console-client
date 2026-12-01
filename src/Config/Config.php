@@ -25,6 +25,9 @@ namespace Phlix\Console\Config;
  *
  * Device-local (never sent to server):
  *   - servers + active_server_id : the per-install server roster.
+ *   - syncplay_ws_scheme : explicit 'ws'/'wss' override for the SyncPlay
+ *                          worker dial (S-playback-11 escape hatch); null
+ *                          infers from the active server URL (https → wss).
  *
  * Server-synced (GET/PUT /api/v1/users/me/settings):
  *   - theme              : canonical lowercase wire id — nocturne|daylight|
@@ -64,6 +67,8 @@ final class Config
         public readonly ?string $activeServerId = null,
         public readonly ?string $theme = null,
         public readonly int $slideshowInterval = self::SLIDESHOW_DEFAULT,
+        /** 'ws'|'wss' forcing the SyncPlay dial scheme; null → infer from https/http (S-playback-11). */
+        public readonly ?string $syncPlayWsScheme = null,
         public readonly ?string $loadError = null,
     ) {
     }
@@ -207,6 +212,20 @@ final class Config
         if (array_key_exists('slideshow_interval', $data) && $interval !== null && !is_numeric($interval)) {
             $ignored[] = 'slideshow_interval';
         }
+        // S-playback-11 escape hatch: a JSON null/absent value is the explicit
+        // default (infer from https/http); a string 'ws'/'wss' (case-insensitive,
+        // '://' suffix tolerated) is honoured; anything else is type-garbage
+        // named on the $ignored loud list, never silently swallowed.
+        $rawWsScheme = $data['syncplay_ws_scheme'] ?? null;
+        $wsScheme = null;
+        if ($rawWsScheme !== null) {
+            $schemeCandidate = is_string($rawWsScheme) ? strtolower(rtrim(trim($rawWsScheme), ':/')) : '';
+            if ($schemeCandidate === 'ws' || $schemeCandidate === 'wss') {
+                $wsScheme = $schemeCandidate;
+            } else {
+                $ignored[] = 'syncplay_ws_scheme';
+            }
+        }
         $ignoredError = $ignored === [] ? null : 'Config file at ' . $path . ' carries values this client cannot read: '
             . implode(', ', $ignored) . ' — defaults used for those keys (the file was left untouched).';
 
@@ -215,6 +234,7 @@ final class Config
             activeServerId: $activeServerId,
             theme: (is_string($theme) && $theme !== '') ? $theme : null,
             slideshowInterval: is_numeric($interval) ? self::clampInterval((int) $interval) : self::SLIDESHOW_DEFAULT,
+            syncPlayWsScheme: $wsScheme,
             loadError: $ignoredError,
         );
     }
@@ -248,6 +268,7 @@ final class Config
                 'active_server_id' => $this->activeServerId,
                 'theme' => $this->theme,
                 'slideshow_interval' => $this->slideshowInterval,
+                'syncplay_ws_scheme' => $this->syncPlayWsScheme,
             ],
             JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES,
         );
@@ -319,6 +340,7 @@ final class Config
             slideshowInterval: $interval,
             // [CU-043] the boot-time loud diagnostic is config state: a copy
             // that drops it silently reclassifies a broken file as "absent".
+            syncPlayWsScheme: $this->syncPlayWsScheme,
             loadError: $this->loadError,
         );
     }
@@ -331,6 +353,7 @@ final class Config
             activeServerId: $id,
             theme: $this->theme,
             slideshowInterval: $this->slideshowInterval,
+            syncPlayWsScheme: $this->syncPlayWsScheme,
             loadError: $this->loadError,
         );
     }
@@ -347,6 +370,7 @@ final class Config
             activeServerId: $this->activeServerId,
             theme: $this->theme,
             slideshowInterval: $this->slideshowInterval,
+            syncPlayWsScheme: $this->syncPlayWsScheme,
             loadError: $this->loadError,
         );
     }
@@ -367,6 +391,7 @@ final class Config
             activeServerId: $id,
             theme: $this->theme,
             slideshowInterval: $this->slideshowInterval,
+            syncPlayWsScheme: $this->syncPlayWsScheme,
             loadError: $this->loadError,
         );
     }
@@ -384,6 +409,7 @@ final class Config
             activeServerId: $this->activeServerId,
             theme: $themeId,
             slideshowInterval: $this->slideshowInterval,
+            syncPlayWsScheme: $this->syncPlayWsScheme,
             loadError: $this->loadError,
         );
     }
@@ -399,6 +425,7 @@ final class Config
             activeServerId: $this->activeServerId,
             theme: $this->theme,
             slideshowInterval: self::clampInterval($seconds),
+            syncPlayWsScheme: $this->syncPlayWsScheme,
             loadError: $this->loadError,
         );
     }

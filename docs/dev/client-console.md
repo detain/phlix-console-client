@@ -619,7 +619,11 @@ and `PHLIX_RELAY_TOKEN`. `NO_MOTION` or `PHLIX_NO_ANIMATION` (any value but `0`)
 loading-skeleton shimmer into a static placeholder (`Ui\Motion`). Inside `src/`, `PHLIX_POSTER_CONCURRENCY` caps
 concurrent poster fetches (`PosterLoader::concurrencyLimit()`, default 6)
 and `PHLIX_DOWNLOAD_DIR` sets the download target directory
-(`DownloadService::resolveDownloadDir()`, default `~/Downloads`). To see
+(`DownloadService::resolveDownloadDir()`, default `~/Downloads`).
+`PHLIX_SYNCPLAY_WS_SCHEME` (`ws` or `wss`) forces the SyncPlay WebSocket dial
+scheme, overriding the https/http inference — the escape hatch for a
+plaintext-only :8097 worker; it takes precedence over the `syncplay_ws_scheme`
+config knob (`SyncPlayService`, S-playback-11). To see
 API traffic, log temporarily in `BrowserTransport.php`.
 
 ## Backlog

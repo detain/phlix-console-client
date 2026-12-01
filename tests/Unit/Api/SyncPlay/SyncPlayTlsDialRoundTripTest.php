@@ -9,7 +9,9 @@ use Phlix\Console\Api\SyncPlay\Messages;
 use Phlix\Console\Api\SyncPlay\SyncPlayService;
 use Phlix\Console\Api\SyncPlay\WebSocketDialer;
 use Phlix\Console\Config\TokenBundle;
+use Phlix\Console\Tests\Api\FakeClockLoop;
 use Phlix\Console\Tests\Api\FakeTransport;
+use Phlix\Console\Tests\Api\RecordingConnection;
 use PHPUnit\Framework\TestCase;
 use Workerman\Connection\AsyncTcpConnection;
 use Workerman\Events\Select;
@@ -417,5 +419,208 @@ final class SyncPlayTlsDialRoundTripTest extends TestCase
                 'last_activity_at' => 1788300111,
             ],
         ];
+    }
+
+    // ---- ws/wss escape hatch (S-playback-11) --------------------------------
+    //
+    // The forked proof above shows the happy wss path; these pins cover the
+    // escape hatch for servers whose :8097 worker never terminates TLS: an
+    // explicit scheme (constructor param or the documented env var) forces the
+    // dial, malformed values fail loudly at construction, and an INFERRED wss
+    // failure whose detail smells like a TLS mismatch surfaces exactly ONE
+    // honest error naming the hatch instead of a silent fail-closed ladder.
+
+    public function testExplicitWsOverrideDialsPlaintextOnHttpsBase(): void
+    {
+        $harness = $this->schemeHarness('https://srv', 'ws');
+        $harness['service']->joinRoom(self::GROUP_ID)->then(null, static fn (): mixed => null);
+
+        $this->assertSame(
+            'ws://srv:8097/syncplay/sp_tls_harness_1',
+            $harness['urls'][0] ?? 'no dial',
+            'an explicit ws override must force plaintext even on an https base',
+        );
+    }
+
+    public function testExplicitWssOverrideDialsTlsOnHttpBase(): void
+    {
+        $harness = $this->schemeHarness('http://srv', 'WSS://');
+        $harness['service']->joinRoom(self::GROUP_ID)->then(null, static fn (): mixed => null);
+
+        $this->assertSame(
+            'wss://srv:8097/syncplay/sp_tls_harness_1',
+            $harness['urls'][0] ?? 'no dial',
+            'an explicit wss override must force TLS even on an http base (value is normalised)',
+        );
+    }
+
+    public function testInferredSchemesUnchangedWithoutOverride(): void
+    {
+        $secure = $this->schemeHarness('https://srv');
+        $secure['service']->joinRoom(self::GROUP_ID)->then(null, static fn (): mixed => null);
+        $plain = $this->schemeHarness('http://srv');
+        $plain['service']->joinRoom(self::GROUP_ID)->then(null, static fn (): mixed => null);
+
+        $this->assertSame('wss://srv:8097/syncplay/sp_tls_harness_1', $secure['urls'][0] ?? 'no dial');
+        $this->assertSame('ws://srv:8097/syncplay/sp_tls_harness_1', $plain['urls'][0] ?? 'no dial');
+    }
+
+    public function testEnvironmentEscapeHatchOverridesConstructorParam(): void
+    {
+        putenv(SyncPlayService::ENV_WS_SCHEME . '=ws');
+        try {
+            $harness = $this->schemeHarness('https://srv', 'wss');
+            $harness['service']->joinRoom(self::GROUP_ID)->then(null, static fn (): mixed => null);
+
+            $this->assertSame(
+                'ws://srv:8097/syncplay/sp_tls_harness_1',
+                $harness['urls'][0] ?? 'no dial',
+                'documented doctrine: the env var takes precedence over the stored/param value',
+            );
+        } finally {
+            putenv(SyncPlayService::ENV_WS_SCHEME . '=');
+        }
+    }
+
+    public function testMalformedOverrideFailsLoudAtConstruction(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('must be "ws" or "wss"');
+
+        new SyncPlayService(new ApiClient('https://srv', new FakeTransport()), wsSchemeOverride: 'tls');
+
+        self::fail('a malformed scheme override must reject at construction');
+    }
+
+    public function testMalformedEnvironmentFailsLoudAtConstruction(): void
+    {
+        putenv(SyncPlayService::ENV_WS_SCHEME . '=tls');
+        try {
+            $this->expectException(\InvalidArgumentException::class);
+            $this->expectExceptionMessage('must be "ws" or "wss"');
+
+            new SyncPlayService(new ApiClient('https://srv', new FakeTransport()));
+
+            self::fail('a malformed env scheme must reject at construction');
+        } finally {
+            putenv(SyncPlayService::ENV_WS_SCHEME . '=');
+        }
+    }
+
+    public function testInferredWssTlsFailureSurfacesOneHonestEscapeHatchError(): void
+    {
+        $harness = $this->schemeHarness('https://srv');
+        $harness['service']->joinRoom(self::GROUP_ID)->then(null, static fn (): mixed => null);
+        $this->assertSame('wss://srv:8097/syncplay/sp_tls_harness_1', $harness['urls'][0] ?? 'no dial');
+
+        $tlsDetail = 'SSL routines::read bytes wrong version number';
+        $this->fireDialFailure($harness, 0, $tlsDetail);
+
+        $this->assertSame(
+            ['websocket_error'],
+            $harness['codes'],
+            'the honest arm rides the existing websocket_error channel',
+        );
+        $this->assertSame(
+            SyncPlayService::TLS_ESCAPE_HATCH_HINT,
+            $harness['messages'][0] ?? 'none',
+            'one honest curated sentence, naming both spellings of the escape hatch',
+        );
+        $this->assertStringContainsString('syncplay_ws_scheme', SyncPlayService::TLS_ESCAPE_HATCH_HINT);
+        $this->assertStringContainsString('PHLIX_SYNCPLAY_WS_SCHEME', SyncPlayService::TLS_ESCAPE_HATCH_HINT);
+
+        $harness['clock']->fireNextOneShot();
+        $this->assertCount(2, $harness['urls'], 'the ladder must still climb after the honest error');
+
+        $this->fireDialFailure($harness, 1, $tlsDetail);
+        $this->assertSame(
+            'connect failed: ' . $tlsDetail,
+            $harness['messages'][1] ?? 'none',
+            'the curated sentence fires exactly once per chain — later rungs keep the raw detail',
+        );
+        $this->assertCount(2, $harness['codes']);
+    }
+
+    public function testExplicitOverrideTlsFailureKeepsRawDetail(): void
+    {
+        $harness = $this->schemeHarness('https://srv', 'wss');
+        $harness['service']->joinRoom(self::GROUP_ID)->then(null, static fn (): mixed => null);
+
+        $this->fireDialFailure($harness, 0, 'SSL routines::read bytes wrong version number');
+
+        $this->assertSame(
+            'connect failed: SSL routines::read bytes wrong version number',
+            $harness['messages'][0] ?? 'none',
+            'an explicitly chosen scheme carries the operator\'s own decision — raw detail, no curated hatch',
+        );
+    }
+
+    public function testPlainConnectFailureOnInferredWssKeepsRawDetail(): void
+    {
+        $harness = $this->schemeHarness('https://srv');
+        $harness['service']->joinRoom(self::GROUP_ID)->then(null, static fn (): mixed => null);
+
+        $this->fireDialFailure($harness, 0, 'Connection refused');
+
+        $this->assertSame('connect failed: Connection refused', $harness['messages'][0] ?? 'none');
+    }
+
+    /**
+     * Records every production-seam dial URL and error surface without
+     * touching the network (RecordingConnection + FakeClockLoop idiom from
+     * SyncPlayServiceTest::createLadderHarness).
+     *
+     * @return array{service: SyncPlayService, urls: list<string>,
+     *     connections: list<RecordingConnection>, codes: list<string>,
+     *     messages: list<string>, clock: FakeClockLoop}
+     */
+    private function schemeHarness(string $base, ?string $override = null): array
+    {
+        $urls = [];
+        $connections = [];
+        $codes = [];
+        $messages = [];
+        $clock = new FakeClockLoop();
+        $transport = (new FakeTransport())->json(200, $this->createEnvelope());
+        $api = new ApiClient($base, $transport);
+        $api->setToken(new TokenBundle(self::JWT, 'r1'));
+
+        $service = new SyncPlayService(
+            $api,
+            $clock,
+            static function (string $url) use (&$urls, &$connections): AsyncTcpConnection {
+                $urls[] = $url;
+                $connection = new RecordingConnection();
+                $connections[] = $connection;
+
+                return $connection;
+            },
+            wsSchemeOverride: $override,
+        );
+        $service->onError(static function (string $code, string $message) use (&$codes, &$messages): void {
+            $codes[] = $code;
+            $messages[] = $message;
+        });
+
+        return [
+            'service' => $service,
+            'urls' => &$urls,
+            'connections' => &$connections,
+            'codes' => &$codes,
+            'messages' => &$messages,
+            'clock' => $clock,
+        ];
+    }
+
+    /**
+     * @param array<string,mixed> $harness
+     */
+    private function fireDialFailure(array $harness, int $rung, string $message): void
+    {
+        /** @var RecordingConnection $connection */
+        $connection = $harness['connections'][$rung];
+        $this->assertArrayHasKey('onError', get_object_vars($connection), 'the service must arm an error handler');
+
+        ($connection->onError)($connection, AsyncTcpConnection::CONNECT_FAIL, $message);
     }
 }

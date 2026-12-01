@@ -2953,6 +2953,7 @@ final class App implements Model
             $this->api,
             \React\EventLoop\Loop::get(),
             wsPort: $this->config->activeServer()?->wsPort,
+            wsSchemeOverride: $this->config->syncPlayWsScheme,
         );
         $trickplayCache = new TrickplayCache($this->api);
 
