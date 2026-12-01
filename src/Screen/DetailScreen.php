@@ -29,11 +29,8 @@ use Phlix\Console\Msg\ChildrenLoadedMsg;
 use Phlix\Console\Msg\DetailFailedMsg;
 use Phlix\Console\Msg\DetailLoadedMsg;
 use Phlix\Console\Msg\DetailPosterLoadedMsg;
-use Phlix\Console\Msg\DownloadAvailableMsg;
 use Phlix\Console\Msg\DownloadCompleteMsg;
 use Phlix\Console\Msg\DownloadFailedMsg;
-use Phlix\Console\Msg\DownloadProgressMsg;
-use Phlix\Console\Msg\DownloadStartedMsg;
 use Phlix\Console\Msg\FavoriteToggleFailedMsg;
 use Phlix\Console\Msg\FavoriteToggledMsg;
 use Phlix\Console\Msg\LikeToggleFailedMsg;
@@ -342,30 +339,6 @@ final class DetailScreen implements Breadcrumbed, Themed
             // Shuffle failure is non-critical; just show a toast.
             return [$this, Cmd::send(ShowToastMsg::error($msg->reason))];
         }
-        if ($msg instanceof DownloadAvailableMsg) {
-            // Show the signed download URL as a toast so the user can copy it.
-            // Include the download directory if set.
-            $downloadDir = $this->downloadService()->downloadDir();
-            $message = "Download: {$msg->url}";
-            if ($downloadDir !== '') {
-                $message .= " (saving to: {$downloadDir})";
-            }
-
-            return [$this, Cmd::send(ShowToastMsg::info($message))];
-        }
-        if ($msg instanceof DownloadStartedMsg) {
-            // Show download has started with directory info.
-            return [$this, Cmd::send(ShowToastMsg::info("Downloading {$msg->filename} to {$msg->downloadDir}…"))];
-        }
-        if ($msg instanceof DownloadProgressMsg) {
-            // Show download progress.
-            // Ignore if this result is for a different DetailScreen (user navigated away).
-            if ($msg->mediaId !== $this->id) {
-                return [$this, null];
-            }
-
-            return [$this, Cmd::send(ShowToastMsg::info("Download: {$msg->progressString()} ({$msg->percent()}%)"))];
-        }
         if ($msg instanceof DownloadCompleteMsg) {
             // Show download completed successfully.
             return [$this, Cmd::send(ShowToastMsg::success("Download complete: {$msg->filename} ({$msg->sizeFormatted()}) saved to {$msg->filepath}"))];
@@ -550,8 +523,12 @@ final class DetailScreen implements Breadcrumbed, Themed
                     return $downloadService->download(
                         $url,
                         $mediaId,
-                        // Progress callback - could be used to send progress messages
-                        // but requires proper React event loop integration
+                        // Progress callback: null by design. The download UX is
+                        // terminal-toast-only — the user sees exactly one toast
+                        // per download (the DownloadCompleteMsg / DownloadFailedMsg
+                        // results below). Streaming interim progress messages
+                        // would require DownloadService callbacks wired into the
+                        // React event loop, which this client does not do.
                         null,
                     )->then(
                         function (\Phlix\Console\Download\DownloadResult $result) use ($mediaId): Msg {
