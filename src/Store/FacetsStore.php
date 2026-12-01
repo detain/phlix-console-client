@@ -16,23 +16,29 @@ use React\Promise\PromiseInterface;
 use function React\Promise\resolve;
 
 /**
- * Caches the available filter facets (genres) for a library from
+ * Caches the available filter facets (genres) per library from
  * {@see ApiClient::facets()} with a short TTL and de-duplicates concurrent
- * fetches via an in-flight Deferred.
+ * fetches of the same library via an in-flight Deferred.
+ *
+ * The cache and the in-flight slot are keyed by library id: a facet set
+ * fetched for one library can never be served for another, and a fetch of a
+ * second library coalesces only with an in-flight fetch of that same library
+ * [phlix-console-api-042].
  */
 final class FacetsStore
 {
-    /** @var array{facets: array<string, list<string>>, at: float}|null */
-    private ?array $cache = null;
+    /** @var array<string, array{facets: array<string, list<string>>, at: float}> fresh facet sets, keyed by library id */
+    private array $cache = [];
 
-    /** @var PromiseInterface<array<string, list<string>>>|null */
-    private ?PromiseInterface $inFlight = null;
+    /** @var array<string, PromiseInterface<array<string, list<string>>>> in-flight fetches, keyed by library id */
+    private array $inFlight = [];
 
     /**
      * Bumped by {@see invalidate()}. A fetch captures the epoch it started under
-     * and writes the caches (and clears its in-flight slot) only while that epoch
-     * is still current, so a response that lands after an invalidate (for example
-     * from the server the store was just switched away from) is dropped.
+     * and writes its library's cache slot (and clears that slot's in-flight
+     * entry) only while that epoch is still current, so a response that lands
+     * after an invalidate (for example from the server the store was just
+     * switched away from) is dropped.
      */
     private int $epoch = 0;
 
@@ -56,8 +62,9 @@ final class FacetsStore
     }
 
     /**
-     * Fetch the facets for a library, serving from cache if fresh or
-     * coalescing concurrent requests into a single HTTP call.
+     * Fetch the facets for a library, serving from that library's cache slot
+     * if fresh or coalescing concurrent requests for the SAME library into a
+     * single HTTP call.
      *
      * @return PromiseInterface<array<string, list<string>>>
      */
@@ -65,30 +72,30 @@ final class FacetsStore
     {
         $now = ($this->clock)();
 
-        if (!$force && $this->cache !== null && ($now - $this->cache['at']) < $this->ttl) {
-            return resolve($this->cache['facets']);
+        if (!$force && isset($this->cache[$libraryId]) && ($now - $this->cache[$libraryId]['at']) < $this->ttl) {
+            return resolve($this->cache[$libraryId]['facets']);
         }
 
-        if ($this->inFlight !== null) {
-            return $this->inFlight;
+        if (isset($this->inFlight[$libraryId])) {
+            return $this->inFlight[$libraryId];
         }
 
         /** @var Deferred<array<string, list<string>>> $deferred */
         $deferred = new Deferred();
-        $this->inFlight = $deferred->promise();
+        $this->inFlight[$libraryId] = $deferred->promise();
         $epoch = $this->epoch;
 
         $this->api->facets($libraryId)->then(
-            function (array $facets) use ($now, $epoch, $deferred): void {
+            function (array $facets) use ($libraryId, $now, $epoch, $deferred): void {
                 if ($epoch === $this->epoch) {
-                    $this->cache = ['facets' => $facets, 'at' => $now];
-                    $this->inFlight = null;
+                    $this->cache[$libraryId] = ['facets' => $facets, 'at' => $now];
+                    unset($this->inFlight[$libraryId]);
                 }
                 $deferred->resolve($facets);
             },
-            function (\Throwable $error) use ($epoch, $deferred): void {
+            function (\Throwable $error) use ($libraryId, $epoch, $deferred): void {
                 if ($epoch === $this->epoch) {
-                    $this->inFlight = null;
+                    unset($this->inFlight[$libraryId]);
                 }
                 $deferred->reject($error);
             },
@@ -98,12 +105,13 @@ final class FacetsStore
     }
 
     /**
-     * Invalidate the cached facets so the next request fetches fresh data.
+     * Invalidate every library's cached facets so the next request to each
+     * fetches fresh data; a fetch that settles under the old epoch is dropped.
      */
     public function invalidate(): void
     {
         ++$this->epoch;
-        $this->cache = null;
-        $this->inFlight = null;
+        $this->cache = [];
+        $this->inFlight = [];
     }
 }

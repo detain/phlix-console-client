@@ -240,6 +240,14 @@ final class App implements Model
     private readonly \Closure $audioFactory;
 
     /**
+     * The App-shared facets cache. One store instance lives for the whole App
+     * (copies forward it), so every LibraryScreen reads through the same
+     * library-keyed slots and {@see onServerSwitch()} can wipe them from a
+     * single place [phlix-console-api-042].
+     */
+    private readonly FacetsStore $facets;
+
+    /**
      * The Program whose exit signals must tear down model-owned subprocesses
      * ({@see armSignalTeardown()}); null until bin/phlix arms the run. Set once
      * on the boot instance; the handler reaches the ACTIVE model via the
@@ -257,6 +265,7 @@ final class App implements Model
      * @param bool $metricsVisible whether the diagnostic metrics / HUD overlay is shown (toggled from the palette; default off)
      * @param int $shimmerPhase the current loading-skeleton animation phase, applied to a {@see Shimmering} top screen each render (advances only while a Loadable top screen is loading)
      * @param bool $shimmerTicking whether the gated shimmer animation tick is already in flight (so any update landing on a loading screen doesn't start a SECOND chain)
+     * @param ?FacetsStore $facets the App-shared facets store; null builds one over $api — every copy forwards the same instance so a server switch wipes the library-keyed slots once
      */
     public function __construct(
         private readonly Config $config,
@@ -278,10 +287,12 @@ final class App implements Model
         private readonly bool $metricsVisible = false,
         private readonly int $shimmerPhase = 0,
         private readonly bool $shimmerTicking = false,
+        ?FacetsStore $facets = null,
     ) {
         $this->toast = $toast ?? self::defaultToast();
         $this->theme = $theme ?? Theme::nocturne();
         $this->audioFactory = $audioFactory ?? MusicSession::productionAudioFactory();
+        $this->facets = $facets ?? new FacetsStore($api);
     }
 
     private static function defaultToast(): Toast
@@ -299,7 +310,7 @@ final class App implements Model
         'config', 'auth', 'api', 'libraries', 'media', 'posters', 'stack',
         'bootCmd', 'cols', 'rows', 'toast', 'toastTicking', 'palette', 'theme',
         'nowPlaying', 'audioFactory', 'metricsVisible', 'shimmerPhase',
-        'shimmerTicking',
+        'shimmerTicking', 'facets',
     ];
 
     /**
@@ -331,7 +342,7 @@ final class App implements Model
      *     palette?: ?CommandPalette, theme?: ?Theme,
      *     nowPlaying?: ?NowPlayingSession, audioFactory?: ?\Closure,
      *     metricsVisible?: bool, shimmerPhase?: int,
-     *     shimmerTicking?: bool
+     *     shimmerTicking?: bool, facets?: FacetsStore
      * } $overrides
      */
     private function copyWith(array $overrides = []): self
@@ -362,7 +373,7 @@ final class App implements Model
      *     palette: ?CommandPalette, theme: Theme,
      *     nowPlaying: ?NowPlayingSession, audioFactory: \Closure,
      *     metricsVisible: bool, shimmerPhase: int,
-     *     shimmerTicking: bool
+     *     shimmerTicking: bool, facets: FacetsStore
      * }
      */
     private function copyDefaults(): array
@@ -387,6 +398,7 @@ final class App implements Model
             'metricsVisible' => $this->metricsVisible,
             'shimmerPhase' => $this->shimmerPhase,
             'shimmerTicking' => $this->shimmerTicking,
+            'facets' => $this->facets,
         ];
     }
 
@@ -1851,7 +1863,7 @@ final class App implements Model
             $libraryId,
             $name,
             $this->media,
-            new FacetsStore($this->api),
+            $this->facets,
             $this->posters,
             $this->api->baseUrl(),
             cols: $this->cols,
@@ -2196,6 +2208,7 @@ final class App implements Model
         // Invalidate the stores App holds as properties so fresh data is fetched
         $this->libraries->invalidate();
         $this->media->invalidate();
+        $this->facets->invalidate();
 
         // Move the client and the auth store to the new server TOGETHER — the
         // (id, URL) pair is what the per-server token keying hangs off

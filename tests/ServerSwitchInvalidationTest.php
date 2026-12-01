@@ -19,6 +19,7 @@ use Phlix\Console\Config\TokenStore;
 use Phlix\Console\Media\PosterLoader;
 use Phlix\Console\Msg\SwitchServerMsg;
 use Phlix\Console\Store\AuthStore;
+use Phlix\Console\Store\FacetsStore;
 use Phlix\Console\Store\LibrariesStore;
 use Phlix\Console\Store\MediaStore;
 use Phlix\Console\Tests\Support\DeferredTransport;
@@ -71,6 +72,55 @@ final class ServerSwitchInvalidationTest extends TestCase
         $app = App::boot($config, new AuthStore($api, TokenStore::default()), $api, $libraries, $media, new PosterLoader(Mosaic::halfBlock()));
 
         return [$app, $libraries, $media, $transport];
+    }
+
+    /**
+     * An App constructed with an explicit shared FacetsStore (the copy seams
+     * forward the same instance) so the test can watch that exact store.
+     *
+     * @return array{App, FacetsStore, DeferredTransport}
+     */
+    private function appWithFacetsStore(): array
+    {
+        $transport = new DeferredTransport();
+        $api = new ApiClient('https://one.example', $transport);
+        $config = new Config(
+            servers: [
+                new ServerEntry(id: 's1', label: 'One', url: 'https://one.example'),
+                new ServerEntry(id: 's2', label: 'Two', url: 'https://two.example'),
+            ],
+            activeServerId: 's1',
+        );
+        $facets = new FacetsStore($api, 60.0, static fn (): float => 1000.0);
+        $app = new App(
+            $config,
+            new AuthStore($api, TokenStore::default()),
+            $api,
+            new LibrariesStore($api, 60.0, static fn (): float => 1000.0),
+            new MediaStore($api, 60.0, static fn (): float => 1000.0),
+            new PosterLoader(Mosaic::halfBlock()),
+            [],
+            facets: $facets,
+        );
+
+        return [$app, $facets, $transport];
+    }
+
+    public function testServerSwitchInvalidatesTheFacetsStore(): void
+    {
+        [$app, $facets, $transport] = $this->appWithFacetsStore();
+
+        $facets->facets('lib-1');
+        $transport->respondJson(0, ['genres' => ['Action']]);
+        self::assertSame(1, $transport->requestCount());
+        $facets->facets('lib-1');
+        self::assertSame(1, $transport->requestCount(), 'precondition: the facets slot is cached');
+
+        $app->update(new SwitchServerMsg('s2'));
+
+        $facets->facets('lib-1');
+        self::assertSame(2, $transport->requestCount(), 'the switch drops the cached facets, so they refetch');
+        self::assertStringStartsWith('https://two.example', $transport->requests[1]['url'], 'the refetched facets are addressed to the new server');
     }
 
     public function testServerSwitchInvalidatesTheLibraryAndMediaStores(): void
