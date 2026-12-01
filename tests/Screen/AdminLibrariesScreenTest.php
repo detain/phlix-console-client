@@ -354,6 +354,7 @@ final class AdminLibrariesScreenTest extends TestCase
         $msg = $this->runCmd($cmd);
         self::assertInstanceOf(AdminScanStatusLoadedMsg::class, $msg);
         self::assertSame('lib-1', $msg->libraryId);
+        self::assertSame($loaded->pollEpoch(), $msg->pollEpoch, 'the fetch is issued under the current epoch');
         self::assertInstanceOf(ScanJob::class, $msg->job);
         self::assertStringContainsString('/api/v1/libraries/lib-1/scan-status', $transport->requestAt(1)['url']);
     }
@@ -444,6 +445,7 @@ final class AdminLibrariesScreenTest extends TestCase
         $msg = $this->runCmd($cmd);
         self::assertInstanceOf(AdminScanStatusLoadedMsg::class, $msg);
         self::assertSame('lib-2', $msg->libraryId);
+        self::assertSame($moved->pollEpoch(), $msg->pollEpoch, 'the refetch is issued under the bumped epoch');
     }
 
     public function testUpAtTopIsANoOp(): void
@@ -473,7 +475,7 @@ final class AdminLibrariesScreenTest extends TestCase
         $screen = $this->loaded((new FakeTransport())->json(200, $this->librariesPayload()));
         $epoch = $screen->pollEpoch();
 
-        [$next, $cmd] = $screen->update(new AdminScanStatusLoadedMsg('lib-1', ScanJob::fromArray($this->runningJob())));
+        [$next, $cmd] = $screen->update(new AdminScanStatusLoadedMsg('lib-1', ScanJob::fromArray($this->runningJob()), $screen->pollEpoch()));
 
         self::assertInstanceOf(ScanJob::class, $next->scanStatus());
         self::assertTrue($next->scanStatus()?->isActive());
@@ -487,7 +489,7 @@ final class AdminLibrariesScreenTest extends TestCase
     {
         $screen = $this->loaded((new FakeTransport())->json(200, $this->librariesPayload()));
 
-        [$next, $cmd] = $screen->update(new AdminScanStatusLoadedMsg('lib-1', ScanJob::fromArray($this->completedJob())));
+        [$next, $cmd] = $screen->update(new AdminScanStatusLoadedMsg('lib-1', ScanJob::fromArray($this->completedJob()), $screen->pollEpoch()));
 
         self::assertFalse($next->scanStatus()?->isActive());
         self::assertNull($cmd, 'a completed job stops the poll');
@@ -498,7 +500,7 @@ final class AdminLibrariesScreenTest extends TestCase
         $screen = $this->loaded((new FakeTransport())->json(200, $this->librariesPayload()));
 
         // A status for lib-2 while lib-1 is selected is dropped.
-        [$same, $cmd] = $screen->update(new AdminScanStatusLoadedMsg('lib-2', ScanJob::fromArray($this->runningJob('lib-2'))));
+        [$same, $cmd] = $screen->update(new AdminScanStatusLoadedMsg('lib-2', ScanJob::fromArray($this->runningJob('lib-2')), $screen->pollEpoch()));
 
         self::assertSame($screen, $same);
         self::assertNull($cmd);
@@ -519,6 +521,7 @@ final class AdminLibrariesScreenTest extends TestCase
         $msg = $this->runCmd($cmd);
         self::assertInstanceOf(AdminScanStatusLoadedMsg::class, $msg);
         self::assertSame('lib-1', $msg->libraryId);
+        self::assertSame($epoch, $msg->pollEpoch, 'the re-arm fetch keeps the same epoch');
     }
 
     public function testStaleStatusTickIsDropped(): void
@@ -529,6 +532,47 @@ final class AdminLibrariesScreenTest extends TestCase
 
         self::assertSame($screen, $same);
         self::assertNull($cmd);
+    }
+
+    public function testStaleEpochStatusIsDroppedAndArmsNoTick(): void
+    {
+        $screen = $this->loaded((new FakeTransport())->json(200, $this->librariesPayload()));
+
+        // A status resolving under a PREVIOUS epoch (same library, active job) is
+        // the poll-chain fork vector: without the epoch tag it would arm a second
+        // tick chain. It must be dropped entirely.
+        [$same, $cmd] = $screen->update(
+            new AdminScanStatusLoadedMsg('lib-1', ScanJob::fromArray($this->runningJob()), $screen->pollEpoch() - 1),
+        );
+
+        self::assertSame($screen, $same, 'the stale-generation status is dropped');
+        self::assertNull($cmd, 'a stale-generation status arms no tick chain');
+        self::assertNull($same->scanStatus(), 'the stale status never lands in state');
+    }
+
+    public function testStaleEpochStatusAfterActionDoneDoesNotForkThePollChain(): void
+    {
+        $transport = (new FakeTransport())->json(200, $this->librariesPayload());
+        $screen = $this->loaded($transport);
+        $oldEpoch = $screen->pollEpoch();
+
+        // An action bumps the epoch; its follow-up fetch runs under the NEW epoch.
+        [$afterAction] = $screen->update(new AdminLibraryActionDoneMsg('Library scan queued'));
+        self::assertSame($oldEpoch + 1, $afterAction->pollEpoch());
+
+        // A status fetch issued under the OLD epoch resolving late: dropped, and
+        // crucially it must NOT arm a tick under the current epoch (the fork).
+        [$same, $cmd] = $afterAction->update(
+            new AdminScanStatusLoadedMsg('lib-1', ScanJob::fromArray($this->runningJob()), $oldEpoch),
+        );
+        self::assertSame($afterAction, $same);
+        self::assertNull($cmd, 'the late old-epoch status arms no second chain');
+
+        // The CURRENT generation still arms exactly one chain.
+        [, $freshCmd] = $afterAction->update(
+            new AdminScanStatusLoadedMsg('lib-1', ScanJob::fromArray($this->runningJob()), $afterAction->pollEpoch()),
+        );
+        self::assertInstanceOf(\Closure::class, $freshCmd, 'the current-epoch status arms the tick');
     }
 
     public function testStatusTickOnEmptyListIsDropped(): void
@@ -659,7 +703,7 @@ final class AdminLibrariesScreenTest extends TestCase
         $screen = $this->loaded($transport);
 
         // An active-job status arms a tick under the current epoch N.
-        [$polling] = $screen->update(new AdminScanStatusLoadedMsg('lib-1', ScanJob::fromArray($this->runningJob())));
+        [$polling] = $screen->update(new AdminScanStatusLoadedMsg('lib-1', ScanJob::fromArray($this->runningJob()), $screen->pollEpoch()));
         $oldEpoch = $polling->pollEpoch();
 
         // Fire an action; onActionDone bumps the epoch.
@@ -802,7 +846,7 @@ final class AdminLibrariesScreenTest extends TestCase
     public function testStatusPanelRunningJobShowsCountersAndPath(): void
     {
         $screen = $this->loaded((new FakeTransport())->json(200, $this->librariesPayload()));
-        [$with] = $screen->update(new AdminScanStatusLoadedMsg('lib-1', ScanJob::fromArray($this->runningJob())));
+        [$with] = $screen->update(new AdminScanStatusLoadedMsg('lib-1', ScanJob::fromArray($this->runningJob()), $screen->pollEpoch()));
 
         $view = $with->view();
         self::assertStringContainsString('running', $view);
@@ -814,7 +858,7 @@ final class AdminLibrariesScreenTest extends TestCase
     public function testStatusPanelFailedJobShowsTheError(): void
     {
         $screen = $this->loaded((new FakeTransport())->json(200, $this->librariesPayload()));
-        [$with] = $screen->update(new AdminScanStatusLoadedMsg('lib-1', ScanJob::fromArray($this->failedJob())));
+        [$with] = $screen->update(new AdminScanStatusLoadedMsg('lib-1', ScanJob::fromArray($this->failedJob()), $screen->pollEpoch()));
 
         $view = $with->view();
         self::assertStringContainsString('failed', $view);
@@ -824,7 +868,7 @@ final class AdminLibrariesScreenTest extends TestCase
     public function testStatusPanelCompletedJob(): void
     {
         $screen = $this->loaded((new FakeTransport())->json(200, $this->librariesPayload()));
-        [$with] = $screen->update(new AdminScanStatusLoadedMsg('lib-1', ScanJob::fromArray($this->completedJob())));
+        [$with] = $screen->update(new AdminScanStatusLoadedMsg('lib-1', ScanJob::fromArray($this->completedJob()), $screen->pollEpoch()));
 
         self::assertStringContainsString('completed', $with->view());
     }

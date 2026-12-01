@@ -189,14 +189,15 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
     }
 
     /**
-     * Fetch the given library's scan-status, tagging the resolved Msg with the
-     * library id (so a status for a since-changed selection is dropped) and the
-     * poll epoch (so a stale generation's status is dropped).
+     * Fetch the given library's scan-status under the caller-supplied poll epoch
+     * (passed at issue time), tagging the resolved Msg with the library id (so a
+     * status for a since-changed selection is dropped) and the epoch (so a stale
+     * generation's status is dropped instead of arming a second tick chain).
      */
-    private function statusFetchCmd(string $libraryId): \Closure
+    private function statusFetchCmd(string $libraryId, int $epoch): \Closure
     {
         return Cmd::promise(fn (): PromiseInterface => $this->admin->libraryScanStatus($libraryId)->then(
-            static fn (?ScanJob $job): Msg => new AdminScanStatusLoadedMsg($libraryId, $job),
+            static fn (?ScanJob $job): Msg => new AdminScanStatusLoadedMsg($libraryId, $job, $epoch),
             // A failed status poll is best-effort — keep the last-known readout,
             // never crash; surface only an auth failure.
             static fn (\Throwable $e): ?Msg => $e instanceof AuthError
@@ -270,7 +271,7 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
             return [$this->withError($msg->message), null];
         }
         if ($msg instanceof AdminScanStatusLoadedMsg) {
-            return $this->onStatusLoaded($msg->libraryId, $msg->job);
+            return $this->onStatusLoaded($msg->libraryId, $msg->pollEpoch, $msg->job);
         }
         if ($msg instanceof AdminScanStatusTickMsg) {
             return $this->onStatusTick($msg->epoch);
@@ -551,18 +552,24 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
             return [$next, null];
         }
 
-        return [$next, $next->statusFetchCmd($library->id)];
+        return [$next, $next->statusFetchCmd($library->id, $next->pollEpoch)];
     }
 
     /**
-     * A scan-status resolved. Drop it unless it belongs to the CURRENTLY-selected
-     * library (the owner tag). Store it; when the job is still active, arm the next
-     * poll tick under the current epoch.
+     * A scan-status resolved. Drop it unless it was issued under the CURRENT poll
+     * epoch (a stale generation's fetch must not arm a second tick chain — the
+     * poll-chain fork cure) and belongs to the CURRENTLY-selected library (the
+     * owner tag). Store it; when the job is still active, arm the next poll tick
+     * under the current epoch.
      *
      * @return array{self, ?\Closure}
      */
-    private function onStatusLoaded(string $libraryId, ?ScanJob $job): array
+    private function onStatusLoaded(string $libraryId, int $pollEpoch, ?ScanJob $job): array
     {
+        if ($pollEpoch !== $this->pollEpoch) {
+            return [$this, null];
+        }
+
         $library = $this->selectedLibrary();
         if ($library === null || $library->id !== $libraryId) {
             return [$this, null];
@@ -591,7 +598,7 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
             return [$this, null];
         }
 
-        return [$this, $this->statusFetchCmd($library->id)];
+        return [$this, $this->statusFetchCmd($library->id, $this->pollEpoch)];
     }
 
     /**
@@ -614,7 +621,7 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
             return [$next, $toast];
         }
 
-        return [$next, Cmd::batch($toast, $next->statusFetchCmd($library->id))];
+        return [$next, Cmd::batch($toast, $next->statusFetchCmd($library->id, $next->pollEpoch))];
     }
 
     /**
@@ -659,7 +666,7 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
         $next->status = null;
         $next->pollEpoch = $this->pollEpoch + 1;
 
-        return [$next, $next->statusFetchCmd($library->id)];
+        return [$next, $next->statusFetchCmd($library->id, $next->pollEpoch)];
     }
 
     /** @return array{self, ?\Closure} */
