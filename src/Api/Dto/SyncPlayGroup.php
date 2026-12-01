@@ -10,7 +10,8 @@ declare(strict_types=1);
 namespace Phlix\Console\Api\Dto;
 
 /**
- * A public SyncPlay group returned from the groups list endpoint.
+ * A SyncPlay group visible to you, returned from the groups list endpoint
+ * (member-or-admin filter; rows may be password-protected — see below).
  *
  * S414 authority ruling (server `01340633`, live paths only): list rows
  * (`SyncPlaySnapshotService::listGroups()`) emit exactly

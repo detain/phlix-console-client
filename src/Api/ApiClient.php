@@ -1251,7 +1251,8 @@ final class ApiClient
     }
 
     /**
-     * List all public SyncPlay rooms.
+     * List the SyncPlay groups visible to you — the server filters the list
+     * to groups whose member you are, plus every group for administrators.
      *
      * @return PromiseInterface<list<SyncPlayGroup>>
      */

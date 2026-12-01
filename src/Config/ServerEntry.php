@@ -11,7 +11,7 @@ namespace Phlix\Console\Config;
 
 /**
  * A single server entry in the multi-server configuration.
- * Used as a value object; identity is the $id (UUID).
+ * Used as a value object; identity is the $id (opaque 32-hex id).
  */
 final readonly class ServerEntry
 {

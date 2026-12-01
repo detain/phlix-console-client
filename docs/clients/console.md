@@ -168,7 +168,7 @@ permanent for device-class clients, not a stopgap awaiting cookie custody.
 
 | Key | Default | Description |
 | --- | --- | --- |
-| `id` | uuid | Entry identifier |
+| `id` | generated | Opaque 32-hex entry identifier |
 | `label` | `Server` | Name shown in the server switcher |
 | `url` | — | API base URL (e.g. `https://host:8096` or, on a LAN, `http://192.168.1.20:8096` — the HTTP worker) |
 | `hub_id` | unset | Hub this server belongs to (relay/remote features) |
