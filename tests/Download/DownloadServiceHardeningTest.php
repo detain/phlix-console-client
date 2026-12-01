@@ -260,6 +260,13 @@ final class DownloadServiceHardeningTest extends TestCase
             'dot-dot basename falls back' => ['https://srv.example/media/..', 'm1', 'phlix_m1.mp4'],
             'dot basename falls back' => ['https://srv.example/media/.', 'm1', 'phlix_m1.mp4'],
             'hostile id cannot escape the constant' => ['https://srv.example/.hidden.mp4', '../evil', 'phlix-download.mp4'],
+            // phlix-console-playback-072: the shape class alone admits these;
+            // the reserved-device-name law forfeits them on the same path.
+            'windows reserved CON falls back' => ['https://srv.example/media/CON.mkv', 'm1', 'phlix_m1.mp4'],
+            'windows reserved COM1 falls back' => ['https://srv.example/media/COM1.TXT', 'm1', 'phlix_m1.mp4'],
+            'reserved match is case-insensitive' => ['https://srv.example/media/con.mp4', 'm1', 'phlix_m1.mp4'],
+            'COM10 not reserved keeps name' => ['https://srv.example/media/COM10.mp4', 'm1', 'COM10.mp4'],
+            'CONNECT lookalike keeps name' => ['https://srv.example/media/CONNECT.me.mp4', 'm1', 'CONNECT.me.mp4'],
         ];
     }
 
@@ -355,5 +362,102 @@ final class DownloadServiceHardeningTest extends TestCase
         $reason = $this->rejectionReason($service->download('https://srv.example/media/m1/show.mp4', 'm1'));
 
         self::assertSame('The server response cannot be streamed.', $reason);
+    }
+
+    /**
+     * Expand a path through the service's own helper with HOME/USERPROFILE
+     * forced to the given values (null = unset for the call), restoring the
+     * real process environment afterwards. Env-seam for
+     * [phlix-console-playback-073]: the tilde must resolve against the same
+     * HOME-then-USERPROFILE helper the default directory uses.
+     */
+    private function expandPathWithEnv(string $path, ?string $home, ?string $userProfile): string
+    {
+        $previousHome = getenv('HOME');
+        $previousProfile = getenv('USERPROFILE');
+        try {
+            if ($home === null) {
+                putenv('HOME');
+            } else {
+                putenv('HOME=' . $home);
+            }
+            if ($userProfile === null) {
+                putenv('USERPROFILE');
+            } else {
+                putenv('USERPROFILE=' . $userProfile);
+            }
+            $method = new \ReflectionMethod(DownloadService::class, 'expandPath');
+            $method->setAccessible(true);
+            /** @var string $expanded */
+            $expanded = $method->invoke(null, $path);
+
+            return $expanded;
+        } finally {
+            if ($previousHome === false) {
+                putenv('HOME');
+            } else {
+                putenv('HOME=' . $previousHome);
+            }
+            if ($previousProfile === false) {
+                putenv('USERPROFILE');
+            } else {
+                putenv('USERPROFILE=' . $previousProfile);
+            }
+        }
+    }
+
+    public function testTildeExpandsViaUserprofileWhenHomeIsAbsent(): void
+    {
+        self::assertSame(
+            '/fake/winhome/x',
+            $this->expandPathWithEnv('~/x', null, '/fake/winhome'),
+            'a Windows box (no HOME) still expands ~/… [phlix-console-playback-073]',
+        );
+    }
+
+    public function testTildeStillPrefersHomeWhenBothAreSet(): void
+    {
+        self::assertSame(
+            '/fake/posixhome/x',
+            $this->expandPathWithEnv('~/x', '/fake/posixhome', '/fake/winhome'),
+            'HOME keeps precedence over USERPROFILE',
+        );
+    }
+
+    public function testTildePassesThroughRawWhenNoHomeIsKnown(): void
+    {
+        self::assertSame(
+            '~/x',
+            $this->expandPathWithEnv('~/x', null, null),
+            'no home at all: honest pass-through, same as before',
+        );
+    }
+
+    public function testConfiguredDownloadDirExpandsTildeViaTheHomeHelper(): void
+    {
+        // The consumer seam: PHLIX_DOWNLOAD_DIR='~/…' must land on the
+        // USERPROFILE-rooted directory when HOME is absent, not a literal
+        // '~'-named relative path.
+        $previousHome = getenv('HOME');
+        $previousProfile = getenv('USERPROFILE');
+        try {
+            putenv('HOME');
+            putenv('USERPROFILE=/fake/winhome');
+            putenv('PHLIX_DOWNLOAD_DIR=~/PhlixDownloads');
+
+            self::assertSame('/fake/winhome/PhlixDownloads', (new DownloadService())->downloadDir());
+        } finally {
+            if ($previousHome === false) {
+                putenv('HOME');
+            } else {
+                putenv('HOME=' . $previousHome);
+            }
+            if ($previousProfile === false) {
+                putenv('USERPROFILE');
+            } else {
+                putenv('USERPROFILE=' . $previousProfile);
+            }
+            putenv('PHLIX_DOWNLOAD_DIR=' . self::SCRATCH_DIR);
+        }
     }
 }

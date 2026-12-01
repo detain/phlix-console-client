@@ -85,6 +85,17 @@ final class DownloadService
      * A directory that already exists (e.g. the desktop ~/Downloads) belongs to
      * the user and is deliberately NOT re-chmodded; the files this client writes
      * still land 0600.
+     *
+     * NTFS caveat [phlix-console-playback-074]: the 0700/0600 privacy is a
+     * POSIX permission law, not a cross-platform guarantee. On NTFS mounts
+     * PHP chmod is advisory — it maps only the read-only bit and cannot
+     * express owner-only access — so on Windows the real privacy comes from
+     * the filesystem ACLs of the chosen directory: a per-account profile dir
+     * (the ~/Downloads default, %USERPROFILE%-rooted) is private by its
+     * inherited ACLs, a shared or FAT-formatted volume is not. Users who
+     * point PHLIX_DOWNLOAD_DIR at such a volume should expect the media —
+     * including the signed-URL filenames written beside it — to be readable
+     * by everyone who can read that volume.
      */
     private const PRIVATE_DIR_MODE = 0o700;
     private const PRIVATE_FILE_MODE = 0o600;
@@ -102,6 +113,18 @@ final class DownloadService
      * the intent the review spelled out in prose.
      */
     private const FILENAME_PATTERN = '/^[\w. ()\[\]-]{1,120}$/';
+
+    /**
+     * Windows reserved device names [phlix-console-playback-072]. CON, PRN,
+     * AUX, NUL, CLOCK$ and the COM/LPT ports (any single-digit suffix) name
+     * the Win32 device namespace whatever extension follows — 'CON.mkv' is
+     * 'CON' to CreateFile — so such a "file" cannot be written plainly: the
+     * fopen either fails or talks to a device. The stem of a server-supplied
+     * name (everything before the first dot, case-insensitive) that matches
+     * forfeits it to the media-id fallback. COM10/LPT10 are outside the
+     * documented set and survive, as does any longer lookalike ('CONNECT').
+     */
+    private const RESERVED_DEVICE_NAME_PATTERN = '/^(CON|PRN|AUX|NUL|CLOCK\$|COM[0-9]|LPT[0-9])$/i';
 
     /** Redirect hops followed before the download is refused. */
     private const MAX_REDIRECTS = 5;
@@ -235,7 +258,8 @@ final class DownloadService
         }
 
         // Ensure download directory exists — created PRIVATE (0700, chmod
-        // defeats the process umask so the mode is the declared one).
+        // defeats the process umask so the mode is the declared one; advisory
+        // on NTFS — see the PRIVATE modes note [phlix-console-playback-074]).
         if (!is_dir($this->downloadDir)) {
             $created = @mkdir($this->downloadDir, self::PRIVATE_DIR_MODE, true);
             if (!$created && !is_dir($this->downloadDir)) {
@@ -318,8 +342,10 @@ final class DownloadService
                     }
 
                     // Downloads are written private regardless of the process
-                    // umask. (chmod-by-path, not fchmod: this estate's PHP
-                    // build has no fchmod — measured function_exists false.)
+                    // umask — 0600 (advisory on NTFS; see the PRIVATE modes
+                    // note [phlix-console-playback-074]). (chmod-by-path, not
+                    // fchmod: this estate's PHP build has no fchmod — measured
+                    // function_exists false.)
                     @chmod($finalTmpFilepath, self::PRIVATE_FILE_MODE);
 
                     $maxBytes = $this->maxBytes;
@@ -585,6 +611,20 @@ final class DownloadService
     }
 
     /**
+     * The home directory this client roots '~' and its default download
+     * directory in: HOME on POSIX, USERPROFILE on Windows
+     * [phlix-console-playback-073]. One helper so both sites agree on where
+     * '~' lives — the tilde expansion used to be HOME-only, so a '~/…'
+     * configured on a Windows box (no HOME) passed through raw as a literal
+     * relative path even though the default-directory code resolved
+     * USERPROFILE beside it.
+     */
+    private static function homeDir(): string
+    {
+        return getenv('HOME') ?: (getenv('USERPROFILE') ?: '');
+    }
+
+    /**
      * Resolve the download directory from environment or default.
      */
     private static function resolveDownloadDir(): string
@@ -599,7 +639,7 @@ final class DownloadService
 
         // Default to ~/Downloads
         /** @var string $home */
-        $home = getenv('HOME') ?: (getenv('USERPROFILE') ?: '');
+        $home = self::homeDir();
         if ($home === '') {
             /** @var string $home */
             $home = sys_get_temp_dir();
@@ -617,7 +657,7 @@ final class DownloadService
     {
         if (str_starts_with($path, '~')) {
             /** @var string $home */
-            $home = getenv('HOME') ?: '';
+            $home = self::homeDir();
             if ($home !== '') {
                 $path = $home . substr($path, 1);
             }
@@ -665,12 +705,15 @@ final class DownloadService
                 // user's own file picker, and any character outside the
                 // conservative printable class (path separators, traversal
                 // fragments, control bytes, absurd length) forfeits the
-                // server-supplied name. An extension is still required, as before.
+                // server-supplied name. An extension is still required, as
+                // before, and the stem must not be a Windows reserved device
+                // name [phlix-console-playback-072].
                 if (
                     $basename !== ''
                     && !str_starts_with($basename, '.')
                     && str_contains($basename, '.')
                     && preg_match(self::FILENAME_PATTERN, $basename) === 1
+                    && !self::isReservedDeviceName($basename)
                 ) {
                     return $basename;
                 }
@@ -685,6 +728,19 @@ final class DownloadService
         }
 
         return 'phlix-download.mp4';
+    }
+
+    /**
+     * Whether {@see $basename}'s stem collides with a Windows reserved
+     * device name [phlix-console-playback-072]. The device namespace is
+     * matched on the part before the first dot — 'CON.mkv', 'aux.log.txt'
+     * — case-insensitively; the extension is irrelevant to the collision.
+     */
+    private static function isReservedDeviceName(string $basename): bool
+    {
+        $stem = substr($basename, 0, strcspn($basename, '.'));
+
+        return preg_match(self::RESERVED_DEVICE_NAME_PATTERN, $stem) === 1;
     }
 
     /**
