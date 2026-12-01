@@ -32,6 +32,13 @@ return [
     'errors.invalid_response' => 'サーバーから不正な形式の応答が返されました。もう一度お試しください。',
     'errors.unexpected' => '問題が発生しました。詳細はログを確認してください。',
 
+    // ---- ApiClient wire prose -----------------------------------------
+    'api.request_failed' => 'リクエストに失敗しました',
+    'api.request_failed_status' => 'リクエストに失敗しました (HTTP {status})',
+    'api.subtitle_fetch_failed' => '字幕の取得に失敗しました (HTTP {status})',
+    'api.server_changed' => 'リクエストの処理中にサーバーが変更されました。',
+    'api.playlist_id_absent' => '無効な応答：作成したプレイリストに ID がありません。',
+
     // ---- RecommendationsScreen ----------------------------------------
     'recommendations.title' => 'おすすめ',
     'recommendations.hint' => 'q  戻る      ↑↓  移動      ⏎  開く      x  非表示',

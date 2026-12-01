@@ -37,6 +37,13 @@ return [
     'errors.invalid_response' => 'O servidor retornou uma resposta inválida. Tente novamente.',
     'errors.unexpected' => 'Algo deu errado. Consulte o log para mais detalhes.',
 
+    // ---- ApiClient wire prose -----------------------------------------
+    'api.request_failed' => 'Falha na solicitação',
+    'api.request_failed_status' => 'Falha na solicitação (HTTP {status})',
+    'api.subtitle_fetch_failed' => 'Falha ao buscar as legendas (HTTP {status})',
+    'api.server_changed' => 'O servidor mudou enquanto a solicitação estava em andamento.',
+    'api.playlist_id_absent' => 'Resposta inválida: a nova playlist não tem id.',
+
     // ---- RecommendationsScreen ----------------------------------------
     'recommendations.title' => 'Para você',
     'recommendations.hint' => 'q  voltar      ↑↓  navegar      ⏎  abrir      x  dispensar',

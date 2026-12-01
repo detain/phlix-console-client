@@ -32,6 +32,13 @@ return [
     'errors.invalid_response' => 'Le serveur a renvoyé une réponse invalide. Veuillez réessayer.',
     'errors.unexpected' => 'Une erreur est survenue. Consultez le journal pour plus de détails.',
 
+    // ---- ApiClient wire prose -----------------------------------------
+    'api.request_failed' => 'Échec de la requête',
+    'api.request_failed_status' => 'Échec de la requête (HTTP {status})',
+    'api.subtitle_fetch_failed' => 'Échec de la récupération des sous-titres (HTTP {status})',
+    'api.server_changed' => 'Le serveur a changé pendant le traitement de la requête.',
+    'api.playlist_id_absent' => "Réponse invalide : la nouvelle liste de lecture n'a pas d'identifiant.",
+
     // ---- RecommendationsScreen ----------------------------------------
     'recommendations.title' => 'Pour vous',
     'recommendations.hint' => 'q  retour      ↑↓  naviguer      ⏎  ouvrir      x  ignorer',

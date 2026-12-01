@@ -32,6 +32,13 @@ return [
     'errors.invalid_response' => 'Il server ha restituito una risposta non valida. Riprova.',
     'errors.unexpected' => 'Qualcosa è andato storto. Controlla il log per i dettagli.',
 
+    // ---- ApiClient wire prose -----------------------------------------
+    'api.request_failed' => 'Richiesta non riuscita',
+    'api.request_failed_status' => 'Richiesta non riuscita (HTTP {status})',
+    'api.subtitle_fetch_failed' => 'Impossibile recuperare i sottotitoli (HTTP {status})',
+    'api.server_changed' => 'Il server è cambiato mentre la richiesta era in corso.',
+    'api.playlist_id_absent' => 'Risposta non valida: la nuova playlist non ha un id.',
+
     // ---- RecommendationsScreen ----------------------------------------
     'recommendations.title' => 'Per te',
     'recommendations.hint' => 'q  indietro      ↑↓  sfoglia      ⏎  apri      x  ignora',

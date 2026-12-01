@@ -897,7 +897,7 @@ final class ApiClient
                 if ($status === 401) {
                     throw new AuthError('Unauthorized', 401);
                 }
-                throw new ApiError("Subtitle fetch failed (HTTP {$status})", $status);
+                throw new ApiError(Lang::t('api.subtitle_fetch_failed', ['status' => $status]), $status);
             },
             static fn (\Throwable $error): never => throw $error instanceof ApiError
                 ? $error
@@ -1239,14 +1239,17 @@ final class ApiClient
      * @param string $mediaId The media item id
      * @param int $value The like level, must be in the range [-2, 2]
      * @return PromiseInterface<bool>
-     * @throws \InvalidArgumentException if $value is outside the range [-2, 2]
      */
     public function setLike(string $mediaId, int $value): PromiseInterface
     {
         if ($value < -2 || $value > 2) {
-            throw new \InvalidArgumentException(
+            // [review console-api-033] The documented contract is "never
+            // throws synchronously" (docs/dev/client-console.md): an
+            // out-of-range level rejects with the same
+            // InvalidArgumentException instead of throwing at the call site.
+            return reject(new \InvalidArgumentException(
                 sprintf('Like level must be between -2 and 2, got %d.', $value),
-            );
+            ));
         }
 
         return $this->authed('PUT', '/api/v1/media/' . rawurlencode($mediaId) . '/like', [], [
@@ -1341,13 +1344,33 @@ final class ApiClient
     /**
      * The user's playlists (collections).
      *
+     * [review console-api-027] Screens dereference $row['id']/['name'] on
+     * every row, so the bare Coerce::map pass-through promised a shape it
+     * never checked: rows are coerced into the typed triple below and any
+     * row without a usable id (non-array junk included) is dropped.
+     *
      * @return PromiseInterface<list<array{id:string,name:string,library_id:string}>>
      */
     public function getPlaylists(): PromiseInterface
     {
         return $this->authed('GET', '/api/v1/collections')->then(static function (array $data): array {
-            /** @var list<array{id:string,name:string,library_id:string}> */
-            return Coerce::map($data['collections'] ?? null);
+            $rows = [];
+            foreach (Coerce::map($data['collections'] ?? null) as $row) {
+                if (!is_array($row)) {
+                    continue;
+                }
+                $id = Coerce::nstr($row['id'] ?? null);
+                if ($id === null) {
+                    continue;
+                }
+                $rows[] = [
+                    'id' => $id,
+                    'name' => Coerce::str($row['name'] ?? null),
+                    'library_id' => Coerce::str($row['library_id'] ?? null),
+                ];
+            }
+
+            return $rows;
         });
     }
 
@@ -1364,7 +1387,7 @@ final class ApiClient
             ->then(static function (array $data): string {
                 $collection = $data['collection'] ?? null;
                 if (!is_array($collection) || !isset($collection['id'])) {
-                    throw new ApiError('Invalid response: collection.id missing', 500, $data);
+                    throw new ApiError(Lang::t('api.playlist_id_absent'), 500, $data);
                 }
 
                 return Coerce::str($collection['id']);
@@ -1451,35 +1474,17 @@ final class ApiClient
     /**
      * An authed request that refreshes-and-retries once on a 401.
      *
+     * [review console-api-032] Thin adapter over the shared retryOnAuthError
+     * kernel — it used to carry its own near-verbatim copy of the ladder.
+     *
      * @param array<string,scalar|list<string>> $query
      * @param array<string,mixed>|null          $body
      * @return PromiseInterface<array<array-key,mixed>>
      */
     private function authed(string $method, string $path, array $query = [], ?array $body = null): PromiseInterface
     {
-        $generation = $this->generation;
-
-        return $this->exchange($method, $path, $query, $body, auth: true)->then(
-            null,
-            function (\Throwable $error) use ($method, $path, $query, $body, $generation): PromiseInterface {
-                self::rejectIfServerChanged($error, $generation, $this->generation);
-
-                if ($error instanceof AuthError && ($this->token?->hasRefreshToken() ?? false)) {
-                    return $this->refresh()->then(
-                        fn (): PromiseInterface => $this->exchange($method, $path, $query, $body, auth: true),
-                        function (\Throwable $refreshError) use ($generation): never {
-                            // The server switched while the refresh was in
-                            // flight: this is the OLD server's failure, not
-                            // an expiry of the NEW server's session [CON-S7].
-                            self::rejectIfServerChanged($refreshError, $generation, $this->generation);
-
-                            throw new AuthError(Lang::t('auth.session_expired'), 401, null, $refreshError);
-                        },
-                    );
-                }
-
-                throw $error;
-            },
+        return $this->retryOnAuthError(
+            fn (): PromiseInterface => $this->exchange($method, $path, $query, $body, auth: true),
         );
     }
 
@@ -1492,12 +1497,17 @@ final class ApiClient
     private static function rejectIfServerChanged(\Throwable $error, int $startedOn, int $now): void
     {
         if ($startedOn !== $now && $error instanceof AuthError) {
-            throw new ApiError('The server changed while the request was in flight.', 0, null, $error);
+            throw new ApiError(Lang::t('api.server_changed'), 0, null, $error);
         }
     }
 
     /**
      * Retry a promise once on a 401 by refreshing the token first.
+     *
+     * [review console-api-032] Shared kernel of authed() and subtitleVtt():
+     * the two used to be near-verbatim twins of this ladder (generation
+     * capture, [CON-S7] server-switch guards, single refresh-and-retry);
+     * one body now carries those semantics for both callers.
      *
      * @template T
      * @param \Closure(): PromiseInterface<T> $produce
@@ -1627,8 +1637,8 @@ final class ApiClient
                 );
             }
             // Whitespace-only (a sanctioned empty payload), or a non-2xx whose
-            // status already fails the call: the generic "Request failed
-            // (HTTP n)" fallback below names it.
+            // status already fails the call: the generic
+            // Lang::t('api.request_failed_status') fallback below names it.
             $decoded = [];
         }
 
@@ -1663,7 +1673,7 @@ final class ApiClient
                         ? Sanitize::untrustedForDisplay($data['message'])
                         : (isset($data['error']) && is_string($data['error'])
                             ? Sanitize::untrustedForDisplay($data['error'])
-                            : 'Request failed');
+                            : Lang::t('api.request_failed'));
                     throw new ApiError($message, $status, self::sanitizeDisplayLeaves($data));
                 }
                 if ($data['success'] === true && array_key_exists('data', $data)) {
@@ -1691,7 +1701,7 @@ final class ApiClient
 
         $message = isset($data['error']) && is_string($data['error'])
             ? Sanitize::untrustedForDisplay($data['error'])
-            : "Request failed (HTTP {$status})";
+            : Lang::t('api.request_failed_status', ['status' => $status]);
 
         if ($status === 401) {
             throw new AuthError($message, 401, self::sanitizeDisplayLeaves($data));

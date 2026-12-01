@@ -1471,6 +1471,27 @@ final class ApiClientTest extends TestCase
         self::assertStringContainsString('/api/v1/collections', $req['url']);
     }
 
+    public function testGetPlaylistsCoercesRowsAndDropsUnusableEntries(): void
+    {
+        $t = (new FakeTransport())->json(200, ['collections' => [
+            ['id' => 'c1', 'name' => 'Mix', 'library_id' => 'l1'],
+            ['name' => 'No id at all'],
+            'not-an-array',
+            ['id' => 42, 'name' => null, 'library_id' => null],
+        ]]);
+        $client = new ApiClient(self::BASE, $t);
+        $client->setToken(new TokenBundle('t', 'r'));
+
+        $rows = $this->await($client->getPlaylists());
+
+        // [review console-api-027] every row is the typed triple screens
+        // dereference; junk and id-less rows never reach the list.
+        self::assertSame([
+            ['id' => 'c1', 'name' => 'Mix', 'library_id' => 'l1'],
+            ['id' => '42', 'name' => '', 'library_id' => ''],
+        ], $rows);
+    }
+
     public function testCreatePlaylistSendsPostRequestWithNameAndLibraryId(): void
     {
         $t = (new FakeTransport())->json(201, ['collection' => ['id' => 'new-playlist-id']]);
@@ -1614,6 +1635,23 @@ final class ApiClientTest extends TestCase
         $this->expectExceptionMessage('Like level must be between -2 and 2, got 3.');
 
         $this->await($client->setLike('m1', 3));
+    }
+
+    public function testSetLikeRejectsAsynchronouslyWithoutThrowingSynchronously(): void
+    {
+        $t = new FakeTransport();
+        $client = new ApiClient(self::BASE, $t);
+        $client->setToken(new TokenBundle('t', 'r'));
+
+        // [review console-api-033] obtaining the promise must not throw: the
+        // invalid-level error arrives as an async rejection.
+        $promise = $client->setLike('m1', -3);
+        self::assertInstanceOf(PromiseInterface::class, $promise);
+
+        $error = $this->awaitError($promise);
+        self::assertInstanceOf(\InvalidArgumentException::class, $error);
+        self::assertSame('Like level must be between -2 and 2, got -3.', $error->getMessage());
+        self::assertSame(0, $t->requestCount(), 'a rejected like must not touch the network');
     }
 
     // ---- 401 refresh-and-retry ----------------------------------------

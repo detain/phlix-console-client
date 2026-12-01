@@ -32,6 +32,13 @@ return [
     'errors.invalid_response' => 'El servidor devolvió una respuesta no válida. Inténtalo de nuevo.',
     'errors.unexpected' => 'Algo ha ido mal. Consulta el registro para más detalles.',
 
+    // ---- ApiClient wire prose -----------------------------------------
+    'api.request_failed' => 'Solicitud fallida',
+    'api.request_failed_status' => 'Solicitud fallida (HTTP {status})',
+    'api.subtitle_fetch_failed' => 'No se pudieron obtener los subtítulos (HTTP {status})',
+    'api.server_changed' => 'El servidor cambió mientras la solicitud estaba en curso.',
+    'api.playlist_id_absent' => 'Respuesta no válida: la nueva lista de reproducción no tiene id.',
+
     // ---- RecommendationsScreen ----------------------------------------
     'recommendations.title' => 'Para ti',
     'recommendations.hint' => 'q  atrás      ↑↓  navegar      ⏎  abrir      x  descartar',

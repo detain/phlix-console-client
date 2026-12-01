@@ -32,6 +32,13 @@ return [
     'errors.invalid_response' => 'Der Server hat eine fehlerhafte Antwort gesendet. Bitte versuche es erneut.',
     'errors.unexpected' => 'Etwas ist schiefgelaufen. Details stehen im Protokoll.',
 
+    // ---- ApiClient wire prose -----------------------------------------
+    'api.request_failed' => 'Anfrage fehlgeschlagen',
+    'api.request_failed_status' => 'Anfrage fehlgeschlagen (HTTP {status})',
+    'api.subtitle_fetch_failed' => 'Abruf der Untertitel fehlgeschlagen (HTTP {status})',
+    'api.server_changed' => 'Der Server hat sich geändert, während die Anfrage lief.',
+    'api.playlist_id_absent' => 'Ungültige Antwort: die neue Wiedergabeliste hat keine ID.',
+
     // ---- RecommendationsScreen ----------------------------------------
     'recommendations.title' => 'Für dich',
     'recommendations.hint' => 'q  zurück      ↑↓  navigieren      ⏎  öffnen      x  verwerfen',

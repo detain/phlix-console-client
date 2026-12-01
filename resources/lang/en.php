@@ -29,6 +29,13 @@ return [
     'errors.invalid_response' => 'The server sent a malformed response. Please try again.',
     'errors.unexpected' => 'Something went wrong. Check the log for details.',
 
+    // ---- ApiClient wire prose -----------------------------------------
+    'api.request_failed' => 'Request failed',
+    'api.request_failed_status' => 'Request failed (HTTP {status})',
+    'api.subtitle_fetch_failed' => 'Subtitle fetch failed (HTTP {status})',
+    'api.server_changed' => 'The server changed while the request was in flight.',
+    'api.playlist_id_absent' => 'Invalid response: the created playlist has no id.',
+
     // ---- RecommendationsScreen ----------------------------------------
     'recommendations.title' => 'For You',
     'recommendations.hint' => 'q  back      ↑↓  navigate      ⏎  open      x  dismiss',
