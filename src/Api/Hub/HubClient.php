@@ -50,18 +50,22 @@ final class HubClient
      * data}` envelope, so the list is read straight from
      * `$body['incoming_offers']`. A non-list payload yields an empty list.
      *
+     * Alias law (phlix-console-api-028): this method and
+     * {@see federationSharesIncoming()} are the two public ALIASES of ONE
+     * resource — both fold through the single {@see incomingOfferRows()}
+     * kernel, so key names and row mapping can no longer drift between them.
+     * The two physical `send` sites are deliberate: the GateScanner
+     * HUB_TUPLES law counts the hub partition per-PATH and pins both GET
+     * verbs on this path (tests/Unit/Api/GateScanner.php), so neither alias
+     * delegates to the other at the call level.
+     *
      * @return PromiseInterface<list<array<string, mixed>>>
      */
     public function sharedWithMe(): PromiseInterface
     {
         return $this->api
             ->send('GET', self::FEDERATION . '/library-shares/incoming')
-            ->then(static function (array $body): array {
-                return self::mapList(
-                    $body['incoming_offers'] ?? null,
-                    static fn (array $row): array => $row,
-                );
-            });
+            ->then(static fn (array $body): array => self::incomingOfferRows($body));
     }
 
     // ---- invite links ----------------------------------------------------
@@ -79,12 +83,8 @@ final class HubClient
      */
     public function inviteLinks(): PromiseInterface
     {
-        return $this->api->send('GET', self::INVITE_LINKS)->then(static function (array $body): array {
-            return self::mapList(
-                $body['invite_links'] ?? null,
-                static fn (array $row): array => $row,
-            );
-        });
+        return $this->api->send('GET', self::INVITE_LINKS)
+            ->then(static fn (array $body): array => self::mapList($body['invite_links'] ?? null));
     }
 
     /**
@@ -142,6 +142,11 @@ final class HubClient
      * the screen re-reads the server-owned list); rejects with the server
      * `error` on 404.
      *
+     * Void semantics (phlix-console-api-028): the hub's success body carries
+     * no `message` on this route, so the resolved string is ALWAYS '' — the
+     * promise settle itself is the signal, and the `Coerce::str` read exists
+     * only to tolerate a hypothetical future body without a type break.
+     *
      * @return PromiseInterface<string>
      */
     public function revokeInvite(string $id): PromiseInterface
@@ -168,12 +173,7 @@ final class HubClient
     public function federationSharesOutgoing(): PromiseInterface
     {
         return $this->api->send('GET', self::FEDERATION . '/library-shares/outgoing')
-            ->then(static function (array $body): array {
-                return self::mapList(
-                    $body['outgoing_shares'] ?? null,
-                    static fn (array $row): array => $row,
-                );
-            });
+            ->then(static fn (array $body): array => self::mapList($body['outgoing_shares'] ?? null));
     }
 
     /**
@@ -185,17 +185,18 @@ final class HubClient
      * accept/reject verbs answer, keyed by `id`. A non-list payload yields an
      * empty list.
      *
+     * Alias law (phlix-console-api-028): the twin of
+     * {@see sharedWithMe()} — both fold through the single
+     * {@see incomingOfferRows()} kernel so the two public names can never
+     * drift on one wire resource; the pair of physical `send` sites is the
+     * GateScanner per-path HUB_TUPLES law (see {@see sharedWithMe()}).
+     *
      * @return PromiseInterface<list<array<string, mixed>>>
      */
     public function federationSharesIncoming(): PromiseInterface
     {
         return $this->api->send('GET', self::FEDERATION . '/library-shares/incoming')
-            ->then(static function (array $body): array {
-                return self::mapList(
-                    $body['incoming_offers'] ?? null,
-                    static fn (array $row): array => $row,
-                );
-            });
+            ->then(static fn (array $body): array => self::incomingOfferRows($body));
     }
 
     /**
@@ -208,6 +209,11 @@ final class HubClient
      * Rejects with the server `error`: 409 `offer_already_responded` on an
      * already-answered offer, 404 `offer_not_found` on an unknown id (hub
      * FederationController acceptIncomingOffer).
+     *
+     * Void semantics (phlix-console-api-028): with no `message` in any
+     * success body, the resolved string here is ALWAYS '' — the promise
+     * settle is the signal; the `Coerce::str` read only future-proofs the
+     * type against a body the hub does not send today.
      *
      * @return PromiseInterface<string>
      */
@@ -222,6 +228,9 @@ final class HubClient
      * {@see acceptShare()}: the success body is `{id, status: 'rejected',
      * accepted_by}` (no `message`; the resolved value is discarded), and the
      * rejections are 409 `offer_already_responded` / 404 `offer_not_found`.
+     *
+     * Void semantics (phlix-console-api-028): the resolved string is ALWAYS
+     * '' for the same reason as {@see acceptShare()}.
      *
      * @return PromiseInterface<string>
      */
@@ -239,6 +248,10 @@ final class HubClient
      * an unknown id; a 400 `missing_share_id` is unreachable from here since the
      * id comes from the row itself.
      *
+     * Void semantics (phlix-console-api-028): consistent with
+     * {@see revokeInvite()} — a 204 success resolves the always-'' string;
+     * the settle is the signal.
+     *
      * @return PromiseInterface<string>
      */
     public function removeShare(string $id): PromiseInterface
@@ -250,25 +263,62 @@ final class HubClient
     // ---- helpers --------------------------------------------------------
 
     /**
-     * Map a mixed-list payload to a list of typed items. A null/non-array payload
-     * yields an empty list (tolerance on malformed responses).
+     * Map a mixed hub list payload to a list of row maps — THE ingest
+     * boundary for every hub list this client surfaces.
+     *
+     * Row guard (phlix-console-api-011): a hub payload that is a list at the
+     * top but carries non-array entries (`["ok", 42, null, {...}]` — a
+     * degraded/partial upstream) used to TypeError inside the identity
+     * mapper; non-array rows are now skipped, the well-formed rows still
+     * map. A null/non-array payload yields an empty list (tolerance on
+     * malformed responses).
+     *
+     * Coerce path (phlix-console-api-031): rows fold through
+     * {@see Coerce::map()} + {@see Coerce::sanitizedTree()} instead of the
+     * bespoke per-call mapper the first cut threaded — one house boundary
+     * for key-shape and leaf safety, matching every other DTO in this repo.
+     *
+     * Sanitize ownership (phlix-console-api-039): INGEST OWNS LEAF SAFETY.
+     * Hub list rows carry peer-controlled text (library names, peer ids,
+     * host labels) that reaches the screen via these rows; sanitizing every
+     * string leaf AND key HERE means downstream consumers treat hub list
+     * rows as trusted display text and never re-sanitize (double-escaping
+     * was the divergence this decision kills). Terminal control sequences
+     * are stripped once, at the wire boundary.
      *
      * @param mixed $list
-     * @param \Closure(array<string, mixed>): T $mapper
-     * @return list<T>
-     * @template T
+     * @return list<array<string, mixed>>
      */
-    private static function mapList(mixed $list, \Closure $mapper): array
+    private static function mapList(mixed $list): array
     {
         if (!is_array($list)) {
             return [];
         }
-        /** @var list<array<string, mixed>> $typedList */
-        $typedList = array_values($list);
-        if ($typedList === []) {
-            return [];
+
+        $rows = [];
+        foreach ($list as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $rows[] = Coerce::sanitizedTree(Coerce::map($row));
         }
 
-        return array_map($mapper, $typedList);
+        return $rows;
+    }
+
+    /**
+     * The single parse kernel behind BOTH public aliases of the incoming-
+     * offers resource — {@see sharedWithMe()} and
+     * {@see federationSharesIncoming()} (phlix-console-api-028 twin fold).
+     * Key selection and row mapping live HERE only, so the two names cannot
+     * drift; the aliases keep separate physical `send` sites on purpose
+     * because the GateScanner HUB_TUPLES census pins both GET verbs on the
+     * one path.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function incomingOfferRows(array $body): array
+    {
+        return self::mapList($body['incoming_offers'] ?? null);
     }
 }

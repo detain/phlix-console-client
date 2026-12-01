@@ -163,6 +163,94 @@ final class HubClientTest extends TestCase
         self::assertSame('srv-1', $rows[0]['serverId']);
     }
 
+    // ---- mapList ingest boundary (S-api-15: api-011/028/031/039) ---------
+
+    public function testMapListSurvivesTheAcceptanceHostileListWithoutTypeError(): void
+    {
+        // phlix-console-api-011 acceptance payload: a list whose entries are
+        // not all rows. The old array_map(+identity fn(array)) signature
+        // TypeErrors the moment the hub sends one degraded entry; the row
+        // guard skips them and the well-formed row still maps.
+        $transport = (new FakeTransport())->json(200, [
+            'incoming_offers' => ['ok', 42, null, ['host' => 'x']],
+        ]);
+
+        $parsed = $this->await($this->hubWith($transport)->federationSharesIncoming());
+
+        self::assertSame([['host' => 'x']], $parsed, 'non-array rows are skipped, the array row survives');
+    }
+
+    public function testInviteLinksGuardSkipsJunkRowsAndToleratesNonListPayload(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, ['invite_links' => ['ok', 42, null, ['id' => 'inv-3']]])
+            ->json(200, ['invite_links' => 'garbage']);
+
+        $rows = $this->await($this->hubWith($transport)->inviteLinks());
+        self::assertSame([['id' => 'inv-3']], $rows);
+
+        $junk = $this->await($this->hubWith($transport)->inviteLinks());
+        self::assertSame([], $junk, 'a non-list payload stays the documented empty list');
+    }
+
+    public function testSharedWithMeAndFederationSharesIncomingAreAliasesOfOneKernel(): void
+    {
+        // phlix-console-api-028 twin fold: the two public names answer the
+        // SAME path through the SAME parse kernel — same URL, same rows.
+        // (Separate physical send sites stay on purpose: GateScanner
+        // HUB_TUPLES pins both GET verbs on this one path.)
+        $rows = [['id' => 'in-9', 'library_name' => 'TV', 'status' => 'pending']];
+        $transport = (new FakeTransport())
+            ->json(200, ['incoming_offers' => $rows])
+            ->json(200, ['incoming_offers' => $rows]);
+
+        $hub = $this->hubWith($transport);
+        $viaShared = $this->await($hub->sharedWithMe());
+        $viaFederation = $this->await($hub->federationSharesIncoming());
+
+        self::assertSame($viaShared, $viaFederation, 'the aliases resolve identically — parse logic lives in one kernel');
+        self::assertSame(
+            $transport->requestAt(0)['url'],
+            $transport->requestAt(1)['url'],
+            'both names dial the same incoming-offers path',
+        );
+    }
+
+    public function testIngestSanitizeStripsTerminalControlSequencesFromRowLeaves(): void
+    {
+        // phlix-console-api-039 decision: INGEST OWNS LEAF SAFETY — hub list
+        // rows are sanitized once at the mapList boundary (house Coerce tree,
+        // api-031), so screens consume them as trusted display text.
+        $transport = (new FakeTransport())->json(200, [
+            'outgoing_shares' => [[
+                'host' => "evil\x1b[31mhost",
+                'library_name' => "TV\x1b]0;danger\x07",
+                'max_uses' => 3,
+            ]],
+        ]);
+
+        $parsed = $this->await($this->hubWith($transport)->federationSharesOutgoing());
+
+        self::assertSame('evilhost', $parsed[0]['host']);
+        self::assertSame('TV', $parsed[0]['library_name']);
+        self::assertSame(3, $parsed[0]['max_uses'], 'non-string leaves pass through untouched');
+        self::assertStringNotContainsString("\x1b", json_encode($parsed));
+    }
+
+    public function testAcceptShareResolvesAlwaysEmptyStringOnMessagelessHubBody(): void
+    {
+        // phlix-console-api-028 void semantics: the accept success body is the
+        // offer row, NO `message` key — the resolved string is '' and the
+        // settle is the signal.
+        $transport = (new FakeTransport())->json(200, ['id' => 'in-1', 'status' => 'accepted']);
+
+        $message = $this->await($this->hubWith($transport)->acceptShare('in-1'));
+
+        self::assertSame('POST', $transport->lastRequest()['method']);
+        self::assertStringContainsString('/api/v1/me/federation/library-shares/incoming/in-1/accept', $transport->lastRequest()['url']);
+        self::assertSame('', $message);
+    }
+
     // ---- helpers -------------------------------------------------------
 
     private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
