@@ -11,9 +11,9 @@ paths:
 # Server route manifest gate
 
 `tests/fixtures/server-route-manifest.json` is a **byte-for-byte vendored copy** of the
-`@phlix/contracts` server route manifest (400 `[method, pathTemplate]` tuples). Never
-hand-edit it — re-vendor it verbatim. A manifest derived from the client it checks would
-self-adjust and pass every defect it exists to catch.
+`@phlix/contracts` server route manifest (418 `[method, pathTemplate]` tuples, md5
+`c2111cd3…` era). Never hand-edit it — re-vendor it verbatim. A manifest derived from
+the client it checks would self-adjust and pass every defect it exists to catch.
 
 `tests/Unit/Api/ServerRouteManifestGateTest.php` asserts every URL the console can put on
 the server wire is tuple-exact against that manifest;
