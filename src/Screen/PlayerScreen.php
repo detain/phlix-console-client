@@ -1442,7 +1442,8 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         // the inner's debounced rebuild rather than reshaping it in place.
         $deferred = null;
         if ($this->deferredResize) {
-            [$player, $deferred] = $player->update(new WindowSizeMsg($this->cols, $this->innerRows()));
+            [$replayed, $deferred] = $player->update(new WindowSizeMsg($this->cols, $this->innerRows()));
+            $player = $replayed instanceof Player ? $replayed : $player;
         }
 
         // Auto-play: Space toggles the inner player out of its paused initial
