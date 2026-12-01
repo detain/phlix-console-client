@@ -28,6 +28,14 @@ final class FacetsStore
     /** @var PromiseInterface<array<string, list<string>>>|null */
     private ?PromiseInterface $inFlight = null;
 
+    /**
+     * Bumped by {@see invalidate()}. A fetch captures the epoch it started under
+     * and writes the caches (and clears its in-flight slot) only while that epoch
+     * is still current, so a response that lands after an invalidate (for example
+     * from the server the store was just switched away from) is dropped.
+     */
+    private int $epoch = 0;
+
     /** @var \Closure(): float */
     private readonly \Closure $clock;
 
@@ -68,15 +76,20 @@ final class FacetsStore
         /** @var Deferred<array<string, list<string>>> $deferred */
         $deferred = new Deferred();
         $this->inFlight = $deferred->promise();
+        $epoch = $this->epoch;
 
         $this->api->facets($libraryId)->then(
-            function (array $facets) use ($now, $deferred): void {
-                $this->cache = ['facets' => $facets, 'at' => $now];
-                $this->inFlight = null;
+            function (array $facets) use ($now, $epoch, $deferred): void {
+                if ($epoch === $this->epoch) {
+                    $this->cache = ['facets' => $facets, 'at' => $now];
+                    $this->inFlight = null;
+                }
                 $deferred->resolve($facets);
             },
-            function (\Throwable $error) use ($deferred): void {
-                $this->inFlight = null;
+            function (\Throwable $error) use ($epoch, $deferred): void {
+                if ($epoch === $this->epoch) {
+                    $this->inFlight = null;
+                }
                 $deferred->reject($error);
             },
         );
@@ -89,6 +102,7 @@ final class FacetsStore
      */
     public function invalidate(): void
     {
+        ++$this->epoch;
         $this->cache = null;
         $this->inFlight = null;
     }

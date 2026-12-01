@@ -58,6 +58,14 @@ final class PhotosStore
     /** @var \Closure(): float */
     private readonly \Closure $clock;
 
+    /**
+     * Bumped by {@see invalidate()}. A fetch captures the epoch it started under
+     * and writes the caches (and clears its in-flight slot) only while that epoch
+     * is still current, so a response that lands after an invalidate (for example
+     * from the server the store was just switched away from) is dropped.
+     */
+    private int $epoch = 0;
+
     private const DEFAULT_LIMIT = 100;
 
     /**
@@ -135,18 +143,25 @@ final class PhotosStore
             return $this->albumsInFlight[$libraryId];
         }
 
+        $epoch = $this->epoch;
         $promise = $this->page($libraryId, 0, self::DEFAULT_LIMIT)->then(
             static fn (PhotoAlbumPage $page): array => $page->albums,
         );
         $this->albumsInFlight[$libraryId] = $promise;
 
-        // Clear the in-flight entry once the promise settles.
+        // Clear the in-flight entry once the promise settles — but only while
+        // the epoch this call started under is still current, so a settle that
+        // lands after an invalidate never frees a fresh generation's slot.
         $promise->then(
-            function () use ($libraryId): void {
-                unset($this->albumsInFlight[$libraryId]);
+            function () use ($libraryId, $epoch): void {
+                if ($epoch === $this->epoch) {
+                    unset($this->albumsInFlight[$libraryId]);
+                }
             },
-            function () use ($libraryId): void {
-                unset($this->albumsInFlight[$libraryId]);
+            function () use ($libraryId, $epoch): void {
+                if ($epoch === $this->epoch) {
+                    unset($this->albumsInFlight[$libraryId]);
+                }
             },
         );
 
@@ -168,14 +183,19 @@ final class PhotosStore
         /** @var Deferred<list<PhotoAlbum>> $deferred */
         $deferred = new Deferred();
         $this->albumsForceInFlight[$libraryId] = $deferred->promise();
+        $epoch = $this->epoch;
 
         $this->api->photoAlbums($libraryId, self::DEFAULT_LIMIT, 0)->then(
-            function (PhotoAlbumPage $page) use ($libraryId, $deferred): void {
-                unset($this->albumsForceInFlight[$libraryId]);
+            function (PhotoAlbumPage $page) use ($libraryId, $epoch, $deferred): void {
+                if ($epoch === $this->epoch) {
+                    unset($this->albumsForceInFlight[$libraryId]);
+                }
                 $deferred->resolve($page->albums);
             },
-            function (\Throwable $error) use ($libraryId, $deferred): void {
-                unset($this->albumsForceInFlight[$libraryId]);
+            function (\Throwable $error) use ($libraryId, $epoch, $deferred): void {
+                if ($epoch === $this->epoch) {
+                    unset($this->albumsForceInFlight[$libraryId]);
+                }
                 $deferred->reject($error);
             },
         );
@@ -206,15 +226,20 @@ final class PhotosStore
         /** @var Deferred<PhotoAlbumPage> $deferred */
         $deferred = new Deferred();
         $this->inFlight[$key] = $deferred->promise();
+        $epoch = $this->epoch;
 
         $this->api->photoAlbums($libraryId, $limit, $offset)->then(
-            function (PhotoAlbumPage $page) use ($key, $now, $deferred): void {
-                $this->pages->put($key, ['page' => $page, 'at' => $now]);
-                unset($this->inFlight[$key]);
+            function (PhotoAlbumPage $page) use ($key, $now, $epoch, $deferred): void {
+                if ($epoch === $this->epoch) {
+                    $this->pages->put($key, ['page' => $page, 'at' => $now]);
+                    unset($this->inFlight[$key]);
+                }
                 $deferred->resolve($page);
             },
-            function (\Throwable $error) use ($key, $deferred): void {
-                unset($this->inFlight[$key]);
+            function (\Throwable $error) use ($key, $epoch, $deferred): void {
+                if ($epoch === $this->epoch) {
+                    unset($this->inFlight[$key]);
+                }
                 $deferred->reject($error);
             },
         );
@@ -247,15 +272,20 @@ final class PhotosStore
         /** @var Deferred<Photo> $deferred */
         $deferred = new Deferred();
         $this->photosInFlight[$id] = $deferred->promise();
+        $epoch = $this->epoch;
 
         $this->api->photo($id)->then(
-            function (Photo $photo) use ($id, $now, $deferred): void {
-                $this->photos->put($id, ['photo' => $photo, 'at' => $now]);
-                unset($this->photosInFlight[$id]);
+            function (Photo $photo) use ($id, $now, $epoch, $deferred): void {
+                if ($epoch === $this->epoch) {
+                    $this->photos->put($id, ['photo' => $photo, 'at' => $now]);
+                    unset($this->photosInFlight[$id]);
+                }
                 $deferred->resolve($photo);
             },
-            function (\Throwable $error) use ($id, $deferred): void {
-                unset($this->photosInFlight[$id]);
+            function (\Throwable $error) use ($id, $epoch, $deferred): void {
+                if ($epoch === $this->epoch) {
+                    unset($this->photosInFlight[$id]);
+                }
                 $deferred->reject($error);
             },
         );
@@ -265,8 +295,15 @@ final class PhotosStore
 
     public function invalidate(): void
     {
+        ++$this->epoch;
         $this->pages->clear();
         $this->inFlight = [];
+        // The album-list slots chain off page() and the forced slot drives its
+        // own request: a stale settle under a later epoch is dropped by the
+        // guards, so both must be cleared here or the next call would coalesce
+        // onto the dead promise forever.
+        $this->albumsInFlight = [];
+        $this->albumsForceInFlight = [];
         $this->photos->clear();
         $this->photosInFlight = [];
     }

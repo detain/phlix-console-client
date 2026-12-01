@@ -49,6 +49,14 @@ final class BooksStore
     private readonly \Closure $clock;
 
     /**
+     * Bumped by {@see invalidate()}. A fetch captures the epoch it started under
+     * and writes the caches (and clears its in-flight slot) only while that epoch
+     * is still current, so a response that lands after an invalidate (for example
+     * from the server the store was just switched away from) is dropped.
+     */
+    private int $epoch = 0;
+
+    /**
      * @param (\Closure(): float)|null $clock
      */
     public function __construct(
@@ -90,15 +98,20 @@ final class BooksStore
         /** @var Deferred<BookPage> $deferred */
         $deferred = new Deferred();
         $this->inFlight[$key] = $deferred->promise();
+        $epoch = $this->epoch;
 
         $this->api->books($libraryId, $limit, $offset)->then(
-            function (BookPage $page) use ($key, $now, $deferred): void {
-                $this->pages->put($key, ['page' => $page, 'at' => $now]);
-                unset($this->inFlight[$key]);
+            function (BookPage $page) use ($key, $now, $epoch, $deferred): void {
+                if ($epoch === $this->epoch) {
+                    $this->pages->put($key, ['page' => $page, 'at' => $now]);
+                    unset($this->inFlight[$key]);
+                }
                 $deferred->resolve($page);
             },
-            function (\Throwable $error) use ($key, $deferred): void {
-                unset($this->inFlight[$key]);
+            function (\Throwable $error) use ($key, $epoch, $deferred): void {
+                if ($epoch === $this->epoch) {
+                    unset($this->inFlight[$key]);
+                }
                 $deferred->reject($error);
             },
         );
@@ -131,15 +144,20 @@ final class BooksStore
         /** @var Deferred<Book> $deferred */
         $deferred = new Deferred();
         $this->booksInFlight[$id] = $deferred->promise();
+        $epoch = $this->epoch;
 
         $this->api->book($id)->then(
-            function (Book $book) use ($id, $now, $deferred): void {
-                $this->books->put($id, ['book' => $book, 'at' => $now]);
-                unset($this->booksInFlight[$id]);
+            function (Book $book) use ($id, $now, $epoch, $deferred): void {
+                if ($epoch === $this->epoch) {
+                    $this->books->put($id, ['book' => $book, 'at' => $now]);
+                    unset($this->booksInFlight[$id]);
+                }
                 $deferred->resolve($book);
             },
-            function (\Throwable $error) use ($id, $deferred): void {
-                unset($this->booksInFlight[$id]);
+            function (\Throwable $error) use ($id, $epoch, $deferred): void {
+                if ($epoch === $this->epoch) {
+                    unset($this->booksInFlight[$id]);
+                }
                 $deferred->reject($error);
             },
         );
@@ -213,6 +231,7 @@ final class BooksStore
 
     public function invalidate(): void
     {
+        ++$this->epoch;
         $this->pages->clear();
         $this->inFlight = [];
         $this->books->clear();

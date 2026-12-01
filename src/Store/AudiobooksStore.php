@@ -72,6 +72,14 @@ final class AudiobooksStore
     private readonly \Closure $clock;
 
     /**
+     * Bumped by {@see invalidate()}. A fetch captures the epoch it started under
+     * and writes the caches (and clears its in-flight slot) only while that epoch
+     * is still current, so a response that lands after an invalidate (for example
+     * from the server the store was just switched away from) is dropped.
+     */
+    private int $epoch = 0;
+
+    /**
      * @param (\Closure(): float)|null $clock
      */
     public function __construct(
@@ -116,15 +124,20 @@ final class AudiobooksStore
         /** @var Deferred<AudiobookPage> $deferred */
         $deferred = new Deferred();
         $this->inFlight[$key] = $deferred->promise();
+        $epoch = $this->epoch;
 
         $this->api->audiobooks($libraryId, $limit, $offset)->then(
-            function (AudiobookPage $page) use ($key, $now, $deferred): void {
-                $this->pages->put($key, ['page' => $page, 'at' => $now]);
-                unset($this->inFlight[$key]);
+            function (AudiobookPage $page) use ($key, $now, $epoch, $deferred): void {
+                if ($epoch === $this->epoch) {
+                    $this->pages->put($key, ['page' => $page, 'at' => $now]);
+                    unset($this->inFlight[$key]);
+                }
                 $deferred->resolve($page);
             },
-            function (\Throwable $error) use ($key, $deferred): void {
-                unset($this->inFlight[$key]);
+            function (\Throwable $error) use ($key, $epoch, $deferred): void {
+                if ($epoch === $this->epoch) {
+                    unset($this->inFlight[$key]);
+                }
                 $deferred->reject($error);
             },
         );
@@ -221,15 +234,23 @@ final class AudiobooksStore
         /** @var Deferred<list<Audiobook>> $deferred */
         $deferred = new Deferred();
         $this->allInFlight[$key] = $deferred->promise();
+        $epoch = $this->epoch;
 
+        // The recursive page chain rides this one Deferred; the guard lives on
+        // the final settle, so an invalidate during the loop drops the whole
+        // stale accumulation instead of poisoning allLists.
         $this->fetchAllPages($libraryId, 0, 0, [])->then(
-            function (array $list) use ($key, $now, $deferred): void {
-                $this->allLists->put($key, ['list' => $list, 'at' => $now]);
-                unset($this->allInFlight[$key]);
+            function (array $list) use ($key, $now, $epoch, $deferred): void {
+                if ($epoch === $this->epoch) {
+                    $this->allLists->put($key, ['list' => $list, 'at' => $now]);
+                    unset($this->allInFlight[$key]);
+                }
                 $deferred->resolve($list);
             },
-            function (\Throwable $error) use ($key, $deferred): void {
-                unset($this->allInFlight[$key]);
+            function (\Throwable $error) use ($key, $epoch, $deferred): void {
+                if ($epoch === $this->epoch) {
+                    unset($this->allInFlight[$key]);
+                }
                 $deferred->reject($error);
             },
         );
@@ -291,15 +312,20 @@ final class AudiobooksStore
         /** @var Deferred<Audiobook> $deferred */
         $deferred = new Deferred();
         $this->audiobooksInFlight[$id] = $deferred->promise();
+        $epoch = $this->epoch;
 
         $this->api->audiobook($id)->then(
-            function (Audiobook $audiobook) use ($id, $now, $deferred): void {
-                $this->audiobooks->put($id, ['audiobook' => $audiobook, 'at' => $now]);
-                unset($this->audiobooksInFlight[$id]);
+            function (Audiobook $audiobook) use ($id, $now, $epoch, $deferred): void {
+                if ($epoch === $this->epoch) {
+                    $this->audiobooks->put($id, ['audiobook' => $audiobook, 'at' => $now]);
+                    unset($this->audiobooksInFlight[$id]);
+                }
                 $deferred->resolve($audiobook);
             },
-            function (\Throwable $error) use ($id, $deferred): void {
-                unset($this->audiobooksInFlight[$id]);
+            function (\Throwable $error) use ($id, $epoch, $deferred): void {
+                if ($epoch === $this->epoch) {
+                    unset($this->audiobooksInFlight[$id]);
+                }
                 $deferred->reject($error);
             },
         );
@@ -331,15 +357,20 @@ final class AudiobooksStore
         /** @var Deferred<list<AudiobookChapter>> $deferred */
         $deferred = new Deferred();
         $this->chaptersInFlight[$id] = $deferred->promise();
+        $epoch = $this->epoch;
 
         $this->api->audiobookChapters($id)->then(
-            function (array $chapters) use ($id, $now, $deferred): void {
-                $this->chapters->put($id, ['chapters' => $chapters, 'at' => $now]);
-                unset($this->chaptersInFlight[$id]);
+            function (array $chapters) use ($id, $now, $epoch, $deferred): void {
+                if ($epoch === $this->epoch) {
+                    $this->chapters->put($id, ['chapters' => $chapters, 'at' => $now]);
+                    unset($this->chaptersInFlight[$id]);
+                }
                 $deferred->resolve($chapters);
             },
-            function (\Throwable $error) use ($id, $deferred): void {
-                unset($this->chaptersInFlight[$id]);
+            function (\Throwable $error) use ($id, $epoch, $deferred): void {
+                if ($epoch === $this->epoch) {
+                    unset($this->chaptersInFlight[$id]);
+                }
                 $deferred->reject($error);
             },
         );
@@ -377,6 +408,7 @@ final class AudiobooksStore
 
     public function invalidate(): void
     {
+        ++$this->epoch;
         $this->pages->clear();
         $this->inFlight = [];
         $this->allLists->clear();
