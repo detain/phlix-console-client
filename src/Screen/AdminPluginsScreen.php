@@ -44,9 +44,10 @@ use SugarCraft\Forms\Form;
  * on the status line — the same arm-then-y mechanism the Users surface uses),
  * `r` refresh. `i` opens an inline sugar-forms text input for an install URL; on
  * submit it installs the plugin, on Esc it cancels. On success the action's
- * message is toasted and the list refetched; on failure the server `error` is
- * toasted (e.g. "not HTTPS" / "signature invalid") and the list left unchanged;
- * an auth failure surfaces a session expiry.
+ * message is toasted and the list refetched; a non-https install URL is refused
+ * LOCALLY with an explicit warning toasted before any request is sent, and any
+ * other failure toasts the server `error` (e.g. "signature invalid") with the
+ * list left unchanged; an auth failure surfaces a session expiry.
  *
  * The client is injected (built locally by the App from its shared ApiClient, so
  * the App holds no AdminClient field). Stable collaborators are readonly; the
@@ -253,8 +254,10 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
     /**
      * Drive the embedded install form. sugar-forms' Form returns Cmd::quit() on
      * submit/abort (it's built to run standalone); we intercept that and
-     * substitute our own intent: a non-empty submitted URL installs the plugin, an
-     * empty one re-opens the input with an error, and an abort cancels.
+     * substitute our own intent: a non-empty https:// submitted URL installs the
+     * plugin, an empty one re-opens the input with an error, a non-https one is
+     * refused locally (warning toasted, no request sent — AdminClient pre-checks
+     * the same boundary), and an abort cancels.
      *
      * @return array{self, ?\Closure}
      */
@@ -275,6 +278,15 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
                 $fresh = self::buildInstallForm();
 
                 return [$this->withInstallForm($fresh), Cmd::batch(Cmd::send(ShowToastMsg::error('Enter a plugin URL.')), $fresh->init())];
+            }
+
+            if (!AdminClient::isSecureSourceUrl($url)) {
+                // Local refusal: the explicit warning surfaces before any install
+                // action runs — the URL never leaves the client (AdminClient
+                // pre-checks the same boundary).
+                $fresh = self::buildInstallForm();
+
+                return [$this->withInstallForm($fresh), Cmd::batch(Cmd::send(ShowToastMsg::error(AdminClient::INSECURE_URL_WARNING)), $fresh->init())];
             }
 
             return [$this->closeInstall()->working(), $this->actionCmd(

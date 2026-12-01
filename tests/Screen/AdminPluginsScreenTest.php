@@ -359,22 +359,43 @@ final class AdminPluginsScreenTest extends TestCase
     {
         $transport = (new FakeTransport())
             ->json(200, $this->pluginsPayload())  // init
-            ->json(400, ['error' => 'Install URL must be an https:// archive']); // install
+            ->json(400, ['error' => 'Plugin archive could not be fetched']); // install
         $screen = $this->loaded($transport);
 
         [$installing] = $screen->update(new KeyMsg(KeyType::Char, 'i'));
-        $typed = $this->type($installing, 'http://insecure');
+        $typed = $this->type($installing, 'https://github.com/owner/not-an-archive');
         [$busy, $cmd] = $typed->update(new KeyMsg(KeyType::Enter));
 
         $failed = $this->runCmd($cmd);
         self::assertInstanceOf(AdminPluginActionFailedMsg::class, $failed);
-        self::assertSame('Install URL must be an https:// archive', $failed->message);
+        self::assertSame('Plugin archive could not be fetched', $failed->message);
 
         [$idle, $batch] = $busy->update($failed);
         self::assertFalse($idle->isBusy());
         $toast = $this->firstToast($this->collectCmd($batch));
         self::assertSame(ToastType::Error, $toast->type);
-        self::assertStringContainsString('https://', $toast->message);
+        self::assertStringContainsString('Plugin archive could not be fetched', $toast->message);
+        self::assertSame(2, $transport->requestCount(), 'an https URL is sent to the server');
+    }
+
+    public function testInsecureInstallUrlIsRefusedLocallyBeforeAnyRequest(): void
+    {
+        // Boundary pre-check: a non-https install URL never leaves the client.
+        // The form re-opens with the explicit warning toasted; only the init
+        // load was ever sent.
+        $transport = (new FakeTransport())->json(200, $this->pluginsPayload());
+        $screen = $this->loaded($transport);
+        [$installing] = $screen->update(new KeyMsg(KeyType::Char, 'i'));
+
+        $typed = $this->type($installing, 'http://insecure');
+        [$next, $cmd] = $typed->update(new KeyMsg(KeyType::Enter));
+
+        self::assertTrue($next->isInstalling(), 'the warning surfaces while the input is still open');
+        self::assertFalse($next->isBusy(), 'a refused URL never starts an install action');
+        $toast = $this->firstToast($this->collectCmd($cmd));
+        self::assertSame(ToastType::Error, $toast->type);
+        self::assertSame(AdminClient::INSECURE_URL_WARNING, $toast->message);
+        self::assertSame(1, $transport->requestCount(), 'no install request is made for a refused URL');
     }
 
     public function testInstallEmptyUrlIsRejectedAtTheBoundary(): void

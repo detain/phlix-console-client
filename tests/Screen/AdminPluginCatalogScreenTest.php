@@ -415,7 +415,7 @@ final class AdminPluginCatalogScreenTest extends TestCase
         $screen = $this->loaded($transport);
 
         [$adding] = $screen->update(new KeyMsg(KeyType::Char, 'a'));
-        $typed = $this->type($adding, 'http://nope');
+        $typed = $this->type($adding, 'https://unreachable.example/catalog.json');
         [$busy, $cmd] = $typed->update(new KeyMsg(KeyType::Enter));
 
         $failed = $this->runCmd($cmd);

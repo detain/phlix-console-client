@@ -627,12 +627,36 @@ final class AdminClientTest extends TestCase
 
     public function testInstallPluginRejectsWithTheServerErrorOnA400(): void
     {
-        $transport = (new FakeTransport())->json(400, ['error' => 'Install URL must be an https:// archive']);
+        $transport = (new FakeTransport())->json(400, ['error' => 'Plugin archive could not be fetched']);
 
-        $error = $this->awaitError($this->clientWith($transport)->installPlugin('http://insecure'));
+        $error = $this->awaitError($this->clientWith($transport)->installPlugin('https://github.com/owner/not-an-archive'));
 
         self::assertInstanceOf(ApiError::class, $error);
-        self::assertSame('Install URL must be an https:// archive', $error->getMessage());
+        self::assertSame(400, $error->statusCode);
+        self::assertSame('Plugin archive could not be fetched', $error->getMessage());
+        self::assertSame(1, $transport->requestCount());
+    }
+
+    public function testInstallPluginRefusesAnInsecureUrlLocallyWithoutARequest(): void
+    {
+        $transport = new FakeTransport();
+
+        $error = $this->awaitError($this->clientWith($transport)->installPlugin('http://insecure.example/plugin.zip'));
+
+        self::assertInstanceOf(ApiError::class, $error);
+        self::assertSame(AdminClient::INSECURE_URL_WARNING, $error->getMessage());
+        self::assertSame(0, $transport->requestCount(), 'a non-https URL must never leave the client');
+    }
+
+    public function testInstallPluginRefusesASchemelessUrlLocallyWithoutARequest(): void
+    {
+        $transport = new FakeTransport();
+
+        $error = $this->awaitError($this->clientWith($transport)->installPlugin('github.com/owner/repo'));
+
+        self::assertInstanceOf(ApiError::class, $error);
+        self::assertSame(AdminClient::INSECURE_URL_WARNING, $error->getMessage());
+        self::assertSame(0, $transport->requestCount());
     }
 
     public function testInstallPluginRejectsWithTheServerErrorOnA422(): void
@@ -906,10 +930,23 @@ final class AdminClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(400, ['error' => 'Source URL is unreachable', 'code' => 'catalog.source.invalid']);
 
-        $error = $this->awaitError($this->clientWith($transport)->addCatalogSource('http://nope'));
+        $error = $this->awaitError($this->clientWith($transport)->addCatalogSource('https://unreachable.example/catalog.json'));
 
         self::assertInstanceOf(ApiError::class, $error);
+        self::assertSame(400, $error->statusCode);
         self::assertSame('Source URL is unreachable', $error->getMessage());
+        self::assertSame(1, $transport->requestCount());
+    }
+
+    public function testAddCatalogSourceRefusesAnInsecureUrlLocallyWithoutARequest(): void
+    {
+        $transport = new FakeTransport();
+
+        $error = $this->awaitError($this->clientWith($transport)->addCatalogSource('http://nope.example/catalog.json'));
+
+        self::assertInstanceOf(ApiError::class, $error);
+        self::assertSame(AdminClient::INSECURE_URL_WARNING, $error->getMessage());
+        self::assertSame(0, $transport->requestCount(), 'a non-https URL must never leave the client');
     }
 
     public function testRemoveCatalogSourceSendsADeleteWithTheUrlAndReadsSources(): void

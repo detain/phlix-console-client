@@ -48,6 +48,7 @@ use React\Promise\PromiseInterface;
 use SugarCraft\Core\Util\Sanitize;
 
 use function React\Promise\all;
+use function React\Promise\reject;
 
 /**
  * The typed client for the server's admin surfaces, layered over
@@ -130,9 +131,28 @@ final class AdminClient
     /** The base path every media item endpoint hangs off. */
     private const MEDIA = '/api/v1/media';
 
+    /**
+     * Explicit warning carried by the local refusal of a plugin-install or
+     * catalog-source URL that is not https://. The server accepts https://
+     * sources only, so a foreign scheme is refused HERE — before any request
+     * leaves the client — while the server stays the authority for everything
+     * that is actually sent.
+     */
+    public const INSECURE_URL_WARNING = 'This URL must be an https:// address; refused locally, no request was sent.';
+
     public function __construct(
         private readonly ApiClient $api,
     ) {
+    }
+
+    /**
+     * Is this plugin / catalog URL sendable? The server takes https:// sources
+     * only, so the scheme is parsed at this boundary; anything else can never
+     * succeed and is refused without a round-trip.
+     */
+    public static function isSecureSourceUrl(string $url): bool
+    {
+        return preg_match('#^https://#i', trim($url)) === 1;
     }
 
     /**
@@ -634,7 +654,9 @@ final class AdminClient
 
     /**
      * Install a plugin from a URL. The body is `{url}`; on 201 the server returns
-     * `{plugin: ManifestJson}` (the freshly-installed plugin). Rejects with the
+     * `{plugin: ManifestJson}` (the freshly-installed plugin). A URL that is not
+     * https:// is refused LOCALLY with {@see self::INSECURE_URL_WARNING} before
+     * any request is sent; everything that is sent still rejects with the
      * server `error` on 400 (missing / non-HTTPS URL) or 422 (install / signature
      * failure) — the {@see \Phlix\Console\Api\ApiError} carries it as the exception
      * message.
@@ -643,6 +665,10 @@ final class AdminClient
      */
     public function installPlugin(string $url): PromiseInterface
     {
+        if (!self::isSecureSourceUrl($url)) {
+            return reject(new ApiError(self::INSECURE_URL_WARNING));
+        }
+
         return $this->api->send('POST', self::PLUGINS . '/install', [], ['url' => $url])
             ->then(static fn (array $body): Plugin => self::plugin($body));
     }
@@ -770,14 +796,20 @@ final class AdminClient
 
     /**
      * Add a catalog source URL. The body is `{url}`; on success the server returns
-     * the updated `{sources}` list, read TOP-LEVEL from `$body['sources']`. Rejects
-     * with the server `error` on a 400 (invalid / unreachable URL) — the
+     * the updated `{sources}` list, read TOP-LEVEL from `$body['sources']`. A URL
+     * that is not https:// is refused LOCALLY with {@see self::INSECURE_URL_WARNING}
+     * before any request is sent; everything that is sent still rejects with the
+     * server `error` on a 400 (invalid / unreachable URL) — the
      * {@see \Phlix\Console\Api\ApiError} carries it as the exception message.
      *
      * @return PromiseInterface<list<string>>
      */
     public function addCatalogSource(string $url): PromiseInterface
     {
+        if (!self::isSecureSourceUrl($url)) {
+            return reject(new ApiError(self::INSECURE_URL_WARNING));
+        }
+
         return $this->api->send('POST', self::PLUGINS . '/catalog/sources', [], ['url' => $url])
             ->then(static fn (array $body): array => Coerce::stringList($body['sources'] ?? null));
     }
