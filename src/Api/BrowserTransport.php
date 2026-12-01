@@ -9,6 +9,8 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Api;
 
+use Psr\Http\Message\ResponseInterface;
+use React\EventLoop\LoopInterface;
 use React\Http\Browser;
 use React\Promise\PromiseInterface;
 use React\Socket\Connector;
@@ -34,7 +36,17 @@ use React\Socket\Connector;
  * console-api-024]: react/http's timeout covers headers only, so a server
  * that sends headers and stalls the body forever would otherwise hang the
  * client indefinitely. Retry logic is applied for idempotent GET/HEAD
- * requests on connection/timeout errors, inside that same budget.
+ * requests on connection/timeout errors AND on 429 rate-limit answers
+ * [finding console-api-008]: a 429 carries a Retry-After hint (delay-seconds
+ * or HTTP-date, RFC 9110 §10.2.3) which the server means literally, and the
+ * hint decides the wait (a missing or unparseable header keeps the flat
+ * default retry delay). The whole chain — hint included — still lives inside
+ * the aggregate deadline, so a hint longer than the budget surfaces as the
+ * deadline rejecting, never as an unbounded wait and never as success.
+ *
+ * The retry timer is armed on the injected loop (constructor seam, default
+ * null → the shared React loop), which lets tests observe the honoured hint
+ * on a FakeClockLoop without waiting on the wall clock.
  */
 final class BrowserTransport implements Transport
 {
@@ -52,12 +64,15 @@ final class BrowserTransport implements Transport
      */
     private const MAX_RETRIES = 1;
 
-    /**
-     * Seconds to wait before issuing a retry after a transport failure.
-     *
-     * @var float
-     */
+    /** Seconds to wait before issuing a retry after a transport failure. */
     private const RETRY_DELAY_SECONDS = 0.25;
+
+    /**
+     * HTTP status whose server hint (Retry-After) the retry path honours
+     * [finding console-api-008]. Only ever retried for idempotent methods —
+     * the GET/HEAD-only retry law of RETRYABLE_METHODS includes 429 retries.
+     */
+    private const RATE_LIMITED_STATUS = 429;
 
     /** Redirect hops followed before giving up. */
     private const MAX_REDIRECTS = 10;
@@ -86,16 +101,26 @@ final class BrowserTransport implements Transport
     private readonly float $deadlineSeconds;
 
     /**
-     * @param ?Browser       $browser              Injection seam (tests); when null a Browser is
-     *                                             built with the pinned TLS context below.
-     * @param float          $timeoutSeconds       Per-request header timeout in seconds, defaults
-     *                                             to 15.0 (restarts on each redirect hop).
-     * @param ?string        $caBundle             PEM CA bundle for the pinned TLS context;
-     *                                             PHLIX_TLS_CA_BUNDLE (env) beats this parameter.
-     *                                             Null with no env keeps the system trust store
-     *                                             (verification stays ON).
-     * @param ?float         $totalDeadlineSeconds Aggregate whole-chain deadline in seconds;
-     *                                             null/≤0 falls back to $timeoutSeconds.
+     * Scheduler seam for retry delays: null keeps the shared React loop
+     * (production); tests inject a deterministic fake to observe the
+     * honoured Retry-After value without spending wall clock [finding
+     * console-api-008].
+     */
+    private readonly ?LoopInterface $loop;
+
+    /**
+     * @param ?Browser        $browser              Injection seam (tests); when null a Browser is
+     *                                              built with the pinned TLS context below.
+     * @param float           $timeoutSeconds       Per-request header timeout in seconds, defaults
+     *                                              to 15.0 (restarts on each redirect hop).
+     * @param ?string         $caBundle             PEM CA bundle for the pinned TLS context;
+     *                                              PHLIX_TLS_CA_BUNDLE (env) beats this parameter.
+     *                                              Null with no env keeps the system trust store
+     *                                              (verification stays ON).
+     * @param ?float          $totalDeadlineSeconds Aggregate whole-chain deadline in seconds;
+     *                                              null/≤0 falls back to $timeoutSeconds.
+     * @param ?LoopInterface  $loop                 Scheduler for retry delays; null uses the
+     *                                              shared React loop.
      * @throws \RuntimeException When a configured CA bundle is not a readable file.
      */
     public function __construct(
@@ -103,6 +128,7 @@ final class BrowserTransport implements Transport
         float $timeoutSeconds = 15.0,
         ?string $caBundle = null,
         ?float $totalDeadlineSeconds = null,
+        ?LoopInterface $loop = null,
     ) {
         $caFile = self::resolveCaBundle($caBundle);
         $this->browser = ($browser ?? new Browser(new Connector(['tls' => self::tlsContext($caFile)])))
@@ -112,6 +138,7 @@ final class BrowserTransport implements Transport
         $this->deadlineSeconds = $totalDeadlineSeconds !== null && $totalDeadlineSeconds > 0.0
             ? $totalDeadlineSeconds
             : $timeoutSeconds;
+        $this->loop = $loop;
     }
 
     /**
@@ -381,12 +408,11 @@ final class BrowserTransport implements Transport
     }
 
     /**
-     * Issue an HTTP request that retries once on a transport failure.
-     *
-     * Wraps the Browser request in a promise that catches rejection (transport
-     * errors only — not HTTP status codes, since withRejectErrorResponse(false)
-     * is set) and reschedules the attempt after RETRY_DELAY_SECONDS if the
-     * attempt count is below MAX_RETRIES.
+     * Issue an HTTP request that retries once on a transport failure OR on a
+     * 429 answer [finding console-api-008] — idempotent methods only (this
+     * path is only reached via RETRYABLE_METHODS). A 429 honours the server's
+     * Retry-After hint; an exhausted budget returns the 429 verbatim so the
+     * caller's status mapping sees it — a rate limit is never success.
      *
      * @param array<string,string> $headers
      * @return PromiseInterface<\Psr\Http\Message\ResponseInterface>
@@ -402,19 +428,33 @@ final class BrowserTransport implements Transport
         $requestPromise = $this->browser->request($method, $url, $headers, $body);
 
         return $requestPromise->then(
-            static fn ($response) => $response,
+            function (ResponseInterface $response) use ($method, $url, $headers, $body, $attempt) {
+                if ($response->getStatusCode() === self::RATE_LIMITED_STATUS && $attempt < self::MAX_RETRIES) {
+                    return $this->delayAndRetry(
+                        $method,
+                        $url,
+                        $headers,
+                        $body,
+                        $attempt,
+                        self::retryAfterSeconds($response) ?? self::RETRY_DELAY_SECONDS,
+                    );
+                }
+
+                return $response;
+            },
             function (\Throwable $reason) use ($method, $url, $headers, $body, $attempt): PromiseInterface {
                 if ($attempt >= self::MAX_RETRIES) {
                     return \React\Promise\reject($reason);
                 }
 
-                return $this->delayAndRetry($method, $url, $headers, $body, $attempt);
+                return $this->delayAndRetry($method, $url, $headers, $body, $attempt, self::RETRY_DELAY_SECONDS);
             },
         );
     }
 
     /**
-     * Wait RETRY_DELAY_SECONDS then call retryableRequest with attempt+1.
+     * Wait $delaySeconds on the injected scheduler, then call retryableRequest
+     * with attempt+1.
      *
      * @param array<string,string> $headers
      * @return PromiseInterface<\Psr\Http\Message\ResponseInterface>
@@ -424,12 +464,48 @@ final class BrowserTransport implements Transport
         string $url,
         array $headers,
         string $body,
-        int $attempt
+        int $attempt,
+        float $delaySeconds
     ): PromiseInterface {
-        return \React\Promise\Timer\sleep(self::RETRY_DELAY_SECONDS)->then(
+        return \React\Promise\Timer\sleep($delaySeconds, $this->loop)->then(
             function () use ($method, $url, $headers, $body, $attempt): PromiseInterface {
                 return $this->retryableRequest($method, $url, $headers, $body, $attempt + 1);
             },
         );
+    }
+
+    /**
+     * Parse the Retry-After header of a response into seconds [finding
+     * console-api-008]. Accepts the two RFC 9110 §10.2.3 forms:
+     * delay-seconds (non-negative integer) and an IMF-fixdate HTTP-date
+     * ('Mon, 02 Jan 2023 12:00:00 GMT') measured against the present clock
+     * (a past date clamps to 0.0 — the retry may proceed immediately).
+     * Anything else — absent header, garbage, a relative string that is not
+     * a date — yields null so the caller keeps its default posture; the
+     * year token guard stops PHP's lenient date parser from inventing hints
+     * out of junk like '-5'.
+     */
+    public static function retryAfterSeconds(ResponseInterface $response): ?float
+    {
+        $header = trim($response->getHeaderLine('Retry-After'));
+        if ($header === '') {
+            return null;
+        }
+        if (preg_match('/^\d{1,9}$/', $header) === 1) {
+            return (float) $header;
+        }
+        if (preg_match('/\b(?:19|20)\d{2}\b/', $header) !== 1) {
+            return null;
+        }
+        $date = \DateTimeImmutable::createFromFormat(
+            'D, d M Y H:i:s \G\M\T',
+            $header,
+            new \DateTimeZone('UTC'),
+        );
+        if ($date === false) {
+            return null;
+        }
+
+        return max(0.0, (float) ($date->getTimestamp() - time()));
     }
 }

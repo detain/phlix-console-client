@@ -70,6 +70,13 @@ use function React\Promise\reject;
  */
 final class ApiClient
 {
+    /**
+     * HTTP 429 (rate limited) — the status whose Retry-After hint decode()
+     * surfaces as backoff pressure on the typed error [finding
+     * console-api-008].
+     */
+    private const RATE_LIMITED = 429;
+
     private readonly Transport $transport;
     private ?TokenBundle $token = null;
     private ?\Closure $onTokenChanged = null;
@@ -1531,6 +1538,17 @@ final class ApiClient
                             // an expiry of the NEW server's session [CON-S7].
                             self::rejectIfServerChanged($refreshError, $generation, $this->generation);
 
+                            if ($refreshError instanceof ApiError && $refreshError->statusCode === self::RATE_LIMITED) {
+                                // [finding console-api-008] A REFRESH that got
+                                // 429-ed is backoff pressure, not a dead
+                                // session: laundering it into the 401
+                                // AuthError family would bounce the user to
+                                // the login screen over a rate-limit burst.
+                                // Surface the typed 429 (with its hint) and
+                                // leave the stored tokens alone.
+                                throw $refreshError;
+                            }
+
                             throw new AuthError(Lang::t('auth.session_expired'), 401, null, $refreshError);
                         },
                     );
@@ -1707,7 +1725,20 @@ final class ApiClient
             throw new AuthError($message, 401, self::sanitizeDisplayLeaves($data));
         }
 
-        throw new ApiError($message, $status, self::sanitizeDisplayLeaves($data));
+        $body = self::sanitizeDisplayLeaves($data);
+        if ($status === self::RATE_LIMITED) {
+            // [finding console-api-008] The transport already retried once on
+            // the server's Retry-After hint; a 429 that still reaches here is
+            // real backoff pressure and the callers (stores, refresh/authed
+            // paths) deserve the hint the server sent, not just the status.
+            // Surface it on the typed error body under a reserved key.
+            $hint = BrowserTransport::retryAfterSeconds($response);
+            if ($hint !== null) {
+                $body += ['retry_after_seconds' => $hint];
+            }
+        }
+
+        throw new ApiError($message, $status, $body);
     }
 
     /**
