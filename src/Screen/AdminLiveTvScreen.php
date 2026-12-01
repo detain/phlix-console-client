@@ -78,6 +78,15 @@ use SugarCraft\Forms\Form;
  * create confirm, the embedded edit form, and the upcoming-only toggle are private
  * mutable view state set via clone-mutate (the established screen idiom). No live
  * poll.
+ *
+ * SCOPE (finding phlix-console-once-023): this is the admin MANAGEMENT surface,
+ * not a watching one. The Recordings section lists, filters and deletes
+ * scheduled recordings ({@see self::recordingAction()} handles only `u` and `x`)
+ * but never plays them, and no console caller consumes the server's user-side
+ * stream routes (`/livetv/recording/{id}/stream`, `/livetv/timeshift/...` —
+ * present in the vendored route manifest, absent from every ApiClient path).
+ * Live watching and recording playback live on the server's web portal; a
+ * user-side Live TV screen is backlog (docs/dev/client-console.md).
  */
 final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
 {
@@ -417,7 +426,13 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
         return [$this, null];
     }
 
-    /** @return array{self, ?\Closure} */
+    /**
+     * Recordings are management-only here: `u` flips the upcoming/all view and
+     * `x` arms a delete. There is no play arm — the console carries no
+     * recording-playback surface (see the class SCOPE note).
+     *
+     * @return array{self, ?\Closure}
+     */
     private function recordingAction(string $rune): array
     {
         if ($rune === 'u') {

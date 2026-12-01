@@ -596,6 +596,16 @@ screens add their own back aliases:
 | Webhooks | `r` refetches (the list itself is read-only here) |
 | Live TV | `Tab` or `←`/`→` switch section, `↑`/`↓` select, `r` refresh, then per section — Tuners: `s` scan, `e` toggle enabled, `E` rename, `x` delete (wants `y`); Channels: `e` toggle enabled, `E` rename; Guide: `g` refresh the guide, `R` record the selected program, `S` record its whole series (only offered when the program carries a series id), both wanting `y`; Recordings: `x` delete (wants `y`), `u` flip upcoming/all; Rules: `E` edit, `x` delete (wants `y`) — rename/edit forms take `Enter` to save |
 
+**Live TV on the console is admin-manage scope, not a watch surface.** The
+screen above sets up and maintains the server's recorder — scan and rename
+tuners, enable and rename channels, refresh the EPG, schedule recordings from
+the guide, and list, filter, and delete recordings and series rules. Listing
+recordings is not playing them: there is no user-side Live TV screen, no
+channel or guide browsing for regular users, and no playback of recordings or
+timeshift streams (the server advertises `/livetv/recording/{id}/stream` and
+its timeshift routes, but the console has no caller for them). Live watching
+and recording playback are deferred to the server's web portal.
+
 ### Downloads
 
 On the media detail screen, `d` downloads the focused item to disk: the client

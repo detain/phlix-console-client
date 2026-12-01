@@ -614,6 +614,21 @@ and `PHLIX_DOWNLOAD_DIR` sets the download target directory
 (`DownloadService::resolveDownloadDir()`, default `~/Downloads`). To see
 API traffic, log temporarily in `BrowserTransport.php`.
 
+## Backlog
+
+- **User-side Live TV screen (watching).** The only Live TV surface today is
+  the admin management screen (`src/Screen/AdminLiveTvScreen.php`): tuners,
+  channels, guide, recording schedules and series rules. Listing recordings
+  is not playing them — no console caller consumes the server's user-side
+  stream routes. The server side already exists: the vendored route manifest
+  (`tests/fixtures/server-route-manifest.json`) advertises
+  `GET /livetv/recording/{id}/stream` and the
+  `/livetv/timeshift/{sessionId}/...` stream/segment routes. A user screen
+  (channel list, guide browse, recording playback) would build on those.
+  This row is the deliberately-unfunded watch branch of finding
+  phlix-console-once-023; the scope is documented in
+  `docs/clients/console.md` (Administration keys).
+
 ## Resources
 
 - [SugarCraft docs](https://sugarcraft.github.io/)
