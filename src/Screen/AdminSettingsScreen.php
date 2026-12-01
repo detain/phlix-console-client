@@ -56,6 +56,11 @@ use SugarCraft\Forms\Form;
  * no `types`); on failure the server `error` is toasted and the list left
  * unchanged; an auth failure surfaces a session expiry.
  *
+ * Secret display belt (review phlix-console-admin-053): a key whose NAME looks
+ * secret-ish renders masked in the Value column ({@see ServerSetting::
+ * maskedDisplay()}) even when the server sent it unflagged; the true value
+ * surfaces only as the explicit edit pre-fill, which logs the reveal.
+ *
  * The client is injected (built locally by the App from its shared ApiClient, so
  * the App holds no AdminClient field). Stable collaborators are readonly; the
  * loaded data, selection, busy flag, and the embedded edit form (plus the key it
@@ -395,6 +400,19 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput
 
     private function openEdit(ServerSetting $setting): self
     {
+        if ($setting->secretNamed) {
+            // Belt (phlix-console-admin-053): opening an edit on a secret-named
+            // key is the explicit reveal affordance — the pre-fill below carries
+            // the true value. Leave a trace on the log surface (error_log is the
+            // repo's log channel; stdout is the TUI canvas). The key name is
+            // stripped to a safe charset so a hostile wire key can never inject
+            // log lines.
+            error_log(sprintf(
+                'phlix-console: admin settings value revealed for edit of secret-named key "%s"',
+                preg_replace('/[^\w.\-]/', '', $setting->key) ?? '',
+            ));
+        }
+
         return $this->withEditForm(self::buildEditForm($setting->displayValue), $setting);
     }
 
@@ -450,7 +468,10 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput
         foreach ($this->settings as $setting) {
             $rows[] = [
                 $setting->key,
-                $setting->displayValue === '' ? '—' : $setting->displayValue,
+                // Belt (phlix-console-admin-053): a secret-named key shows the
+                // mask here; its true value surfaces only through the explicit
+                // edit affordance below.
+                $setting->displayValue === '' ? '—' : $setting->maskedDisplay(),
                 $setting->type === '' ? '—' : $setting->type,
                 $setting->overridden ? '✓' : '–',
             ];

@@ -24,16 +24,46 @@ use Phlix\Console\Api\Dto\Coerce;
  * `bool|int|float|string|json`) drives both the render and the edit coercion;
  * {@see $overridden} flags keys with a DB override.
  *
+ * Display belt (review phlix-console-admin-053): the server replaces schema-
+ * flagged secrets with its sentinel on GET, but a secret-valued key shipped
+ * WITHOUT that flag would otherwise render in plaintext. {@see $secretNamed}
+ * flags key names containing a secret-ish marker, and {@see maskedDisplay()}
+ * is the table's value: masked by default, revealed only through the screen's
+ * explicit edit affordance (which keeps reading the true {@see $displayValue}).
+ * This is a display heuristic, not a wire fact — {@see $secretNamed} never
+ * gates what is PUT.
+ *
  * Immutable.
  */
 final readonly class ServerSetting
 {
+    /** Table mask for a {@see $secretNamed} key (the AdminPluginDetailScreen::SECRET_MASK glyph). */
+    public const MASK = '••••••';
+
+    /**
+     * Case-insensitive substrings that mark a key name secret-ish.
+     *
+     * Deliberately narrow (the three markers the server's own secret schema
+     * most often accompanies): a false positive merely hides a value behind
+     * the mask until the explicit edit reveals it, never blocks an edit.
+     *
+     * @var list<string>
+     */
+    private const SECRET_NAME_MARKERS = ['secret', 'token', 'password'];
+
+    /**
+     * Whether the key NAME looks secret-ish (the client-side display belt).
+     * Computed from {@see $key}; independent of any server secret flag.
+     */
+    public bool $secretNamed;
+
     public function __construct(
         public string $key,
         public string $displayValue,
         public string $type,
         public bool $overridden,
     ) {
+        $this->secretNamed = self::keyLooksSecret($key);
     }
 
     /**
@@ -81,5 +111,29 @@ final readonly class ServerSetting
     public function boolValue(): bool
     {
         return $this->displayValue === 'true';
+    }
+
+    /**
+     * The Value-column text: the mask for a {@see $secretNamed} key, the true
+     * {@see $displayValue} otherwise. An unset (empty) value stays empty so the
+     * screen renders its em dash — mirroring the server posture where an unset
+     * secret is shown as unset, not masked.
+     */
+    public function maskedDisplay(): string
+    {
+        return $this->secretNamed ? self::MASK : $this->displayValue;
+    }
+
+    /** Whether the key name contains a secret-ish marker (case-insensitive). */
+    private static function keyLooksSecret(string $key): bool
+    {
+        $name = strtolower($key);
+        foreach (self::SECRET_NAME_MARKERS as $marker) {
+            if (str_contains($name, $marker)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

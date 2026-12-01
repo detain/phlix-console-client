@@ -174,6 +174,122 @@ final class AdminSettingsScreenTest extends TestCase
         self::assertStringContainsString('No settings', $screen->view());
     }
 
+    // ---- secret display belt (phlix-console-admin-053) ------------------
+
+    /**
+     * A wire where secret-ish keys arrive UNFLAGGED (secret=false is all this
+     * client ever has — it does not read the server's `meta`/`secretStatus`
+     * maps): 'smtp_password' carries the server's own sentinel to pin that a
+     * pre-masked value still renders as the client mask, not '***'.
+     */
+    private function secretSettingsEnvelope(): array
+    {
+        return ['success' => true, 'data' => [
+            'settings' => [
+                'theme' => 'dark',
+                'api_secret' => 'super-secret-value',
+                'session_token' => 'tok-abc123',
+                'db_password' => 'p@ssw0rd!',
+                'smtp_password' => '***',
+            ],
+            'types' => [
+                'theme' => 'string',
+                'api_secret' => 'string',
+                'session_token' => 'string',
+                'db_password' => 'string',
+                'smtp_password' => 'string',
+            ],
+            'overridden' => [],
+        ]];
+    }
+
+    /** Run $edit with error_log redirected to a scratch file; return [result, log]. */
+    private function withLogCapture(callable $edit): array
+    {
+        $logFile = (string) tempnam(sys_get_temp_dir(), 'phlix-console-secret-log-');
+        $previous = ini_get('error_log');
+        ini_set('error_log', $logFile);
+
+        try {
+            $result = $edit();
+            $log = (string) file_get_contents($logFile);
+        } finally {
+            ini_set('error_log', $previous === false ? '' : (string) $previous);
+            unlink($logFile);
+        }
+
+        return [$result, $log];
+    }
+
+    public function testSecretNamedKeysRenderMaskedWithoutTheirRawValues(): void
+    {
+        $screen = $this->loaded((new FakeTransport())->json(200, $this->secretSettingsEnvelope()));
+
+        $view = $screen->view();
+        // all four secret-named rows share the one client mask glyph (one per row)
+        self::assertSame(4, substr_count($view, '••••••'));
+        // none of the raw wire values reached the screen
+        self::assertStringNotContainsString('super-secret-value', $view);
+        self::assertStringNotContainsString('tok-abc123', $view);
+        self::assertStringNotContainsString('p@ssw0rd!', $view);
+        // the server sentinel is not rendered verbatim either — the mask covers it
+        self::assertStringNotContainsString('***', $view);
+        // a plain key is untouched by the belt
+        self::assertStringContainsString('dark', $view);
+    }
+
+    public function testSecretNamedEditRevealsTheTrueValueAndLogsTheReveal(): void
+    {
+        $screen = $this->selectKey($this->loaded((new FakeTransport())->json(200, $this->secretSettingsEnvelope())), 'api_secret');
+
+        [$editing, $log] = $this->withLogCapture(
+            static fn (): array => $screen->update(new KeyMsg(KeyType::Char, 'e')),
+        );
+        [$editScreen] = $editing;
+
+        self::assertTrue($editScreen->isEditing());
+        self::assertSame('api_secret', $editScreen->editingKey());
+        // the explicit edit pre-fill carries the true value (the reveal)
+        self::assertStringContainsString('super-secret-value', $editScreen->view());
+        // and the reveal left a trace naming the key on the log surface
+        self::assertStringContainsString('api_secret', $log);
+        self::assertStringContainsString('revealed', $log);
+    }
+
+    public function testPlainKeyEditOpensWithTheValueAndLogsNothing(): void
+    {
+        $screen = $this->selectKey($this->loaded((new FakeTransport())->json(200, $this->secretSettingsEnvelope())), 'theme');
+
+        [$editing, $log] = $this->withLogCapture(
+            static fn (): array => $screen->update(new KeyMsg(KeyType::Char, 'e')),
+        );
+        [$editScreen] = $editing;
+
+        self::assertTrue($editScreen->isEditing());
+        self::assertStringContainsString('dark', $editScreen->view());
+        self::assertSame('', $log, 'a non-secret key is not a reveal — nothing to log');
+    }
+
+    public function testHostileWireKeyCannotForgeLinesInTheRevealLog(): void
+    {
+        // The belt's own log line interpolates the key NAME; a wire key carrying
+        // newlines must not mint extra log lines (log injection).
+        $hostileKey = "secret\nINJECTED-LINE";
+        $envelope = ['success' => true, 'data' => [
+            'settings' => [$hostileKey => 'v1'],
+            'types' => [$hostileKey => 'string'],
+            'overridden' => [],
+        ]];
+        $screen = $this->loaded((new FakeTransport())->json(200, $envelope));
+
+        [, $log] = $this->withLogCapture(
+            static fn (): array => $screen->update(new KeyMsg(KeyType::Char, 'e')),
+        );
+
+        self::assertSame(1, substr_count($log, "\n"), 'exactly one log line survives the sanitiser');
+        self::assertStringNotContainsString("\nINJECTED-LINE", $log, 'no forged log line at column 0');
+    }
+
     public function testFetchFailureShowsTheErrorStateAndRRetries(): void
     {
         $transport = (new FakeTransport())
