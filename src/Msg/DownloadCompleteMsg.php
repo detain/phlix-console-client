@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Msg;
 
+use Phlix\Console\Ui\Bytes;
 use SugarCraft\Core\Msg;
 
 /**
@@ -30,19 +31,14 @@ final readonly class DownloadCompleteMsg implements Msg
 
     /**
      * Get human-readable size string.
+     *
+     * Delegates to the house byte formatter so the complete-toast prints the
+     * same IEC labels as every other renderer (the old private ladder mixed
+     * 1024-steps with decimal SI names, so a small size printed the wrong
+     * unit suffix).
      */
     public function sizeFormatted(): string
     {
-        if ($this->size < 1024) {
-            return "{$this->size} B";
-        }
-        if ($this->size < 1024 * 1024) {
-            return sprintf('%.1f KB', $this->size / 1024);
-        }
-        if ($this->size < 1024 * 1024 * 1024) {
-            return sprintf('%.1f MB', $this->size / (1024 * 1024));
-        }
-
-        return sprintf('%.2f GB', $this->size / (1024 * 1024 * 1024));
+        return Bytes::human($this->size);
     }
 }
