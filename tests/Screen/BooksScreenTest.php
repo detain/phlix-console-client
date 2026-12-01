@@ -465,6 +465,20 @@ final class BooksScreenTest extends TestCase
         self::assertFalse($loaded->grid()->item(0)?->hasPoster());
     }
 
+    // ---- fetch policy [phlix-console-screens-016] ----------------------
+
+    public function testCoverTransportRunsTheFetchPolicyBeforeTheLoadPromise(): void
+    {
+        // Structural law: BooksScreen registers with PosterFetchPolicy, and the
+        // poster loader is never handed a raw resolveUrl() result inside a
+        // promise closure — the cover URL discovered via the detail fetch is
+        // scheme-checked before its load promise is constructed (the same rule
+        // the card-shaped screens enforce at grid-queue time).
+        $src = (string) file_get_contents(dirname(__DIR__, 2) . '/src/Screen/BooksScreen.php');
+        self::assertStringContainsString('use PosterFetchPolicy;', $src, 'BooksScreen is a PosterFetchPolicy adopter');
+        self::assertStringNotContainsString('posters->load($this->resolveUrl', $src, 'no resolve-inside-the-closure load [screens-016]');
+    }
+
     // ---- async Cmd runners (mirror LibraryScreenTest) ------------------
 
     /** @return list<Msg> */

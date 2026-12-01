@@ -27,6 +27,16 @@ use SugarCraft\Gallery\PosterCard;
  * downloader. Playback/download sources use
  * {@see \Phlix\Console\Screen\ResolvesUrls::resolveMediaUrl()} instead.
  *
+ * Queue-time adopters (LibraryScreen, PhotoAlbumScreen, PhotosScreen,
+ * SearchScreen, DetailScreen) feed the grid seam through the predicate above,
+ * so an unfetchable card is never scheduled. BooksScreen and PhotoViewerScreen
+ * are discovery-time adopters [phlix-console-screens-016]: their transport
+ * mints the URL late (a `book(id)` detail fetch / a raw photo `full_url`), so
+ * they call {@see self::fetchableUrl()} on the discovered URL and build the
+ * load promise only from the checked value — the same resolve → scheme-check
+ * ordering, enforced before the promise is constructed rather than at the
+ * grid seam.
+ *
  * Requires the using class to define:
  *     private function resolveUrl(string $url): string
  * (resolve relative → server-base absolute; absolute/empty pass through).

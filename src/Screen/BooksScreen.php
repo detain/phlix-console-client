@@ -62,6 +62,7 @@ final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
     use ThemedScreen;
     use ShimmeringScreen;
     use ResolvesUrls;
+    use PosterFetchPolicy;
 
     private const CARD_WIDTH = 14;
     private const POSTER_HEIGHT = 9;
@@ -295,9 +296,14 @@ final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
      * Lazily load covers for the loaded, cover-less cells of the visible window
      * (widened by overscan) via the sugar-gallery seam. Every loaded cell is
      * fillable by definition — the list shape carries no cover URL, so the
-     * transport here is `book(id)` detail → resolve `coverUrl` → render
-     * ({@see self::loadCover()}); the detail fetch is what lazily discovers the URL.
-     * A null cover or any failure is swallowed so the cell keeps its placeholder.
+     * transport here is `book(id)` detail → fetch-policy check → render
+     * ({@see self::loadCover()}); the detail fetch is what lazily discovers the
+     * URL. [phlix-console-screens-016] Because the URL does not exist until the
+     * detail resolves, the always-true arm above only queues the DISCOVERY
+     * fetch; the transport policy (resolve → http/https scheme check) runs in
+     * {@see self::loadCover()} on the discovered URL before the load promise is
+     * constructed — a missing, empty or non-fetchable cover never reaches the
+     * loader. Any failure is swallowed so the cell keeps its placeholder.
      */
     private function loadVisibleCovers(PosterGrid $grid): ?\Closure
     {
@@ -318,11 +324,18 @@ final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
     {
         return Cmd::promise(fn () => $this->books->book($bookId)->then(
             function (Book $book): PromiseInterface {
-                if ($book->coverUrl === null || $book->coverUrl === '') {
-                    return resolve(null); // no cover → keep the placeholder
+                // [phlix-console-screens-016] Detail discovery is where the
+                // cover URL first exists, so this is where the transport policy
+                // runs: resolve → scheme-check BEFORE the poster-load promise is
+                // built, as the card-shaped screens do at queue time. No
+                // cover — or a missing, empty, malformed or non-http(s) one —
+                // keeps the placeholder without a loader round-trip.
+                $url = $this->fetchableUrl($book->coverUrl ?? '');
+                if ($url === null) {
+                    return resolve(null); // nothing fetchable → keep the placeholder
                 }
 
-                return $this->posters->load($this->resolveUrl($book->coverUrl), self::CARD_WIDTH, self::POSTER_HEIGHT);
+                return $this->posters->load($url, self::CARD_WIDTH, self::POSTER_HEIGHT);
             },
         )->then(
             static fn (?PosterLoadResult $result): ?Msg => $result !== null ? new GridPosterLoadedMsg($index, $result->marker) : null,

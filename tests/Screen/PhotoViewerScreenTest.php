@@ -156,6 +156,36 @@ final class PhotoViewerScreenTest extends TestCase
         self::assertInstanceOf(PhotoImageLoadedMsg::class, $image, 'a relative full_url resolved against the base and rendered');
     }
 
+    public function testInitSkipsAMalformedFullUrlWithoutBuildingTheImageCmd(): void
+    {
+        // [phlix-console-screens-016] The transport policy runs BEFORE the
+        // promise is constructed: a malformed full_url (an unparseable port that
+        // parse_url cannot give a scheme) is not fetchable, so the init batch
+        // carries only the EXIF cmd — the dead load is never built, let alone
+        // rejected inside its closure. Pre-fix this queued a second Cmd.
+        $store = $this->store((new FakeTransport())->json(200, $this->noExifResponse()));
+        $screen = $this->screen($this->album(1, 'http://srv:BAD/f.png'), store: $store);
+
+        $cmd = $screen->init();
+        self::assertInstanceOf(\Closure::class, $cmd);
+        $batch = $cmd();
+        self::assertInstanceOf(BatchMsg::class, $batch);
+        self::assertCount(1, $batch->cmds, 'the malformed full_url never reaches a load closure');
+
+        $msgs = $this->runBatch($cmd);
+        self::assertNull($this->firstOf($msgs, PhotoImageLoadedMsg::class), 'no image result without a fetchable full_url');
+    }
+
+    public function testViewerTransportRunsTheFetchPolicyBeforeTheLoadPromise(): void
+    {
+        // Structural law mirroring the behavioral pin above: PhotoViewerScreen
+        // registers with PosterFetchPolicy and the image closure is never handed
+        // a raw resolveUrl() result — the scheme check precedes construction.
+        $src = (string) file_get_contents(dirname(__DIR__, 2) . '/src/Screen/PhotoViewerScreen.php');
+        self::assertStringContainsString('use PosterFetchPolicy;', $src, 'PhotoViewerScreen is a PosterFetchPolicy adopter');
+        self::assertStringNotContainsString('posters->load($this->resolveUrl', $src, 'no resolve-inside-the-closure load [screens-016]');
+    }
+
     public function testPlaceholderShowsBeforeTheImageArrives(): void
     {
         // No image applied yet → the body carries the dim ░ placeholder block.

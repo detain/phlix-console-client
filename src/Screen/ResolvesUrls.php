@@ -27,6 +27,13 @@ trait ResolvesUrls
      * Resolves a relative URL to an absolute URL using the configured baseUrl.
      * Handles empty strings and already-absolute http/https URLs as pass-through.
      * Relative URLs (e.g., /api/v1/artwork/...) are resolved against baseUrl.
+     *
+     * NOTE [phlix-console-screens-016]: this is the plain join — it carries NO
+     * scheme gate. A URL destined for the poster loader must pass through
+     * {@see \Phlix\Console\Screen\PosterFetchPolicy::fetchableUrl()} (resolve →
+     * http/https check) BEFORE its load promise is constructed, so a malformed
+     * or non-http(s) server value never reaches a fetch closure; playback and
+     * download sinks use {@see self::resolveMediaUrl()} instead.
      */
     private function resolveUrl(string $url): string
     {

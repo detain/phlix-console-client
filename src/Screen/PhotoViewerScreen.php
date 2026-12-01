@@ -69,6 +69,7 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
     use SubscriptionCapable;
     use ThemedScreen;
     use ResolvesUrls;
+    use PosterFetchPolicy;
 
     private const EXIF_WIDTH = 30;
     private const COL_GAP = 2;
@@ -285,10 +286,15 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
 
     /**
      * Build the load Cmds for the current photo under the current generation: the
-     * full image (only when it has a `full_url`) and its EXIF (off the detail).
-     * Both are best-effort — only an EXIF AuthError surfaces (as a session
-     * expiry); a non-auth EXIF error becomes a null-EXIF result so the panel
-     * shows "No EXIF data" rather than hanging on "Loading EXIF…".
+     * full image (only when it has a fetchable `full_url`) and its EXIF (off the
+     * detail). [phlix-console-screens-016] The transport policy (resolve →
+     * http/https scheme check, PosterFetchPolicy) runs BEFORE the image promise
+     * is constructed, as the card-shaped screens do at queue time: a missing,
+     * empty, malformed or non-http(s) full_url keeps the placeholder without a
+     * loader round-trip. Both loads are best-effort — only an EXIF AuthError
+     * surfaces (as a session expiry); a non-auth EXIF error becomes a null-EXIF
+     * result so the panel shows "No EXIF data" rather than hanging on
+     * "Loading EXIF…".
      *
      * @return list<\Closure>
      */
@@ -302,8 +308,9 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
         $gen = $this->gen;
         $cmds = [];
 
-        if ($photo->fullUrl !== null) {
-            $cmds[] = Cmd::promise(fn () => $this->posters->load($this->resolveUrl($photo->fullUrl), $this->imageWidth(), $this->imageHeight())->then(
+        $fullUrl = $photo->fullUrl !== null ? $this->fetchableUrl($photo->fullUrl) : null;
+        if ($fullUrl !== null) {
+            $cmds[] = Cmd::promise(fn () => $this->posters->load($fullUrl, $this->imageWidth(), $this->imageHeight())->then(
                 static fn (PosterLoadResult $result): Msg => new PhotoImageLoadedMsg($gen, $result->marker),
                 static fn (\Throwable $e): ?Msg => null, // a broken image keeps the placeholder
             ));
