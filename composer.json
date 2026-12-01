@@ -44,10 +44,18 @@
         "squizlabs/php_codesniffer": "^4.0",
         "sugarcraft/sugar-testing": "dev-master"
     },
-    "provide": {
+    "replace": {
         "symfony/polyfill-php80": "*",
         "symfony/polyfill-php81": "*",
         "symfony/polyfill-php82": "*"
+    },
+    "suggest": {
+        "ext-curl": "Required by the server-reachability probes in `doctor` / `run --selftest` and by `watch`'s hub relay-token mint; the TUI itself runs without curl (each call site is function_exists()-guarded and reports an honest FAIL).",
+        "ext-posix": "Enables Ctrl-Z suspend alongside ext-pcntl; two fork-based tests self-skip without it.",
+        "ext-ffi": "PTY control via sugar-pty — the install-time platform check enforces it, and inside a PHAR (which skips that check) the client dies at boot without it.",
+        "ffmpeg": "Video decode and frame grabs (ships ffprobe, also used).",
+        "ffplay": "Audio playback for video, music and audiobooks.",
+        "mpv": "Alternative audio player — used when ffplay is not on PATH."
     },
     "autoload": {
         "psr-4": {

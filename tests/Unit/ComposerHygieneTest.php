@@ -31,15 +31,24 @@ use PHPUnit\Framework\TestCase;
  *    RuntimeRequirementsDocsTest, whose census now reads this file's
  *    require block too). ext-curl stays deliberately undeclared — its
  *    doctor probe is loud by design.
- *  - the polyfill `provide` stays EXPLICIT and paired with the ceiling:
- *    humbug/box (dev-only) declares `replace: symfony/polyfill-php8x *`, so
- *    dropping the root provide lets box satisfy league/commonmark's prod
- *    requirement and promotes box's entire dev tooling tree into the
- *    production install closure — measured, not theorized (both the silent
- *    removal and a real-polyfill require moved 55 packages dev→prod in the
- *    lock; the idiomatic `conflict` variant left the graph unsatisfiable).
- *    On php ^8.3 every polyfilled symbol is core truth, so the claim is
- *    sound; the lock-level guard below pins the box tree where it belongs.
+ *  - the polyfill `replace` stays EXPLICIT and paired with the ceiling:
+ *    on php ^8.3 every polyfilled symbol is core truth, and `replace` is the
+ *    dedupe verb — unlike the former `provide` (phlix-console-once-054
+ *    migration), it also keeps the no-op symfony/polyfill-php8x packages out
+ *    of the install closure instead of merely claiming the capability. The
+ *    entry is load-bearing at root level either way: humbug/box (dev-only)
+ *    declares `replace: symfony/polyfill-php8x *`, so dropping the root entry
+ *    lets box satisfy league/commonmark's prod requirement and promotes box's
+ *    entire dev tooling tree into the production install closure — measured,
+ *    not theorized (both the silent removal and a real-polyfill require moved
+ *    55 packages dev→prod in the lock; the idiomatic `conflict` variant left
+ *    the graph unsatisfiable). The lock-level guard below pins the box tree
+ *    where it belongs.
+ *  - the optional capabilities stay machine-readable via `suggest`
+ *    (phlix-console-once-055): ext-curl, ext-posix, ext-ffi and the
+ *    ffmpeg/ffplay/mpv PATH tools the doctor reports, never re-promoted to
+ *    hard requires (the require block above stays the enforcement surface;
+ *    a name in both places is a double signal — pinned below).
  *  - the PHP constraint is CEILINGED (^8.3): the tested family is 8.3/8.4/
  *    8.5 against a dev-master dependency chain whose reproducibility rests
  *    on the lock; an unpinned future major would satisfy a bare '>=8.3'.
@@ -66,19 +75,53 @@ final class ComposerHygieneTest extends TestCase
         }
     }
 
-    public static function testThePolyfillProvideIsTheExactLoadBearingClaim(): void
+    public static function testThePolyfillReplaceIsTheExactLoadBearingClaim(): void
     {
-        $provide = self::composerJson()['provide'] ?? null;
+        $composer = self::composerJson();
+        self::assertArrayNotHasKey(
+            'provide',
+            $composer,
+            'the php8x entries are a REPLACE (dedupe: the no-op polyfills stay out of the closure) — '
+            . 'a bare provide re-introduces the false capability signal (phlix-console-once-054)'
+        );
+        $replace = $composer['replace'] ?? null;
         self::assertIsArray(
-            $provide,
-            'the root provide is not decoration: without it, humbug/box\'s dev-only replace satisfies '
+            $replace,
+            'the root replace is not decoration: without it, humbug/box\'s dev-only replace satisfies '
             . 'league/commonmark and box\'s tooling tree is promoted into the production closure'
         );
         self::assertSame(
             ['symfony/polyfill-php80', 'symfony/polyfill-php81', 'symfony/polyfill-php82'],
-            array_keys($provide),
+            array_keys($replace),
             'the claim covers exactly the php8x polyfills and nothing else'
         );
+    }
+
+    public static function testTheOptionalCapabilitiesAreSuggestedNotRequired(): void
+    {
+        $composer = self::composerJson();
+        $suggest = $composer['suggest'] ?? null;
+        self::assertIsArray($suggest, 'suggest is the machine-readable channel for the README capability prose');
+
+        $names = array_keys($suggest);
+        sort($names);
+        self::assertSame(
+            ['ext-curl', 'ext-ffi', 'ext-posix', 'ffmpeg', 'ffplay', 'mpv'],
+            $names,
+            'the suggestion set is exactly the optional capabilities the doctor reports '
+            . '(bin/phlix extension/tool lists) — ext-curl, ext-posix, ext-ffi, ffmpeg/ffplay/mpv'
+        );
+        foreach ($suggest as $name => $reason) {
+            self::assertIsString($reason);
+            self::assertNotSame('', trim($reason), "suggest entry {$name} needs its reason");
+        }
+
+        // Double signal: a hard-required extension must never also sit in suggest.
+        foreach (array_keys($composer['require']) as $required) {
+            if (str_starts_with((string) $required, 'ext-')) {
+                self::assertArrayNotHasKey($required, $suggest);
+            }
+        }
     }
 
     public static function testTheBoxToolingStaysOutOfTheProductionClosure(): void
@@ -90,7 +133,11 @@ final class ComposerHygieneTest extends TestCase
             $lock['packages-dev'] ?? []
         );
 
-        self::assertNotContains('humbug/box', $prodNames, 'box in packages = the provide was dropped or outvoted');
+        self::assertNotContains(
+            'humbug/box',
+            $prodNames,
+            'box in packages = the root polyfill replace was dropped or outvoted'
+        );
         self::assertContains('humbug/box', $devNames, 'the phar build needs box; dev-closure is its home');
     }
 
