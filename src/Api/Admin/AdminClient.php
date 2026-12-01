@@ -54,6 +54,17 @@ use function React\Promise\all;
  * {@see ApiClient::send()} (the public authed-JSON seam). One method per admin
  * surface returns a `PromiseInterface<Dto>`; later surfaces add sibling methods.
  *
+ * DUAL AUTHORITY. Most routes here hang off the `/api/v1/admin/...` group,
+ * which the server guards with AdminMiddleware. The profile parental screens
+ * (schedules / tags / stream limits) deliberately call the user-scoped
+ * `/api/v1/profiles/...` twins instead — plain-auth routes that enforce
+ * owner-or-admin per-profile in the handler (server `ProfileAccessPolicy`).
+ * An admin's token is also a member token, so the narrower route is exactly
+ * as authorised for these edits while keeping each request to the principle
+ * of least privilege; only the profile-by-id endpoints that truly
+ * require admin scope (update/delete/PIN via {@see self::PROFILES}) use the
+ * admin group. See the route comments at {@see self::profileSchedules()} et al.
+ *
  * The App holds NO AdminClient field — it is built locally in the App's
  * admin-section handler from the shared {@see ApiClient} (mirroring the
  * BooksStore-built-locally pattern), so admin code needs no constructor wiring.
@@ -69,7 +80,12 @@ final class AdminClient
     /** The base path every user-management endpoint hangs off. */
     private const USERS = '/api/v1/admin/users';
 
-    /** The base path the profile-by-id endpoints (update/delete/PIN) hang off. */
+    /**
+     * The base path the profile-by-id endpoints (update/delete/PIN) hang off —
+     * ADMIN scope (AdminMiddleware). The parental schedules/tags/stream-limits
+     * methods below intentionally do NOT use it: they call the user-scoped
+     * `/api/v1/profiles/...` twins by least privilege (see the class docblock).
+     */
     private const PROFILES = '/api/v1/admin/profiles';
 
     /** The base path every plugin-management endpoint hangs off. */
@@ -450,6 +466,11 @@ final class AdminClient
     }
 
     // ---- parental controls (schedules) ---------------------------------
+    //
+    // These routes, and the tags/stream-limits siblings below, are the
+    // user-scoped '/api/v1/profiles/...' twins — NOT self::PROFILES admin
+    // rails — by least privilege: the server accepts the admin's member token
+    // on them and enforces owner-or-admin per profile (ProfileAccessPolicy).
 
     /**
      * List a profile's access schedules. UNLIKE the user/plugins endpoints (and
