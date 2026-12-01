@@ -41,15 +41,18 @@ final class WebSocketDialer
      * Build — without dialling — the client socket for a canonical ws(s):// URL.
      *
      * Production passes no `$sslOptions`: peer verification stays ON and
-     * `peer_name` pins the URL host (also sent as the SNI name). A test
-     * harness dialing a self-signed loopback listener loosens trust HERE
-     * only — the construction path itself is never bypassed.
+     * `peer_name` pins the URL host — the bare form for IPv6 literals (the
+     * SAN spelling), which are also the one case SNI stays off (RFC 6066);
+     * for hostnames and IPv4 the name doubles as the SNI name. A test harness
+     * dialing a self-signed loopback listener loosens trust HERE only — the
+     * construction path itself is never bypassed.
      *
      * @param array<string, mixed> $sslOptions extra stream-context `ssl` options
      *
      * @throws \RuntimeException when no Workerman event pump is installed
      *         (fail-loud stopguard; see {@see WorkermanEventBridge::pumpOrThrow()})
-     * @throws InvalidArgumentException when the URL is not a ws(s):// URL with a host
+     * @throws InvalidArgumentException when the URL is not a ws(s):// URL with a
+     *         host, or the host is a malformed bracketed IPv6 literal
      */
     public static function dial(string $url, array $sslOptions = []): AsyncTcpConnection
     {
@@ -60,6 +63,34 @@ final class WebSocketDialer
             throw new InvalidArgumentException(
                 sprintf('WebSocketDialer requires a ws(s):// URL with a host, got "%s"', $url),
             );
+        }
+
+        // parse_url() never validates IPv6 and it keeps the brackets in the
+        // host — "[::1]" for a literal, "[garage]" for garbage. A bracketed
+        // host is therefore an IPv6 literal claim to parse at the boundary:
+        // refuse the malformed form as the deterministic argument error it is,
+        // still ahead of the environment precondition (the pump guard).
+        $peerName = $host;
+        $sniEnabled = true;
+        if (str_starts_with($host, '[')) {
+            $bareHost = trim($host, '[]');
+            if (filter_var($bareHost, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false) {
+                throw new InvalidArgumentException(
+                    sprintf('WebSocketDialer received a malformed IPv6 literal host, got "%s"', $url),
+                );
+            }
+
+            // TLS identity for an IP literal must be canonicalized, not
+            // copied: the dialled URI keeps the brackets ("tcp://[::1]:port"
+            // is the stream syntax the vendor hands to stream_socket_client
+            // verbatim), but peer_name takes the bare address — certificate
+            // SANs store IPs unbracketed, so a bracketed peer_name can never
+            // match and wss to an IPv6 literal verified closed
+            // (phlix-console-playback-071). SNI stays off (RFC 6066 bars IP
+            // literals from server_name); the name check still rides
+            // peer_name against the SAN.
+            $peerName = $bareHost;
+            $sniEnabled = false;
         }
 
         // Deterministic argument error first, environment precondition second:
@@ -78,7 +109,7 @@ final class WebSocketDialer
         $connection = new AsyncTcpConnection(
             'ws://' . substr($url, strlen($scheme) + 3),
             ['ssl' => array_merge(
-                ['SNI_enabled' => true, 'peer_name' => $host],
+                ['SNI_enabled' => $sniEnabled, 'peer_name' => $peerName],
                 $sslOptions,
             )],
         );

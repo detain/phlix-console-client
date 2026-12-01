@@ -32,6 +32,11 @@ use Workerman\Worker;
  * framing) + public `$transport = 'ssl'` (:87, applied by connect()/
  * checkConnection() at :289-296/:476-478) — with SNI/peer_name set, and
  * both production consumers must route through it by default.
+ *
+ * IPv6 literals (phlix-console-playback-071): parse_url keeps the brackets in
+ * the host; the dialled URI must keep them (tcp://[::1] is the stream syntax)
+ * while peer_name is canonicalized to the bare SAN form, and SNI stays off for
+ * IP literals per RFC 6066 with the name check still enforced via peer_name.
  */
 final class WebSocketDialerTest extends TestCase
 {
@@ -157,6 +162,78 @@ final class WebSocketDialerTest extends TestCase
             ],
             self::readProperty($connection, 'socketContext'),
         );
+    }
+
+    // ---- IPv6 literals (phlix-console-playback-071) ------------------------
+
+    public function testIpv6LiteralKeepsBracketsInTheUriAndBaresThemForPeerName(): void
+    {
+        // RED-FIRST law: before the canonicalization peer_name carried the
+        // bracketed '[::1]' from parse_url — a form no certificate SAN can
+        // ever store — so wss to an IPv6 literal verified closed. The dialled
+        // URI host must KEEP the brackets (the vendor hands "tcp://[::1]:port"
+        // verbatim to stream_socket_client) while peer_name carries the bare
+        // SAN address; SNI is disabled for the IP literal (RFC 6066 bars IPs
+        // from server_name) with the name check riding peer_name alone —
+        // executed loopback probes with an IP-SAN certificate prove bare
+        // peer_name verifies a match AND still convicts a mismatched address.
+        $connection = WebSocketDialer::dial('wss://[::1]:8097/syncplay/room');
+
+        self::assertSame('[::1]', self::readProperty($connection, 'remoteHost'), 'dialled URI host keeps the brackets');
+        self::assertSame(8097, self::readProperty($connection, 'remotePort'));
+        self::assertSame('/syncplay/room', self::readProperty($connection, 'remoteURI'));
+        self::assertSame(
+            ['ssl' => ['SNI_enabled' => false, 'peer_name' => '::1']],
+            self::readProperty($connection, 'socketContext'),
+            'TLS identity is canonicalized to the bare IPv6 form, SNI off',
+        );
+    }
+
+    public function testIpv6LiteralHarnessOptionsMergeOverTheCanonicalizedDefaults(): void
+    {
+        $connection = WebSocketDialer::dial('wss://[::1]:8804/syncplay/srv', [
+            'verify_peer' => false,
+            'allow_self_signed' => true,
+        ]);
+
+        self::assertSame(
+            [
+                'ssl' => [
+                    'SNI_enabled' => false,
+                    'peer_name' => '::1',
+                    'verify_peer' => false,
+                    'allow_self_signed' => true,
+                ],
+            ],
+            self::readProperty($connection, 'socketContext'),
+            'the loosening harness merges over canonicalized defaults, never re-brackets',
+        );
+    }
+
+    public function testPlainWsKeepsTheIpv6LiteralUntouched(): void
+    {
+        // The bracket law is a TLS-identity concern only: plain ws carries no
+        // peer_name to canonicalize and the literal must reach the vendor
+        // exactly as dialled.
+        $connection = WebSocketDialer::dial('ws://[::1]:8097/syncplay/room');
+
+        self::assertSame('[::1]', self::readProperty($connection, 'remoteHost'));
+        self::assertSame('tcp', $connection->transport);
+        self::assertSame([], self::readProperty($connection, 'socketContext'));
+    }
+
+    public function testMalformedBracketedHostIsRejectedBeforeThePumpGuard(): void
+    {
+        // parse_url() never validates IPv6 (it happily returns "[garage]"), so
+        // the dialer must — and as the deterministic argument error it is, it
+        // keeps reporting InvalidArgumentException whether or not a pump exists
+        // (same ordering law as the scheme/host guard).
+        Worker::$globalEvent = null;
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('WebSocketDialer received a malformed IPv6 literal host');
+
+        WebSocketDialer::dial('wss://[garage]:8097/syncplay/room');
     }
 
     /** @return array<string, array{string}> */
