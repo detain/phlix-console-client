@@ -93,6 +93,61 @@ final class BuildPharScriptGuardTest extends TestCase
         );
     }
 
+    /**
+     * Pin of the box.json vendor-finder shape [review phlix-console-once-056,
+     * step S-console-once-45]: the vendor tier ships *.php only — a deliberate
+     * purity trade-off documented in the scripts/build-phar.sh header. The
+     * finding's measured state (1957 phar entries, zero vendor data files
+     * loaded at runtime) is only preserved while the shape stays pinned AND the
+     * header note stays present; either side drifting alone reddens this test,
+     * so widening the finder must be a conscious act that re-measures the
+     * entry census and updates the documentation in the same commit.
+     */
+    public function testTheVendorFinderIsPhpOnlyAndTheConstraintIsDocumented(): void
+    {
+        $box = json_decode(
+            (string) file_get_contents(self::repoPath('box.json')),
+            true,
+            512,
+            JSON_THROW_ON_ERROR
+        );
+        self::assertIsArray($box);
+
+        $vendor = array_values(array_filter(
+            $box['finder'] ?? [],
+            static fn (array $finder): bool => in_array('vendor', (array) ($finder['in'] ?? []), true)
+        ));
+        self::assertCount(
+            1,
+            $vendor,
+            'box.json is expected to carry exactly one vendor finder: a split tier '
+            . 'would let a non-PHP arm bypass the shape pin below.'
+        );
+
+        $patterns = array_values((array) ($vendor[0]['name'] ?? []));
+        sort($patterns);
+        self::assertSame(
+            ['*.php'],
+            $patterns,
+            'The box.json vendor finder ships *.php only (phlix-console-once-056). '
+            . 'If a dependency needs data files inside the PHAR, widen the finder '
+            . 'on purpose, rebuild, re-measure the 1957-entry census, rotate this '
+            . 'pin, and update the scripts/build-phar.sh header note in the same commit.'
+        );
+
+        // The pin guards the documented-constraint branch of the finding: the
+        // php-only shape is safe for consumers only while the build script
+        // header says so. Check the raw script (the note lives in comments,
+        // which executableCode() strips by design).
+        $script = (string) file_get_contents(self::repoPath(self::SCRIPT_SOURCE));
+        self::assertStringContainsString(
+            'ships *.php only',
+            $script,
+            'The php-only vendor finder is only safe while the constraint is '
+            . 'documented: the scripts/build-phar.sh header note disappeared.'
+        );
+    }
+
     public function testTheScriptWalkIsNotVacuous(): void
     {
         $code = self::executableCode();
