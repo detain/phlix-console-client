@@ -48,6 +48,7 @@ use Phlix\Console\I18n\Lang;
 use Psr\Http\Message\ResponseInterface;
 use React\Promise\Deferred;
 use React\Promise\PromiseInterface;
+use SugarCraft\Async\AsyncCache;
 use SugarCraft\Core\Util\Sanitize;
 
 use function React\Promise\reject;
@@ -81,14 +82,23 @@ final class ApiClient
     private ?TokenBundle $token = null;
     private ?\Closure $onTokenChanged = null;
 
-    /** @var PromiseInterface<TokenBundle>|null  A refresh in flight, shared across callers. */
-    private ?PromiseInterface $refreshInFlight = null;
+    /**
+     * Refresh coalescing ledger (sugar-async AsyncCache, finding 020): concurrent
+     * refresh() callers share the single in-flight promise. The ledger never
+     * STORES a value — every settle preempts adoption (fresh generations via
+     * invalidate(), stale ones via the identity check in its release gate) — so
+     * its TTL machinery stays inert and the ledger acts as a pure join-or-load
+     * slot with a clear() that setBaseUrl() uses to drop doomed flights.
+     */
+    private readonly AsyncCache $refreshes;
 
     /**
      * Connection generation: bumped on every setBaseUrl() so a refresh that was
      * started against the previous server can be recognised as stale when it
      * settles, and its bundle never applied/persisted under the new server's
-     * identity [CON-7 / CU-004].
+     * identity [CON-7 / CU-004]. The guard sits on the release arms of the
+     * refresh ledger: a stale settle must not clear the slot a fresh generation
+     * just re-occupied [S-api-17].
      */
     private int $generation = 0;
 
@@ -97,6 +107,7 @@ final class ApiClient
         ?Transport $transport = null,
     ) {
         $this->transport = $transport ?? new BrowserTransport();
+        $this->refreshes = AsyncCache::new(1.0, false);
     }
 
     /** Point the client at a (different) server — set once the URL is known. */
@@ -104,9 +115,11 @@ final class ApiClient
     {
         $this->baseUrl = $baseUrl;
         // A new connection: invalidate any refresh still in flight against the
-        // old server and stop new callers sharing it.
+        // old server and stop new callers sharing it (clearing the ledger
+        // forgets the open slot; the identity gate in refresh() keeps the
+        // doomed settle from touching anything afterwards) [S-api-17].
         $this->generation++;
-        $this->refreshInFlight = null;
+        $this->refreshes->clear();
     }
 
     public function baseUrl(): string
@@ -223,60 +236,59 @@ final class ApiClient
      */
     public function refresh(): PromiseInterface
     {
-        if ($this->refreshInFlight !== null) {
-            return $this->refreshInFlight;
-        }
+        return $this->refreshes->fetch('refresh', function (): PromiseInterface {
+            // Explicit null branch [review console-api-022]: with no token the
+            // guard below still rejects, but the bare property read emitted a PHP
+            // warning that poisons the TUI's stream output. (A ?-> combined with ??
+            // trips phpstan's nullsafe.neverNull, so the check stays spelled out.)
+            $refreshToken = $this->token === null ? '' : $this->token->refreshToken;
 
-        // Explicit null branch [review console-api-022]: with no token the
-        // guard below still rejects, but the bare property read emitted a PHP
-        // warning that poisons the TUI's stream output. (A ?-> combined with ??
-        // trips phpstan's nullsafe.neverNull, so the check stays spelled out.)
-        $refreshToken = $this->token === null ? '' : $this->token->refreshToken;
-        if ($refreshToken === '') {
-            return reject(new AuthError('No refresh token available', 401));
-        }
+            /** @var Deferred<TokenBundle> $gate */
+            $gate = new Deferred();
+            if ($refreshToken === '') {
+                $gate->reject(new AuthError('No refresh token available', 401));
 
-        // Drive a Deferred so the in-flight guard is set before the inner
-        // request can settle (react/promise may resolve synchronously), and is
-        // cleared exactly once when it does.
-        /** @var Deferred<TokenBundle> $deferred */
-        $deferred = new Deferred();
-        $promise = $deferred->promise();
-        $this->refreshInFlight = $promise;
-        $generation = $this->generation;
+                return $gate->promise();
+            }
 
-        $this->exchange('POST', '/api/v1/auth/refresh', [], ['refresh_token' => $refreshToken], auth: false)
-            ->then(
-                function (array $data) use ($deferred, $promise, $generation): void {
-                    if ($this->refreshInFlight === $promise) {
-                        $this->refreshInFlight = null;
-                    }
-                    try {
-                        $bundle = $this->parseAuthBundle($data, $generation, 'token refresh');
-                    } catch (AuthError $error) {
-                        $deferred->reject($error);
+            $generation = $this->generation;
 
-                        return;
-                    }
-                    // The deferred settles BEFORE the token is applied: the
-                    // persistence hook runs inside applyToken, and a throwing
-                    // hook (read-only fs, disk full) must never leave this
-                    // coalescing promise unsettled — every later refresh()
-                    // would join the wedge and auth dies until restart
-                    // [review console-api-014]. applyToken() carries its own
-                    // belt; this ordering is the second one.
-                    $deferred->resolve($bundle);
-                    $this->applyToken($bundle);
-                },
-                function (\Throwable $error) use ($deferred, $promise): void {
-                    if ($this->refreshInFlight === $promise) {
-                        $this->refreshInFlight = null;
-                    }
-                    $deferred->reject($error);
-                },
-            );
+            $this->exchange('POST', '/api/v1/auth/refresh', [], ['refresh_token' => $refreshToken], auth: false)
+                ->then(
+                    function (array $data) use ($gate, $generation): void {
+                        if ($generation === $this->generation) {
+                            // Release the coalescing slot while it is still
+                            // ours; the ledger never adopts this value (end()
+                            // finds no flight after the forget) [S-api-17].
+                            $this->refreshes->invalidate('refresh');
+                        }
+                        try {
+                            $bundle = $this->parseAuthBundle($data, $generation, 'token refresh');
+                        } catch (AuthError $error) {
+                            $gate->reject($error);
 
-        return $promise;
+                            return;
+                        }
+                        // The gate settles BEFORE the token is applied: the
+                        // persistence hook runs inside applyToken, and a throwing
+                        // hook (read-only fs, disk full) must never leave this
+                        // coalescing promise unsettled — every later refresh()
+                        // would join the wedge and auth dies until restart
+                        // [review console-api-014]. applyToken() carries its own
+                        // belt; this ordering is the second one.
+                        $gate->resolve($bundle);
+                        $this->applyToken($bundle);
+                    },
+                    function (\Throwable $error) use ($gate, $generation): void {
+                        if ($generation === $this->generation) {
+                            $this->refreshes->invalidate('refresh');
+                        }
+                        $gate->reject($error);
+                    },
+                );
+
+            return $gate->promise();
+        });
     }
 
     /**

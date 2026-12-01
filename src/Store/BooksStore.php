@@ -12,8 +12,8 @@ namespace Phlix\Console\Store;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\Book;
 use Phlix\Console\Api\Dto\BookPage;
-use React\Promise\Deferred;
 use React\Promise\PromiseInterface;
+use SugarCraft\Async\AsyncCache;
 use SugarCraft\Core\Util\LruMap;
 
 use function React\Promise\all;
@@ -24,27 +24,34 @@ use function React\Promise\resolve;
  * {@see ApiClient} with a short TTL, de-duplicating concurrent fetches. Mirrors
  * {@see MediaStore}; the book detail cache exists so the grid can lazily resolve
  * a card's signed cover URL on demand.
+ *
+ * Concurrent-fetch coalescing is driven by the shared sugar-async flight
+ * ledger (finding 019, [S-api-17]): one {@see AsyncCache} handle keyed by
+ * category-prefixed names ('page:', 'book:') replaces the hand-rolled
+ * Deferred maps. The ledger never STORES a value — every fresh-epoch settle
+ * preempts adoption via invalidate() inside the epoch guard, every failure
+ * releases through the ledger's own identity check — so fetch() behaves as a
+ * pure join-or-load slot. The epoch law still gates the actual cache writes:
+ * a settle landing after invalidate() must not write the new generation's
+ * caches.
  */
 final class BooksStore
 {
     /** @var LruMap<mixed> */
     private LruMap $pages;
 
-    /** @var array<string, PromiseInterface<BookPage>>  page key → in-flight fetch */
-    private array $inFlight = [];
-
     /** @var LruMap<mixed> */
     private LruMap $books;
-
-    /** @var array<string, PromiseInterface<Book>>  book id → in-flight detail fetch */
-    private array $booksInFlight = [];
 
     /** @var \Closure(): float */
     private readonly \Closure $clock;
 
+    /** In-flight coalescing ledger for the page + book caches (sugar-async AsyncCache [S-api-17]). */
+    private readonly AsyncCache $flights;
+
     /**
      * Bumped by {@see invalidate()}. A fetch captures the epoch it started under
-     * and writes the caches (and clears its in-flight slot) only while that epoch
+     * and writes the caches (and releases its flight slot) only while that epoch
      * is still current, so a response that lands after an invalidate (for example
      * from the server the store was just switched away from) is dropped.
      */
@@ -61,6 +68,9 @@ final class BooksStore
         $this->clock = $clock ?? static fn (): float => microtime(true);
         $this->pages = LruMap::new(CachePolicy::PAGE_CAPACITY);
         $this->books = LruMap::new(CachePolicy::ITEM_CAPACITY);
+        // The ledger's TTL/clock never fire: adoption is always preempted
+        // (see class docblock), so the value store stays empty by construction.
+        $this->flights = AsyncCache::new($this->ttl, false, $this->clock);
     }
 
     /**
@@ -72,6 +82,7 @@ final class BooksStore
     public function page(?string $libraryId, int $limit, int $offset, bool $force = false): PromiseInterface
     {
         $key = ($libraryId ?? '') . '|' . $limit . '|' . $offset;
+        $flightKey = 'page:' . $key;
         $now = ($this->clock)();
 
         $entry = CachePolicy::freshEntry($this->pages, $key, $now, $this->ttl, $force);
@@ -80,35 +91,23 @@ final class BooksStore
             return resolve($entry['page']);
         }
 
-        // Coalesce concurrent fetches of the same page. Drive a Deferred so the
-        // guard is registered before the inner request can settle (react may
-        // resolve synchronously) and cleared exactly once on settle/reject.
-        if (isset($this->inFlight[$key])) {
-            return $this->inFlight[$key];
-        }
+        // Coalesce concurrent fetches of the same page: the ledger slot is
+        // begun before the request runs (react may settle synchronously) and
+        // released exactly once on settle/reject [S-api-17].
+        return $this->flights->fetch($flightKey, function () use ($libraryId, $limit, $offset, $key, $flightKey, $now): PromiseInterface {
+            $epoch = $this->epoch;
 
-        /** @var Deferred<BookPage> $deferred */
-        $deferred = new Deferred();
-        $this->inFlight[$key] = $deferred->promise();
-        $epoch = $this->epoch;
+            return $this->api->books($libraryId, $limit, $offset)->then(
+                function (BookPage $page) use ($key, $flightKey, $now, $epoch): BookPage {
+                    if ($epoch === $this->epoch) {
+                        $this->pages->put($key, ['page' => $page, 'at' => $now]);
+                        $this->flights->invalidate($flightKey);
+                    }
 
-        $this->api->books($libraryId, $limit, $offset)->then(
-            function (BookPage $page) use ($key, $now, $epoch, $deferred): void {
-                if ($epoch === $this->epoch) {
-                    $this->pages->put($key, ['page' => $page, 'at' => $now]);
-                    unset($this->inFlight[$key]);
-                }
-                $deferred->resolve($page);
-            },
-            function (\Throwable $error) use ($key, $epoch, $deferred): void {
-                if ($epoch === $this->epoch) {
-                    unset($this->inFlight[$key]);
-                }
-                $deferred->reject($error);
-            },
-        );
-
-        return $deferred->promise();
+                    return $page;
+                },
+            );
+        });
     }
 
     /**
@@ -119,6 +118,7 @@ final class BooksStore
      */
     public function book(string $id, bool $force = false): PromiseInterface
     {
+        $flightKey = 'book:' . $id;
         $now = ($this->clock)();
 
         $entry = CachePolicy::freshEntry($this->books, $id, $now, $this->ttl, $force);
@@ -127,32 +127,20 @@ final class BooksStore
             return resolve($entry['book']);
         }
 
-        if (isset($this->booksInFlight[$id])) {
-            return $this->booksInFlight[$id];
-        }
+        return $this->flights->fetch($flightKey, function () use ($id, $flightKey, $now): PromiseInterface {
+            $epoch = $this->epoch;
 
-        /** @var Deferred<Book> $deferred */
-        $deferred = new Deferred();
-        $this->booksInFlight[$id] = $deferred->promise();
-        $epoch = $this->epoch;
+            return $this->api->book($id)->then(
+                function (Book $book) use ($id, $flightKey, $now, $epoch): Book {
+                    if ($epoch === $this->epoch) {
+                        $this->books->put($id, ['book' => $book, 'at' => $now]);
+                        $this->flights->invalidate($flightKey);
+                    }
 
-        $this->api->book($id)->then(
-            function (Book $book) use ($id, $now, $epoch, $deferred): void {
-                if ($epoch === $this->epoch) {
-                    $this->books->put($id, ['book' => $book, 'at' => $now]);
-                    unset($this->booksInFlight[$id]);
-                }
-                $deferred->resolve($book);
-            },
-            function (\Throwable $error) use ($id, $epoch, $deferred): void {
-                if ($epoch === $this->epoch) {
-                    unset($this->booksInFlight[$id]);
-                }
-                $deferred->reject($error);
-            },
-        );
-
-        return $deferred->promise();
+                    return $book;
+                },
+            );
+        });
     }
 
     /**
@@ -223,8 +211,10 @@ final class BooksStore
     {
         ++$this->epoch;
         $this->pages->clear();
-        $this->inFlight = [];
         $this->books->clear();
-        $this->booksInFlight = [];
+        // Forgets every open flight slot: a fetch of the doomed generation can
+        // never be joined by the new one (its own settle finds the slot gone
+        // and the identity gate keeps it out of the fresh generation's way).
+        $this->flights->clear();
     }
 }

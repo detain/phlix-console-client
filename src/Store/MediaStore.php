@@ -17,8 +17,8 @@ use Phlix\Console\Api\Dto\MediaItem;
 use Phlix\Console\Api\Dto\MediaPage;
 use Phlix\Console\Api\Dto\MediaRatings;
 use Phlix\Console\Api\MediaQuery;
-use React\Promise\Deferred;
 use React\Promise\PromiseInterface;
+use SugarCraft\Async\AsyncCache;
 use SugarCraft\Core\Util\LruMap;
 
 use function React\Promise\all;
@@ -28,48 +28,48 @@ use function React\Promise\resolve;
  * Caches media pages (keyed by query + paging) and the continue-watching list
  * over the {@see ApiClient} with a short TTL, and serves the library grid's
  * sparse, absolute-index range fetches via {@see ensureRange()}.
+ *
+ * Concurrent-fetch coalescing is driven by the shared sugar-async flight
+ * ledger (finding 019, [S-api-17]): one {@see AsyncCache} handle keyed by
+ * category-prefixed names ('page:', 'letter:', 'item:', 'ratings:',
+ * 'chapters:', 'continue') replaces the per-category hand-rolled Deferred
+ * maps. The ledger never STORES a value — every fresh-generation settle
+ * preempts adoption via invalidate() inside the epoch guard, every failure
+ * releases through the ledger's own identity check — so fetch() behaves as a
+ * pure join-or-load slot. The epoch law below still gates the actual cache
+ * writes: a settle landing after invalidate() must not write the caches of
+ * the new generation.
  */
 final class MediaStore
 {
     /** @var LruMap<mixed> */
     private LruMap $pages;
 
-    /** @var array<string, PromiseInterface<MediaPage>>  page key → in-flight fetch */
-    private array $inFlight = [];
-
     /** @var LruMap<mixed> */
     private LruMap $letterIndexes;
-
-    /** @var array<string, PromiseInterface<LetterIndex>>  cache key → in-flight fetch */
-    private array $letterIndexesInFlight = [];
 
     /** @var LruMap<mixed> */
     private LruMap $items;
 
-    /** @var array<string, PromiseInterface<MediaItem>>  item id → in-flight detail fetch */
-    private array $itemsInFlight = [];
-
     /** @var LruMap<mixed> */
     private LruMap $ratings;
-
-    /** @var array<string, PromiseInterface<MediaRatings>>  item id → in-flight ratings fetch */
-    private array $ratingsInFlight = [];
 
     /** @var LruMap<mixed> */
     private LruMap $chapters;
 
-    /** @var array<string, PromiseInterface<list<Chapter>>>  item id → in-flight chapters fetch */
-    private array $chaptersInFlight = [];
-
     /** @var array{items: list<ContinueWatchingItem>, at: float}|null */
     private ?array $continue = null;
 
-    /** @var PromiseInterface<list<ContinueWatchingItem>>|null  in-flight continue-watching fetch */
-    private ?PromiseInterface $continueInFlight = null;
+    /**
+     * In-flight coalescing ledger for every fetch below (sugar-async
+     * AsyncCache [S-api-17]). Keys are category-prefixed so the same item id
+     * requested as a detail and as chapters never joins the wrong flight.
+     */
+    private readonly AsyncCache $flights;
 
     /**
      * Bumped by {@see invalidate()}. A fetch captures the epoch it started under
-     * and writes the caches (and clears its in-flight slot) only while that epoch
+     * and writes the caches (and releases its flight slot) only while that epoch
      * is still current, so a response that lands after an invalidate (for example
      * from the server the store was just switched away from) is dropped.
      */
@@ -92,6 +92,9 @@ final class MediaStore
         $this->items = LruMap::new(CachePolicy::ITEM_CAPACITY);
         $this->ratings = LruMap::new(CachePolicy::ITEM_CAPACITY);
         $this->chapters = LruMap::new(CachePolicy::ITEM_CAPACITY);
+        // The ledger's TTL/clock never fire: adoption is always preempted
+        // (see class docblock), so the value store stays empty by construction.
+        $this->flights = AsyncCache::new($this->ttl, false, $this->clock);
     }
 
     public function api(): ApiClient
@@ -105,6 +108,7 @@ final class MediaStore
     public function page(MediaQuery $query, bool $force = false): PromiseInterface
     {
         $key = $this->pageKey($query);
+        $flightKey = 'page:' . $key;
         $now = ($this->clock)();
 
         // freshEntry(): checks TTL without promoting, and evicts an expired
@@ -116,35 +120,23 @@ final class MediaStore
         }
 
         // Coalesce concurrent fetches of the same page so a scroll that revisits
-        // an in-flight offset never doubles up the request. Drive a Deferred so
-        // the guard is registered before the inner request can settle (react may
-        // resolve synchronously) and cleared exactly once.
-        if (isset($this->inFlight[$key])) {
-            return $this->inFlight[$key];
-        }
+        // an in-flight offset never doubles up the request: the ledger slot is
+        // begun before the request runs (react may settle synchronously) and
+        // released exactly once on settle [S-api-17].
+        return $this->flights->fetch($flightKey, function () use ($query, $key, $flightKey, $now): PromiseInterface {
+            $epoch = $this->epoch;
 
-        /** @var Deferred<MediaPage> $deferred */
-        $deferred = new Deferred();
-        $this->inFlight[$key] = $deferred->promise();
+            return $this->api->media($query)->then(
+                function (MediaPage $page) use ($key, $flightKey, $now, $epoch): MediaPage {
+                    if ($epoch === $this->epoch) {
+                        $this->pages->put($key, ['page' => $page, 'at' => $now]);
+                        $this->flights->invalidate($flightKey);
+                    }
 
-        $epoch = $this->epoch;
-        $this->api->media($query)->then(
-            function (MediaPage $page) use ($key, $now, $epoch, $deferred): void {
-                if ($epoch === $this->epoch) {
-                    $this->pages->put($key, ['page' => $page, 'at' => $now]);
-                    unset($this->inFlight[$key]);
-                }
-                $deferred->resolve($page);
-            },
-            function (\Throwable $error) use ($key, $epoch, $deferred): void {
-                if ($epoch === $this->epoch) {
-                    unset($this->inFlight[$key]);
-                }
-                $deferred->reject($error);
-            },
-        );
-
-        return $deferred->promise();
+                    return $page;
+                },
+            );
+        });
     }
 
     /**
@@ -156,6 +148,7 @@ final class MediaStore
      */
     public function item(string $id, bool $force = false): PromiseInterface
     {
+        $flightKey = 'item:' . $id;
         $now = ($this->clock)();
 
         $entry = CachePolicy::freshEntry($this->items, $id, $now, $this->ttl, $force);
@@ -164,32 +157,20 @@ final class MediaStore
             return resolve($entry['item']);
         }
 
-        if (isset($this->itemsInFlight[$id])) {
-            return $this->itemsInFlight[$id];
-        }
+        return $this->flights->fetch($flightKey, function () use ($id, $flightKey, $now): PromiseInterface {
+            $epoch = $this->epoch;
 
-        /** @var Deferred<MediaItem> $deferred */
-        $deferred = new Deferred();
-        $this->itemsInFlight[$id] = $deferred->promise();
+            return $this->api->mediaItem($id)->then(
+                function (MediaItem $item) use ($id, $flightKey, $now, $epoch): MediaItem {
+                    if ($epoch === $this->epoch) {
+                        $this->items->put($id, ['item' => $item, 'at' => $now]);
+                        $this->flights->invalidate($flightKey);
+                    }
 
-        $epoch = $this->epoch;
-        $this->api->mediaItem($id)->then(
-            function (MediaItem $item) use ($id, $now, $epoch, $deferred): void {
-                if ($epoch === $this->epoch) {
-                    $this->items->put($id, ['item' => $item, 'at' => $now]);
-                    unset($this->itemsInFlight[$id]);
-                }
-                $deferred->resolve($item);
-            },
-            function (\Throwable $error) use ($id, $epoch, $deferred): void {
-                if ($epoch === $this->epoch) {
-                    unset($this->itemsInFlight[$id]);
-                }
-                $deferred->reject($error);
-            },
-        );
-
-        return $deferred->promise();
+                    return $item;
+                },
+            );
+        });
     }
 
     /**
@@ -200,6 +181,7 @@ final class MediaStore
      */
     public function ratings(string $id, bool $force = false): PromiseInterface
     {
+        $flightKey = 'ratings:' . $id;
         $now = ($this->clock)();
 
         $entry = CachePolicy::freshEntry($this->ratings, $id, $now, $this->ttl, $force);
@@ -208,32 +190,20 @@ final class MediaStore
             return resolve($entry['ratings']);
         }
 
-        if (isset($this->ratingsInFlight[$id])) {
-            return $this->ratingsInFlight[$id];
-        }
+        return $this->flights->fetch($flightKey, function () use ($id, $flightKey, $now): PromiseInterface {
+            $epoch = $this->epoch;
 
-        /** @var Deferred<MediaRatings> $deferred */
-        $deferred = new Deferred();
-        $this->ratingsInFlight[$id] = $deferred->promise();
+            return $this->api->mediaRatings($id)->then(
+                function (MediaRatings $mediaRatings) use ($id, $flightKey, $now, $epoch): MediaRatings {
+                    if ($epoch === $this->epoch) {
+                        $this->ratings->put($id, ['ratings' => $mediaRatings, 'at' => $now]);
+                        $this->flights->invalidate($flightKey);
+                    }
 
-        $epoch = $this->epoch;
-        $this->api->mediaRatings($id)->then(
-            function (MediaRatings $mediaRatings) use ($id, $now, $epoch, $deferred): void {
-                if ($epoch === $this->epoch) {
-                    $this->ratings->put($id, ['ratings' => $mediaRatings, 'at' => $now]);
-                    unset($this->ratingsInFlight[$id]);
-                }
-                $deferred->resolve($mediaRatings);
-            },
-            function (\Throwable $error) use ($id, $epoch, $deferred): void {
-                if ($epoch === $this->epoch) {
-                    unset($this->ratingsInFlight[$id]);
-                }
-                $deferred->reject($error);
-            },
-        );
-
-        return $deferred->promise();
+                    return $mediaRatings;
+                },
+            );
+        });
     }
 
     /**
@@ -244,6 +214,7 @@ final class MediaStore
      */
     public function chapters(string $id, bool $force = false): PromiseInterface
     {
+        $flightKey = 'chapters:' . $id;
         $now = ($this->clock)();
 
         $entry = CachePolicy::freshEntry($this->chapters, $id, $now, $this->ttl, $force);
@@ -252,32 +223,20 @@ final class MediaStore
             return resolve($entry['chapters']);
         }
 
-        if (isset($this->chaptersInFlight[$id])) {
-            return $this->chaptersInFlight[$id];
-        }
+        return $this->flights->fetch($flightKey, function () use ($id, $flightKey, $now): PromiseInterface {
+            $epoch = $this->epoch;
 
-        /** @var Deferred<list<Chapter>> $deferred */
-        $deferred = new Deferred();
-        $this->chaptersInFlight[$id] = $deferred->promise();
+            return $this->api->mediaChapters($id)->then(
+                function (array $chapters) use ($id, $flightKey, $now, $epoch): array {
+                    if ($epoch === $this->epoch) {
+                        $this->chapters->put($id, ['chapters' => $chapters, 'at' => $now]);
+                        $this->flights->invalidate($flightKey);
+                    }
 
-        $epoch = $this->epoch;
-        $this->api->mediaChapters($id)->then(
-            function (array $chapters) use ($id, $now, $epoch, $deferred): void {
-                if ($epoch === $this->epoch) {
-                    $this->chapters->put($id, ['chapters' => $chapters, 'at' => $now]);
-                    unset($this->chaptersInFlight[$id]);
-                }
-                $deferred->resolve($chapters);
-            },
-            function (\Throwable $error) use ($id, $epoch, $deferred): void {
-                if ($epoch === $this->epoch) {
-                    unset($this->chaptersInFlight[$id]);
-                }
-                $deferred->reject($error);
-            },
-        );
-
-        return $deferred->promise();
+                    return $chapters;
+                },
+            );
+        });
     }
 
     /**
@@ -343,6 +302,7 @@ final class MediaStore
     public function letterIndex(MediaQuery $query, bool $force = false): PromiseInterface
     {
         $key = $query->cacheKey();
+        $flightKey = 'letter:' . $key;
         $now = ($this->clock)();
 
         $entry = CachePolicy::freshEntry($this->letterIndexes, $key, $now, $this->ttl, $force);
@@ -351,32 +311,20 @@ final class MediaStore
             return resolve($entry['index']);
         }
 
-        if (isset($this->letterIndexesInFlight[$key])) {
-            return $this->letterIndexesInFlight[$key];
-        }
+        return $this->flights->fetch($flightKey, function () use ($query, $key, $flightKey, $now): PromiseInterface {
+            $epoch = $this->epoch;
 
-        /** @var Deferred<LetterIndex> $deferred */
-        $deferred = new Deferred();
-        $this->letterIndexesInFlight[$key] = $deferred->promise();
+            return $this->api->letterIndex($query)->then(
+                function (LetterIndex $index) use ($key, $flightKey, $now, $epoch): LetterIndex {
+                    if ($epoch === $this->epoch) {
+                        $this->letterIndexes->put($key, ['index' => $index, 'at' => $now]);
+                        $this->flights->invalidate($flightKey);
+                    }
 
-        $epoch = $this->epoch;
-        $this->api->letterIndex($query)->then(
-            function (LetterIndex $index) use ($key, $now, $epoch, $deferred): void {
-                if ($epoch === $this->epoch) {
-                    $this->letterIndexes->put($key, ['index' => $index, 'at' => $now]);
-                    unset($this->letterIndexesInFlight[$key]);
-                }
-                $deferred->resolve($index);
-            },
-            function (\Throwable $error) use ($key, $epoch, $deferred): void {
-                if ($epoch === $this->epoch) {
-                    unset($this->letterIndexesInFlight[$key]);
-                }
-                $deferred->reject($error);
-            },
-        );
-
-        return $deferred->promise();
+                    return $index;
+                },
+            );
+        });
     }
 
     /**
@@ -396,49 +344,35 @@ final class MediaStore
             return resolve($this->continue['items']);
         }
 
-        if ($this->continueInFlight !== null) {
-            return $this->continueInFlight;
-        }
+        return $this->flights->fetch('continue', function () use ($now): PromiseInterface {
+            $epoch = $this->epoch;
 
-        /** @var Deferred<list<ContinueWatchingItem>> $deferred */
-        $deferred = new Deferred();
-        $this->continueInFlight = $deferred->promise();
+            return $this->api->continueWatching()->then(
+                function (array $items) use ($now, $epoch): array {
+                    if ($epoch === $this->epoch) {
+                        $this->continue = ['items' => $items, 'at' => $now];
+                        $this->flights->invalidate('continue');
+                    }
 
-        $epoch = $this->epoch;
-        $this->api->continueWatching()->then(
-            function (array $items) use ($now, $epoch, $deferred): void {
-                if ($epoch === $this->epoch) {
-                    $this->continue = ['items' => $items, 'at' => $now];
-                    $this->continueInFlight = null;
-                }
-                $deferred->resolve($items);
-            },
-            function (\Throwable $error) use ($epoch, $deferred): void {
-                if ($epoch === $this->epoch) {
-                    $this->continueInFlight = null;
-                }
-                $deferred->reject($error);
-            },
-        );
-
-        return $deferred->promise();
+                    return $items;
+                },
+            );
+        });
     }
 
     public function invalidate(): void
     {
         ++$this->epoch;
         $this->pages->clear();
-        $this->inFlight = [];
         $this->letterIndexes->clear();
-        $this->letterIndexesInFlight = [];
         $this->items->clear();
-        $this->itemsInFlight = [];
         $this->ratings->clear();
-        $this->ratingsInFlight = [];
         $this->chapters->clear();
-        $this->chaptersInFlight = [];
         $this->continue = null;
-        $this->continueInFlight = null;
+        // Forgets every open flight slot: a fetch of the doomed generation can
+        // never be joined by the new one (its own settle finds the slot gone
+        // and the identity gate keeps it out of the fresh generation's way).
+        $this->flights->clear();
     }
 
     private function pageKey(MediaQuery $query): string

@@ -19,6 +19,7 @@
         "react/http": "^1.11",
         "react/promise": "^3.3",
         "react/promise-timer": "^1.11",
+        "sugarcraft/sugar-async": "dev-master",
         "sugarcraft/sugar-core": "dev-master",
         "sugarcraft/sugar-focus": "dev-master",
         "sugarcraft/sugar-forms": "dev-master",

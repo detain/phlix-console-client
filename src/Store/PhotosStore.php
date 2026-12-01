@@ -13,8 +13,8 @@ use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\Photo;
 use Phlix\Console\Api\Dto\PhotoAlbum;
 use Phlix\Console\Api\Dto\PhotoAlbumPage;
-use React\Promise\Deferred;
 use React\Promise\PromiseInterface;
+use SugarCraft\Async\AsyncCache;
 use SugarCraft\Core\Util\LruMap;
 
 use function React\Promise\all;
@@ -28,33 +28,38 @@ use function React\Promise\resolve;
  * even a large library scrolls smoothly.
  *
  * Also caches single photo details via {@see photo()}.
+ *
+ * Concurrent-fetch coalescing is driven by the shared sugar-async flight
+ * ledger (finding 019, [S-api-17]): one {@see AsyncCache} handle keyed by
+ * category-prefixed names ('page:', 'albums:', 'albums-force:', 'photo:')
+ * replaces the four hand-rolled Deferred maps. The ledger never STORES a
+ * value — every fresh-epoch settle preempts adoption via invalidate() inside
+ * the epoch guard, every failure releases through the ledger's own identity
+ * check — so fetch() behaves as a pure join-or-load slot. The epoch law
+ * still gates the actual cache writes: a settle landing after invalidate()
+ * must not write the new generation's caches.
  */
 final class PhotosStore
 {
     /** @var LruMap<mixed> */
     private LruMap $pages;
 
-    /** @var array<string, PromiseInterface<PhotoAlbumPage>>  page key → in-flight fetch */
-    private array $inFlight = [];
-
-    /** @var array<string, PromiseInterface<list<PhotoAlbum>>>  libraryId → in-flight album fetch */
-    private array $albumsInFlight = [];
-
-    /** @var array<string, PromiseInterface<list<PhotoAlbum>>>  libraryId → in-flight forced album fetch */
-    private array $albumsForceInFlight = [];
-
     /** @var LruMap<mixed> */
     private LruMap $photos;
-
-    /** @var array<string, PromiseInterface<Photo>>  photo id → in-flight detail fetch */
-    private array $photosInFlight = [];
 
     /** @var \Closure(): float */
     private readonly \Closure $clock;
 
     /**
+     * In-flight coalescing ledger for the page, album-list, forced-album and
+     * photo-detail fetches (sugar-async AsyncCache [S-api-17]). Keys are
+     * category-prefixed so an album-chain slot never joins a page flight.
+     */
+    private readonly AsyncCache $flights;
+
+    /**
      * Bumped by {@see invalidate()}. A fetch captures the epoch it started under
-     * and writes the caches (and clears its in-flight slot) only while that epoch
+     * and writes the caches (and releases its flight slot) only while that epoch
      * is still current, so a response that lands after an invalidate (for example
      * from the server the store was just switched away from) is dropped.
      */
@@ -73,6 +78,9 @@ final class PhotosStore
         $this->clock = $clock ?? static fn (): float => microtime(true);
         $this->pages = LruMap::new(CachePolicy::PAGE_CAPACITY);
         $this->photos = LruMap::new(CachePolicy::ITEM_CAPACITY);
+        // The ledger's TTL/clock never fire: adoption is always preempted
+        // (see class docblock), so the value store stays empty by construction.
+        $this->flights = AsyncCache::new($this->ttl, false, $this->clock);
     }
 
     /**
@@ -133,33 +141,26 @@ final class PhotosStore
             return $this->albumsForce($libraryId);
         }
 
-        if (isset($this->albumsInFlight[$libraryId])) {
-            return $this->albumsInFlight[$libraryId];
-        }
+        $flightKey = 'albums:' . $libraryId;
 
-        $epoch = $this->epoch;
-        $promise = $this->page($libraryId, 0, self::DEFAULT_LIMIT)->then(
-            static fn (PhotoAlbumPage $page): array => $page->albums,
-        );
-        $this->albumsInFlight[$libraryId] = $promise;
+        // The chain slot rides on page()'s own flight (the page fetch below
+        // joins an in-flight page rather than doubling it); the release and
+        // the map happen in the ledger loader's success arm, epoch-guarded so
+        // a settle that lands after an invalidate never frees a fresh
+        // generation's slot [S-api-17].
+        return $this->flights->fetch($flightKey, function () use ($libraryId, $flightKey): PromiseInterface {
+            $epoch = $this->epoch;
 
-        // Clear the in-flight entry once the promise settles — but only while
-        // the epoch this call started under is still current, so a settle that
-        // lands after an invalidate never frees a fresh generation's slot.
-        $promise->then(
-            function () use ($libraryId, $epoch): void {
-                if ($epoch === $this->epoch) {
-                    unset($this->albumsInFlight[$libraryId]);
-                }
-            },
-            function () use ($libraryId, $epoch): void {
-                if ($epoch === $this->epoch) {
-                    unset($this->albumsInFlight[$libraryId]);
-                }
-            },
-        );
+            return $this->page($libraryId, 0, self::DEFAULT_LIMIT)->then(
+                function (PhotoAlbumPage $page) use ($flightKey, $epoch): array {
+                    if ($epoch === $this->epoch) {
+                        $this->flights->invalidate($flightKey);
+                    }
 
-        return $promise;
+                    return $page->albums;
+                },
+            );
+        });
     }
 
     /**
@@ -170,31 +171,23 @@ final class PhotosStore
      */
     private function albumsForce(string $libraryId): PromiseInterface
     {
-        if (isset($this->albumsForceInFlight[$libraryId])) {
-            return $this->albumsForceInFlight[$libraryId];
-        }
+        $flightKey = 'albums-force:' . $libraryId;
 
-        /** @var Deferred<list<PhotoAlbum>> $deferred */
-        $deferred = new Deferred();
-        $this->albumsForceInFlight[$libraryId] = $deferred->promise();
-        $epoch = $this->epoch;
+        return $this->flights->fetch($flightKey, function () use ($libraryId, $flightKey): PromiseInterface {
+            $epoch = $this->epoch;
 
-        $this->api->photoAlbums($libraryId, self::DEFAULT_LIMIT, 0)->then(
-            function (PhotoAlbumPage $page) use ($libraryId, $epoch, $deferred): void {
-                if ($epoch === $this->epoch) {
-                    unset($this->albumsForceInFlight[$libraryId]);
-                }
-                $deferred->resolve($page->albums);
-            },
-            function (\Throwable $error) use ($libraryId, $epoch, $deferred): void {
-                if ($epoch === $this->epoch) {
-                    unset($this->albumsForceInFlight[$libraryId]);
-                }
-                $deferred->reject($error);
-            },
-        );
+            return $this->api->photoAlbums($libraryId, self::DEFAULT_LIMIT, 0)->then(
+                function (PhotoAlbumPage $page) use ($flightKey, $epoch): array {
+                    // Forced fetches never write the page cache — the slot
+                    // release alone is epoch-guarded.
+                    if ($epoch === $this->epoch) {
+                        $this->flights->invalidate($flightKey);
+                    }
 
-        return $deferred->promise();
+                    return $page->albums;
+                },
+            );
+        });
     }
 
     /**
@@ -203,6 +196,7 @@ final class PhotosStore
     private function page(string $libraryId, int $offset, int $limit): PromiseInterface
     {
         $key = "{$libraryId}:{$offset}:{$limit}";
+        $flightKey = 'page:' . $key;
         $now = ($this->clock)();
 
         $entry = CachePolicy::freshEntry($this->pages, $key, $now, $this->ttl);
@@ -211,32 +205,20 @@ final class PhotosStore
             return resolve($entry['page']);
         }
 
-        if (isset($this->inFlight[$key])) {
-            return $this->inFlight[$key];
-        }
+        return $this->flights->fetch($flightKey, function () use ($libraryId, $offset, $limit, $key, $flightKey, $now): PromiseInterface {
+            $epoch = $this->epoch;
 
-        /** @var Deferred<PhotoAlbumPage> $deferred */
-        $deferred = new Deferred();
-        $this->inFlight[$key] = $deferred->promise();
-        $epoch = $this->epoch;
+            return $this->api->photoAlbums($libraryId, $limit, $offset)->then(
+                function (PhotoAlbumPage $page) use ($key, $flightKey, $now, $epoch): PhotoAlbumPage {
+                    if ($epoch === $this->epoch) {
+                        $this->pages->put($key, ['page' => $page, 'at' => $now]);
+                        $this->flights->invalidate($flightKey);
+                    }
 
-        $this->api->photoAlbums($libraryId, $limit, $offset)->then(
-            function (PhotoAlbumPage $page) use ($key, $now, $epoch, $deferred): void {
-                if ($epoch === $this->epoch) {
-                    $this->pages->put($key, ['page' => $page, 'at' => $now]);
-                    unset($this->inFlight[$key]);
-                }
-                $deferred->resolve($page);
-            },
-            function (\Throwable $error) use ($key, $epoch, $deferred): void {
-                if ($epoch === $this->epoch) {
-                    unset($this->inFlight[$key]);
-                }
-                $deferred->reject($error);
-            },
-        );
-
-        return $deferred->promise();
+                    return $page;
+                },
+            );
+        });
     }
 
     /**
@@ -247,6 +229,7 @@ final class PhotosStore
      */
     public function photo(string $id, bool $force = false): PromiseInterface
     {
+        $flightKey = 'photo:' . $id;
         $now = ($this->clock)();
 
         $entry = CachePolicy::freshEntry($this->photos, $id, $now, $this->ttl, $force);
@@ -255,46 +238,32 @@ final class PhotosStore
             return resolve($entry['photo']);
         }
 
-        if (isset($this->photosInFlight[$id])) {
-            return $this->photosInFlight[$id];
-        }
+        return $this->flights->fetch($flightKey, function () use ($id, $flightKey, $now): PromiseInterface {
+            $epoch = $this->epoch;
 
-        /** @var Deferred<Photo> $deferred */
-        $deferred = new Deferred();
-        $this->photosInFlight[$id] = $deferred->promise();
-        $epoch = $this->epoch;
+            return $this->api->photo($id)->then(
+                function (Photo $photo) use ($id, $flightKey, $now, $epoch): Photo {
+                    if ($epoch === $this->epoch) {
+                        $this->photos->put($id, ['photo' => $photo, 'at' => $now]);
+                        $this->flights->invalidate($flightKey);
+                    }
 
-        $this->api->photo($id)->then(
-            function (Photo $photo) use ($id, $now, $epoch, $deferred): void {
-                if ($epoch === $this->epoch) {
-                    $this->photos->put($id, ['photo' => $photo, 'at' => $now]);
-                    unset($this->photosInFlight[$id]);
-                }
-                $deferred->resolve($photo);
-            },
-            function (\Throwable $error) use ($id, $epoch, $deferred): void {
-                if ($epoch === $this->epoch) {
-                    unset($this->photosInFlight[$id]);
-                }
-                $deferred->reject($error);
-            },
-        );
-
-        return $deferred->promise();
+                    return $photo;
+                },
+            );
+        });
     }
 
     public function invalidate(): void
     {
         ++$this->epoch;
         $this->pages->clear();
-        $this->inFlight = [];
-        // The album-list slots chain off page() and the forced slot drives its
-        // own request: a stale settle under a later epoch is dropped by the
-        // guards, so both must be cleared here or the next call would coalesce
-        // onto the dead promise forever.
-        $this->albumsInFlight = [];
-        $this->albumsForceInFlight = [];
         $this->photos->clear();
-        $this->photosInFlight = [];
+        // Forgets every open flight slot — including the album-list slots that
+        // chain off page() and the forced slot that drives its own request: a
+        // stale settle under a later epoch is dropped by the guards, so all
+        // must be cleared here or the next call would coalesce onto the dead
+        // promise forever.
+        $this->flights->clear();
     }
 }

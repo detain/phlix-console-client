@@ -11,27 +11,38 @@ namespace Phlix\Console\Store;
 
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\MediaPage;
-use React\Promise\Deferred;
 use React\Promise\PromiseInterface;
+use SugarCraft\Async\AsyncCache;
 
 use function React\Promise\resolve;
 
 /**
- * Caches the user's favorites page from {@see ApiClient::favorites()} with a
- * short TTL and de-duplicates concurrent fetches via an in-flight Deferred.
+ * Caches the first page of favorites for {@see FavoritesScreen} for the
+ * store's TTL, with the same short de-duplication window the browse screens
+ * use over in {@see MediaStore} — the favorites screen is re-entered on every
+ * navigation and its first page rendered from a cold cache is visibly slow.
+ *
+ * Concurrent-fetch coalescing is driven by the shared sugar-async flight
+ * ledger (finding 020's family, [S-api-17]): one {@see AsyncCache} handle
+ * replaces the hand-rolled Deferred slot. The ledger never STORES a value —
+ * every fresh-epoch settle preempts adoption via invalidate() inside the
+ * epoch guard, every failure releases through the ledger's own identity
+ * check — so fetch() behaves as a pure join-or-load slot.
  */
 final class FavoritesStore
 {
     /** @var array{page: MediaPage, at: float}|null */
     private ?array $cache = null;
 
-    /** @var PromiseInterface<MediaPage>|null */
-    private ?PromiseInterface $inFlight = null;
+    /** In-flight coalescing ledger for the single favorites slot (sugar-async AsyncCache [S-api-17]). */
+    private readonly AsyncCache $flights;
 
     /**
-     * Bumped by {@see invalidate()}. A fetch captures the epoch it started under
-     * and writes the cache (and clears its in-flight slot) only while that epoch
-     * is still current, so a response that lands after an invalidate is dropped.
+     * Bumped by {@see invalidate()}; a fetch captures the epoch it started
+     * under and writes its cache (and releases its flight slot) only while
+     * that epoch is still current, so a response that lands after an
+     * invalidate (for example from the server the store was just switched
+     * away from) is dropped.
      */
     private int $epoch = 0;
 
@@ -47,6 +58,9 @@ final class FavoritesStore
         ?\Closure $clock = null,
     ) {
         $this->clock = $clock ?? static fn (): float => microtime(true);
+        // The ledger's TTL/clock never fire: adoption is always preempted
+        // (see class docblock), so the value store stays empty by construction.
+        $this->flights = AsyncCache::new($this->ttl, false, $this->clock);
     }
 
     public function api(): ApiClient
@@ -55,54 +69,39 @@ final class FavoritesStore
     }
 
     /**
-     * Fetch the favorites page, serving from cache if fresh or coalescing
-     * concurrent requests into a single HTTP call.
-     *
      * @return PromiseInterface<MediaPage>
      */
     public function page(bool $force = false): PromiseInterface
     {
         $now = ($this->clock)();
-
         if (!$force && $this->cache !== null && ($now - $this->cache['at']) < $this->ttl) {
             return resolve($this->cache['page']);
         }
 
-        if ($this->inFlight !== null) {
-            return $this->inFlight;
-        }
+        // Single-slot store: one constant ledger key.
+        return $this->flights->fetch('favorites', function () use ($now): PromiseInterface {
+            $epoch = $this->epoch;
 
-        /** @var Deferred<MediaPage> $deferred */
-        $deferred = new Deferred();
-        $this->inFlight = $deferred->promise();
+            return $this->api->favorites()->then(
+                function (MediaPage $page) use ($now, $epoch): MediaPage {
+                    if ($epoch === $this->epoch) {
+                        $this->cache = ['page' => $page, 'at' => $now];
+                        $this->flights->invalidate('favorites');
+                    }
 
-        $epoch = $this->epoch;
-        $this->api->favorites()->then(
-            function (MediaPage $page) use ($now, $epoch, $deferred): void {
-                if ($epoch === $this->epoch) {
-                    $this->cache = ['page' => $page, 'at' => $now];
-                    $this->inFlight = null;
-                }
-                $deferred->resolve($page);
-            },
-            function (\Throwable $error) use ($epoch, $deferred): void {
-                if ($epoch === $this->epoch) {
-                    $this->inFlight = null;
-                }
-                $deferred->reject($error);
-            },
-        );
-
-        return $deferred->promise();
+                    return $page;
+                },
+            );
+        });
     }
 
-    /**
-     * Invalidate the cached favorites page so the next request fetches fresh data.
-     */
     public function invalidate(): void
     {
         ++$this->epoch;
         $this->cache = null;
-        $this->inFlight = null;
+        // Forgets the open flight slot: a fetch of the doomed generation can
+        // never be joined by the new one (its own settle finds the slot gone
+        // and the identity gate keeps it out of the fresh generation's way).
+        $this->flights->clear();
     }
 }

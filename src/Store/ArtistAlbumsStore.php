@@ -11,8 +11,8 @@ namespace Phlix\Console\Store;
 
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\AlbumPage;
-use React\Promise\Deferred;
 use React\Promise\PromiseInterface;
+use SugarCraft\Async\AsyncCache;
 use SugarCraft\Core\Util\LruMap;
 
 use function React\Promise\all;
@@ -22,21 +22,27 @@ use function React\Promise\resolve;
  * Caches music album pages filtered by a specific artist, over the
  * {@see ApiClient} with a short TTL, de-duplicating concurrent fetches.
  * Uses the same paging/sparse-array idiom as {@see MusicStore}.
+ *
+ * Coalescing runs on the shared sugar-async flight ledger (finding 019,
+ * [S-api-17]): the {@see AsyncCache} handle never stores a value (every
+ * fresh-generation settle preempts adoption under the epoch guard, failures
+ * release via its identity check), so it acts as a pure join-or-load slot
+ * store while the epoch law below still gates the actual cache writes.
  */
 final class ArtistAlbumsStore
 {
     /** @var LruMap<mixed> */
     private LruMap $pages;
 
-    /** @var array<string, PromiseInterface<AlbumPage>> In-flight page fetches, keyed by offset. */
-    private array $inFlight = [];
-
     /** @var \Closure(): float */
     private readonly \Closure $clock;
 
+    /** In-flight coalescing ledger for page fetches (sugar-async [S-api-17]). */
+    private readonly AsyncCache $flights;
+
     /**
      * Bumped by {@see invalidate()}. A fetch captures the epoch it started under
-     * and writes the caches (and clears its in-flight slot) only while that epoch
+     * and writes the caches (and releases its flight slot) only while that epoch
      * is still current, so a response that lands after an invalidate (for example
      * from the server the store was just switched away from) is dropped.
      */
@@ -55,6 +61,9 @@ final class ArtistAlbumsStore
     ) {
         $this->clock = $clock ?? static fn (): float => microtime(true);
         $this->pages = LruMap::new(CachePolicy::PAGE_CAPACITY);
+        // The ledger's TTL/clock never fire: adoption is always preempted
+        // (see class docblock), so the value store stays empty by construction.
+        $this->flights = AsyncCache::new($this->ttl, false, $this->clock);
     }
 
     /**
@@ -107,6 +116,7 @@ final class ArtistAlbumsStore
     private function page(int $offset, int $limit): PromiseInterface
     {
         $key = "{$offset}:{$limit}";
+        $flightKey = 'page:' . $key;
         $now = ($this->clock)();
 
         $entry = CachePolicy::freshEntry($this->pages, $key, $now, $this->ttl);
@@ -115,38 +125,28 @@ final class ArtistAlbumsStore
             return resolve($entry['page']);
         }
 
-        if (isset($this->inFlight[$key])) {
-            return $this->inFlight[$key];
-        }
+        return $this->flights->fetch($flightKey, function () use ($offset, $limit, $key, $flightKey, $now): PromiseInterface {
+            $epoch = $this->epoch;
 
-        /** @var Deferred<AlbumPage> $deferred */
-        $deferred = new Deferred();
-        $this->inFlight[$key] = $deferred->promise();
-        $epoch = $this->epoch;
+            return $this->api->musicAlbums($limit, $offset, $this->artistName)->then(
+                function (AlbumPage $page) use ($key, $flightKey, $now, $epoch): AlbumPage {
+                    if ($epoch === $this->epoch) {
+                        $this->pages->put($key, ['page' => $page, 'at' => $now]);
+                        $this->flights->invalidate($flightKey);
+                    }
 
-        $this->api->musicAlbums($limit, $offset, $this->artistName)->then(
-            function (AlbumPage $page) use ($key, $now, $epoch, $deferred): void {
-                if ($epoch === $this->epoch) {
-                    $this->pages->put($key, ['page' => $page, 'at' => $now]);
-                    unset($this->inFlight[$key]);
-                }
-                $deferred->resolve($page);
-            },
-            function (\Throwable $error) use ($key, $epoch, $deferred): void {
-                if ($epoch === $this->epoch) {
-                    unset($this->inFlight[$key]);
-                }
-                $deferred->reject($error);
-            },
-        );
-
-        return $deferred->promise();
+                    return $page;
+                },
+            );
+        });
     }
 
     public function invalidate(): void
     {
         ++$this->epoch;
         $this->pages->clear();
-        $this->inFlight = [];
+        // Forgets every open flight slot so the new generation can never join
+        // a doomed fetch (see class docblock).
+        $this->flights->clear();
     }
 }

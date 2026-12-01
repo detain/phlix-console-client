@@ -14,8 +14,8 @@ use Phlix\Console\Api\Dto\Audiobook;
 use Phlix\Console\Api\Dto\AudiobookChapter;
 use Phlix\Console\Api\Dto\AudiobookPage;
 use Phlix\Console\Api\Dto\AudiobookProgress;
-use React\Promise\Deferred;
 use React\Promise\PromiseInterface;
+use SugarCraft\Async\AsyncCache;
 use SugarCraft\Core\Util\LruMap;
 
 use function React\Promise\all;
@@ -32,33 +32,42 @@ use function React\Promise\resolve;
  * carries no total, so a known item count is passed to {@see ensureRange()}
  * purely to clamp the window (0 means "unknown"). Progress is never cached
  * (it must always be read fresh).
+ *
+ * Concurrent-fetch coalescing is driven by the shared sugar-async flight
+ * ledger (finding 019, [S-api-17]): one {@see AsyncCache} handle keyed by
+ * category-prefixed names ('page:', 'audiobook:', 'chapters:') replaces the
+ * three hand-rolled Deferred maps. The ledger never STORES a value — every
+ * fresh-epoch settle preempts adoption via invalidate() inside the epoch
+ * guard, every failure releases through the ledger's own identity check — so
+ * fetch() behaves as a pure join-or-load slot. The epoch law below still
+ * gates the actual cache writes: a settle landing after invalidate() must
+ * not write the caches of the new generation.
  */
 final class AudiobooksStore
 {
     /** @var LruMap<mixed> */
     private LruMap $pages;
 
-    /** @var array<string, PromiseInterface<AudiobookPage>>  page key → in-flight fetch */
-    private array $inFlight = [];
-
     /** @var LruMap<mixed> */
     private LruMap $audiobooks;
 
-    /** @var array<string, PromiseInterface<Audiobook>>  id → in-flight detail fetch */
-    private array $audiobooksInFlight = [];
-
     /** @var LruMap<mixed> */
     private LruMap $chapters;
-
-    /** @var array<string, PromiseInterface<list<AudiobookChapter>>>  id → in-flight chapters fetch */
-    private array $chaptersInFlight = [];
 
     /** @var \Closure(): float */
     private readonly \Closure $clock;
 
     /**
+     * In-flight coalescing ledger for the page, detail and chapter fetches
+     * (sugar-async AsyncCache [S-api-17]). Keys are category-prefixed so the
+     * same id requested as a detail and as chapters never joins the wrong
+     * flight.
+     */
+    private readonly AsyncCache $flights;
+
+    /**
      * Bumped by {@see invalidate()}. A fetch captures the epoch it started under
-     * and writes the caches (and clears its in-flight slot) only while that epoch
+     * and writes the caches (and releases its flight slot) only while that epoch
      * is still current, so a response that lands after an invalidate (for example
      * from the server the store was just switched away from) is dropped.
      */
@@ -76,6 +85,9 @@ final class AudiobooksStore
         $this->pages = LruMap::new(CachePolicy::PAGE_CAPACITY);
         $this->audiobooks = LruMap::new(CachePolicy::ITEM_CAPACITY);
         $this->chapters = LruMap::new(CachePolicy::ITEM_CAPACITY);
+        // The ledger's TTL/clock never fire: adoption is always preempted
+        // (see class docblock), so the value store stays empty by construction.
+        $this->flights = AsyncCache::new($this->ttl, false, $this->clock);
     }
 
     /**
@@ -88,6 +100,7 @@ final class AudiobooksStore
     public function page(?string $libraryId, int $limit, int $offset, bool $force = false): PromiseInterface
     {
         $key = ($libraryId ?? '') . '|' . $limit . '|' . $offset;
+        $flightKey = 'page:' . $key;
         $now = ($this->clock)();
 
         $entry = CachePolicy::freshEntry($this->pages, $key, $now, $this->ttl, $force);
@@ -96,35 +109,23 @@ final class AudiobooksStore
             return resolve($entry['page']);
         }
 
-        // Coalesce concurrent fetches of the same page. Drive a Deferred so the
-        // guard is registered before the inner request can settle (react may
-        // resolve synchronously) and cleared exactly once on settle/reject.
-        if (isset($this->inFlight[$key])) {
-            return $this->inFlight[$key];
-        }
+        // Coalesce concurrent fetches of the same page: the ledger slot is
+        // begun before the request runs (react may settle synchronously) and
+        // released exactly once on settle [S-api-17].
+        return $this->flights->fetch($flightKey, function () use ($libraryId, $limit, $offset, $key, $flightKey, $now): PromiseInterface {
+            $epoch = $this->epoch;
 
-        /** @var Deferred<AudiobookPage> $deferred */
-        $deferred = new Deferred();
-        $this->inFlight[$key] = $deferred->promise();
-        $epoch = $this->epoch;
+            return $this->api->audiobooks($libraryId, $limit, $offset)->then(
+                function (AudiobookPage $page) use ($key, $flightKey, $now, $epoch): AudiobookPage {
+                    if ($epoch === $this->epoch) {
+                        $this->pages->put($key, ['page' => $page, 'at' => $now]);
+                        $this->flights->invalidate($flightKey);
+                    }
 
-        $this->api->audiobooks($libraryId, $limit, $offset)->then(
-            function (AudiobookPage $page) use ($key, $now, $epoch, $deferred): void {
-                if ($epoch === $this->epoch) {
-                    $this->pages->put($key, ['page' => $page, 'at' => $now]);
-                    unset($this->inFlight[$key]);
-                }
-                $deferred->resolve($page);
-            },
-            function (\Throwable $error) use ($key, $epoch, $deferred): void {
-                if ($epoch === $this->epoch) {
-                    unset($this->inFlight[$key]);
-                }
-                $deferred->reject($error);
-            },
-        );
-
-        return $deferred->promise();
+                    return $page;
+                },
+            );
+        });
     }
 
     /**
@@ -194,6 +195,7 @@ final class AudiobooksStore
      */
     public function audiobook(string $id, bool $force = false): PromiseInterface
     {
+        $flightKey = 'audiobook:' . $id;
         $now = ($this->clock)();
 
         $entry = CachePolicy::freshEntry($this->audiobooks, $id, $now, $this->ttl, $force);
@@ -202,32 +204,20 @@ final class AudiobooksStore
             return resolve($entry['audiobook']);
         }
 
-        if (isset($this->audiobooksInFlight[$id])) {
-            return $this->audiobooksInFlight[$id];
-        }
+        return $this->flights->fetch($flightKey, function () use ($id, $flightKey, $now): PromiseInterface {
+            $epoch = $this->epoch;
 
-        /** @var Deferred<Audiobook> $deferred */
-        $deferred = new Deferred();
-        $this->audiobooksInFlight[$id] = $deferred->promise();
-        $epoch = $this->epoch;
+            return $this->api->audiobook($id)->then(
+                function (Audiobook $audiobook) use ($id, $flightKey, $now, $epoch): Audiobook {
+                    if ($epoch === $this->epoch) {
+                        $this->audiobooks->put($id, ['audiobook' => $audiobook, 'at' => $now]);
+                        $this->flights->invalidate($flightKey);
+                    }
 
-        $this->api->audiobook($id)->then(
-            function (Audiobook $audiobook) use ($id, $now, $epoch, $deferred): void {
-                if ($epoch === $this->epoch) {
-                    $this->audiobooks->put($id, ['audiobook' => $audiobook, 'at' => $now]);
-                    unset($this->audiobooksInFlight[$id]);
-                }
-                $deferred->resolve($audiobook);
-            },
-            function (\Throwable $error) use ($id, $epoch, $deferred): void {
-                if ($epoch === $this->epoch) {
-                    unset($this->audiobooksInFlight[$id]);
-                }
-                $deferred->reject($error);
-            },
-        );
-
-        return $deferred->promise();
+                    return $audiobook;
+                },
+            );
+        });
     }
 
     /**
@@ -237,6 +227,7 @@ final class AudiobooksStore
      */
     public function chapters(string $id, bool $force = false): PromiseInterface
     {
+        $flightKey = 'chapters:' . $id;
         $now = ($this->clock)();
 
         $entry = CachePolicy::freshEntry($this->chapters, $id, $now, $this->ttl, $force);
@@ -245,32 +236,20 @@ final class AudiobooksStore
             return resolve($entry['chapters']);
         }
 
-        if (isset($this->chaptersInFlight[$id])) {
-            return $this->chaptersInFlight[$id];
-        }
+        return $this->flights->fetch($flightKey, function () use ($id, $flightKey, $now): PromiseInterface {
+            $epoch = $this->epoch;
 
-        /** @var Deferred<list<AudiobookChapter>> $deferred */
-        $deferred = new Deferred();
-        $this->chaptersInFlight[$id] = $deferred->promise();
-        $epoch = $this->epoch;
+            return $this->api->audiobookChapters($id)->then(
+                function (array $chapters) use ($id, $flightKey, $now, $epoch): array {
+                    if ($epoch === $this->epoch) {
+                        $this->chapters->put($id, ['chapters' => $chapters, 'at' => $now]);
+                        $this->flights->invalidate($flightKey);
+                    }
 
-        $this->api->audiobookChapters($id)->then(
-            function (array $chapters) use ($id, $now, $epoch, $deferred): void {
-                if ($epoch === $this->epoch) {
-                    $this->chapters->put($id, ['chapters' => $chapters, 'at' => $now]);
-                    unset($this->chaptersInFlight[$id]);
-                }
-                $deferred->resolve($chapters);
-            },
-            function (\Throwable $error) use ($id, $epoch, $deferred): void {
-                if ($epoch === $this->epoch) {
-                    unset($this->chaptersInFlight[$id]);
-                }
-                $deferred->reject($error);
-            },
-        );
-
-        return $deferred->promise();
+                    return $chapters;
+                },
+            );
+        });
     }
 
     /**
@@ -305,10 +284,11 @@ final class AudiobooksStore
     {
         ++$this->epoch;
         $this->pages->clear();
-        $this->inFlight = [];
         $this->audiobooks->clear();
-        $this->audiobooksInFlight = [];
         $this->chapters->clear();
-        $this->chaptersInFlight = [];
+        // Forgets every open flight slot: a fetch of the doomed generation can
+        // never be joined by the new one (its own settle finds the slot gone
+        // and the identity gate keeps it out of the fresh generation's way).
+        $this->flights->clear();
     }
 }
