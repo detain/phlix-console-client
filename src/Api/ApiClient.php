@@ -142,9 +142,15 @@ final class ApiClient
             $body['email'] = $usernameOrEmail;
         }
 
+        // Generation captured before the request, same shape as refresh()
+        // [review console-api-003]: an in-flight login that settles after App
+        // switched servers must never apply/persist the OLD server's bundle
+        // under the NEW server's identity.
+        $generation = $this->generation;
+
         return $this->exchange('POST', '/api/v1/auth/login', [], $body, auth: false)
-            ->then(function (array $data): AuthResult {
-                $bundle = TokenBundle::fromAuthResponse($data);
+            ->then(function (array $data) use ($generation): AuthResult {
+                $bundle = $this->parseAuthBundle($data, $generation, 'login');
                 $this->applyToken($bundle);
 
                 return new AuthResult(AuthUser::fromArray(Coerce::map($data['user'] ?? null)), $bundle);
@@ -158,11 +164,15 @@ final class ApiClient
      */
     public function register(string $username, string $email, string $password): PromiseInterface
     {
+        // Generation captured before the request [review console-api-003]:
+        // see login() for the stale-settling rationale.
+        $generation = $this->generation;
+
         return $this->exchange('POST', '/api/v1/auth/register', [], [
             'username' => $username,
             'email' => $email,
             'password' => $password,
-        ], auth: false)->then(function (array $data): AuthResult {
+        ], auth: false)->then(function (array $data) use ($generation): AuthResult {
             // 202 Accepted: the account was created but requires admin approval.
             // No tokens are issued, so surface this as an ApiError so the caller
             // can display the appropriate pending-approval message.
@@ -180,7 +190,7 @@ final class ApiClient
                 );
             }
 
-            $bundle = TokenBundle::fromAuthResponse($data);
+            $bundle = $this->parseAuthBundle($data, $generation, 'registration');
             $this->applyToken($bundle);
 
             return new AuthResult(AuthUser::fromArray(Coerce::map($data['user'] ?? null)), $bundle);
@@ -210,7 +220,11 @@ final class ApiClient
             return $this->refreshInFlight;
         }
 
-        $refreshToken = $this->token->refreshToken ?? '';
+        // Explicit null branch [review console-api-022]: with no token the
+        // guard below still rejects, but the bare property read emitted a PHP
+        // warning that poisons the TUI's stream output. (A ?-> combined with ??
+        // trips phpstan's nullsafe.neverNull, so the check stays spelled out.)
+        $refreshToken = $this->token === null ? '' : $this->token->refreshToken;
         if ($refreshToken === '') {
             return reject(new AuthError('No refresh token available', 401));
         }
@@ -230,17 +244,22 @@ final class ApiClient
                     if ($this->refreshInFlight === $promise) {
                         $this->refreshInFlight = null;
                     }
-                    // Connection switched while this refresh was in flight: the
-                    // bundle belongs to the OLD server — drop it, never apply
-                    // or persist it under the new server's identity.
-                    if ($generation !== $this->generation) {
-                        $deferred->reject(new AuthError('Server changed during token refresh', 401));
+                    try {
+                        $bundle = $this->parseAuthBundle($data, $generation, 'token refresh');
+                    } catch (AuthError $error) {
+                        $deferred->reject($error);
 
                         return;
                     }
-                    $bundle = TokenBundle::fromAuthResponse($data);
-                    $this->applyToken($bundle);
+                    // The deferred settles BEFORE the token is applied: the
+                    // persistence hook runs inside applyToken, and a throwing
+                    // hook (read-only fs, disk full) must never leave this
+                    // coalescing promise unsettled — every later refresh()
+                    // would join the wedge and auth dies until restart
+                    // [review console-api-014]. applyToken() carries its own
+                    // belt; this ordering is the second one.
                     $deferred->resolve($bundle);
+                    $this->applyToken($bundle);
                 },
                 function (\Throwable $error) use ($deferred, $promise): void {
                     if ($this->refreshInFlight === $promise) {
@@ -1645,11 +1664,56 @@ final class ApiClient
         return $url;
     }
 
+    /**
+     * Parse a login/register/refresh success payload into a trusted
+     * {@see TokenBundle}, applying the two guards the auth family shares:
+     *
+     *  - generation [review console-api-003]: if the connection switched
+     *    (setBaseUrl) while the request was in flight, the bundle belongs to
+     *    the OLD server and must never be applied or persisted under the NEW
+     *    server's identity — the same drop refresh() already honoured;
+     *  - well-formedness [review console-api-004]: a 2xx without an access
+     *    token (e.g. `{"success":true,"data":{}}`) is not a session — folding
+     *    it to an all-empty bundle and storing it would wipe the user's
+     *    tokens from a single crafted response. It rejects with a typed
+     *    AuthError and the stored token stays untouched.
+     *
+     * @param array<array-key,mixed> $data      the decoded success payload
+     * @param int                    $generation the connection generation the request started on
+     * @param string                 $operation  human label for the auth flow (error prose)
+     *
+     * @throws AuthError when either guard trips — nothing is applied in that case
+     */
+    private function parseAuthBundle(array $data, int $generation, string $operation): TokenBundle
+    {
+        if ($generation !== $this->generation) {
+            throw new AuthError("Server changed during {$operation}", 401);
+        }
+
+        $bundle = TokenBundle::fromAuthResponse($data);
+        if (!$bundle->isValid()) {
+            throw new AuthError("Server returned an invalid token bundle during {$operation}", 401);
+        }
+
+        return $bundle;
+    }
+
     private function applyToken(TokenBundle $bundle): void
     {
         $this->token = $bundle;
-        if ($this->onTokenChanged !== null) {
+        if ($this->onTokenChanged === null) {
+            return;
+        }
+
+        try {
             ($this->onTokenChanged)($bundle);
+        } catch (\Throwable $error) {
+            // A throwing persistence hook must not strand the auth promise or
+            // undo an otherwise-good session: the in-memory token above is
+            // already applied, the failure is logged loudly on stderr
+            // [review console-api-014]. (AuthStore's own hook already swallows
+            // disk hiccups; this belt covers every registrant alike.)
+            error_log('ApiClient::onTokenChanged hook failed: ' . $error->getMessage(), 0);
         }
     }
 }

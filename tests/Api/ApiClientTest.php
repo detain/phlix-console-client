@@ -1825,6 +1825,183 @@ final class ApiClientTest extends TestCase
         self::assertNull($client->token());
     }
 
+    // ---- auth bundle guards [reviews console-api-003 / 004 / 022] -----
+
+    public function testLoginSettlingAfterServerSwitchDoesNotApplyOrPersistBundle(): void
+    {
+        $transport = new class () implements \Phlix\Console\Api\Transport {
+            /** @var \React\Promise\Deferred<\Psr\Http\Message\ResponseInterface> */
+            public \React\Promise\Deferred $pending;
+
+            public function send(string $method, string $url, array $headers, string $body): PromiseInterface
+            {
+                $this->pending = new \React\Promise\Deferred();
+
+                return $this->pending->promise();
+            }
+        };
+        $client = new ApiClient(self::BASE, $transport);
+        $persisted = [];
+        $client->onTokenChanged(function (TokenBundle $b) use (&$persisted): void {
+            $persisted[] = $b;
+        });
+
+        $outcome = null;
+        $client->login('joe', 'secret')->then(
+            static function () use (&$outcome): void {
+                $outcome = 'resolved';
+            },
+            static function (\Throwable $e) use (&$outcome): void {
+                $outcome = $e;
+            },
+        );
+
+        // Switch to server B while A's login is still in flight.
+        $client->setBaseUrl('https://other.example');
+        $client->setToken(null);
+
+        $transport->pending->resolve(new \React\Http\Message\Response(
+            200,
+            ['Content-Type' => 'application/json'],
+            (string) json_encode($this->authResponse('access-A', 'refresh-A')),
+        ));
+
+        self::assertInstanceOf(AuthError::class, $outcome);
+        self::assertStringContainsString('Server changed during login', $outcome->getMessage());
+        self::assertSame([], $persisted, "A's bundle must not be persisted under B's identity");
+        self::assertNull($client->token(), "A's bundle must not become B's token");
+    }
+
+    public function testRegisterSettlingAfterServerSwitchDoesNotApplyOrPersistBundle(): void
+    {
+        $transport = new class () implements \Phlix\Console\Api\Transport {
+            /** @var \React\Promise\Deferred<\Psr\Http\Message\ResponseInterface> */
+            public \React\Promise\Deferred $pending;
+
+            public function send(string $method, string $url, array $headers, string $body): PromiseInterface
+            {
+                $this->pending = new \React\Promise\Deferred();
+
+                return $this->pending->promise();
+            }
+        };
+        $client = new ApiClient(self::BASE, $transport);
+        $persisted = [];
+        $client->onTokenChanged(function (TokenBundle $b) use (&$persisted): void {
+            $persisted[] = $b;
+        });
+
+        $outcome = null;
+        $client->register('joe', 'joe@x.tld', 'secret')->then(
+            static function () use (&$outcome): void {
+                $outcome = 'resolved';
+            },
+            static function (\Throwable $e) use (&$outcome): void {
+                $outcome = $e;
+            },
+        );
+
+        // Switch to server B while A's registration is still in flight.
+        $client->setBaseUrl('https://other.example');
+        $client->setToken(null);
+
+        $transport->pending->resolve(new \React\Http\Message\Response(
+            200,
+            ['Content-Type' => 'application/json'],
+            (string) json_encode($this->authResponse('access-A', 'refresh-A')),
+        ));
+
+        self::assertInstanceOf(AuthError::class, $outcome);
+        self::assertStringContainsString('Server changed during registration', $outcome->getMessage());
+        self::assertSame([], $persisted, "A's bundle must not be persisted under B's identity");
+        self::assertNull($client->token(), "A's bundle must not become B's token");
+    }
+
+    public function testLoginRejectsGarbageBundleAndKeepsStoredSession(): void
+    {
+        // A success-shaped 2xx carrying no token must not wipe a good session
+        // by being folded into an all-empty bundle [review console-api-004].
+        $t = (new FakeTransport())->json(200, ['success' => true, 'data' => []]);
+        $client = new ApiClient(self::BASE, $t);
+        $client->setToken(new TokenBundle('keep-me', 'keep-ref'));
+        $persisted = [];
+        $client->onTokenChanged(function (TokenBundle $b) use (&$persisted): void {
+            $persisted[] = $b;
+        });
+
+        $error = $this->awaitError($client->login('joe', 'secret'));
+
+        self::assertInstanceOf(AuthError::class, $error);
+        self::assertStringContainsString('invalid token bundle', $error->getMessage());
+        self::assertSame('keep-me', $client->token()?->accessToken, 'the stored token is not overwritten by garbage');
+        self::assertSame([], $persisted, 'nothing is persisted when the bundle fails validation');
+    }
+
+    public function testRegisterRejectsGarbageBundleAndKeepsStoredSession(): void
+    {
+        $t = (new FakeTransport())->json(200, ['success' => true, 'data' => []]);
+        $client = new ApiClient(self::BASE, $t);
+        $client->setToken(new TokenBundle('keep-me', 'keep-ref'));
+        $persisted = [];
+        $client->onTokenChanged(function (TokenBundle $b) use (&$persisted): void {
+            $persisted[] = $b;
+        });
+
+        $error = $this->awaitError($client->register('joe', 'joe@x.tld', 'secret'));
+
+        self::assertInstanceOf(AuthError::class, $error);
+        self::assertStringContainsString('invalid token bundle', $error->getMessage());
+        self::assertSame('keep-me', $client->token()?->accessToken);
+        self::assertSame([], $persisted);
+    }
+
+    public function testRefreshRejectsGarbageBundleAndKeepsStoredToken(): void
+    {
+        $t = (new FakeTransport())->json(200, ['success' => true, 'data' => []]);
+        $client = new ApiClient(self::BASE, $t);
+        $client->setToken(new TokenBundle('keep-me', 'keep-ref'));
+        $persisted = [];
+        $client->onTokenChanged(function (TokenBundle $b) use (&$persisted): void {
+            $persisted[] = $b;
+        });
+
+        $error = $this->awaitError($client->refresh());
+
+        self::assertInstanceOf(AuthError::class, $error);
+        self::assertStringContainsString('invalid token bundle', $error->getMessage());
+        self::assertSame('keep-me', $client->token()?->accessToken);
+        self::assertSame([], $persisted);
+        self::assertSame(1, $t->requestCount(), 'the rejected bundle is not retried');
+    }
+
+    public function testRefreshWithoutTokenEmitsNoPhpWarning(): void
+    {
+        // The bare property read on a null token warned into the TUI stream
+        // before the null-safe fix [review console-api-022].
+        $client = new ApiClient(self::BASE, new FakeTransport());
+
+        $warnings = [];
+        set_error_handler(static function (int $level, string $message) use (&$warnings): bool {
+            if ($level === E_WARNING) {
+                $warnings[] = $message;
+            }
+
+            return true;
+        });
+
+        try {
+            $error = $this->awaitError($client->refresh());
+        } finally {
+            restore_error_handler();
+        }
+
+        self::assertInstanceOf(AuthError::class, $error);
+        self::assertSame('No refresh token available', $error->getMessage());
+        foreach ($warnings as $warning) {
+            self::assertStringNotContainsString('refreshToken', $warning);
+        }
+    }
+
     // ---- helpers -------------------------------------------------------
 
     private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
