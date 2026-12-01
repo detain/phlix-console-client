@@ -1831,7 +1831,9 @@ final class App implements Model
         }
         if ($type === 'audiobook') {
             // An AudiobooksStore is built locally (the App holds no audiobooks
-            // field, like BooksStore); the screen pages the whole library at once.
+            // field, like BooksStore); the screen pages lazily, fetching one
+            // viewport-plus-overscan window via AudiobooksStore::ensureRange()
+            // and extending it on scroll.
             $screen = new AudiobooksScreen(
                 new AudiobooksStore($this->api),
                 $libraryId,
