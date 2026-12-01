@@ -25,6 +25,8 @@ use Phlix\Console\Msg\AudiobookTickMsg;
 use Phlix\Console\Media\PosterLoader;
 use Phlix\Console\Msg\AudioSkipMsg;
 use Phlix\Console\Msg\BootResolvedMsg;
+use Phlix\Console\Msg\DetailLoadedMsg;
+use Phlix\Console\Msg\FavoriteToggledMsg;
 use Phlix\Console\Msg\GoHomeMsg;
 use Phlix\Console\Msg\LoginFailedMsg;
 use Phlix\Console\Msg\LoginSucceededMsg;
@@ -802,6 +804,79 @@ final class AppTest extends TestCase
         $this->drainBatchCmds($cmd2);
 
         self::assertSame($afterFirst, $transport->requestCount(), 'the re-open rides the App-held favorites cache');
+    }
+
+    public function testAFavoriteToggleFromDetailRefetchesTheFavoritesList(): void
+    {
+        // [S-api-09 r1] Favorites is App-held now, so a favorite write from the
+        // detail screen must bust the shared cache: re-opening Favorites right
+        // after the toggle refetches instead of serving the pre-toggle list
+        // until the 60s TTL lapses. The FavoriteToggledMsg arm mirrors the
+        // WatchedToggledMsg arm's invalidation (the failed arm keeps the cache:
+        // the server state did not change).
+        $transport = (new FakeTransport())
+            ->json(200, [
+                'access_token' => 'a', 'refresh_token' => 'r', 'token_type' => 'Bearer', 'expires_in' => 3600,
+                'user' => ['id' => 'u1', 'username' => 'joe', 'is_admin' => 0, 'status' => 'active'],
+            ])
+            ->json(200, ['items' => [], 'total' => 0, 'limit' => 100, 'offset' => 0])
+            ->json(200, ['item' => ['id' => 'm2', 'name' => 'Movie Two', 'type' => 'movie', 'is_favorite' => false]])
+            ->json(200, ['ok' => true])
+            ->json(200, [
+                'items' => [['id' => 'm2', 'name' => 'Movie Two', 'type' => 'movie', 'is_favorite' => true]],
+                'total' => 1, 'limit' => 100, 'offset' => 0,
+            ]);
+        [$app, $auth] = $this->makeApp('https://srv', $transport);
+        $this->await($auth->login('joe', 'secret'));
+        [$browse] = $app->update(new LoginSucceededMsg($auth->currentUser() ?? AuthUser::fromArray([])));
+
+        // Only /favorites requests are counted, so the detail item fetch and the
+        // toggle POST cannot skew the pin.
+        $favoritesFetches = static function () use ($transport): int {
+            return count(array_filter(
+                $transport->requests,
+                static fn (array $r): bool => str_contains($r['url'], '/api/v1/users/me/favorites'),
+            ));
+        };
+
+        // Open Favorites (fetch #1), back out, open the detail (item fetch).
+        [$favorites, $cmd] = $browse->update(new OpenFavoritesMsg());
+        $this->drainBatchCmds($cmd);
+        self::assertSame(1, $favoritesFetches(), 'precondition: the first favorites open fetched');
+
+        [$back] = $favorites->update(new NavigateBackMsg());
+        [$detail, $cmd] = $back->update(new OpenDetailMsg('m2', 'Movie Two'));
+        $loaded = null;
+        foreach ($this->runCmdMsgs($cmd) as $msg) {
+            if ($msg instanceof DetailLoadedMsg) {
+                $loaded = $msg;
+            }
+        }
+        self::assertInstanceOf(DetailLoadedMsg::class, $loaded, 'precondition: the detail fetched its item');
+        [$detail] = $detail->update($loaded);
+
+        // 'f' adds the favorite; the success result lands back on the detail screen.
+        [$toggled, $cmd] = $detail->update(new KeyMsg(KeyType::Char, 'f'));
+        $result = null;
+        foreach ($this->runCmdMsgs($cmd) as $msg) {
+            if ($msg instanceof FavoriteToggledMsg) {
+                $result = $msg;
+            }
+        }
+        self::assertInstanceOf(FavoriteToggledMsg::class, $result, 'precondition: the toggle POST resolved');
+        [$settled] = $toggled->update($result);
+
+        // Re-open Favorites inside the TTL: the toggle busted the cache, so the
+        // list refetches (red at 0997077: the shared cache served the stale page).
+        [$browse2] = $settled->update(new NavigateBackMsg());
+        [, $cmd] = $browse2->update(new OpenFavoritesMsg());
+        $this->drainBatchCmds($cmd);
+
+        self::assertSame(
+            2,
+            $favoritesFetches(),
+            'a favorite toggle from the detail invalidates the App-held favorites cache — the re-open refetches',
+        );
     }
 
     public function testANonMusicLibraryStillPushesTheLibraryScreen(): void
@@ -2038,6 +2113,40 @@ final class AppTest extends TestCase
         }
 
         return $result instanceof Msg ? $result : null;
+    }
+
+    /**
+     * Run a (possibly batched) Cmd and collect every Msg its children resolve
+     * to — the batch-aware sibling of {@see runCmd()}, for tests that need the
+     * async result message (runCmd stops at the BatchMsg wrapper itself).
+     *
+     * @return list<Msg>
+     */
+    private function runCmdMsgs(?\Closure $cmd): array
+    {
+        if ($cmd === null) {
+            return [];
+        }
+
+        $result = $cmd();
+        if ($result instanceof BatchMsg) {
+            $msgs = [];
+            foreach ($result->cmds as $child) {
+                foreach ($this->runCmdMsgs($child) as $msg) {
+                    $msgs[] = $msg;
+                }
+            }
+
+            return $msgs;
+        }
+
+        if ($result instanceof AsyncCmd) {
+            $msg = $this->await($result->promise);
+
+            return $msg instanceof Msg ? [$msg] : [];
+        }
+
+        return $result instanceof Msg ? [$result] : [];
     }
 
     private function await(PromiseInterface $promise, float $timeout = 2.0): mixed

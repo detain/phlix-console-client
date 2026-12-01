@@ -226,6 +226,9 @@ final class DetailScreen implements Breadcrumbed, Themed
             return [$this->withRatings($msg->ratings), null];
         }
         if ($msg instanceof FavoriteToggledMsg) {
+            // Invalidate caches so lists show fresh favorite status.
+            $this->favorites->invalidate();
+
             // Optimistic update already applied; clear the revert snapshot.
             if ($this->previousItem !== null) {
                 $next = clone $this;
