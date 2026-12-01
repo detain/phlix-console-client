@@ -114,6 +114,7 @@ return [
     'library.no_items' => 'Aucun élément',
     'library.items_one' => '{count} élément',
     'library.items_many' => '{count} éléments',
+    'library.letter_needs_name_ascending' => "A–Z exige un tri par nom en ordre croissant — appuyez sur / puis sur Tabulation jusqu'au champ Trier ou Ordre et modifiez-le avec ←→.",
 
 
     // ---- SyncPlay errors ----------------------------------------------

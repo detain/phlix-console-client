@@ -114,6 +114,7 @@ return [
     'library.no_items' => 'Sin elementos',
     'library.items_one' => '{count} elemento',
     'library.items_many' => '{count} elementos',
+    'library.letter_needs_name_ascending' => 'A–Z necesita ordenar por nombre en orden ascendente — pulsa / y usa Tab para ir al campo Ordenar u Orden y cámbialo con ←→.',
 
 
     // ---- SyncPlay errors ----------------------------------------------

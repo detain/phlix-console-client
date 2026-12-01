@@ -114,6 +114,7 @@ return [
     'library.no_items' => 'No items',
     'library.items_one' => '{count} item',
     'library.items_many' => '{count} items',
+    'library.letter_needs_name_ascending' => 'A–Z needs the name sort in ascending order — press / then Tab to the sort/order field and change it with ←→.',
 
 
     // ---- SyncPlay errors ----------------------------------------------

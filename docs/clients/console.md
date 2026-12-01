@@ -473,7 +473,7 @@ and will never press Enter for you.
 | `Esc` | Go back / dismiss |
 | `Tab` | Switch focus (e.g., sidebar ↔ poster grid on home) |
 | `Ctrl-C` | Quit |
-| `A–Z` | Jump to a letter in a grid (A–Z rail — live only while the grid is sorted by name; under another sort the press answers with a notice why) |
+| `A–Z` | Jump to a letter in a grid (A–Z rail — live only while the grid is sorted by name in ascending order; under another sort or a descending order the press answers with a notice why) |
 | `R` | Refresh — re-fetch the home rails (on the home screen only `R` works; a library grid answers `r` too) |
 | `s` | Shuffle-play the focused card (home rails, library grids, media detail) |
 | `c` | Clear the grid filter when one is set; otherwise jump to the letter C (like any letter key) (library grids) |

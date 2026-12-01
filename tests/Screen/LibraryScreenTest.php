@@ -342,6 +342,11 @@ final class LibraryScreenTest extends TestCase
         $toast = $cmd();
         self::assertInstanceOf(ShowToastMsg::class, $toast);
         self::assertStringContainsString('name', strtolower((string) $toast->message), 'the notice names the name-sort condition');
+        // [review phlix-console-once-015] isNameAscending() requires sort ∈
+        // {null,name} AND order ∈ {null,asc}: the copy must name the order
+        // condition too, or a name+descending user loops the sort field
+        // forever without unlocking the rail.
+        self::assertStringContainsString('asc', strtolower((string) $toast->message), 'the notice names the ascending-order condition');
     }
 
     public function testLetterRailRendersInTheView(): void

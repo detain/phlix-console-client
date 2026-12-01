@@ -114,6 +114,7 @@ return [
     'library.no_items' => 'Keine Einträge',
     'library.items_one' => '{count} Eintrag',
     'library.items_many' => '{count} Einträge',
+    'library.letter_needs_name_ascending' => 'A–Z braucht Sortierung nach Name in aufsteigender Reihenfolge — drücke / und wechsle mit Tab zum Feld Sortierung oder Reihenfolge; ändern mit ←→.',
 
 
     // ---- SyncPlay errors ----------------------------------------------

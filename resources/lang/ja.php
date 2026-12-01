@@ -114,6 +114,7 @@ return [
     'library.no_items' => 'アイテムはありません',
     'library.items_one' => '{count} 個のアイテム',
     'library.items_many' => '{count} 個のアイテム',
+    'library.letter_needs_name_ascending' => 'A–Z は名前・昇順で並べ替えているときだけ使えます — / を押してから Tab で「並び替え」または「順序」に移動し、←→で変更してください。',
 
 
     // ---- SyncPlay errors ----------------------------------------------

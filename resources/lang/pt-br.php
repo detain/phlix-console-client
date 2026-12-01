@@ -119,6 +119,7 @@ return [
     'library.no_items' => 'Nenhum item',
     'library.items_one' => '{count} item',
     'library.items_many' => '{count} itens',
+    'library.letter_needs_name_ascending' => 'A–Z exige classificação por nome em ordem crescente — pressione / e use Tab até o campo Classificar ou Ordem e altere com ←→.',
 
 
     // ---- SyncPlay errors ----------------------------------------------
