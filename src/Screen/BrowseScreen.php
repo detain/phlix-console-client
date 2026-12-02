@@ -174,6 +174,14 @@ final class BrowseScreen implements Breadcrumbed, Themed
         if ($msg instanceof LibrariesFailedMsg) {
             return [$this->withError($msg->reason), null];
         }
+        // [S-screens-09] fetchFavorites() raised this message but no arm here
+        // consumed it (only FavoritesScreen did), so a failed favorites leg
+        // vanished and the 'a' cycle painted "No libraries yet." over it.
+        // Consume it with the same error-state idiom as the libraries leg;
+        // 'R' and the rest of the 'a' cycle stay reachable to recover.
+        if ($msg instanceof FavoritesFailedMsg) {
+            return [$this->withError($msg->reason), null];
+        }
         if ($msg instanceof BrowseFavoritesLoadedMsg) {
             return $this->onFavorites($msg->items);
         }
@@ -285,9 +293,12 @@ final class BrowseScreen implements Breadcrumbed, Themed
     {
         return Cmd::promise(fn () => $this->media->continueWatching()->then(
             static fn (array $items): Msg => new ContinueWatchingLoadedMsg($items),
-            static fn (\Throwable $e): ?Msg => $e instanceof AuthError
+            // [S-screens-09] non-auth rejections used to resolve to null —
+            // silence. The App-level ShowToastMsg consumer now surfaces them,
+            // matching the sibling failure sentences in this file.
+            static fn (\Throwable $e): Msg => $e instanceof AuthError
                 ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : null,
+                : ShowToastMsg::error('Could not load the continue watching.'),
         ));
     }
 
@@ -327,9 +338,11 @@ final class BrowseScreen implements Breadcrumbed, Themed
 
         return Cmd::promise(fn () => $this->media->page($query)->then(
             static fn (MediaPage $page): Msg => new LibraryMediaLoadedMsg($libraryId, $page),
-            static fn (\Throwable $e): ?Msg => $e instanceof AuthError
+            // [S-screens-09] same silent-null class as the continue-watching
+            // leg: a non-auth rejection now toasts through the App consumer.
+            static fn (\Throwable $e): Msg => $e instanceof AuthError
                 ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : null,
+                : ShowToastMsg::error('Could not load the library contents.'),
         ));
     }
 

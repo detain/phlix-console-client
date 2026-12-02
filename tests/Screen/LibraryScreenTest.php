@@ -14,6 +14,8 @@ use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\OpenDetailMsg;
 use Phlix\Console\Msg\SearchDebouncedMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
+use Phlix\Console\Msg\ShufflePlayFailedMsg;
+use Phlix\Console\Msg\ShufflePlayMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Store\MediaRange;
 use Phlix\Console\Screen\LibraryScreen;
@@ -711,6 +713,58 @@ final class LibraryScreenTest extends TestCase
      *
      * @return list<Msg>
      */
+    // ---- S-screens-09: the 's' shuffle dispatch gets real consumers ----
+
+    public function testShuffleSuccessToastsTheItemCount(): void
+    {
+        // The 's' key dispatched ShufflePlayMsg with no arm consuming it; the
+        // outcome now toasts with the BrowseScreen/DetailScreen wording.
+        $transport = (new FakeTransport())
+            ->json(200, $this->pageResponse(0, 50, 200, 50))              // init: window
+            ->json(200, $this->letterIndexResponse())                     // init: A–Z index
+            ->json(200, ['shuffled_ids' => ['7', '8', '9'], 'mode' => 'shuffle']); // 's'
+
+        $screen = $this->screenWith($transport);
+        $range = $this->runBatch($screen->init())[0];
+        self::assertInstanceOf(MediaRangeLoadedMsg::class, $range);
+        $screen = $screen->update($range)[0];
+
+        [, $shuffleCmd] = $screen->update(new KeyMsg(KeyType::Char, 's'));
+        self::assertInstanceOf(\Closure::class, $shuffleCmd);
+        $shuffle = $this->runBatch($shuffleCmd)[0];
+        self::assertInstanceOf(ShufflePlayMsg::class, $shuffle);
+
+        [$screen, $toastCmd] = $screen->update($shuffle);
+        $toast = $this->runBatch($toastCmd)[0];
+        self::assertInstanceOf(ShowToastMsg::class, $toast);
+        self::assertSame(ToastType::Success, $toast->type);
+        self::assertSame('Shuffled 3 items', $toast->message);
+    }
+
+    public function testShuffleFailureToastsTheReason(): void
+    {
+        // The non-auth reject leg built ShufflePlayFailedMsg that fell through
+        // update() unheard; the server-supplied sentence now reaches the user.
+        $transport = (new FakeTransport())
+            ->json(200, $this->pageResponse(0, 50, 200, 50))              // init: window
+            ->json(200, $this->letterIndexResponse())                     // init: A–Z index
+            ->json(500, ['error' => 'boom']);                             // 's' shuffle (non-auth)
+
+        $screen = $this->screenWith($transport);
+        $range = $this->runBatch($screen->init())[0];
+        $screen = $screen->update($range)[0];
+
+        [, $shuffleCmd] = $screen->update(new KeyMsg(KeyType::Char, 's'));
+        $failed = $this->runBatch($shuffleCmd)[0];
+        self::assertInstanceOf(ShufflePlayFailedMsg::class, $failed);
+
+        [$screen, $toastCmd] = $screen->update($failed);
+        $toast = $this->runBatch($toastCmd)[0];
+        self::assertInstanceOf(ShowToastMsg::class, $toast);
+        self::assertSame(ToastType::Error, $toast->type);
+        self::assertSame($failed->reason, $toast->message, 'the failure sentence rides the toast');
+    }
+
     private function runBatch(?\Closure $cmd): array
     {
         if ($cmd === null) {

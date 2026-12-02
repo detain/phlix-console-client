@@ -13,6 +13,7 @@ use Phlix\Console\Api\Dto\MediaPage;
 use Phlix\Console\Media\PosterLoader;
 use Phlix\Console\Msg\BrowseMostWatchedLoadedMsg;
 use Phlix\Console\Msg\ContinueWatchingLoadedMsg;
+use Phlix\Console\Msg\FavoritesFailedMsg;
 use Phlix\Console\Msg\LibrariesFailedMsg;
 use Phlix\Console\Msg\LibrariesLoadedMsg;
 use Phlix\Console\Msg\LibraryMediaLoadedMsg;
@@ -23,6 +24,7 @@ use Phlix\Console\Msg\OpenPlaylistsMsg;
 use Phlix\Console\Msg\OpenWatchHistoryMsg;
 use Phlix\Console\Msg\PosterLoadedMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
+use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Screen\BrowseScreen;
 use Phlix\Console\Store\FavoritesStore;
 use Phlix\Console\Store\LibrariesStore;
@@ -43,6 +45,7 @@ use SugarCraft\Core\Msg\KeyMsg;
 use Phlix\Console\Msg\RequestQuitMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Image\Mosaic;
+use SugarCraft\Toast\ToastType;
 
 final class BrowseScreenTest extends TestCase
 {
@@ -1292,6 +1295,74 @@ final class BrowseScreenTest extends TestCase
      *
      * @return list<Msg>
      */
+    // ---- S-screens-09: failed rail/shuffle messages get real consumers ----
+
+    public function testFavoritesFailureSurfacesTheErrorStateInsteadOfVanishing(): void
+    {
+        // fetchFavorites() used to raise FavoritesFailedMsg into a screen with
+        // no consuming arm: the reason vanished and the empty welcome arm
+        // claimed "No libraries yet." over a failed leg.
+        [$screen] = $this->screen()->update(new FavoritesFailedMsg('Could not load the favorites.'));
+
+        self::assertInstanceOf(BrowseScreen::class, $screen);
+        self::assertStringContainsString('Could not load the favorites.', $screen->view(), 'the failure reason must render');
+        self::assertStringNotContainsString('No libraries yet.', $screen->view(), '…instead of claiming an empty account');
+        self::assertStringContainsString('R  refresh', $screen->view(), 'the retry hint rides the error state');
+    }
+
+    public function testFavoritesFailureIsRecoverableByRefresh(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, ['items' => []])                                  // R: continue-watching
+            ->json(200, ['items' => [['id' => 'mw1', 'name' => 'M', 'type' => 'movie', 'poster_url' => null]]]) // R: most-watched
+            ->json(200, ['items' => []])                                  // R: next-up
+            ->json(200, ['libraries' => [['id' => 'lib-a', 'name' => 'Movies', 'type' => 'movie']]]); // R: libraries
+
+        $screen = $this->screenWith($transport)->update(new FavoritesFailedMsg('Could not load the favorites.'))[0];
+        self::assertStringContainsString('Could not load the favorites.', $screen->view());
+
+        [$pending, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'R'));
+        self::assertInstanceOf(\Closure::class, $cmd, 'the errored state keeps the refresh reachable');
+
+        foreach ($this->runBatch($cmd) as $msg) {
+            [$pending] = $pending->update($msg);
+        }
+
+        self::assertSame(['most-watched', 'lib-a'], $pending->railIds(), 'the refresh re-raised the rails');
+        self::assertStringNotContainsString('Could not load the favorites.', $pending->view(), 'the recovered rails retire the error surface');
+    }
+
+    public function testContinueWatchingRejectToastsInsteadOfFallingSilent(): void
+    {
+        // The non-auth reject leg used to resolve null; the App-level
+        // ShowToastMsg consumer must now surface the failure.
+        $transport = (new FakeTransport())
+            ->json(500, ['error' => 'boom'])                              // continue-watching
+            ->json(200, ['items' => []])                                  // most-watched
+            ->json(200, ['items' => []])                                  // next-up
+            ->json(200, ['libraries' => []]);                             // libraries
+
+        $msgs = $this->runBatch($this->screenWith($transport)->init());
+        $toasts = array_values(array_filter($msgs, static fn (Msg $m): bool => $m instanceof ShowToastMsg));
+
+        self::assertCount(1, $toasts, 'the continue-watching rejection produces exactly one toast');
+        self::assertSame(ToastType::Error, $toasts[0]->type);
+        self::assertSame('Could not load the continue watching.', $toasts[0]->message);
+    }
+
+    public function testLibraryMediaRejectToastsInsteadOfFallingSilent(): void
+    {
+        $transport = (new FakeTransport())->json(500, ['error' => 'boom']); // fetchLibraryMedia
+
+        [$screen, $cmd] = $this->screenWith($transport)->update(new LibrariesLoadedMsg([$this->library('lib-a', 'Movies')]));
+        $msgs = $this->runBatch($cmd);
+        $toasts = array_values(array_filter($msgs, static fn (Msg $m): bool => $m instanceof ShowToastMsg));
+
+        self::assertCount(1, $toasts, 'the per-library media rejection produces exactly one toast');
+        self::assertSame(ToastType::Error, $toasts[0]->type);
+        self::assertSame('Could not load the library contents.', $toasts[0]->message);
+    }
+
     private function runBatch(?\Closure $cmd): array
     {
         if ($cmd === null) {

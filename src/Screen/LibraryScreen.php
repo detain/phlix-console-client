@@ -166,6 +166,18 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
                 ? [$this->withFacets($msg->facets), null]
                 : [$this, null];
         }
+        // [S-screens-09] The 's' key dispatched these two messages but neither
+        // had an arm here — both the success and the failure fell through
+        // update() into silence. Toast them with the same idiom BrowseScreen
+        // and DetailScreen already use for shuffle outcomes.
+        if ($msg instanceof ShufflePlayMsg) {
+            $count = count($msg->shuffledIds);
+
+            return [$this, Cmd::send(ShowToastMsg::success("Shuffled {$count} items"))];
+        }
+        if ($msg instanceof ShufflePlayFailedMsg) {
+            return [$this, Cmd::send(ShowToastMsg::error($msg->reason))];
+        }
 
         return [$this, null];
     }
