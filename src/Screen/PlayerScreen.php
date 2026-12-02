@@ -167,12 +167,26 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     /** Seconds between transcode-readiness polls. */
     private const TRANSCODE_POLL_INTERVAL = 2.0;
 
+    /** [finding phlix-console-playback-029] createSession retries this many attempts in total. */
+    private const MAX_SESSION_CREATE_ATTEMPTS = 3;
+
     private ?Player $inner = null;
     private ?string $error = null;
     private bool $chromeHidden = false;
     private bool $tornDown = false;
     private ?PlaybackMarkers $markers = null;
-    private ?string $sessionId = null;
+    /**
+     * Watch-session state SHARED by reference across every clone of this screen
+     * (the {@see $pendingSyncPlayEvents} \ArrayObject idiom): `sessionId` holds
+     * the live playback session, or null once it has been retired. The
+     * complete/end chain clears it ASYNCHRONOUSLY — a plain model property
+     * would not work, because the update loop keeps whichever clone stack was
+     * current when the Cmd fired, and the heartbeat / exit report must observe
+     * the closure the moment it lands [finding phlix-console-playback-028].
+     *
+     * @var \ArrayObject<string, ?string>
+     */
+    private \ArrayObject $watchState;
     /**
      * Set the moment {@see createSessionCmd} is FIRST issued (synchronously, in
      * the same `onReady` that returns the Cmd) — NOT once `sessionId` itself
@@ -186,7 +200,12 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
      * instead makes the "request the session at most once" decision race-free.
      */
     private bool $sessionRequested = false;
-    /** True once completeSession has been sent for the current playback run. */
+    /**
+     * True once completeSession has been sent for the current playback run —
+     * deliberately NOT cleared by onReady rebuilds, so a quality switch past
+     * the completion threshold cannot re-fire complete/end [finding
+     * phlix-console-playback-026].
+     */
     private bool $completeSent = false;
     private ?float $resumeSeconds = null;
     private bool $resumeApplied = false;
@@ -336,6 +355,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     ) {
         $this->syncPlayService = $syncPlayService;
         $this->pendingSyncPlayEvents = new \ArrayObject();
+        $this->watchState = new \ArrayObject(['sessionId' => null]);
         $this->sleepTimer = new SleepTimer();
         $this->syncPlayStatus = Lang::t('syncplay.status_not_in_group');
         $this->initSyncPlay();
@@ -1212,45 +1232,66 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
 
     // ---- progress reporting --------------------------------------------
 
-    /** Open a playback session; on success → SessionStartedMsg. */
+    /**
+     * Open a playback session; on success → SessionStartedMsg. A generic
+     * create failure is retried up to self::MAX_SESSION_CREATE_ATTEMPTS times
+     * in total, then logs ONE error_log line and playback continues
+     * session-less [finding phlix-console-playback-029]. Classified denials
+     * (403 access-schedule / 429 stream-limit) surface immediately — retrying
+     * a deliberate refusal would only re-earn it.
+     */
     private function createSessionCmd(): \Closure
     {
-        return Cmd::promise(fn (): PromiseInterface => $this->api->createSession(Config::deviceId())->then(
-            static fn (string $sessionId): ?Msg => $sessionId !== '' ? new SessionStartedMsg($sessionId) : null,
-            static function (\Throwable $e): ?Msg {
-                // P5-S5: Surface access-schedule and stream-limit errors to the
-                // viewer — classified FIRST by the machine-readable contract
-                // code the server carries in the error body (phlix-contracts
-                // registry: `access.scheduled`, `stream.limit_exceeded`; server
-                // Response::error dual placement). The English-prose probe
-                // survives only as the legacy fallback for servers predating
-                // that placement — matching it alone was review m35's silent
-                // null-downgrade on any server reword.
-                if ($e instanceof ApiError) {
-                    $code = isset($e->body['code']) && is_string($e->body['code'])
-                        ? $e->body['code']
-                        : '';
-                    if ($e->statusCode === 403 && ($code === 'access.scheduled' || str_contains($e->getMessage(), 'AccessSchedule'))) {
-                        return new AccessScheduleDeniedMsg('Playback blocked by access schedule. Try again during allowed hours.');
+        /** @var \Closure(int): PromiseInterface $attempt */
+        $attempt = function (int $tries) use (&$attempt): PromiseInterface {
+            return $this->api->createSession(Config::deviceId())->then(
+                static fn (string $sessionId): ?Msg => $sessionId !== '' ? new SessionStartedMsg($sessionId) : null,
+                function (\Throwable $e) use (&$attempt, $tries): Msg|PromiseInterface|null {
+                    // P5-S5: Surface access-schedule and stream-limit errors to the
+                    // viewer — classified FIRST by the machine-readable contract
+                    // code the server carries in the error body (phlix-contracts
+                    // registry: `access.scheduled`, `stream.limit_exceeded`; server
+                    // Response::error dual placement). The English-prose probe
+                    // survives only as the legacy fallback for servers predating
+                    // that placement — matching it alone was review m35's silent
+                    // null-downgrade on any server reword.
+                    if ($e instanceof ApiError) {
+                        $code = isset($e->body['code']) && is_string($e->body['code'])
+                            ? $e->body['code']
+                            : '';
+                        if ($e->statusCode === 403 && ($code === 'access.scheduled' || str_contains($e->getMessage(), 'AccessSchedule'))) {
+                            return new AccessScheduleDeniedMsg('Playback blocked by access schedule. Try again during allowed hours.');
+                        }
+                        if ($e->statusCode === 429 && ($code === 'stream.limit_exceeded' || str_contains($e->getMessage(), 'StreamLimit'))) {
+                            return new StreamLimitExceededMsg('Stream limit reached. Stop another stream to continue watching.');
+                        }
                     }
-                    if ($e->statusCode === 429 && ($code === 'stream.limit_exceeded' || str_contains($e->getMessage(), 'StreamLimit'))) {
-                        return new StreamLimitExceededMsg('Stream limit reached. Stop another stream to continue watching.');
-                    }
-                }
 
-                return null; // session failures do not interrupt playback
-            },
-        ));
+                    if ($tries < self::MAX_SESSION_CREATE_ATTEMPTS) {
+                        // Transient blips get a bounded immediate retry.
+                        return $attempt($tries + 1);
+                    }
+
+                    error_log('phlix-player: could not open a playback session after ' . $tries . ' attempts: ' . $e::class);
+
+                    return null; // session failures do not interrupt playback
+                },
+            );
+        };
+
+        return Cmd::promise(fn (): PromiseInterface => $attempt(1));
     }
 
     /** @return array{self, ?\Closure} */
     private function onSessionStarted(string $sessionId): array
     {
-        $next = clone $this;
-        $next->sessionId = $sessionId;
+        // The id lives on the shared watch-state handle (see $watchState): the
+        // complete/end chain retires it asynchronously, and every clone must
+        // observe that the moment it lands [finding phlix-console-playback-028].
+        $this->watchState['sessionId'] = $sessionId;
 
         // Begin the throttled progress heartbeat.
-        return [$next, $this->progressTickCmd()];
+        return [$this, $this->progressTickCmd()];
     }
 
     /**
@@ -1276,6 +1317,13 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     /** @return array{self, ?\Closure} */
     private function onProgressTick(): array
     {
+        // A tick landing after the session was retired (the complete/end chain
+        // ran) must neither re-arm the heartbeat nor post against the closed
+        // session — the chain dies here [finding phlix-console-playback-028].
+        if ($this->watchState['sessionId'] === null) {
+            return [$this, null];
+        }
+
         // Report the current position (if still reportable) and re-arm the heartbeat.
         $cmds = [$this->progressTickCmd()];
         $report = $this->reportProgressCmd();
@@ -1295,8 +1343,8 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     private function reportProgressCmd(): ?\Closure
     {
         $inner = $this->inner;
-        $sessionId = $this->sessionId;
-        if ($inner === null || $sessionId === null) {
+        $sessionId = $this->watchState['sessionId'];
+        if ($inner === null || !is_string($sessionId)) {
             return null;
         }
 
@@ -1319,8 +1367,8 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
      */
     private function exitReportCmds(): array
     {
-        $sessionId = $this->sessionId;
-        if ($sessionId === null) {
+        $sessionId = $this->watchState['sessionId'];
+        if (!is_string($sessionId)) {
             return [];
         }
 
@@ -1339,34 +1387,53 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
 
     /**
      * Cmd that fires completeSession (first) then endSession, surfacing a
-     * ShowToastMsg error if completeSession fails. The following Cmd is called
-     * before the error toast so ordering is preserved.
+     * ShowToastMsg error if completeSession fails. [finding
+     * phlix-console-playback-027] the failure arm no longer drops the
+     * following Cmd or skips endSession: it runs a best-effort endSession and
+     * resolves a BatchMsg composing the following Cmd with the toast, so the
+     * auto-advance (up-next countdown / frame pump) survives a failed
+     * mark-as-watched. In BOTH settle paths the shared watch-state handle is
+     * retired afterwards, so the heartbeat and the exit report stop posting
+     * against the closed session [finding phlix-console-playback-028].
      *
-     * @return \Closure(): Msg
+     * @return \Closure(): ?Msg
      */
     private function buildCompleteThenEndCmd(string $sessionId, ?\Closure $following): \Closure
     {
         $api = $this->api;
+        $watch = $this->watchState;
 
-        // Chain completeSession → endSession. On completeSession failure the
-        // ShowToastMsg is returned as the resolved value (not propagated as a
-        // rejection) so Cmd::batch receives it directly.
+        // Retire the session exactly once, and only by identity: a newer
+        // session id written by a later rebuild must never be blanked here.
+        $retire = static function () use ($sessionId, $watch): void {
+            if ($watch['sessionId'] === $sessionId) {
+                $watch['sessionId'] = null;
+            }
+        };
+
         $innerPromise = $api->completeSession($sessionId)->then(
-            function (bool $ok) use ($sessionId, $api, $following): PromiseInterface {
+            function (bool $ok) use ($sessionId, $api, $following, $retire): PromiseInterface {
                 // Chain endSession after completeSession succeeds; swallow its errors (best-effort).
                 return $api->endSession($sessionId)->then(
                     static fn (bool $_): ?Msg => $following !== null ? $following() : null,
                     static fn (\Throwable $_): ?Msg => $following !== null ? $following() : null,
-                );
-            },
-            // Return ShowToastMsg as the resolved value so the outer promise
-            // resolves and Cmd::batch receives it as a Msg.
-            static function (\Throwable $e) use ($following): Msg {
-                if ($following !== null) {
-                    $following();
-                }
+                )->then(static function (?Msg $advanced) use ($retire): ?Msg {
+                    $retire();
 
-                return ShowToastMsg::error('Could not mark as watched.');
+                    return $advanced;
+                });
+            },
+            // completeSession failed: the session is still open server-side, so
+            // end it best-effort, retire the handle, and RESOLVE (never reject)
+            // a batch carrying both the following Cmd and the error toast.
+            function (\Throwable $e) use ($sessionId, $api, $following, $retire): Msg {
+                $api->endSession($sessionId)->then(
+                    static fn (bool $_): ?Msg => null,
+                    static fn (\Throwable $_): ?Msg => null,
+                );
+                $retire();
+
+                return Cmd::batch($following, Cmd::send(ShowToastMsg::error('Could not mark as watched.')))();
             },
         );
 
@@ -1506,7 +1573,6 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
 
         $next = clone $this;
         $next->inner = $started instanceof Player ? $started : $player;
-        $next->completeSent = false;
         $next->deferredResize = false;
         // A mid-playback quality switch rebuilt the player — re-seek to where the
         // viewer was (applied before resume, which is a no-op once resumed).
@@ -1797,8 +1863,8 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         // completeSession must be called BEFORE endSession, exactly as in the natural-end path.
         if ($nextInner->ended && !$inner->ended && $this->upNext === null && $this->nextItem() !== null) {
             $next->upNext = self::UP_NEXT_COUNTDOWN;
-            $sessionId = $this->sessionId;
-            if ($sessionId !== null) {
+            $sessionId = $this->watchState['sessionId'];
+            if (is_string($sessionId)) {
                 $next->completeSent = true;
 
                 return [$next, $this->buildCompleteThenEndCmd($sessionId, $this->upNextTickCmd())];
@@ -1812,8 +1878,8 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
             $duration = $nextInner->duration();
             $position = $nextInner->position();
             if ($nextInner->ended || ($duration > 0 && $position / $duration >= self::COMPLETE_THRESHOLD)) {
-                $sessionId = $this->sessionId;
-                if ($sessionId !== null) {
+                $sessionId = $this->watchState['sessionId'];
+                if (is_string($sessionId)) {
                     $next->completeSent = true;
 
                     return [$next, $this->buildCompleteThenEndCmd($sessionId, $cmd)];
@@ -2933,7 +2999,9 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
 
     public function sessionId(): ?string
     {
-        return $this->sessionId;
+        $sessionId = $this->watchState['sessionId'];
+
+        return is_string($sessionId) ? $sessionId : null;
     }
 
     public function resumeSeconds(): ?float

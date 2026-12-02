@@ -2065,6 +2065,11 @@ final class PlayerScreenTest extends TestCase
             ->json(200, $this->markersResponse())
             ->json(200, $this->continueWatching())
             ->json(200, $this->playbackResponse())
+            // [S-playback-17 / playback-029] a generic failure now burns the whole
+            // bounded retry budget (3 attempts) before the swallow arm lands — every
+            // attempt needs its own rejection queued.
+            ->fail(new \RuntimeException('boom'))
+            ->fail(new \RuntimeException('boom'))
             ->fail(new \RuntimeException('boom')); // session create fails
 
         $ready = $this->readyWithSession($transport);
@@ -2296,6 +2301,284 @@ final class PlayerScreenTest extends TestCase
         // When completeSession returns 500, ShowToastMsg should be produced
         $toast = $this->firstOfType($msgs, ShowToastMsg::class);
         self::assertNotNull($toast, 'completeSession rejection should produce ShowToastMsg');
+    }
+
+    // ---- watch-state reporting integrity [S-playback-17] -------------------
+
+    /**
+     * Seek past the 95% completion threshold (plain Right presses — the seek arm
+     * never runs the threshold check) and then feed one VideoTickMsg, which IS
+     * what forwardToInner's threshold arm watches. Returns the updated screen and
+     * the msgs the trigger tick produced (runBatch expands the complete/end chain
+     * synchronously via await()).
+     *
+     * @return array{PlayerScreen, list<Msg>}
+     */
+    private function reachCompletionThreshold(PlayerScreen $screen): array
+    {
+        $current = $screen;
+        $presses = 0;
+        while ($current->position() < 95.0 && $presses < 12) {
+            [$current] = $current->update(new KeyMsg(KeyType::Right));
+            $presses++;
+        }
+        self::assertGreaterThanOrEqual(95.0, $current->position(), 'the seek loop must cross 95%');
+
+        [$current, $cmd] = $current->update(new VideoTickMsg());
+
+        return [$current, $this->runBatch($cmd)];
+    }
+
+    /**
+     * Count recorded transport requests whose URL contains $urlNeedle.
+     */
+    private function countRequests(FakeTransport $transport, string $urlNeedle): int
+    {
+        $count = 0;
+        foreach ($transport->requests as $request) {
+            if (str_contains($request['url'], $urlNeedle)) {
+                $count++;
+            }
+        }
+
+        return $count;
+    }
+
+    /**
+     * The session-close census: exactly one DELETE against sess-1 so far.
+     */
+    private function assertSessionEndedOnce(FakeTransport $transport, string $message = ''): void
+    {
+        $ended = 0;
+        foreach ($transport->requests as $request) {
+            if ($request['method'] === 'DELETE' && str_contains($request['url'], '/sessions/sess-1')) {
+                $ended++;
+            }
+        }
+        self::assertSame(1, $ended, $message);
+    }
+
+    public function testQualitySwitchAfterCompletionDoesNotRefireComplete(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->markersResponse())
+            ->json(200, $this->continueWatching())
+            ->json(200, $this->playbackResponse())
+            ->json(201, ['session_id' => 'sess-1'])
+            ->json(200, ['message' => 'ok']) // completeSession
+            ->json(200, ['message' => 'ended']); // endSession
+        $ready = $this->readyWithSession($transport);
+
+        [$atEnd] = $this->reachCompletionThreshold($ready);
+        self::assertSame(
+            1,
+            $this->countRequests($transport, '/sessions/sess-1/complete'),
+            'the threshold crossing completes the session once',
+        );
+
+        // A quality switch rebuilds the inner player and lands it through
+        // PlayerReadyMsg -> onReady. [finding phlix-console-playback-026] the
+        // completion latch is screen-scoped: it survives that rebuild instead of
+        // being reset per-player, so a switch at 96% cannot re-fire complete/end
+        // while the viewer is still watching.
+        [$rebuilt] = $atEnd->update(new PlayerReadyMsg($atEnd->player()));
+        self::assertTrue(
+            (function (): bool {
+                return $this->completeSent;
+            })->call($rebuilt),
+            'the completion latch must survive a player rebuild [finding phlix-console-playback-026]',
+        );
+
+        $this->reachCompletionThreshold($rebuilt);
+        self::assertSame(
+            1,
+            $this->countRequests($transport, '/sessions/sess-1/complete'),
+            'a quality switch past the threshold must not re-fire completeSession [finding 026]',
+        );
+    }
+
+    public function testCompleteSessionFailureStillEndsSessionAndComposesAdvance(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->markersResponse())
+            ->json(200, $this->continueWatching())
+            ->json(200, $this->playbackResponse())
+            ->json(201, ['session_id' => 'sess-1'])
+            ->json(500, ['error' => 'boom']) // completeSession fails
+            ->json(200, ['message' => 'ended']); // best-effort endSession [027]
+        $ready = $this->readyWithSession($transport);
+
+        // Drive the error arm directly with a stand-in advance Cmd so its dispatch
+        // is observable: [finding phlix-console-playback-027] the arm used to CALL
+        // the following closure and DROP the Msg it returned (a Cmd only takes
+        // effect once its return is dispatched) and skip endSession entirely.
+        $closure = (function (string $sessionId, ?\Closure $following): \Closure {
+            return $this->buildCompleteThenEndCmd($sessionId, $following);
+        })->call($ready, 'sess-1', \SugarCraft\Core\Cmd::send(ShowToastMsg::error('advance-marker')));
+
+        $resolved = $this->runCmd($closure);
+        self::assertInstanceOf(
+            BatchMsg::class,
+            $resolved,
+            'the failure arm must compose the advance Cmd and the toast into one batch [finding 027]',
+        );
+
+        $messages = [];
+        foreach ($resolved->cmds as $leg) {
+            $msg = $leg();
+            $messages[] = $msg instanceof ShowToastMsg ? $msg->message : $msg::class;
+        }
+        self::assertContains(
+            'advance-marker',
+            $messages,
+            'the auto-advance Msg must ride the batch — not be called and discarded [finding 027]',
+        );
+        self::assertContains(
+            'Could not mark as watched.',
+            $messages,
+            'the toast must ride the batch alongside the advance [finding 027]',
+        );
+        self::assertSame(
+            1,
+            $this->countRequests($transport, '/sessions/sess-1/complete'),
+            'the failure arm must not re-POST completeSession',
+        );
+        $this->assertSessionEndedOnce(
+            $transport,
+            'a completeSession failure must still close the server session [finding 027]',
+        );
+    }
+
+    public function testSessionRetiredAfterCompleteEndChain(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->markersResponse())
+            ->json(200, $this->continueWatching())
+            ->json(200, $this->playbackResponse())
+            ->json(201, ['session_id' => 'sess-1'])
+            ->json(200, ['message' => 'ok']) // completeSession
+            ->json(200, ['message' => 'ended']); // endSession
+        $ready = $this->readyWithSession($transport);
+
+        [$ended] = $this->reachCompletionThreshold($ready);
+
+        // [finding phlix-console-playback-028] the session id retires WITH the
+        // chain: the 10s heartbeat and the exit report used to keep POSTing
+        // against the closed session and to DELETE it a second time.
+        self::assertNull($ended->sessionId(), 'the session id must clear once the chain ends it [finding 028]');
+
+        [, $tickCmd] = $ended->update(new ProgressTickMsg());
+        self::assertNull($tickCmd, 'the progress heartbeat must stop after the session ends [finding 028]');
+
+        [, $exitCmd] = $ended->update(new KeyMsg(KeyType::Escape));
+        $back = $this->firstOfType($this->runBatch($exitCmd), NavigateBackMsg::class);
+        self::assertNotNull($back, 'the exit still navigates back after the session retired');
+        self::assertSame(
+            0,
+            $this->countRequests($transport, '/sessions/sess-1/progress'),
+            'no progress POST may land against the retired session [finding 028]',
+        );
+        $this->assertSessionEndedOnce(
+            $transport,
+            'the exit must not end the already-closed session again [finding 028]',
+        );
+    }
+
+    public function testTransientSessionCreateBlipRecoversOnTheBoundedRetry(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->markersResponse())
+            ->json(200, $this->continueWatching())
+            ->json(200, $this->playbackResponse())
+            ->fail(new \RuntimeException('transient blip')) // attempt 1 fails
+            ->json(201, ['session_id' => 'sess-2']); // attempt 2 succeeds [029]
+        $ready = $this->readyWithSession($transport);
+
+        self::assertSame(
+            'sess-2',
+            $ready->sessionId(),
+            'a transient create blip must be retried instead of losing the session forever [finding 029]',
+        );
+        self::assertSame(
+            2,
+            $this->countRequests($transport, '/api/v1/sessions'),
+            'exactly the failed attempt and the recovery — no more',
+        );
+    }
+
+    public function testPermanentSessionCreateFailureLogsOnceAndPlaybackContinues(): void
+    {
+        $log = tempnam('/tmp/opencode/phlix-exec-1124/scratch/S-playback-17', 'errlog');
+        self::assertNotFalse($log);
+        $previous = ini_get('error_log');
+        ini_set('error_log', $log);
+        try {
+            $transport = (new FakeTransport())
+                ->json(200, $this->markersResponse())
+                ->json(200, $this->continueWatching())
+                ->json(200, $this->playbackResponse())
+                ->fail(new \RuntimeException('boom'))
+                ->fail(new \RuntimeException('boom'))
+                ->fail(new \RuntimeException('boom'));
+            $ready = $this->readyWithSession($transport);
+
+            self::assertSame(
+                3,
+                $this->countRequests($transport, '/api/v1/sessions'),
+                'the retry budget is bounded at MAX_SESSION_CREATE_ATTEMPTS attempts [finding 029]',
+            );
+            self::assertNull($ready->sessionId());
+            self::assertTrue($ready->isPlaying(), 'playback continues session-less after exhaustion');
+
+            $lines = file_get_contents($log);
+            $lines = $lines === false ? '' : $lines;
+            self::assertSame(
+                1,
+                count(array_filter(
+                    explode("\n", $lines),
+                    static fn (string $line): bool => trim($line) !== '',
+                )),
+                'permanent failure must leave exactly ONE diagnostic line — silent was the defect [finding 029]',
+            );
+        } finally {
+            ini_set('error_log', is_string($previous) ? $previous : '');
+            @unlink($log);
+        }
+    }
+
+    public function testClassifiedSessionDenialIsNotRetriedOrLogged(): void
+    {
+        $log = tempnam('/tmp/opencode/phlix-exec-1124/scratch/S-playback-17', 'errlog');
+        self::assertNotFalse($log);
+        $previous = ini_get('error_log');
+        ini_set('error_log', $log);
+        try {
+            $transport = (new FakeTransport())
+                ->json(200, $this->markersResponse())
+                ->json(200, $this->continueWatching())
+                ->json(200, $this->playbackResponse())
+                ->json(403, ['error' => 'nope', 'code' => 'access.scheduled']); // classified denial
+            [$screen] = $this->screen(transport: $transport);
+
+            $msgs = $this->driveSession($transport, $screen);
+            self::assertNotNull(
+                $this->firstOfType($msgs, \Phlix\Console\Msg\AccessScheduleDeniedMsg::class),
+                'the classified denial surfaces immediately',
+            );
+            self::assertSame(
+                1,
+                $this->countRequests($transport, '/api/v1/sessions'),
+                'a classified denial is not a transient blip — the retry budget must stay untouched [finding 029]',
+            );
+            self::assertSame(
+                0,
+                strlen((string) file_get_contents($log)),
+                'a classified denial is visible in the UI — nothing to log [finding 029]',
+            );
+        } finally {
+            ini_set('error_log', is_string($previous) ? $previous : '');
+            @unlink($log);
+        }
     }
 
     // ---- before-ready guards + ended-seek edge -------------------------
