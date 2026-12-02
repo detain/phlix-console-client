@@ -673,6 +673,10 @@ final class ServerTextControlInjectionTest extends TestCase
                 1,
                 'json_decode input guard, not a string pass-through',
             ],
+            'ShuffleResult.php' => [
+                1,
+                'opaque media ids replayed to the server, not display text — filter identical to the pre-DTO ApiClient::shufflePlay closure',
+            ],
         ];
 
         // The cured classes: no is_string left in the parse path, and Coerce
