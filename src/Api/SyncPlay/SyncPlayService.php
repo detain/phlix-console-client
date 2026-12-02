@@ -493,6 +493,18 @@ final class SyncPlayService
 
     /**
      * Leave the current SyncPlay room.
+     *
+     * [S-playback-16] The goodbye must land even when the socket is dead.
+     * Before this, a leave while the reconnect ladder held the session (or
+     * after exhaustion — S-playback-06) only cancelled local timers: the
+     * server kept the membership as a ghost member forever, and the REST
+     * door {@see ApiClient::leaveSyncPlayGroup()} had zero callers (finding
+     * phlix-console-playback-004, QA R-005). When the GROUP_LEAVE frame did
+     * not go out — socket already dropped, dial never completed, or the send
+     * itself threw — the REST leave fires fire-and-forget once local state
+     * is cleared. A REST failure means the membership was already gone
+     * (kicked, expired) with no door left to knock, so its rejection is
+     * swallowed rather than toasted from a sync call site.
      */
     public function leaveRoom(): void
     {
@@ -500,17 +512,22 @@ final class SyncPlayService
             return;
         }
 
+        $roomId = $this->session->roomId;
+
         // Send leave message if connected
+        $leftOverSocket = false;
         if ($this->connected && $this->wsConnection !== null) {
             $leaveMessage = Framing::frame(Messages::TYPE_GROUP_LEAVE, [
-                'group_id' => $this->session->roomId,
+                'group_id' => $roomId,
                 'member_id' => $this->memberId ?? '',
             ]);
 
             try {
-                $this->wsConnection->send($leaveMessage);
+                // A false return is a failed write just like a throw: the
+                // goodbye never left this process, so the REST door must carry it.
+                $leftOverSocket = $this->wsConnection->send($leaveMessage) !== false;
             } catch (\Throwable) {
-                // Ignore send errors during disconnect
+                // Ignore send errors during disconnect; the REST fallback below carries the goodbye.
             }
         }
 
@@ -522,6 +539,11 @@ final class SyncPlayService
         $this->playbackState = 'stopped';
         $this->playbackPosition = 0;
         $this->currentMediaId = '';
+
+        if (!$leftOverSocket) {
+            $this->api->leaveSyncPlayGroup($roomId)
+                ->then(null, static fn (\Throwable $e): ?bool => null);
+        }
     }
 
     /**

@@ -1575,6 +1575,18 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         }
         $this->tornDown = true;
         $this->inner?->stop();
+        // [S-playback-16] The screen owns the watch group: every exit door —
+        // pop, Esc/q, advanceTo's swap-out (PlayNextMsg pops this screen and
+        // openPlayer builds a FRESH service), and the App-owned quit
+        // chokepoints — must tear the socket down AND leave the group. Before
+        // this, leaving a live player orphaned an open WebSocket, the 30s
+        // time-sync ping and a re-arming reconnect ladder whose timer
+        // closures kept the service alive, with the server still counting us
+        // as a member forever (finding phlix-console-playback-004).
+        // leaveRoom() self-guards a service that never joined, so a solo
+        // playback exit costs nothing, and its REST fallback (QA R-005)
+        // covers a socket that was already dead at the goodbye.
+        $this->syncPlayService->leaveRoom();
     }
 
     // ---- input ---------------------------------------------------------
@@ -1630,6 +1642,15 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
             $exit[] = Cmd::send(new NavigateBackMsg());
 
             return [$this, Cmd::batch(...$exit)];
+        }
+
+        // L → leave the watch group ([S-playback-16] the explicit leave
+        // control; the deleted SyncPlayLeftMsg arm never dispatched). Intercepted
+        // BEFORE the not-ready gate because leaving the group is transport-
+        // independent — it must work while the player is still preparing or
+        // after the ladder died. Outside a room it is an honest no-op.
+        if ($msg->type === KeyType::Char && ($msg->rune === 'l' || $msg->rune === 'L')) {
+            return $this->onSyncPlayLeaveControl();
         }
 
         if ($this->inner === null) {
@@ -2437,6 +2458,34 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
                 ),
             ),
         )];
+    }
+
+    /**
+     * The explicit leave control ([S-playback-16]): a keypress leaves the
+     * watch group NOW — {@see SyncPlayService::leaveRoom()} sends the goodbye
+     * over the socket when it is live and falls back to the REST leave when
+     * it is dead — and the overlay mirror is reset on the model the loop
+     * keeps. The service emits no disconnect echo for an intentional leave
+     * (its handlers are silenced before close, S-playback-06), so the mirror
+     * reset here is the whole UI story: the overlay vanishes on the next
+     * render and the status row reads not-in-group.
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function onSyncPlayLeaveControl(): array
+    {
+        if (!$this->syncPlayService->isInRoom()) {
+            return [$this, null];
+        }
+
+        $this->syncPlayService->leaveRoom();
+
+        $next = clone $this;
+        $next->syncPlayRoomName = null;
+        $next->syncPlayMemberCount = 0;
+        $next->syncPlayStatus = Lang::t('syncplay.status_not_in_group');
+
+        return [$next, null];
     }
 
     /**
