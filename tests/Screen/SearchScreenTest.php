@@ -225,7 +225,11 @@ final class SearchScreenTest extends TestCase
         [$screen] = $screen->update(new KeyMsg(KeyType::Char, "e\u{0301}"));
         [$screen] = $screen->update(new KeyMsg(KeyType::Char, 'x'));
         [$screen] = $screen->update(new KeyMsg(KeyType::Backspace));
-        self::assertSame("e\u{0301}", $screen->searchText(), 'the ASCII tail goes first; the accented cluster stays intact');
+        self::assertSame(
+            "e\u{0301}",
+            $screen->searchText(),
+            'the ASCII tail goes first; the accented cluster stays intact'
+        );
 
         [$screen] = $screen->update(new KeyMsg(KeyType::Backspace));
         self::assertSame('', $screen->searchText(), 'one more press takes the whole cluster — no lone combining mark');

@@ -58,7 +58,10 @@ final class DetailScreenInitialsTest extends TestCase
     public static function provideGraphemeClusters(): iterable
     {
         yield 'zwj family emoji is one whole initial' => ["\u{1F468}\u{200D}\u{1F4BB}", "\u{1F468}\u{200D}\u{1F4BB}"];
-        yield 'family plus surname keeps both clusters intact' => ["\u{1F468}\u{200D}\u{1F4BB} Silva", "S\u{1F468}\u{200D}\u{1F4BB}"];
+        yield 'family plus surname keeps both clusters intact' => [
+            "\u{1F468}\u{200D}\u{1F4BB} Silva",
+            "S\u{1F468}\u{200D}\u{1F4BB}",
+        ];
         yield 'combining accent rides its base letter through the fold' => ["e\u{0301}clair", "E\u{0301}C"];
         yield 'accent keeps its mark as a surname initial' => ["e\u{0301}clair Zola", "ZE\u{0301}"];
         yield 'regional-flag pair is one initial' => ["\u{1F1E7}\u{1F1F7} Ballet", "B\u{1F1E7}\u{1F1F7}"];

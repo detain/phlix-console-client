@@ -97,11 +97,19 @@ final class PendingActionTest extends TestCase
         self::assertTrue($pending->isConfirmed(), 'the exact word costs 6 cells and fits');
 
         $thumb = (new LibraryPendingAction('delete-all', $library))->withTyped('del')->withTyped("\u{1F44D}");
-        self::assertSame("del\u{1F44D}", $thumb->typed, "'del'+thumbs-up: 4 codepoints, 5 cells — inside budget either way");
+        self::assertSame(
+            "del\u{1F44D}",
+            $thumb->typed,
+            "'del'+thumbs-up: 4 codepoints, 5 cells — inside budget either way"
+        );
 
         $overshoot = $thumb->withTyped("\u{1F44D}");
 
-        self::assertSame($thumb->typed, $overshoot->typed, 'second thumbs-up: 5 codepoints but 7 CELLS — old codepoint cap took it, cell budget refuses');
+        self::assertSame(
+            $thumb->typed,
+            $overshoot->typed,
+            'second thumbs-up: 5 codepoints but 7 CELLS — old codepoint cap took it, cell budget refuses'
+        );
         self::assertFalse($overshoot->isConfirmed());
     }
 
@@ -112,7 +120,11 @@ final class PendingActionTest extends TestCase
 
         $overshoot = $pending->withTyped("\u{82B1}"); // 花 — 1 codepoint, 2 cells
 
-        self::assertSame('delet', $overshoot->typed, "'delet'+花 is 6 codepoints (old cap passed) but 7 cells — refused");
+        self::assertSame(
+            'delet',
+            $overshoot->typed,
+            "'delet'+花 is 6 codepoints (old cap passed) but 7 cells — refused"
+        );
     }
 
     public function testPluginUpdateTypedConfirmBudgetIsDisplayCellsNotCodepoints(): void
@@ -124,7 +136,11 @@ final class PendingActionTest extends TestCase
 
         $overshoot = (new PluginUpdatePendingAction(2))->withTyped('updat')->withTyped("\u{1F44D}");
 
-        self::assertSame('updat', $overshoot->typed, "'updat'+thumbs-up: 6 codepoints (old cap passed) but 7 cells — refused");
+        self::assertSame(
+            'updat',
+            $overshoot->typed,
+            "'updat'+thumbs-up: 6 codepoints (old cap passed) but 7 cells — refused"
+        );
     }
 
     public function testDuplicateTypedConfirmCapIsThePrimaryNameCellWidth(): void
@@ -135,10 +151,17 @@ final class PendingActionTest extends TestCase
 
         $overshoot = $pending->withTyped("\u{1F44D}");
 
-        self::assertSame($pending->typed, $overshoot->typed, 'second thumbs-up: 2 codepoints (old cap passed) but 4 cells > 2 — refused');
+        self::assertSame(
+            $pending->typed,
+            $overshoot->typed,
+            'second thumbs-up: 2 codepoints (old cap passed) but 4 cells > 2 — refused'
+        );
         self::assertFalse($overshoot->isConfirmed());
 
         $exact = (new DuplicatePendingAction($library, 'm1', 'ab', ['m2']))->withTyped('a')->withTyped('b');
-        self::assertTrue($exact->isConfirmed(), 'typing the honest name still confirms — the cap never cuts below the target');
+        self::assertTrue(
+            $exact->isConfirmed(),
+            'typing the honest name still confirms — the cap never cuts below the target'
+        );
     }
 }

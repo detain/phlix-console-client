@@ -235,7 +235,9 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
             // on e\u{0301} left a bare combining mark. DisplayCells::backspace
             // removes one visible cluster — the shared helper the shell group's
             // FilterBar/SyncPlayModal siblings adopt.
-            return $this->searchText === '' ? [$this, null] : $this->editSearch(DisplayCells::backspace($this->searchText));
+            return $this->searchText === ''
+                ? [$this, null]
+                : $this->editSearch(DisplayCells::backspace($this->searchText));
         }
         // Modifier-free typing only [review console__tuispec, M-CONSOLE-65]:
         // ctrl/alt combos carry commands, not text.
