@@ -932,11 +932,17 @@ final class SyncPlayService
      * syncplay_ws_scheme config knob) it wins over the https/http
      * inference, so an https API base whose :8097 worker serves plaintext
      * can still dial ws:// deliberately.
+     *
+     * The https/http test is case-insensitive (S-playback-10,
+     * phlix-console-playback-022): normalizeUrl preserves a typed
+     * `HTTPS://` base verbatim, and the lowercased haystack is also what
+     * Config::isInsecureUrl tests — a case-sensitive check here derived
+     * plaintext ws:// for such a base while no warning path fired.
      */
     private function buildWebSocketUrl(SyncPlaySession $session): string
     {
         $scheme = ($this->wsScheme
-            ?? (str_starts_with($session->serverUrl, 'https://') ? 'wss' : 'ws')) . '://';
+            ?? (str_starts_with(strtolower($session->serverUrl), 'https://') ? 'wss' : 'ws')) . '://';
         $host = parse_url($session->serverUrl, PHP_URL_HOST);
         if (!is_string($host) || $host === '') {
             throw new \InvalidArgumentException(

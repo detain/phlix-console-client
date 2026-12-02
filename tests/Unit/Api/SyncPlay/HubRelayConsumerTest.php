@@ -157,10 +157,13 @@ final class HubRelayConsumerTest extends TestCase
 
     // ---- buildRelayUrl ----------------------------------------------------
 
-    public function testBuildRelayUrlUsesWsAndRelayPort(): void
+    public function testBuildRelayUrlUsesWsAndHonorsBasePort(): void
     {
+        // S-playback-10 (phlix-console-playback-046): the base authority is
+        // preserved — a hub mapping its relay to its own port stays
+        // representable instead of silently losing the port to 8804.
         $this->assertSame(
-            'ws://hub.example.com:8804/syncplay/srv-123',
+            'ws://hub.example.com:8800/syncplay/srv-123',
             HubRelayConsumer::buildRelayUrl('http://hub.example.com:8800', 'srv-123'),
         );
     }
@@ -181,12 +184,15 @@ final class HubRelayConsumerTest extends TestCase
         );
     }
 
-    public function testBuildRelayUrlFallsBackToLocalhost(): void
+    public function testBuildRelayUrlThrowsOnHostlessBase(): void
     {
-        $this->assertSame(
-            'ws://localhost:8804/syncplay/srv-123',
-            HubRelayConsumer::buildRelayUrl('not a url', 'srv-123'),
-        );
+        // S-playback-10 (phlix-console-playback-046): the silent `localhost`
+        // fallback dialed a live bearer token at the wrong machine with no
+        // signal. Fail loud — parity with SyncPlayService's hostless throw.
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('Hub relay URL has no host');
+
+        HubRelayConsumer::buildRelayUrl('not a url', 'srv-123');
     }
 
     // ---- dispatch point ---------------------------------------------------

@@ -22,7 +22,9 @@ use Workerman\Timer;
  * relay WebSocket (`ws://<hub>:8804/syncplay/{server_id}`). This class is the
  * console's consumer for that surface:
  *
- * - **URL** — `ws(s)://<hub-host>:8804/syncplay/<server_id>` (the path the
+ * - **URL** — `ws(s)://<hub-host>:<port>/syncplay/<server_id>`, `<port>`
+ *   resolving knob → base port → 8804 default, scheme case-insensitively,
+ *   hostless base failing loud (S-playback-10; the path the
  *   relay's `onWebSocketConnect()` parses the server id from). No room/group
  *   API: the hub delivers `pending_command` to an authenticated (user, server)
  *   socket regardless of room membership.
@@ -146,8 +148,10 @@ final class HubRelayConsumer
 
     /**
      * @param string  $hubBaseUrl     Hub base origin, e.g. `https://hub.example.com`.
-     *                                The relay listens on port 8804 regardless of
-     *                                this origin's own port.
+     *                                Its port is honored as the relay port
+     *                                when present (S-playback-10); absent,
+     *                                the relay default 8804 applies unless
+     *                                `$relayPort` overrides both.
      * @param string  $serverId       Server the socket is bound to (the
      *                                `/syncplay/{server_id}` path AND the token's
      *                                server scope). The media ids in delivered
@@ -170,6 +174,12 @@ final class HubRelayConsumer
      *                                Optional seam replacing ONLY socket
      *                                construction (tests); production passes
      *                                nothing and gets {@see WebSocketDialer::dial()}.
+     * @param int|null $relayPort     Optional relay-port knob
+     *                                (S-playback-10): overrides both the
+     *                                base URL's port and the 8804 default —
+     *                                for deployments where the relay is
+     *                                reachable on a port unrelated to the
+     *                                origin it was configured from.
      */
     public function __construct(
         private readonly string $hubBaseUrl,
@@ -178,6 +188,7 @@ final class HubRelayConsumer
         \Closure $onPendingCommand,
         ?\Closure $onStatusChange = null,
         ?\Closure $connectionFactory = null,
+        private readonly ?int $relayPort = null,
     ) {
         $this->tokenProvider = $tokenProvider;
         $this->onPendingCommand = $onPendingCommand;
@@ -339,23 +350,34 @@ final class HubRelayConsumer
     }
 
     /**
-     * Build the relay URL: `ws(s)://<host>:8804/syncplay/<server_id>`.
+     * Build the relay URL: `ws(s)://<host>:<port>/syncplay/<server_id>`.
      *
-     * The scheme follows `$hubBaseUrl` (`https:` → `wss:`); the port is the
-     * relay's own 8804, never the origin's. The `wss:` form is canonical
-     * wire notation — the connection seam ({@see WebSocketDialer}) is what
-     * turns it into Workerman v5.2.2's `ws` framing + `ssl` transport.
-     * Exported for tests.
+     * The scheme follows `$hubBaseUrl` case-insensitively (`https:` →
+     * `wss:` — a typed `HTTPS://` origin must never dial plaintext with the
+     * bearer token riding it, S-playback-10). Port resolution is:
+     * explicit `$relayPort` knob wins, then the base URL's own port (a hub
+     * mapping its relay to a non-standard port on the origin stays
+     * representable), then the relay default {@see DEFAULT_PORT}. A hostless
+     * base fails loud — the old silent `localhost` fallback dialed a live
+     * token at the wrong machine (parity with
+     * {@see SyncPlayService::buildWebSocketUrl()}). The `wss:` form is
+     * canonical wire notation — the connection seam ({@see WebSocketDialer})
+     * is what turns it into Workerman v5.2.2's `ws` framing + `ssl`
+     * transport. Exported for tests.
      */
-    public static function buildRelayUrl(string $hubBaseUrl, string $serverId): string
+    public static function buildRelayUrl(string $hubBaseUrl, string $serverId, ?int $relayPort = null): string
     {
-        $scheme = str_starts_with($hubBaseUrl, 'https://') ? 'wss://' : 'ws://';
+        $scheme = str_starts_with(strtolower($hubBaseUrl), 'https://') ? 'wss://' : 'ws://';
         $host = parse_url($hubBaseUrl, PHP_URL_HOST);
         if (!is_string($host) || $host === '') {
-            $host = 'localhost';
+            throw new \InvalidArgumentException(
+                sprintf('Hub relay URL has no host: "%s"', $hubBaseUrl),
+            );
         }
+        $basePort = parse_url($hubBaseUrl, PHP_URL_PORT);
+        $port = $relayPort ?? (is_int($basePort) ? $basePort : self::DEFAULT_PORT);
 
-        return $scheme . $host . ':' . self::DEFAULT_PORT . '/syncplay/' . rawurlencode($serverId);
+        return $scheme . $host . ':' . $port . '/syncplay/' . rawurlencode($serverId);
     }
 
     // ---- internals -------------------------------------------------------
@@ -388,7 +410,7 @@ final class HubRelayConsumer
             return;
         }
 
-        $url = self::buildRelayUrl($this->hubBaseUrl, $this->serverId);
+        $url = self::buildRelayUrl($this->hubBaseUrl, $this->serverId, $this->relayPort);
         $this->setStatus($this->reconnectAttempts > 0 ? 'reconnecting' : 'connecting');
 
         /** @var AsyncTcpConnection $socket */

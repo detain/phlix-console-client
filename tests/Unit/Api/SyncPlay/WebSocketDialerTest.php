@@ -6,14 +6,18 @@ namespace Phlix\Console\Tests\Unit\Api\SyncPlay;
 
 use InvalidArgumentException;
 use Phlix\Console\Api\ApiClient;
+use Phlix\Console\Api\Dto\SyncPlaySession;
 use Phlix\Console\Api\SyncPlay\HubRelayConsumer;
 use Phlix\Console\Api\SyncPlay\SyncPlayService;
 use Phlix\Console\Api\SyncPlay\WebSocketDialer;
 use Phlix\Console\Api\SyncPlay\WorkermanEventBridge;
+use Phlix\Console\Config\Config;
 use Phlix\Console\Tests\Api\FakeTransport;
+use Phlix\Console\Tests\Api\RecordingConnection;
 use Phlix\Console\Tests\Api\RecordingEventLoop;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use ReflectionMethod;
 use ReflectionProperty;
 use RuntimeException;
 use Workerman\Connection\AsyncTcpConnection;
@@ -313,6 +317,123 @@ final class WebSocketDialerTest extends TestCase
         self::assertInstanceOf(AsyncTcpConnection::class, $connection);
         self::assertSame('ssl', $connection->transport);
         self::assertSame(Ws::class, ltrim((string) $connection->protocol, '\\'));
+    }
+
+    // ---- S-playback-10: case-insensitive scheme + relay port resolution ---
+
+    /**
+     * phlix-console-playback-022: Config::normalizeUrl accepts (and keeps)
+     * a typed `HTTPS://` base, but both dialers inferred the websocket
+     * scheme with a case-sensitive `https://` prefix check — an `HTTPS://`
+     * base derived plaintext ws:// (bearer JWT on the wire unencrypted)
+     * while the lowercasing Config::isInsecureUrl stayed silent, so no
+     * warning surfaced anywhere in the path. Scheme inference is now
+     * case-insensitive on BOTH dialers.
+     */
+    public function testUppercaseHttpsBaseDerivesWssOnSyncPlayService(): void
+    {
+        $service = new SyncPlayService(new ApiClient('https://server.example.com', new FakeTransport()));
+        $build = new ReflectionMethod($service, 'buildWebSocketUrl');
+
+        self::assertSame(
+            'wss://server.example.com:8097/syncplay/room-1',
+            $build->invoke($service, new SyncPlaySession('room-1', 'HTTPS://server.example.com')),
+            'a typed HTTPS:// base must never derive plaintext ws://',
+        );
+        self::assertSame(
+            'ws://server.example.com:8097/syncplay/room-1',
+            $build->invoke($service, new SyncPlaySession('room-1', 'HTTP://server.example.com')),
+            'HTTP:// keeps the deliberate plaintext form — the arm the insecure warning covers',
+        );
+        self::assertSame(
+            'wss://server.example.com:8097/syncplay/room-1',
+            $build->invoke($service, new SyncPlaySession('room-1', 'https://server.example.com')),
+            'lowercase https control is unmoved',
+        );
+    }
+
+    public function testUppercaseHttpsBaseDerivesWssForRelayUrl(): void
+    {
+        self::assertSame(
+            'wss://hub.example.com:8804/syncplay/srv-1',
+            HubRelayConsumer::buildRelayUrl('HTTPS://hub.example.com', 'srv-1'),
+            'the relay dialer shares the case-insensitive law',
+        );
+        self::assertSame(
+            'ws://hub.example.com:8804/syncplay/srv-1',
+            HubRelayConsumer::buildRelayUrl('HTTP://hub.example.com', 'srv-1'),
+        );
+    }
+
+    public function testInsecureUrlWarningPathIsCaseInsensitive(): void
+    {
+        // Control pin for the warning path named in the finding: HTTP:// in
+        // ANY casing is flagged, HTTPS:// never is — the two decision points
+        // now agree on scheme casing.
+        self::assertTrue(Config::isInsecureUrl('HTTP://host.example.com'));
+        self::assertTrue(Config::isInsecureUrl('http://host.example.com'));
+        self::assertFalse(Config::isInsecureUrl('HTTPS://host.example.com'));
+        self::assertFalse(Config::isInsecureUrl('wss://host.example.com'));
+    }
+
+    /**
+     * phlix-console-playback-046: buildRelayUrl parsed only PHP_URL_HOST,
+     * so a hub that maps its relay to a non-standard port on the origin was
+     * unrepresentable, and a hostless base silently dialed localhost with a
+     * live token. The base authority is now preserved and a hostless base
+     * fails loud (parity with {@see SyncPlayService::buildWebSocketUrl()}).
+     */
+    public function testRelayUrlPreservesBaseAuthorityPort(): void
+    {
+        self::assertSame(
+            'wss://hub.example.com:9443/syncplay/srv-1',
+            HubRelayConsumer::buildRelayUrl('https://hub.example.com:9443', 'srv-1'),
+        );
+    }
+
+    public function testRelayUrlHostlessBaseThrowsLikeSibling(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Hub relay URL has no host');
+
+        HubRelayConsumer::buildRelayUrl('not a url', 'srv-1');
+    }
+
+    public function testRelayPortKnobWinsOverBasePortAndDefault(): void
+    {
+        self::assertSame(
+            'ws://hub.example.com:19999/syncplay/srv-1',
+            HubRelayConsumer::buildRelayUrl('http://hub.example.com:8800', 'srv-1', 19999),
+            'the explicit knob outranks the base port',
+        );
+        self::assertSame(
+            'wss://hub.example.com:19999/syncplay/srv-1',
+            HubRelayConsumer::buildRelayUrl('https://hub.example.com', 'srv-1', 19999),
+            'the knob beats the 8804 default too',
+        );
+    }
+
+    public function testConsumerConnectDialsTheKnobPort(): void
+    {
+        $dialedUrl = null;
+        $connection = new RecordingConnection();
+        $consumer = new HubRelayConsumer(
+            hubBaseUrl: 'http://hub.example.com:8800',
+            serverId: 'srv-1',
+            tokenProvider: static fn (): ?string => 'relay-token',
+            onPendingCommand: static function (): void {
+            },
+            connectionFactory: static function (string $url) use (&$dialedUrl, $connection): AsyncTcpConnection {
+                $dialedUrl = $url;
+
+                return $connection;
+            },
+            relayPort: 19999,
+        );
+
+        $consumer->open();
+
+        self::assertSame('ws://hub.example.com:19999/syncplay/srv-1', $dialedUrl);
     }
 
     // ---- helpers ----------------------------------------------------------
