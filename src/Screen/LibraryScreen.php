@@ -61,6 +61,7 @@ use SugarCraft\Gallery\PosterGrid;
  */
 final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimmering, Themed, TakesModifierChords
 {
+    use PosterAccept;
     use SubscriptionCapable;
     use ThemedScreen;
     use ShimmeringScreen;
@@ -550,13 +551,7 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
             return $this;
         }
 
-        // Use withImage() for overlay modes (sixel/kitty/iterm2), withPoster() for inline modes
-        $bytes = $imageId !== null && !$this->posters->isInline()
-            ? $this->posters->imageLayer()[$imageId]->bytes ?? $ansi
-            : $ansi;
-        $newCard = ($imageId !== null && !$this->posters->isInline())
-            ? $card->withImage($bytes, $imageId)
-            : $card->withPoster($ansi);
+        $newCard = $this->acceptPoster($card, $ansi, $imageId);
 
         $next = clone $this;
         $next->digestByIndex = [...$this->digestByIndex, ...($digest !== null ? [$index => $digest] : [])];

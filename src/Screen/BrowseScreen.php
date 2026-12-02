@@ -73,6 +73,7 @@ use SugarCraft\Style\Layout;
  */
 final class BrowseScreen implements Breadcrumbed, Themed
 {
+    use PosterAccept;
     use SubscriptionCapable;
     use ThemedScreen;
     use ResizesTo;
@@ -599,13 +600,8 @@ final class BrowseScreen implements Breadcrumbed, Themed
 
         foreach ($rail->cards as $card) {
             if ($card->id === $cardId) {
-                // Use withImage() for overlay modes (sixel/kitty/iterm2), withPoster() for inline modes
-                if ($imageId !== null && !$this->posters->isInline()) {
-                    $bytes = $this->posters->imageLayer()[$imageId]->bytes ?? $marker;
-                    $newCard = $card->withImage($bytes, $imageId);
-                } else {
-                    $newCard = $card->withPoster($marker);
-                }
+                $newCard = $this->acceptPoster($card, $marker, $imageId);
+
                 return $next->replaceRail($railId, $rail->withCard($newCard));
             }
         }

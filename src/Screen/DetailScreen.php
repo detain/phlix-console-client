@@ -100,6 +100,7 @@ use SugarCraft\Style\Style;
  */
 final class DetailScreen implements Breadcrumbed, Themed
 {
+    use PosterAccept;
     use SubscriptionCapable;
     use ThemedScreen;
     use PosterFetchPolicy;
@@ -1133,13 +1134,7 @@ final class DetailScreen implements Breadcrumbed, Themed
             return $this;
         }
 
-        // Use withImage() for overlay modes (sixel/kitty/iterm2), withPoster() for inline modes
-        if ($imageId !== null && !$this->posters->isInline()) {
-            $bytes = $this->posters->imageLayer()[$imageId]->bytes ?? $marker;
-            $newCard = $card->withImage($bytes, $imageId);
-        } else {
-            $newCard = $card->withPoster($marker);
-        }
+        $newCard = $this->acceptPoster($card, $marker, $imageId);
 
         $next = clone $this;
         $next->childGrid = $this->childGrid->withItem($index, $newCard);

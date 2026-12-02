@@ -58,6 +58,7 @@ use function React\Promise\resolve;
  */
 final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
 {
+    use PosterAccept;
     use SubscriptionCapable;
     use ThemedScreen;
     use ShimmeringScreen;
@@ -124,7 +125,7 @@ final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
             return $this->onRange($msg->books, $msg->generation);
         }
         if ($msg instanceof GridPosterLoadedMsg) {
-            return [$this->onPoster($msg->index, $msg->ansi), null];
+            return [$this->onPoster($msg->index, $msg->ansi, $msg->imageId), null];
         }
         if ($msg instanceof BooksFailedMsg) {
             // A failure that blocked the first load replaces the body; a transient
@@ -270,14 +271,14 @@ final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         return [$next, $next->loadVisibleCovers($grid)];
     }
 
-    private function onPoster(int $index, string $ansi): self
+    private function onPoster(int $index, string $ansi, ?int $imageId = null): self
     {
         $card = $this->grid->item($index);
         if ($card === null) {
             return $this;
         }
 
-        return $this->withGrid($this->grid->withItem($index, $card->withPoster($ansi)));
+        return $this->withGrid($this->grid->withItem($index, $this->acceptPoster($card, $ansi, $imageId)));
     }
 
     private function fetchRange(int $start, int $end): \Closure
@@ -338,7 +339,9 @@ final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
                 return $this->posters->load($url, self::CARD_WIDTH, self::POSTER_HEIGHT);
             },
         )->then(
-            static fn (?PosterLoadResult $result): ?Msg => $result !== null ? new GridPosterLoadedMsg($index, $result->marker) : null,
+            static fn (?PosterLoadResult $result): ?Msg => $result !== null
+                ? new GridPosterLoadedMsg($index, $result->marker, $result->imageId, $result->digest)
+                : null,
             static fn (\Throwable $e): ?Msg => null, // best-effort: a broken cover keeps its skeleton
         ));
     }

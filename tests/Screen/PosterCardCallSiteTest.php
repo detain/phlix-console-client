@@ -30,6 +30,20 @@ use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Image\ImageLayer;
 use SugarCraft\Image\Mosaic;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Phlix\Console\Api\Dto\PhotoAlbum;
+use Phlix\Console\Msg\BooksRangeLoadedMsg;
+use Phlix\Console\Msg\PhotoImageLoadedMsg;
+use Phlix\Console\Msg\PhotoRangeLoadedMsg;
+use Phlix\Console\Screen\BooksScreen;
+use Phlix\Console\Screen\BrowseScreen;
+use Phlix\Console\Screen\DetailScreen;
+use Phlix\Console\Screen\PhotoAlbumScreen;
+use Phlix\Console\Screen\PhotoViewerScreen;
+use Phlix\Console\Screen\PhotosScreen;
+use Phlix\Console\Screen\PosterAccept;
+use Phlix\Console\Store\BooksStore;
+use Phlix\Console\Store\PhotosStore;
+use SugarCraft\Core\ImageOverlay;
 
 /**
  * Regression tests ensuring that {@see \SugarCraft\Gallery\PosterCard::withImage()}
@@ -235,6 +249,330 @@ final class PosterCardCallSiteTest extends TestCase
         self::assertNotNull($card);
         self::assertSame($markerBlock, $card->posterImage);
         self::assertSame(55, $card->imageId);
+    }
+
+    // -------------------------------------------------------------------------
+    // phlix-console-screens-014/-038: shared PosterAccept branch everywhere
+    // -------------------------------------------------------------------------
+
+    /**
+     * Every grid-card screen must route poster results through the one shared
+     * placement-mode branch — the screens-038 extraction is load-bearing only
+     * while no consumer re-inlines its own copy.
+     *
+     * PhotoViewerScreen is deliberately absent: it paints a fullscreen image
+     * body, not PosterCards, and takes the branch inside withImage().
+     *
+     * @return array<string, array{class-string}>
+     */
+    public static function cardScreenClassesProvider(): array
+    {
+        return [
+            'Library' => [LibraryScreen::class],
+            'Search' => [SearchScreen::class],
+            'Books' => [BooksScreen::class],
+            'Photos' => [PhotosScreen::class],
+            'PhotoAlbum' => [PhotoAlbumScreen::class],
+            'Browse' => [BrowseScreen::class],
+            'Detail' => [DetailScreen::class],
+        ];
+    }
+
+    #[DataProvider('cardScreenClassesProvider')]
+    public function testEveryCardScreenAcceptsPostersThroughTheSharedTrait(string $class): void
+    {
+        self::assertContains(
+            PosterAccept::class,
+            class_uses($class),
+            $class . ' must accept posters through PosterAccept (phlix-console-screens-038)',
+        );
+    }
+
+    // ---- BooksScreen (screens-014 adopter) --------------------------------
+
+    private function booksScreenWith(FakeTransport $transport, PosterLoader $posters): BooksScreen
+    {
+        return new BooksScreen(
+            new BooksStore(new ApiClient('https://srv', $transport)),
+            $posters,
+            'https://srv',
+            'lib-books',
+            'Library',
+            200,
+            cols: 120,
+            rows: 40,
+        );
+    }
+
+    /** A `/books` page of 50 books at offset 0 against a total of 200. */
+    private function booksPage(): array
+    {
+        $books = [];
+        for ($i = 0; $i < 50; $i++) {
+            $books[] = [
+                'id' => (string) $i,
+                'name' => "b{$i}.epub",
+                'path' => "/x/b{$i}.epub",
+                'metadata' => ['title' => "Book {$i}"],
+            ];
+        }
+
+        return ['books' => $books, 'limit' => 50, 'offset' => 0];
+    }
+
+    /** @return array{0: BooksScreen} prime helper: range-loaded Books grid. */
+    private function loadedBooksScreen(PosterLoader $loader): array
+    {
+        $transport = (new FakeTransport())->json(200, $this->booksPage());
+        $screen = $this->booksScreenWith($transport, $loader);
+        $range = $this->runBatch($screen->init())[0];
+        self::assertInstanceOf(BooksRangeLoadedMsg::class, $range);
+
+        [$loaded] = $screen->update($range);
+
+        return [$loaded];
+    }
+
+    #[DataProvider('libraryScreenOverlayModesProvider')]
+    public function testBooksScreenPassesPixelBytesToWithImageNotMarkerBlock(Mosaic $mosaic): void
+    {
+        $loader = new PosterLoader($mosaic);
+        $expectedBytes = "\x1bP0;0;0;s14;9#0;0;0;0;0;0;0;0;0MM\xb0\x1b\\";
+        self::seedImageLayer($loader, 11, $expectedBytes);
+
+        [$loaded] = $this->loadedBooksScreen($loader);
+        [$next] = $loaded->update(new GridPosterLoadedMsg(0, "▀▀▀\n▄▄▄", 11, 'digest'));
+
+        $card = $next->grid()->item(0);
+        self::assertNotNull($card);
+        self::assertSame($expectedBytes, $card->posterImage, 'BooksScreen must store pixel bytes, not the marker');
+        self::assertSame(11, $card->imageId);
+    }
+
+    public function testBooksScreenFallsBackToMarkerWhenImageIdNotInLayer(): void
+    {
+        $loader = new PosterLoader(Mosaic::sixel());
+
+        [$loaded] = $this->loadedBooksScreen($loader);
+        [$next] = $loaded->update(new GridPosterLoadedMsg(0, '▀▀▀', 99, 'digest'));
+
+        $card = $next->grid()->item(0);
+        self::assertNotNull($card);
+        self::assertSame('▀▀▀', $card->posterImage);
+        self::assertSame(99, $card->imageId);
+    }
+
+    public function testBooksScreenPaintsMarkerOnInlineModes(): void
+    {
+        $loader = new PosterLoader(Mosaic::halfBlock());
+
+        [$loaded] = $this->loadedBooksScreen($loader);
+        [$next] = $loaded->update(new GridPosterLoadedMsg(0, "▀▀▀\n▄▄▄"));
+
+        $card = $next->grid()->item(0);
+        self::assertNotNull($card);
+        self::assertSame("▀▀▀\n▄▄▄", $card->poster);
+    }
+
+    // ---- PhotosScreen (screens-014 adopter) ------------------------------
+
+    /** A `/photo/albums` envelope; $thumb null makes covers empty-cards. */
+    private function photosScreenWith(int $count, ?string $thumb, PosterLoader $posters): PhotosScreen
+    {
+        $albums = [];
+        for ($i = 0; $i < $count; $i++) {
+            $photo = [
+                'id' => "a{$i}-p0",
+                'name' => "a{$i}.jpg",
+                'thumbnail_url' => $thumb,
+                'full_url' => $thumb,
+            ];
+            $albums[] = [
+                'id' => "a{$i}",
+                'date' => sprintf('2026-06-%02d', $count - $i),
+                'photo_count' => 3,
+                'cover_photo' => $thumb === null ? null : $photo,
+                'photos' => $thumb === null ? [] : [$photo],
+            ];
+        }
+
+        $transport = (new FakeTransport())->json(200, ['albums' => $albums]);
+        $api = new ApiClient('https://srv', $transport);
+
+        return new PhotosScreen(
+            new PhotosStore($api),
+            $posters,
+            'https://srv',
+            'lib-photos',
+            'Photos',
+            cols: 120,
+            rows: 40,
+        );
+    }
+
+    /** @return array{0: PhotosScreen} range-loaded Photos grid. */
+    private function loadedPhotosScreen(PosterLoader $loader): array
+    {
+        $screen = $this->photosScreenWith(3, 'https://srv/t.png', $loader);
+        $range = $this->runBatch($screen->init())[0];
+        self::assertInstanceOf(PhotoRangeLoadedMsg::class, $range);
+
+        [$loaded] = $screen->update($range);
+
+        return [$loaded];
+    }
+
+    #[DataProvider('libraryScreenOverlayModesProvider')]
+    public function testPhotosScreenPassesPixelBytesToWithImageNotMarkerBlock(Mosaic $mosaic): void
+    {
+        $loader = new PosterLoader($mosaic);
+        $expectedBytes = "\x1bP0;0;0;s14;9#0;0;0;0;0;0;0;0;0MM\xb0\x1b\\";
+        self::seedImageLayer($loader, 12, $expectedBytes);
+
+        [$loaded] = $this->loadedPhotosScreen($loader);
+        [$next] = $loaded->update(new GridPosterLoadedMsg(0, "▀▀▀\n▄▄▄", 12, 'digest'));
+
+        $card = $next->grid()->item(0);
+        self::assertNotNull($card);
+        self::assertSame($expectedBytes, $card->posterImage, 'PhotosScreen must store pixel bytes, not the marker');
+        self::assertSame(12, $card->imageId);
+    }
+
+    public function testPhotosScreenFallsBackToMarkerWhenImageIdNotInLayer(): void
+    {
+        $loader = new PosterLoader(Mosaic::sixel());
+
+        [$loaded] = $this->loadedPhotosScreen($loader);
+        [$next] = $loaded->update(new GridPosterLoadedMsg(0, '▀▀▀', 98, 'digest'));
+
+        $card = $next->grid()->item(0);
+        self::assertNotNull($card);
+        self::assertSame('▀▀▀', $card->posterImage);
+        self::assertSame(98, $card->imageId);
+    }
+
+    // ---- PhotoAlbumScreen (screens-014 adopter) ---------------------------
+
+    private function albumScreenWith(PosterLoader $posters, int $photoCount = 4): PhotoAlbumScreen
+    {
+        $photos = [];
+        for ($i = 0; $i < $photoCount; $i++) {
+            $photos[] = [
+                'id' => "p{$i}",
+                'name' => "p{$i}.jpg",
+                'thumbnail_url' => 'https://srv/t.png',
+                'full_url' => 'https://srv/t.png',
+            ];
+        }
+
+        $album = PhotoAlbum::fromArray([
+            'id' => 'a0',
+            'date' => '2026-06-23',
+            'photo_count' => $photoCount,
+            'photos' => $photos,
+        ]);
+
+        return new PhotoAlbumScreen($album, $posters, 'https://srv', cols: 120, rows: 40);
+    }
+
+    #[DataProvider('libraryScreenOverlayModesProvider')]
+    public function testPhotoAlbumScreenPassesPixelBytesToWithImageNotMarkerBlock(Mosaic $mosaic): void
+    {
+        $loader = new PosterLoader($mosaic);
+        $expectedBytes = "\x1bP0;0;0;s14;9#0;0;0;0;0;0;0;0;0MM\xb0\x1b\\";
+        self::seedImageLayer($loader, 13, $expectedBytes);
+
+        $screen = $this->albumScreenWith($loader);
+        [$next] = $screen->update(new GridPosterLoadedMsg(0, "▀▀▀\n▄▄▄", 13, 'digest'));
+
+        $card = $next->grid()->item(0);
+        self::assertNotNull($card);
+        self::assertSame(
+            $expectedBytes,
+            $card->posterImage,
+            'PhotoAlbumScreen must store pixel bytes, not the marker',
+        );
+        self::assertSame(13, $card->imageId);
+    }
+
+    public function testPhotoAlbumScreenFallsBackToMarkerWhenImageIdNotInLayer(): void
+    {
+        $loader = new PosterLoader(Mosaic::sixel());
+
+        $screen = $this->albumScreenWith($loader);
+        [$next] = $screen->update(new GridPosterLoadedMsg(0, '▀▀▀', 97, 'digest'));
+
+        $card = $next->grid()->item(0);
+        self::assertNotNull($card);
+        self::assertSame('▀▀▀', $card->posterImage);
+        self::assertSame(97, $card->imageId);
+    }
+
+    // ---- PhotoViewerScreen (screens-014 fullscreen body) ------------------
+
+    private function viewerScreen(PosterLoader $posters, string $full = 'https://srv/f.png'): PhotoViewerScreen
+    {
+        $photos = [['id' => 'p0', 'name' => 'p0.jpg', 'thumbnail_url' => $full, 'full_url' => $full]];
+        $album = PhotoAlbum::fromArray([
+            'id' => 'a0',
+            'date' => '2026-06-23',
+            'photo_count' => 1,
+            'photos' => $photos,
+        ]);
+        $transport = (new FakeTransport())->json(200, [
+            'photo' => ['id' => 'p0', 'name' => 'p0.jpg', 'full_url' => $full],
+        ]);
+
+        return new PhotoViewerScreen(
+            $album,
+            0,
+            new PhotosStore(new ApiClient('https://srv', $transport)),
+            $posters,
+            'https://srv',
+            cols: 120,
+            rows: 40,
+        );
+    }
+
+    public function testPhotoViewerEmbedsMarkerBlockOverLiveLayerImageOnOverlayModes(): void
+    {
+        $loader = new PosterLoader(Mosaic::sixel());
+        self::seedImageLayer($loader, 4, "\x1bP4#0;0qq\x1b\\");
+
+        $screen = $this->viewerScreen($loader);
+        [$shown] = $screen->update(new PhotoImageLoadedMsg($screen->gen(), 'FALLBACK-BODY', 4, 'd4'));
+
+        $view = $shown->view();
+        self::assertStringContainsString(
+            ImageOverlay::marker(4),
+            $view,
+            'overlay modes must embed the marker referencing the live layer image',
+        );
+        self::assertStringNotContainsString(
+            'FALLBACK-BODY',
+            $view,
+            'raw marker text is not the paintable payload on overlay modes',
+        );
+    }
+
+    public function testPhotoViewerKeepsMarkerBodyWhenLayerPlacementMissing(): void
+    {
+        $loader = new PosterLoader(Mosaic::sixel());
+
+        $screen = $this->viewerScreen($loader);
+        [$shown] = $screen->update(new PhotoImageLoadedMsg($screen->gen(), 'MARKER-BODY', 42, 'd42'));
+
+        self::assertStringContainsString('MARKER-BODY', $shown->view());
+    }
+
+    public function testPhotoViewerStillPaintsAnsiOnInlineModes(): void
+    {
+        $loader = new PosterLoader(Mosaic::halfBlock());
+
+        $screen = $this->viewerScreen($loader);
+        [$shown] = $screen->update(new PhotoImageLoadedMsg($screen->gen(), "▀▀▀\n▄▄▄"));
+
+        self::assertStringContainsString('▀▀▀', $shown->view());
     }
 
     // -------------------------------------------------------------------------

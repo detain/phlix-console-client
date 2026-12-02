@@ -24,6 +24,7 @@ use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Store\PhotosStore;
 use Phlix\Console\Ui\Chrome;
 use SugarCraft\Core\Cmd;
+use SugarCraft\Core\ImageOverlay;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
@@ -116,7 +117,7 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
             return $this->onResize($msg->cols, $msg->rows);
         }
         if ($msg instanceof PhotoImageLoadedMsg) {
-            return [$msg->generation === $this->gen ? $this->withImage($msg->ansi) : $this, null];
+            return [$msg->generation === $this->gen ? $this->withImage($msg->ansi, $msg->imageId) : $this, null];
         }
         if ($msg instanceof PhotoExifLoadedMsg) {
             return [$msg->generation === $this->gen ? $this->withExif($msg->exif) : $this, null];
@@ -311,7 +312,12 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
         $fullUrl = $photo->fullUrl !== null ? $this->fetchableUrl($photo->fullUrl) : null;
         if ($fullUrl !== null) {
             $cmds[] = Cmd::promise(fn () => $this->posters->load($fullUrl, $this->imageWidth(), $this->imageHeight())->then(
-                static fn (PosterLoadResult $result): Msg => new PhotoImageLoadedMsg($gen, $result->marker),
+                static fn (PosterLoadResult $result): Msg => new PhotoImageLoadedMsg(
+                    $gen,
+                    $result->marker,
+                    $result->imageId,
+                    $result->digest
+                ),
                 static fn (\Throwable $e): ?Msg => null, // a broken image keeps the placeholder
             ));
         }
@@ -408,10 +414,18 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
 
     // ---- immutable copies (clone-mutate) -------------------------------
 
-    private function withImage(string $ansi): self
+    private function withImage(string $ansi, ?int $imageId = null): self
     {
+        // Overlay modes embed a fresh marker block over the live layer image, sized
+        // to the current layout (phlix-console-screens-014); the load-time block in
+        // the marker may pre-date a resize. Inline modes (or an id whose placement
+        // was evicted before delivery) paint the marker text as before.
+        $body = $imageId !== null && !$this->posters->isInline() && isset($this->posters->imageLayer()[$imageId])
+            ? ImageOverlay::markerBlock($imageId, $this->imageWidth(), $this->imageHeight())
+            : $ansi;
+
         $next = clone $this;
-        $next->imageAnsi = $ansi;
+        $next->imageAnsi = $body;
 
         return $next;
     }

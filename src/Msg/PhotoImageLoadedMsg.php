@@ -19,12 +19,19 @@ use SugarCraft\Core\Msg;
  * toggle (the image reloads at a narrower width) and a resize all bump the
  * generation, so an image resolved for a superseded photo/size is recognised as
  * stale and dropped rather than painted over the current one.
+ *
+ * Also carries the overlay `imageId` + content `digest` the load resolved
+ * (phlix-console-screens-014): on an overlay-placement terminal the id names the
+ * layer image the body must embed, and the digest is kept for placement
+ * bookkeeping. Inline modes leave both null and paint `$ansi` as before.
  */
 final readonly class PhotoImageLoadedMsg implements Msg
 {
     public function __construct(
         public int $generation,
         public string $ansi,
+        public ?int $imageId = null,
+        public ?string $digest = null,
     ) {
     }
 }

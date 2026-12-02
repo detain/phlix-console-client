@@ -52,6 +52,7 @@ use SugarCraft\Gallery\PosterGrid;
  */
 final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
 {
+    use PosterAccept;
     use SubscriptionCapable;
     use ThemedScreen;
     use ShimmeringScreen;
@@ -139,7 +140,7 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
             return $this->onRange($msg->range, $msg->generation);
         }
         if ($msg instanceof GridPosterLoadedMsg) {
-            return [$this->onPoster($msg->index, $msg->ansi), null];
+            return [$this->onPoster($msg->index, $msg->ansi, $msg->imageId), null];
         }
         if ($msg instanceof PhotosFailedMsg) {
             return $this->onFailed($msg);
@@ -487,14 +488,14 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         return max(1, $this->viewportRows() - 1 + self::OVERSCAN);
     }
 
-    private function onPoster(int $index, string $ansi): self
+    private function onPoster(int $index, string $ansi, ?int $imageId = null): self
     {
         $card = $this->grid->item($index);
         if ($card === null) {
             return $this;
         }
 
-        return $this->withGrid($this->grid->withItem($index, $card->withPoster($ansi)));
+        return $this->withGrid($this->grid->withItem($index, $this->acceptPoster($card, $ansi, $imageId)));
     }
 
     /**
@@ -524,7 +525,12 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
     private function loadCover(int $index, string $thumbnailUrl): \Closure
     {
         return Cmd::promise(fn () => $this->posters->load($thumbnailUrl, self::CARD_WIDTH, self::POSTER_HEIGHT)->then(
-            static fn (PosterLoadResult $result): Msg => new GridPosterLoadedMsg($index, $result->marker),
+            static fn (PosterLoadResult $result): Msg => new GridPosterLoadedMsg(
+                $index,
+                $result->marker,
+                $result->imageId,
+                $result->digest
+            ),
             static fn (\Throwable $e): ?Msg => null, // best-effort: a broken cover keeps its skeleton
         ));
     }

@@ -45,6 +45,7 @@ use SugarCraft\Gallery\PosterGrid;
  */
 final class PhotoAlbumScreen implements Breadcrumbed, Themed
 {
+    use PosterAccept;
     use SubscriptionCapable;
     use ThemedScreen;
     use PosterFetchPolicy;
@@ -96,7 +97,7 @@ final class PhotoAlbumScreen implements Breadcrumbed, Themed
             return $this->handleKey($msg);
         }
         if ($msg instanceof GridPosterLoadedMsg) {
-            return [$this->onPoster($msg->index, $msg->ansi), null];
+            return [$this->onPoster($msg->index, $msg->ansi, $msg->imageId), null];
         }
 
         return [$this, null];
@@ -181,14 +182,14 @@ final class PhotoAlbumScreen implements Breadcrumbed, Themed
         return [$next, $next->loadVisibleCovers($grid)];
     }
 
-    private function onPoster(int $index, string $ansi): self
+    private function onPoster(int $index, string $ansi, ?int $imageId = null): self
     {
         $card = $this->grid->item($index);
         if ($card === null) {
             return $this;
         }
 
-        return $this->withGrid($this->grid->withItem($index, $card->withPoster($ansi)));
+        return $this->withGrid($this->grid->withItem($index, $this->acceptPoster($card, $ansi, $imageId)));
     }
 
     /**
@@ -219,7 +220,12 @@ final class PhotoAlbumScreen implements Breadcrumbed, Themed
     private function loadCover(int $index, string $thumbnailUrl): \Closure
     {
         return Cmd::promise(fn () => $this->posters->load($thumbnailUrl, self::CARD_WIDTH, self::POSTER_HEIGHT)->then(
-            static fn (PosterLoadResult $result): Msg => new GridPosterLoadedMsg($index, $result->marker),
+            static fn (PosterLoadResult $result): Msg => new GridPosterLoadedMsg(
+                $index,
+                $result->marker,
+                $result->imageId,
+                $result->digest
+            ),
             static fn (\Throwable $e): ?Msg => null, // best-effort: a broken thumbnail keeps its skeleton
         ));
     }
