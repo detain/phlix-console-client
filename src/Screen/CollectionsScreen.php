@@ -71,7 +71,23 @@ final class CollectionsScreen implements Model, Teardownable, Breadcrumbed, Them
 
     public function init(): \Closure
     {
-        return Cmd::promise(fn (): \React\Promise\PromiseInterface => $this->api->getPlaylists()->then(
+        return $this->listCommand();
+    }
+
+    /**
+     * The mount fetch as a dispatchable command. Re-issued verbatim by the
+     * delete flow after a successful removal ([phlix-console-screens-005]):
+     * the list a user sees after deleting is the server's truth, never a
+     * locally-synthesised (or empty) one.
+     */
+    private function listCommand(): \Closure
+    {
+        return Cmd::promise($this->listPromise());
+    }
+
+    private function listPromise(): \Closure
+    {
+        return fn (): \React\Promise\PromiseInterface => $this->api->getPlaylists()->then(
             static function (array $collections): CollectionsLoadedMsg {
                 // Collections are returned as array{id, name, library_id} - convert to MediaItem-like for display
                 $items = [];
@@ -90,7 +106,7 @@ final class CollectionsScreen implements Model, Teardownable, Breadcrumbed, Them
                     ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
                     : new CollectionsFailedMsg(self::LOAD_FAILED);
             },
-        ));
+        );
     }
 
     /** @return array{self, ?\Closure} */
@@ -221,22 +237,28 @@ final class CollectionsScreen implements Model, Teardownable, Breadcrumbed, Them
     private function executeDelete(MediaItem $collection): array
     {
         $next = $this->working();
-        $promise = $this->api->deletePlaylist($collection->id)->then(
-            static function (): CollectionsLoadedMsg {
-                return new CollectionsLoadedMsg([]);
-            },
-            static function (\Throwable $e): CollectionsFailedMsg|SessionExpiredMsg {
-                return $e instanceof AuthError
-                    ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                    : new CollectionsFailedMsg(ExceptionSentences::composed('Delete failed', $e, 'collections'));
-            },
-        );
+        $reload = $this->listPromise();
 
+        // [phlix-console-screens-005] a successful delete re-issues the list
+        // command instead of dispatching an empty one; the continuation must
+        // stay a legal command message, never a raw promise (S-admin-01
+        // dispatch class under strict_types).
         return [
             $next,
-            static function () use ($promise): \React\Promise\PromiseInterface {
-                return $promise;
-            },
+            Cmd::promise(function () use ($collection, $reload): \React\Promise\PromiseInterface {
+                return $this->api->deletePlaylist($collection->id)->then(
+                    function () use ($reload): \React\Promise\PromiseInterface {
+                        return $reload();
+                    },
+                    static function (\Throwable $e): CollectionsFailedMsg|SessionExpiredMsg {
+                        return $e instanceof AuthError
+                            ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
+                            : new CollectionsFailedMsg(
+                                ExceptionSentences::composed('Delete failed', $e, 'collections')
+                            );
+                    },
+                );
+            }),
         ];
     }
 
