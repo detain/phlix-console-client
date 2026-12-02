@@ -50,10 +50,27 @@ use SugarCraft\Style\Style;
  *
  * `r` refetches the current directory; Esc/q goes back.
  *
+ * Navigation fetches are serialized in two layers. INPUT: Enter and ← are
+ * ignored while a fetch this screen dispatched is in flight ($busy), so a
+ * second navigation can never stack onto an unanswered one; `r` stays live
+ * because it refetches the path already shown. RESPONSE: every loaded message
+ * carries the path its request asked for, and update() DROPS any response
+ * whose path is not the path the screen shows now — the per-request supersede
+ * the remote-access screen applies to its pairing attempt, keyed by the browse
+ * path here because that is the request's whole identity. A response that
+ * outlived its dispatch (a promise from a previous screen open, or one that
+ * landed after a failure released the busy flag early) therefore cannot stamp
+ * stale entries under a newer currentPath.
+ *
+ * Honesty of the flags: `loaded` means "the entries rendered below are the
+ * ones for the path in the header". A FAILED fetch keeps loaded=false — the
+ * error branch shows the failure with "Press r to retry" and Enter cannot act
+ * on a hidden list; it never masquerades as a loaded view.
+ *
  * The client is injected (built locally by the App from its shared ApiClient, so
  * the App holds no AdminClient field). Stable collaborators are readonly; the
  * loaded data + flags are private mutable view state set via clone-mutate (the
- * established screen idiom).
+ * established screen idiom) — the clone is mutated, never the live screen.
  */
 final class AdminFilesystemScreen implements Breadcrumbed, Themed
 {
@@ -68,6 +85,14 @@ final class AdminFilesystemScreen implements Breadcrumbed, Themed
     /** @var list<array{name:string,path:string,type:string,size:int,modified:string}> */
     private array $entries = [];
     private bool $loaded = false;
+    /**
+     * A directory fetch this screen dispatched is in flight. Set by the
+     * navigations that change the path (Enter/←) and by the `r` refetch;
+     * released when a response for the shown path resolves either way. Enter
+     * and ← are ignored while it is set (the response-side supersede in
+     * update() is the second layer for responses that outlive their dispatch).
+     */
+    private bool $busy = false;
     private ?string $error = null;
     private string $currentPath = '/';
     /** @var list<string> */
@@ -98,6 +123,9 @@ final class AdminFilesystemScreen implements Breadcrumbed, Themed
      * re-send the NO-PARAM request — the server's documented empty-path roots
      * response. This is safe in every deployment: even a jail that includes
      * '/' answers the empty-path request with the same roots list.
+     *
+     * The path the request asked for rides back in the loaded message and is
+     * the request's identity for the supersede check in update().
      */
     private function fetchCmd(?string $path): \Closure
     {
@@ -127,7 +155,16 @@ final class AdminFilesystemScreen implements Breadcrumbed, Themed
             return $this->handleKey($msg);
         }
         if ($msg instanceof AdminFilesystemLoadedMsg) {
-            return [$this->withEntries($msg->entries, $msg->currentPath), null];
+            if ($msg->currentPath !== $this->currentPath) {
+                // Supersede (per-request identity): this response belongs to a
+                // different directory than the one shown now — an abandoned
+                // fetch, or one from a previous open of this screen. Applying
+                // it would stamp stale entries under the live currentPath; the
+                // fetch for the live path is still in flight and will land.
+                return [$this, null];
+            }
+
+            return [$this->withEntries($msg->entries), null];
         }
         if ($msg instanceof AdminFilesystemFailedMsg) {
             return [$this->withError($msg->message), null];
@@ -171,6 +208,13 @@ final class AdminFilesystemScreen implements Breadcrumbed, Themed
     /** @return array{self, ?\Closure} */
     private function navigateInto(): array
     {
+        if (!$this->loaded) {
+            // Either a navigation fetch is still in flight (stacking a second
+            // one onto an unanswered request is the interleaving this screen
+            // refuses) or the error branch is up and the list is not shown —
+            // Enter must never act on a hidden entry list.
+            return [$this, null];
+        }
         if ($this->entries === []) {
             return [$this, null];
         }
@@ -191,6 +235,7 @@ final class AdminFilesystemScreen implements Breadcrumbed, Themed
         $next->currentPath = $entry['path'];
         $next->selected = 0;
         $next->loaded = false;
+        $next->busy = true;
 
         return [$next, $this->fetchCmd($entry['path'])];
     }
@@ -198,16 +243,26 @@ final class AdminFilesystemScreen implements Breadcrumbed, Themed
     /** @return array{self, ?\Closure} */
     private function navigateUp(): array
     {
+        if ($this->busy) {
+            // A fetch is in flight for the path shown now; popping the history
+            // underneath it would interleave two navigations. (After a FAILED
+            // fetch the flag is released, so ← stays the escape route out of a
+            // directory whose refetch errored.)
+            return [$this, null];
+        }
         if ($this->pathHistory === []) {
             // At root, navigate to parent is a no-op
             return [$this, null];
         }
 
-        $previousPath = array_pop($this->pathHistory);
+        // Clone-then-mutate: pop the CLONE's history, never the live screen's.
         $next = clone $this;
+        $previousPath = array_pop($next->pathHistory);
         $next->currentPath = $previousPath;
         $next->selected = 0;
         $next->loaded = false;
+        $next->busy = true;
+        $next->error = null;
 
         return [$next, $this->fetchCmd($previousPath)];
     }
@@ -286,25 +341,37 @@ final class AdminFilesystemScreen implements Breadcrumbed, Themed
     // ---- immutable copies (clone-mutate) -------------------------------
 
     /**
+     * Apply a browse response for the path the screen already shows (update()
+     * checked the supersede), so the entries match the header path by
+     * construction. currentPath is deliberately untouched: it already equals
+     * the path this response was fetched for.
+     *
      * @param list<array{name:string,path:string,type:string,size:int,modified:string}> $entries
      */
-    private function withEntries(array $entries, string $currentPath): self
+    private function withEntries(array $entries): self
     {
         $next = clone $this;
         $next->entries = $entries;
-        $next->currentPath = $currentPath;
         $next->loaded = true;
+        $next->busy = false;
         $next->error = null;
         $next->selected = 0;
 
         return $next;
     }
 
+    /**
+     * A failed fetch is NOT a loaded view: loaded stays false so the body
+     * renders the error with the retry hint and Enter cannot act on a hidden
+     * list. The busy flag releases so `r` (and ← back through the history) can
+     * fire; a straggler response for the shown path can still land afterwards.
+     */
     private function withError(string $error): self
     {
         $next = clone $this;
         $next->error = $error;
-        $next->loaded = true;
+        $next->loaded = false;
+        $next->busy = false;
 
         return $next;
     }
@@ -315,6 +382,7 @@ final class AdminFilesystemScreen implements Breadcrumbed, Themed
         $next = clone $this;
         $next->loaded = false;
         $next->error = null;
+        $next->busy = true;
 
         return $next;
     }
@@ -355,6 +423,11 @@ final class AdminFilesystemScreen implements Breadcrumbed, Themed
     public function isLoaded(): bool
     {
         return $this->loaded;
+    }
+
+    public function isBusy(): bool
+    {
+        return $this->busy;
     }
 
     public function error(): ?string
