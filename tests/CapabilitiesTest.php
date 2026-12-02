@@ -277,13 +277,39 @@ final class CapabilitiesTest extends TestCase
             'sixel     : yes (reported; tmux passthrough unverified)',
             $report
         );
-        self::assertStringContainsString('    kitty     : no', $report, 'a no answer needs no qualification');
+        //  Line-end anchored (report lines are "\n"-joined): the bare prefix
+        //  form also accepted a qualified 'no (…)' answer and was toothless.
+        self::assertStringContainsString("\n    kitty     : no\n", $report, 'a no answer needs no qualification');
+        self::assertStringContainsString("\n    iterm2    : no\n", $report);
+        //  Sweeps all three graphics 'no' lines in one stroke.
+        self::assertStringNotContainsString(': no (', $report, 'qualification must never attach to a no answer');
         self::assertStringContainsString(
             'halfblock : yes',
             $report,
             'the in-cell fallback is tmux-independent and stays plain'
         );
         self::assertStringNotContainsString('halfblock : yes (', $report);
+    }
+
+    /**
+     * [shell-041] Both-side pin for the Render protocol line's half-block
+     * exemption: a tmux pane older than the vendor table's 3.4 sixel row
+     * falls through to the half-block protocol — plain text that tmux
+     * always forwards — so the line must be present and must stay plain.
+     */
+    public function testHalfblockRenderProtocolStaysUnqualifiedInTmux(): void
+    {
+        putenv('TERM_PROGRAM=tmux');
+        putenv('TERM_PROGRAM_VERSION=3.3');
+        putenv('TERM=xterm');
+
+        $d = (new Capabilities())->detectFromEnv();
+        self::assertTrue($d['tmux'], 'TERM_PROGRAM=tmux is recognised without a socket path [shell-042 law]');
+        self::assertSame('halfblock', $d['protocol'], 'tmux 3.3 predates the sixel-claiming vendor row');
+
+        $report = (new Capabilities())->report();
+        self::assertStringContainsString("\n  Render protocol : halfblock\n", $report);
+        self::assertStringNotContainsString('halfblock (reported', $report, 'the fallback needs no qualification');
     }
 
     /**
