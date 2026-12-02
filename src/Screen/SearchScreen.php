@@ -126,6 +126,14 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
             return $this->onRange($msg->range, $msg->generation);
         }
         if ($msg instanceof GridPosterLoadedMsg) {
+            // A poster tagged to a superseded query must never paint onto the
+            // new query's cards — wrong art, and its digest would poison the
+            // keep-set released below. Untagged producers (null generation)
+            // are always treated as current [phlix-console-screens-025].
+            if ($msg->generation !== null && $msg->generation !== $this->generation) {
+                return [$this, null];
+            }
+
             return [$this->onPoster($msg->index, $msg->ansi, $msg->imageId, $msg->digest), null];
         }
         if ($msg instanceof LibraryFailedMsg) {
@@ -301,6 +309,10 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
         $next->grid = $this->grid->reset(0);
         $next->loaded = false;
         $next->error = null;
+        // The reset grid holds none of the old cards' art, so the digest map
+        // goes with it — a surviving entry pins superseded placements into
+        // the keep-set and starves the release [phlix-console-screens-026].
+        $next->digestByIndex = [];
 
         if ($this->searchText === '') {
             // Cleared the box → back to the prompt, no fetch.
@@ -377,10 +389,18 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
             return [$this, null]; // a superseded query's result
         }
 
+        $cards = $this->cards($range->items);
         $grid = $this->loaded ? $this->grid->withTotal($range->total) : $this->grid->reset($range->total);
-        $grid = $grid->withItems($this->cards($range->items));
+        $grid = $grid->withItems($cards);
 
         $next = clone $this;
+        // A spliced index carries a fresh poster-less skeleton; the digest it
+        // wore before the splice is stale the moment the replacement lands —
+        // drop it so it cannot join the keep-set ahead of the new load
+        // [phlix-console-screens-026].
+        foreach (array_keys($cards) as $spliced) {
+            unset($next->digestByIndex[$spliced]);
+        }
         $next->grid = $grid;
         $next->loaded = true;
         // [CONSOLIDATED M18] data arriving is the definition of "the error is
@@ -484,7 +504,13 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
         $newCard = $this->acceptPoster($card, $ansi, $imageId);
 
         $next = clone $this;
-        $next->digestByIndex = [...$this->digestByIndex, ...($digest !== null ? [$index => $digest] : [])];
+        if ($digest !== null) {
+            // Keyed write, never a spread rebuild: the spread renumbered the
+            // integer keys, so a sparse card index (e.g. 20) landed at the
+            // wrong position and its live art was dropped from the keep-set
+            // on the next scroll [phlix-console-screens-027].
+            $next->digestByIndex[$index] = $digest;
+        }
         $next->grid = $this->grid->withItem($index, $newCard);
 
         return $next;
@@ -515,6 +541,10 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
     private function loadVisiblePosters(PosterGrid $grid): ?\Closure
     {
         $cmds = [];
+        // Tag every dispatch with the generation this screen holds at send
+        // time, so the consumer can refuse posters that raced a superseded
+        // query [phlix-console-screens-025].
+        $generation = $this->generation;
         foreach ($grid->indicesNeedingPoster(self::OVERSCAN, $this->isFillablePoster(...)) as $index) {
             $card = $grid->item($index);
             $url = $card !== null ? $this->fetchablePosterUrl($card) : null;
@@ -522,7 +552,9 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
                 continue; // unreachable: the seam already applied the predicate
             }
             $cmds[] = Cmd::promise(fn () => $this->posters->load($url, self::CARD_WIDTH, self::POSTER_HEIGHT)->then(
-                static fn (\Phlix\Console\Media\PosterLoadResult $result): Msg => new GridPosterLoadedMsg($index, $result->marker, $result->imageId, $result->digest),
+                static fn (\Phlix\Console\Media\PosterLoadResult $result): Msg => new GridPosterLoadedMsg(
+                    $index, $result->marker, $result->imageId, $result->digest, $generation
+                ),
                 static fn (\Throwable $e): ?Msg => null,
             ));
         }

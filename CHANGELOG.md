@@ -20,6 +20,10 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 ### Fixed
 - Ctrl/Alt+letter chords no longer trigger screen actions: a modifier chord is no longer treated as the plain letter key. (CON-S2 [CON-3])
 - The Space bar now pauses/resumes audio on the Album and Audiobook screens (it was bound to a key the terminal never sends). (CON-S10 [CON-10])
+- Poster artwork no longer leaks memory or shows the wrong image: re-searching, refreshing or
+  pressing `R` now releases the superseded pictures, and a poster that arrives late for a query
+  you already replaced is dropped instead of landing on a new card. (S-screens-16
+  [phlix-console-screens-025, 026, 027, 044])
 
 ### Removed
 - `phlix watch --hub-token` and `--relay-token` no longer work: they now exit 2 with a hint to use

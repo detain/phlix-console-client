@@ -561,6 +561,134 @@ final class LibraryScreenTest extends TestCase
         self::assertSame($loaded->grid()->total(), $next->grid()->total());
     }
 
+    /**
+     * [phlix-console-screens-026] Refresh rebuilt the grid but left the digest
+     * map standing: the old index-0 entry pinned the pre-refresh placement alive
+     * through every later releaseAllExcept. The refresh now trims the map (and
+     * onRange unsets spliced indices), so one cursor move releases the
+     * superseded art instead of keeping it forever.
+     */
+    public function testRefreshTrimsDigestMapSoSupersededArtIsReleased(): void
+    {
+        $port = $this->startPosterServer();
+        $loader = new PosterLoader(
+            Mosaic::sixel(),
+            null,
+            serverBaseUrl: static fn (): string => "http://127.0.0.1:{$port}",
+        );
+        $transport = (new FakeTransport())
+            ->json(200, $this->pageResponse(0, 50, 200, 50))
+            ->json(200, $this->letterIndexResponse())
+            ->json(200, $this->pageResponse(0, 50, 200, 50))
+            ->json(200, $this->letterIndexResponse());
+        $screen = $this->screenWith($transport, $loader);
+
+        $range = $this->runBatch($screen->init())[0];
+        [$screen] = $screen->update($range);
+
+        $near = $this->await($loader->load("http://127.0.0.1:{$port}/poster.png", 14, 9));
+        [$screen] = $screen->update(new GridPosterLoadedMsg(0, $near->marker, $near->imageId, $near->digest));
+        self::assertArrayHasKey(
+            $near->imageId,
+            $loader->imageLayer(),
+            'the fed poster is live before the refresh',
+        );
+
+        [$screen, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'r'));
+        foreach ($this->runBatch($cmd) as $msg) {
+            [$screen] = $screen->update($msg);
+        }
+
+        [$screen] = $screen->update(new KeyMsg(KeyType::Right));
+        self::assertArrayNotHasKey(
+            $near->imageId,
+            $loader->imageLayer(),
+            'the refresh trimmed the digest map, so the superseded placement is released on the next keep-set pass',
+        );
+    }
+
+    /**
+     * [phlix-console-screens-027] The spread-rebuild renumbered integer keys,
+     * storing a sparse index-15 digest (the first page covers 0..20 at 7x2)
+     * under a positional key the keep-set never consults once the window
+     * scrolls past row 0 — the live card's art was wrongly released. Keyed
+     * writes keep the entry addressable at its true index.
+     */
+    public function testSparsePosterDigestsKeepTheirCardIndex(): void
+    {
+        $port = $this->startPosterServer();
+        $loader = new PosterLoader(
+            Mosaic::sixel(),
+            null,
+            serverBaseUrl: static fn (): string => "http://127.0.0.1:{$port}",
+        );
+        $transport = (new FakeTransport())
+            ->json(200, $this->pageResponse(0, 50, 50, 50))
+            ->json(200, $this->letterIndexResponse());
+        $screen = $this->screenWith($transport, $loader);
+
+        $range = $this->runBatch($screen->init())[0];
+        [$screen] = $screen->update($range);
+
+        $near = $this->await($loader->load("http://127.0.0.1:{$port}/poster.png", 14, 9));
+        $far = $this->await($loader->load("http://127.0.0.1:{$port}/poster.png", 16, 10));
+        [$screen] = $screen->update(new GridPosterLoadedMsg(0, $near->marker, $near->imageId, $near->digest));
+        [$screen] = $screen->update(new GridPosterLoadedMsg(15, $far->marker, $far->imageId, $far->digest));
+        self::assertArrayHasKey($near->imageId, $loader->imageLayer());
+        self::assertArrayHasKey($far->imageId, $loader->imageLayer());
+
+        [$screen] = $screen->update(new KeyMsg(KeyType::Down));
+        [$screen] = $screen->update(new KeyMsg(KeyType::Down));
+        [$screen] = $screen->update(new KeyMsg(KeyType::Down));
+        self::assertArrayNotHasKey(
+            $near->imageId,
+            $loader->imageLayer(),
+            'the scrolled-out index-0 card releases its art',
+        );
+        self::assertArrayHasKey(
+            $far->imageId,
+            $loader->imageLayer(),
+            'index 15 keeps its own key: the still-visible card holds its art alive',
+        );
+    }
+
+    /**
+     * [phlix-console-screens-025] A poster resolution tagged to a generation
+     * the screen has moved past must not land (its card belongs to a replaced
+     * query). Untagged producers stay trusted, mirroring the LibraryFailedMsg
+     * doctrine; current-generation tags land normally.
+     */
+    public function testPosterTaggedToSupersededGenerationIsRefused(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->pageResponse(0, 50, 200, 50))
+            ->json(200, $this->letterIndexResponse())
+            ->json(200, $this->pageResponse(0, 50, 200, 50))
+            ->json(200, $this->letterIndexResponse());
+        $screen = $this->screenWith($transport);
+
+        $range = $this->runBatch($screen->init())[0];
+        [$screen] = $screen->update($range);
+
+        // Refreshing bumps the generation; the in-flight old tag is now stale.
+        [$screen, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'r'));
+        foreach ($this->runBatch($cmd) as $msg) {
+            [$screen] = $screen->update($msg);
+        }
+
+        [$screen] = $screen->update(new GridPosterLoadedMsg(0, 'x', 7, 'digest-stale', 0));
+        self::assertFalse(
+            $screen->grid()->item(0)?->hasPoster() ?? false,
+            'a poster tagged to the superseded generation cannot land on the fresh grid',
+        );
+
+        [$screen] = $screen->update(new GridPosterLoadedMsg(0, 'x', 7, 'digest-now', 1));
+        self::assertTrue($screen->grid()->item(0)?->hasPoster() ?? false, 'a current-generation tag lands');
+
+        [$screen] = $screen->update(new GridPosterLoadedMsg(1, 'x', 8, 'digest-any'));
+        self::assertTrue($screen->grid()->item(1)?->hasPoster() ?? false, 'untagged producers remain always-current');
+    }
+
     public function testPosterCmdRendersAndProducesGridPosterLoaded(): void
     {
         $port = $this->startPosterServer();

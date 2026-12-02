@@ -658,6 +658,13 @@ final class BrowseScreen implements Breadcrumbed, Themed
             // and the terminal arm re-arms truthfully when onLibraries()
             // answers empty again [review console-screens-004].
             $next->librariesLoaded = false;
+            // The rails just went away, and with them every card whose digest
+            // the map was holding for the keep-set — clear it too, or the
+            // entries outlive their cards forever and a reappearing
+            // railId:cardId keeps pinning its superseded placement until a
+            // fresh load happens to overwrite the same key
+            // [phlix-console-screens-026].
+            $next->digestByCardId = [];
             // [review console-screens-018] The filter badge and the paging
             // offset are per-fetch state: kept across 'R' they advertise
             // "♥ Favorites" over freshly-fetched UNFILTERED rails (the batch

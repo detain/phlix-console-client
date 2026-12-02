@@ -457,6 +457,66 @@ final class BrowseScreenTest extends TestCase
         self::assertStringNotContainsString('♥ Favorites', $pending->view(), '…and the stale favorites label is gone');
     }
 
+    /**
+     * [phlix-console-screens-026] 'R' tears the rails down and re-queries them,
+     * but the rail poster digest map survived untouched: after the refresh the
+     * re-fetched card re-keyed onto its stale digest, so the keep-set treated
+     * the orphaned pre-refresh placement as still-live and never released it.
+     * 'R' now clears the map, so the first rail navigation honestly empties the
+     * keep-set and the orphaned image goes with it.
+     */
+    public function testRefreshClearsThePosterDigestMapSoOrphanedRailArtIsReleased(): void
+    {
+        $port = $this->startPosterServer();
+        $loader = new PosterLoader(
+            Mosaic::sixel(),
+            null,
+            serverBaseUrl: static fn (): string => "http://127.0.0.1:{$port}",
+        );
+        $transport = (new FakeTransport())
+            ->json(200, [
+                'items' => [['id' => 'm1', 'name' => 'M1', 'type' => 'movie', 'poster_url' => 'https://p/m1.jpg']],
+                'total' => 1,
+                'limit' => 18,
+                'offset' => 0,
+            ])                                                              // boot: fetchLibraryMedia(lib-a)
+            ->json(200, ['items' => []])                                     // R: continue-watching
+            ->json(200, ['items' => []])                                     // R: most-watched
+            ->json(200, ['items' => []])                                     // R: next-up
+            ->json(200, ['libraries' => [['id' => 'lib-a', 'name' => 'Movies', 'type' => 'movie']]]); // R: libraries
+        $screen = $this->screenWith($transport, $loader);
+
+        [$screen, $boot] = $screen->update(new LibrariesLoadedMsg([$this->library('lib-a', 'Movies')]));
+        foreach ($this->runBatch($boot) as $msg) {
+            [$screen] = $screen->update($msg);
+        }
+
+        $old = $this->await($loader->load("http://127.0.0.1:{$port}/poster.png", 14, 9));
+        [$screen] = $screen->update(new PosterLoadedMsg('lib-a', 'm1', $old->marker, $old->imageId, $old->digest));
+        self::assertArrayHasKey(
+            $old->imageId,
+            $loader->imageLayer(),
+            'the tracked placement is live before the refresh',
+        );
+
+        [$screen, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'R'));
+        foreach ($this->runBatch($cmd) as $msg) {
+            [$screen] = $screen->update($msg);
+        }
+
+        // The rail comes back with the same card id, poster-less, and no fresh
+        // digest has landed yet — nothing is legitimately on screen. A rail
+        // navigation (Down moves within the focused rail) drives the keep-set.
+        [$screen] = $screen->update(new LibraryMediaLoadedMsg('lib-a', $this->page('m1')));
+        [$screen] = $screen->update(new KeyMsg(KeyType::Down));
+
+        self::assertArrayNotHasKey(
+            $old->imageId,
+            $loader->imageLayer(),
+            'R cleared the digest map, so the keep-set no longer pins the orphaned pre-refresh placement alive',
+        );
+    }
+
     public function testRefreshReZeroesTheMostWatchedPagingOffset(): void
     {
         // ']' pages most-watched ±20 from mostWatchedOffset; the offset

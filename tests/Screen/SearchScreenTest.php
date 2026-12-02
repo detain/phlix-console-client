@@ -368,6 +368,148 @@ final class SearchScreenTest extends TestCase
     }
 
     /**
+     * [phlix-console-screens-026] A superseded search resets the grid but used
+     * to leave the digest map untouched: the old index-0 entry kept the
+     * first-query placement alive through releaseAllExcept forever. After the
+     * reset-trim the keep-set is honest, so a scroll releases the superseded art.
+     */
+    public function testSearchReplaceTrimsDigestMapSoSupersededArtIsReleased(): void
+    {
+        $port = $this->startCoverServer();
+        $loader = new PosterLoader(
+            Mosaic::sixel(),
+            null,
+            serverBaseUrl: static fn (): string => "http://127.0.0.1:{$port}",
+        );
+        $transport = (new FakeTransport())
+            ->json(200, $this->pageResponse(0, 50, 50, 50, posters: true))
+            ->json(200, $this->pageResponse(0, 50, 50, 50, posters: true));
+        $screen = $this->screenWith($transport, $loader);
+
+        [$screen] = $screen->update(new KeyMsg(KeyType::Char, 'm'));
+        [$screen, $fetch] = $screen->update(new SearchDebouncedMsg(1));
+        $range = $this->runCmd($fetch);
+        self::assertInstanceOf(MediaRangeLoadedMsg::class, $range);
+        [$screen] = $screen->update($range);
+
+        $near = $this->await($loader->load("http://127.0.0.1:{$port}/poster.png", 14, 9));
+        [$screen] = $screen->update(new GridPosterLoadedMsg(0, $near->marker, $near->imageId, $near->digest));
+        self::assertArrayHasKey(
+            $near->imageId,
+            $loader->imageLayer(),
+            'the fed poster is live before the replacement search',
+        );
+
+        [$screen] = $screen->update(new KeyMsg(KeyType::Char, 'b'));
+        [$screen, $refetch] = $screen->update(new SearchDebouncedMsg(2));
+        $second = $this->runCmd($refetch);
+        self::assertInstanceOf(MediaRangeLoadedMsg::class, $second);
+        [$screen] = $screen->update($second);
+
+        [$screen] = $screen->update(new KeyMsg(KeyType::Right));
+        self::assertArrayNotHasKey(
+            $near->imageId,
+            $loader->imageLayer(),
+            'the reset grid trimmed the digest map, so superseded art is no longer pinned alive',
+        );
+    }
+
+    /**
+     * [phlix-console-screens-027] The spread-rebuild of digestByIndex renumbered
+     * integer keys when an index below the cursor was already held: a poster
+     * landing on sparse index 15 (the first page covers 0..20 at 7x2) was stored
+     * under positional key 1 — the keep-set then missed the LIVE card once the
+     * window scrolled past row 0 and released its art. Keyed writes keep index
+     * 15 addressable: scrolling three rows down must release index 0 (out of
+     * the overscan window) and hold the visible card's placement alive.
+     */
+    public function testSparsePosterDigestsKeepTheirCardIndex(): void
+    {
+        $port = $this->startCoverServer();
+        $loader = new PosterLoader(
+            Mosaic::sixel(),
+            null,
+            serverBaseUrl: static fn (): string => "http://127.0.0.1:{$port}",
+        );
+        $transport = (new FakeTransport())->json(200, $this->pageResponse(0, 50, 50, 50, posters: true));
+        $screen = $this->screenWith($transport, $loader);
+
+        [$screen] = $screen->update(new KeyMsg(KeyType::Char, 'm'));
+        [$screen, $fetch] = $screen->update(new SearchDebouncedMsg(1));
+        $range = $this->runCmd($fetch);
+        self::assertInstanceOf(MediaRangeLoadedMsg::class, $range);
+        [$screen] = $screen->update($range);
+
+        $near = $this->await($loader->load("http://127.0.0.1:{$port}/poster.png", 14, 9));
+        $far = $this->await($loader->load("http://127.0.0.1:{$port}/poster.png", 16, 10));
+        [$screen] = $screen->update(new GridPosterLoadedMsg(0, $near->marker, $near->imageId, $near->digest));
+        [$screen] = $screen->update(new GridPosterLoadedMsg(15, $far->marker, $far->imageId, $far->digest));
+        self::assertArrayHasKey($near->imageId, $loader->imageLayer());
+        self::assertArrayHasKey($far->imageId, $loader->imageLayer());
+
+        // Three rows down: the window reaches rows 1..3 (indices 7..27 with
+        // overscan) — index 0 falls out, index 15 stays inside.
+        [$screen] = $screen->update(new KeyMsg(KeyType::Down));
+        [$screen] = $screen->update(new KeyMsg(KeyType::Down));
+        [$screen] = $screen->update(new KeyMsg(KeyType::Down));
+        self::assertArrayNotHasKey(
+            $near->imageId,
+            $loader->imageLayer(),
+            'the scrolled-out index-0 card releases its art',
+        );
+        self::assertArrayHasKey(
+            $far->imageId,
+            $loader->imageLayer(),
+            'index 15 keeps its own key: the still-visible card holds its art alive',
+        );
+    }
+
+    /**
+     * [phlix-console-screens-025] A poster resolution tagged to a superseded
+     * generation must not land on the fresh grid (its card is a new object from
+     * another query). Untagged producers (null generation) stay trusted —
+     * same doctrine as the LibraryFailedMsg guard — and correctly-tagged
+     * posters land on every generation.
+     */
+    public function testPosterTaggedToSupersededGenerationIsRefused(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->pageResponse(0, 50, 50, 50, posters: true))
+            ->json(200, $this->pageResponse(0, 50, 50, 50, posters: true));
+        $screen = $this->screenWith($transport);
+
+        [$screen] = $screen->update(new KeyMsg(KeyType::Char, 'm'));
+        [$screen, $fetch] = $screen->update(new SearchDebouncedMsg(1));
+        $range = $this->runCmd($fetch);
+        self::assertInstanceOf(MediaRangeLoadedMsg::class, $range);
+        [$screen] = $screen->update($range);
+
+        [$screen] = $screen->update(new GridPosterLoadedMsg(0, 'x', 7, 'digest-stale', 0));
+        self::assertFalse(
+            $screen->grid()->item(0)?->hasPoster() ?? false,
+            'generation 0 is superseded by the landed search (generation 1)',
+        );
+
+        [$screen] = $screen->update(new GridPosterLoadedMsg(0, 'x', 7, 'digest-cur', 1));
+        self::assertTrue($screen->grid()->item(0)?->hasPoster() ?? false, 'a current-generation tag lands');
+
+        [$screen] = $screen->update(new KeyMsg(KeyType::Char, 'b'));
+        [$screen, $refetch] = $screen->update(new SearchDebouncedMsg(2));
+        $second = $this->runCmd($refetch);
+        self::assertInstanceOf(MediaRangeLoadedMsg::class, $second);
+        [$screen] = $screen->update($second);
+
+        [$screen] = $screen->update(new GridPosterLoadedMsg(1, 'x', 8, 'digest-old', 1));
+        self::assertFalse($screen->grid()->item(1)?->hasPoster() ?? false, 'generation 1 is stale after the re-search');
+
+        [$screen] = $screen->update(new GridPosterLoadedMsg(2, 'x', 9, 'digest-any'));
+        self::assertTrue($screen->grid()->item(2)?->hasPoster() ?? false, 'untagged producers remain always-current');
+
+        [$screen] = $screen->update(new GridPosterLoadedMsg(1, 'x', 8, 'digest-now', 2));
+        self::assertTrue($screen->grid()->item(1)?->hasPoster() ?? false, 'the new generation lands');
+    }
+
+    /**
      * An empty (or null) posterUrl is the ONLY case skipped by loadVisiblePosters:
      * after resolveUrl it stays empty, so no load Cmd is scheduled. (A crash-free
      * skip — no "URL scheme unknown" from the loader.)
