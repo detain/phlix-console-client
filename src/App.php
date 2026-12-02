@@ -3127,7 +3127,7 @@ final class App implements Model
             wsPort: $this->config->activeServer()?->wsPort,
             wsSchemeOverride: $this->config->syncPlayWsScheme,
         );
-        $trickplayCache = new TrickplayCache($this->api);
+        $trickplayCache = TrickplayCache::forProduction($this->api);
 
         $screen = new PlayerScreen(
             $item,

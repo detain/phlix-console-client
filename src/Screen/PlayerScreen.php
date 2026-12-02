@@ -836,7 +836,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     private function fetchTrickplay(): \Closure
     {
         $id = $this->item->id;
-        $cache = $this->trickplayCache ?? new TrickplayCache($this->api);
+        $cache = $this->trickplayCache ?? TrickplayCache::forProduction($this->api);
 
         return Cmd::promise(fn (): PromiseInterface => $cache->load($id)->then(
             static fn (Trickplay $tp): Msg => new TrickplayLoadedMsg($tp),

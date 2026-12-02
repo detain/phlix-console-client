@@ -11,6 +11,7 @@ namespace Phlix\Console\Media;
 
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\Trickplay;
+use Phlix\Console\Config\Config;
 use React\Promise\Deferred;
 use React\Promise\PromiseInterface;
 use SugarCraft\Core\Util\LruMap;
@@ -25,11 +26,30 @@ use function React\Promise\resolve;
  *
  * The cache key is derived from the media ID only; trickplay is regenerated
  * when the media item changes, not when the sprite URL changes.
+ *
+ * Disk tier [S-playback-36]: {@see self::forProduction()} wires the real
+ * {@see DiskCache} (TTL + format version carried IN the blob — DiskCache
+ * touches mtime on every read, so mtime cannot age an entry). Both the memory
+ * and disk hit paths resolve OUTSIDE the semaphore: a warm read never queues
+ * behind in-flight fetches for other media.
  */
 final class TrickplayCache
 {
     /** Entries the in-memory tier holds before the LRU victim is dropped. */
     private const MEMORY_CAPACITY = 512;
+
+    /** Blob layout version written to disk; a higher version is never read. */
+    private const DISK_FORMAT_VERSION = 1;
+
+    /**
+     * Maximum age of a disk entry. Trickplay is regenerable on demand, so an
+     * expired hit is worse than a refetch: stale timelines outliving a server
+     * re-encode would point at rewritten sprite files.
+     */
+    private const DISK_TTL_SECONDS = 86400;
+
+    /** Soft cap on stored disk entries (LRU by the vendored DiskCache). */
+    private const DISK_MAX_ENTRIES = 2048;
 
     /** In-memory cache of already-resolved trickplay data, keyed by media ID. */
     /** @var LruMap<mixed> — Trickplay values (phpstan cannot bind V on a static new()). */
@@ -44,6 +64,45 @@ final class TrickplayCache
         private readonly ?Semaphore $semaphore = null,
     ) {
         $this->memory = LruMap::new(self::MEMORY_CAPACITY);
+    }
+
+    /**
+     * Production shape: the constructor default (no disk tier) was the bug
+     * [S-playback-36] — the docblock promised a disk cache no build site ever
+     * passed. This wires one under the app's own config directory.
+     *
+     * @param string|null       $dir       override for tests; defaults to Config::dir().'/trickplay'
+     * @param Semaphore|null    $semaphore optional concurrency cap on fetches
+     */
+    public static function forProduction(ApiClient $api, ?string $dir = null, ?Semaphore $semaphore = null): self
+    {
+        return new self($api, new DiskCache($dir ?? self::prepareDiskCacheDir(), self::DISK_MAX_ENTRIES), $semaphore);
+    }
+
+    /**
+     * Ensure the trickplay disk-cache directory exists under the app's own
+     * custody mode (0700) BEFORE the vendored sugar-image DiskCache sees it:
+     * its ensureDir creates with 0775 and early-returns on an existing
+     * directory (Config::preparePosterCacheDir idiom, mirrored here because
+     * Config.php is outside this fix's scope).
+     *
+     * @return string the cache directory path (not created-verified: DiskCache
+     *                 still owns the failure path and reports mkdir errors)
+     */
+    private static function prepareDiskCacheDir(): string
+    {
+        $dir = Config::dir() . '/trickplay';
+        if (!is_dir($dir)) {
+            // 0700 survives any umask (umask can only strip bits 0700 lacks).
+            @mkdir($dir, 0o700, true);
+        }
+        if (is_dir($dir)) {
+            // Heal pre-existing 0775-era caches; a foreign-owned dir simply
+            // keeps its mode — DiskCache surfaces a genuine failure later.
+            @chmod($dir, 0o700);
+        }
+
+        return $dir;
     }
 
     /**
@@ -62,7 +121,8 @@ final class TrickplayCache
 
         $key = 'trickplay:' . $mediaId;
 
-        // Disk cache hit.
+        // Disk cache hit — read outside the semaphore: a warm entry must never
+        // queue behind fetches for other media [S-playback-36].
         if ($this->cache !== null) {
             $blob = $this->cache->get($key);
             if ($blob !== null) {
@@ -75,6 +135,7 @@ final class TrickplayCache
                     is_array($data)
                     && array_key_exists('sprite_url', $data)
                     && array_key_exists('timeline_url', $data)
+                    && $this->diskEntryFresh($data, $key)
                 ) {
                     /** @var array{sprite_url: ?string, timeline_url: ?string} $data */
                     // R-CONSOLE-09: persisted blobs re-enter through the SAME
@@ -122,12 +183,22 @@ final class TrickplayCache
 
                 if ($this->cache !== null) {
                     try {
+                        // tv/ts travel IN the blob: DiskCache::get() touches
+                        // mtime on every read, so file age cannot be trusted
+                        // for TTL [S-playback-36].
                         $this->cache->put($key, json_encode([
+                            'tv' => self::DISK_FORMAT_VERSION,
+                            'ts' => time(),
                             'sprite_url' => $tp->spriteUrl,
                             'timeline_url' => $tp->timelineUrl,
                         ], JSON_THROW_ON_ERROR));
                     } catch (\JsonException) {
                         // Unencodable value: skip the disk tier.
+                    } catch (\RuntimeException) {
+                        // DiskCache write failure (unwritable dir, failed
+                        // rename): the memory tier already holds the DTO, and
+                        // the deferred MUST still settle — an uncaught throw
+                        // here would strand the caller in a permanent wait.
                     }
                 }
 
@@ -141,5 +212,47 @@ final class TrickplayCache
         );
 
         return $deferred->promise();
+    }
+
+    /**
+     * Freshness gate for a candidate disk blob [S-playback-36].
+     *
+     * Blobs this class writes carry tv (layout version) and ts (write clock).
+     * A blob WITHOUT those fields is accepted: it predates this fix (or came
+     * from a foreign writer) and the R-CONSOLE-09 host clamp on the serving
+     * path still applies — pin in TrickplayHostTrustTest forbids rejecting it.
+     *
+     * On rejection the entry is deleted so the refetch below rewrites a fresh
+     * one (self-heal: expired/stale rows never linger forever).
+     *
+     * @param array<array-key, mixed> $data decoded blob
+     */
+    private function diskEntryFresh(array $data, string $key): bool
+    {
+        $stale = function () use ($key): false {
+            if ($this->cache !== null) {
+                $this->cache->delete($key);
+            }
+
+            return false;
+        };
+
+        if (array_key_exists('tv', $data)) {
+            $version = $data['tv'];
+            if (!is_int($version) || $version > self::DISK_FORMAT_VERSION) {
+                // A newer-layout blob (or garbage in the version slot) is
+                // beyond this reader's schema — never interpret it.
+                return $stale();
+            }
+        }
+
+        if (array_key_exists('ts', $data)) {
+            $writtenAt = $data['ts'];
+            if (!is_int($writtenAt) || time() - $writtenAt > self::DISK_TTL_SECONDS) {
+                return $stale();
+            }
+        }
+
+        return true;
     }
 }
