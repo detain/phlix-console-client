@@ -448,6 +448,56 @@ final class BooksScreenTest extends TestCase
         self::assertNull($this->runCmd($batch->cmds[0]), 'the null-cover chain settles to a null Msg, keeping the placeholder');
     }
 
+    public function testLazyCoverSkipsAMalformedCoverUrlWithoutRoundTrippingThePosterTransport(): void
+    {
+        // Behavioral law [phlix-console-screens-016]: a detail row whose cover_url
+        // is a malformed http value (invalid port — parse_url refuses it) must be
+        // skipped by the fetch policy BEFORE any poster-load round-trip is
+        // attempted: the cover transport is never handed the URL (the API
+        // transport request count stays at the list + detail calls, the
+        // server-base resolver seam is never consulted) and the cover chain
+        // settles to a null Msg with no GridPosterLoadedMsg — the cell keeps its
+        // placeholder. This mirrors the PhotoViewerScreen malformed-URL pin at
+        // the BooksScreen's discovery-time rung.
+        $port = $this->startCoverServer();
+        $base = "http://127.0.0.1:{$port}";
+        $serverBaseCalls = 0;
+        $transport = (new FakeTransport())
+            ->json(200, $this->booksPage(0, 1, 50))
+            ->json(200, $this->bookDetail('0', 'http://srv:BAD/f.png'));
+        $screen = new BooksScreen(
+            new BooksStore(new ApiClient($base, $transport)),
+            new PosterLoader(Mosaic::halfBlock(), serverBaseUrl: static function () use ($base, &$serverBaseCalls): string {
+                $serverBaseCalls++;
+
+                return $base;
+            }),
+            $base,
+            'lib-books',
+            'Library',
+            1,
+            cols: 120,
+            rows: 40,
+        );
+
+        $range = $this->runBatch($screen->init())[0];
+        [$loaded, $coverCmd] = $screen->update($range);
+        self::assertInstanceOf(\Closure::class, $coverCmd, 'a cover-bearing cell still queues a lazy cover load');
+
+        $batch = $coverCmd();
+        self::assertInstanceOf(BatchMsg::class, $batch);
+        self::assertCount(1, $batch->cmds, 'exactly one cover Cmd queued for the single book');
+        self::assertNull($this->runCmd($batch->cmds[0]), 'the malformed-cover chain settles to a null Msg, keeping the placeholder');
+        self::assertFalse($loaded->grid()->item(0)?->hasPoster(), 'the cell keeps its placeholder — no poster was painted for the malformed cover');
+        self::assertSame(
+            [],
+            array_values(array_filter($this->runBatch($coverCmd), static fn (Msg $m): bool => $m instanceof GridPosterLoadedMsg)),
+            'a malformed cover URL produces no poster message',
+        );
+        self::assertSame(2, $transport->requestCount(), 'the transport saw only the list and detail calls — the malformed cover was never round-tripped');
+        self::assertSame(0, $serverBaseCalls, 'the poster loader never consulted the server-base seam for the skipped cover');
+    }
+
     public function testLazyCoverFailureIsSwallowed(): void
     {
         // The book-detail fetch itself fails → the cover load is best-effort and
