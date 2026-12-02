@@ -82,7 +82,17 @@ final class RecoveryAffordancesTest extends TestCase
      * gallery/table trio (photos/collections/invite-links) joined with
      * screens-020 — their error frames used to be dead ends.
      *
-     * @return iterable<string, array{object, string, string}>
+     * The fourth column says whether the pressed key must LEAVE the failed
+     * frame [S-screens-11 r1]: for every screen but browse the published hint
+     * belongs to the error-state footer only, so after a fired retry the next
+     * view must no longer carry it — teeth against a competing handler
+     * absorbing the key (CollectionsScreen's legacy 'r' toast used to let the
+     * arm-removal mutation survive this census). Browse is the honest
+     * exception: its "R  refresh" row is focus- and state-independent by law
+     * [CU-049] and the refresh re-fetches in place, so there its evidence is
+     * the batched command plus the state rebuild the body asserts for all.
+     *
+     * @return iterable<string, array{object, string, string, bool}>
      */
     public static function failedByMessage(): iterable
     {
@@ -91,13 +101,13 @@ final class RecoveryAffordancesTest extends TestCase
         $boom = 'boom';
 
         [$fed] = (new FederationSharesScreen($hub))->update(new FederationSharesFailedMsg($boom));
-        yield 'federation shares' => [$fed, 'r  retry', 'r'];
+        yield 'federation shares' => [$fed, 'r  retry', 'r', true];
 
         [$shared] = (new SharedWithMeScreen($hub))->update(new SharedWithMeFailedMsg($boom));
-        yield 'shared with me' => [$shared, 'r  retry', 'r'];
+        yield 'shared with me' => [$shared, 'r  retry', 'r', true];
 
         [$music] = (new MusicScreen(new MusicStore($api)))->update(new MusicFailedMsg($boom));
-        yield 'music' => [$music, 'r  retry', 'r'];
+        yield 'music' => [$music, 'r  retry', 'r', true];
 
         [$photos] = (new PhotosScreen(
             new PhotosStore($api),
@@ -106,13 +116,13 @@ final class RecoveryAffordancesTest extends TestCase
             'lib-photos',
             'Photos',
         ))->update(new PhotosFailedMsg($boom));
-        yield 'photos' => [$photos, 'r  retry', 'r'];
+        yield 'photos' => [$photos, 'r  retry', 'r', true];
 
         [$collections] = (new CollectionsScreen($api))->update(new CollectionsFailedMsg($boom));
-        yield 'collections' => [$collections, 'r  retry', 'r'];
+        yield 'collections' => [$collections, 'r  retry', 'r', true];
 
         [$invites] = (new InviteLinksScreen($hub))->update(new InviteLinksFailedMsg($boom));
-        yield 'invite links' => [$invites, 'r  retry', 'r'];
+        yield 'invite links' => [$invites, 'r  retry', 'r', true];
 
         [$books] = (new BooksScreen(
             new BooksStore($api),
@@ -122,7 +132,7 @@ final class RecoveryAffordancesTest extends TestCase
             'Books',
             0,
         ))->update(new BooksFailedMsg($boom));
-        yield 'books' => [$books, 'r  retry', 'r'];
+        yield 'books' => [$books, 'r  retry', 'r', true];
 
         $browse = new BrowseScreen(
             AuthUser::fromArray(['id' => 'u', 'username' => 'joe']),
@@ -133,17 +143,23 @@ final class RecoveryAffordancesTest extends TestCase
             'https://srv',
         );
         [$browse] = $browse->update(new LibrariesFailedMsg($boom));
-        yield 'browse' => [$browse, 'R  refresh', 'R'];
+        yield 'browse' => [$browse, 'R  refresh', 'R', false];
     }
 
     #[\PHPUnit\Framework\Attributes\DataProvider('failedByMessage')]
-    public function testMessageDrivenErrorHintNamesArmedKey(object $screen, string $hint, string $key): void
+    public function testMessageDrivenErrorHintNamesArmedKey(object $screen, string $hint, string $key, bool $errorFrameClears): void
     {
         $this->assertStringContainsString($hint, $screen->view());
 
-        [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, $key));
+        [$next, $cmd] = $screen->update(new KeyMsg(KeyType::Char, $key));
 
         $this->assertNotNull($cmd, "'{$key}' over a failed load must re-fetch");
+        // A fired retry rebuilds the state; an absorbed keypress is handled by
+        // a competing arm returning this screen untouched [S-screens-11 r1].
+        $this->assertNotSame($screen, $next, "'{$key}' must leave the failed-load state, not be absorbed by another handler");
+        if ($errorFrameClears) {
+            $this->assertStringNotContainsString($hint, $next->view(), "'{$key}' must exit the error frame that published '{$hint}'");
+        }
     }
 
     public function testFavoritesEmptyStateNamesWhereFWorks(): void
