@@ -2980,8 +2980,9 @@ final class App implements Model
 
     /**
      * Move the session to the track $delta away (next/prev), if in range — the
-     * resolve→onTrackResolved chain bumps the epoch (and playTrack supersedes the
-     * current heartbeat). A no-op when nothing plays or the move runs off an end.
+     * resolve→onTrackResolved chain bumps the epoch, superseding the current
+     * heartbeat (a stale fetch outcome leaves it running). A no-op when nothing
+     * plays or the move runs off an end.
      *
      * @return array{App, ?\Closure}
      */
