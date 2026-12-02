@@ -2934,6 +2934,16 @@ final class App implements Model
         $player = ($this->audioFactory)($url, null);
         $player->start();
 
+        // Backend-availability gate [S-playback-32 / phlix-console-playback-009]:
+        // a box with neither ffplay nor mpv no-ops start() while hasStarted()
+        // latches true regardless — isPlaying() is the ONLY honest liveness
+        // signal. Refuse to arm a playhead that could only ever lie.
+        if (!$player->isPlaying()) {
+            $player->stop();
+
+            return [$this->withNowPlaying(null), Cmd::send(ShowToastMsg::error(Lang::t('audio.no_backend')))];
+        }
+
         $epoch = $prevEpoch + 1;
         $nowPlaying = new MusicSession($player, $album, $index, paused: false, positionSecs: 0, epoch: $epoch);
 
@@ -2945,6 +2955,8 @@ final class App implements Model
      * tick. At/after the track's known duration, auto-advance to the next track
      * (re-resolve + play, bumping the epoch) or stop at the last one. A tick from
      * a superseded heartbeat — or while nothing plays / paused — is dropped.
+     * Once the audio companion is no longer playing, the clock FREEZES at the
+     * last alive position and the failure is surfaced [S-playback-32].
      * Mirrors the old AlbumScreen::onAudioTick EXACTLY.
      *
      * @return array{App, ?\Closure}
@@ -2956,6 +2968,17 @@ final class App implements Model
         // one (the two heartbeats never cross-fire).
         if (!$np instanceof MusicSession || $epoch !== $np->epoch() || $np->paused()) {
             return [$this, null];
+        }
+
+        // Mid-life liveness gate [S-playback-32 / phlix-console-playback-040]: the
+        // companion can exit moments after spawning. isPlaying() is the real
+        // proc_get_status truth — on death, reap the zombie, FREEZE the clock at
+        // the last alive position (no advance, no re-arm) and surface it. The bar
+        // stays resumable: toggleAudio respawns a fresh companion.
+        if (!$np->player()->isPlaying()) {
+            $np->teardown();
+
+            return [$this->withNowPlaying($np), Cmd::send(ShowToastMsg::error(Lang::t('audio.died')))];
         }
 
         $advanced = $np->withPositionSecs($np->positionSecs() + 1);
@@ -3096,6 +3119,15 @@ final class App implements Model
         $player = ($this->audioFactory)($mediaUrl, $startMs);
         $player->start();
 
+        // Backend-availability gate [S-playback-32 / phlix-console-playback-009]:
+        // same law as the track path — no honest companion, no playhead, and
+        // (audiobook-specific) never a progress POST behind a dead start.
+        if (!$player->isPlaying()) {
+            $player->stop();
+
+            return [$this->withNowPlaying(null), Cmd::send(ShowToastMsg::error(Lang::t('audio.no_backend')))];
+        }
+
         $epoch = $prevEpoch + 1;
         $session = new AudiobookSession(
             $player,
@@ -3116,7 +3148,8 @@ final class App implements Model
      * duration the book finishes (stop + a FINAL ~100% progress report); every
      * ~10 ticks a throttled progress save fires. A tick from a superseded
      * heartbeat — or while nothing plays / not an AudiobookSession / paused — is
-     * dropped. Mirrors the old AudiobookDetailScreen::onAudiobookTick EXACTLY.
+     * dropped. Once the companion dies, the clock FREEZES at the death point and
+     * no position past it is ever saved [S-playback-32].
      *
      * @return array{App, ?\Closure}
      */
@@ -3127,6 +3160,16 @@ final class App implements Model
         // one (the two heartbeats never cross-fire).
         if (!$session instanceof AudiobookSession || $epoch !== $session->epoch() || $session->paused()) {
             return [$this, null];
+        }
+
+        // Mid-life liveness gate [S-playback-32 / phlix-console-playback-040]:
+        // freeze at the death point and NEVER advance/save past it — a POSTed
+        // position the audio never reached would strand the next resume ahead of
+        // what was actually heard. The bar stays resumable via toggleAudio.
+        if (!$session->player()->isPlaying()) {
+            $session->teardown();
+
+            return [$this->withNowPlaying($session), Cmd::send(ShowToastMsg::error(Lang::t('audio.died')))];
         }
 
         $next = $session->ticked();

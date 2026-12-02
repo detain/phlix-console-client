@@ -87,6 +87,8 @@ return [
     'player.hint_next' => '  n suivant',
     'player.hint_sleep' => '  z ⏰ ',
     'player.hint_back' => '  q retour',
+    'audio.no_backend' => 'Aucun moteur audio trouvé - installez ffplay ou mpv pour entendre la lecture.',
+    'audio.died' => 'La lecture audio s’est arrêtée de façon inattendue.',
 
     // ---- FilterBar ----------------------------------------------------
     'filter.search_placeholder' => '(tapez pour filtrer)',

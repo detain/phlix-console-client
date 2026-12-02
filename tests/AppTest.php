@@ -15,6 +15,8 @@ use Phlix\Console\Api\Dto\PhotoAlbum;
 use Phlix\Console\App;
 use Phlix\Console\Api\SyncPlay\WorkermanEventBridge;
 use Phlix\Console\Audio\NowPlayingSession;
+use Phlix\Console\I18n\Lang;
+use SugarCraft\Video\AudioPlayer;
 use Phlix\Console\Config\Config;
 use Phlix\Console\Config\ServerEntry;
 use Phlix\Console\Config\TokenBundle;
@@ -3546,6 +3548,137 @@ final class AppTest extends TestCase
         self::assertNotContains('Resume playback', $labels);
     }
 
+    /**
+     * A liveness-aware player double for the backend-availability tests: it models
+     * the REAL AudioPlayer contract — start() only yields a playing companion when
+     * the box has a backend (ffplay/mpv), and pause() tears the subprocess down,
+     * flipping isPlaying() false exactly like a mid-life companion death. Deliberately
+     * not FakeAudioPlayer: that double reports alive after a failed start (the very
+     * theater this step kills) and the death seam needs honest isPlaying() flips.
+     */
+    private bool $audioSpawnOk = true;
+    /** @var (AudioPlayer&object{startCalls: int, stopCalls: int})|null */
+    private $livenessPlayer = null;
+
+    /**
+     * An App like audioApp(), but wired to the liveness-aware double (both the
+     * music and the audiobook suites run on it — the progress store is App-owned).
+     */
+    private function livenessApp(?FakeTransport $transport = null, bool $spawnOk = true): App
+    {
+        $this->audioSpawnOk = $spawnOk;
+        $transport ??= (new FakeTransport())->json(200, $this->itemResponse(self::STREAM));
+        $api = new ApiClient('https://srv', $transport);
+        $factory = function (string $url, ?int $startMs = null): AudioPlayer {
+            $this->audioUrls[] = $url;
+
+            return $this->livenessPlayer = new class ($url, $this->audioSpawnOk) extends AudioPlayer {
+                public int $startCalls = 0;
+                public int $stopCalls = 0;
+                private bool $playing = false;
+
+                public function __construct(string $url, private readonly bool $spawnSucceeds)
+                {
+                    parent::__construct($url);
+                }
+
+                public function start(): void
+                {
+                    $this->startCalls++;
+                    $this->playing = $this->playing || $this->spawnSucceeds;
+                }
+
+                public function stop(): void
+                {
+                    $this->stopCalls++;
+                    $this->playing = false;
+                }
+
+                public function pause(): void
+                {
+                    // The real pause() TERMINATES the subprocess (proc_get_status
+                    // goes false) — a mid-life companion death presents as exactly
+                    // this isPlaying() flip, so pause() is the honest kill seam.
+                    $this->playing = false;
+                }
+
+                public function resume(): void
+                {
+                    $this->playing = $this->spawnSucceeds;
+                }
+
+                public function isPlaying(): bool
+                {
+                    return $this->playing;
+                }
+            };
+        };
+
+        $app = new App(
+            new Config(servers: [new ServerEntry(id: 's1', label: 'Server', url: 'https://srv')], activeServerId: 's1'),
+            $this->loggedInAuthStore(),
+            $api,
+            new LibrariesStore($api),
+            new MediaStore($api),
+            new PosterLoader(Mosaic::halfBlock()),
+            [['route' => Route::Browse, 'screen' => new SpyTeardownScreen()]],
+        );
+
+        return $app->withAudioFactory($factory);
+    }
+
+    public function testStartingWithoutAnAudioBackendSurfacesALocalizedErrorAndNoPlayhead(): void
+    {
+        // [S-playback-32 / phlix-console-playback-009] A box with neither ffplay
+        // nor mpv: the real AudioPlayer::start() marks itself started ANYWAY, so
+        // the App must gate on isPlaying() — never hasStarted() — before showing
+        // a playhead that could only ever lie.
+        $app = $this->livenessApp(spawnOk: false);
+
+        [$resolving, $cmd] = $app->update(new PlayTrackMsg($this->audioAlbum(), 0));
+        $resolved = $this->runCmd($cmd);
+        self::assertInstanceOf(TrackResolvedMsg::class, $resolved);
+
+        [$after, $toastCmd] = $resolving->update($resolved);
+
+        self::assertNotNull($this->livenessPlayer);
+        self::assertSame(1, $this->livenessPlayer->startCalls, 'a start was attempted');
+        self::assertSame(1, $this->livenessPlayer->stopCalls, 'the never-spawned companion was reaped');
+        self::assertNull($after->nowPlaying(), 'no fake playhead session survives');
+        $toast = $this->runCmd($toastCmd);
+        self::assertInstanceOf(ShowToastMsg::class, $toast);
+        self::assertSame(ToastType::Error, $toast->type);
+        self::assertSame(Lang::t('audio.no_backend'), $toast->message, 'the refusal is localized');
+        self::assertStringNotContainsString('▶ Come Together', $after->view(), 'the now-playing bar never appears');
+    }
+
+    public function testAMidLifeCompanionDeathFreezesThePlayheadAndSurfacesALocalizedError(): void
+    {
+        // [S-playback-32 / phlix-console-playback-040] The companion can exit
+        // moments after a successful spawn. The heartbeat must notice via
+        // isPlaying(), freeze the clock at the LAST alive position, reap the
+        // zombie and tell the user — no silently advancing playhead.
+        $playing = $this->startPlaying($this->livenessApp());
+        $player = $this->livenessPlayer;
+        self::assertNotNull($player);
+
+        [$cur] = $playing->update(new NowPlayingTickMsg($this->epochOf($playing)));
+        self::assertSame(1, $this->positionOf($cur), 'alive ticks still advance');
+
+        $player->pause(); // the companion dies mid-life: isPlaying() goes false
+
+        [$frozen, $cmd] = $cur->update(new NowPlayingTickMsg($this->epochOf($cur)));
+
+        self::assertSame(1, $this->positionOf($frozen), 'the playhead froze at the last alive position');
+        self::assertStringContainsString('0:01 / 4:19', $frozen->view(), 'the bar stays, frozen');
+        self::assertSame(1, $player->stopCalls, 'the dead companion is reaped');
+        self::assertInstanceOf(MusicSession::class, $frozen->nowPlaying(), 'the session survives frozen, resumable');
+        $toast = $this->runCmd($cmd);
+        self::assertInstanceOf(ShowToastMsg::class, $toast);
+        self::assertSame(ToastType::Error, $toast->type);
+        self::assertSame(Lang::t('audio.died'), $toast->message, 'the death is surfaced, not swallowed');
+    }
+
     /** The active session's epoch (read off the now-playing bar via the App view is fragile, so go through a tick probe). */
     private function epochOf(App $app): int
     {
@@ -3963,6 +4096,58 @@ final class AppTest extends TestCase
 
         self::assertContains('Pause playback', $labels, 'a playing audiobook adds a Pause action');
         self::assertContains('Stop playback', $labels);
+    }
+
+    public function testPlayAudiobookWithoutAnAudioBackendSurfacesALocalizedErrorAndSavesNothing(): void
+    {
+        // [S-playback-32 / phlix-console-playback-009] The audiobook path shares
+        // the law: a never-spawned companion must NOT grow a playhead or POST
+        // progress — the failure is a localized toast and nothing else.
+        $transport = (new FakeTransport())->json(200, ['progress' => []]);
+        $app = $this->livenessApp($transport, spawnOk: false);
+
+        [$after, $cmd] = $app->update(new PlayAudiobookMsg($this->audiobook(), $this->audiobookChapters(), 0));
+
+        self::assertNotNull($this->livenessPlayer);
+        self::assertSame(1, $this->livenessPlayer->startCalls, 'a start was attempted');
+        self::assertSame(1, $this->livenessPlayer->stopCalls, 'the never-spawned companion was reaped');
+        self::assertNull($after->nowPlaying(), 'no frozen-forever audiobook bar');
+        $toast = $this->runCmd($cmd);
+        self::assertInstanceOf(ShowToastMsg::class, $toast);
+        self::assertSame(ToastType::Error, $toast->type);
+        self::assertSame(Lang::t('audio.no_backend'), $toast->message);
+        self::assertSame(0, $transport->requestCount(), 'a backend refusal never POSTs progress');
+    }
+
+    public function testAudiobookCompanionDeathNeverPostsAResumePositionPastTheDeathPoint(): void
+    {
+        // [S-playback-32 / phlix-console-playback-040] The dangerous half: the
+        // throttled save would POST a position the audio never actually reached,
+        // stranding the next resume ahead of what was heard. The heartbeat must
+        // freeze at the death point and NEVER save past it.
+        $transport = (new FakeTransport())->json(200, ['progress' => []]); // a wrong resume POST would land here
+        $cur = $this->startAudiobook($this->livenessApp($transport));
+        $player = $this->livenessPlayer;
+        self::assertNotNull($player);
+
+        // Nine alive seconds (still under the 10-tick save throttle).
+        for ($i = 0; $i < 9; $i++) {
+            [$cur, $cmd] = $cur->update(new AudiobookTickMsg($this->abEpochOf($cur)));
+            self::assertNotNull($cmd);
+        }
+
+        $player->pause(); // the companion dies at 9s
+
+        [$frozen, $cmd] = $cur->update(new AudiobookTickMsg($this->abEpochOf($cur))); // the would-be 10th tick
+
+        self::assertSame(9000, $this->abPositionOf($frozen), 'the clock froze at the death point');
+        self::assertSame(0, $transport->requestCount(), 'no resume position past the death point is ever POSTed');
+        self::assertSame(1, $player->stopCalls, 'the dead companion is reaped');
+        self::assertInstanceOf(AudiobookSession::class, $frozen->nowPlaying(), 'the bar stays frozen for a resume');
+        $toast = $this->runCmd($cmd);
+        self::assertInstanceOf(ShowToastMsg::class, $toast);
+        self::assertSame(ToastType::Error, $toast->type);
+        self::assertSame(Lang::t('audio.died'), $toast->message);
     }
 
     // ---- metrics / HUD overlay -----------------------------------------

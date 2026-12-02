@@ -92,6 +92,8 @@ return [
     'player.hint_next' => '  n próximo',
     'player.hint_sleep' => '  z ⏰ ',
     'player.hint_back' => '  q voltar',
+    'audio.no_backend' => 'Nenhum mecanismo de áudio encontrado - instale ffplay ou mpv para ouvir a reprodução.',
+    'audio.died' => 'A reprodução de áudio parou inesperadamente.',
 
     // ---- FilterBar ----------------------------------------------------
     'filter.search_placeholder' => '(digite para filtrar)',

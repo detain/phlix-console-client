@@ -87,6 +87,8 @@ return [
     'player.hint_next' => '  n weiter',
     'player.hint_sleep' => '  z ⏰ ',
     'player.hint_back' => '  q zurück',
+    'audio.no_backend' => 'Kein Audio-Backend gefunden - installiere ffplay oder mpv für die Wiedergabe.',
+    'audio.died' => 'Die Audio-Wiedergabe wurde unerwartet beendet.',
 
     // ---- FilterBar ----------------------------------------------------
     'filter.search_placeholder' => '(Tippen zum Filtern)',

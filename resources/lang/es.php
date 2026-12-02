@@ -87,6 +87,8 @@ return [
     'player.hint_next' => '  n siguiente',
     'player.hint_sleep' => '  z ⏰ ',
     'player.hint_back' => '  q atrás',
+    'audio.no_backend' => 'No se encontró ningún motor de audio - instala ffplay o mpv para oír la reproducción.',
+    'audio.died' => 'La reproducción de audio se detuvo de forma inesperada.',
 
     // ---- FilterBar ----------------------------------------------------
     'filter.search_placeholder' => '(escribe para filtrar)',

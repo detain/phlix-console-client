@@ -87,6 +87,8 @@ return [
     'player.hint_next' => '  n next',
     'player.hint_sleep' => '  z ⏰ ',
     'player.hint_back' => '  q back',
+    'audio.no_backend' => 'No audio backend found - install ffplay or mpv to hear playback.',
+    'audio.died' => 'Audio playback stopped unexpectedly.',
 
     // ---- FilterBar ----------------------------------------------------
     'filter.search_placeholder' => '(type to filter)',
