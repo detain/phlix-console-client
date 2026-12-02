@@ -18,8 +18,10 @@ use Phlix\Console\Media\PosterLoadResult;
 use Phlix\Console\Media\PosterLoader;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\PhotoExifLoadedMsg;
+use Phlix\Console\Msg\PhotoImageFailedMsg;
 use Phlix\Console\Msg\PhotoImageLoadedMsg;
 use Phlix\Console\Msg\PhotoSlideTickMsg;
+use Phlix\Console\Msg\PhotoViewerSettleMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Store\PhotosStore;
 use Phlix\Console\Ui\Chrome;
@@ -44,14 +46,21 @@ use SugarCraft\Style\Style;
  * the slideshow cycle CLIENT-SIDE with no extra round-trip; the image renders
  * asynchronously via {@see PosterLoader} (a dim placeholder shows meanwhile) and
  * the EXIF map is fetched lazily off the photo DETAIL ({@see PhotosStore::photo}).
- * Both loads are strictly best-effort: any failure leaves the placeholder / a
- * "No EXIF data" panel, never crashing — only an EXIF AuthError surfaces (as a
- * session expiry) so the App can re-authenticate.
+ * Both loads are strictly best-effort and never crash: a failed image fetch/decode
+ * replaces the placeholder with a distinct "cannot display" notice
+ * (phlix-console-screens-056), a failed EXIF leaves the "No EXIF data" panel, and
+ * only an EXIF AuthError surfaces (as a session expiry) so the App can
+ * re-authenticate. On terminals too narrow to fit the EXIF panel beside the image,
+ * the panel collapses to full-width `Label: value` lines instead of silently
+ * clipping (phlix-console-screens-050).
  *
  * TWO independent generations guard the async work (the epoch-tick discipline
  * from AlbumScreen, applied twice):
  *   • `$gen` — the image+EXIF load generation. Bumped on every nav / EXIF toggle
  *     / resize so a result resolved for a superseded photo or width is dropped.
+ *     Manual nav arms its load off a settle timer keyed to this generation, so an
+ *     arrow-key burst fetches only the slide the user stopped on
+ *     (phlix-console-screens-062).
  *   • `$slideEpoch` — the slideshow countdown generation. Bumped when the
  *     slideshow toggles off and on every MANUAL nav while it runs (resetting the
  *     countdown), so a leftover tick from a superseded chain is dropped — an
@@ -74,13 +83,34 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
 
     private const EXIF_WIDTH = 30;
     private const COL_GAP = 2;
+    /**
+     * The narrow threshold (phlix-console-screens-050): the two-column join needs
+     * the image floor (20) + gap (2) + panel (EXIF_WIDTH) + chrome (4) = 56
+     * columns; below it the EXIF view collapses to full-width pair lines instead
+     * of silently clipping the panel tail.
+     */
+    private const EXIF_MIN_COLS = 56;
+    /**
+     * Manual-paging settle window (phlix-console-screens-062): arrow repeats
+     * inside it collapse into one fetch for the slide the user stopped on. Snappier
+     * than the LibraryScreen's 0.3s search debounce because photo paging is a
+     * coarse position action, not a query keystroke.
+     */
+    private const NAV_SETTLE_SECONDS = 0.15;
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
+    private const DECODE_FAILED_KEY = 'photo_viewer.decode_failed';
     private const HINT = '←→  prev/next      i  EXIF      s  slideshow      Esc  back';
 
     private int $index;
     private ?string $imageAnsi = null;
     /** The displayed image's image-layer window digest (overlay mode), for release. */
     private ?string $imageDigest = null;
+    /**
+     * The current generation's image fetch/decode failed
+     * (phlix-console-screens-056): the view renders a distinct notice instead of
+     * the in-flight placeholder. Reset wherever the image is invalidated.
+     */
+    private bool $imageFailed = false;
     private ?PhotoExif $exif = null;
     private bool $exifLoaded = false;
     private bool $showExif = false;
@@ -126,8 +156,24 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
                 null,
             ];
         }
+        if ($msg instanceof PhotoImageFailedMsg) {
+            return [
+                $msg->generation === $this->gen
+                    ? $this->withImageFailed()
+                    : $this,
+                null,
+            ];
+        }
         if ($msg instanceof PhotoExifLoadedMsg) {
             return [$msg->generation === $this->gen ? $this->withExif($msg->exif) : $this, null];
+        }
+        if ($msg instanceof PhotoViewerSettleMsg) {
+            // [phlix-console-screens-062] Only the settle armed under the current
+            // generation fetches; superseded ticks from an arrow burst stay inert.
+            return [
+                $this,
+                $msg->generation === $this->gen ? $this->batchOrNull($this->loadCmdList()) : null,
+            ];
         }
         if ($msg instanceof PhotoSlideTickMsg) {
             return $this->slideshow && $msg->epoch === $this->slideEpoch ? $this->advanceSlide() : [$this, null];
@@ -147,10 +193,17 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
         }
 
         $caption = Width::truncate($this->captionText($photo), max(1, $this->cols - 4));
-        $image = $this->imageAnsi ?? $this->imagePlaceholder();
-        $body = $this->showExif
-            ? Layout::joinHorizontalWithSpacing(0.0, self::COL_GAP, $image, $this->exifColumn())
-            : $image;
+        // A failed decode swaps the (otherwise eternal) placeholder for a notice.
+        $image = $this->imageAnsi ?? ($this->imageFailed ? $this->imageFailureNotice() : $this->imagePlaceholder());
+        if (!$this->showExif) {
+            $body = $image;
+        } elseif ($this->cols < self::EXIF_MIN_COLS) {
+            // [phlix-console-screens-050] too narrow for the join: collapse the
+            // EXIF view to full-width pair lines rather than clip its tail.
+            $body = $this->exifPanel();
+        } else {
+            $body = Layout::joinHorizontalWithSpacing(0.0, self::COL_GAP, $image, $this->exifColumn());
+        }
 
         return Chrome::frame($photo->name, $caption . "\n\n" . $body, self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
@@ -178,9 +231,10 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
 
     /**
      * Page $delta photos (clamped to the album bounds — NO wrap on manual nav).
-     * Loads the new photo's image + EXIF (bumping the load generation so stale
-     * results drop); while the slideshow runs, also bumps the slide epoch and
-     * re-arms the tick so manual paging resets the countdown.
+     * Arms the new photo's image + EXIF load off a settle tick (bumping the load
+     * generation so stale results and superseded settles drop —
+     * phlix-console-screens-062); while the slideshow runs, also bumps the slide
+     * epoch and re-arms the tick so manual paging resets the countdown.
      *
      * @return array{self, ?\Closure}
      */
@@ -201,11 +255,18 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
         $next->index = $new;
         $next->imageAnsi = null;
         $next->imageDigest = null;
+        $next->imageFailed = false;
         $next->exif = null;
         $next->exifLoaded = false;
         $next->gen = $this->gen + 1;
 
-        $cmds = $next->loadCmdList();
+        // [phlix-console-screens-062] The fetch is armed off a settle timer, not the
+        // keystroke: holding an arrow key pages through many slides, and the old
+        // shape queued a full fetch + decode for every intermediate. Superseded
+        // settles fall through the generation guard, so only the slide the user
+        // stopped on is ever loaded (the SearchScreen debounce idiom).
+        $gen = $next->gen;
+        $cmds = [Cmd::tick(self::NAV_SETTLE_SECONDS, static fn (): Msg => new PhotoViewerSettleMsg($gen))];
         if ($next->slideshow) {
             // Manual nav resets the slideshow countdown: bump the epoch (dropping
             // the pending tick) and arm a fresh one from the new photo.
@@ -233,6 +294,7 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
         $next->gen = $this->gen + 1;
         $next->imageAnsi = null;
         $next->imageDigest = null;
+        $next->imageFailed = false;
 
         return [$next, $this->batchOrNull($next->loadCmdList())];
     }
@@ -273,6 +335,7 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
         $next->index = ($this->index + 1) % $count;
         $next->imageAnsi = null;
         $next->imageDigest = null;
+        $next->imageFailed = false;
         $next->exif = null;
         $next->exifLoaded = false;
         $next->gen = $this->gen + 1;
@@ -298,6 +361,7 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
         $next->gen = $this->gen + 1;
         $next->imageAnsi = null;
         $next->imageDigest = null;
+        $next->imageFailed = false;
 
         return [$next, $this->batchOrNull($next->loadCmdList())];
     }
@@ -314,7 +378,9 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
      * loader round-trip. Both loads are best-effort — only an EXIF AuthError
      * surfaces (as a session expiry); a non-auth EXIF error becomes a null-EXIF
      * result so the panel shows "No EXIF data" rather than hanging on
-     * "Loading EXIF…".
+     * "Loading EXIF…". A failed image load resolves a PhotoImageFailedMsg so the
+     * body shows a distinct notice instead of the placeholder
+     * (phlix-console-screens-056).
      *
      * @return list<\Closure>
      */
@@ -337,7 +403,9 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
                     $result->imageId,
                     $result->digest
                 ),
-                static fn (\Throwable $e): ?Msg => null, // a broken image keeps the placeholder
+                // [phlix-console-screens-056] a broken image now surfaces as a distinct
+                // failed-display notice instead of the eternal loading placeholder.
+                static fn (\Throwable $e): Msg => new PhotoImageFailedMsg($gen),
             ));
         }
 
@@ -420,6 +488,47 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
         return implode("\n", $lines);
     }
 
+    /**
+     * [phlix-console-screens-050] The collapsed EXIF view for narrow terminals
+     * (below {@see EXIF_MIN_COLS}): instead of the side-by-side join whose panel
+     * tail Chrome silently clips, each pair renders as one `Label: value` line at
+     * the full body width. The loading / no-data notices mirror the wide panel;
+     * the image is one `i` press away (toggling off restores the full-width
+     * image body).
+     */
+    private function exifPanel(): string
+    {
+        $width = max(1, $this->cols - 4);
+        $dim = Style::new()->faint();
+
+        if (!$this->exifLoaded) {
+            return $dim->render(Width::truncate('Loading EXIF…', $width));
+        }
+        if ($this->exif === null || $this->exif->isEmpty()) {
+            return $dim->render(Width::truncate('No EXIF data', $width));
+        }
+
+        $bold = Style::new()->bold();
+        $lines = [$bold->render(Width::truncate('EXIF', $width))];
+        foreach ($this->exif->displayPairs() as [$label, $value]) {
+            $lines[] = Width::truncate($label . ': ' . $value, $width);
+        }
+
+        return implode("\n", $lines);
+    }
+
+    /**
+     * [phlix-console-screens-056] The failed-display notice: replaces the dim ░
+     * placeholder block once the current image load is known to have failed, so a
+     * broken photo reads differently from one still arriving.
+     */
+    private function imageFailureNotice(): string
+    {
+        $dim = Style::new()->faint();
+
+        return $dim->render(Width::truncate(Lang::t(self::DECODE_FAILED_KEY), max(1, $this->imageWidth())));
+    }
+
     /** Resolve a (possibly relative) URL against the server base; absolute/empty pass through. */
     /**
      * Batch the Cmds, or null when there are none (so init()/update can return null cleanly).
@@ -472,6 +581,23 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
         $next = clone $this;
         $next->imageAnsi = $body;
         $next->imageDigest = $digest;
+        $next->imageFailed = false;
+
+        return $next;
+    }
+
+    /**
+     * [phlix-console-screens-056] The current generation's image fetch/decode
+     * failed. The image stays unset (nothing to release — the placement never
+     * existed), but the view swaps the eternal loading placeholder for a
+     * distinct localized notice.
+     */
+    private function withImageFailed(): self
+    {
+        $next = clone $this;
+        $next->imageAnsi = null;
+        $next->imageDigest = null;
+        $next->imageFailed = true;
 
         return $next;
     }

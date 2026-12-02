@@ -283,4 +283,6 @@ return [
     'books.read_hint' => 'Open this URL in a browser to read:',
     // ---- Theme fallback disclosure (S-shell-10, finding 014) ----------------
     'theme.plugin_only' => 'Theme {id} is a plugin theme — the console shows built-in themes only, so it uses Nocturne.',
+    // ---- Photo viewer decode-failure notice (S-screens-32, finding 056) ----
+    'photo_viewer.decode_failed' => 'This image cannot be displayed.',
 ];

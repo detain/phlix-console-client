@@ -9,8 +9,10 @@ use Phlix\Console\Api\Dto\PhotoAlbum;
 use Phlix\Console\Media\PosterLoader;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\PhotoExifLoadedMsg;
+use Phlix\Console\Msg\PhotoImageFailedMsg;
 use Phlix\Console\Msg\PhotoImageLoadedMsg;
 use Phlix\Console\Msg\PhotoSlideTickMsg;
+use Phlix\Console\Msg\PhotoViewerSettleMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Screen\PhotoViewerScreen;
 use Phlix\Console\Store\PhotosStore;
@@ -290,7 +292,7 @@ final class PhotoViewerScreenTest extends TestCase
 
         [$right, $rightCmd] = $screen->update(new KeyMsg(KeyType::Right));
         self::assertSame(1, $right->index());
-        self::assertInstanceOf(\Closure::class, $rightCmd, 'moving loads the new photo');
+        self::assertInstanceOf(\Closure::class, $rightCmd, 'moving arms the settle tick that loads the new photo');
 
         [$left] = $right->update(new KeyMsg(KeyType::Left));
         self::assertSame(0, $left->index());
@@ -309,7 +311,7 @@ final class PhotoViewerScreenTest extends TestCase
         self::assertNull($rClampCmd);
     }
 
-    public function testNavigationLoadsTheNewPhotoImageAndExifDroppingStale(): void
+    public function testNavigationLoadsTheNewPhotoAfterTheSettleTick(): void
     {
         $port = $this->startImageServer();
         // Two EXIF detail responses: p0 then p1 (distinct cameras).
@@ -328,17 +330,148 @@ final class PhotoViewerScreenTest extends TestCase
         self::assertSame(1, $right->index());
         self::assertGreaterThan($staleGen, $right->gen(), 'the generation advanced for the new photo');
 
-        $msgs = $this->runBatch($cmd);
+        // [phlix-console-screens-062] navigation defers the fetch to a settle tick;
+        // applying the tick under the live generation runs the load batch.
+        $settle = $this->settleTick($cmd);
+        self::assertInstanceOf(PhotoViewerSettleMsg::class, $settle, 'navigation arms a settle tick, not a fetch');
+        self::assertSame($right->gen(), $settle->generation);
+
+        [$settled, $loadCmd] = $right->update($settle);
+        $msgs = $this->runBatch($loadCmd);
         $image = $this->firstOf($msgs, PhotoImageLoadedMsg::class);
         $exif = $this->firstOf($msgs, PhotoExifLoadedMsg::class);
         self::assertInstanceOf(PhotoImageLoadedMsg::class, $image);
-        self::assertSame($right->gen(), $image->generation, 'the new image carries the new generation');
+        self::assertSame($settled->gen(), $image->generation, 'the new image carries the new generation');
         self::assertInstanceOf(PhotoExifLoadedMsg::class, $exif);
         self::assertSame('Nikon', $exif->exif?->displayPairs()[0][1] ?? null, 'the new photo EXIF loaded');
 
         // A leftover image from the previous photo's generation is dropped.
-        [$afterStale] = $right->update(new PhotoImageLoadedMsg($staleGen, 'STALE'));
+        [$afterStale] = $settled->update(new PhotoImageLoadedMsg($staleGen, 'STALE'));
         self::assertFalse($afterStale->hasImage(), 'a stale-gen image is ignored after navigating');
+    }
+
+    public function testNarrowExifCollapsesToOneLinePairsWithoutClipping(): void
+    {
+        // [phlix-console-screens-050] 42 columns cannot fit the two-column join
+        // (image floor 20 + gap 2 + panel 30 + chrome 4 = 56); the old layout let
+        // Chrome clip the panel tail silently. The collapsed view keeps every pair
+        // intact as one full-width `Label: value` line.
+        $screen = new PhotoViewerScreen(
+            $this->album(1),
+            0,
+            $this->store(),
+            new PosterLoader(Mosaic::halfBlock()),
+            'https://srv',
+            cols: 42,
+            rows: 40,
+        );
+        [$loaded] = $screen->update(new PhotoExifLoadedMsg($screen->gen(), $this->loadedExif($screen)));
+        [$shown] = $loaded->update(new KeyMsg(KeyType::Char, 'i'));
+
+        $view = $shown->view();
+        self::assertStringContainsString('Camera: Canon EOS R5', $view, 'the pair survives collapsed on one line');
+        self::assertStringContainsString('Taken: 2026-06-23 10:30', $view, 'the widest pair is not clipped away');
+        self::assertStringContainsString('GPS: 48.8584, 2.2945', $view);
+
+        $plain = (string) preg_replace('/\e\[[0-9;?]*[A-Za-z]/', '', $view);
+        foreach (explode("\n", $plain) as $line) {
+            self::assertLessThanOrEqual(
+                42,
+                \SugarCraft\Core\Util\Width::of($line),
+                'no line overruns the 42-column terminal',
+            );
+        }
+
+        // Toggling off restores the image body (placeholder until it loads).
+        [$hidden] = $shown->update(new KeyMsg(KeyType::Char, 'i'));
+        self::assertFalse($hidden->showExif());
+        self::assertStringContainsString('░', $hidden->view(), 'the image body returns when EXIF is off');
+    }
+
+    public function testFailedImageDecodeShowsCannotDisplayNotice(): void
+    {
+        // [phlix-console-screens-056] a rejected image load used to leave the dim
+        // placeholder forever — indistinguishable from a load still in flight. It
+        // now surfaces a distinct notice instead.
+        $port = $this->startImageServer();
+        $screen = $this->screen(
+            $this->album(1, "http://127.0.0.1:{$port}/nope.png"),
+            posters: new PosterLoader(
+                Mosaic::halfBlock(),
+                serverBaseUrl: static fn (): string => "http://127.0.0.1:{$port}",
+            ),
+        );
+
+        $msgs = $this->runBatch($screen->init());
+        $fail = $this->firstOf($msgs, PhotoImageFailedMsg::class);
+        self::assertInstanceOf(PhotoImageFailedMsg::class, $fail, 'the 404 image resolves a failed-display message');
+
+        [$shown] = $screen->update($fail);
+        self::assertFalse($shown->hasImage());
+        $view = $shown->view();
+        self::assertStringContainsString('This image cannot be displayed.', $view, 'the localized notice renders');
+        self::assertStringNotContainsString('░', $view, 'the eternal loading placeholder is gone');
+
+        // A stale-generation failure stays inert (the placeholder law still holds).
+        [$same] = $screen->update(new PhotoImageFailedMsg($screen->gen() + 7));
+        self::assertStringContainsString('░', $same->view(), 'a stale failure does not notice over a live load');
+    }
+
+    public function testArrowBurstCoalescesIntoASingleSettledFetch(): void
+    {
+        // [phlix-console-screens-062] arrow key-repeat paged through every
+        // intermediate and queued a full fetch + decode for EACH of them. A burst
+        // now arms only settle timers; the load fires once, under the final
+        // generation.
+        $port = $this->startImageServer();
+        $transport = (new FakeTransport())
+            ->json(200, $this->noExifResponse('p0'))
+            ->json(200, $this->noExifResponse('p3'));
+        $screen = $this->screen(
+            $this->album(4, "http://127.0.0.1:{$port}/f.png"),
+            store: $this->wrap($transport),
+            posters: new PosterLoader(
+                Mosaic::halfBlock(),
+                serverBaseUrl: static fn (): string => "http://127.0.0.1:{$port}",
+            ),
+        );
+        $this->runBatch($screen->init()); // p0 loads
+
+        $burst = [];
+        for ($i = 0; $i < 3; $i++) {
+            [$screen, $cmd] = $screen->update(new KeyMsg(KeyType::Right));
+            $burst[] = $cmd;
+        }
+        self::assertSame(3, $screen->index(), 'the burst still pages every intermediate');
+
+        foreach ($burst as $cmd) {
+            self::assertInstanceOf(\Closure::class, $cmd);
+            $result = $cmd();
+            $children = $result instanceof BatchMsg ? $result->cmds : [static fn () => $result];
+            foreach ($children as $child) {
+                $produced = $child instanceof \Closure ? $child() : $child;
+                self::assertInstanceOf(
+                    \SugarCraft\Core\TickRequest::class,
+                    $produced,
+                    'a burst keystroke arms only timers — no fetch is ever built for an intermediate slide',
+                );
+            }
+        }
+
+        // The settle for the FINAL generation performs exactly one load…
+        [$settled, $loadCmd] = $screen->update(new PhotoViewerSettleMsg($screen->gen()));
+        $msgs = $this->runBatch($loadCmd);
+        self::assertInstanceOf(PhotoImageLoadedMsg::class, $this->firstOf($msgs, PhotoImageLoadedMsg::class));
+        self::assertInstanceOf(
+            PhotoExifLoadedMsg::class,
+            $this->firstOf($msgs, PhotoExifLoadedMsg::class),
+            'the settled slide loads EXIF once (p3 consumes the second response)',
+        );
+
+        // …and the superseded settles from the burst are inert.
+        [$inert, $inertCmd] = $settled->update(new PhotoViewerSettleMsg($settled->gen() - 1));
+        self::assertSame($settled, $inert);
+        self::assertNull($inertCmd, 'a stale settle never fetches');
     }
 
     // ---- slideshow -----------------------------------------------------
@@ -616,6 +749,33 @@ final class PhotoViewerScreenTest extends TestCase
             if ($produced instanceof \SugarCraft\Core\TickRequest) {
                 $msg = ($produced->produce)();
                 if ($msg instanceof PhotoSlideTickMsg) {
+                    return $msg;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Extract the {@see PhotoViewerSettleMsg} a navigation Cmd arms — handling
+     * either a bare tick Cmd or a batch (settle + slide tick); other children are
+     * ticks/slides and are skipped.
+     */
+    private function settleTick(?\Closure $cmd): ?PhotoViewerSettleMsg
+    {
+        if ($cmd === null) {
+            return null;
+        }
+
+        $result = $cmd();
+        $children = $result instanceof BatchMsg ? $result->cmds : [static fn () => $result];
+
+        foreach ($children as $child) {
+            $produced = $child instanceof \Closure ? $child() : $child;
+            if ($produced instanceof \SugarCraft\Core\TickRequest) {
+                $msg = ($produced->produce)();
+                if ($msg instanceof PhotoViewerSettleMsg) {
                     return $msg;
                 }
             }
