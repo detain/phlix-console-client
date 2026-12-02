@@ -41,7 +41,10 @@ use RuntimeException;
  * are deliberately outside this law. The sinks' own venue is pinned by
  * {@see testTheErrorLogSinkIsAFileNotTheRenderSurface()}: boot redirects
  * error_log to a file so even the sanctioned sink can never be the canvas
- * [review console__screens-007].
+ * [review console__screens-007] — and behaviourally by
+ * {@see testAForcedFailureAfterRealBootKeepsThePaintedFrameClean()}, which
+ * forces a real failure through a real boot in a real terminal [review
+ * console__admin-036 / S-admin-25].
  */
 final class ExceptionProseDisplayGuardTest extends TestCase
 {
@@ -163,6 +166,183 @@ final class ExceptionProseDisplayGuardTest extends TestCase
             $app,
             'App::boot must keep the file-sink belt for library consumers [screens-007 / playback-030]'
         );
+    }
+
+    /**
+     * [review console__admin-036 / S-admin-25] the behavioural twin of the
+     * pair-pin above. QA's live complaint: a failed login painted
+     * 'login failed: Phlix\Console\Api\NetworkError: … RuntimeException:
+     * … (ECONNREFUSED)' across visible canvas rows, because error_log()'s
+     * CLI default sink is stderr — the render surface under the
+     * alternate screen. The structural pins above only convict edits to
+     * the literals; they cannot convict a misbehaving venue. This test
+     * boots the real bin/phlix seat inside a `script(1)` PTY (carried by
+     * the 'doctor' arm, the only lightweight command whose case breaks
+     * instead of exit()ing, so control returns to the driver after the
+     * eager sink redirect has run), forces the exact QA failure chain
+     * through the real ExceptionSentences chokepoint, and inspects the
+     * byte stream the terminal actually received: the frame must carry
+     * the curated sentence and none of the transport internals, while the
+     * redirected file sink must carry the chain verbatim. Curated i18n
+     * prose on the frame is lawful — the display law governs internals,
+     * not sentences. Isolated PTY via script(1); the user's tmux is never
+     * touched.
+     */
+    public function testAForcedFailureAfterRealBootKeepsThePaintedFrameClean(): void
+    {
+        $script = self::ptyHarness();
+        if ($script === null) {
+            self::markTestSkipped(
+                'script(1) is unavailable — the render-surface venue cannot be pinned in this environment'
+            );
+        }
+
+        $root = self::repoRoot();
+        $scratch = self::scratchDir();
+        $home = $scratch . '/home';
+        if (!mkdir($home, 0o700, true) && !is_dir($home)) {
+            throw new RuntimeException("scratch HOME {$home} could not be created");
+        }
+
+        $driver = $scratch . '/driver.php';
+        $typescript = $scratch . '/frame.log';
+        file_put_contents($driver, self::frameDriverSource());
+
+        $process = proc_open(
+            [$script, '-qec', PHP_BINARY . ' ' . escapeshellarg($driver) . ' ' . escapeshellarg($root), $typescript],
+            [
+                0 => ['pipe', 'r'],
+                1 => ['file', $scratch . '/harness.out.log', 'w'],
+                2 => ['file', $scratch . '/harness.err.log', 'w'],
+            ],
+            $pipes,
+            $root,
+            [
+                'HOME' => $home,
+                'XDG_CONFIG_HOME' => $home . '/.config',
+                'TERM' => 'xterm-256color',
+                'LANG' => 'C',
+                'LC_ALL' => 'C',
+                'PATH' => (string) (getenv('PATH') ?: '/usr/bin:/bin'),
+            ],
+        );
+        if (!is_resource($process)) {
+            throw new RuntimeException('Failed to open the script(1) PTY harness');
+        }
+        // stdin EOF: script(1) keeps pumping the session until the child exits.
+        fclose($pipes[0]);
+
+        $deadlineAt = microtime(true) + 20.0;
+        while (proc_get_status($process)['running']) {
+            if (microtime(true) > $deadlineAt) {
+                proc_terminate($process, SIGKILL);
+                proc_close($process);
+                self::fail('the PTY frame harness timed out — no verdict on the render surface [admin-036]');
+            }
+            usleep(20000);
+        }
+
+        $exitCode = proc_close($process);
+        self::assertSame(0, $exitCode, 'a non-zero boot-driver exit poisons every frame assertion below');
+
+        $frame = (string) file_get_contents($typescript);
+
+        // The capture was live, and the curated path rendered its toast text.
+        self::assertStringContainsString(
+            'PHLIX-GUARD-FRAME-SENTINEL',
+            $frame,
+            'the PTY capture produced no sentinel — a harness misfire, not a verdict',
+        );
+        self::assertStringContainsString(
+            'Could not reach the server. Check the URL and your connection.',
+            $frame,
+            'the curated errors.network sentence must still reach the user [M15 display law]',
+        );
+
+        // The exact QA complaint: none of the failure chain may reach the
+        // painted frame — internals belong to the log surface only.
+        $internals = ['ECONNREFUSED', 'Connection refused', 'RuntimeException', 'NetworkError', 'login failed'];
+        foreach ($internals as $internal) {
+            self::assertStringNotContainsString(
+                $internal,
+                $frame,
+                "transport-chain internal '{$internal}' reached the painted frame [admin-036]",
+            );
+        }
+
+        // And the diagnostic is not lost: it landed verbatim in the file sink.
+        $sinkFile = $home . '/.config/phlix/logs/phlix-error.log';
+        self::assertFileExists($sinkFile, 'boot must create the redirected error_log sink [screens-007]');
+        $sink = (string) file_get_contents($sinkFile);
+        self::assertStringContainsString(
+            'login failed: Phlix\Console\Api\NetworkError',
+            $sink,
+            'the chokepoint diagnostic belongs in the file sink',
+        );
+        self::assertStringContainsString(
+            ' <- RuntimeException: Connection to tcp://127.0.0.1:9 failed: Connection refused (ECONNREFUSED)',
+            $sink,
+            'the unwrapped transport chain belongs in the file sink [w12 L1 doctrine]',
+        );
+    }
+
+    /**
+     * Path to the util-linux script(1) PTY harness, or null where absent
+     * (venue-skip idiom mirrors the PharTest skips).
+     */
+    private static function ptyHarness(): ?string
+    {
+        foreach (['/usr/bin/script', '/bin/script'] as $candidate) {
+            if (is_executable($candidate)) {
+                return $candidate;
+            }
+        }
+
+        return null;
+    }
+
+    /** Scratch root for the frame harness; mirrors BinPhlixTest::scratchHome(). */
+    private static function scratchDir(): string
+    {
+        $dir = sys_get_temp_dir() . '/phlix-admin036-' . bin2hex(random_bytes(4));
+        if (!mkdir($dir, 0o700, true) && !is_dir($dir)) {
+            throw new RuntimeException("scratch dir {$dir} could not be created");
+        }
+
+        return $dir;
+    }
+
+    /**
+     * The driver bin/phlix's boot seat runs under the PTY: it executes the
+     * real binary through the 'doctor' arm (eager error_log sink redirect
+     * included; that case breaks so the include returns) and then forces
+     * the admin-036 failure chain through ExceptionSentences::composed(),
+     * echoing the curated return and a frame sentinel.
+     */
+    private static function frameDriverSource(): string
+    {
+        return <<<'PHP'
+        <?php
+        $repo = $argv[1];
+        require $repo . '/vendor/autoload.php';
+
+        // Real boot seat: the eager error_log sink redirect runs above the
+        // command switch, and 'doctor' breaks (does not exit) so control
+        // returns here with the redirected venue still in effect.
+        $argv = [$repo . '/bin/phlix', 'doctor'];
+        include $repo . '/bin/phlix';
+
+        // The QA chain (admin-036): transport detail parked in the previous
+        // link, routed through the real chokepoint.
+        $failure = new \Phlix\Console\Api\NetworkError(
+            'Network request failed',
+            0,
+            null,
+            new \RuntimeException('Connection to tcp://127.0.0.1:9 failed: Connection refused (ECONNREFUSED)'),
+        );
+        echo \Phlix\Console\I18n\ExceptionSentences::composed('login', $failure), "\n";
+        echo "PHLIX-GUARD-FRAME-SENTINEL\n";
+        PHP;
     }
 
     /**
