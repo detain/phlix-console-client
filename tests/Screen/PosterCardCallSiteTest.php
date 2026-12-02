@@ -44,6 +44,17 @@ use Phlix\Console\Screen\PosterAccept;
 use Phlix\Console\Store\BooksStore;
 use Phlix\Console\Store\PhotosStore;
 use SugarCraft\Core\ImageOverlay;
+use Phlix\Console\Api\Dto\AuthUser;
+use Phlix\Console\Api\Dto\Library;
+use Phlix\Console\Api\Dto\MediaPage;
+use Phlix\Console\Msg\ChildPosterLoadedMsg;
+use Phlix\Console\Msg\ChildrenLoadedMsg;
+use Phlix\Console\Msg\DetailLoadedMsg;
+use Phlix\Console\Msg\LibrariesLoadedMsg;
+use Phlix\Console\Msg\LibraryMediaLoadedMsg;
+use Phlix\Console\Msg\PosterLoadedMsg;
+use Phlix\Console\Store\FavoritesStore;
+use Phlix\Console\Store\LibrariesStore;
 
 /**
  * Regression tests ensuring that {@see \SugarCraft\Gallery\PosterCard::withImage()}
@@ -285,6 +296,41 @@ final class PosterCardCallSiteTest extends TestCase
             PosterAccept::class,
             class_uses($class),
             $class . ' must accept posters through PosterAccept (phlix-console-screens-038)',
+        );
+    }
+
+    /**
+     * Source census (phlix-console-screens-014/-038 r1, issue 1): the
+     * overlay-vs-inline poster branch is owned by exactly two files —
+     * PosterAccept for every PosterCard surface, PhotoViewerScreen for its
+     * fullscreen body. Any `->withPoster(`/`->withImage(` call site that
+     * re-appears anywhere else under src/Screen is a re-inlined copy-paste
+     * of the branch and must go through PosterAccept::acceptPoster() instead.
+     */
+    public function testPosterBranchCallSitesAreConfinedToTheSharedTraitAndViewer(): void
+    {
+        $allowed = ['PosterAccept.php', 'PhotoViewerScreen.php'];
+        $violations = [];
+
+        foreach (glob(__DIR__ . '/../../src/Screen/*.php') ?: [] as $file) {
+            if (in_array(basename($file), $allowed, true)) {
+                continue;
+            }
+
+            foreach (explode("\n", (string) file_get_contents($file)) as $number => $line) {
+                foreach (['->withPoster(', '->withImage('] as $needle) {
+                    if (str_contains($line, $needle)) {
+                        $violations[] = basename($file) . ':' . ($number + 1) . " '{$needle}'";
+                    }
+                }
+            }
+        }
+
+        self::assertSame(
+            [],
+            $violations,
+            'poster branch call sites outside PosterAccept.php/PhotoViewerScreen.php: '
+            . implode(', ', $violations),
         );
     }
 
@@ -573,6 +619,148 @@ final class PosterCardCallSiteTest extends TestCase
         [$shown] = $screen->update(new PhotoImageLoadedMsg($screen->gen(), "▀▀▀\n▄▄▄"));
 
         self::assertStringContainsString('▀▀▀', $shown->view());
+    }
+
+    // ---- BrowseScreen (screens-038 converger, r1 issue 1) ----------------
+
+    private function browseScreenWith(PosterLoader $posters): BrowseScreen
+    {
+        $api = new ApiClient('https://srv', new FakeTransport());
+
+        return new BrowseScreen(
+            AuthUser::fromArray(['id' => 'u', 'username' => 'joe', 'display_name' => 'Joe Huss']),
+            new LibrariesStore($api),
+            new MediaStore($api),
+            new FavoritesStore($api),
+            $posters,
+            'https://srv',
+            cols: 120,
+            rows: 40,
+        );
+    }
+
+    /** A BrowseScreen whose lib-a rail holds one placeholder card c1. */
+    private function loadedBrowseScreen(PosterLoader $loader): BrowseScreen
+    {
+        $screen = $this->browseScreenWith($loader);
+        [$withRails] = $screen->update(new LibrariesLoadedMsg([
+            Library::fromArray(['id' => 'lib-a', 'name' => 'Movies', 'type' => 'movie']),
+        ]));
+        [$filled] = $withRails->update(new LibraryMediaLoadedMsg('lib-a', MediaPage::fromArray([
+            'items' => [['id' => 'c1', 'name' => 'Card One', 'type' => 'movie', 'poster_url' => null]],
+            'total' => 1,
+            'limit' => 18,
+            'offset' => 0,
+        ])));
+
+        return $filled;
+    }
+
+    public function testBrowseScreenPassesPixelBytesToWithImageNotMarkerBlock(): void
+    {
+        $loader = new PosterLoader(Mosaic::sixel());
+        $expectedBytes = "\x1bP0;0;0;s14;9#0;0;0;0;0;0;0;0;0MM\xb0\x1b\\";
+        self::seedImageLayer($loader, 21, $expectedBytes);
+
+        $screen = $this->loadedBrowseScreen($loader);
+        [$next] = $screen->update(new PosterLoadedMsg('lib-a', 'c1', '▀▀▀', 21, 'd21'));
+
+        $card = $next->rail('lib-a')?->cards[0] ?? null;
+        self::assertNotNull($card);
+        self::assertSame($expectedBytes, $card->posterImage, 'BrowseScreen must store pixel bytes, not the marker');
+        self::assertSame(21, $card->imageId);
+    }
+
+    public function testBrowseScreenFallsBackToMarkerWhenImageIdNotInLayer(): void
+    {
+        $loader = new PosterLoader(Mosaic::sixel());
+
+        $screen = $this->loadedBrowseScreen($loader);
+        [$next] = $screen->update(new PosterLoadedMsg('lib-a', 'c1', '▀▀▀', 91, 'd91'));
+
+        $card = $next->rail('lib-a')?->cards[0] ?? null;
+        self::assertNotNull($card);
+        self::assertSame('▀▀▀', $card->posterImage);
+        self::assertSame(91, $card->imageId);
+    }
+
+    // ---- DetailScreen (screens-038 converger, r1 issue 1) ----------------
+
+    /** A loaded series container whose child grid holds the Season 1 card. */
+    private function loadedDetailChildScreen(PosterLoader $loader): DetailScreen
+    {
+        $transport = (new FakeTransport())
+            ->json(200, ['item' => [
+                'id' => 'm1',
+                'name' => 'My Show',
+                'type' => 'series',
+                'year' => 2020,
+                'overview' => 'A test series.',
+                'poster_url' => null,
+                'stream_url' => 'https://srv/media/m1/stream?sig=x',
+            ]])
+            ->json(200, [
+                'items' => [['id' => 's1', 'name' => 'Season 1', 'type' => 'season']],
+                'total' => 1,
+                'limit' => 50,
+                'offset' => 0,
+            ]);
+        $api = new ApiClient('https://srv', $transport);
+        $screen = new DetailScreen(
+            'm1',
+            'My Show',
+            new MediaStore($api),
+            new FavoritesStore($api),
+            $loader,
+            'https://srv',
+            cols: 120,
+            rows: 40,
+        );
+
+        $itemMsg = $this->runBatch($screen->init())[0];
+        self::assertInstanceOf(DetailLoadedMsg::class, $itemMsg);
+        [$withGrid, $childCmd] = $screen->update($itemMsg);
+        self::assertInstanceOf(\Closure::class, $childCmd);
+
+        $rangeMsg = null;
+        foreach ($this->runBatch($childCmd) as $msg) {
+            if ($msg instanceof ChildrenLoadedMsg) {
+                $rangeMsg = $msg;
+            }
+        }
+        self::assertInstanceOf(ChildrenLoadedMsg::class, $rangeMsg);
+
+        [$loaded] = $withGrid->update($rangeMsg);
+
+        return $loaded;
+    }
+
+    public function testDetailChildPosterPassesPixelBytesToWithImageNotMarkerBlock(): void
+    {
+        $loader = new PosterLoader(Mosaic::sixel());
+        $expectedBytes = "\x1bP0;0;0;s14;9#0;0;0;0;0;0;0;0;0MM\xb0\x1b\\";
+        self::seedImageLayer($loader, 22, $expectedBytes);
+
+        $screen = $this->loadedDetailChildScreen($loader);
+        [$next] = $screen->update(new ChildPosterLoadedMsg('m1', 0, '▀▀▀', 22));
+
+        $card = $next->childGrid()?->item(0);
+        self::assertNotNull($card);
+        self::assertSame($expectedBytes, $card->posterImage, 'child poster must store pixel bytes, not the marker');
+        self::assertSame(22, $card->imageId);
+    }
+
+    public function testDetailChildPosterFallsBackToMarkerWhenImageIdNotInLayer(): void
+    {
+        $loader = new PosterLoader(Mosaic::sixel());
+
+        $screen = $this->loadedDetailChildScreen($loader);
+        [$next] = $screen->update(new ChildPosterLoadedMsg('m1', 0, '▀▀▀', 92));
+
+        $card = $next->childGrid()?->item(0);
+        self::assertNotNull($card);
+        self::assertSame('▀▀▀', $card->posterImage);
+        self::assertSame(92, $card->imageId);
     }
 
     // -------------------------------------------------------------------------
