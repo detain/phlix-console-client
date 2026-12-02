@@ -36,6 +36,7 @@ use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
+use SugarCraft\Core\TickRequest;
 use SugarCraft\Toast\ToastType;
 
 final class CastScreenTest extends TestCase
@@ -331,8 +332,9 @@ final class CastScreenTest extends TestCase
         $transport = $this->fullDiscovery()->json(200, ['session_id' => 'sess-1', 'state' => 'PLAYING']);
         $screen = $this->picker($transport);
 
-        [$same, $cmd] = $screen->update(new KeyMsg(KeyType::Enter));
-        self::assertSame($screen, $same, 'the screen stays in the picker until the send resolves');
+        [$inFlight, $cmd] = $screen->update(new KeyMsg(KeyType::Enter));
+        self::assertSame('picker', $inFlight->mode(), 'the screen stays in the picker until the send resolves');
+        self::assertTrue($inFlight->isCastInFlight(), 'the picker carries the round-trip lock while the send is unresolved [S-playback-31]');
 
         $msg = $this->runCmd($cmd);
         self::assertInstanceOf(CastStartedMsg::class, $msg);
@@ -544,6 +546,108 @@ final class CastScreenTest extends TestCase
         self::assertStringContainsString('/api/v1/airplay/devices/ap-1/stream', $req['url']);
         $body = json_decode($req['body'], true);
         self::assertSame('https://srv.example/media/m-7/stream?sig=x', $body['audio_url']);
+    }
+
+    // ---- in-flight lock / live session [phlix-console-playback-035] ----
+
+    public function testDoubleEnterDuringRoundTripPostsCastOnce(): void
+    {
+        // Enter re-firing POST /cast per keypress during the round-trip spawned
+        // duplicate sessions and last-wins device thrash; the picker now carries
+        // an in-flight lock until the send resolves either way.
+        $transport = $this->fullDiscovery();
+        $screen = $this->picker($transport);
+
+        // Make every later request hang unresolved: this is what the round-trip
+        // looks like from the picker between keypress and response.
+        $transport->pending();
+
+        [$onEnter, $cmd] = $screen->update(new KeyMsg(KeyType::Enter));
+        self::assertNotNull($cmd, 'the first Enter must fire the cast');
+        self::assertSame(5, $transport->requestCount(), 'the first Enter POSTs /cast once');
+
+        [$blocked, $secondCmd] = $onEnter->update(new KeyMsg(KeyType::Enter));
+        self::assertNull($secondCmd, 'a second Enter during the round-trip must not re-fire the cast');
+        self::assertSame(5, $transport->requestCount(), 'double-Enter during the round-trip POSTs /cast exactly once');
+        self::assertSame('picker', $blocked->mode());
+        self::assertTrue($blocked->isCastInFlight(), 'the lock is the screen state, not a side effect');
+    }
+
+    public function testInFlightLockReleasesOnCastFailure(): void
+    {
+        // The lock is only lawful while the round-trip is unresolved: once the
+        // send fails, Enter must work again (retry is the documented affordance).
+        $transport = $this->fullDiscovery()->fail(new \RuntimeException('device offline'));
+        $screen = $this->picker($transport);
+
+        [$onEnter, $cmd] = $screen->update(new KeyMsg(KeyType::Enter));
+        self::assertNotNull($cmd);
+        $failed = $this->runCmd($cmd);
+        self::assertInstanceOf(CastFailedMsg::class, $failed);
+
+        [$afterFail] = $onEnter->update($failed);
+        self::assertFalse($afterFail->isCastInFlight(), 'the failure clears the lock with the mode');
+
+        [$second, $secondCmd] = $afterFail->update(new KeyMsg(KeyType::Enter));
+        self::assertNotNull($secondCmd, 'Enter works again once the round-trip resolved failed');
+        self::assertSame(6, $transport->requestCount(), 'the retry POSTs exactly one fresh cast');
+    }
+
+    public function testLeavingTransportBadgesTheLiveSessionAndEnterReEntersIt(): void
+    {
+        // Esc from transport deliberately leaves the device playing — so the
+        // picker must badge that session, and Enter on it must re-enter the
+        // transport instead of spawning a SECOND session [playback-035].
+        $transport = $this->fullDiscovery()->json(200, ['session_id' => 'sess-1', 'state' => 'PLAYING']);
+        $screen = $this->picker($transport);
+
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Enter));
+        $started = $this->runCmd($cmd);
+        self::assertInstanceOf(CastStartedMsg::class, $started);
+        [$tp] = $screen->update($started);
+        self::assertSame('transport', $tp->mode());
+
+        [$back, $escCmd] = $tp->update(new KeyMsg(KeyType::Escape));
+        self::assertSame('picker', $back->mode());
+        self::assertNull($escCmd, 'Esc leaves the session playing');
+        self::assertStringContainsString('· live', $back->view(), 'the picker badges the live session');
+        self::assertSame('cc-1', $back->liveDevice()?->id);
+
+        $castsSoFar = $transport->requestCount();
+        [$reentered, $tick] = $back->update(new KeyMsg(KeyType::Enter));
+        self::assertSame('transport', $reentered->mode(), 'Enter on the badged device re-enters transport');
+        self::assertSame('cc-1', $reentered->activeDevice()?->id);
+        self::assertInstanceOf(\Closure::class, $tick, 're-entry arms a fresh status poll');
+        self::assertGreaterThan($back->pollEpoch(), $reentered->pollEpoch());
+        $armed = $this->runCmd($tick);
+        self::assertInstanceOf(TickRequest::class, $armed, 'the armed poll is a deferred tick, not a cast');
+        self::assertSame(2.5, $armed->seconds);
+        self::assertSame($castsSoFar, $transport->requestCount(), 're-entry spawns no second session');
+
+        // A failed cast to ANOTHER device must not erase the live badge — the
+        // first session is still playing.
+        [, $toOther] = $reentered->update(new KeyMsg(KeyType::Escape));
+        self::assertNull($toOther);
+        self::assertNotNull($reentered->liveDevice());
+    }
+
+    public function testStopClearsTheLiveBadge(): void
+    {
+        // Stop is the one key that ends the session, so it is also the one that
+        // retires the badge [phlix-console-playback-035].
+        $transport = $this->fullDiscovery()->json(200, ['session_id' => 'sess-1']);
+        $screen = $this->picker($transport);
+
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Enter));
+        $started = $this->runCmd($cmd);
+        self::assertInstanceOf(CastStartedMsg::class, $started);
+        [$tp] = $screen->update($started);
+
+        [$afterStop, $stopCmd] = $tp->update(new KeyMsg(KeyType::Char, 'x'));
+        self::assertSame('picker', $afterStop->mode());
+        self::assertNull($afterStop->liveDevice(), 'an explicit stop retires the live session');
+        self::assertStringNotContainsString('· live', $afterStop->view(), 'the badge is gone with the session');
+        $this->runCmd($stopCmd);
     }
 
     // ---- transport -----------------------------------------------------
@@ -1030,6 +1134,28 @@ final class CastScreenTest extends TestCase
 
         self::assertSame($tp, $next);
         self::assertNull($cmd);
+    }
+
+    public function testQFromTransportReturnsToPickerLikeEsc(): void
+    {
+        // The picker honors q and Esc; transport honoring only Esc was the
+        // key-model inconsistency inside one screen [phlix-console-playback-058].
+        $tp = $this->transport(CastBackend::Chromecast);
+
+        [$next, $cmd] = $tp->update(new KeyMsg(KeyType::Char, 'q'));
+
+        self::assertSame('picker', $next->mode());
+        self::assertNull($next->activeDevice(), 'q unbinds transport exactly like Esc');
+        self::assertNull($cmd, 'q does NOT stop the remote session, same as Esc');
+        self::assertNotNull($next->liveDevice(), 'q leaves the session live and badged');
+        self::assertSame($tp->pollEpoch() + 1, $next->pollEpoch(), 'the epoch bump strands the poll');
+    }
+
+    public function testTransportHintAdvertisesQ(): void
+    {
+        $tp = $this->transport(CastBackend::Chromecast);
+
+        self::assertStringContainsString('Esc/q  back', $tp->view());
     }
 
     public function testStatusPollAuthErrorSurfacesSessionExpiry(): void

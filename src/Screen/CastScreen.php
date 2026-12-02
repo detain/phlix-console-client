@@ -51,17 +51,23 @@ use function React\Promise\reject;
  *    "Searching for devices…".
  *  • PICKER — a windowed {@see Table} of devices (Device · Type · Detail); ↑/↓
  *    select, `r` rescan, Enter sends to the selection (→ Transport), Esc/q back.
- *    An empty list shows a "no devices / r to rescan" placeholder.
+ *    An empty list shows a "no devices / r to rescan" placeholder. A session
+ *    left playing carries a " · live" badge on its row, and Enter on it
+ *    RE-ENTERS the transport instead of spawning a second session.
  *  • TRANSPORT — a header showing the device + title + last-known state, with
  *    Space pause/resume (capability-gated: DLNA has no resume, so Space only
  *    pauses), `x` stop (only when the backend `canStop()` — Roku has none),
- *    `r` refresh-now, Esc back to the picker (the remote session keeps playing).
+ *    `r` refresh-now, Esc/q back to the picker (the remote session keeps
+ *    playing, and the picker badges it).
  *
  * Casting is FIRE-TO-DEVICE, not a persistent now-playing session: leaving
- * Transport via Esc returns to the picker but LEAVES the device playing; only `x`
- * explicitly stops it. The screen is deliberately NOT {@see Teardownable} —
- * popping it does NOT force-stop the device; it only drops the status-poll tick
- * via the epoch guard.
+ * Transport via Esc/q returns to the picker but LEAVES the device playing; only
+ * `x` explicitly stops it. That left-playing session is never orphaned
+ * silently [phlix-console-playback-035]: the picker badges it and Enter
+ * re-enters the transport, and the cast send carries an in-flight lock so
+ * hammering Enter during the round-trip POSTs /cast exactly once. The screen is
+ * deliberately NOT {@see Teardownable} — popping it does NOT force-stop the
+ * device; it only drops the status-poll tick via the epoch guard.
  *
  * The status poll is an epoch-guarded {@see Cmd::tick}: each {@see CastStatusTickMsg}
  * whose `epoch` matches the current {@see $pollEpoch} fires {@see CastClient::status()}
@@ -69,8 +75,9 @@ use function React\Promise\reject;
  * leaving it (so any in-flight tick is dropped).
  *
  * Stable collaborators are readonly; the mode, device list, selection, bound
- * device, paused flag, last state, and poll epoch are private mutable view state
- * set via clone-mutate (the established screen idiom).
+ * device, live-session device, cast-in-flight flag, paused flag, last state, and
+ * poll epoch are private mutable view state set via clone-mutate (the
+ * established screen idiom).
  */
 final class CastScreen implements Breadcrumbed, Themed
 {
@@ -106,6 +113,23 @@ final class CastScreen implements Breadcrumbed, Themed
 
     /** The device Transport is bound to, or null while discovering / picking. */
     private ?CastDevice $active = null;
+
+    /**
+     * The device left playing when Transport was exited via Esc/q — the live
+     * session the picker badges (" · live") and Enter re-enters instead of
+     * spawning a second session [phlix-console-playback-035]. Only the explicit
+     * `x` stop retires it (stop intent clears the badge; a failed stop stays
+     * toast-only, the documented residual of the finding).
+     */
+    private ?CastDevice $live = null;
+
+    /**
+     * The cast round-trip lock: true from dispatching the POST /cast until the
+     * send resolves either way, so hammering Enter cannot spawn duplicate
+     * sessions / last-wins device thrash [phlix-console-playback-035].
+     */
+    private bool $castInFlight = false;
+
     private bool $paused = false;
     private ?string $state = null;
 
@@ -216,9 +240,12 @@ final class CastScreen implements Breadcrumbed, Themed
     /** @return array{self, ?\Closure} */
     private function handleTransportKey(KeyMsg $msg, CastDevice $device): array
     {
-        if ($msg->type === KeyType::Escape) {
-            // Leave Transport but LEAVE the session playing; drop the poll by
-            // bumping the epoch so any in-flight tick is ignored.
+        // q joins Esc as the back key [phlix-console-playback-058]: the picker
+        // already honored both, and transport honoring only Esc was a key-model
+        // split inside one screen. Same semantics — leave Transport, LEAVE the
+        // session playing (badged for re-entry [phlix-console-playback-035]);
+        // drop the poll by bumping the epoch so any in-flight tick is ignored.
+        if ($msg->type === KeyType::Escape || ($msg->type === KeyType::Char && $msg->rune === 'q')) {
             return [$this->toPicker(), null];
         }
         if ($msg->type === KeyType::Space) {
@@ -297,7 +324,25 @@ final class CastScreen implements Breadcrumbed, Themed
             return [$this, null];
         }
 
-        return [$this, $this->castCmd($device)];
+        // Re-enter, don't duplicate [phlix-console-playback-035]: Enter on the
+        // badged live device returns the controls to the session already
+        // playing instead of POSTing a SECOND /cast on the same target.
+        if ($this->isLive($device)) {
+            return $this->enterTransport($device);
+        }
+
+        // The in-flight lock [phlix-console-playback-035]: Enter during the
+        // round-trip used to fire one POST per keypress (duplicate sessions,
+        // last-wins device thrash). While a send is unresolved, further
+        // Enters are no-ops; the lock lands with either resolution Msg.
+        if ($this->castInFlight) {
+            return [$this, null];
+        }
+
+        $next = clone $this;
+        $next->castInFlight = true;
+
+        return [$next, $this->castCmd($device)];
     }
 
     private function castCmd(CastDevice $device): \Closure
@@ -345,9 +390,24 @@ final class CastScreen implements Breadcrumbed, Themed
     /** @return array{self, ?\Closure} */
     private function onCastStarted(CastDevice $device): array
     {
+        return $this->enterTransport($device);
+    }
+
+    /**
+     * Bind Transport to $device and arm a fresh poll generation — shared by a
+     * successful cast send and by re-entering a live session from the badge
+     * [phlix-console-playback-035]. A fresh send resolving here is what clears
+     * the in-flight lock and stamps the device as the live session.
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function enterTransport(CastDevice $device): array
+    {
         $next = clone $this;
         $next->mode = self::MODE_TRANSPORT;
         $next->active = $device;
+        $next->live = $device;
+        $next->castInFlight = false;
         $next->paused = false;
         $next->state = null;
         // The device position is UNKNOWN until the first status poll lands —
@@ -388,10 +448,12 @@ final class CastScreen implements Breadcrumbed, Themed
     private function stop(CastDevice $device): array
     {
         // Stop the remote session, then return to the picker. The poll is dropped
-        // (toPicker bumps the epoch).
+        // (toPicker bumps the epoch) and the explicit stop is the one intent that
+        // retires the live badge [phlix-console-playback-035]; a failed stop
+        // stays toast-only, the documented residual of the finding.
         $promise = $this->cast->stop($device);
 
-        return [$this->toPicker(), $this->actionCmd($promise)];
+        return [$this->toPicker(sessionStopped: true), $this->actionCmd($promise)];
     }
 
     /** @return array{self, ?\Closure} */
@@ -484,8 +546,14 @@ final class CastScreen implements Breadcrumbed, Themed
         return $next;
     }
 
-    /** Return to the picker, dropping the status poll (the epoch bump strands it). */
-    private function toPicker(): self
+    /**
+     * Return to the picker, dropping the status poll (the epoch bump strands it)
+     * and releasing any cast round-trip lock. The live-session badge SURVIVES by
+     * default — Esc/q leaves the device playing and the picker keeps the
+     * re-entry affordance [phlix-console-playback-035]; only an explicit stop
+     * passes $sessionStopped to retire it.
+     */
+    private function toPicker(bool $sessionStopped = false): self
     {
         $next = clone $this;
         $next->mode = self::MODE_PICKER;
@@ -493,6 +561,10 @@ final class CastScreen implements Breadcrumbed, Themed
         $next->paused = false;
         $next->state = null;
         $next->positionMs = null;
+        $next->castInFlight = false;
+        if ($sessionStopped) {
+            $next->live = null;
+        }
         $next->pollEpoch = $this->pollEpoch + 1;
 
         return $next;
@@ -572,8 +644,14 @@ final class CastScreen implements Breadcrumbed, Themed
     {
         $rows = [];
         foreach ($this->devices as $device) {
+            // Badge the row of a session left playing so it is never orphaned
+            // silently, and Enter can re-enter it [phlix-console-playback-035].
+            $name = $device->name === '' ? '(unnamed)' : $device->name;
+            if ($this->isLive($device)) {
+                $name .= '  · live';
+            }
             $rows[] = [
-                $device->name === '' ? '(unnamed)' : $device->name,
+                $name,
                 $device->backend->label(),
                 $device->model ?? $device->detail ?? '—',
             ];
@@ -638,7 +716,7 @@ final class CastScreen implements Breadcrumbed, Themed
             ? '      ←→  ±10s      Shift+←→  ±60s'
             : '';
 
-        return $space . $stop . $seek . '      r  refresh      Esc  back';
+        return $space . $stop . $seek . '      r  refresh      Esc/q  back';
     }
 
     private function viewportRows(): int
@@ -652,6 +730,18 @@ final class CastScreen implements Breadcrumbed, Themed
     private function selectedDevice(): ?CastDevice
     {
         return $this->devices[$this->selected] ?? null;
+    }
+
+    /**
+     * True when $device is the unbound live session — matched by backend + id
+     * (identity, not object), so re-entry works from any re-discovered list
+     * copy [phlix-console-playback-035].
+     */
+    private function isLive(CastDevice $device): bool
+    {
+        $live = $this->live;
+
+        return $live !== null && $live->backend === $device->backend && $live->id === $device->id;
     }
 
     // ---- breadcrumb ----------------------------------------------------
@@ -721,5 +811,17 @@ final class CastScreen implements Breadcrumbed, Themed
     public function positionMs(): ?int
     {
         return $this->positionMs;
+    }
+
+    /** The device left playing after Transport was exited, or null [playback-035]. */
+    public function liveDevice(): ?CastDevice
+    {
+        return $this->live;
+    }
+
+    /** True while a cast POST is in flight (the round-trip Enter lock). */
+    public function isCastInFlight(): bool
+    {
+        return $this->castInFlight;
     }
 }
