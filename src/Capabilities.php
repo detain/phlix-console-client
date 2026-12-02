@@ -109,27 +109,70 @@ final class Capabilities
     }
 
     /**
+     * [shell-040] The one control-character filter every raw, externally-
+     * sourced value crosses before being echoed onto the terminal by this
+     * class. It is the SAME machinery App's input guards run on typed runes
+     * and pasted buffers: a byte-level CR/LF/TAB pass, a fail-closed UTF-8
+     * repair (malformed bytes can make every /u pattern null — repair to
+     * U+FFFD placeholders first, never fall back to the hostile bytes), then
+     * a \p{C} sweep that strips every control/format/surrogate codepoint, so
+     * an escape-sequence-bearing TERM (or any env-sourced label a future
+     * print line adopts) cannot paint arbitrary control content into the
+     * doctor surface.
+     *
+     * Public and static on purpose: App.php and the `bin/phlix` doctor legs
+     * are the intended other consumers — one filter to adopt, not private
+     * per-call-site copies [S-shell-08].
+     */
+    public static function sanitizePrintable(string $value): string
+    {
+        $flat = str_replace(["\r\n", "\n", "\r", "\t"], '', $value);
+        if (preg_match('//u', $flat) !== 1) {
+            $flat = mb_convert_encoding($flat, 'UTF-8', 'UTF-8');
+        }
+
+        return preg_replace('/\p{C}/u', '', $flat) ?? '';
+    }
+
+    /**
      * The doctor report. Default = the quiet env snapshot; `--probe` opts
      * into the live survey. The source line states which one ran so the
      * numbers are never mistaken for a queried answer [CU-053].
+     *
+     * Two output-honesty rules ride every line: raw env echoes are filtered
+     * through {@see sanitizePrintable()} [shell-040], and inside tmux every
+     * graphics answer is qualified [shell-041] — the chain table describes
+     * the OUTER terminal, and tmux forwards its sequences only with
+     * allow-passthrough on (and new enough a tmux), which nothing here
+     * verified.
      */
     public function report(bool $liveProbe = false): string
     {
         $d = $liveProbe ? $this->detect() : $this->detectFromEnv();
         $yn = static fn (bool $b): string => $b ? 'yes' : 'no';
 
+        $muxNote = $d['tmux'] ? ' (reported; tmux passthrough unverified)' : '';
+        // Only a claimed-yes graphics protocol can over-report; 'no' is
+        // already the conservative answer, and halfblock is an in-cell text
+        // fallback that tmux forwards like any other character stream.
+        $ynGfx = static fn (bool $b): string => $b ? 'yes' . $muxNote : 'no';
+        $protocol = $d['protocol'];
+        $renderProtocol = $protocol . ($d['tmux'] && $protocol !== 'halfblock' ? $muxNote : '');
+        $term = self::sanitizePrintable($d['term']);
+        $termAnswer = $term !== '' ? $term : ($d['term'] !== '' ? '(non-printable)' : '(unset)');
+
         return implode("\n", [
             'Phlix console — terminal capabilities',
             str_repeat('-', 38),
-            sprintf('  Render protocol : %s', $d['protocol']),
+            sprintf('  Render protocol : %s', $renderProtocol),
             sprintf('  Protocol source : %s', $liveProbe ? 'live DA1/XTWINOPS query' : 'environment (+terminfo database)'),
             sprintf('  Color profile   : %s', $d['colorProfile']),
-            sprintf('  TERM            : %s', $d['term'] !== '' ? $d['term'] : '(unset)'),
+            sprintf('  TERM            : %s', $termAnswer),
             sprintf('  Inside tmux     : %s', $yn($d['tmux'])),
             '  Supported image protocols:',
-            sprintf('    sixel     : %s', $yn($d['sixel'])),
-            sprintf('    kitty     : %s', $yn($d['kitty'])),
-            sprintf('    iterm2    : %s', $yn($d['iterm2'])),
+            sprintf('    sixel     : %s', $ynGfx($d['sixel'])),
+            sprintf('    kitty     : %s', $ynGfx($d['kitty'])),
+            sprintf('    iterm2    : %s', $ynGfx($d['iterm2'])),
             sprintf('    halfblock : %s', $yn($d['halfblock'])),
             '',
             '  Capability survey only — `phlix run`/`phlix poster` render with',

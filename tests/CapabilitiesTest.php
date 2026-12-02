@@ -254,6 +254,99 @@ final class CapabilitiesTest extends TestCase
     }
 
     /**
+     * [shell-041] A tmux 3.4 pane's native-sixel claim describes the OUTER
+     * terminal — tmux forwards the sequences only with allow-passthrough on,
+     * which nothing here verified. The report must say so on every claimed
+     * graphics answer, and the half-block fallback (plain text to tmux) must
+     * stay unqualified.
+     */
+    public function testTmuxQualifiesGraphicsClaimsInReport(): void
+    {
+        putenv('TMUX=/tmp/tmux-1000/default,123,0');
+        putenv('TERM_PROGRAM=tmux');
+        putenv('TERM_PROGRAM_VERSION=3.4');
+
+        $report = (new Capabilities())->report();
+
+        self::assertStringContainsString('Inside tmux     : yes', $report);
+        self::assertStringContainsString(
+            'Render protocol : sixel (reported; tmux passthrough unverified)',
+            $report
+        );
+        self::assertStringContainsString(
+            'sixel     : yes (reported; tmux passthrough unverified)',
+            $report
+        );
+        self::assertStringContainsString('    kitty     : no', $report, 'a no answer needs no qualification');
+        self::assertStringContainsString(
+            'halfblock : yes',
+            $report,
+            'the in-cell fallback is tmux-independent and stays plain'
+        );
+        self::assertStringNotContainsString('halfblock : yes (', $report);
+    }
+
+    /**
+     * [shell-041] Control for the arm above: the same native-sixel claim on
+     * a bare (non-tmux) terminal is the terminal's own answer and must NOT
+     * carry the qualification.
+     */
+    public function testReportOutsideTmuxCarriesNoQualification(): void
+    {
+        putenv('TERM=foot-direct');
+
+        $report = (new Capabilities())->report();
+
+        self::assertStringContainsString('Render protocol : sixel', $report);
+        self::assertStringContainsString('sixel     : yes', $report);
+        self::assertStringNotContainsString('tmux passthrough unverified', $report);
+    }
+
+    /**
+     * [shell-040] report() echoes TERM verbatim — an escape-sequence-bearing
+     * value would otherwise paint arbitrary control content into the doctor
+     * surface. The \p{C} machinery keeps the printable residue and drops the
+     * control bytes; a wholly non-printable value is labelled, never echoed.
+     */
+    public function testTermValueIsSanitizedInReport(): void
+    {
+        putenv("TERM=\x1b[31mscreen-\x07xterm");
+
+        $report = (new Capabilities())->report();
+
+        self::assertStringNotContainsString("\x1b", $report, 'ESC must never reach the output');
+        self::assertStringNotContainsString("\x07", $report, 'BEL must never reach the output');
+        self::assertStringContainsString('TERM            : [31mscreen-xterm', $report);
+
+        putenv("TERM=\x01\x02\x1b");
+
+        $stripped = (new Capabilities())->report();
+
+        self::assertStringContainsString('TERM            : (non-printable)', $stripped);
+    }
+
+    /**
+     * [shell-040] The shared helper's contract, pinned directly: plain text
+     * passes untouched, every C0/C1/DEL (including the UTF-8-encoded C1 form)
+     * vanishes, line terminators are flattened at the byte level, and
+     * malformed UTF-8 fails CLOSED — the result is always well-formed and
+     * control-free, never the original hostile bytes.
+     */
+    public function testSanitizePrintableMechanism(): void
+    {
+        self::assertSame('plain value', Capabilities::sanitizePrintable('plain value'));
+        self::assertSame('xterm-256color', Capabilities::sanitizePrintable('xterm-256color'));
+        self::assertSame('', Capabilities::sanitizePrintable("\x1b\x07\x00\x1f\x7f"));
+        self::assertSame('ab', Capabilities::sanitizePrintable("a\r\nb\t\x0b\x0c"));
+        self::assertSame('x', Capabilities::sanitizePrintable("x\u{009B}"), 'UTF-8-encoded CSI is \p{C} too');
+
+        $broken = Capabilities::sanitizePrintable("\xff\xfe\x1b");
+        self::assertSame(1, preg_match('//u', $broken), 'repair output is well-formed UTF-8');
+        self::assertSame(0, preg_match('/\p{C}/u', $broken), 'no control codepoint survives the repair');
+        self::assertStringNotContainsString("\xff", $broken, 'the hostile bytes themselves never come back');
+    }
+
+    /**
      * @return array<string, array{string, string}>
      */
     public static function controlledKeyAndValueProvider(): array
