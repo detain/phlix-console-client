@@ -44,8 +44,13 @@ final class PhotosScreenTest extends TestCase
         parent::tearDown();
     }
 
-    private function screenWith(FakeTransport $transport, ?PosterLoader $posters = null, string $base = 'https://srv', int $cols = 120, int $rows = 40): PhotosScreen
-    {
+    private function screenWith(
+        FakeTransport $transport,
+        ?PosterLoader $posters = null,
+        string $base = 'https://srv',
+        int $cols = 120,
+        int $rows = 40,
+    ): PhotosScreen {
         $api = new ApiClient($base, $transport);
 
         return new PhotosScreen(
@@ -641,8 +646,15 @@ final class PhotosScreenTest extends TestCase
             0,
         ));
 
-        self::assertSame($card0, $afterPage->grid()->item(0), 'loaded cards survive a later page untouched (no rebuild)');
-        self::assertNull($afterPage->grid()->item(300), 'unloaded slots stay seam skeletons — no placeholder cards are stamped');
+        self::assertSame(
+            $card0,
+            $afterPage->grid()->item(0),
+            'loaded cards survive a later page untouched (no rebuild)',
+        );
+        self::assertNull(
+            $afterPage->grid()->item(300),
+            'unloaded slots stay seam skeletons — no placeholder cards are stamped',
+        );
         self::assertSame(5000, $afterPage->grid()->total(), 'the landing page still carries the total forward');
     }
 
@@ -653,10 +665,8 @@ final class PhotosScreenTest extends TestCase
         // visible covers for another decode; the withTotal window must schedule
         // zero once the visible art is already attached.
         $screen = $this->screenWith((new FakeTransport())->pending());
-        [$loaded] = $screen->update(new PhotoRangeLoadedMsg(
-            new PhotoRange([0 => $this->albumDto('a0', 'https://srv/t.png'), 1 => $this->albumDto('a1', 'https://srv/t.png')], 5000),
-            0,
-        ));
+        $withCovers = [0 => $this->albumDto('a0', 'https://srv/t.png'), 1 => $this->albumDto('a1', 'https://srv/t.png')];
+        [$loaded] = $screen->update(new PhotoRangeLoadedMsg(new PhotoRange($withCovers, 5000), 0));
         [$posted] = $loaded->update(new GridPosterLoadedMsg(0, '▀▀▀'));
         [$posted] = $posted->update(new GridPosterLoadedMsg(1, '▄▄▄'));
         self::assertTrue($posted->grid()->item(0)?->hasPoster());
@@ -666,7 +676,11 @@ final class PhotosScreenTest extends TestCase
             0,
         ));
 
-        self::assertSame(0, $this->scheduledPosterLoads($coverCmd), 'a page landing schedules no re-decode of loaded covers');
+        self::assertSame(
+            0,
+            $this->scheduledPosterLoads($coverCmd),
+            'a page landing schedules no re-decode of loaded covers',
+        );
     }
 
     public function testEnterOnUnloadedSlotFetchesItsWindow(): void
