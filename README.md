@@ -17,7 +17,7 @@ you like.
 What it does once connected:
 
 - **Browse** — libraries as poster rails and virtualized grids; media detail
-  and series → season → episode drill-down; music, book, audiobook and photo
+  and series → season → episode drill-down; music, book, audiobook, and photo
   libraries open in browsers built for each; global search.
 - **Watch together** — **SyncPlay watch party** rooms, casting to
   **Chromecast / Roku / AirPlay / DLNA**, and item **downloads**.
@@ -335,8 +335,8 @@ user access token, exchanged for a relay token on each connect) and `PHLIX_RELAY
 `--server-id`). The `--server-id` value is the
 hub's own identifier for your server — assigned when the server pairs with the
 hub; `GET /api/v1/me/servers` on the hub lists the ids of the servers on your
-account (the hub web portal's My Servers view shows the same), and `watch`
-mints its short-lived relay token against `POST /api/v1/me/servers/{id}/relay-token`.
+account (the My Servers view in the hub web portal lists the same ids), and
+`watch` mints its short-lived relay token against `POST /api/v1/me/servers/{id}/relay-token`.
 For the two token values prefer the
 environment or `--hub-token-stdin` / `--relay-token-stdin`: literal argv secrets are
 world-readable via `ps(1)`, so the literal `--hub-token` / `--relay-token` flags were
@@ -370,7 +370,7 @@ screen through every `--mode`; the stills below compare them side by side.
 
 > `kitty` is also supported (graphics, kitty protocol) but renders identically to
 > the other graphics modes in a capable terminal.
-
+>
 > `chafa` is accepted by `run` and `poster` as well — the external chafa
 > renderer, resolved through sugar-image — and `frame` rejects it as a usage
 > error, taking the nine canonical names only.

@@ -179,7 +179,7 @@ Within that directory:
 
 Token custody is **device-class by design, not a deferred step**: the
 console is a headless device-class client and never a cookie-credentialed
-browser session - it has no cookie jar. The tokens in `token.json` travel on
+browser session — it has no cookie jar. The tokens in `token.json` travel on
 the HTTP API as an `Authorization` header and on the SyncPlay socket as the
 two-entry `bearer` subprotocol (see `ws_port` below): that carrier shape is
 permanent for device-class clients, not a stopgap awaiting cookie custody.
@@ -379,7 +379,8 @@ the sugar-image aliases `half`/`ansi` (≡ `halfblock`), `quarter`
 (≡ `quarterblock`) and `chafa`; `frame` renders through sugar-video's own
 vocabulary and takes the nine canonical names only — it rejects those four
 aliases in `--mode` form (exit 2), and a bare trailing name outside its set
-is simply not treated as a mode (it falls to the defaults silently). Forms:
+is never consumed as a mode — the token stays a plain argument and the command
+silently keeps its default mode. Forms:
 `--mode=NAME`, `--mode NAME`, or a bare `NAME` as the final argument to
 `run`/`poster`/`frame` — the bare form counts only names that command accepts.
 
@@ -416,7 +417,7 @@ hints, rating stars, badges, danger marks, cast-avatar fields):
 | Signal | Effect |
 | --- | --- |
 | `NO_COLOR` set to **any non-empty value** | Colour drops out entirely — text and layout unchanged. A literal `NO_COLOR=0` still disables (the convention is presence-based; an empty value does **not** disable). |
-| `TERM` unset, empty, `dumb`, or `unknown` | **`phlix run` refuses to start** (exit 2, `Error: phlix run needs a full-screen terminal (TERM=dumb)`, with the fix and the `phlix run --selftest` headless hint) — a basic terminal cannot interpret the full-window renderer's cursor-positioning and alternate-screen stream, so dropping colour alone would still leave escape garbage on screen. This covers line-mode terminals (Emacs `M-x shell`, `ed`-style linters, some screen sessions), shells that never advertise a terminal type (minimal containers, tmux/screen misconfigs — the ncurses convention treats an unset `TERM` as the most basic terminal), and ncurses' own `unknown` fallback. Set `TERM` to your terminal's real type (e.g. `TERM=xterm-256color phlix run`). The same signal also suppresses colour wherever the styling layer is reached outside the full-window app. |
+| `TERM` unset, empty, `dumb`, or `unknown` | **`phlix run` refuses to start** (exit 2, `Error: phlix run needs a full-screen terminal (TERM=dumb)`, with the fix and the `phlix run --selftest` headless hint); wherever the styling layer is reached outside the full-window app, the same signal suppresses colour. Set `TERM` to your terminal's real type (e.g. `TERM=xterm-256color phlix run`). |
 
 `NO_COLOR` suppression is colour-only by design: the structural attributes —
 **bold** emphasis, faint avatar initials, reverse-video selection cursor —
@@ -433,11 +434,16 @@ or without a palette — while every surviving cue (hue, bold, reverse video)
 remains a visual signal it never receives. The graphics poster tiers are
 visual-only by nature: `halfblock` shading and the sixel/kitty/iTerm2
 protocols paint posters as block glyphs or inline-image escapes that carry no
-readable text at all. A basic `TERM` is different: the
-full-window app is never colour-only-safe on a line-mode terminal, which is why
-`phlix run` refuses it outright rather than painting a degraded screen.
-`NO_COLOR` never triggers that refusal — it is a colour preference, not a
-statement about what the terminal can draw.
+readable text at all. A basic `TERM` is different: a line-mode
+terminal cannot interpret the full-window renderer's cursor-positioning and
+alternate-screen stream, so dropping colour alone would still leave escape
+garbage on screen — which is why `phlix run` refuses such terminals outright
+rather than painting a degraded screen. The refusal covers line-mode terminals
+(Emacs `M-x shell`, `ed`-style linters, some `screen` sessions), shells that
+never advertise a terminal type (minimal containers, tmux/screen misconfigs —
+the ncurses convention treats an unset `TERM` as the most basic terminal), and
+ncurses' own `unknown` fallback. `NO_COLOR` never triggers that refusal — it is
+a colour preference, not a statement about what the terminal can draw.
 
 - Live window resizing is handled: the terminal's size-change signal re-flows
   every screen in the stack — including the ones you have navigated away
@@ -498,7 +504,7 @@ and will never press Enter for you.
 | `Esc` | Go back / dismiss |
 | `Tab` | Switch focus (e.g., sidebar ↔ poster grid on home) |
 | `Ctrl-C` | Quit |
-| `A–Z` | Jump to a letter in a grid (A–Z rail — live only while the grid is sorted by name in ascending order; under another sort or a descending order the press answers with a notice why) |
+| `A–Z` | Jump to a letter in a grid (A–Z rail — live only while the grid is sorted by name in ascending order; if another sort or a descending order is active, a press answers with a notice explaining why) |
 | `R` | Refresh — re-fetch the home rails (on the home screen only `R` works; a library grid answers `r` too) |
 | `s` | Shuffle-play the focused card (home rails, library grids, media detail) |
 | `c` | Clear the grid filter when one is set; otherwise jump to the letter C (like any letter key) (library grids) |
@@ -550,7 +556,7 @@ modal steps back to the room list before closing when you are mid-creation).
 | --- | --- |
 | `p` | Play this title in the in-terminal player |
 | `C` | Cast to Chromecast/DLNA/AirPlay/Roku (on detail screen) |
-| `r` | Rate — opens the star picker (over a failed load this key is instead the retry the error frame shows; the full `r`/`F`/`w`/`l`/`j` loop is in Watching & ratings below) |
+| `r` | Rate — opens the star picker (over a failed load this key instead triggers the retry shown on the error frame; the full `r`/`F`/`w`/`l`/`j` loop is in Watching & ratings below) |
 | `u` | Search external subtitles for this title (candidates reported as a toast) |
 | `s` | Shuffle-play from this title (the footer spells it `s shuffle`; home rails and grids carry the same key) |
 | `d` | Download this title to disk (saved to the download directory — see Downloads below) |

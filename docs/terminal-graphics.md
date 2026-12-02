@@ -7,7 +7,7 @@ protocols, each with different capabilities and terminal support.
 
 | Protocol | Terminal Support | Animation | Transparency | Max Colours |
 |----------|-----------------|-----------|--------------|------------|
-| **Half-block** (ANSI) | All (any UTF-8 locale) | No | No | 16.7M (24-bit) |
+| **Half-block** (cell) | All (any UTF-8 locale) | No | No | 16.7M (24-bit) |
 | **SIXEL** (DEC) | xterm, Mintty, mlterm, iTerm2 | Yes | Yes | 4096 |
 | **iTerm2** | iTerm2 only | Yes | Yes | 16.7M (24-bit) |
 | **Kitty** | Kitty, some terminals | Yes | Yes | 16.7M (24-bit) |
@@ -142,9 +142,10 @@ device-attributes query (`ESC [ c`) to fill the gaps the env table leaves
 geometry.
 
 `Mosaic::auto()` never throws, and its protocol precedence is
-kitty → iterm2 → sixel → chafa (explicit opt-in only) → symbols → halfblock —
-chafa is never auto-selected, and the symbol-map tier (not half-block) is the
-practical floor for a text-capable terminal. The app itself does not follow
+kitty → iterm2 → sixel → chafa (explicit opt-in only) → symbols → halfblock:
+chafa is never auto-selected, and for a text-capable terminal the practical
+floor is the `symbols` tier, the last rung above `halfblock` in that ladder.
+The app itself does not follow
 `Mosaic::auto()` for posters: the unforced default is the half-block cell
 renderer. The other cell modes
 (`quarterblock`, `ascii`, and its `ansi256`/`truecolor` tinted ramps) are
