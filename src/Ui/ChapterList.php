@@ -58,7 +58,7 @@ final class ChapterList
             }
         }
 
-        [$w, $h] = self::dims($cols, $rows, count($chapters));
+        [$w, $h] = self::calculateDims($cols, $rows, count($chapters));
 
         return new self($chapters, $cursor, $w, $h, $cols, $rows);
     }
@@ -81,7 +81,7 @@ final class ChapterList
 
     public function resizedTo(int $cols, int $rows): self
     {
-        [$w, $h] = self::dims($cols, $rows, $this->rowCount());
+        [$w, $h] = self::calculateDims($cols, $rows, $this->rowCount());
 
         $next = clone $this;
         $next->winWidth = $w;
@@ -121,8 +121,20 @@ final class ChapterList
 
     private function body(): string
     {
+        // [phlix-console-shell-012] calculateDims() caps the box at rows-4, but the old
+        // body() laid out every chapter row: past the cap the rows — the
+        // cursor's own included — were clipped off the canvas and Down made
+        // nothing happen. Window the drawn slice around the cursor through the
+        // app-wide ListWindow offset law (the same one Table::scrollY uses).
+        $viewport = $this->viewport();
+        $offset = ListWindow::offset($this->rowCount(), $this->cursor, $viewport);
+        $last = min($this->rowCount(), $offset + $viewport);
+
         $lines = [];
         foreach ($this->rowLabels() as $i => $label) {
+            if ($i < $offset || $i >= $last) {
+                continue;
+            }
             $lines[] = $i === $this->cursor
                 ? Style::new()->reverse()->bold()->render('▶ ' . $label)
                 : '  ' . $label;
@@ -131,11 +143,17 @@ final class ChapterList
         return implode("\n", $lines);
     }
 
-    /** @return list<string> the visible rows. */
+    /**
+     * Rows the frame can actually draw: height minus both borders (padding is 0).
+     */
+    private function viewport(): int
+    {
+        return max(1, $this->winHeight - 2);
+    }
+
+    /** @return list<string> every chapter's label — body() windows it. */
     private function rowLabels(): array
     {
-        $cursor = $this->cursor;
-
         return array_map(
             fn (Chapter $chapter, int $idx) => sprintf(
                 '%s  %s',
@@ -160,9 +178,11 @@ final class ChapterList
     /**
      * @return array{int, int} [winWidth, winHeight]
      */
-    private static function dims(int $cols, int $rows, int $rowCount): array
+    private static function calculateDims(int $cols, int $rows, int $rowCount): array
     {
-        $w = max(self::MIN_WIDTH, min($cols - 8, self::MAX_WIDTH));
+        // [phlix-console-shell-034] Overlay-fit clamp: the MIN_WIDTH floor may
+        // never push the box past the screen edge on narrow terminals.
+        $w = min(max(self::MIN_WIDTH, min($cols - 8, self::MAX_WIDTH)), max(1, $cols - 2));
         // Rows + top/bottom border (2). Never taller than the terminal leaves room for.
         $h = max(3, min(max(3, $rows - 4), $rowCount + 2));
 
@@ -180,5 +200,11 @@ final class ChapterList
     public function chapters(): array
     {
         return $this->chapters;
+    }
+
+    /** @return array{width:int, height:int} the box the frame is drawn in. */
+    public function dims(): array
+    {
+        return ['width' => $this->winWidth, 'height' => $this->winHeight];
     }
 }

@@ -12,6 +12,8 @@ namespace Phlix\Console\Ui;
 use Phlix\Console\I18n\Lang;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg\KeyMsg;
+use SugarCraft\Core\Util\Ansi;
+use SugarCraft\Core\Util\Width;
 use SugarCraft\Style\Style;
 
 /**
@@ -305,7 +307,11 @@ final readonly class FilterBar
         );
     }
 
-    public function render(): string
+    /**
+     * Draw the bar. Pass the terminal width to budget the genre chip strip;
+     * a zero (unknown-width) caller keeps the legacy unbounded row.
+     */
+    public function render(int $cols = 0): string
     {
         $search = $this->search === '' ? Lang::t('filter.search_placeholder') : $this->search;
 
@@ -321,11 +327,81 @@ final readonly class FilterBar
             return $base;
         }
 
+        $prefix = $base . '    ' . $this->segment(self::GENRE, Lang::t('filter.genre_label'));
+        $count = count($this->availableGenres);
+
+        if ($cols <= 0) {
+            // Unbounded legacy path: the whole strip, exactly as the bar drew before 013.
+            return $prefix . $this->chipStrip(0, $count);
+        }
+
+        // [phlix-console-shell-013] Two-cell margin keeps the wrapped line off
+        // the edge; when even the fixed labels eat the screen the chips yield
+        // entirely, so the strip can never be the reason the bar overflows.
+        $budget = $cols - 2 - Width::string(Ansi::strip($prefix));
+        if ($budget <= 0) {
+            return $prefix;
+        }
+
+        [$from, $to] = $this->windowRange($budget);
+
+        return $prefix . $this->chipStrip($from, $to, $budget);
+    }
+
+    /**
+     * Widest cursor-centered chip window the budget can pay for.
+     *
+     * Window contents grow monotonically with the viewport under the
+     * ListWindow offset law (each step extends exactly one edge), so a plain
+     * scan keeps the widest fitting range. The fallback is the cursor chip
+     * alone — chipStrip() truncates it when even that one is oversized.
+     *
+     * @return array{0:int, 1:int} [from, to) chip index range to draw
+     */
+    private function windowRange(int $budget): array
+    {
+        $count = count($this->availableGenres);
+        $cursor = max(0, min($this->genreCursor, $count - 1));
+
+        $widths = [];
+        foreach ($this->availableGenres as $index => $genre) {
+            $widths[$index] = Width::string('[' . $genre . ']');
+        }
+
+        $best = [$cursor, $cursor + 1];
+
+        for ($viewport = 1; $viewport <= $count; $viewport++) {
+            $offset = ListWindow::offset($count, $cursor, $viewport);
+            $last = min($count, $offset + $viewport);
+            $needed = array_sum(array_slice($widths, $offset, $last - $offset)) + ($last - $offset - 1);
+
+            if ($needed <= $budget) {
+                $best = [$offset, $last];
+            }
+        }
+
+        return $best;
+    }
+
+    /**
+     * Style and join the chips in [from, to). A null budget truncates nothing;
+     * a numeric budget is the remaining cell count for a lone oversized chip.
+     */
+    private function chipStrip(int $from, int $to, ?int $budget = null): string
+    {
         $chips = [];
         foreach ($this->availableGenres as $index => $genre) {
+            if ($index < $from || $index >= $to) {
+                continue;
+            }
+
             $selected = in_array($genre, $this->genres, true);
             $isCursor = $index === $this->genreCursor;
             $chipText = '[' . $genre . ']';
+
+            if ($budget !== null && Width::string($chipText) > $budget) {
+                $chipText = Truncate::withEllipsis($chipText, $budget);
+            }
 
             if ($selected && $isCursor) {
                 $chips[] = Style::new()->reverse()->bold()->render($chipText);
@@ -338,7 +414,7 @@ final readonly class FilterBar
             }
         }
 
-        return $base . '    ' . $this->segment(self::GENRE, Lang::t('filter.genre_label')) . implode(' ', $chips);
+        return implode(' ', $chips);
     }
 
     private function segment(int $control, string $label): string

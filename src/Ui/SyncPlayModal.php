@@ -88,9 +88,9 @@ final class SyncPlayModal
             return $this;
         }
 
-        $maxCursor = count($this->rooms) + 1; // +1 for "Create new room" option
+        $maxCursor = $this->visibleMaxCursor();
         $next = clone $this;
-        $next->cursor = max(0, $this->cursor - 1);
+        $next->cursor = max(0, min($maxCursor, $this->cursor - 1));
 
         return $next;
     }
@@ -102,11 +102,24 @@ final class SyncPlayModal
             return $this;
         }
 
-        $maxCursor = count($this->rooms) + 1;
+        $maxCursor = $this->visibleMaxCursor();
         $next = clone $this;
-        $next->cursor = min($maxCursor, $this->cursor + 1);
+        $next->cursor = min($maxCursor, max(0, $this->cursor + 1));
 
         return $next;
+    }
+
+    /**
+     * Highest cursor the rooms list can ever draw (phlix-console-shell-012).
+     *
+     * renderRoomsList() draws room rows only for the first MAX_ROOMS_SHOWN
+     * groups, so both movers clamp here instead of at count+1: past the
+     * window the user would select — or rest the cursor on — a room the
+     * screen never showed (rooms beyond the cap exist only as '+N more').
+     */
+    private function visibleMaxCursor(): int
+    {
+        return min(count($this->rooms), self::MAX_ROOMS_SHOWN);
     }
 
     /**
@@ -129,8 +142,6 @@ final class SyncPlayModal
             return [$this, null];
         }
 
-        $roomCount = count($this->rooms);
-
         if ($this->cursor === 0) {
             // "Create new room" selected → enter room name input state
             $next = clone $this;
@@ -140,9 +151,9 @@ final class SyncPlayModal
             return [$next, null];
         }
 
-        // A room was selected
+        // A room was selected — but only ever one inside the drawn window.
         $index = $this->cursor - 1;
-        if ($index >= 0 && $index < $roomCount) {
+        if ($index >= 0 && $index < $this->visibleMaxCursor()) {
             /** @var SyncPlayGroup */
             $room = $this->rooms[$index];
 
@@ -324,7 +335,7 @@ final class SyncPlayModal
         $lines[] = $this->fit(Lang::t('syncplay.modal_public_groups'));
 
         $roomCount = count($this->rooms);
-        $maxItems = min($roomCount, self::MAX_ROOMS_SHOWN);
+        $maxItems = $this->visibleMaxCursor();
 
         if ($roomCount === 0) {
             $lines[] = $this->fit(Lang::t('syncplay.modal_none'), 4);
@@ -449,7 +460,9 @@ final class SyncPlayModal
      */
     private static function calculateDims(int $cols, int $rows, int $itemCount): array
     {
-        $w = max(self::MIN_WIDTH, min($cols - 8, self::MAX_WIDTH));
+        // [phlix-console-shell-034] Overlay-fit clamp: the MIN_WIDTH floor may
+        // never push the box past the screen edge on narrow terminals.
+        $w = min(max(self::MIN_WIDTH, min($cols - 8, self::MAX_WIDTH)), max(1, $cols - 2));
         // Account for header, separator, footer
         $contentLines = 3 + min($itemCount, self::MAX_ROOMS_SHOWN) + 4;
         $h = max(6, min($rows - 4, $contentLines + 2));
