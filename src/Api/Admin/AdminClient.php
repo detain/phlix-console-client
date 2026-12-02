@@ -959,10 +959,11 @@ final class AdminClient
     // ---- backups -------------------------------------------------------
 
     /**
-     * List the backup archives (most-recent first, per the server). UNLIKE the
-     * users / plugins endpoints, {@see \Phlix\Server\Http\Controllers\Admin\BackupController}
-     * IS enveloped (admin envelopes are per-controller), so the list is read from
-     * `$body['data']`. A non-list payload yields an empty list.
+     * List the backup archives (most-recent first, per the server). {@see
+     * \Phlix\Server\Http\Controllers\Admin\BackupController} envelops the reply as
+     * `{success: true, data: [...]}`; {@see \Phlix\Console\Api\ApiClient::decode()}
+     * strips that envelope, so the closure receives the archive list itself as
+     * `$body`. A non-list payload yields an empty list.
      *
      * @return PromiseInterface<list<Backup>>
      */
@@ -1026,7 +1027,9 @@ final class AdminClient
 
     /**
      * Fetch the backup schedule (auto-interval, retention, next-run). The
-     * enveloped payload is read from `$body['data']` and mapped tolerantly.
+     * controller's `{success: true, data: {...}}` envelope is stripped by
+     * {@see \Phlix\Console\Api\ApiClient::decode()}, so the payload arrives as
+     * `$body` and is mapped tolerantly.
      *
      * @return PromiseInterface<BackupSchedule>
      */
@@ -1038,9 +1041,9 @@ final class AdminClient
 
     /**
      * Update the backup schedule (interval days + retention count). The PUT body
-     * carries both fields; the enveloped response `data` is mapped back into a
-     * {@see BackupSchedule}. Rejects with the server `error` on 400 (invalid
-     * interval / retention).
+     * carries both fields; the controller's enveloped response is stripped by
+     * decode() and mapped back into a {@see BackupSchedule} from `$body`. Rejects
+     * with the server `error` on 400 (invalid interval / retention).
      *
      * @return PromiseInterface<BackupSchedule>
      */
@@ -1070,11 +1073,12 @@ final class AdminClient
     // ---- server settings -----------------------------------------------
 
     /**
-     * Fetch the full server-settings set. UNLIKE the users / plugins endpoints
-     * (and LIKE the dashboard / backup), {@see \Phlix\Server\Http\Controllers\Admin\AdminSettingsController}
-     * IS enveloped (admin envelopes are per-controller), so the
-     * `{settings, overridden, types}` maps are read from `$body['data']`. A
-     * top-level `{settings}` with no `data` wrapper yields an empty set.
+     * Fetch the full server-settings set. {@see
+     * \Phlix\Server\Http\Controllers\Admin\AdminSettingsController} envelops the
+     * reply as `{success: true, data: {settings, overridden, types}}`; {@see
+     * \Phlix\Console\Api\ApiClient::decode()} strips that envelope, so the
+     * `{settings, overridden, types}` maps arrive as `$body` itself. A payload
+     * without those keys yields an empty set.
      *
      * @return PromiseInterface<ServerSettings>
      */
@@ -1610,9 +1614,6 @@ final class AdminClient
      *
      * @return PromiseInterface<list<array{canonical_key:string,type:string,library_id:string,primary:array<string,mixed>,duplicates:list<array<string,mixed>>}>>
      */
-    /**
-     * @return PromiseInterface<list<array{canonical_key:string,type:string,library_id:string,primary:array<string,mixed>,duplicates:list<array<string,mixed>>}>>
-     */
     public function duplicates(string $libraryId): PromiseInterface
     {
         return $this->api->send('GET', self::ADMIN_LIBRARIES . '/' . rawurlencode($libraryId) . '/duplicates')
@@ -2024,27 +2025,22 @@ final class AdminClient
     /**
      * Fetch the current metrics snapshot (bytes in/out per sec, active connections,
      * requests per sec, error rate, latency percentiles). The
-     * {@see \Phlix\Server\Http\Controllers\Stats\MetricsController} uses the
-     * `{success: true, data: {...}}` envelope, so the snapshot object is read from
-     * `$body['data']`.
+     * {@see \Phlix\Server\Http\Controllers\Stats\MetricsController} replies with the
+     * `{success: true, data: {...}}` envelope; {@see \Phlix\Console\Api\ApiClient::decode()}
+     * strips it, so the closure receives the snapshot object itself as `$body`.
      *
      * @return PromiseInterface<array<string,mixed>>
      */
     public function metricsSnapshot(int $window = 60): PromiseInterface
     {
         return $this->api->send('GET', self::METRICS . '/snapshot', ['window' => $window])
-            ->then(static fn (array $body): array => Coerce::map($body['data'] ?? null));
+            ->then(static fn (array $body): array => Coerce::map($body));
     }
 
     /**
-     * Fetch historical metrics time-series. The enveloped `data` is a list of
-     * bucket objects.
-     *
-     * @return PromiseInterface<list<array<string,mixed>>>
-     */
-    /**
-     * Fetch historical metrics time-series. The enveloped `data` is a list of
-     * bucket objects.
+     * Fetch historical metrics time-series. MetricsController envelopes the reply as
+     * `{success: true, data: [...]}`; decode() strips it, so the closure receives the
+     * list of bucket objects directly as `$body`.
      *
      * @return PromiseInterface<list<array<string,mixed>>>
      */
@@ -2054,7 +2050,7 @@ final class AdminClient
             ->then(static function (array $body): array {
                 /** @var list<array<string,mixed>> $result */
                 $result = self::mapList(
-                    $body['data'] ?? null,
+                    $body,
                     static fn (array $row): array => $row,
                 );
 
@@ -2063,8 +2059,9 @@ final class AdminClient
     }
 
     /**
-     * Fetch live WebSocket connections. The enveloped `data` is a list of
-     * connection descriptor objects.
+     * Fetch live WebSocket connections. MetricsController envelopes the reply as
+     * `{success: true, data: [...]}`; decode() strips it, so the closure receives the
+     * list of connection descriptor objects directly as `$body`.
      *
      * @return PromiseInterface<list<array<string,mixed>>>
      */
@@ -2074,7 +2071,7 @@ final class AdminClient
             ->then(static function (array $body): array {
                 /** @var list<array<string,mixed>> $result */
                 $result = self::mapList(
-                    $body['data'] ?? null,
+                    $body,
                     static fn (array $row): array => $row,
                 );
 
@@ -2083,8 +2080,9 @@ final class AdminClient
     }
 
     /**
-     * Fetch top routes by request count. The enveloped `data` is a list of
-     * route descriptor objects.
+     * Fetch top routes by request count. MetricsController envelopes the reply as
+     * `{success: true, data: [...]}`; decode() strips it, so the closure receives the
+     * list of route descriptor objects directly as `$body`.
      *
      * @return PromiseInterface<list<array<string,mixed>>>
      */
@@ -2094,7 +2092,7 @@ final class AdminClient
             ->then(static function (array $body): array {
                 /** @var list<array<string,mixed>> $result */
                 $result = self::mapList(
-                    $body['data'] ?? null,
+                    $body,
                     static fn (array $row): array => $row,
                 );
 
@@ -2109,6 +2107,9 @@ final class AdminClient
      *
      * `GET /api/v1/admin/stats/playback?from=...&to=...` →
      * `{data: [{date, play_count, total_duration, completed_count}, ...]}`
+     *
+     * StatsController is a BARE `{data: [...]}` reply with no success key, so
+     * decode() passes it through untouched and the rows live under `data`.
      *
      * @param string|null $from Start date (YYYY-MM-DD or relative like "-30 days")
      * @param string|null $to   End date (YYYY-MM-DD or "now")
@@ -2126,10 +2127,10 @@ final class AdminClient
         }
 
         return $this->api->send('GET', self::STATS . '/playback', $query)
-            ->then(static function (array $body): array {
+            ->then(static function (array $payload): array {
                 /** @var list<array{date:string, play_count:int, total_duration:int, completed_count:int}> $data */
                 $data = self::mapList(
-                    $body['data'] ?? null,
+                    $payload['data'] ?? null,
                     static fn (array $row): array => [
                         'date' => Coerce::str($row['date'] ?? ''),
                         'play_count' => Coerce::int($row['play_count'] ?? 0),
@@ -2148,6 +2149,8 @@ final class AdminClient
      * `GET /api/v1/admin/stats/top-users?limit=10&since=...` →
      * `{data: [{user_id, total_watch_time, play_count}, ...]}`
      *
+     * Bare `{data: [...]}` reply (no success key): decode() passes it through.
+     *
      * @param int         $limit Max users to return (default 10)
      * @param string|null $since Start date (YYYY-MM-DD or relative like "-30 days")
      *
@@ -2161,10 +2164,10 @@ final class AdminClient
         }
 
         return $this->api->send('GET', self::STATS . '/top-users', $query)
-            ->then(static function (array $body): array {
+            ->then(static function (array $payload): array {
                 /** @var list<array{user_id:string, total_watch_time:int, play_count:int}> $data */
                 $data = self::mapList(
-                    $body['data'] ?? null,
+                    $payload['data'] ?? null,
                     static fn (array $row): array => [
                         'user_id' => Coerce::str($row['user_id'] ?? ''),
                         'total_watch_time' => Coerce::int($row['total_watch_time'] ?? 0),
@@ -2182,6 +2185,8 @@ final class AdminClient
      * `GET /api/v1/admin/stats/top-media?limit=10&since=...` →
      * `{data: [{media_item_id, play_count, total_duration}, ...]}`
      *
+     * Bare `{data: [...]}` reply (no success key): decode() passes it through.
+     *
      * @param int         $limit Max items to return (default 10)
      * @param string|null $since Start date (YYYY-MM-DD or relative like "-30 days")
      *
@@ -2195,10 +2200,10 @@ final class AdminClient
         }
 
         return $this->api->send('GET', self::STATS . '/top-media', $query)
-            ->then(static function (array $body): array {
+            ->then(static function (array $payload): array {
                 /** @var list<array{media_item_id:string, play_count:int, total_duration:int}> $data */
                 $data = self::mapList(
-                    $body['data'] ?? null,
+                    $payload['data'] ?? null,
                     static fn (array $row): array => [
                         'media_item_id' => Coerce::str($row['media_item_id'] ?? ''),
                         'play_count' => Coerce::int($row['play_count'] ?? 0),
@@ -2216,15 +2221,19 @@ final class AdminClient
      * `GET /api/v1/admin/stats/storage` →
      * `{data: [{id, recorded_at, library_id, media_type, item_count, total_bytes, transcode_cache_bytes}, ...]}`
      *
+     * Bare `{data: [...]}` reply (no success key): decode() passes it through. The
+     * controller currently answers with a hardcoded empty `data` list; the rail still
+     * maps rows so a server-side fix resolves without a client change.
+     *
      * @return PromiseInterface<list<array{id:string, recorded_at:string, library_id:string, media_type:string, item_count:int, total_bytes:int, transcode_cache_bytes:int}>>
      */
     public function statsStorage(): PromiseInterface
     {
         return $this->api->send('GET', self::STATS . '/storage')
-            ->then(static function (array $body): array {
+            ->then(static function (array $payload): array {
                 /** @var list<array{id:string, recorded_at:string, library_id:string, media_type:string, item_count:int, total_bytes:int, transcode_cache_bytes:int}> $data */
                 $data = self::mapList(
-                    $body['data'] ?? null,
+                    $payload['data'] ?? null,
                     static fn (array $row): array => [
                         'id' => Coerce::str($row['id'] ?? ''),
                         'recorded_at' => Coerce::str($row['recorded_at'] ?? ''),
@@ -2273,9 +2282,11 @@ final class AdminClient
     private const WEBHOOKS = '/api/v1/admin/webhooks';
 
     /**
-     * List all webhook subscriptions. The controller returns an enveloped
-     * `{success, data: {subscriptions}}` response, so the list is read from
-     * `$body['data']['subscriptions']`. Secrets are write-only and never returned
+     * List all webhook subscriptions. The controller answers with the enveloped
+     * `{success: true, data: {subscriptions: [...], total: N}}` shape; {@see
+     * \Phlix\Console\Api\ApiClient::decode()} strips it, so the closure receives
+     * `{subscriptions, total}` as `$body` and the list is read from
+     * `$body['subscriptions']`. Secrets are write-only and never returned
      * by the server — any `secret` key in a row is masked to `********` in the
      * returned rows. A non-list yields an empty list.
      *
@@ -2285,17 +2296,16 @@ final class AdminClient
     {
         return $this->api->send('GET', self::WEBHOOKS . '/subscriptions')
             ->then(/**
-             * @param array{data?: array{subscriptions?: list<array<string, mixed>>}} $body
+             * @param array<string,mixed> $body
              * @return list<array<string, mixed>>
              */
                 static function (array $body): array {
-                    $data = $body['data'] ?? null;
-                    if (!is_array($data) || !isset($data['subscriptions']) || !is_array($data['subscriptions'])) {
+                    if (!isset($body['subscriptions']) || !is_array($body['subscriptions'])) {
                         return [];
                     }
 
-                /** @var list<array<string, mixed>> $subscriptions */
-                    $subscriptions = $data['subscriptions'];
+                    /** @var list<array<string, mixed>> $subscriptions */
+                    $subscriptions = $body['subscriptions'];
 
                     return array_map(
                         static fn (array $row): array => self::maskSecret($row),
@@ -2359,7 +2369,10 @@ final class AdminClient
 
     /**
      * List all registered auth providers with their enabled state.
-     * The response shape is `{success, data: {providers: [{name, enabled, configured}]}}`.
+     * The AuthProviderController reply is a BARE `{providers: [{name, enabled,
+     * configured}]}` object with no success key, so {@see
+     * \Phlix\Console\Api\ApiClient::decode()} passes it through untouched and the
+     * list is read from top-level `$body['providers']`.
      *
      * @return PromiseInterface<list<array{name:string,enabled:bool,configured:bool}>>
      */
@@ -2367,17 +2380,16 @@ final class AdminClient
     {
         return $this->api->send('GET', self::AUTH_PROVIDERS)
             ->then(/**
-             * @param array{data?: array{providers?: list<array{name:string,enabled:bool,configured:bool}>}} $body
+             * @param array<string,mixed> $body
              * @return list<array{name:string,enabled:bool,configured:bool}>
              */
                 static function (array $body): array {
-                    $data = $body['data'] ?? null;
-                    if (!is_array($data) || !isset($data['providers']) || !is_array($data['providers'])) {
+                    if (!isset($body['providers']) || !is_array($body['providers'])) {
                         return [];
                     }
 
-                /** @var list<array{name:string,enabled:bool,configured:bool}> $providers */
-                    $providers = $data['providers'];
+                    /** @var list<array{name:string,enabled:bool,configured:bool}> $providers */
+                    $providers = $body['providers'];
 
                     return $providers;
                 }
@@ -2595,8 +2607,9 @@ final class AdminClient
     /**
      * Fetch recent watch-history rows across all users. Supports filtering by
      * userId; the server clamps limit to [1, 200] (default 50). The controller
-     * returns an enveloped `{success, data, count}` response so the list is read
-     * from `$body['data']`.
+     * returns an enveloped `{success: true, data: [...], count: N}` response;
+     * {@see \Phlix\Console\Api\ApiClient::decode()} strips it, so the closure
+     * receives the row list directly as `$body` (the count is discarded).
      *
      * @return PromiseInterface<list<WatchHistoryEntry>>
      */
@@ -2609,13 +2622,8 @@ final class AdminClient
 
         return $this->api->send('GET', '/api/v1/admin/watch-history', $query)
             ->then(static function (array $body): array {
-                $rows = $body['data'] ?? null;
-                if (!is_array($rows)) {
-                    return [];
-                }
-
                 return self::mapList(
-                    $rows,
+                    $body,
                     static fn (array $row): WatchHistoryEntry => WatchHistoryEntry::fromArray($row),
                 );
             });

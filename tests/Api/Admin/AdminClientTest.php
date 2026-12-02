@@ -29,6 +29,7 @@ use Phlix\Console\Api\Dto\Admin\RemoteAccessStatus;
 use Phlix\Console\Api\Dto\Admin\SeriesRule;
 use Phlix\Console\Api\Dto\Admin\ServerSettings;
 use Phlix\Console\Api\Dto\Admin\Tuner;
+use Phlix\Console\Api\Dto\Admin\WatchHistoryEntry;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Msg\AdminFilesystemLoadedMsg;
 use Phlix\Console\Tests\Api\FakeTransport;
@@ -3158,6 +3159,276 @@ final class AdminClientTest extends TestCase
 
         self::assertSame([], $result['providers']);
         self::assertNull($result['current']);
+    }
+
+    // ---- envelope rails (S-admin-02 / phlix-console-admin-002) ----------
+    //
+    // Each case feeds the VERBATIM wire JSON of the owning phlix-server
+    // controller and asserts the rail resolves non-empty. decode() strips
+    // {success:true,data:...} centrally (src/Api/ApiClient.php), so the
+    // closure body receives the UNWRAPPED payload; rails that still read
+    // $body['data'] resolve silently empty — these pins convict that class.
+
+    public function testMetricsSnapshotResolvesFromTheControllersVerbatimEnvelope(): void
+    {
+        // phlix-server MetricsController::snapshot (line :79): {success:true,data:{...}}
+        $transport = (new FakeTransport())->json(200, [
+            'success' => true,
+            'data' => [
+                'bytes_in_per_sec' => 1234.5,
+                'bytes_out_per_sec' => 6789.0,
+                'active_connections' => 3,
+                'requests_per_sec' => 12.0,
+            ],
+        ]);
+
+        $snapshot = $this->await($this->clientWith($transport)->metricsSnapshot(60));
+
+        self::assertNotEmpty($snapshot, 'the stripped object must arrive, not an empty map');
+        self::assertSame(1234.5, $snapshot['bytes_in_per_sec']);
+        self::assertSame(3, $snapshot['active_connections']);
+        self::assertStringContainsString('/api/v1/admin/metrics/snapshot', $transport->requestAt(0)['url']);
+        self::assertStringContainsString('window=60', $transport->requestAt(0)['url']);
+    }
+
+    public function testMetricsSnapshotToleratesAnEmptyDataPayload(): void
+    {
+        $transport = (new FakeTransport())->json(200, ['success' => true, 'data' => []]);
+
+        self::assertSame([], $this->await($this->clientWith($transport)->metricsSnapshot()));
+    }
+
+    public function testMetricsHistoryResolvesFromTheControllersVerbatimEnvelope(): void
+    {
+        // phlix-server MetricsController::history (line :101): {success:true,data:[...]}
+        $transport = (new FakeTransport())->json(200, [
+            'success' => true,
+            'data' => [
+                ['bucket' => '2026-12-01 10:00:00', 'bytes_in' => 1, 'bytes_out' => 2, 'requests' => 3, 'errors' => 0],
+                ['bucket' => '2026-12-01 10:01:00', 'bytes_in' => 4, 'bytes_out' => 5, 'requests' => 6, 'errors' => 1],
+            ],
+        ]);
+
+        $history = $this->await($this->clientWith($transport)->metricsHistory(60, 60));
+
+        self::assertCount(2, $history, 'the stripped list must arrive, not an empty list');
+        self::assertSame('2026-12-01 10:00:00', $history[0]['bucket']);
+        self::assertSame(6, $history[1]['requests']);
+    }
+
+    public function testMetricsConnectionsResolvesFromTheControllersVerbatimEnvelope(): void
+    {
+        // phlix-server MetricsController::connections (line :120): {success:true,data:[...]}
+        $transport = (new FakeTransport())->json(200, [
+            'success' => true,
+            'data' => [
+                [
+                    'id' => 'c-1', 'kind' => 'websocket', 'user_id' => 'joe',
+                    'remote_ip' => '10.0.0.5', 'opened_at' => 1764576000,
+                ],
+            ],
+        ]);
+
+        $connections = $this->await($this->clientWith($transport)->metricsConnections(15));
+
+        self::assertCount(1, $connections, 'the stripped list must arrive, not an empty list');
+        self::assertSame('websocket', $connections[0]['kind']);
+        self::assertSame('10.0.0.5', $connections[0]['remote_ip']);
+    }
+
+    public function testMetricsRoutesResolvesFromTheControllersVerbatimEnvelope(): void
+    {
+        // phlix-server MetricsController::routes (line :145): {success:true,data:[...]}
+        $transport = (new FakeTransport())->json(200, [
+            'success' => true,
+            'data' => [
+                ['route' => '/api/v1/media', 'method' => 'GET', 'request_count' => 90, 'error_count' => 2],
+            ],
+        ]);
+
+        $routes = $this->await($this->clientWith($transport)->metricsRoutes(15, 20));
+
+        self::assertCount(1, $routes, 'the stripped list must arrive, not an empty list');
+        self::assertSame('/api/v1/media', $routes[0]['route']);
+        self::assertSame(90, $routes[0]['request_count']);
+    }
+
+    public function testWebhooksResolvesFromTheControllersVerbatimEnvelope(): void
+    {
+        // phlix-server AdminWebhooksController::listSubscriptions (:85-92):
+        // {success:true,data:{subscriptions:[...],total:N}} — after the central
+        // strip the closure body IS {subscriptions,total}.
+        $transport = (new FakeTransport())->json(200, [
+            'success' => true,
+            'data' => [
+                'subscriptions' => [
+                    [
+                        'id' => 'w-1', 'url' => 'https://hook.example/ep',
+                        'events' => ['item.added'], 'secret' => 'plain-secret',
+                    ],
+                ],
+                'total' => 1,
+            ],
+        ]);
+
+        $rows = $this->await($this->clientWith($transport)->webhooks());
+
+        self::assertCount(1, $rows, 'the stripped subscriptions list must arrive');
+        self::assertSame('https://hook.example/ep', $rows[0]['url']);
+        self::assertSame('********', $rows[0]['secret'], 'masking still applies on the fixed path');
+        self::assertStringContainsString('/api/v1/admin/webhooks/subscriptions', $transport->requestAt(0)['url']);
+    }
+
+    public function testWebhooksToleratesAMissingSubscriptionsKey(): void
+    {
+        $transport = (new FakeTransport())->json(200, ['success' => true, 'data' => ['total' => 0]]);
+
+        self::assertSame([], $this->await($this->clientWith($transport)->webhooks()));
+    }
+
+    public function testListAuthProvidersResolvesFromTheControllersBareShape(): void
+    {
+        // phlix-server AuthProviderController::list (:117) emits a BARE
+        // {providers:[...]} — no success key — so decode() passes it through
+        // untouched and the list sits at the TOP LEVEL of the closure body.
+        // The old client docblock claimed {success,data:{providers}}: never true.
+        $transport = (new FakeTransport())->json(200, [
+            'providers' => [
+                ['name' => 'oidc', 'enabled' => true, 'supports_authentication' => true, 'live' => false],
+            ],
+        ]);
+
+        $providers = $this->await($this->clientWith($transport)->listAuthProviders());
+
+        self::assertCount(1, $providers, 'the bare top-level providers list must arrive');
+        self::assertSame('oidc', $providers[0]['name']);
+        self::assertTrue($providers[0]['enabled']);
+    }
+
+    public function testListAuthProvidersToleratesAMissingProvidersKey(): void
+    {
+        $transport = (new FakeTransport())->json(200, []);
+
+        self::assertSame([], $this->await($this->clientWith($transport)->listAuthProviders()));
+    }
+
+    public function testWatchHistoryResolvesFromTheControllersVerbatimEnvelope(): void
+    {
+        // phlix-server WatchHistoryController (:69-73): {success:true,data:[...],count:N}
+        // — after the strip the closure body is the row list itself (count discarded).
+        $transport = (new FakeTransport())->json(200, [
+            'success' => true,
+            'data' => [
+                [
+                    'id' => 'wh-1',
+                    'media_item_id' => 'm-1',
+                    'media_name' => 'Heat',
+                    'media_type' => 'movie',
+                    'user_id' => 'u-1',
+                    'username' => 'joe',
+                    'last_watched_at' => '2026-12-01 09:00:00',
+                    'playback_status' => 'completed',
+                ],
+            ],
+            'count' => 1,
+        ]);
+
+        $entries = $this->await($this->clientWith($transport)->watchHistory());
+
+        self::assertCount(1, $entries, 'the stripped row list must arrive, not an empty list');
+        self::assertInstanceOf(WatchHistoryEntry::class, $entries[0]);
+        self::assertSame('joe', $entries[0]->username);
+        self::assertSame('Heat', $entries[0]->mediaName);
+        self::assertStringContainsString('/api/v1/admin/watch-history', $transport->requestAt(0)['url']);
+        self::assertStringContainsString('limit=50', $transport->requestAt(0)['url']);
+    }
+
+    public function testWatchHistoryToleratesAnEmptyDataList(): void
+    {
+        $transport = (new FakeTransport())->json(200, ['success' => true, 'data' => [], 'count' => 0]);
+
+        self::assertSame([], $this->await($this->clientWith($transport)->watchHistory()));
+    }
+
+    // ---- bare {data:...} stats rails (S-admin-02 shape pins) ------------
+    //
+    // phlix-server StatsController emits BARE {data:[...]} bodies with NO
+    // success key (StatsController.php:72/:107/:134/:151) — decode() passes
+    // them through, so the data key legitimately lives on the closure body.
+    // These pins lock that contract so a future envelope migration cannot
+    // silently re-wrap or strip these reads.
+
+    public function testStatsPlaybackResolvesFromTheControllersBareDataShape(): void
+    {
+        $transport = (new FakeTransport())->json(200, [
+            'data' => [
+                ['date' => '2026-12-01', 'play_count' => 3, 'total_duration' => 100, 'completed_count' => 2],
+            ],
+        ]);
+
+        $rows = $this->await($this->clientWith($transport)->statsPlayback('-7 days', 'now'));
+
+        self::assertCount(1, $rows);
+        self::assertSame('2026-12-01', $rows[0]['date']);
+        self::assertSame(3, $rows[0]['play_count']);
+        self::assertStringContainsString('/api/v1/admin/stats/playback', $transport->requestAt(0)['url']);
+        self::assertStringContainsString('from=-7+days', $transport->requestAt(0)['url']);
+    }
+
+    public function testStatsTopUsersResolvesFromTheControllersBareDataShape(): void
+    {
+        $transport = (new FakeTransport())->json(200, [
+            'data' => [
+                ['user_id' => 'u-1', 'total_watch_time' => 4000, 'play_count' => 10],
+            ],
+        ]);
+
+        $rows = $this->await($this->clientWith($transport)->statsTopUsers(10, '-30 days'));
+
+        self::assertCount(1, $rows);
+        self::assertSame('u-1', $rows[0]['user_id']);
+        self::assertSame(4000, $rows[0]['total_watch_time']);
+    }
+
+    public function testStatsTopMediaResolvesFromTheControllersBareDataShape(): void
+    {
+        $transport = (new FakeTransport())->json(200, [
+            'data' => [
+                ['media_item_id' => 'm-2', 'play_count' => 7, 'total_duration' => 300],
+            ],
+        ]);
+
+        $rows = $this->await($this->clientWith($transport)->statsTopMedia());
+
+        self::assertCount(1, $rows);
+        self::assertSame('m-2', $rows[0]['media_item_id']);
+    }
+
+    public function testStatsStorageResolvesRowsAndTheCurrentStubShape(): void
+    {
+        // Routed note: StatsController::storage (:151) is a hardcoded {data:[]}
+        // stub SERVER-side (owning step stays in phlix-server); the client rail
+        // must keep reading the documented bare shape and resolve empty on the stub.
+        $stub = $this->await($this->clientWith((new FakeTransport())->json(200, ['data' => []]))->statsStorage());
+        self::assertSame([], $stub);
+
+        $rows = $this->await($this->clientWith((new FakeTransport())->json(200, [
+            'data' => [
+                [
+                    'id' => 's-1',
+                    'recorded_at' => '2026-12-01 00:00:00',
+                    'library_id' => 'l-1',
+                    'media_type' => 'movie',
+                    'item_count' => 42,
+                    'total_bytes' => 1 << 30,
+                    'transcode_cache_bytes' => 7,
+                ],
+            ],
+        ]))->statsStorage());
+
+        self::assertCount(1, $rows);
+        self::assertSame(42, $rows[0]['item_count']);
+        self::assertSame(1 << 30, $rows[0]['total_bytes']);
     }
 
     // ---- helpers -------------------------------------------------------
