@@ -38,6 +38,8 @@ use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Core\SubscriptionCapable;
 
+use function React\Promise\reject;
+
 /**
  * The "Cast to…" surface: discover cast targets across all four backends, pick
  * one, send the current video item's signed stream to it, then drive a small
@@ -244,16 +246,31 @@ final class CastScreen implements Breadcrumbed, Themed
 
     private function discoverCmd(): \Closure
     {
-        // discover() is per-backend fault-tolerant (each leg swallows its own
-        // failure into an empty slice), so the fan-out resolves to a (possibly
-        // empty) list and never rejects — an empty list lands in the picker with
-        // the "no devices / r to rescan" placeholder. The screen still handles a
-        // {@see CastDevicesFailedMsg} (error state + `r` retry) defensively, but the
-        // real discover() never produces one.
-        return Cmd::promise(fn (): PromiseInterface => $this->cast->discover()->then(
-            /** @param list<CastDevice> $devices */
-            static fn (array $devices): Msg => new CastDevicesLoadedMsg($devices),
-        ));
+        // The fan-out is per-backend fault-tolerant: each leg swallows its own
+        // failure into an empty slice, so partial outages still resolve to a
+        // (possibly empty) list and land in the picker's "no devices / r to
+        // rescan" placeholder. TOTAL failure now lands in the honest error
+        // state instead of leaking past the screen: a fan-out that rejects (or
+        // explodes synchronously while its legs are being built — a dead
+        // transport layer throws before the fan-out exists, and a raw throw
+        // would escape the command without ever becoming a Msg) is normalized
+        // into a rejected promise and mapped to {@see CastDevicesFailedMsg},
+        // whose handler shows the error state with a live `r` retry.
+        return Cmd::promise(function (): PromiseInterface {
+            try {
+                $fanout = $this->cast->discover();
+            } catch (\Throwable $e) {
+                $fanout = reject($e);
+            }
+
+            return $fanout->then(
+                /** @param list<CastDevice> $devices */
+                static fn (array $devices): Msg => new CastDevicesLoadedMsg($devices),
+                static fn (\Throwable $e): Msg => new CastDevicesFailedMsg(
+                    ExceptionSentences::sentence($e, 'cast-screen'),
+                ),
+            );
+        });
     }
 
     /** @return array{self, ?\Closure} */

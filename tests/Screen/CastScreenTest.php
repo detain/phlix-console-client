@@ -10,7 +10,9 @@ use Phlix\Console\Api\Cast\CastClient;
 use Phlix\Console\Api\Dto\Cast\CastDevice;
 use Phlix\Console\Api\Dto\Cast\CastStatus;
 use Phlix\Console\Api\Dto\MediaItem;
+use Phlix\Console\Api\Transport;
 use Phlix\Console\Config\TokenBundle;
+use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\CastActionDoneMsg;
 use Phlix\Console\Msg\CastActionFailedMsg;
 use Phlix\Console\Msg\CastDevicesFailedMsg;
@@ -227,10 +229,32 @@ final class CastScreenTest extends TestCase
 
     public function testDiscoveryFailureShowsErrorAndRetry(): void
     {
-        $screen = $this->screenWith(new FakeTransport());
-        [$failed] = $screen->update(new CastDevicesFailedMsg('Could not search for cast devices.'));
+        // A transport that is dead synchronously (a broken HTTP layer cannot even
+        // hand back a promise): the fan-out explodes while the first leg is being
+        // built, before any rejection handler could ride it. The command must
+        // normalize that into a real {@see CastDevicesFailedMsg} — previously the
+        // handler was vestigial because the per-backend legs only absorbed
+        // ASYNC failures, and a total failure escaped as a raw throw.
+        $transport = new class implements Transport {
+            public function send(string $method, string $url, array $headers, string $body): PromiseInterface
+            {
+                throw new \RuntimeException('all cast backends unreachable');
+            }
+        };
 
-        self::assertSame('Could not search for cast devices.', $failed->error());
+        $api = new ApiClient(self::BASE, $transport);
+        $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
+        $screen = new CastScreen(new CastClient($api), $this->item(), self::BASE, cols: 120, rows: 40);
+
+        $msg = $this->runCmd($screen->init());
+        self::assertInstanceOf(
+            CastDevicesFailedMsg::class,
+            $msg,
+            'total discovery failure must land as a Msg through the command, not leak an exception',
+        );
+
+        [$failed] = $screen->update($msg);
+        self::assertSame(Lang::t('errors.unexpected'), $failed->error());
         self::assertStringContainsString('rescan', $failed->view());
 
         [$rescanning, $cmd] = $failed->update(new KeyMsg(KeyType::Char, 'r'));
