@@ -66,28 +66,32 @@ Step 0 before either route below: **You need PHP 8.3+ with `ext-gd`,
 `ext-mbstring`, `ext-intl`, `ext-json` and `ext-ffi` installed** (plus
 `ext-curl` for the `doctor` / `run --selftest` reachability probes and
 `watch`'s hub relay-token mint; the enforced set with reasons is in the
-README's [Requirements](../../README.md#requirements)). A missing extension is
-the usual reason a freshly downloaded PHAR refuses to start — see
+README's [Requirements](../../README.md#requirements)). The published PHAR
+boots without a platform preflight (the baked box check is disabled in
+`box.json`), so a missing extension surfaces as a runtime failure of the
+feature that needs it rather than a refusal to start — see
 [The PHAR exits immediately about missing requirements](#the-phar-exits-immediately-about-missing-requirements)
 below.
 
-<!-- TODO(2026-12-01, S-console-once-42): the published PHAR carries box's
-     boot requirements check (box.json sets no check-requirements override),
-     so today it refuses to start outright when PHP itself or a
-     composer-enforced extension — including ext-pcntl — is missing. The "soft
-     only in PHAR" phrasing in the requirements list below describes the
-     guarded runtime degradation (every pcntl call is function_exists()-
-     guarded) and becomes boot-accurate as well once S-console-once-42 lands
-     its check exclusions. -->
-
 ### PHAR (for end users)
 
-CI publishes a **rolling pre-built PHAR** of the tip of `master` on every push,
-carried as an asset of the GitHub Release tagged `latest` — marked
-**prerelease**. No stable, versioned release has been cut yet (no `v*.*.*` tag
-exists), and GitHub's `/releases/latest` shortlink deliberately excludes
-prereleases, so `releases/latest/download/...` URLs **404** today. Download
-from the `latest` **tag** path instead:
+There are two download paths and the durable one is preferred:
+
+- **Versioned release (preferred).** Every push of a `v*.*.*` tag publishes an
+  immutable GitHub Release, so the assets sit at a permanent
+  `https://github.com/detain/phlix-console-client/releases/download/vX.Y.Z/phlix.phar`
+  URL (plus `SHA256SUMS`). No version tag has been cut yet — until the first
+  one lands, this path has nothing to download.
+- **Rolling `latest` (what works today).** CI publishes a **rolling pre-built
+  PHAR** of the tip of `master` on every push, carried as an asset of the
+  GitHub Release tagged `latest` — marked **prerelease**, and mutable by
+  design: each master push verifies the fresh artifacts, then deletes and
+  republishes `latest` around the new commit. GitHub's `/releases/latest`
+  shortlink deliberately excludes prereleases, so `releases/latest/download/...`
+  URLs **404** — download from the `latest` **tag** path instead.
+
+The commands below are verified against the live rolling release; swap
+`latest/` for `vX.Y.Z/` once a versioned release exists:
 
 ```sh
 # Download the rolling master-build PHAR (tag path — not releases/latest)
@@ -758,15 +762,19 @@ platform, confirm with `php -v`, then re-run the install step.
 
 ### The PHAR exits immediately about missing requirements
 
-If `php phlix.phar …` prints a boot message naming missing requirements and
-exits instead of starting, that is the box boot check compiled into the
-published PHAR: it refuses to run when PHP itself or one of the
-composer-enforced extensions (`ext-gd`, `ext-mbstring`, `ext-intl`, `ext-json`,
-`ext-ffi`) is absent. Install the named extension (packaged per-distro, e.g.
-`apt install php8.3-gd`), or run from a checkout — where `composer install`
-reports the same gap at its platform check instead of at boot. (As of this
-writing the boot check also counts `ext-pcntl`, despite its guarded-soft
-runtime behavior above; excluding it is the open S-console-once-42.)
+The published PHAR has **no boot-time requirements check** — humbug/box's
+baked platform checker is disabled in `box.json` so the runtime
+`function_exists()` guards stay reachable, and the exclusion of `ext-pcntl`
+(once the open S-console-once-42) is moot with the whole check off. So a
+missing extension produces no tidy refusal message at startup; it fails where
+the extension is used: without `ext-ffi` the client dies at boot (sugar-pty
+drives the terminal through it), absent `ext-gd` kills poster/graphics
+rendering, absent `ext-intl`/`ext-mbstring` breaks text and locale paths, a
+PHP without `ext-pcntl` simply loses the exit-signal teardown and Ctrl-Z
+suspend, and the `doctor` / `run --selftest` probes plus `watch`'s
+relay-token mint fail without `ext-curl`. Install the needed extension
+(packaged per-distro, e.g. `apt install php8.3-gd`), or run from a checkout —
+where `composer install` reports the gap up front at its platform check.
 
 ### "Composer autoloader not found"
 

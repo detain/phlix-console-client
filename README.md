@@ -114,27 +114,31 @@ Step 0 before either route below: **You need PHP 8.3+ with `ext-gd`,
 `ext-mbstring`, `ext-intl`, `ext-json` and `ext-ffi` installed** (plus
 `ext-curl` for the `doctor` / `run --selftest` reachability probes and
 `watch`'s hub relay-token mint). The full list with reasons sits in
-[Requirements](#requirements) above. A missing extension is the usual reason a
-freshly downloaded PHAR refuses to start; see
+[Requirements](#requirements) above. The published PHAR boots without a
+platform preflight (the baked box check is disabled in `box.json`), so a
+missing extension surfaces as a runtime failure of the feature that needs it
+rather than a refusal to start; see
 [Troubleshooting](docs/clients/console.md#troubleshooting) in the manual.
-
-<!-- TODO(2026-12-01, S-console-once-42): box bakes a boot requirements check
-     into the published PHAR (box.json carries no check-requirements override),
-     so today a PHAR refuses to start outright when PHP itself or a
-     composer-enforced extension — including ext-pcntl — is missing. The "soft
-     only in PHAR" wording in the lists below describes the guarded runtime
-     degradation (every pcntl call is function_exists()-guarded) and becomes
-     boot-accurate as well once S-console-once-42 lands its check exclusions. -->
 
 ### PHAR (end user)
 
-CI publishes a **rolling pre-built PHAR** of the tip of `master` on every push,
-carried as an asset of the GitHub Release tagged `latest` — marked
-**prerelease**. No stable, versioned release has been cut yet (no `v*.*.*`
-tag exists), and GitHub's `/releases/latest` shortlink deliberately excludes
-prereleases, so `releases/latest/download/...` URLs **404** today. Download
-from the `latest` **tag** path instead (the commands below are verified against
-the live release):
+There are two download paths and the durable one is preferred:
+
+- **Versioned release (preferred).** Every push of a `v*.*.*` tag publishes an
+  immutable GitHub Release, so the assets sit at a permanent
+  `https://github.com/detain/phlix-console-client/releases/download/vX.Y.Z/phlix.phar`
+  URL (plus `SHA256SUMS`). No version tag has been cut yet — until the first
+  one lands, this path has nothing to download.
+- **Rolling `latest` (what works today).** CI publishes a **rolling pre-built
+  PHAR** of the tip of `master` on every push, carried as an asset of the
+  GitHub Release tagged `latest` — marked **prerelease**, and mutable by
+  design: each master push verifies the fresh artifacts, then deletes and
+  republishes `latest` around the new commit. GitHub's `/releases/latest`
+  shortlink deliberately excludes prereleases, so `releases/latest/download/...`
+  URLs **404** — download from the `latest` **tag** path instead.
+
+The commands below are verified against the live rolling release; swap
+`latest/` for `vX.Y.Z/` once a versioned release exists:
 
 ```sh
 # Download the rolling master-build PHAR (tag path — not releases/latest)

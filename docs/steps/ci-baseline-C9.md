@@ -21,6 +21,12 @@ live gates.
 > re-anchored to `65f5f23` and `tests/Docs/CiBaselineClaimsDocsTest.php` now
 > pins every gate heading, job range, and step command in this file to the
 > workflow files on disk — stale coordinates in this doc fail CI.
+>
+> **Currency pass 3 (2026-12-02, S-console-once-43).** The `latest` recreate
+> gained verify-before-delete ordering (integrity is checked before the live
+> release is torn down; the reset sits immediately before publish), the
+> immutable-release path is documented, and every build.yml coordinate in the
+> Build Gates section below was re-anchored to the post-edit file on disk.
 
 ## Current CI Gates (`.github/workflows/ci.yml`)
 
@@ -139,37 +145,54 @@ neutering wrap (`ci.yml:213-218`).
 
 1. `composer install --no-dev` (`build.yml:34`), then `box compile` →
    `build/phlix.phar` (`build.yml:37`)
-2. Asserts the built phar carries a real commit stamp (`build.yml:39-50`) —
+2. Asserts the built phar carries a real commit stamp (`build.yml:71-82`) —
    [CON-S34] `php build/phlix.phar version` must print `(commit <hex>)`;
-   a `dev` stamp means box's `git-commit-placeholder` did not run.
-3. Smoke-tests the phar (`build.yml:52-66`) — three legs, and **no `help`
-   invocation**: `php build/phlix.phar --version` (`:54`);
+   a `dev` stamp means box's `git-commit-placeholder` did not run. The step
+   above it (`build.yml:39-69`) asserts the baked extension check stays
+   disabled so the runtime guards remain reachable [review
+   phlix-console-once-052].
+3. Smoke-tests the phar (`build.yml:84-98`) — three legs, and **no `help`
+   invocation**: `php build/phlix.phar --version` (`:86`);
    `php build/phlix.phar bogus || test $? -eq 2` — the unknown-command probe
-   must exit 2 (`:55`); and the stub-server selftest,
+   must exit 2 (`:87`); and the stub-server selftest,
    `PHLIX_SERVER_URL=http://127.0.0.1:8099 php build/phlix.phar run --selftest`
-   (`:59-66`), same in-step server pattern as the CI smoke job.
-4. Asserts the build is reproducible (`build.yml:68-84`) — [stable-PHAR] the
+   (`:91-98`), same in-step server pattern as the CI smoke job.
+4. Asserts the build is reproducible (`build.yml:100-116`) — [stable-PHAR] the
    phar is compiled a second time and both artifacts must share one sha256;
    a mismatch exits 1 with no `continue-on-error` anywhere in this workflow.
    The historical nondeterminism was box's random stub alias, pinned away by
    `box.json`'s `"alias"` key; a byte-drifting rebuild convicts here.
 5. Generates `SHA256SUMS` (`sha256sum phlix.phar > SHA256SUMS` in `build/`,
-   `build.yml:86-91`)
-6. Uploads `phlix.phar` and `SHA256SUMS` as artifacts (`build.yml:93-105`)
+   `build.yml:118-123`)
+6. Uploads `phlix.phar` and `SHA256SUMS` as artifacts (`build.yml:125-137`)
 
-### release-latest job (`build.yml:139-202`, on master push only)
+### release-latest job (`build.yml:139-208`, on master push only)
 
 Overwrites the rolling `latest` **prerelease** with the raw, directly
 downloadable `phlix.phar` + `SHA256SUMS` (GitHub artifacts are always served
-zipped; a Release is the only way to ship a bare runnable phar). Deletes and
-recreates the tag so it points at this commit. Skipped on PRs and tag pushes.
+zipped; a Release is the only way to ship a bare runnable phar). Skipped on PRs
+and tag pushes. Ordered for minimal blast radius [S-console-once-43]: the
+`Verify SHA256SUMS` step (`build.yml:167-171`) runs BEFORE anything is torn
+down, and the reset + tag cleanup (`build.yml:173-184`) sits immediately
+before the publish (`build.yml:186-208`) — so a failed integrity check can no
+longer leave the repo without a `latest` release, and the window where the
+`latest` download URLs 404 is only the delete-to-publish gap. This rolling
+release tracks master HEAD and is mutable by design; the durable artifacts are
+the versioned releases below.
 
-### release-tag job (`build.yml:204-288`, on tag push `v*.*.*`)
+### release-tag job (`build.yml:210-299`, on tag push `v*.*.*`)
 
-1. Verifies `SHA256SUMS` integrity (`build.yml:204-208`)
-2. Extracts version from tag and compares against `PHLIX_VERSION` in the PHAR
-   (`build.yml:210-233`)
-3. Publishes release with `phlix.phar` + `SHA256SUMS` (`build.yml:235-252`)
+The immutable release path (not yet exercised — no `v*.*.*` tag has ever been
+pushed; cutting the first one is an owner action, see
+`docs/upgrade/v1.md`). The job never runs on master pushes.
+
+1. Extracts the version from the tag name (`build.yml:228-234`) and verifies
+   `SHA256SUMS` integrity (`build.yml:248-252`)
+2. Compares the tag version against `PHLIX_VERSION` baked in the phar
+   (`build.yml:254-277`)
+3. Publishes a version-named, non-prerelease GitHub Release with
+   `phlix.phar` + `SHA256SUMS` (`build.yml:279-299`); the tag is never moved
+   or deleted afterwards — fixes ship as new versions.
 
 **Failure means:** Version number mismatch between tag and built artifact.
 
@@ -243,7 +266,7 @@ figures themselves are kept verbatim as history.)*
 
 ## Dependencies
 
-- `sugarcraft/*` packages are locked to `dev-master` (`composer.json:22-37,45`)
+- `sugarcraft/*` packages are locked to `dev-master` (`composer.json:23-38,46`)
   — upstream carries no mainline tags (see `docs/dev/dependencies.md`).
 - Dependency drift is detected weekly via `deps.yml` (Monday 06:00 UTC,
   `deps.yml:29-30`).

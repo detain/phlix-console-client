@@ -164,18 +164,24 @@ jobs:
           name: sha256sums
           path: artifacts
 
-      - name: Reset "latest" release + tag
-        # Delete any existing rolling release + tag so the recreated one points at
-        # this commit and carries only the freshly-built phar.
-        run: gh release delete latest --yes --cleanup-tag || true
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Verify SHA256SUMS
         run: |
           cd artifacts
           sha256sum -c SHA256SUMS
           echo "SHA256SUMS verification passed."
+
+      - name: Reset "latest" release + tag
+        # Delete any existing rolling release + tag so the recreated one points at
+        # this commit and carries only the freshly-built phar. Ordered on purpose:
+        # every step that can fail (the SHA256SUMS check above) runs BEFORE the
+        # live release is torn down, so bad artifacts can no longer leave the repo
+        # with no `latest` at all, and the remaining delete-to-publish window is
+        # as short as it gets. The rolling `latest` only ever tracks master HEAD;
+        # durable, immutable downloads are the versioned releases published by the
+        # release-tag job below (trigger: pushing a `v*.*.*` tag).
+        run: gh release delete latest --yes --cleanup-tag || true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Publish "latest" prerelease
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3
@@ -204,7 +210,12 @@ jobs:
   release-tag:
     name: Publish real release
     needs: phar
-    # On tag push (v*.*.*), create a proper release with the version number.
+    # Durable release path: pushing a `v*.*.*` tag (see the tags trigger in the
+    # `on:` block) publishes an IMMUTABLE GitHub Release named for that version,
+    # carrying the same phar + SHA256SUMS assets as the rolling job. The tag is
+    # never moved or deleted afterwards; fixes ship as new versions. Tag pushes
+    # skip the rolling recreate (release-latest above is master-push gated).
+    # Cutting the first `v*.*.*` tag is an owner action.
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-26.04
     permissions:
