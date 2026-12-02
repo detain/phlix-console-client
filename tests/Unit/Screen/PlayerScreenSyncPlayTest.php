@@ -479,6 +479,165 @@ final class PlayerScreenSyncPlayTest extends TestCase
         }
     }
 
+    // ---- Single-joiner flow (S-playback-07 / playback-019, playback-055) -----
+
+    /**
+     * joinRoom must mirror the joined room into currentRoom exactly as
+     * createRoom already does [playback-055]. Before the cure the joiner's
+     * currentRoom stayed null: the guard-protected GROUP_STATE label/count
+     * rebuild branch was a permanent no-op for joiners and getCurrentRoom()
+     * lied about the membership. Red at parent: the getter returns null.
+     */
+    public function testJoinRoomSetsCurrentRoomForJoiner(): void
+    {
+        // Stopguard: the socket leg of joinRoom rejects without an event
+        // loop — the REST leg (and the currentRoom mirror) has resolved by
+        // then, synchronously through FakeTransport.
+        $globalEventBefore = \Workerman\Worker::$globalEvent;
+        \Workerman\Worker::$globalEvent = null;
+
+        try {
+            $transport = new FakeTransport();
+            $api = new ApiClient('https://srv', $transport);
+            $service = new SyncPlayService($api);
+
+            $transport->json(200, ['success' => true, 'group' => ['group_id' => 'r-77']]);
+
+            $rejection = null;
+            $service->joinRoom('r-77', new SyncPlayGroup('r-77', 'Movie Night', true, 3))
+                ->then(null, static function (\Throwable $e) use (&$rejection): void {
+                    $rejection = $e;
+                });
+
+            $room = $service->getCurrentRoom();
+            $this->assertNotNull($room, 'joinRoom must set currentRoom — the createRoom asymmetry');
+            $this->assertSame('r-77', $room?->id, 'identity stays session-authoritative (S414)');
+            $this->assertSame('Movie Night', $room?->name, 'the caller-known row becomes the room label');
+            $this->assertSame(3, $room?->memberCount);
+            $this->assertNotNull($rejection, 'stopguard socket rejection expected after the REST half resolved');
+        } finally {
+            \Workerman\Worker::$globalEvent = $globalEventBefore;
+        }
+    }
+
+    /**
+     * The one-arg legacy call shape (every existing service caller) must
+     * still land a non-null currentRoom — identity-only, unknown labels.
+     */
+    public function testJoinRoomWithoutKnownRoomStillSetsIdentity(): void
+    {
+        $globalEventBefore = \Workerman\Worker::$globalEvent;
+        \Workerman\Worker::$globalEvent = null;
+
+        try {
+            $transport = new FakeTransport();
+            $api = new ApiClient('https://srv', $transport);
+            $service = new SyncPlayService($api);
+
+            $transport->json(200, ['success' => true, 'group' => ['group_id' => 'r-88']]);
+
+            $service->joinRoom('r-88')->then(null, static function (\Throwable $e): void {
+            });
+
+            $room = $service->getCurrentRoom();
+            $this->assertNotNull($room, 'even the caller-blind join mirrors the room');
+            $this->assertSame('r-88', $room?->id);
+            $this->assertSame(1, $room?->memberCount, 'joiner count starts at the self-join floor when unknown');
+        } finally {
+            \Workerman\Worker::$globalEvent = $globalEventBefore;
+        }
+    }
+
+    /**
+     * The direct join POSTed joinSyncPlayGroup TWICE [playback-019]: once in
+     * the modal Enter handler and once more when onSyncPlayJoined drove
+     * joinRoom. Enter now hands the selected list row straight to the join
+     * handler so joinRoom is the sole joiner — exactly one join REST per
+     * join, and the overlay shows the row's REAL name/member count instead
+     * of the default_group_name placeholder the ack-fabrication carried.
+     */
+    public function testEnterJoinRestsJoinExactlyOnce(): void
+    {
+        $globalEventBefore = \Workerman\Worker::$globalEvent;
+        \Workerman\Worker::$globalEvent = null;
+
+        try {
+            $transport = new FakeTransport();
+            $api = new ApiClient('https://srv', $transport);
+            $playerFactory = static fn (): \SugarCraft\Video\Player => throw new \RuntimeException('unused');
+            $screen = new PlayerScreen(
+                $this->item(),
+                'https://srv',
+                $api,
+                $playerFactory,
+                new SyncPlayService($api),
+            );
+
+            // Two identical acks: the cured single joiner consumes the first;
+            // the parent's second join POST consumes the second, so the
+            // regression measurement is HTTP-count only, never queue-starved.
+            $ack = ['success' => true, 'group' => ['group_id' => 'r-42']];
+            $transport->json(200, $ack)->json(200, $ack);
+
+            $screen = $this->withModal($screen, SyncPlayModal::open([
+                new SyncPlayGroup('r-42', 'Movie Night', true, 3),
+            ], 80, 24));
+
+            // Cursor 0 is "Create new room"; one Down lands on the r-42 row.
+            [$atRoom] = $screen->update(new KeyMsg(KeyType::Down));
+            $this->assertSame(1, $this->modal($atRoom)->cursor());
+
+            [$afterEnter, $cmd] = $atRoom->update(new KeyMsg(KeyType::Enter));
+            $this->assertNotNull($cmd);
+            $this->assertSame(
+                'Movie Night',
+                $afterEnter->syncPlayRoomName(),
+                'the selected row name lands on the overlay at Enter, no placeholder',
+            );
+            $this->assertSame(3, $afterEnter->syncPlayMemberCount());
+
+            // Drain the cmd channel: every settled Msg is dispatched back
+            // into update() (the Program does the same) so any follow-up
+            // join attempt the screen still makes gets exercised and counted.
+            $pending = [$cmd];
+            $model = $afterEnter;
+            $hops = 0;
+            while ($pending !== [] && $hops < 5) {
+                $hops++;
+                $result = (array_shift($pending))();
+                $settled = null;
+                if ($result instanceof \SugarCraft\Core\AsyncCmd) {
+                    $result->promise->then(static function (?\SugarCraft\Core\Msg $msg) use (&$settled): void {
+                        $settled = $msg;
+                    });
+                } elseif ($result instanceof \SugarCraft\Core\Msg) {
+                    $settled = $result;
+                }
+                if ($settled === null) {
+                    continue;
+                }
+                [$model, $follow] = $model->update($settled);
+                if ($follow !== null) {
+                    $pending[] = $follow;
+                }
+            }
+
+            $joinPosts = 0;
+            foreach ($transport->requests as $req) {
+                if (str_ends_with($req['url'], '/join')) {
+                    $joinPosts++;
+                }
+            }
+            $this->assertSame(
+                1,
+                $joinPosts,
+                'joinRoom is the single joiner — the Enter handler must not POST join a second time',
+            );
+        } finally {
+            \Workerman\Worker::$globalEvent = $globalEventBefore;
+        }
+    }
+
     public function testSyncPlayFailedWithoutModalToastsesInsteadOfVanishing(): void
     {
         // Modal-closed failures used to return silently ("just log"); every

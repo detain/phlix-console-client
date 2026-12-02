@@ -2331,22 +2331,19 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
                 return [$next, $createCmd];
             }
 
-            // Joining a room
-            $joinCmd = Cmd::promise(
-                fn (): PromiseInterface => $this->api->joinSyncPlayGroup($action)->then(
-                    static function ($session): Msg {
-                        return new SyncPlayJoinedMsg(new SyncPlayGroup(
-                            $session->roomId,
-                            Lang::t('syncplay.default_group_name'),
-                            true,
-                            1,
-                        ));
-                    },
-                    static fn (\Throwable $e): Msg => new SyncPlayFailedMsg(ExceptionSentences::composed(Lang::t('syncplay.ctx_join_failed'), $e, 'Could not join room')),
-                ),
-            );
+            // Joining a room [S-playback-07 / playback-019]: Enter no longer runs its
+            // own joinSyncPlayGroup REST call — that row POSTed the join twice per
+            // direct join (once here, once more through onSyncPlayJoined's joinRoom).
+            // joinRoom is the single joiner: hand the selected list row straight to
+            // the join handler, which runs the one REST join + socket connect. The
+            // row carries the group's real name/member count [playback-055]; the
+            // old optimistic ack-shape fabricated the generic default_group_name.
+            $rooms = $modalAfterSelect->rooms();
+            $row = $rooms[$modalAfterSelect->cursor() - 1] ?? null;
 
-            return [$next, $joinCmd];
+            return $this->onSyncPlayJoined(
+                $row ?? new SyncPlayGroup($action, Lang::t('syncplay.default_group_name'), true, 1),
+            );
         }
 
         // Backspace in creation state
@@ -2408,7 +2405,12 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     }
 
     /**
-     * Handle successful room join - close modal and show overlay.
+     * Land a join selection / success: close the modal, mirror the room, and run
+     * the single REST join + socket connect through {@see SyncPlayService::joinRoom}.
+     *
+     * Reached two ways [S-playback-07]: the create flow's SyncPlayJoinedMsg (the
+     * create REST already ran, this performs the first join POST) and the modal
+     * Enter join line called directly with the picked list row (this IS the join).
      *
      * @return array{self, ?\Closure}
      */
@@ -2425,9 +2427,10 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         // channel instead of the service-callback queue: the queue writes to
         // the instance captured at init time while update() stacks clones, so
         // queued events can orphan after a state transition; Cmd msgs always
-        // reach the live loop.
+        // reach the live loop. The row goes along so the service mirrors it
+        // into currentRoom [playback-055].
         return [$next, Cmd::promise(
-            fn (): PromiseInterface => $this->syncPlayService->joinRoom($room->id)->then(
+            fn (): PromiseInterface => $this->syncPlayService->joinRoom($room->id, $room)->then(
                 static fn (): ?Msg => null,
                 static fn (\Throwable $e): Msg => new SyncPlayFailedMsg(
                     ExceptionSentences::composed('SyncPlay socket join failed', $e),

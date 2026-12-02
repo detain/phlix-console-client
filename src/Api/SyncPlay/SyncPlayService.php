@@ -439,14 +439,35 @@ final class SyncPlayService
     }
 
     /**
-     * Join an existing SyncPlay room.
+     * Join an existing SyncPlay room — the SOLE joiner [S-playback-07 / playback-019].
+     *
+     * A direct join used to POST joinSyncPlayGroup twice: once from the modal
+     * Enter handler in PlayerScreen and again here via onSyncPlayJoined. The
+     * Enter handler now emits the selected list row and this method is the
+     * only joinSyncPlayGroup caller on the join rail.
+     *
+     * The join also mirrors the room into currentRoom [playback-055] — the
+     * asymmetry vs createRoom (which sets it from the caller's arguments)
+     * left the guard-protected GROUP_STATE label/count rebuild branch a
+     * permanent no-op for joiners, and getCurrentRoom() null after an
+     * otherwise successful join. Identity stays session-authoritative
+     * (S414: the join ack's group_id); only the label fields borrow the
+     * caller-known row, exactly as createRoom borrows its name/isPublic args.
+     *
+     * @param SyncPlayGroup|null $knownRoom the list row the user picked, when the caller has it
      *
      * @return PromiseInterface<SyncPlaySession>
      */
-    public function joinRoom(string $roomId): PromiseInterface
+    public function joinRoom(string $roomId, ?SyncPlayGroup $knownRoom = null): PromiseInterface
     {
-        return $this->api->joinSyncPlayGroup($roomId)->then(function (SyncPlaySession $session) {
+        return $this->api->joinSyncPlayGroup($roomId)->then(function (SyncPlaySession $session) use ($knownRoom) {
             $this->session = $session;
+            $this->currentRoom = new SyncPlayGroup(
+                $session->roomId,
+                $knownRoom !== null ? $knownRoom->name : '',
+                $knownRoom !== null ? $knownRoom->isPublic : true,
+                $knownRoom !== null ? $knownRoom->memberCount : 1,
+            );
             $this->isHost = false;
             $this->playbackState = 'stopped';
             $this->startFreshLadder();
