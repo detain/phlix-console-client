@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace Phlix\Console\Tests\Screen;
 
 use Phlix\Console\Api\ApiClient;
+use Phlix\Console\Api\Dto\ContinueWatchingItem;
 use Phlix\Console\Api\Dto\MediaItem;
+use Phlix\Console\Api\Dto\MediaPage;
 use Phlix\Console\Api\Dto\TranscodeJob;
+use Phlix\Console\Api\MediaQuery;
 use Phlix\Console\Api\SyncPlay\SyncPlayService;
 use Phlix\Console\Api\Transport;
 use Phlix\Console\Msg\NavigateBackMsg;
@@ -50,14 +53,13 @@ final class PlayerScreenTest extends TestCase
 {
     private const STREAM = 'https://srv/media/m1/stream?exp=1&sig=abc';
 
-    private function item(?string $streamUrl = self::STREAM, bool $watched = false): MediaItem
+    private function item(?string $streamUrl = self::STREAM): MediaItem
     {
         return MediaItem::fromArray([
             'id' => 'm1',
             'name' => 'The Matrix',
             'type' => 'movie',
             'stream_url' => $streamUrl,
-            'watched' => $watched,
         ]);
     }
 
@@ -1709,32 +1711,242 @@ final class PlayerScreenTest extends TestCase
         self::assertSame(0.0, $resumed->position());
     }
 
-    public function testWatchedItemSkipsTheResumeRailFetch(): void
+    // ---- resume: real server wire shapes -------------------------------
+
+    /**
+     * Parse a shaped list row through the REAL ApiClient (the media() browse
+     * route) so resume tests feed exactly what the server puts on the wire.
+     *
+     * @param array<string,mixed> $row
+     */
+    private function parsedListItem(array $row): MediaItem
     {
-        // playback-042: an item the DTO on hand already marks watched is not
-        // on the continue-watching rail (the server finalizes completed rows
-        // away), so the whole rail request is skipped at open — markers and
-        // playback only, zero continue-watching calls.
+        $transport = (new FakeTransport())->json(200, ['items' => [$row], 'total' => 1, 'limit' => 50, 'offset' => 0]);
+        $api = new ApiClient('https://srv', $transport);
+        $page = $this->await($api->media(new MediaQuery(libraryId: 'lib1')));
+        self::assertInstanceOf(MediaPage::class, $page);
+
+        return $page->items[0];
+    }
+
+    /**
+     * Parse a shaped row through the real detail endpoint envelope
+     * ({item: {...}}) — the shape PlayerScreen items arrive from in production.
+     *
+     * @param array<string,mixed> $row
+     */
+    private function parsedDetailItem(array $row): MediaItem
+    {
+        $transport = (new FakeTransport())->json(200, ['item' => $row]);
+        $api = new ApiClient('https://srv', $transport);
+        $item = $this->await($api->mediaItem('m1'));
+        self::assertInstanceOf(MediaItem::class, $item);
+
+        return $item;
+    }
+
+    /**
+     * A media LIST row carrying the server's nested per-user block
+     * (WebPortalRouter::attachChildUserData): watched + resume ticks.
+     *
+     * @return array<string,mixed>
+     */
+    private function listUserDataRow(bool $watched, int $positionTicks, int $durationTicks): array
+    {
+        return [
+            'id' => 'm1',
+            'name' => 'The Matrix',
+            'type' => 'movie',
+            'duration' => 100,
+            // The per-user block below is the exact wire shape from the server's
+            // attachChildUserData; the signed stream key is included so the
+            // screen opens playable (detail envelopes carry stream_url in
+            // production — a list row extended here proves the same hoist
+            // grammar at the browse parse site).
+            'stream_url' => self::STREAM,
+            'user_data' => [
+                'watched' => $watched,
+                'position_ticks' => $positionTicks,
+                'duration_ticks' => $durationTicks,
+                'progress_percent' => round($positionTicks / $durationTicks * 100, 1),
+            ],
+        ];
+    }
+
+    /**
+     * The real DETAIL envelope shape: getMediaItem hands back the shaped item
+     * plus a user_data block of flags ONLY (favorite/rating/like_level/watched)
+     * — the server puts no resume ticks in it.
+     *
+     * @return array<string,mixed>
+     */
+    private function detailFlagsRow(): array
+    {
+        return [
+            'id' => 'm1',
+            'name' => 'The Matrix',
+            'type' => 'movie',
+            'duration' => 100,
+            'stream_url' => self::STREAM,
+            'user_data' => ['favorite' => false, 'rating' => null, 'like_level' => 0, 'watched' => true],
+        ];
+    }
+
+    public function testParsedListRowCarriesFlagsAndTicksFromTheNestedBlock(): void
+    {
+        $item = $this->parsedListItem($this->listUserDataRow(true, 60 * 10_000_000, 100 * 10_000_000));
+
+        self::assertTrue($item->watched, 'the nested user_data.watched reaches the DTO');
+        self::assertSame(60 * 10_000_000, $item->resumePositionTicks);
+        self::assertSame(100 * 10_000_000, $item->resumeDurationTicks);
+    }
+
+    public function testParsedDetailEnvelopeCarriesFlagsWithoutTicks(): void
+    {
+        $item = $this->parsedDetailItem($this->detailFlagsRow());
+
+        self::assertTrue($item->watched, 'the detail envelope flags block reaches the DTO');
+        self::assertNull($item->resumePositionTicks, 'the server detail block carries no ticks');
+        self::assertNull($item->resumeDurationTicks);
+    }
+
+    public function testParsedRowWithoutAUserDataBlockCarriesNothing(): void
+    {
+        // Unauthenticated (and older-server) list rows legitimately ship with
+        // no per-user block at all — the hoist must pass them through untouched.
+        $item = $this->parsedListItem(['id' => 'm1', 'name' => 'The Matrix', 'type' => 'movie']);
+
+        self::assertFalse($item->watched);
+        self::assertNull($item->resumePositionTicks);
+        self::assertNull($item->resumeDurationTicks);
+    }
+
+    public function testListRowCarryingAnInProgressPositionResumesWithoutTheRail(): void
+    {
+        // The real fix for playback-042's cost: when the item's own wire row
+        // already carries an in-progress sub-completion position, fetchResume
+        // resolves straight from the DTO — markers + playback, ZERO rail calls.
         $transport = (new FakeTransport())
             ->json(200, $this->markersResponse())
             ->json(200, $this->playbackResponse());
 
-        [$screen] = $this->screen(transport: $transport, item: $this->item(watched: true));
+        [$screen] = $this->screen(
+            transport: $transport,
+            item: $this->parsedListItem($this->listUserDataRow(false, 60 * 10_000_000, 100 * 10_000_000)),
+        );
         $ready = $this->ready($screen);
 
-        self::assertFalse($ready->isResumed());
-        self::assertSame(0.0, $ready->position());
-        self::assertSame(2, $transport->requestCount(), 'the rail fetch is skipped for a watched item');
+        self::assertTrue($ready->isResumed());
+        self::assertSame(60.0, $ready->position());
+        self::assertSame(2, $transport->requestCount(), 'the DTO-carried position replaces the rail fetch');
 
         foreach ($transport->requests as $request) {
             self::assertStringNotContainsString('continue-watching', $request['url'], 'no rail request at all');
         }
     }
 
-    public function testUnwatchedItemStillFetchesTheResumeRailOnce(): void
+    public function testRewatchPositionResumesEvenWithTheWatchedFlagSet(): void
     {
-        // The bound is the watched early-exit, not a behavior change for
-        // resumable items: an unwatched open keeps exactly one rail request.
+        // Server S438: re-watching recreates the in-progress playback row while
+        // the watched flag stays set — the hint is live, so watched is NEVER a
+        // reason to skip. A carried position resumes regardless of the flag.
+        $transport = (new FakeTransport())
+            ->json(200, $this->markersResponse())
+            ->json(200, $this->playbackResponse());
+
+        [$screen] = $this->screen(
+            transport: $transport,
+            item: $this->parsedListItem($this->listUserDataRow(true, 60 * 10_000_000, 100 * 10_000_000)),
+        );
+        $ready = $this->ready($screen);
+
+        self::assertTrue($ready->isResumed());
+        self::assertSame(60.0, $ready->position());
+        self::assertSame(2, $transport->requestCount(), 'watched never suppresses a carried position');
+
+        foreach ($transport->requests as $request) {
+            self::assertStringNotContainsString('continue-watching', $request['url']);
+        }
+    }
+
+    public function testNearCompleteCarriedPositionFallsBackToTheRailOnce(): void
+    {
+        // Two-sided conviction: a DTO position at/over the completion cutoff
+        // declines the cache path, and the rail is still consulted exactly once.
+        $transport = (new FakeTransport())
+            ->json(200, $this->markersResponse())
+            ->json(200, $this->continueWatching([
+                $this->watchedRow('m1', 60 * 10_000_000, 100 * 10_000_000),
+            ]))
+            ->json(200, $this->playbackResponse());
+
+        [$screen] = $this->screen(
+            transport: $transport,
+            item: $this->parsedListItem($this->listUserDataRow(true, 98 * 10_000_000, 100 * 10_000_000)),
+        );
+        $ready = $this->ready($screen);
+
+        self::assertTrue($ready->isResumed());
+        self::assertSame(60.0, $ready->position(), 'resumed from the rail row, not the near-complete cached tick');
+        self::assertSame(3, $transport->requestCount(), 'cache decline still makes exactly one rail request');
+    }
+
+    public function testDetailEnvelopeWatchedItemStillAsksTheRailOnce(): void
+    {
+        // The shape PlayerScreen really receives in production (a detail
+        // envelope: flags, no ticks). The watched flag does NOT skip the rail —
+        // with no carried position the one bounded rail fetch is the lookup.
+        $transport = (new FakeTransport())
+            ->json(200, $this->markersResponse())
+            ->json(200, $this->continueWatching([
+                $this->watchedRow('m1', 60 * 10_000_000, 100 * 10_000_000),
+            ]))
+            ->json(200, $this->playbackResponse());
+
+        [$screen] = $this->screen(transport: $transport, item: $this->parsedDetailItem($this->detailFlagsRow()));
+        $ready = $this->ready($screen);
+
+        self::assertTrue($ready->isResumed());
+        self::assertSame(60.0, $ready->position());
+        self::assertSame(3, $transport->requestCount(), 'watched without a carried position keeps one rail fetch');
+        self::assertStringContainsString('continue-watching', $transport->requestAt(1)['url']);
+    }
+
+    public function testRailBuiltItemRidesTheDtoPositionOnReopen(): void
+    {
+        // Continue-watching rows carry the ticks top-level; fromContinueWatching
+        // hoists them onto the DTO, so re-opening a rail item resumes with no
+        // second rail round-trip. Rail rows carry no signed source (the server
+        // sends the stream only on the detail envelope), so the player never
+        // becomes ready here — the pin is the stored resume hint plus the zero
+        // rail requests; the seek itself applies once a source exists.
+        $rail = ContinueWatchingItem::fromArray($this->watchedRow('m1', 60 * 10_000_000, 100 * 10_000_000));
+        self::assertInstanceOf(MediaItem::class, $rail->item);
+        self::assertSame(60 * 10_000_000, $rail->item->resumePositionTicks);
+
+        $transport = (new FakeTransport())
+            ->json(200, $this->markersResponse())
+            ->json(200, $this->playbackResponse());
+
+        [$screen] = $this->screen(transport: $transport, item: $rail->item);
+        $cur = $screen;
+        foreach ($this->runBatch($screen->init()) as $msg) {
+            [$cur] = $cur->update($msg);
+        }
+
+        self::assertSame(60.0, $cur->resumeSeconds());
+        self::assertSame(2, $transport->requestCount(), 'a rail-carried position needs no second rail fetch');
+
+        foreach ($transport->requests as $request) {
+            self::assertStringNotContainsString('continue-watching', $request['url']);
+        }
+    }
+
+    public function testRowWithoutAUserDataBlockStillFetchesTheResumeRailOnce(): void
+    {
+        // The legit no-position path: a row the server sent with no per-user
+        // block (unauthenticated/older-server shape) keeps exactly one
+        // bounded rail request at open.
         $transport = (new FakeTransport())
             ->json(200, $this->markersResponse())
             ->json(200, $this->continueWatching([

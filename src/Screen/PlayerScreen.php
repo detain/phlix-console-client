@@ -873,22 +873,28 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     // ---- resume --------------------------------------------------------
 
     /**
-     * Look up this item's saved position in continue-watching → ResumeInfoMsg.
-     * Null when absent, near-complete (at/past {@see self::COMPLETE_THRESHOLD}),
-     * or on any error — best-effort.
+     * Look up this item's saved position → ResumeInfoMsg, best-effort.
      *
-     * An item the DTO on hand already marks watched never asks the rail
-     * (playback-042: the rail fetch was a per-open cost): the server
-     * continue-watching set holds in-progress rows only — a completion
-     * finalizes the row away — so the lookup could not hit. Skipping the
-     * request outright is the honest bound the shape was missing.
+     * When the DTO on hand already carries an in-progress position — a
+     * `user_data`-bearing list row or a continue-watching row hoisted at the
+     * ApiClient parse boundary — resume straight from it with ZERO rail
+     * requests. The watched flag is never consulted: a re-watch re-creates
+     * the in-progress playback row while the flag stays set (server S438),
+     * so skipping on it would discard a live hint. Otherwise fall through to
+     * the single bounded rail fetch; null when the rail misses, the position
+     * is at/past {@see self::COMPLETE_THRESHOLD}, or on any error.
      */
     private function fetchResume(): \Closure
     {
         $id = $this->item->id;
 
-        if ($this->item->watched) {
-            return Cmd::promise(static fn (): PromiseInterface => \React\Promise\resolve(new ResumeInfoMsg(null)));
+        $positionTicks = $this->item->resumePositionTicks ?? 0;
+        $durationTicks = $this->item->resumeDurationTicks ?? 0;
+
+        if ($positionTicks > 0 && $durationTicks > 0 && $positionTicks / $durationTicks < self::COMPLETE_THRESHOLD) {
+            $seconds = $positionTicks / self::TICKS_PER_SECOND;
+
+            return Cmd::promise(static fn (): PromiseInterface => \React\Promise\resolve(new ResumeInfoMsg($seconds)));
         }
 
         return Cmd::promise(fn (): PromiseInterface => $this->api->continueWatching()->then(

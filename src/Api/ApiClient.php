@@ -500,7 +500,7 @@ final class ApiClient
     public function media(MediaQuery $query): PromiseInterface
     {
         return $this->authed('GET', '/api/v1/media', $query->toParams())
-            ->then(static fn (array $data): MediaPage => MediaPage::fromArray($data));
+            ->then(static fn (array $data): MediaPage => MediaPage::fromArray(self::hoistUserData($data)));
     }
 
     /**
@@ -519,7 +519,9 @@ final class ApiClient
     public function mediaItem(string $id): PromiseInterface
     {
         return $this->authed('GET', '/api/v1/media/' . rawurlencode($id))
-            ->then(static fn (array $data): MediaItem => MediaItem::fromArray(Coerce::map($data['item'] ?? null)));
+            ->then(static function (array $data): MediaItem {
+                return MediaItem::fromArray(Coerce::map(self::hoistUserData($data)['item'] ?? null));
+            });
     }
 
     /**
@@ -552,7 +554,7 @@ final class ApiClient
         return $this->authed('GET', '/api/v1/media/' . rawurlencode($id) . '/similar')
             ->then(static function (array $data): array {
                 $items = [];
-                foreach (Coerce::map($data['items'] ?? null) as $row) {
+                foreach (Coerce::map(self::hoistUserData($data)['items'] ?? null) as $row) {
                     if (is_array($row)) {
                         $items[] = MediaItem::fromArray($row);
                     }
@@ -1131,7 +1133,7 @@ final class ApiClient
             'offset' => (string) $offset,
         ])->then(static function (array $data): array {
             $items = [];
-            foreach (Coerce::map($data['items'] ?? null) as $row) {
+            foreach (Coerce::map(self::hoistUserData($data)['items'] ?? null) as $row) {
                 if (is_array($row)) {
                     $items[] = MediaItem::fromArray($row);
                 }
@@ -1161,7 +1163,7 @@ final class ApiClient
     {
         return $this->authed('GET', '/api/v1/users/me/next-up')->then(static function (array $data): array {
             $items = [];
-            foreach (Coerce::map($data['items'] ?? null) as $row) {
+            foreach (Coerce::map(self::hoistUserData($data)['items'] ?? null) as $row) {
                 if (is_array($row)) {
                     $items[] = MediaItem::fromArray($row);
                 }
@@ -1244,7 +1246,7 @@ final class ApiClient
         $query = ['limit' => $limit, 'offset' => $offset];
 
         return $this->authed('GET', '/api/v1/users/me/favorites', $query)
-            ->then(static fn (array $data): MediaPage => MediaPage::fromArray($data));
+            ->then(static fn (array $data): MediaPage => MediaPage::fromArray(self::hoistUserData($data)));
     }
 
     // ---- watched -------------------------------------------------------
@@ -1453,7 +1455,7 @@ final class ApiClient
         return $this->authed('GET', '/api/v1/collections/' . rawurlencode($id))
             ->then(static function (array $data): array {
                 $items = [];
-                foreach (Coerce::map($data['items'] ?? null) as $row) {
+                foreach (Coerce::map(self::hoistUserData($data)['items'] ?? null) as $row) {
                     if (is_array($row)) {
                         $items[] = MediaItem::fromArray($row);
                     }
@@ -1535,6 +1537,67 @@ final class ApiClient
         return $this->retryOnAuthError(
             fn (): PromiseInterface => $this->exchange($method, $path, $query, $body, auth: true),
         );
+    }
+
+    /**
+     * Flatten the server's per-user `user_data` block onto shaped media rows.
+     *
+     * WebPortalRouter emits `user_data` nested on every shaped media item:
+     * list rows (attachChildUserData) carry watched plus position/duration
+     * ticks and progress, the single-item envelope (resolveUserData) carries
+     * the favorite/rating/like/watched flags without ticks, and rows served
+     * without authentication simply have no block. MediaItem reads flat
+     * keys, so the overlapping fields are hoisted here — at the parse-side
+     * boundary — instead of teaching every DTO call site about the nesting.
+     * Payloads without any `user_data` row pass through untouched.
+     *
+     * @param array<array-key,mixed> $data
+     *
+     * @return array<array-key,mixed>
+     */
+    private static function hoistUserData(array $data): array
+    {
+        $item = $data['item'] ?? null;
+        if (is_array($item)) {
+            $data['item'] = self::hoistRowUserData($item);
+        }
+
+        $rows = $data['items'] ?? null;
+        if (is_array($rows)) {
+            foreach ($rows as $index => $row) {
+                if (is_array($row)) {
+                    $rows[$index] = self::hoistRowUserData($row);
+                }
+            }
+            $data['items'] = $rows;
+        }
+
+        return $data;
+    }
+
+    /**
+     * Copy the watched flag and resume ticks from a row's nested
+     * `user_data` map onto the row itself — only the keys the block
+     * actually carries.
+     *
+     * @param array<array-key,mixed> $row
+     *
+     * @return array<array-key,mixed>
+     */
+    private static function hoistRowUserData(array $row): array
+    {
+        $userData = Coerce::map($row['user_data'] ?? null);
+        if ($userData === []) {
+            return $row;
+        }
+
+        foreach (['watched', 'position_ticks', 'duration_ticks'] as $key) {
+            if (array_key_exists($key, $userData)) {
+                $row[$key] = $userData[$key];
+            }
+        }
+
+        return $row;
     }
 
     /**

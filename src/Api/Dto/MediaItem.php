@@ -15,6 +15,14 @@ namespace Phlix\Console\Api\Dto;
  *
  * `streamUrl` is only present on the single-item detail endpoint (a signed
  * URL); it is null in list responses.
+ *
+ * Resume positions: the server emits a per-user `user_data` block on list
+ * rows (watched + position/duration ticks + progress) and on the detail
+ * envelope (favorite/rating/like_level/watched, no ticks). The tick fields
+ * (`position_ticks` / `duration_ticks`, scale 10_000_000 per second) are
+ * flattened onto the shaped row by ApiClient's parse sites, which is what
+ * fills {@see self::$resumePositionTicks} / {@see self::$resumeDurationTicks}
+ * below; a row the server sent without a per-user block leaves them null.
  */
 final readonly class MediaItem
 {
@@ -49,6 +57,8 @@ final readonly class MediaItem
         public bool $isFavorite = false,
         public bool $watched = false,
         public int $likeLevel = 0,
+        public ?int $resumePositionTicks = null,
+        public ?int $resumeDurationTicks = null,
     ) {
     }
 
@@ -85,6 +95,8 @@ final readonly class MediaItem
             isFavorite: Coerce::bool($data['is_favorite'] ?? false),
             watched: Coerce::bool($data['watched'] ?? false),
             likeLevel: self::coerceLikeLevel($data['like_level'] ?? null),
+            resumePositionTicks: Coerce::nint($data['position_ticks'] ?? null),
+            resumeDurationTicks: Coerce::nint($data['duration_ticks'] ?? null),
         );
     }
 
@@ -150,6 +162,9 @@ final readonly class MediaItem
             isFavorite: Coerce::bool($row['is_favorite'] ?? false),
             watched: Coerce::bool($row['watched'] ?? false),
             likeLevel: self::coerceLikeLevel($row['like_level'] ?? null),
+            // Continue-watching rows carry the ticks top-level (no user_data block).
+            resumePositionTicks: Coerce::nint($row['position_ticks'] ?? null),
+            resumeDurationTicks: Coerce::nint($row['duration_ticks'] ?? null),
         );
     }
 
