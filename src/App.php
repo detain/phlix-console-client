@@ -55,8 +55,11 @@ use Phlix\Console\Msg\RegisterSucceededMsg;
 use Phlix\Console\Msg\NowPlayingTickMsg;
 use Phlix\Console\Msg\OpenAlbumMsg;
 use Phlix\Console\Msg\OpenAudiobookMsg;
+use Phlix\Console\Msg\OpenAudiobooksMsg;
 use Phlix\Console\Msg\OpenBookMsg;
+use Phlix\Console\Msg\OpenBooksMsg;
 use Phlix\Console\Msg\OpenMusicArtistsMsg;
+use Phlix\Console\Msg\OpenMusicAlbumsMsg;
 use Phlix\Console\Msg\OpenMusicForArtistMsg;
 use Phlix\Console\Msg\OpenDetailMsg;
 use Phlix\Console\Msg\OpenLibraryMsg;
@@ -862,6 +865,7 @@ final class App implements Model
                 return $app->openAlbum($msg->album);
             },
             OpenMusicArtistsMsg::class => static fn (App $app, Msg $msg): array => $app->openMusicArtists(),
+            OpenMusicAlbumsMsg::class => static fn (App $app, Msg $msg): array => $app->openMusicAlbums(),
             OpenMusicForArtistMsg::class => static function (App $app, Msg $msg): array {
                 assert($msg instanceof OpenMusicForArtistMsg);
 
@@ -888,6 +892,8 @@ final class App implements Model
                 return $app->openPhoto($msg->album, $msg->index);
             },
             OpenPhotosMsg::class => static fn (App $app, Msg $msg): array => $app->openPhotos(),
+            OpenBooksMsg::class => static fn (App $app, Msg $msg): array => $app->openBooks(),
+            OpenAudiobooksMsg::class => static fn (App $app, Msg $msg): array => $app->openAudiobooks(),
             OpenDetailMsg::class => static function (App $app, Msg $msg): array {
                 assert($msg instanceof OpenDetailMsg);
 
@@ -1494,7 +1500,11 @@ final class App implements Model
             new PaletteAction(Lang::t('palette.watch_history'), new OpenWatchHistoryMsg()),
             new PaletteAction(Lang::t('palette.favorites'), new OpenFavoritesMsg()),
             new PaletteAction(Lang::t('palette.photos'), new OpenPhotosMsg()),
+            new PaletteAction(Lang::t('palette.books'), new OpenBooksMsg()),
+            new PaletteAction(Lang::t('palette.audiobooks'), new OpenAudiobooksMsg()),
             new PaletteAction(Lang::t('palette.music_artists'), new OpenMusicArtistsMsg()),
+            new PaletteAction(Lang::t('palette.music_albums'), new OpenMusicAlbumsMsg()),
+            new PaletteAction(Lang::t('palette.recommendations'), new OpenRecommendationsMsg()),
             new PaletteAction(Lang::t('palette.playlists'), new OpenPlaylistsMsg()),
             new PaletteAction(Lang::t('palette.collections'), new OpenCollectionsMsg()),
             new PaletteAction(Lang::t('palette.servers'), new OpenServersMsg()),
@@ -2104,6 +2114,99 @@ final class App implements Model
         );
 
         return [$this->push(Route::Photos, $screen), $screen->init()];
+    }
+
+    /**
+     * Open the Books grid, mirroring the 'book' arm of {@see openLibrary()}.
+     * Look for a cached book library to get its id and count; the
+     * LibrariesStore is pre-loaded by the browse home, so cached() returns
+     * immediately without a new fetch (uncached, the grid opens on the
+     * default library scope). Ships the palette destination the README
+     * promises [phlix-console-once-027].
+     *
+     * @return array{App, ?\Closure}
+     */
+    private function openBooks(): array
+    {
+        $libraryId = '';
+        $name = 'Books';
+        $itemCount = 0;
+        $libraries = $this->libraries->cached();
+        if ($libraries !== null) {
+            foreach ($libraries as $library) {
+                if ($library->type === 'book') {
+                    $libraryId = $library->id;
+                    $name = $library->name;
+                    $itemCount = $library->itemCount;
+
+                    break;
+                }
+            }
+        }
+
+        $screen = new BooksScreen(
+            $this->books,
+            $this->posters,
+            $this->api->baseUrl(),
+            $libraryId,
+            $name,
+            $itemCount,
+            cols: $this->cols,
+            rows: $this->rows,
+        );
+
+        return [$this->push(Route::Books, $screen), $screen->init()];
+    }
+
+    /**
+     * Open the Audiobooks list, mirroring the 'audiobook' arm of
+     * {@see openLibrary()}. Look for a cached audiobook library to get its
+     * id and name; the LibrariesStore is pre-loaded by the browse home, so
+     * cached() returns immediately without a new fetch. Ships the palette
+     * destination the README promises [phlix-console-once-027].
+     *
+     * @return array{App, ?\Closure}
+     */
+    private function openAudiobooks(): array
+    {
+        $libraryId = '';
+        $name = 'Audiobooks';
+        $libraries = $this->libraries->cached();
+        if ($libraries !== null) {
+            foreach ($libraries as $library) {
+                if ($library->type === 'audiobook') {
+                    $libraryId = $library->id;
+                    $name = $library->name;
+
+                    break;
+                }
+            }
+        }
+
+        $screen = new AudiobooksScreen(
+            $this->audiobooks,
+            $libraryId,
+            $name,
+            cols: $this->cols,
+            rows: $this->rows,
+        );
+
+        return [$this->push(Route::Audiobooks, $screen), $screen->init()];
+    }
+
+    /**
+     * Open the Music album list — the same screen the 'music' arm of
+     * {@see openLibrary()} builds; the album store is not library-scoped,
+     * so no LibrariesStore read is needed. Ships the palette destination
+     * the README promises [phlix-console-once-027].
+     *
+     * @return array{App, ?\Closure}
+     */
+    private function openMusicAlbums(): array
+    {
+        $screen = new MusicScreen($this->music, cols: $this->cols, rows: $this->rows);
+
+        return [$this->push(Route::Music, $screen), $screen->init()];
     }
 
     /** @return array{App, ?\Closure} */

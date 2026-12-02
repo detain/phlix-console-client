@@ -238,6 +238,8 @@ final class ScreenInventoryDocsTest extends TestCase
      */
     private const PALETTE_LABEL_KEYS = [
         'palette.admin',
+        'palette.audiobooks',
+        'palette.books',
         'palette.collections',
         'palette.favorites',
         'palette.federation_shares',
@@ -246,11 +248,13 @@ final class ScreenInventoryDocsTest extends TestCase
         'palette.home',
         'palette.invite_links',
         'palette.keys',
+        'palette.music_albums',
         'palette.music_artists',
         'palette.pause_playback',
         'palette.photos',
         'palette.playlists',
         'palette.quit',
+        'palette.recommendations',
         'palette.resume_playback',
         'palette.search',
         'palette.servers',

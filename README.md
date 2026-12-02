@@ -25,14 +25,15 @@ What it does once connected:
   HEVC/AV1 the browser can't, with **trickplay** sprite thumbnails previewing
   while you scrub; posters and video render as **sixel / kitty / iTerm2 /
   half-block ANSI** via the [SugarCraft](https://sugarcraft.github.io/) stack.
-- **Stay in control** — a **command palette** wired to every screen in the
+- **Stay in control** — a **command palette** wired to every top-level screen in the
   client (the full screen-by-screen list lives in the manual's
   [Screens section](docs/clients/console.md#screens)), and a **full admin
   client** for server upkeep.
 
 The command palette is the one keypress to all of it — **Search**, **Home**,
 **Settings**, **Keyboard shortcuts**, **Watch History**, **Favorites**, **Photos**,
-**Music Artists**, **Playlists**, **Collections**, **Servers**,
+**Books**, **Audiobooks**, **Music Artists**, **Music Albums**, **Recommendations**,
+**Playlists**, **Collections**, **Servers**,
 **Shared With Me**, **Invite Links**, **Federation Shares**,
 **Show metrics** / **Hide metrics**, **Stats** and **Admin** (admins only —
 Stats reads the admin stats API),
@@ -255,8 +256,8 @@ section covers the loop in full.
 
 The command palette (`Ctrl-K` or `:`) is the universal navigator: **Search**,
 **Home**, **Settings** (theme + slideshow interval), **Watch History**,
-**Favorites**, **Photos**, **Music Artists**,
-**Playlists**, **Collections**, **Servers**, **Shared With Me**, **Invite
+**Favorites**, **Photos**, **Books**, **Audiobooks**, **Music Artists**,
+**Music Albums**, **Recommendations**, **Playlists**, **Collections**, **Servers**, **Shared With Me**, **Invite
 Links**, **Federation Shares**, **Show metrics** / **Hide metrics**, **Sign out**,
 **Quit** — plus a `Go to <library>` jump per library, the read-only **Stats**
 screen and the **Admin** menu
