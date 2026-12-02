@@ -36,6 +36,38 @@ jobs:
       - name: Build phlix.phar
         run: box compile
 
+      - name: Assert no baked extension check gates PHAR boot
+        # [S-console-once-42 / review phlix-console-once-052] box would bake
+        # .box/.requirements.php from composer.json require + the lock's ext
+        # needs (pcntl from the root require, ffi transitively), and its stub
+        # hard-exits on a missing extension BEFORE src/App.php's
+        # function_exists() guards can degrade — which would make the docs'
+        # "`ext-pcntl` is composer-enforced (soft only in PHAR)" promise false.
+        # box 4.7.1 has no per-extension exclusion, so box.json disables the
+        # baked check wholesale; this step convicts any reintroduction that
+        # names pcntl or ffi.
+        run: |
+          php <<'PHP'
+          <?php
+          $phar = new Phar('build/phlix.phar');
+          $path = 'phar://' . $phar->getPath() . '/.box/.requirements.php';
+          if (!is_file($path)) {
+              echo "OK: the PHAR ships no baked requirements checker\n";
+              exit(0);
+          }
+          $requirements = file_get_contents($path);
+          foreach (['pcntl', 'ffi'] as $extension) {
+              if (preg_match("/'condition' => '" . $extension . "'/", $requirements) === 1) {
+                  fwrite(STDERR, sprintf(
+                      "::error::baked requirements check hard-exits without ext-%s — the soft-in-PHAR promise is false (keep box.json check-requirements false or exclude the extension before re-enabling)\n",
+                      $extension
+                  ));
+                  exit(1);
+              }
+          }
+          echo "OK: baked requirements checker exists but names neither pcntl nor ffi\n";
+          PHP
+
       - name: Assert the phar carries a real commit stamp
         # [CON-S34] box's git-commit-placeholder must have baked the compiled
         # commit over PHLIX_COMMIT; a phar that still says "dev" cannot be
@@ -155,7 +187,8 @@ jobs:
             Download the runnable phar directly — no zip:
             - **`phlix.phar`** — run with `php phlix.phar` (needs PHP 8.3+ with the
               `ext-gd`, `ext-mbstring`, `ext-intl`, `ext-ffi` and `ext-json`
-              extensions, plus `ext-curl` for `doctor`, `run --selftest` and
+              extensions — the PHAR ships no platform preflight, so these are on
+              you — plus `ext-curl` for `doctor`, `run --selftest` and
               `watch`'s relay-token mint; `ext-pcntl` is composer-enforced (soft only in PHAR): without it no exit-signal teardown or Ctrl-Z suspend;
               `ffmpeg` on PATH for video frames).
             Verify with SHA256SUMS.
@@ -243,7 +276,8 @@ jobs:
             Download the runnable phar directly — no zip:
             - **`phlix.phar`** — run with `php phlix.phar` (needs PHP 8.3+ with
               the `ext-gd`, `ext-mbstring`, `ext-intl`, `ext-ffi` and
-              `ext-json` extensions, plus `ext-curl` for `doctor`,
+              `ext-json` extensions — the PHAR ships no platform preflight, so
+              these are on you — plus `ext-curl` for `doctor`,
               `run --selftest` and `watch`'s relay-token mint; `ext-pcntl` is composer-enforced (soft only in PHAR): without it no exit-signal teardown or Ctrl-Z suspend; `ffmpeg` on PATH for video frames).
 
             Verify integrity with `sha256sum -c SHA256SUMS`.

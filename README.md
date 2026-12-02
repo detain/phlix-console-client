@@ -161,7 +161,9 @@ sha256sum -c SHA256SUMS
 
 **Requirements for PHAR:**
 - PHP ≥ 8.3 with `ext-gd`, `ext-mbstring`, `ext-intl`, `ext-ffi`, `ext-json`
-  (a PHAR runs without composer's platform check, so these are on you; add
+  (the PHAR ships no platform preflight — box's baked extension check is
+  disabled in `box.json` so the runtime `function_exists()` guards stay
+  reachable — so these are on you; add
   `ext-curl` for the `doctor` / `run --selftest` reachability probes and
   `watch`'s hub relay-token mint). `ext-pcntl` is composer-enforced (soft
   only in PHAR): without it the PHAR still runs, minus the exit-signal

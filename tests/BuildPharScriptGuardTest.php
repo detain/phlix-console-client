@@ -148,6 +148,51 @@ final class BuildPharScriptGuardTest extends TestCase
         );
     }
 
+    /**
+     * Pin of the box.json baked-check shape [review phlix-console-once-052,
+     * step S-console-once-42]: box's requirements checker is derived from
+     * composer.json require + the lock's ext needs (pcntl from the root
+     * require, ffi transitively via sugarcraft/sugar-pty) and its stub
+     * HARD-EXITS on a missing extension before src/App.php's
+     * function_exists() guards can degrade — which made the documented
+     * "`ext-pcntl` is composer-enforced (soft only in PHAR)" promise a lie.
+     * humbug/box 4.7.1 has no per-extension exclusion (measured: no
+     * `requirements` config key), so the honest lever is disabling the baked
+     * check wholesale. Removing the key (box defaults the checker ON) or
+     * flipping it back to true reddens this pin and forces a conscious
+     * re-adjudication against the extension promise.
+     */
+    public function testBoxDoesNotBakeAPlatformCheckThatContradictsTheSoftPharPromise(): void
+    {
+        $box = json_decode(
+            (string) file_get_contents(self::repoPath('box.json')),
+            true,
+            512,
+            JSON_THROW_ON_ERROR
+        );
+        self::assertIsArray($box);
+
+        self::assertArrayHasKey(
+            'check-requirements',
+            $box,
+            'box.json must carry check-requirements EXPLICITLY: box defaults the baked requirements '
+            . 'checker ON, and a baked .box/.requirements.php derived from composer includes ext-pcntl '
+            . '(root require) and ext-ffi (lock, via sugarcraft/sugar-pty); the boot stub then '
+            . 'hard-exits before the function_exists() guards in src/ can degrade them, making the '
+            . 'documented "`ext-pcntl` is composer-enforced (soft only in PHAR)" promise false '
+            . '[review phlix-console-once-052, step S-console-once-42].'
+        );
+        self::assertFalse(
+            $box['check-requirements'],
+            'box.json check-requirements was flipped back to true: humbug/box 4.7.1 offers no '
+            . 'per-extension exclusion (measured — no `requirements` config key; the checker is '
+            . 'baked whole or not at all), so keeping the soft-in-PHAR promise true requires the '
+            . 'baked check disabled. If a future box can exclude single extensions, set the '
+            . 'exclusion, rebuild, and rotate this pin plus the RuntimeRequirementsDocsTest pair '
+            . 'in the same change [S-console-once-42].'
+        );
+    }
+
     public function testTheScriptWalkIsNotVacuous(): void
     {
         $code = self::executableCode();

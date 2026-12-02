@@ -26,11 +26,17 @@
  * "optional" while `composer install` hard-fails without it. The owner-visible
  * choice is: keep the hard require, and say so — "`ext-pcntl` is
  * composer-enforced (soft only in PHAR)". Soft-in-PHAR is code truth, not
- * prose: a PHAR skips composer's platform check and every pcntl call in
- * src/ and bin/ sits behind a function_exists() guard (pinned below), so a
- * pcntl-less PHAR still boots but loses the exit-signal teardown and Ctrl-Z
- * suspend. `posix` stays genuinely optional (Ctrl-Z suspend + two
- * self-skipping fork tests) and must still be called that.
+ * prose, and it has TWO backing legs: every pcntl call in src/ and bin/ sits
+ * behind a function_exists() guard (pinned below), AND the PHAR boots with no
+ * platform preflight at all — humbug/box otherwise bakes .box/.requirements.php
+ * from the same composer require + lock ext set (pcntl and ffi included) and
+ * its stub hard-exits before any guard runs, so box.json disables the baked
+ * check (check-requirements false; box 4.7.1 has no per-extension exclusion)
+ * [review phlix-console-once-052, step S-console-once-42]. The README PHAR
+ * block says so and both legs are pinned below; a pcntl-less PHAR boots and
+ * loses the exit-signal teardown and Ctrl-Z suspend. `posix` stays genuinely
+ * optional (Ctrl-Z suspend + two self-skipping fork tests) and must still be
+ * called that.
  */
 
 declare(strict_types=1);
@@ -139,9 +145,50 @@ final class RuntimeRequirementsDocsTest extends TestCase
         self::assertSame(
             [],
             $unguarded,
-            'a pcntl call without a function_exists() guard makes "soft only in PHAR" a lie: a PHAR skips '
-            . 'composer\'s platform check, so on a pcntl-less PHP that call is an undefined-function fatal. Guard it, '
+            'a pcntl call without a function_exists() guard makes "soft only in PHAR" a lie: the PHAR ships '
+            . 'no platform preflight (the box.json pin below keeps the baked checker off), so on a pcntl-less '
+            . 'PHP that call is an undefined-function fatal. Guard it, '
             . 'or move every requirements site to call pcntl a hard runtime requirement in the same change.'
+        );
+    }
+
+    /**
+     * The second backing leg of "soft only in PHAR" [review phlix-console-once-052,
+     * step S-console-once-42]: humbug/box bakes .box/.requirements.php from
+     * composer.json require + the lock's ext needs — pcntl (root require) and ffi
+     * (sugarcraft/sugar-pty) included — and the generated stub hard-exits on any
+     * missing entry BEFORE the function_exists() guards pinned above can run. A
+     * baked check therefore contradicts every requirements site's promise, and the
+     * guards alone would not save it. box 4.7.1 offers no per-extension exclusion,
+     * so box.json must disable the baked check wholesale; this test convicts any
+     * reintroduction, and the README PHAR block must say what actually happens.
+     */
+    public function testTheSoftPharPromiseIsBackedByTheDisabledBakedCheck(): void
+    {
+        $box = json_decode(self::read('box.json'), true);
+        if (!is_array($box)) {
+            throw new RuntimeException('box.json unreadable or malformed.');
+        }
+
+        self::assertSame(
+            false,
+            $box['check-requirements'] ?? null,
+            'the "soft only in PHAR" promise requires that nothing preflights extensions at PHAR boot: '
+            . 'box.json check-requirements must be explicitly false (box defaults the baked checker ON, and '
+            . 'the baked list includes ext-pcntl and ext-ffi, so a missing extension hard-exits in the stub '
+            . 'before any guard runs). If a future box supports per-extension exclusion, exclude pcntl/ffi '
+            . 'there, rebuild, and rotate this pin together with BuildPharScriptGuardTest and every '
+            . 'requirements site in the same change.'
+        );
+
+        $pharBlock = self::normalize(
+            self::extract(self::read('README.md'), self::README_PHAR_MARKER, self::README_PHAR_END)
+        );
+        self::assertStringContainsString(
+            'the PHAR ships no platform preflight',
+            $pharBlock,
+            'README.md "Requirements for PHAR" must tell readers the PHAR ships no platform preflight: '
+            . 'with the baked check disabled the listed extensions are genuinely on the operator.'
         );
     }
 

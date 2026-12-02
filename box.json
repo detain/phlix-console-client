@@ -1,5 +1,6 @@
 {
     "chmod": "0755",
+    "check-requirements": false,
     "alias": "phlix.phar",
     "compactors": [],
     "git-commit": "git_commit",
