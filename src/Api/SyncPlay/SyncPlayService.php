@@ -1204,6 +1204,27 @@ final class SyncPlayService
 
     /**
      * Handle a playback command from the host.
+     *
+     * Self-echo suppression (SPEC §9.1 MUST, finding phlix-console-once-045):
+     * the direct :8097 server answers a host command by sending the frame
+     * back to the SENDER socket (phlix-server SyncPlayManager.php:1164)
+     * before broadcasting it to the rest of the group (:1167), so a frame
+     * stamped with this connection's own id is an echo of a command the
+     * local player already executed — applying it again re-seeks the host
+     * into the visible rubber-band. The @phlix/syncplay library drops these
+     * same echoes in handlePlayback/handleSeek; this is the console's leg.
+     *
+     * The comparison is only meaningful against the server-assigned identity
+     * adopted from `your_id` (SPEC §9.2, S-console-once-29), and only
+     * trustworthy because the server overwrites any self-asserted sender id
+     * with the authenticated connection's id on rebroadcast (SPEC §9 item
+     * 3, S289) — the same documented dependency the library carries. Sup-
+     * pression is an exact match on a present id: a frame with no member_id
+     * cannot equal anything and is applied (fail-open obeys, never a default
+     * drop). playback_sync is a per-member STATE report exempt from §9.1
+     * and never reaches this method (the dispatcher routes only play/
+     * pause/seek).
+     *
      * @param array<string, mixed> $message
      */
     private function handlePlaybackCommand(array $message): void
@@ -1215,6 +1236,11 @@ final class SyncPlayService
         };
 
         $command = SyncPlayPlaybackCommand::fromArray($message);
+
+        if ($command->memberId !== '' && $command->memberId === $this->memberId) {
+            return;
+        }
+
         ($this->onPlaybackCommand ?? fn () => null)($command);
     }
 
