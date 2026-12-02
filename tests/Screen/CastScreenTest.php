@@ -12,7 +12,6 @@ use Phlix\Console\Api\Dto\Cast\CastStatus;
 use Phlix\Console\Api\Dto\MediaItem;
 use Phlix\Console\Api\Transport;
 use Phlix\Console\Config\TokenBundle;
-use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\CastActionDoneMsg;
 use Phlix\Console\Msg\CastActionFailedMsg;
 use Phlix\Console\Msg\CastDevicesFailedMsg;
@@ -255,12 +254,77 @@ final class CastScreenTest extends TestCase
         );
 
         [$failed] = $screen->update($msg);
-        self::assertSame(Lang::t('errors.unexpected'), $failed->error());
+        // A dead HTTP layer is an OUTAGE, not an empty network: the screen hands
+        // ExceptionSentences a curated fallback [phlix-console-playback-033] so the
+        // line says "discovery failed" instead of the generic unexpected-error text.
+        self::assertSame('Cast discovery failed — no cast backend answered.', $failed->error());
+        self::assertStringNotContainsString('No cast devices found', $failed->view());
         self::assertStringContainsString('rescan', $failed->view());
 
         [$rescanning, $cmd] = $failed->update(new KeyMsg(KeyType::Char, 'r'));
         self::assertSame('discovering', $rescanning->mode());
         self::assertInstanceOf(\Closure::class, $cmd);
+    }
+
+    public function testEveryLegRejectingFiresTheFailedMsgWithADistinctLine(): void
+    {
+        // [phlix-console-playback-033] Four ASYNC rejections (every backend down)
+        // used to resolve as an empty list, so the picker silently lied: "No cast
+        // devices found on the network." The fan-out now rejects on total failure
+        // and the screen shows the curated outage line instead.
+        $screen = $this->screenWith(
+            (new FakeTransport())
+                ->fail(new \RuntimeException('chromecast unreachable'))
+                ->fail(new \RuntimeException('roku unreachable'))
+                ->fail(new \RuntimeException('airplay unreachable'))
+                ->fail(new \RuntimeException('dlna unreachable')),
+        );
+
+        $msg = $this->runCmd($screen->init());
+        self::assertInstanceOf(CastDevicesFailedMsg::class, $msg);
+
+        [$failed] = $screen->update($msg);
+        self::assertSame('Cast discovery failed — no cast backend answered.', $failed->error());
+        self::assertStringNotContainsString('No cast devices found', $failed->view());
+        self::assertStringContainsString('Press r to rescan.', $failed->view());
+    }
+
+    public function testVideoIncapableDeviceIsBadgedAndRefusedWithoutAPost(): void
+    {
+        // [phlix-console-playback-034] An AirPlay renderer reporting
+        // supports_video=false is an audio target: the picker badges it and Enter
+        // refuses locally — no POST ever leaves the client.
+        $transport = (new FakeTransport())
+            ->json(200, ['devices' => [['device_id' => 'cc-1', 'name' => 'Living Room TV', 'model' => 'Chromecast Ultra']]])
+            ->json(200, ['devices' => [['device_id' => 'roku-1', 'name' => 'Bedroom Roku', 'model' => 'Roku Ultra']]])
+            ->json(200, ['devices' => [['device_id' => 'ap-1', 'name' => 'Kitchen HomePod', 'supports_video' => false]]])
+            ->json(200, ['renderers' => [['udn' => 'uuid:1', 'friendly_name' => 'Samsung TV', 'manufacturer' => 'Samsung']]]);
+        $screen = $this->picker($transport);
+
+        self::assertStringContainsString('no video', $screen->view());
+
+        [$onHomePod] = $screen->update(new KeyMsg(KeyType::Down));
+        [$onHomePod] = $onHomePod->update(new KeyMsg(KeyType::Down));
+        self::assertSame(2, $onHomePod->selectedIndex());
+
+        [, $cmd] = $onHomePod->update(new KeyMsg(KeyType::Enter));
+        $msg = $this->runCmd($cmd);
+        self::assertInstanceOf(CastFailedMsg::class, $msg);
+        self::assertSame('That device does not support video playback.', $msg->message);
+        self::assertSame(4, $transport->requestCount(), 'a refused cast must never dispatch a POST');
+
+        [$back] = $onHomePod->update($msg);
+        self::assertSame('picker', $back->mode());
+        self::assertStringContainsString('no video', $back->view());
+    }
+
+    public function testRefusesVideoOnlyOnAffirmativeFalse(): void
+    {
+        // Tri-state: unknown (null) and true never block — only an affirmative
+        // false does. Backends other than AirPlay report no capability at all.
+        self::assertFalse($this->device(CastBackend::Chromecast)->refusesVideo(), 'unknown capability never blocks');
+        self::assertFalse((new CastDevice(CastBackend::AirPlay, 'id', 'n', null, null, true))->refusesVideo());
+        self::assertTrue((new CastDevice(CastBackend::AirPlay, 'id', 'n', null, null, false))->refusesVideo());
     }
 
     public function testEscFromPickerNavigatesBack(): void

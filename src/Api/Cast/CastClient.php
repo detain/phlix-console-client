@@ -26,7 +26,8 @@ use function React\Promise\resolve;
  * Bearer header `send()` attaches is harmless), and each backend's routes only
  * exist when its manager is configured on the box. {@see discover()} is therefore
  * per-backend fault-tolerant: a backend that 404s / errors / returns a non-array
- * contributes zero devices and NEVER rejects the aggregate.
+ * contributes zero devices. The aggregate rejects ONLY when every leg fails — a
+ * total outage is an error, not an empty network [phlix-console-playback-033].
  *
  * Capability-gated transport verbs (DLNA resume, Roku stop, Roku/AirPlay seek)
  * resolve `''` synchronously via {@see resolve()} WITHOUT issuing a request,
@@ -42,10 +43,11 @@ final class CastClient
     /**
      * Discover every reachable cast target across all four backends concurrently.
      * Each leg reads its top-level list (`devices` for cast/roku/airplay,
-     * `renderers` for DLNA), maps the rows into {@see CastDevice}s, and — crucially
-     * — has its OWN `->otherwise(fn () => [])` so one backend's failure yields an
-     * empty slice rather than rejecting the whole fan-out. The four slices are
-     * flattened in Chromecast → Roku → AirPlay → DLNA order.
+     * `renderers` for DLNA), maps the rows into {@see CastDevice}s, and reports
+     * whether it failed — a PARTIAL outage just contributes empty slices, but an
+     * ALL-legs failure is an error, not an empty network, so the aggregate
+     * rejects [phlix-console-playback-033]. Surviving slices flatten in
+     * Chromecast → Roku → AirPlay → DLNA order.
      *
      * @return PromiseInterface<list<CastDevice>>
      */
@@ -76,7 +78,23 @@ final class CastClient
 
         return all($legs)->then(static function (array $slices): array {
             /** @var list<CastDevice> $devices */
-            $devices = array_merge(...$slices);
+            $devices = [];
+            $failed = 0;
+            foreach ($slices as [$slice, $isFailure]) {
+                if ($isFailure) {
+                    $failed++;
+                    continue;
+                }
+                foreach ($slice as $device) {
+                    $devices[] = $device;
+                }
+            }
+
+            if ($failed === count($slices)) {
+                // Log-only text: ExceptionSentences turns this rejection into the
+                // user-facing line, never leaks it verbatim.
+                throw new \RuntimeException('cast discovery failed on every backend');
+            }
 
             return $devices;
         });
@@ -84,17 +102,21 @@ final class CastClient
 
     /**
      * One discovery leg: GET the backend's device/renderer list, map the top-level
-     * `$key` rows into {@see CastDevice}s, and swallow any failure (404 / error /
-     * non-array) into an empty slice so the aggregate never rejects.
+     * `$key` rows into {@see CastDevice}s, and resolve a [devices, failed] tuple —
+     * a failure (404 / error / non-array) yields an EMPTY slice flagged true, so
+     * {@see discover()} can tell a total outage from an empty network while a
+     * partial one still degrades to the surviving slices.
      *
      * @param \Closure(array<array-key,mixed>): CastDevice $factory
-     * @return PromiseInterface<list<CastDevice>>
+     * @return PromiseInterface<array{list<CastDevice>, bool}>
      */
     private function discoverBackend(CastBackend $backend, string $key, \Closure $factory): PromiseInterface
     {
         return $this->api->send('GET', $backend->devicesPath())
-            ->then(static fn (array $body): array => self::mapList($body[$key] ?? null, $factory))
-            ->otherwise(static fn (\Throwable $e): array => []);
+            ->then(
+                static fn (array $body): array => [self::mapList($body[$key] ?? null, $factory), false],
+                static fn (\Throwable $e): array => [[], true],
+            );
     }
 
     /**

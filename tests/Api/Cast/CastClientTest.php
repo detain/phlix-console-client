@@ -82,8 +82,8 @@ final class CastClientTest extends TestCase
 
     public function testDiscoverIsFaultTolerantWhenOneBackendRejects(): void
     {
-        // The Roku leg (2nd) is a transport failure; the others still resolve and
-        // the aggregate NEVER rejects — the headline guarantee.
+        // The Roku leg (2nd) is a transport failure; the others still resolve —
+        // a PARTIAL outage degrades to the surviving slices, never rejects.
         $transport = (new FakeTransport())
             ->json(200, ['devices' => [['device_id' => 'cc-1', 'name' => 'Chromecast TV']]])
             ->fail(new \RuntimeException('roku unreachable'))
@@ -96,6 +96,23 @@ final class CastClientTest extends TestCase
         self::assertSame(CastBackend::Chromecast, $devices[0]->backend);
         self::assertSame(CastBackend::AirPlay, $devices[1]->backend);
         self::assertSame(CastBackend::Dlna, $devices[2]->backend);
+    }
+
+    public function testDiscoverRejectsWhenEveryBackendFails(): void
+    {
+        // [phlix-console-playback-033] The old law was "the aggregate NEVER
+        // rejects" — which meant a TOTAL outage resolved as an empty list and the
+        // picker claimed "no devices found" over a dead network. Total failure
+        // must reject so the caller can say "failed" instead of "nobody's home".
+        $transport = (new FakeTransport())
+            ->fail(new \RuntimeException('chromecast unreachable'))
+            ->fail(new \RuntimeException('roku unreachable'))
+            ->fail(new \RuntimeException('airplay unreachable'))
+            ->fail(new \RuntimeException('dlna unreachable'));
+
+        $error = $this->awaitError($this->clientWith($transport)->discover());
+
+        self::assertInstanceOf(\RuntimeException::class, $error);
     }
 
     public function testDiscoverIsFaultTolerantWhenABackend404s(): void

@@ -101,4 +101,14 @@ final readonly class CastDevice
     {
         return $this->name . ' · ' . $this->backend->label();
     }
+
+    /**
+     * True only when the device AFFIRMATIVELY reports it cannot play video
+     * (AirPlay's `supports_video: false` — audio-only targets). Null means
+     * unknown, and unknown never blocks a cast [phlix-console-playback-034].
+     */
+    public function refusesVideo(): bool
+    {
+        return $this->supportsVideo === false;
+    }
 }

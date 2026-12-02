@@ -295,7 +295,11 @@ final class CastScreen implements Breadcrumbed, Themed
                 /** @param list<CastDevice> $devices */
                 static fn (array $devices): Msg => new CastDevicesLoadedMsg($devices),
                 static fn (\Throwable $e): Msg => new CastDevicesFailedMsg(
-                    ExceptionSentences::sentence($e, 'cast-screen'),
+                    ExceptionSentences::sentence(
+                        $e,
+                        'cast-screen',
+                        'Cast discovery failed — no cast backend answered.',
+                    ),
                 ),
             );
         });
@@ -337,6 +341,14 @@ final class CastScreen implements Breadcrumbed, Themed
         // Enters are no-ops; the lock lands with either resolution Msg.
         if ($this->castInFlight) {
             return [$this, null];
+        }
+
+        // Capability filter [phlix-console-playback-034]: this screen casts video
+        // items, so a device that AFFIRMATIVELY reports it cannot play video
+        // (AirPlay audio targets) is refused locally — no lock, no POST, a toast.
+        // Unknown capability (null) still casts; only false blocks.
+        if ($device->refusesVideo()) {
+            return [$this, Cmd::send(new CastFailedMsg('That device does not support video playback.'))];
         }
 
         $next = clone $this;
@@ -649,6 +661,9 @@ final class CastScreen implements Breadcrumbed, Themed
             $name = $device->name === '' ? '(unnamed)' : $device->name;
             if ($this->isLive($device)) {
                 $name .= '  · live';
+            }
+            if ($device->refusesVideo()) {
+                $name .= '  · no video';
             }
             $rows[] = [
                 $name,
