@@ -137,6 +137,7 @@ return [
     'syncplay.invalid_password' => 'La password non è corretta.',
     'syncplay.group_full' => 'Quel gruppo di visione è pieno.',
     'syncplay.queue_limit_exceeded' => 'La coda di riproduzione di quel gruppo di visione è piena.',
+    'syncplay.reconnect_exhausted' => 'La riconnessione al gruppo di visione è fallita dopo ripetuti tentativi.',
     'syncplay.unknown_error' => 'Si è verificato un errore di sincronizzazione.',
 
     // ---- SyncPlay modal (group noun = this catalog's glossary term) --
@@ -242,6 +243,7 @@ return [
     'syncplay.status_synced' => 'Sincronizzato',
     'syncplay.status_paused' => 'In pausa',
     'syncplay.status_reconnecting' => 'Riconnessione…',
+    'syncplay.status_reconnect_failed' => 'Riconnessione non riuscita',
     'syncplay.ctx_load_failed' => 'Impossibile caricare i gruppi di visione',
     'syncplay.ctx_create_failed' => 'Impossibile creare il gruppo di visione',
     'syncplay.ctx_join_failed' => 'Impossibile unirsi al gruppo di visione',

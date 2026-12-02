@@ -137,6 +137,7 @@ return [
     'syncplay.invalid_password' => 'That password is not correct.',
     'syncplay.group_full' => 'That watch group is full.',
     'syncplay.queue_limit_exceeded' => 'The playback queue for that watch group is full.',
+    'syncplay.reconnect_exhausted' => 'Reconnecting to the watch group stopped after repeated failures.',
     'syncplay.unknown_error' => 'A sync error occurred.',
 
     // ---- SyncPlay modal (group noun = this catalog's glossary term) --
@@ -242,6 +243,7 @@ return [
     'syncplay.status_synced' => 'Synced',
     'syncplay.status_paused' => 'Paused',
     'syncplay.status_reconnecting' => 'Reconnecting…',
+    'syncplay.status_reconnect_failed' => 'Reconnect failed',
     'syncplay.ctx_load_failed' => 'Could not load watch groups',
     'syncplay.ctx_create_failed' => 'Could not create watch group',
     'syncplay.ctx_join_failed' => 'Could not join watch group',

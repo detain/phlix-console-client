@@ -142,6 +142,7 @@ return [
     'syncplay.invalid_password' => 'A senha não está correta.',
     'syncplay.group_full' => 'Esse grupo de exibição está cheio.',
     'syncplay.queue_limit_exceeded' => 'A fila de reprodução desse grupo de exibição está cheia.',
+    'syncplay.reconnect_exhausted' => 'A reconexão com o grupo de exibição foi interrompida após várias tentativas.',
     'syncplay.unknown_error' => 'Ocorreu um erro de sincronização.',
 
     // ---- SyncPlay modal (group noun = this catalog's glossary term) --
@@ -247,6 +248,7 @@ return [
     'syncplay.status_synced' => 'Sincronizado',
     'syncplay.status_paused' => 'Pausado',
     'syncplay.status_reconnecting' => 'Reconectando…',
+    'syncplay.status_reconnect_failed' => 'Falha ao reconectar',
     'syncplay.ctx_load_failed' => 'Não foi possível carregar os grupos de exibição',
     'syncplay.ctx_create_failed' => 'Não foi possível criar o grupo de exibição',
     'syncplay.ctx_join_failed' => 'Não foi possível entrar no grupo de exibição',

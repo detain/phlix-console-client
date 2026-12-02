@@ -42,6 +42,11 @@ final class SyncPlayErrors
      * its own catalog key instead of the carrier text. Before this mapping
      * they were unknown codes and rendered the server's English prose via
      * the debug fallback; texts mirror the roku catalogs byte-for-locale.
+     *
+     * Client-generated terminal codes: 'reconnect_exhausted' is emitted by
+     * SyncPlayService::attemptReconnect() when the dial ladder dies — it is
+     * NOT a wire error code (contracts stays untouched) and must still map,
+     * or its English debug prose leaks into the toast [phlix-console-playback-017].
      */
     private const CODE_KEYS = [
         'NOT_AUTHENTICATED' => 'syncplay.not_authenticated',
@@ -64,6 +69,7 @@ final class SyncPlayErrors
         'syncplay.invalid_password' => 'syncplay.invalid_password',
         'syncplay.group_full' => 'syncplay.group_full',
         'syncplay.queue_limit_exceeded' => 'syncplay.queue_limit_exceeded',
+        'reconnect_exhausted' => 'syncplay.reconnect_exhausted',
     ];
 
     /**

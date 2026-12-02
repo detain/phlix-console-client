@@ -137,6 +137,7 @@ return [
     'syncplay.invalid_password' => 'パスワードが正しくありません。',
     'syncplay.group_full' => 'そのウォッチグループは満員です。',
     'syncplay.queue_limit_exceeded' => 'そのウォッチグループの再生キューが満杯です。',
+    'syncplay.reconnect_exhausted' => '繰り返しの失敗により、ウォッチグループへの再接続を停止しました。',
     'syncplay.unknown_error' => '同期エラーが発生しました。',
 
     // ---- SyncPlay modal (group noun = this catalog's glossary term) --
@@ -242,6 +243,7 @@ return [
     'syncplay.status_synced' => '同期済み',
     'syncplay.status_paused' => '一時停止中',
     'syncplay.status_reconnecting' => '再接続中…',
+    'syncplay.status_reconnect_failed' => '再接続に失敗しました',
     'syncplay.ctx_load_failed' => 'ウォッチグループを読み込めませんでした',
     'syncplay.ctx_create_failed' => 'ウォッチグループを作成できませんでした',
     'syncplay.ctx_join_failed' => 'ウォッチグループに参加できませんでした',

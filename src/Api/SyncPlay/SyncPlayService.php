@@ -128,6 +128,12 @@ final class SyncPlayService
     private bool $connected = false;
     private bool $reconnecting = false;
     private int $reconnectAttempts = 0;
+    /**
+     * Ladder ran out of rungs — terminal display state until the next
+     * (re)join resets it, so a dead ladder never renders 'Connecting…'
+     * forever [phlix-console-playback-017].
+     */
+    private bool $reconnectExhausted = false;
     private ?TimerInterface $reconnectTimer = null;
     private ?TimerInterface $pingTimer = null;
 
@@ -331,7 +337,16 @@ final class SyncPlayService
         }
 
         if (!$this->connected) {
-            return Lang::t('syncplay.status_connecting');
+            // Three-way, so a dead ladder is distinguishable from a live one
+            // [phlix-console-playback-017]: exhausted → terminal line, armed
+            // rung → 'Reconnecting…', initial dial → 'Connecting…'.
+            if ($this->reconnectExhausted) {
+                return Lang::t('syncplay.status_reconnect_failed');
+            }
+
+            return $this->reconnecting
+                ? Lang::t('syncplay.status_reconnecting')
+                : Lang::t('syncplay.status_connecting');
         }
 
         if ($this->playbackState === 'playing') {
@@ -690,6 +705,7 @@ final class SyncPlayService
             $this->connected = true;
             $this->reconnecting = false;
             $this->reconnectAttempts = 0;
+            $this->reconnectExhausted = false;
             $this->cancelReconnectTimer();
 
             // Start time sync ping loop
@@ -746,6 +762,13 @@ final class SyncPlayService
             }
 
             $this->connected = false;
+            // Deterministic teardown, the HubRelayConsumer::close() discipline
+            // [phlix-console-playback-016]: silence this socket's handlers and
+            // close it HERE, so the slot never hands a half-wired socket to a
+            // later dial. The vendor has destroyed the connection by the time
+            // onClose fires; close() on a destroyed socket is a documented
+            // no-op (TcpConnection::close() early-returns on CLOSED status).
+            $this->detachSocket($conn);
             $this->wsConnection = null;
             ($this->onDisconnect ?? fn () => null)($this->reconnecting);
 
@@ -834,6 +857,7 @@ final class SyncPlayService
         $this->cancelReconnectTimer();
         $this->reconnectAttempts = 0;
         $this->reconnecting = false;
+        $this->reconnectExhausted = false;
         $this->tlsHonestSurfaced = false;
     }
 
@@ -892,7 +916,14 @@ final class SyncPlayService
         }
 
         if ($this->reconnectAttempts >= self::MAX_RECONNECT_ATTEMPTS) {
-            $this->reconnecting = false;
+            // Terminal: tear down the session's long-lived resources BEFORE
+            // declaring the ladder dead [phlix-console-playback-016]. Without
+            // this the 30s time-sync ping keeps ticking forever against a dead
+            // transport (its callback captures $this, so the service can never
+            // be collected) and a still-held errored socket keeps its handlers.
+            $this->disconnectWebSocket();
+            $this->reconnectExhausted = true;
+
             ($this->onError ?? fn () => null)(
                 'reconnect_exhausted',
                 sprintf('SyncPlay reconnect stopped after %d failed attempts', self::MAX_RECONNECT_ATTEMPTS)
@@ -923,6 +954,11 @@ final class SyncPlayService
 
             /** @var SyncPlaySession $session */
             $session = $this->session;
+            // An onError-only drop leaves the failed socket in the slot (no
+            // onClose pair yet). Detach it deterministically before dialing
+            // the replacement; a bare null would strand it half-wired with an
+            // unclosed fd [phlix-console-playback-016].
+            $this->detachSocket($this->wsConnection);
             $this->wsConnection = null;
 
             // A dial that throws synchronously (the event-pump stopguard, a

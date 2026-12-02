@@ -9,6 +9,8 @@ use Phlix\Console\Api\Dto\SyncPlayPlaybackCommand;
 use Phlix\Console\Api\Dto\SyncPlayUser;
 use Phlix\Console\Api\SyncPlay\Messages;
 use Phlix\Console\Api\SyncPlay\SyncPlayService;
+use Phlix\Console\I18n\Lang;
+use Phlix\Console\I18n\SyncPlayErrors;
 use Phlix\Console\Tests\Api\FakeClockLoop;
 use Phlix\Console\Tests\Api\FakeTransport;
 use Phlix\Console\Tests\Api\RecordingConnection;
@@ -236,10 +238,11 @@ final class SyncPlayServiceTest extends TestCase
         self::assertSame([1.0], $harness['clock']->cancelledDelays, 'a fresh join cancels the outstanding rung');
         self::assertSame([1.0], $harness['clock']->oneShotDelays, 'the rejoin itself arms nothing — the new socket has not dropped yet');
         self::assertSame(2, count($harness['connections']), 'the rejoin dialed exactly one new socket');
-        // Production abandons a dropped socket without closing it (the slot is
-        // already null by the time a rejoin replaces it) — pin that the ladder
-        // machinery never surprises the caller with a mid-ladder close.
-        self::assertSame(0, $harness['connections'][0]->closeCalls);
+        // [S-playback-06] A dropped socket is now detached at onClose: its
+        // handlers are silenced and close() is called, so a late echo from the
+        // abandoned socket can never flip live state. The replacement dial had
+        // no drop yet, so it stays un-closed.
+        self::assertSame(1, $harness['connections'][0]->closeCalls);
         self::assertSame(0, $harness['connections'][1]->closeCalls);
 
         // A stale fire of the cancelled rung must dial nothing: the budget was
@@ -297,10 +300,15 @@ final class SyncPlayServiceTest extends TestCase
         self::assertIsCallable($onConnect);
         $onConnect($socket);
 
+        $staleClose = $socket->onClose;
+        self::assertIsCallable($staleClose, 'the live socket carries a close handler before the drop');
+
         $harness['closeLive']();
         self::assertSame(1, $harness['clock']->pendingOneShotCount(), 'the dropped socket armed exactly one reconnect rung');
         /** @var \Closure $armedCallback */
         $armedCallback = $harness['clock']->pendingOneShots[0]->getCallback();
+        self::assertSame(1, $socket->closeCalls, 'the drop detaches the abandoned socket [S-playback-06]');
+        self::assertNull($socket->onClose, 'the drop silences the abandoned socket handlers');
 
         $harness['service']->leaveRoom();
 
@@ -311,12 +319,11 @@ final class SyncPlayServiceTest extends TestCase
         self::assertSame([], $harness['errorCodes'], 'a goodbye must never surface an error');
         self::assertSame([false], $harness['disconnects'], 'only the accidental drop echoed, before the leave');
 
-        // The slot was already empty at leave time, so this abandoned socket is
-        // NOT handler-silenced — its late rung fire and stray close echo must
-        // be stopped by the session-null and identity guards instead.
+        // [S-playback-06] The drop already silenced this socket's handlers;
+        // the captured pre-drop echo must still be inert — the rung's
+        // session-null guard and onClose's identity guard are the belt that
+        // keeps a left room dead instead of resurrecting a reconnect.
         $armedCallback();
-        $staleClose = $socket->onClose;
-        self::assertIsCallable($staleClose);
         $staleClose($socket);
 
         self::assertSame(1, count($harness['connections']), 'neither the cancelled rung nor the echo dialed anything');
@@ -329,17 +336,23 @@ final class SyncPlayServiceTest extends TestCase
         $harness = $this->createLadderHarness();
         $harness['join']();
         $stale = $harness['connections'][0];
+
+        // Capture the live handlers BEFORE the drop: [S-playback-06] the drop
+        // now silences the abandoned socket itself, so the only way to prove
+        // the identity guard is to invoke what the drop superseded.
+        $staleClose = $stale->onClose;
+        self::assertIsCallable($staleClose);
+        $staleError = $stale->onError;
+        self::assertIsCallable($staleError);
+
         $harness['closeLive']();
         $harness['clock']->fireNextOneShot();
 
         // The replacement dial left wsConnection on the NEW socket; the stale
-        // one's captured handlers must now be inert.
-        $staleClose = $stale->onClose;
-        self::assertIsCallable($staleClose);
+        // one is silenced, detached, and its captured handlers must be inert.
+        self::assertNull($stale->onClose, 'the drop silenced the abandoned socket');
+        self::assertSame(1, $stale->closeCalls, 'the drop closed the abandoned socket [S-playback-06]');
         $staleClose($stale);
-
-        $staleError = $stale->onError;
-        self::assertIsCallable($staleError);
         $staleError($stale, AsyncTcpConnection::CONNECT_FAIL, 'stale socket echo');
 
         self::assertSame(2, count($harness['connections']), 'a stale echo dials nothing');
@@ -352,6 +365,118 @@ final class SyncPlayServiceTest extends TestCase
 
         self::assertSame([1.0, 2.0], $harness['clock']->oneShotDelays, 'the identity guard must not mute the live socket');
         self::assertSame([false, true], $harness['disconnects'], 'the live drop echoes with reconnecting=true');
+    }
+
+    public function testExhaustionTearsDownTimersAndSurfacesTerminalStateUntilRejoin(): void
+    {
+        $harness = $this->createLadderHarness();
+        $harness['join']();
+
+        $socket = $harness['connections'][0];
+        $onConnect = $socket->onConnect;
+        self::assertIsCallable($onConnect);
+        $onConnect($socket);
+        self::assertSame([30.0], $harness['clock']->periodicDelays, 'a live connection arms the 30s time-sync ping');
+
+        $harness['closeLive']();
+        for ($rung = 1; $rung <= 5; $rung++) {
+            $harness['clock']->fireNextOneShot();
+            $harness['closeLive']();
+        }
+
+        self::assertSame(['reconnect_exhausted'], $harness['errorCodes']);
+        self::assertSame(
+            [30.0],
+            $harness['clock']->cancelledDelays,
+            'exhaustion tears the client down — the ping timer is cancelled, never left armed forever [S-playback-06]',
+        );
+        self::assertSame([], $harness['clock']->pendingPeriodics, 'no timer survives a dead ladder');
+        self::assertSame(0, $harness['clock']->pendingOneShotCount(), 'exhaustion arms no sixth rung');
+        self::assertSame(
+            1,
+            $harness['connections'][5]->closeCalls,
+            'the final dropped socket was detached by its own onClose',
+        );
+        self::assertTrue($harness['service']->isInRoom(), 'exhaustion does not leave the room');
+        self::assertSame(
+            Lang::t('syncplay.status_reconnect_failed'),
+            $harness['service']->getSyncStatus(),
+            'a dead ladder renders the terminal localized state, not a silent lie',
+        );
+        self::assertNotSame(
+            Lang::t('syncplay.status_connecting'),
+            $harness['service']->getSyncStatus(),
+            'a dead ladder must never render Connecting… forever [phlix-console-playback-017]',
+        );
+
+        // A rejoin owns a brand-new ladder: the terminal badge clears and the
+        // budget restarts at 1.0s.
+        $harness['join']();
+
+        self::assertSame(
+            Lang::t('syncplay.status_connecting'),
+            $harness['service']->getSyncStatus(),
+            'a fresh dial clears the terminal state',
+        );
+        $harness['closeLive']();
+        self::assertSame(
+            [1.0, 2.0, 4.0, 8.0, 16.0, 1.0],
+            $harness['clock']->oneShotDelays,
+            'the rejoin restarts the ladder at its first rung',
+        );
+    }
+
+    public function testLiveLadderStatusDistinguishesReconnectingFromInitialDial(): void
+    {
+        $harness = $this->createLadderHarness();
+        $harness['join']();
+
+        self::assertSame(
+            Lang::t('syncplay.status_connecting'),
+            $harness['service']->getSyncStatus(),
+            'the very first dial still reads Connecting',
+        );
+
+        $harness['closeLive']();
+
+        self::assertSame(
+            Lang::t('syncplay.status_reconnecting'),
+            $harness['service']->getSyncStatus(),
+            'while a ladder rung is armed the badge must read Reconnecting… [phlix-console-playback-017]',
+        );
+
+        $harness['clock']->fireNextOneShot();
+
+        self::assertSame(
+            Lang::t('syncplay.status_reconnecting'),
+            $harness['service']->getSyncStatus(),
+            'a rung dial keeps the reconnecting badge until a connection succeeds',
+        );
+
+        $success = $harness['connections'][1];
+        $onConnect = $success->onConnect;
+        self::assertIsCallable($onConnect);
+        $onConnect($success);
+
+        self::assertNotSame(Lang::t('syncplay.status_reconnecting'), $harness['service']->getSyncStatus());
+        self::assertNotSame(Lang::t('syncplay.status_reconnect_failed'), $harness['service']->getSyncStatus());
+    }
+
+    public function testReconnectExhaustedLocalizesInsteadOfRawPassthrough(): void
+    {
+        $raw = sprintf(
+            'SyncPlay reconnect stopped after %d failed attempts',
+            SyncPlayService::MAX_RECONNECT_ATTEMPTS,
+        );
+
+        $localized = SyncPlayErrors::localize('reconnect_exhausted', $raw);
+
+        self::assertSame(Lang::t('syncplay.reconnect_exhausted'), $localized);
+        self::assertNotSame(
+            $raw,
+            $localized,
+            'the dead-ladder toast must never pass raw English through [phlix-console-playback-017]',
+        );
     }
 
     public function testReplacedLiveSocketIsDetachedAndCannotFlipConnectedState(): void

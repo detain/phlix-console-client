@@ -137,6 +137,7 @@ return [
     'syncplay.invalid_password' => 'Le mot de passe n’est pas correct.',
     'syncplay.group_full' => 'Ce groupe synchronisé est complet.',
     'syncplay.queue_limit_exceeded' => 'La file de lecture de ce groupe synchronisé est pleine.',
+    'syncplay.reconnect_exhausted' => 'La reconnexion au groupe synchronisé a été arrêtée après plusieurs échecs.',
     'syncplay.unknown_error' => 'Une erreur de synchronisation est survenue.',
 
     // ---- SyncPlay modal (group noun = this catalog's glossary term) --
@@ -242,6 +243,7 @@ return [
     'syncplay.status_synced' => 'Synchronisé',
     'syncplay.status_paused' => 'En pause',
     'syncplay.status_reconnecting' => 'Reconnexion…',
+    'syncplay.status_reconnect_failed' => 'Reconnexion échouée',
     'syncplay.ctx_load_failed' => 'Impossible de charger les groupes synchronisés',
     'syncplay.ctx_create_failed' => 'Impossible de créer le groupe synchronisé',
     'syncplay.ctx_join_failed' => 'Impossible de rejoindre le groupe synchronisé',
