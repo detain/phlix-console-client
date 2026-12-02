@@ -2601,10 +2601,18 @@ final class App implements Model
      * holds no AdminClient field — the BooksStore-built-locally pattern), so no
      * constructor wiring is needed.
      *
+     * Defense in depth [phlix-console-admin-022]: like {@see self::openAdmin()},
+     * the handler re-checks the is_admin flag the admin surfaces are gated on, so
+     * a forced OpenAdminPluginDetailMsg mounts no admin screen for a non-admin.
+     *
      * @return array{App, ?\Closure}
      */
     private function openPluginDetail(string $name): array
     {
+        if ($this->auth->currentUser()?->isAdmin !== true) {
+            return [$this, Cmd::send(ShowToastMsg::warning(self::ADMIN_GATE_REFUSAL))];
+        }
+
         $screen = new AdminPluginDetailScreen(new AdminClient($this->api), $name, $this->cols, $this->rows);
 
         return [$this->push(Route::AdminPluginDetail, $screen), $screen->init()];
@@ -2616,10 +2624,18 @@ final class App implements Model
      * holds no AdminClient field — the BooksStore-built-locally pattern), so no
      * constructor wiring is needed.
      *
+     * Defense in depth [phlix-console-admin-022]: like {@see self::openAdmin()},
+     * the handler re-checks the is_admin flag the admin surfaces are gated on, so
+     * a forced OpenAdminUserProfilesMsg mounts no admin screen for a non-admin.
+     *
      * @return array{App, ?\Closure}
      */
     private function openUserProfiles(string $userId, string $userLabel): array
     {
+        if ($this->auth->currentUser()?->isAdmin !== true) {
+            return [$this, Cmd::send(ShowToastMsg::warning(self::ADMIN_GATE_REFUSAL))];
+        }
+
         $screen = new AdminUserProfilesScreen(new AdminClient($this->api), $userId, $userLabel, $this->cols, $this->rows);
 
         return [$this->push(Route::AdminUserProfiles, $screen), $screen->init()];
@@ -2630,10 +2646,18 @@ final class App implements Model
      * AdminUserProfilesScreen `C` key). The AdminClient is built locally from
      * the shared ApiClient (the App holds no AdminClient field).
      *
+     * Defense in depth [phlix-console-admin-022]: like {@see self::openAdmin()},
+     * the handler re-checks the is_admin flag the admin surfaces are gated on, so
+     * a forced OpenAdminParentalControlsMsg mounts no admin screen for a non-admin.
+     *
      * @return array{App, ?\Closure}
      */
     private function openParentalControls(string $profileId, string $profileName): array
     {
+        if ($this->auth->currentUser()?->isAdmin !== true) {
+            return [$this, Cmd::send(ShowToastMsg::warning(self::ADMIN_GATE_REFUSAL))];
+        }
+
         $screen = new ParentalControlsScreen(new AdminClient($this->api), $profileId, $profileName, $this->cols, $this->rows);
 
         return [$this->push(Route::AdminParentalControls, $screen), $screen->init()];
@@ -2645,10 +2669,18 @@ final class App implements Model
      * AdminClient field — the BooksStore-built-locally pattern), so no constructor
      * wiring is needed.
      *
+     * Defense in depth [phlix-console-admin-022]: like {@see self::openAdmin()},
+     * the handler re-checks the is_admin flag the admin surfaces are gated on, so
+     * a forced OpenAdminPluginCatalogMsg mounts no admin screen for a non-admin.
+     *
      * @return array{App, ?\Closure}
      */
     private function openPluginCatalog(): array
     {
+        if ($this->auth->currentUser()?->isAdmin !== true) {
+            return [$this, Cmd::send(ShowToastMsg::warning(self::ADMIN_GATE_REFUSAL))];
+        }
+
         $screen = new AdminPluginCatalogScreen(new AdminClient($this->api), $this->cols, $this->rows);
 
         return [$this->push(Route::AdminPluginCatalog, $screen), $screen->init()];

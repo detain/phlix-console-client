@@ -35,8 +35,9 @@ use SugarCraft\Core\SubscriptionCapable;
  * API (`/api/v1/admin/stats/*`) through {@see AdminClient}, so the palette
  * offers this screen only to admin accounts, behind the same `is_admin` gate
  * as the Admin menu [CU-021: review console__enduser #3]. The handler for a
- * directly dispatched OpenStatsMsg stays ungated exactly like openAdmin()'s
- * (the gate is on the door, not on the staircase); a mid-session demotion
+ * directly dispatched OpenStatsMsg re-checks that flag too
+ * [phlix-console-admin-022] — a forced OpenStatsMsg is refused with the same
+ * honest warning this screen's 403 frame carries. A mid-session demotion
  * still lands honestly: the API answers 403 and the frame body says the
  * account needs admin rights.
  *

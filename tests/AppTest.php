@@ -34,6 +34,7 @@ use Phlix\Console\Msg\MediaRangeLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\NowPlayingTickMsg;
 use Phlix\Console\Msg\OpenAdminMsg;
+use Phlix\Console\Msg\OpenAdminParentalControlsMsg;
 use Phlix\Console\Msg\OpenAdminPluginCatalogMsg;
 use Phlix\Console\Msg\OpenAdminPluginDetailMsg;
 use Phlix\Console\Msg\OpenAdminUserProfilesMsg;
@@ -100,6 +101,7 @@ use Phlix\Console\Screen\PhotosScreen;
 use Phlix\Console\Screen\PhotoViewerScreen;
 use Phlix\Console\Screen\CastScreen;
 use Phlix\Console\Screen\PlayerScreen;
+use Phlix\Console\Screen\ParentalControlsScreen;
 use Phlix\Console\Screen\SearchScreen;
 use Phlix\Console\Screen\ServerScreen;
 use Phlix\Console\Screen\ServersScreen;
@@ -2730,6 +2732,113 @@ final class AppTest extends TestCase
 
         self::assertSame(1, $next->stackDepth(), 'no session means no admin shell');
         self::assertInstanceOf(ShowToastMsg::class, $this->runCmd($cmd));
+    }
+
+    // The deep-link admin messages ride the same dispatch table from ANY screen,
+    // so each of their handlers carries the same is_admin belt [phlix-console-admin-022].
+
+    public function testAForcedOpenAdminPluginDetailMsgIsRefusedForANonAdminUser(): void
+    {
+        [$plainApp] = $this->appWithAdminUser(false);
+
+        [$next, $cmd] = $plainApp->update(new OpenAdminPluginDetailMsg('trakt'));
+
+        self::assertSame(1, $next->stackDepth(), 'the plugin detail screen is never mounted for a member');
+        self::assertNotInstanceOf(AdminPluginDetailScreen::class, $next->screen());
+        $toast = $this->runCmd($cmd);
+        self::assertInstanceOf(ShowToastMsg::class, $toast, 'the refusal is disclosed, not silent');
+        self::assertSame('The admin area needs an admin account.', $toast->message);
+    }
+
+    public function testAForcedOpenAdminPluginDetailMsgIsRefusedForALoggedOutSession(): void
+    {
+        $app = $this->appWithStack([['route' => Route::Browse, 'screen' => new SpyTeardownScreen()]]);
+
+        [$next, $cmd] = $app->update(new OpenAdminPluginDetailMsg('trakt'));
+
+        self::assertSame(1, $next->stackDepth(), 'no session means no plugin detail screen');
+        self::assertNotInstanceOf(AdminPluginDetailScreen::class, $next->screen());
+        $toast = $this->runCmd($cmd);
+        self::assertInstanceOf(ShowToastMsg::class, $toast);
+        self::assertSame('The admin area needs an admin account.', $toast->message);
+    }
+
+    public function testAForcedOpenAdminUserProfilesMsgIsRefusedForANonAdminUser(): void
+    {
+        [$plainApp] = $this->appWithAdminUser(false);
+
+        [$next, $cmd] = $plainApp->update(new OpenAdminUserProfilesMsg('u-1', 'bob'));
+
+        self::assertSame(1, $next->stackDepth(), 'the viewer-profiles screen is never mounted for a member');
+        self::assertNotInstanceOf(AdminUserProfilesScreen::class, $next->screen());
+        $toast = $this->runCmd($cmd);
+        self::assertInstanceOf(ShowToastMsg::class, $toast, 'the refusal is disclosed, not silent');
+        self::assertSame('The admin area needs an admin account.', $toast->message);
+    }
+
+    public function testAForcedOpenAdminUserProfilesMsgIsRefusedForALoggedOutSession(): void
+    {
+        $app = $this->appWithStack([['route' => Route::Browse, 'screen' => new SpyTeardownScreen()]]);
+
+        [$next, $cmd] = $app->update(new OpenAdminUserProfilesMsg('u-1', 'bob'));
+
+        self::assertSame(1, $next->stackDepth(), 'no session means no viewer-profiles screen');
+        self::assertNotInstanceOf(AdminUserProfilesScreen::class, $next->screen());
+        $toast = $this->runCmd($cmd);
+        self::assertInstanceOf(ShowToastMsg::class, $toast);
+        self::assertSame('The admin area needs an admin account.', $toast->message);
+    }
+
+    public function testAForcedOpenAdminParentalControlsMsgIsRefusedForANonAdminUser(): void
+    {
+        [$plainApp] = $this->appWithAdminUser(false);
+
+        [$next, $cmd] = $plainApp->update(new OpenAdminParentalControlsMsg('p-1', 'kids'));
+
+        self::assertSame(1, $next->stackDepth(), 'the parental controls screen is never mounted for a member');
+        self::assertNotInstanceOf(ParentalControlsScreen::class, $next->screen());
+        $toast = $this->runCmd($cmd);
+        self::assertInstanceOf(ShowToastMsg::class, $toast, 'the refusal is disclosed, not silent');
+        self::assertSame('The admin area needs an admin account.', $toast->message);
+    }
+
+    public function testAForcedOpenAdminParentalControlsMsgIsRefusedForALoggedOutSession(): void
+    {
+        $app = $this->appWithStack([['route' => Route::Browse, 'screen' => new SpyTeardownScreen()]]);
+
+        [$next, $cmd] = $app->update(new OpenAdminParentalControlsMsg('p-1', 'kids'));
+
+        self::assertSame(1, $next->stackDepth(), 'no session means no parental controls screen');
+        self::assertNotInstanceOf(ParentalControlsScreen::class, $next->screen());
+        $toast = $this->runCmd($cmd);
+        self::assertInstanceOf(ShowToastMsg::class, $toast);
+        self::assertSame('The admin area needs an admin account.', $toast->message);
+    }
+
+    public function testAForcedOpenAdminPluginCatalogMsgIsRefusedForANonAdminUser(): void
+    {
+        [$plainApp] = $this->appWithAdminUser(false);
+
+        [$next, $cmd] = $plainApp->update(new OpenAdminPluginCatalogMsg());
+
+        self::assertSame(1, $next->stackDepth(), 'the plugin catalog screen is never mounted for a member');
+        self::assertNotInstanceOf(AdminPluginCatalogScreen::class, $next->screen());
+        $toast = $this->runCmd($cmd);
+        self::assertInstanceOf(ShowToastMsg::class, $toast, 'the refusal is disclosed, not silent');
+        self::assertSame('The admin area needs an admin account.', $toast->message);
+    }
+
+    public function testAForcedOpenAdminPluginCatalogMsgIsRefusedForALoggedOutSession(): void
+    {
+        $app = $this->appWithStack([['route' => Route::Browse, 'screen' => new SpyTeardownScreen()]]);
+
+        [$next, $cmd] = $app->update(new OpenAdminPluginCatalogMsg());
+
+        self::assertSame(1, $next->stackDepth(), 'no session means no plugin catalog screen');
+        self::assertNotInstanceOf(AdminPluginCatalogScreen::class, $next->screen());
+        $toast = $this->runCmd($cmd);
+        self::assertInstanceOf(ShowToastMsg::class, $toast);
+        self::assertSame('The admin area needs an admin account.', $toast->message);
     }
 
     public function testOpenAdminSectionDashboardPushesTheDashboardScreenWithAFetch(): void
