@@ -729,6 +729,52 @@ final class PhotosScreenTest extends TestCase
         );
     }
 
+    // ---- image-layer release (screens-015) ------------------------------
+
+    public function testWindowChangeReleasesOffWindowImagePlacements(): void
+    {
+        // The prune law: a cursor move releases the shared-layer placements whose
+        // cards left the visible window; the keep-set is the visible cards' digests.
+        $port = $this->startCoverServer();
+        $loader = new PosterLoader(
+            Mosaic::sixel(),
+            null,
+            serverBaseUrl: static fn (): string => "http://127.0.0.1:{$port}",
+        );
+        $transport = (new FakeTransport())->json(200, $this->albumsEnvelope(30, null));
+        $screen = $this->screenWith($transport, $loader);
+        [$screen] = $screen->update($this->runBatch($screen->init())[0]);
+
+        // Hand-drive two landed covers so their digests are known. The same bytes
+        // at different cell footprints render to distinct images (dedupe keys on
+        // bytes), giving two independently releasable placements. The far card is
+        // the last materialized slot (20) — indices past the loaded window are
+        // skeletons with no card to attach.
+        $near = $this->await($loader->load("http://127.0.0.1:{$port}/poster.png", 14, 9));
+        $far = $this->await($loader->load("http://127.0.0.1:{$port}/poster.png", 16, 10));
+        self::assertNotNull($near->imageId);
+        self::assertNotNull($far->imageId);
+
+        [$screen] = $screen->update(new GridPosterLoadedMsg(0, $near->marker, $near->imageId, $near->digest));
+        self::assertArrayHasKey($near->imageId, $loader->imageLayer(), 'the cursor-cell placement is live');
+        [$screen] = $screen->update(new GridPosterLoadedMsg(20, $far->marker, $far->imageId, $far->digest));
+        self::assertArrayHasKey($far->imageId, $loader->imageLayer(), 'the tail-cell placement is live');
+
+        [$end] = $screen->update(new KeyMsg(KeyType::End));
+        self::assertSame(29, $end->grid()->cursorIndex());
+
+        self::assertArrayNotHasKey(
+            $near->imageId,
+            $loader->imageLayer(),
+            'the home-cell placement left the window and was released',
+        );
+        self::assertArrayHasKey(
+            $far->imageId,
+            $loader->imageLayer(),
+            'the in-window placement stays pinned by its card inside the overscan window',
+        );
+    }
+
     // ---- async Cmd runners (mirror BooksScreenTest) --------------------
 
     /** @return list<Msg> */

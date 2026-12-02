@@ -23,6 +23,7 @@ use Phlix\Console\I18n\ExceptionSentences;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Media\PosterCardFactory;
 use Phlix\Console\Media\PosterLoader;
+use SugarCraft\Image\ImageLayer;
 use Phlix\Console\Msg\CastRequestedMsg;
 use Phlix\Console\Msg\ChildPosterLoadedMsg;
 use Phlix\Console\Msg\ChildrenFailedMsg;
@@ -134,6 +135,8 @@ final class DetailScreen implements Breadcrumbed, Themed
 
     // Leaf mode.
     private ?string $heroAnsi = null;
+    /** The hero's image-layer window digest (overlay mode), for release. */
+    private ?string $heroDigest = null;
     private bool $playNotice = false;
     private int $synopsisScroll = 0;
     private ?MediaRatings $ratings = null;
@@ -151,6 +154,8 @@ final class DetailScreen implements Breadcrumbed, Themed
     private bool $childLoaded = false;
     /** @var array{0:int,1:int} the last child window requested (dedups fetches) */
     private array $childRequested = [0, -1];
+    /** @var array<int, string> digest by child index, for releaseAllExcept */
+    private array $childDigestByIndex = [];
 
     // Rendered synopsis markdown, and the [wrap width, overview] it was produced from.
     private ?string $synopsisCache = null;
@@ -210,7 +215,7 @@ final class DetailScreen implements Breadcrumbed, Themed
             return $this->onLoaded($msg->item);
         }
         if ($msg instanceof DetailPosterLoadedMsg) {
-            return [$this->withHero($msg->marker), null];
+            return [$this->withHero($msg->marker, $msg->digest), null];
         }
         if ($msg instanceof DetailFailedMsg) {
             return [$this->withError($msg->reason), null];
@@ -439,6 +444,16 @@ final class DetailScreen implements Breadcrumbed, Themed
         }
 
         if ($msg->type === KeyType::Escape) {
+            // Leaving tears down the art this screen tracked: the hero plus the
+            // child-grid posters (targeted releases — other screens' placements
+            // are untouched; cached card bytes re-place on the parent's next draw).
+            if ($this->heroDigest !== null) {
+                $this->posters->release($this->heroDigest);
+            }
+            foreach ($this->childDigestByIndex as $digest) {
+                $this->posters->release($digest);
+            }
+
             return [$this, Cmd::send(new NavigateBackMsg())];
         }
         if ($this->childGrid !== null) {
@@ -1041,7 +1056,7 @@ final class DetailScreen implements Breadcrumbed, Themed
 
         return Cmd::promise(fn () => $this->posters->load($fetchable, self::HERO_WIDTH, self::HERO_HEIGHT)->then(
             function (\Phlix\Console\Media\PosterLoadResult $result): Msg {
-                return new DetailPosterLoadedMsg($result->marker, $result->imageId);
+                return new DetailPosterLoadedMsg($result->marker, $result->imageId, $result->digest);
             },
             static fn (\Throwable $e): ?Msg => null, // a broken poster keeps the placeholder
         ));
@@ -1136,10 +1151,36 @@ final class DetailScreen implements Breadcrumbed, Themed
 
         $newCard = $this->acceptPoster($card, $marker, $imageId);
 
+        $digest = $this->digestForImage($imageId);
+
         $next = clone $this;
         $next->childGrid = $this->childGrid->withItem($index, $newCard);
+        $map = $this->childDigestByIndex;
+        if ($digest !== null) {
+            $map[$index] = $digest;
+        }
+        $next->childDigestByIndex = $map;
 
         return $next;
+    }
+
+    /**
+     * The window digest a child poster's placement currently carries. ChildPosterLoadedMsg
+     * has no digest field (unlike the grid messages), so recover it from the shared
+     * layer by imageId — same bytes and cell footprint the loader tracked there.
+     */
+    private function digestForImage(?int $imageId): ?string
+    {
+        if ($imageId === null) {
+            return null;
+        }
+
+        $placement = $this->posters->imageLayer()[$imageId] ?? null;
+        if ($placement === null) {
+            return null;
+        }
+
+        return ImageLayer::digestFor($placement->bytes, $placement->widthCells, $placement->heightCells);
     }
 
     /**
@@ -1150,6 +1191,18 @@ final class DetailScreen implements Breadcrumbed, Themed
      */
     private function afterChildGridChange(PosterGrid $grid): array
     {
+        // Release child-grid image entries that left the visible window. The hero
+        // is on screen for the whole container visit, so its digest (when set)
+        // always joins the keep-set; child digests come from childDigestByIndex,
+        // populated by onChildPoster as loads land.
+        $digestsToKeep = $this->heroDigest !== null ? [$this->heroDigest] : [];
+        foreach (array_keys($grid->visibleCards(self::OVERSCAN)) as $index) {
+            if (isset($this->childDigestByIndex[$index])) {
+                $digestsToKeep[] = $this->childDigestByIndex[$index];
+            }
+        }
+        $this->posters->releaseAllExcept($digestsToKeep);
+
         [$start, $end] = $grid->visibleRange(self::OVERSCAN);
 
         $cmds = [];
@@ -1607,10 +1660,11 @@ final class DetailScreen implements Breadcrumbed, Themed
 
     // ---- immutable copies (clone-mutate) -------------------------------
 
-    private function withHero(string $ansi): self
+    private function withHero(string $ansi, ?string $digest = null): self
     {
         $next = clone $this;
         $next->heroAnsi = $ansi;
+        $next->heroDigest = $digest;
 
         return $next;
     }

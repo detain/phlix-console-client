@@ -80,6 +80,8 @@ final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
     private PosterGrid $grid;
     private bool $loaded = false;
     private int $generation = 0;
+    /** @var array<int, string> digest by item index, for releaseAllExcept */
+    private array $digestByIndex = [];
     /** @var array{0:int,1:int} the last absolute window requested (dedups fetches) */
     private array $requestedRange;
     private ?string $error = null;
@@ -125,7 +127,7 @@ final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
             return $this->onRange($msg->books, $msg->generation);
         }
         if ($msg instanceof GridPosterLoadedMsg) {
-            return [$this->onPoster($msg->index, $msg->ansi, $msg->imageId), null];
+            return [$this->onPoster($msg->index, $msg->ansi, $msg->imageId, $msg->digest), null];
         }
         if ($msg instanceof BooksFailedMsg) {
             // A failure that blocked the first load replaces the body; a transient
@@ -231,6 +233,18 @@ final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
      */
     private function afterGridChange(PosterGrid $grid): array
     {
+        // Release image layer entries that are no longer in the visible window.
+        // The keep-set is the loaded cards inside the overscan window (the seam's
+        // visibleCards — skeleton cells hold no art and pin nothing); their
+        // digests come from digestByIndex, populated by onPoster as loads land.
+        $digestsToKeep = [];
+        foreach (array_keys($grid->visibleCards(self::OVERSCAN)) as $index) {
+            if (isset($this->digestByIndex[$index])) {
+                $digestsToKeep[] = $this->digestByIndex[$index];
+            }
+        }
+        $this->posters->releaseAllExcept($digestsToKeep);
+
         [$start, $end] = $grid->visibleRange(self::OVERSCAN);
 
         $cmds = [];
@@ -271,14 +285,23 @@ final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         return [$next, $next->loadVisibleCovers($grid)];
     }
 
-    private function onPoster(int $index, string $ansi, ?int $imageId = null): self
+    private function onPoster(int $index, string $ansi, ?int $imageId = null, ?string $digest = null): self
     {
         $card = $this->grid->item($index);
         if ($card === null) {
             return $this;
         }
 
-        return $this->withGrid($this->grid->withItem($index, $this->acceptPoster($card, $ansi, $imageId)));
+        $newCard = $this->acceptPoster($card, $ansi, $imageId);
+
+        $next = clone $this;
+        $map = $this->digestByIndex;
+        if ($digest !== null) {
+            $map[$index] = $digest;
+        }
+        $next->digestByIndex = $map;
+
+        return $next->withGrid($this->grid->withItem($index, $newCard));
     }
 
     private function fetchRange(int $start, int $end): \Closure

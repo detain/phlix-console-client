@@ -79,6 +79,8 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
 
     private int $index;
     private ?string $imageAnsi = null;
+    /** The displayed image's image-layer window digest (overlay mode), for release. */
+    private ?string $imageDigest = null;
     private ?PhotoExif $exif = null;
     private bool $exifLoaded = false;
     private bool $showExif = false;
@@ -117,7 +119,12 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
             return $this->onResize($msg->cols, $msg->rows);
         }
         if ($msg instanceof PhotoImageLoadedMsg) {
-            return [$msg->generation === $this->gen ? $this->withImage($msg->ansi, $msg->imageId) : $this, null];
+            return [
+                $msg->generation === $this->gen
+                    ? $this->withImage($msg->ansi, $msg->imageId, $msg->digest)
+                    : $this,
+                null,
+            ];
         }
         if ($msg instanceof PhotoExifLoadedMsg) {
             return [$msg->generation === $this->gen ? $this->withExif($msg->exif) : $this, null];
@@ -164,7 +171,7 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
             $msg->type === KeyType::Right => $this->move(1),
             $msg->type === KeyType::Char && $msg->rune === 'i' => $this->toggleExif(),
             $msg->type === KeyType::Char && $msg->rune === 's' => $this->toggleSlideshow(),
-            $msg->type === KeyType::Escape => [$this, Cmd::send(new NavigateBackMsg())],
+            $msg->type === KeyType::Escape => $this->onLeave(),
             default => [$this, null],
         };
     }
@@ -188,9 +195,12 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
             return [$this, null];
         }
 
+        $this->releaseImage();
+
         $next = clone $this;
         $next->index = $new;
         $next->imageAnsi = null;
+        $next->imageDigest = null;
         $next->exif = null;
         $next->exifLoaded = false;
         $next->gen = $this->gen + 1;
@@ -216,10 +226,13 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
      */
     private function toggleExif(): array
     {
+        $this->releaseImage();
+
         $next = clone $this;
         $next->showExif = !$this->showExif;
         $next->gen = $this->gen + 1;
         $next->imageAnsi = null;
+        $next->imageDigest = null;
 
         return [$next, $this->batchOrNull($next->loadCmdList())];
     }
@@ -254,9 +267,12 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
             return [$this, $this->slideTickCmd($this->slideEpoch)];
         }
 
+        $this->releaseImage();
+
         $next = clone $this;
         $next->index = ($this->index + 1) % $count;
         $next->imageAnsi = null;
+        $next->imageDigest = null;
         $next->exif = null;
         $next->exifLoaded = false;
         $next->gen = $this->gen + 1;
@@ -271,6 +287,8 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
     /** @return array{self, ?\Closure} */
     private function onResize(int $cols, int $rows): array
     {
+        $this->releaseImage();
+
         $next = clone $this;
         $next->cols = $cols;
         $next->rows = $rows;
@@ -279,6 +297,7 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
         // — keeping the reload uniform).
         $next->gen = $this->gen + 1;
         $next->imageAnsi = null;
+        $next->imageDigest = null;
 
         return [$next, $this->batchOrNull($next->loadCmdList())];
     }
@@ -414,7 +433,33 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
 
     // ---- immutable copies (clone-mutate) -------------------------------
 
-    private function withImage(string $ansi, ?int $imageId = null): self
+    /**
+     * Release the placement tracked for the currently displayed image. The viewer
+     * holds exactly one image at a time, so a targeted release (never the
+     * window-wide releaseAllExcept the grid screens use) is the right tool: it
+     * cannot touch another screen's live art. Safe when untracked (already
+     * pruned elsewhere) — PosterLoader::release maps a stale digest to nothing.
+     */
+    private function releaseImage(): void
+    {
+        if ($this->imageDigest !== null) {
+            $this->posters->release($this->imageDigest);
+        }
+    }
+
+    /**
+     * Leaving the viewer: the displayed image's placement retires with it.
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function onLeave(): array
+    {
+        $this->releaseImage();
+
+        return [$this, Cmd::send(new NavigateBackMsg())];
+    }
+
+    private function withImage(string $ansi, ?int $imageId = null, ?string $digest = null): self
     {
         // Overlay modes embed a fresh marker block over the live layer image, sized
         // to the current layout (phlix-console-screens-014); the load-time block in
@@ -426,6 +471,7 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
 
         $next = clone $this;
         $next->imageAnsi = $body;
+        $next->imageDigest = $digest;
 
         return $next;
     }

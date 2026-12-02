@@ -655,6 +655,64 @@ final class PhotoViewerScreenTest extends TestCase
      * @param class-string<T> $class
      * @return T|null
      */
+    // ---- image-layer release (screens-015) ------------------------------
+
+    public function testPhotoChangeReleasesTheRetiredPlacement(): void
+    {
+        // The viewer holds exactly one image; navigating away retires its shared
+        // layer placement via a targeted release (never the grids' window prune).
+        $port = $this->startImageServer();
+        $loader = new PosterLoader(
+            Mosaic::sixel(),
+            null,
+            serverBaseUrl: static fn (): string => "http://127.0.0.1:{$port}",
+        );
+        $screen = $this->screen($this->album(3, "http://127.0.0.1:{$port}/f.png"), posters: $loader);
+
+        // Land one image under the current generation, digest from the real load.
+        $loaded = $this->await($loader->load("http://127.0.0.1:{$port}/f.png", 14, 9));
+        self::assertNotNull($loaded->digest);
+        [$shown] = $screen->update(
+            new PhotoImageLoadedMsg($screen->gen(), $loaded->marker, $loaded->imageId, $loaded->digest),
+        );
+        self::assertTrue($shown->hasImage());
+        self::assertArrayHasKey($loaded->imageId, $loader->imageLayer(), 'the displayed placement is live');
+
+        [$next] = $shown->update(new KeyMsg(KeyType::Right));
+        self::assertNotSame($shown->gen(), $next->gen(), 'navigation bumps the generation');
+        self::assertSame(
+            [],
+            $loader->imageLayer(),
+            'the retired photo placement was released on navigation',
+        );
+    }
+
+    public function testLeaveReleasesTheDisplayedPlacement(): void
+    {
+        // Escaping the viewer releases the image being displayed with it.
+        $port = $this->startImageServer();
+        $loader = new PosterLoader(
+            Mosaic::sixel(),
+            null,
+            serverBaseUrl: static fn (): string => "http://127.0.0.1:{$port}",
+        );
+        $screen = $this->screen($this->album(2, "http://127.0.0.1:{$port}/f.png"), posters: $loader);
+
+        $loaded = $this->await($loader->load("http://127.0.0.1:{$port}/f.png", 14, 9));
+        [$shown] = $screen->update(
+            new PhotoImageLoadedMsg($screen->gen(), $loaded->marker, $loaded->imageId, $loaded->digest),
+        );
+        self::assertArrayHasKey($loaded->imageId, $loader->imageLayer());
+
+        [, $cmd] = $shown->update(new KeyMsg(KeyType::Escape));
+        self::assertInstanceOf(
+            NavigateBackMsg::class,
+            $cmd?->__invoke(),
+            'Escape still pops the viewer',
+        );
+        self::assertSame([], $loader->imageLayer(), 'the displayed placement was released on leave');
+    }
+
     private function firstOf(array $msgs, string $class): ?Msg
     {
         foreach ($msgs as $msg) {

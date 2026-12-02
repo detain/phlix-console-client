@@ -22,12 +22,14 @@ use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Store\BooksStore;
 use Phlix\Console\Ui\Chrome;
 use SugarCraft\Core\Cmd;
+use SugarCraft\Core\ImageOverlay;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Core\SubscriptionCapable;
 use SugarCraft\Core\Util\Width;
+use SugarCraft\Image\ImageLayer;
 use SugarCraft\Style\Layout;
 use SugarCraft\Style\Style;
 
@@ -65,6 +67,8 @@ final class BookDetailScreen implements Breadcrumbed, Themed
     private bool $loaded = false;
     private ?string $error = null;
     private ?string $heroAnsi = null;
+    /** The hero's image-layer window digest (overlay mode), recovered at accept time, for release. */
+    private ?string $heroDigest = null;
     /** @var list<string> */
     private array $crumbs = [];
 
@@ -96,6 +100,12 @@ final class BookDetailScreen implements Breadcrumbed, Themed
         }
         if ($msg instanceof KeyMsg) {
             if ($msg->type === KeyType::Escape) {
+                // The hero is this screen's only placement; retire it on leave
+                // (targeted release — a stale digest maps to nothing, safe no-op).
+                if ($this->heroDigest !== null) {
+                    $this->posters->release($this->heroDigest);
+                }
+
                 return [$this, Cmd::send(new NavigateBackMsg())];
             }
 
@@ -105,7 +115,7 @@ final class BookDetailScreen implements Breadcrumbed, Themed
             return $this->onLoaded($msg->book);
         }
         if ($msg instanceof BookDetailPosterLoadedMsg) {
-            return [$this->withHero($msg->ansi), null];
+            return [$this->withHero($msg->ansi, $this->heroDigestFor($msg->ansi)), null];
         }
         if ($msg instanceof BookFailedMsg) {
             return [$this->withError($msg->reason), null];
@@ -229,12 +239,33 @@ final class BookDetailScreen implements Breadcrumbed, Themed
 
     // ---- immutable copies (clone-mutate) -------------------------------
 
-    private function withHero(string $ansi): self
+    private function withHero(string $ansi, ?string $digest = null): self
     {
         $next = clone $this;
         $next->heroAnsi = $ansi;
+        $next->heroDigest = $digest;
 
         return $next;
+    }
+
+    /**
+     * The window digest of the hero placement this marker points at. The poster
+     * message (built inside the load promise) carries only the marker, so the
+     * digest is recovered by matching the marker against the layer's
+     * deterministic blocks for the hero's fixed footprint. Inline mode (empty
+     * layer) or an already-evicted placement yields null: nothing to release.
+     */
+    private function heroDigestFor(string $marker): ?string
+    {
+        foreach ($this->posters->imageLayer() as $imageId => $placement) {
+            if (ImageOverlay::markerBlock($imageId, self::HERO_WIDTH, self::HERO_HEIGHT) !== $marker) {
+                continue;
+            }
+
+            return ImageLayer::digestFor($placement->bytes, $placement->widthCells, $placement->heightCells);
+        }
+
+        return null;
     }
 
     private function withError(string $error): self
