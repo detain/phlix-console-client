@@ -1031,6 +1031,39 @@ final class LibraryScreenTest extends TestCase
         self::assertInstanceOf(\Closure::class, $cmd, 'the facet toggle refetches');
     }
 
+    public function testClearInsideFilterModeRestoresDefaultsAndKeepsTheBarOpen(): void
+    {
+        // The filter-mode half of the dual-'c' fork (src/Screen/LibraryScreen.php
+        // :379-382): 'c' while the bar is open clears every filter, rebuilds the
+        // query from a default FilterBar, resets the grid, refetches, and stays
+        // in the bar — intercepted BEFORE the search-edit path could eat the key.
+        $transport = (new FakeTransport())
+            ->json(200, $this->pageResponse(0, 50, 200, 50))       // init: window
+            ->json(200, $this->letterIndexResponse())              // init: A–Z index
+            ->json(200, $this->pageResponse(0, 50, 200, 50))       // 'c' clear: window refetch (cache or transport)
+            ->json(200, $this->letterIndexResponse());             // 'c' clear: A–Z refetch — defaults are name-ascending
+
+        $screen = $this->initialized($transport);
+
+        [$filtering] = $screen->update(new KeyMsg(KeyType::Char, '/'));
+        [$onSort] = $filtering->update(new KeyMsg(KeyType::Tab));                    // focus Sort
+        [$sorted] = $onSort->update(new KeyMsg(KeyType::Right));                     // name → year (applies at once)
+        self::assertSame('year', $sorted->query()->sort, 'a sort applied inside the bar is what the clear must undo');
+
+        [$cleared, $cmd] = $sorted->update(new KeyMsg(KeyType::Char, 'c'));         // still filtering
+
+        self::assertNull($cleared->query()->sort, "'c' in the bar rebuilds the query from a default FilterBar");
+        self::assertNull($cleared->query()->search, 'the rebuilt query carries no search');
+        self::assertSame([], $cleared->query()->genres, 'the rebuilt query carries no genres');
+        self::assertFalse($cleared->isLoaded(), 'the clear resets the grid for the defaulted query');
+        self::assertSame('', $cleared->filterBar()->search, "'c' is intercepted before the search-box edit path");
+        self::assertTrue($cleared->isFiltering(), 'applyFilters clones the screen; the bar stays open');
+
+        self::assertInstanceOf(\Closure::class, $cmd, 'the clear refetches');
+        $types = array_map('get_class', $this->runBatch($cmd));
+        self::assertContains(MediaRangeLoadedMsg::class, $types, 'the refetch batch lands the defaulted window');
+    }
+
     public function testClearOutsideFilterModeReappliesTheUnfilteredQuery(): void
     {
         $transport = (new FakeTransport())
