@@ -105,6 +105,11 @@ final class SyncPlayService
     private ?SyncPlaySession $session = null;
     private ?SyncPlayGroup $currentRoom = null;
     private ?\Workerman\Connection\AsyncTcpConnection $wsConnection = null;
+    /**
+     * "Who am I" for this client: starts as the fabricated pre-join placeholder
+     * from {@see self::generateMemberId()} and becomes the server-stamped
+     * `your_id` the moment the first group_state ack adopts it (SPEC §9.2).
+     */
     private ?string $memberId = null;
     private ?string $memberName = null;
     private bool $isHost = false;
@@ -1079,6 +1084,27 @@ final class SyncPlayService
             return;
         }
 
+        // Identity adoption (SPEC §9.2, finding phlix-console-once-036): the
+        // server stamps `your_id` — the id THIS connection is known by —
+        // beside `group` on the create/join acks (phlix-server
+        // SyncPlayManager.php:1937/:1993 direct :8097 carrier; hub relay
+        // SyncPlayRelayWorker.php:2291-2294 per-connection uuid carrier).
+        // Host truth (`$hostId === $this->memberId` below) and the self-echo
+        // discrimination built on it are only meaningful against the
+        // server-stamped id, so the fabricated placeholder is replaced here —
+        // BEFORE the host eval, so the very ack that assigns identity also
+        // resolves it. Broadcast group_states carry no `your_id` (one frame
+        // cannot hold per-recipient identity): absent or non-string is not a
+        // signal and never reopens the adopted value, exactly like the
+        // @phlix/syncplay library's onIdentityMismatch law. Sanitized on
+        // storage per the C22/M-CONSOLE-33 ingest law — no raw server string
+        // enters service state; a hostile id that sanitizes to something the
+        // host frames never match just fails closed (isHost stays false).
+        $yourId = $message['your_id'] ?? null;
+        if (is_string($yourId) && $yourId !== '') {
+            $this->memberId = Sanitize::untrustedForDisplay($yourId);
+        }
+
         // Update room info.
         //
         // Ingest law (C22 lineage, M-CONSOLE-33): every server-sourced string
@@ -1320,7 +1346,15 @@ final class SyncPlayService
     }
 
     /**
-     * Generate a stable member ID for this client.
+     * Generate the PRE-JOIN PLACEHOLDER member id for this client.
+     *
+     * This id is only the claim the constructor stamps onto the very first
+     * GROUP_JOIN (the server ignores it for identity and re-derives from the
+     * authenticated connection — SPEC §9 item 1). The authoritative identity
+     * is the `your_id` the server echoes on the create/join group_state ack,
+     * adopted by {@see self::handleGroupState()} (SPEC §9.2, finding
+     * phlix-console-once-036); every host comparison and echo decision
+     * downstream runs against THAT value once the first ack lands.
      */
     private function generateMemberId(): string
     {
