@@ -191,6 +191,51 @@ final class SearchScreenTest extends TestCase
         self::assertNull($cmd);
     }
 
+    /**
+     * [review console__screens-031] Backspace deletes one VISIBLE grapheme,
+     * not one codepoint. The old mb_substr(...,0,-1) cut on 👨‍💻 (man+ZWJ+
+     * laptop = 3 codepoints, 1 glyph) left half a family and a dangling joiner
+     * on the first press. SearchScreen cuts with DisplayCells::backspace —
+     * the same splitter every Width path measures with, so the edit field and
+     * the grid never disagree on what one glyph is.
+     */
+    public function testBackspaceRemovesWholeGraphemeClusters(): void
+    {
+        $family = "\u{1F468}\u{200D}\u{1F4BB}"; // 👨‍💻 — 3 codepoints, 1 glyph
+
+        $screen = $this->screenWith(new FakeTransport());
+        [$screen] = $screen->update(new KeyMsg(KeyType::Char, $family));
+        self::assertSame($family, $screen->searchText(), 'one key puts the WHOLE cluster into the query');
+
+        [$screen, $cmd] = $screen->update(new KeyMsg(KeyType::Backspace));
+        self::assertSame('', $screen->searchText(), 'one press removes the whole family, not half of it');
+        self::assertInstanceOf(\Closure::class, $cmd, 'the removal still re-arms the debounce');
+    }
+
+    /**
+     * The same cut must not strand a lone combining mark or half a regional
+     * pair: code-point deletion on "e + U+0301" left the bare mark (renders
+     * as a floating accent), and on 🇧🇷 left U+1F1E7 alone (renders as a
+     * letter, not a flag). Deleting an ASCII tail first proves the cluster is
+     * atomic in either direction.
+     */
+    public function testBackspaceNeverStrandsCombiningMarksOrFlagHalves(): void
+    {
+        $screen = $this->screenWith(new FakeTransport());
+        [$screen] = $screen->update(new KeyMsg(KeyType::Char, "e\u{0301}"));
+        [$screen] = $screen->update(new KeyMsg(KeyType::Char, 'x'));
+        [$screen] = $screen->update(new KeyMsg(KeyType::Backspace));
+        self::assertSame("e\u{0301}", $screen->searchText(), 'the ASCII tail goes first; the accented cluster stays intact');
+
+        [$screen] = $screen->update(new KeyMsg(KeyType::Backspace));
+        self::assertSame('', $screen->searchText(), 'one more press takes the whole cluster — no lone combining mark');
+
+        $screen = $this->screenWith(new FakeTransport());
+        [$screen] = $screen->update(new KeyMsg(KeyType::Char, "\u{1F1E7}\u{1F1F7}")); // 🇧🇷
+        [$screen] = $screen->update(new KeyMsg(KeyType::Backspace));
+        self::assertSame('', $screen->searchText(), 'a regional-pair flag leaves whole, never as half a pair');
+    }
+
     public function testAuthErrorDuringSearchBecomesSessionExpired(): void
     {
         $screen = $this->screenWith((new FakeTransport())->fail(new \Phlix\Console\Api\AuthError('nope')));

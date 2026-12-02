@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Screen;
 
 use Phlix\Console\Api\Dto\Library;
+use Phlix\Console\Ui\DisplayCells;
 
 /**
  * A destructive library action that has been armed and is awaiting an inline
@@ -66,9 +67,13 @@ final readonly class LibraryPendingAction
      */
     public function withTyped(string $char): self
     {
-        // Only accumulate up to 6 characters ("delete" = 6 chars)
+        // Only accumulate up to 6 display cells ("delete" = 6 cells)
+        // [review console__screens-055]: codepoints under-count wide/combining
+        // input, so a 6-codepoint paste can bill far more cells than the
+        // confirm box reserves; the budget is billed in cells, the thing the
+        // grid actually spends.
         $next = $this->typed . $char;
 
-        return new self($this->action, $this->library, mb_strlen($next, 'UTF-8') > 6 ? $this->typed : $next);
+        return new self($this->action, $this->library, DisplayCells::string($next) > 6 ? $this->typed : $next);
     }
 }

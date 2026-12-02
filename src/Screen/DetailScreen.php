@@ -58,6 +58,7 @@ use Phlix\Console\Store\FavoritesStore;
 use Phlix\Console\Store\MediaRange;
 use Phlix\Console\Store\MediaStore;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\DisplayCells;
 use Phlix\Console\Ui\ListWindow;
 use Phlix\Console\Ui\RatingBadge;
 use Phlix\Console\Ui\Truncate;
@@ -1494,21 +1495,25 @@ final class DetailScreen implements Breadcrumbed, Themed
     /**
      * Extract a two-character initials abbreviation from a name.
      *
-     * Codepoint cuts (mb_substr) and codepoint case folding
-     * (mb_strtoupper), never byte substr()/strtoupper(): on UTF-8 names the
-     * byte pair split accented and non-Latin characters into mojibake tails,
-     * and byte strtoupper corrupts them outright (house idiom - see Truncate,
-     * FilterBar, SyncPlayModal).
+     * Grapheme-cluster cuts (DisplayCells::graphemes, the same splitter the
+     * search field's backspace uses [review console__screens-052]) and
+     * codepoint case folding (mb_strtoupper), never byte substr()/
+     * strtoupper(): on UTF-8 names the byte pair split accented and non-Latin
+     * characters into mojibake tails, and byte strtoupper corrupts them
+     * outright (house idiom - see Truncate, FilterBar, SyncPlayModal). The
+     * cut moved off mb_substr because codepoint slices still broke names
+     * whose first visible letter is a cluster: 👨‍💻 lost the laptop to a
+     * dangling ZWJ, e\u{0301} kept its accent without its letter.
      */
     private function initials(string $name): string
     {
         $trimmed = trim($name);
         $parts = preg_split('/\s+/', $trimmed);
         if ($parts === false || count($parts) === 1) {
-            return mb_strtoupper(mb_substr($trimmed, 0, 2, 'UTF-8'), 'UTF-8');
+            return mb_strtoupper(implode('', array_slice(DisplayCells::graphemes($trimmed), 0, 2)), 'UTF-8');
         }
-        $first = mb_substr($parts[count($parts) - 1], 0, 1, 'UTF-8');
-        $second = mb_substr($parts[0], 0, 1, 'UTF-8');
+        $first = DisplayCells::graphemes($parts[count($parts) - 1])[0] ?? '';
+        $second = DisplayCells::graphemes($parts[0])[0] ?? '';
 
         return mb_strtoupper($first . $second, 'UTF-8');
     }

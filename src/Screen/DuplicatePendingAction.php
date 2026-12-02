@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Screen;
 
 use Phlix\Console\Api\Dto\Library;
+use Phlix\Console\Ui\DisplayCells;
 
 /**
  * A destructive duplicate-merge action that has been armed and is awaiting a
@@ -60,8 +61,12 @@ final readonly class DuplicatePendingAction
     public function withTyped(string $char): self
     {
         $next = $this->typed . $char;
-        // Cap at the length of the primary name to prevent unbounded growth
-        if (mb_strlen($next, 'UTF-8') > mb_strlen($this->primaryName, 'UTF-8')) {
+        // Cap at the display-cell width of the primary name to prevent
+        // unbounded growth [review console__screens-055]: codepoints let a
+        // wide-char paste bill more cells than the status line reserves, and
+        // an honest prefix never exceeds the target's own cell count, so the
+        // exact-match confirmation path stays intact.
+        if (DisplayCells::string($next) > DisplayCells::string($this->primaryName)) {
             return $this;
         }
 

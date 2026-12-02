@@ -24,6 +24,7 @@ use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Store\MediaRange;
 use Phlix\Console\Store\MediaStore;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\DisplayCells;
 use Phlix\Console\Ui\Skeleton;
 use Phlix\Console\Ui\Truncate;
 use SugarCraft\Core\Cmd;
@@ -229,7 +230,12 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
                 : [$this, null];
         }
         if ($msg->type === KeyType::Backspace) {
-            return $this->searchText === '' ? [$this, null] : $this->editSearch(mb_substr($this->searchText, 0, -1));
+            // Grapheme delete [review console__screens-031]: mb_substr drops a
+            // CODEPOINT, so one press on 👨‍💻 left 👨‍ (a man, a dangling ZWJ) and
+            // on e\u{0301} left a bare combining mark. DisplayCells::backspace
+            // removes one visible cluster — the shared helper the shell group's
+            // FilterBar/SyncPlayModal siblings adopt.
+            return $this->searchText === '' ? [$this, null] : $this->editSearch(DisplayCells::backspace($this->searchText));
         }
         // Modifier-free typing only [review console__tuispec, M-CONSOLE-65]:
         // ctrl/alt combos carry commands, not text.

@@ -9,6 +9,8 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
+use Phlix\Console\Ui\DisplayCells;
+
 /**
  * An armed plugin-update action awaiting typed confirmation on the
  * AdminPluginUpdateScreen's status line. Immutable.
@@ -50,8 +52,11 @@ final readonly class PluginUpdatePendingAction
     public function withTyped(string $char): self
     {
         $next = $this->typed . $char;
-        // Cap at 6 ("update" = 6 chars)
-        if (mb_strlen($next, 'UTF-8') > 6) {
+        // Cap at 6 display cells ("update" = 6 cells)
+        // [review console__screens-055]: codepoints under-count wide/combining
+        // input, so a 6-codepoint paste can bill far more cells than the
+        // status line reserves.
+        if (DisplayCells::string($next) > 6) {
             return $this;
         }
 

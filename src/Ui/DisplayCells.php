@@ -80,4 +80,42 @@ final class DisplayCells
 
         return $out;
     }
+
+    /**
+     * Split $text into grapheme clusters.
+     *
+     * Walks the vendor's own {@see Width::nextCluster()}, the SAME splitter
+     * every Width truncation path uses (the E68 lesson: measure and cut must
+     * not disagree on segmentation). Input fields that cut with mb_substr()
+     * split emoji/ZWJ sequences and strand combining marks; anything editing
+     * user-typed text cuts through here instead.
+     *
+     * @return list<string>
+     */
+    public static function graphemes(string $text): array
+    {
+        $clusters = [];
+        $offset = 0;
+        $length = strlen($text);
+        while ($offset < $length) {
+            $cluster = Width::nextCluster($text, $offset);
+            $clusters[] = $cluster;
+            $offset += strlen($cluster);
+        }
+
+        return $clusters;
+    }
+
+    /**
+     * $text with its LAST grapheme cluster removed — the backspace every
+     * editing field should run. One press removes one visible glyph: a ZWJ
+     * family emoji leaves nothing, not half a family and a stray ZWJ.
+     */
+    public static function backspace(string $text): string
+    {
+        $clusters = self::graphemes($text);
+        array_pop($clusters);
+
+        return implode('', $clusters);
+    }
 }
