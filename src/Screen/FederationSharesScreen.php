@@ -71,6 +71,13 @@ final class FederationSharesScreen implements Model, Breadcrumbed, Themed, Loada
     /** Failed-load hint: names only keys the error state arms [CON-44]. */
     private const ERROR_HINT = 'r  retry      q/Esc  back';
 
+    /**
+     * [phlix-console-screens-006] Confirm word for the revoke gate — exactly
+     * 6 characters, the donor {@see PlaylistPendingAction} typing cap.
+     */
+    private const REVOKE_CONFIRM_WORD = 'revoke';
+    private const REVOKE_CONFIRM_CANCELLED = 'Revoke cancelled.';
+
     /** @var list<array<string, mixed>> */
     private array $items = [];
 
@@ -82,6 +89,19 @@ final class FederationSharesScreen implements Model, Breadcrumbed, Themed, Loada
 
     /** @var list<string> */
     private array $crumbs = [];
+
+    /**
+     * [phlix-console-screens-006] Typed-confirm gate for the irreversible `r`
+     * revoke, mirroring the {@see PlaylistPendingAction} donor (inline state —
+     * clone-mutate model, screen-local gate). Row snapshot at arm time so the
+     * prompt names exactly the share that will be removed.
+     *
+     * @var ?array{id: string, label: string}
+     */
+    private ?array $pendingRevoke = null;
+
+    /** Characters typed into the gate since it armed (donor caps at 6). */
+    private string $pendingRevokeTyped = '';
 
     public function __construct(
         private readonly HubClient $hub,
@@ -202,6 +222,14 @@ final class FederationSharesScreen implements Model, Breadcrumbed, Themed, Loada
     /** @return array{self, ?\Closure} */
     private function handleKey(KeyMsg $msg): array
     {
+        // [phlix-console-screens-006] While the revoke gate is armed it keeps the
+        // keyboard: Escape disarms (it must NOT navigate back), modifier-free
+        // typing feeds the confirm word, everything else is inert. Mirrors the
+        // PlaylistsScreen donor, which routes handleKey to the gate FIRST.
+        if ($this->pendingRevoke !== null) {
+            return $this->handleRevokeConfirmKey($msg);
+        }
+
         // [review console__docmaint m4] Escape is keyed by TYPE — the vendored
         // KeyMsg carries rune '' for it, so a rune-match arm could never fire
         // (and the original update() swallowed BOTH arms entirely).
@@ -225,21 +253,29 @@ final class FederationSharesScreen implements Model, Breadcrumbed, Themed, Loada
             return [$this->pending(), $this->fetchCmd()];
         }
 
+        // [phlix-console-screens-006] 'r' ARMS the typed-confirm gate instead of
+        // firing the irreversible DELETE on a single keystroke.
         if ($msg->type === KeyType::Char && $msg->rune === 'r') {
-            return $this->revokeSelected();
+            return $this->armRevoke();
         }
 
         return [$this, null];
     }
 
     /**
-     * Revoke the selected outgoing share. The verb is addressed by the row's
-     * `id` — the exact key hub getOutgoingShares emits for every row.
+     * [phlix-console-screens-006] Arm the typed-confirm gate for the selected
+     * share. Busy guard first: while a load/re-read is in flight the
+     * irreversible action is inert. The verb stays addressed by the row's `id`
+     * — the exact key hub getOutgoingShares emits for every row.
      *
      * @return array{self, ?\Closure}
      */
-    private function revokeSelected(): array
+    private function armRevoke(): array
     {
+        if ($this->loading) {
+            return [$this, null];
+        }
+
         if ($this->selectedIndex < 0 || $this->selectedIndex >= count($this->items)) {
             return [$this, null];
         }
@@ -250,8 +286,55 @@ final class FederationSharesScreen implements Model, Breadcrumbed, Themed, Loada
             return [$this, null];
         }
 
-        // Hub truth (revokeOutgoingShare): success is 204 with NO body, so the
-        // resolved string is always '' — the screen supplies its own sentence.
+        $label = Coerce::str($item['library_name'] ?? $item['library_id'] ?? $id);
+
+        return [$this->withPendingRevoke(['id' => $id, 'label' => $label], ''), null];
+    }
+
+    /**
+     * Keyboard while the gate is armed: Escape disarms (it must NOT navigate
+     * back), modifier-free typing feeds the confirm word under the donor's
+     * frozen-prefix cap, everything else is inert.
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function handleRevokeConfirmKey(KeyMsg $msg): array
+    {
+        if ($msg->type === KeyType::Escape) {
+            return [$this->withPendingRevoke(null, ''), Cmd::send(ShowToastMsg::info(self::REVOKE_CONFIRM_CANCELLED))];
+        }
+
+        if ($msg->type !== KeyType::Char || $msg->rune === '' || $msg->ctrl || $msg->alt) {
+            return [$this, null];
+        }
+
+        $next = $this->pendingRevokeTyped . $msg->rune;
+        if (mb_strlen($next, 'UTF-8') > mb_strlen(self::REVOKE_CONFIRM_WORD, 'UTF-8')) {
+            $next = $this->pendingRevokeTyped;
+        }
+
+        if ($next !== self::REVOKE_CONFIRM_WORD) {
+            return [$this->withPendingRevoke($this->pendingRevoke, $next), null];
+        }
+
+        return $this->executeRevoke();
+    }
+
+    /**
+     * The confirmed revoke: flip to the in-flight frame (spinner up, gate
+     * closed) BEFORE firing the DELETE; the promise resolves to the same
+     * FederationShareActionDoneMsg('revoked') the pre-gate path emitted. Hub
+     * truth: success is 204 with NO body, so the screen supplies its sentence.
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function executeRevoke(): array
+    {
+        $id = (string) ($this->pendingRevoke['id'] ?? '');
+        $next = $this->pending();
+        $next->pendingRevoke = null;
+        $next->pendingRevokeTyped = '';
+
         $promise = $this->hub->removeShare($id)->then(
             static fn (): Msg => new FederationShareActionDoneMsg('revoked'),
             static fn (\Throwable $e): Msg => new FederationSharesFailedMsg(
@@ -259,7 +342,19 @@ final class FederationSharesScreen implements Model, Breadcrumbed, Themed, Loada
             ),
         );
 
-        return [$this, Cmd::promise(static fn (): PromiseInterface => $promise)];
+        return [$next, Cmd::promise(static fn (): PromiseInterface => $promise)];
+    }
+
+    /**
+     * @param ?array{id: string, label: string} $pending
+     */
+    private function withPendingRevoke(?array $pending, string $typed): self
+    {
+        $next = clone $this;
+        $next->pendingRevoke = $pending;
+        $next->pendingRevokeTyped = $typed;
+
+        return $next;
     }
 
     // ---- rendering ---------------------------------------------------------
@@ -283,6 +378,18 @@ final class FederationSharesScreen implements Model, Breadcrumbed, Themed, Loada
         foreach ($this->items as $i => $item) {
             $prefix = $i === $this->selectedIndex ? '▶ ' : '  ';
             $lines[] = $prefix . $this->renderRow($item);
+        }
+
+        // [phlix-console-screens-006] Armed gate: donor-shaped prompt header,
+        // the list still visible behind it, Esc: Cancel footer. Each physical
+        // line is short enough that Chrome::frame never wraps mid-prompt.
+        if ($this->pendingRevoke !== null) {
+            $prompt = "\n\n  ⚠ REVOKE outgoing share '{$this->pendingRevoke['label']}'?\n"
+                . "  This action cannot be undone.\n"
+                . "  Type 'revoke' to confirm: {$this->pendingRevokeTyped}";
+            $cancelHint = "\n  Esc: Cancel";
+
+            return $prompt . implode("\n", $lines) . $cancelHint;
         }
 
         return "\n\n" . implode("\n", $lines);

@@ -67,6 +67,13 @@ final class InviteLinksScreen implements Model, Breadcrumbed, Themed, Loadable, 
     /** Failed-load hint: names only keys the error state arms [CON-44]. */
     private const ERROR_HINT = 'r  retry      Esc  back';
 
+    /**
+     * [phlix-console-screens-006] Confirm word for the revoke gate — exactly
+     * 6 characters, the donor {@see PlaylistPendingAction} typing cap.
+     */
+    private const REVOKE_CONFIRM_WORD = 'revoke';
+    private const REVOKE_CONFIRM_CANCELLED = 'Revoke cancelled.';
+
     /** @var list<array<string, mixed>> */
     private array $items = [];
 
@@ -78,6 +85,20 @@ final class InviteLinksScreen implements Model, Breadcrumbed, Themed, Loadable, 
 
     /** @var list<string> */
     private array $crumbs = [];
+
+    /**
+     * [phlix-console-screens-006] Typed-confirm gate for the irreversible `r`
+     * revoke, mirroring the {@see PlaylistPendingAction} donor. The state lives
+     * inline — this screen is a clone-mutate model and the gate is screen-local.
+     * Null means disarmed; the row snapshot (id + display label) is taken at
+     * arm time so the prompt always names what will actually be revoked.
+     *
+     * @var ?array{id: string, label: string}
+     */
+    private ?array $pendingRevoke = null;
+
+    /** Characters typed into the gate since it armed (donor caps at 6). */
+    private string $pendingRevokeTyped = '';
 
     public function __construct(
         private readonly HubClient $hub,
@@ -208,6 +229,14 @@ final class InviteLinksScreen implements Model, Breadcrumbed, Themed, Loadable, 
     /** @return array{self, ?\Closure} */
     private function handleKey(KeyMsg $msg): array
     {
+        // [phlix-console-screens-006] While the revoke gate is armed it keeps the
+        // keyboard: Escape disarms (it must NOT navigate back), modifier-free
+        // typing feeds the confirm word, everything else is inert. Mirrors the
+        // PlaylistsScreen donor, which routes handleKey to the gate FIRST.
+        if ($this->pendingRevoke !== null) {
+            return $this->handleRevokeConfirmKey($msg);
+        }
+
         // [review console__docmaint m4] Escape is keyed by TYPE — the vendored
         // KeyMsg carries rune '' for it, so the old rune-match arm never fired.
         if (
@@ -243,8 +272,11 @@ final class InviteLinksScreen implements Model, Breadcrumbed, Themed, Loadable, 
             return [$this, $this->createCmd()];
         }
 
+        // [phlix-console-screens-006] 'r' ARMS the typed-confirm gate instead of
+        // firing the irreversible DELETE on a single keystroke; the network call
+        // now happens only after the operator types 'revoke' (executeRevoke()).
         if ($msg->type === KeyType::Char && $msg->rune === 'r') {
-            return $this->revokeSelected();
+            return $this->armRevoke();
         }
 
         return [$this, null];
@@ -311,9 +343,22 @@ final class InviteLinksScreen implements Model, Breadcrumbed, Themed, Loadable, 
         return $promise;
     }
 
-    /** @return array{self, ?\Closure} */
-    private function revokeSelected(): array
+    /**
+     * [phlix-console-screens-006] Arm the typed-confirm gate for the selected
+     * row. Busy guard first: while a load/re-read mutation is in flight
+     * (`$this->loading`) the irreversible action is inert — this is the pin the
+     * donor test calls the in-flight guard. Row snapshot is taken here so the
+     * prompt, the DELETE and the typed word all bind to the same row even if
+     * keys arrive out of order.
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function armRevoke(): array
     {
+        if ($this->loading) {
+            return [$this, null];
+        }
+
         if ($this->selectedIndex < 0 || $this->selectedIndex >= count($this->items)) {
             return [$this, null];
         }
@@ -324,6 +369,54 @@ final class InviteLinksScreen implements Model, Breadcrumbed, Themed, Loadable, 
             return [$this, null];
         }
 
+        return [$this->withPendingRevoke(['id' => $id, 'label' => Coerce::str($item['url'] ?? $id)], ''), null];
+    }
+
+    /**
+     * Keyboard while the gate is armed. Escape cancels (with a toast, like the
+     * donor's DELETE_CONFIRM_CANCELLED); modifier-free typing appends to the
+     * buffer under the donor's frozen-prefix cap — a key repeat overshooting
+     * 'revoke' keeps the buffer exactly where it was and never extends it.
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function handleRevokeConfirmKey(KeyMsg $msg): array
+    {
+        if ($msg->type === KeyType::Escape) {
+            return [$this->withPendingRevoke(null, ''), Cmd::send(ShowToastMsg::info(self::REVOKE_CONFIRM_CANCELLED))];
+        }
+
+        if ($msg->type !== KeyType::Char || $msg->rune === '' || $msg->ctrl || $msg->alt) {
+            return [$this, null];
+        }
+
+        $next = $this->pendingRevokeTyped . $msg->rune;
+        if (mb_strlen($next, 'UTF-8') > mb_strlen(self::REVOKE_CONFIRM_WORD, 'UTF-8')) {
+            $next = $this->pendingRevokeTyped;
+        }
+
+        if ($next !== self::REVOKE_CONFIRM_WORD) {
+            return [$this->withPendingRevoke($this->pendingRevoke, $next), null];
+        }
+
+        return $this->executeRevoke();
+    }
+
+    /**
+     * The confirmed revoke: flip to the in-flight frame (spinner up, gate
+     * closed) BEFORE firing the DELETE, then ride the same message ladder the
+     * pre-gate path used — InviteLinkRevokedMsg toasts + re-reads, a rejection
+     * lands on InviteLinksFailedMsg.
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function executeRevoke(): array
+    {
+        $id = (string) ($this->pendingRevoke['id'] ?? '');
+        $next = $this->pending();
+        $next->pendingRevoke = null;
+        $next->pendingRevokeTyped = '';
+
         $promise = $this->hub->revokeInvite($id)
             ->then(
                 static fn (): Msg => new InviteLinkRevokedMsg(),
@@ -332,7 +425,19 @@ final class InviteLinksScreen implements Model, Breadcrumbed, Themed, Loadable, 
                 ),
             );
 
-        return [$this, Cmd::promise(static fn (): PromiseInterface => $promise)];
+        return [$next, Cmd::promise(static fn (): PromiseInterface => $promise)];
+    }
+
+    /**
+     * @param ?array{id: string, label: string} $pending
+     */
+    private function withPendingRevoke(?array $pending, string $typed): self
+    {
+        $next = clone $this;
+        $next->pendingRevoke = $pending;
+        $next->pendingRevokeTyped = $typed;
+
+        return $next;
     }
 
     // ---- rendering ---------------------------------------------------------
@@ -356,6 +461,18 @@ final class InviteLinksScreen implements Model, Breadcrumbed, Themed, Loadable, 
         foreach ($this->items as $i => $item) {
             $prefix = $i === $this->selectedIndex ? '▶ ' : '  ';
             $lines[] = $prefix . $this->renderRow($item);
+        }
+
+        // [phlix-console-screens-006] Armed gate: donor-shaped prompt header,
+        // the list still visible behind it, Esc: Cancel footer. Each physical
+        // line is short enough that Chrome::frame never wraps mid-prompt.
+        if ($this->pendingRevoke !== null) {
+            $prompt = "\n\n  ⚠ REVOKE invite link '{$this->pendingRevoke['label']}'?\n"
+                . "  This action cannot be undone.\n"
+                . "  Type 'revoke' to confirm: {$this->pendingRevokeTyped}";
+            $cancelHint = "\n  Esc: Cancel";
+
+            return $prompt . implode("\n", $lines) . $cancelHint;
         }
 
         return "\n\n" . implode("\n", $lines);

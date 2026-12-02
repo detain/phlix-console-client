@@ -17,6 +17,7 @@ use Phlix\Console\Msg\AddServerMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\OpenServersMsg;
 use Phlix\Console\Msg\RemoveServerMsg;
+use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Msg\SwitchServerMsg;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\Theme;
@@ -74,6 +75,10 @@ final class ServersScreen implements Model, Themed, CapturesSlash
      * @param array<ServerEntry> $servers
      * @param ?Form $addForm the inline add-server form, or null in list mode;
      *                       while set, every key routes to {@see handleFormKey()}
+     * @param ?array{id: string, label: string, typed: string} $pendingRemove
+     *               [phlix-console-screens-006] typed-confirm gate for the
+     *               irreversible `r` remove (donor: {@see PlaylistPendingAction});
+     *               null means disarmed
      */
     public function __construct(
         public readonly array $servers,
@@ -84,8 +89,16 @@ final class ServersScreen implements Model, Themed, CapturesSlash
         public readonly int $cols = 80,
         public readonly int $rows = 24,
         public readonly ?Form $addForm = null,
+        public readonly ?array $pendingRemove = null,
     ) {
     }
+
+    /**
+     * [phlix-console-screens-006] Confirm word for the remove gate — exactly 6
+     * characters, the donor {@see PlaylistPendingAction} typing cap.
+     */
+    private const REMOVE_CONFIRM_WORD = 'remove';
+    private const REMOVE_CONFIRM_CANCELLED = 'Remove cancelled.';
 
     /**
      * @param array<ServerEntry> $servers
@@ -116,6 +129,7 @@ final class ServersScreen implements Model, Themed, CapturesSlash
                 $msg->cols,
                 $msg->rows,
                 $this->addForm,
+                $this->pendingRemove,
             ), null];
         }
 
@@ -133,6 +147,12 @@ final class ServersScreen implements Model, Themed, CapturesSlash
         // including Esc, which cancels the form instead of popping the screen.
         if ($this->addForm !== null) {
             return $this->handleFormKey($msg, $this->addForm);
+        }
+
+        // [phlix-console-screens-006] The remove gate keeps the keyboard while
+        // armed (donor order): Escape disarms, typing feeds the confirm word.
+        if ($this->pendingRemove !== null) {
+            return $this->handleRemoveConfirmKey($msg);
         }
 
         // Esc → navigate back
@@ -227,39 +247,118 @@ final class ServersScreen implements Model, Themed, CapturesSlash
             ];
         }
 
-        // 'r' → remove selected server (only if not the active one, and only if there are servers)
+        // [phlix-console-screens-006] 'r' → ARM the typed-confirm gate for the
+        // selected server. Removing a server drops its stored credentials and
+        // best-effort revokes the session on the host (App::onServerRemove) —
+        // irreversible over the wire, so it no longer fires on one keystroke.
+        // Busy guard: while a refresh is in flight the gate cannot arm.
         if ($msg->type === KeyType::Char && $msg->rune === 'r' && !$msg->ctrl) {
-            if (isset($this->servers[$this->selectedIndex])) {
-                $server = $this->servers[$this->selectedIndex];
-
-                // Don't allow removing the active server
-                if ($server->id === $this->activeServerId) {
-                    return [new self(
-                        $this->servers,
-                        $this->activeServerId,
-                        $this->selectedIndex,
-                        false,
-                        self::CANNOT_REMOVE_ACTIVE,
-                        $this->cols,
-                        $this->rows,
-                    ), null];
-                }
-
-                return [new self(
-                    $this->servers,
-                    $this->activeServerId,
-                    $this->selectedIndex,
-                    false,
-                    null,
-                    $this->cols,
-                    $this->rows,
-                ), Cmd::send(new RemoveServerMsg($server->id))];
-            }
-
-            return [$this, null];
+            return $this->armRemove();
         }
 
         return [$this, null];
+    }
+
+    /**
+     * @return array{self, ?\Closure}
+     */
+    private function armRemove(): array
+    {
+        if ($this->loading || !isset($this->servers[$this->selectedIndex])) {
+            return [$this, null];
+        }
+
+        $server = $this->servers[$this->selectedIndex];
+
+        // The active-server refusal stays immediate: it never mutates, so it
+        // needs no gate (and pinning it here keeps the pre-existing law).
+        if ($server->id === $this->activeServerId) {
+            return [new self(
+                $this->servers,
+                $this->activeServerId,
+                $this->selectedIndex,
+                false,
+                self::CANNOT_REMOVE_ACTIVE,
+                $this->cols,
+                $this->rows,
+            ), null];
+        }
+
+        return [new self(
+            $this->servers,
+            $this->activeServerId,
+            $this->selectedIndex,
+            $this->loading,
+            $this->error,
+            $this->cols,
+            $this->rows,
+            null,
+            ['id' => $server->id, 'label' => $server->label, 'typed' => ''],
+        ), null];
+    }
+
+    /**
+     * Keyboard while the remove gate is armed: Escape disarms (never pops the
+     * screen), modifier-free typing feeds the confirm word under the donor's
+     * frozen-prefix cap, everything else is inert.
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function handleRemoveConfirmKey(KeyMsg $msg): array
+    {
+        $pending = $this->pendingRemove;
+        if ($pending === null) {
+            return [$this, null];
+        }
+
+        if ($msg->type === KeyType::Escape) {
+            return [$this->withPendingRemove(null), Cmd::send(ShowToastMsg::info(self::REMOVE_CONFIRM_CANCELLED))];
+        }
+
+        if ($msg->type !== KeyType::Char || $msg->rune === '' || $msg->ctrl || $msg->alt) {
+            return [$this, null];
+        }
+
+        $typed = $pending['typed'] . $msg->rune;
+        if (mb_strlen($typed, 'UTF-8') > mb_strlen(self::REMOVE_CONFIRM_WORD, 'UTF-8')) {
+            $typed = $pending['typed'];
+        }
+
+        if ($typed !== self::REMOVE_CONFIRM_WORD) {
+            return [$this->withPendingRemove(['id' => $pending['id'], 'label' => $pending['label'], 'typed' => $typed]), null];
+        }
+
+        // Confirmed: flip to the in-flight (loading) frame with the gate closed
+        // BEFORE dispatching RemoveServerMsg — the donor's working() shape.
+        return [new self(
+            $this->servers,
+            $this->activeServerId,
+            $this->selectedIndex,
+            true,
+            null,
+            $this->cols,
+            $this->rows,
+            null,
+            null,
+        ), Cmd::send(new RemoveServerMsg($pending['id']))];
+    }
+
+    /**
+     * @param ?array{id: string, label: string, typed: string} $pending
+     */
+    private function withPendingRemove(?array $pending): self
+    {
+        return new self(
+            $this->servers,
+            $this->activeServerId,
+            $this->selectedIndex,
+            $this->loading,
+            $this->error,
+            $this->cols,
+            $this->rows,
+            null,
+            $pending,
+        );
     }
 
     /**
@@ -458,6 +557,14 @@ final class ServersScreen implements Model, Themed, CapturesSlash
         }
 
         $body = implode("\n", $lines);
+
+        // [phlix-console-screens-006] Armed remove gate — donor-shaped prompt
+        // appended under the list, with the Esc: Cancel footer.
+        if ($this->pendingRemove !== null) {
+            $body .= "\n\n  ⚠ REMOVE server '{$this->pendingRemove['label']}'? This action cannot be undone.\n"
+                . "  Type 'remove' to confirm: {$this->pendingRemove['typed']}\n"
+                . '  Esc: Cancel';
+        }
 
         return Chrome::frame(
             'Servers',

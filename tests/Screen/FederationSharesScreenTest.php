@@ -25,6 +25,7 @@ use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
+use SugarCraft\Core\Util\Ansi;
 
 /**
  * CU-006 [review console__uxdesign C2, console__docmaint m4] — the cure of the
@@ -231,7 +232,10 @@ final class FederationSharesScreenTest extends TestCase
             ->raw(204, '');
         $screen = $this->loaded($transport);
 
-        [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'r'));
+        // [phlix-console-screens-006] 'r' now ARMS the typed-confirm gate; the
+        // DELETE rides only after the confirm word is spelled out.
+        [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'r'));
+        [, $cmd] = $this->typeWords($armed, 'revoke');
         self::assertNotNull($cmd);
         $outcome = $cmd();
         self::assertInstanceOf(AsyncCmd::class, $outcome);
@@ -242,6 +246,112 @@ final class FederationSharesScreenTest extends TestCase
         self::assertSame('DELETE', $transport->lastRequest()['method']);
         self::assertStringContainsString('/library-shares/outgoing/os-1', $transport->lastRequest()['url']);
         self::assertSame('', $transport->lastRequest()['body'], 'revoke carries no request body');
+    }
+
+    public function testRevokeKeyArmsTheTypedConfirmGateWithoutTouchingTheHub(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->outgoingEnvelope($this->outgoingPayload()))
+            ->raw(204, '');
+        $screen = $this->loaded($transport);
+
+        [$armed, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'r'));
+
+        self::assertNull($cmd, 'the arm keystroke never reaches the hub');
+        self::assertSame(1, $transport->requestCount(), 'only the opening fetch has run');
+        $view = Ansi::strip($armed->view());
+        self::assertStringContainsString("REVOKE outgoing share 'Movies'", $view, 'the gate names the row it will delete');
+        self::assertStringContainsString("Type 'revoke' to confirm:", $view);
+        self::assertStringContainsString('This action cannot be undone', $view);
+    }
+
+    public function testEscapeThroughTheRevokeGateDisarmsWithoutLeavingTheScreen(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->outgoingEnvelope($this->outgoingPayload()))
+            ->raw(204, '');
+        $screen = $this->loaded($transport);
+        [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'r'));
+
+        [$disarmed, $cmd] = $armed->update(new KeyMsg(KeyType::Escape));
+
+        self::assertStringNotContainsString("Type 'revoke' to confirm", Ansi::strip($disarmed->view()), 'the gate is closed');
+        self::assertFalse($disarmed->isLoading(), 'the screen stays on the list — the Escape cancels, it does not pop');
+        self::assertNotNull($cmd);
+        self::assertInstanceOf(ShowToastMsg::class, $cmd(), 'with a cancel toast');
+        self::assertSame(1, $transport->requestCount());
+
+        [, $backCmd] = $disarmed->update(new KeyMsg(KeyType::Escape));
+        self::assertInstanceOf(NavigateBackMsg::class, $backCmd(), 'and the second Escape still leaves');
+    }
+
+    public function testRevokeGateFreezesAtSixCharsAgainstKeyRepeat(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->outgoingEnvelope($this->outgoingPayload()))
+            ->raw(204, '');
+        $screen = $this->loaded($transport);
+        [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'r'));
+
+        [$after, $cmd] = $this->typeWords($armed, 'revookxxxxx');
+
+        self::assertNull($cmd, 'a stuck-key stream never reaches the hub');
+        self::assertSame(1, $transport->requestCount());
+        $view = Ansi::strip($after->view());
+        self::assertStringContainsString("confirm: revook", $view, 'the echo freezes at six characters');
+        self::assertStringNotContainsString("confirm: revookx", $view, 'overshoot is dropped, never appended');
+    }
+
+    public function testConfirmedShareRevokeFlipsTheBusyFrameAndClosesTheGate(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->outgoingEnvelope($this->outgoingPayload()))
+            ->raw(204, '');
+        $screen = $this->loaded($transport);
+        [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'r'));
+
+        [$inFlight, $cmd] = $this->typeWords($armed, 'revoke');
+
+        self::assertTrue($inFlight->isLoading(), 'execute flips the screen to loading');
+        self::assertStringNotContainsString('REVOKE outgoing share', Ansi::strip($inFlight->view()), 'and closes the gate');
+
+        // A second 'r' while the DELETE is in flight must be inert (no double send).
+        [$alsoInert, $secondCmd] = $inFlight->update(new KeyMsg(KeyType::Char, 'r'));
+        self::assertNull($secondCmd, 'the busy guard swallows a re-arm mid-flight');
+        self::assertSame(2, $transport->requestCount(), 'GET + one DELETE, nothing more');
+
+        $outcome = $cmd();
+        self::assertInstanceOf(AsyncCmd::class, $outcome);
+        $msg = $this->await($outcome->promise);
+        self::assertInstanceOf(FederationShareActionDoneMsg::class, $msg);
+        self::assertSame(2, $transport->requestCount());
+    }
+
+    public function testRevokeDuringLoadingIsInertBusyGuard(): void
+    {
+        $transport = (new FakeTransport())->json(200, $this->outgoingEnvelope($this->outgoingPayload()));
+        $screen = $this->screenWith($transport);
+
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'r'));
+
+        self::assertNull($cmd, 'revoke cannot fire against a not-yet-loaded (stale) row set');
+        self::assertSame(0, $transport->requestCount());
+    }
+
+    /**
+     * Feed the confirm word one rune at a time (the way the real input pump
+     * delivers it); returns the screen after the LAST rune plus its command.
+     *
+     * @return array{0: FederationSharesScreen, 1: ?\Closure}
+     */
+    private function typeWords(FederationSharesScreen $screen, string $word): array
+    {
+        $cmd = null;
+        foreach (mb_str_split($word) as $rune) {
+            [$screen, $cmd] = $screen->update(new KeyMsg(KeyType::Char, $rune));
+        }
+
+        return [$screen, $cmd];
     }
 
     public function testDoneMsgToastsAndReReadsTheServerList(): void

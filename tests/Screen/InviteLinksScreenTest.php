@@ -26,6 +26,7 @@ use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
+use SugarCraft\Core\Util\Ansi;
 
 /**
  * M-CONSOLE-36 contract for InviteLinksScreen: hub work rides the OUTER
@@ -349,6 +350,8 @@ final class InviteLinksScreenTest extends TestCase
 
     public function testRevokeKeyResolvesTheRevokedMsgAndFailureMapsToFailedMsg(): void
     {
+        // [phlix-console-screens-006] 'r' only ARMS the typed-confirm gate; the
+        // DELETE fires once 'revoke' is spelled out.
         $transport = (new FakeTransport())
             ->json(200, $this->linksEnvelope($this->linksPayload()))
             ->raw(204, '') // hub DELETE answers 204 with NO body [review w01L2console m2]
@@ -356,19 +359,150 @@ final class InviteLinksScreenTest extends TestCase
             ->fail(new \RuntimeException('gone'));
         $screen = $this->loaded($transport);
 
-        [, $revokeCmd] = $screen->update(new KeyMsg(KeyType::Char, 'r'));
+        [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'r'));
+        [, $revokeCmd] = $this->typeWords($armed, 'revoke');
         $revoked = $this->runCmd($revokeCmd);
         self::assertInstanceOf(InviteLinkRevokedMsg::class, $revoked);
         self::assertSame('DELETE', $transport->lastRequest()['method']);
         self::assertStringContainsString('/api/v1/me/invite-links/inv-1', $transport->lastRequest()['url']);
 
         $retryScreen = $this->loaded($transport);
-        [, $failCmd] = $retryScreen->update(new KeyMsg(KeyType::Char, 'r'));
+        [$armed] = $retryScreen->update(new KeyMsg(KeyType::Char, 'r'));
+        [, $failCmd] = $this->typeWords($armed, 'revoke');
         $failed = $this->runCmd($failCmd);
         self::assertInstanceOf(InviteLinksFailedMsg::class, $failed);
         // M11 cure flip: raw revoke-failure tail no longer crosses into display.
         self::assertStringContainsString('Could not reach the server', $failed->message);
         self::assertStringNotContainsString('gone', $failed->message);
+    }
+
+    /**
+     * [phlix-console-screens-006] The irreversible revoke is gated: a bare 'r'
+     * must render the donor prompt and issue ZERO network requests until the
+     * confirm word is typed.
+     */
+    public function testRevokeKeyArmsTheTypedConfirmGateWithoutTouchingTheHub(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->linksEnvelope($this->linksPayload()))
+            ->raw(204, '');
+        $screen = $this->loaded($transport);
+
+        [$armed, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'r'));
+
+        self::assertNull($cmd, 'arming must not fire the DELETE');
+        self::assertCount(1, $transport->requests, 'only the initial load crossed the wire');
+        $view = Ansi::strip($armed->view());
+        self::assertStringContainsString("REVOKE invite link 'https://hub/accept-invite/ABCD'", $view, 'the prompt names the snapshot row');
+        self::assertStringContainsString("Type 'revoke' to confirm:", $view);
+        self::assertStringContainsString('This action cannot be undone', $view);
+    }
+
+    /**
+     * @return array{0: \Phlix\Console\Screen\InviteLinksScreen, 1: ?\Closure}
+     */
+    private function typeWords(\Phlix\Console\Screen\InviteLinksScreen $screen, string $word): array
+    {
+        $cmd = null;
+        foreach (mb_str_split($word) as $rune) {
+            [$screen, $cmd] = $screen->update(new KeyMsg(KeyType::Char, $rune));
+        }
+
+        return [$screen, $cmd];
+    }
+
+    public function testEscapeThroughTheInviteRevokeGateDisarmsWithoutLeavingTheScreen(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->linksEnvelope($this->linksPayload()))
+            ->raw(204, '');
+        $screen = $this->loaded($transport);
+
+        [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'r'));
+        [$after, $cmd] = $armed->update(new KeyMsg(KeyType::Escape));
+
+        self::assertStringNotContainsString("Type 'revoke' to confirm", Ansi::strip($after->view()), 'the gate is closed');
+        self::assertFalse($after->isLoading(), 'but the screen stays on the list — no busy frame, no pop');
+        self::assertInstanceOf(ShowToastMsg::class, $cmd(), 'with a cancel toast');
+        self::assertCount(1, $transport->requests, 'Escape never fired the DELETE');
+
+        // ...and the keyboard is returned to the screen: Escape now pops.
+        [, $backCmd] = $after->update(new KeyMsg(KeyType::Escape));
+        self::assertInstanceOf(NavigateBackMsg::class, $backCmd(), 'disarmed, Escape routes back');
+    }
+
+    public function testWrongTypedWordKeepsTheInviteGateArmedInertly(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->linksEnvelope($this->linksPayload()))
+            ->raw(204, '');
+        $screen = $this->loaded($transport);
+
+        [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'r'));
+        [$wrong, $cmd] = $this->typeWords($armed, 'delete');
+
+        self::assertNull($cmd);
+        self::assertCount(1, $transport->requests, 'no DELETE for the wrong word');
+        self::assertStringContainsString("confirm: de", Ansi::strip($wrong->view()), 'the gate echoes what was typed');
+    }
+
+    public function testInviteRevokeGateFreezesAtSixCharsAgainstKeyRepeat(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->linksEnvelope($this->linksPayload()))
+            ->raw(204, '');
+        $screen = $this->loaded($transport);
+
+        [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'r'));
+        // Hold the key past the buffer cap: a stuck rune stream must never grow
+        // the prompt, and a near-miss word must never execute on overshoot.
+        [$after, $cmd] = $this->typeWords($armed, 'revookxxxxx');
+
+        self::assertNull($cmd, 'the frozen prefix never becomes the confirm word');
+        self::assertCount(1, $transport->requests);
+        $view = Ansi::strip($after->view());
+        self::assertStringContainsString("confirm: revook", $view, 'the echo freezes at six characters');
+        self::assertStringNotContainsString("confirm: revookx", $view, 'overshoot is dropped, never appended');
+    }
+
+    public function testConfirmedInviteRevokeFlipsTheBusyFrameAndClosesTheGate(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->linksEnvelope($this->linksPayload()))
+            ->raw(204, '');
+        $screen = $this->loaded($transport);
+
+        [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'r'));
+
+        // Busy guard while armed-with-spinner impossible; the real pin is the
+        // in-flight state right after confirm: executeRevoke flips loading
+        // BEFORE the promise settles.
+        [$inFlight, $cmd] = $this->typeWords($armed, 'revoke');
+
+        self::assertNotNull($cmd);
+        self::assertTrue($inFlight->isLoading(), 'execute flips the screen to loading');
+        self::assertStringNotContainsString('REVOKE invite link', Ansi::strip($inFlight->view()), 'and closes the gate');
+
+        [, $secondCmd] = $inFlight->update(new KeyMsg(KeyType::Char, 'r'));
+        self::assertNull($secondCmd, 'in-flight busy guard keeps the irreversible action inert');
+
+        $revoked = $this->runCmd($cmd);
+        self::assertInstanceOf(InviteLinkRevokedMsg::class, $revoked);
+        self::assertSame(2, $transport->requestCount(), 'load + exactly one DELETE — the repeat found no second target');
+    }
+
+    public function testRevokeDuringLoadingIsInertBusyGuard(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->linksEnvelope($this->linksPayload()))
+            ->raw(204, '');
+        // Fresh screen: loading=true, no rows landed yet — 'r' must not arm.
+        $screen = $this->screenWith($transport);
+
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'r'));
+
+        self::assertNull($cmd);
+        self::assertCount(0, $transport->requests, 'the gate never arms behind the spinner');
     }
 
     public function testRevokeWithoutLoadedLinksIsANoop(): void
