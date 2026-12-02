@@ -32,7 +32,6 @@ use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Core\SubscriptionCapable;
-use SugarCraft\Gallery\PosterCard;
 use SugarCraft\Gallery\PosterGrid;
 
 /**
@@ -115,9 +114,16 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         return $this->fetchRange(0, $this->initialWindowEnd());
     }
 
+    /**
+     * The first window is one full rows×cols screenful of cells plus overscan
+     * [review console__screens-021]: the old rows-only estimate covered roughly
+     * ONE COLUMN of a multi-column grid, so the first screen painted a sheet of
+     * skeleton cells. Same formula as {@see BooksScreen::initialWindowEnd()},
+     * derived from the grid's own geometry (which already knows the viewport).
+     */
     private function initialWindowEnd(): int
     {
-        return max(0, $this->viewportRows() - 1 + self::OVERSCAN);
+        return max(0, $this->grid->columns() * ($this->grid->visibleRows() + self::OVERSCAN) - 1);
     }
 
     /** @return array{self, ?\Closure} */
@@ -196,10 +202,15 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         }
         if ($msg->type === KeyType::Enter) {
             $album = $this->albums[$this->selected] ?? null;
+            if ($album !== null) {
+                return [$this, Cmd::send(new OpenPhotoAlbumMsg($album))];
+            }
 
-            return $album !== null
-                ? [$this, Cmd::send(new OpenPhotoAlbumMsg($album))]
-                : [$this, null];
+            // [review console__screens-021] Enter on a skeleton slot used to
+            // vanish; re-issue the covering window instead. When it lands, the
+            // next Enter opens (the store's flight ledger coalesces a duplicate
+            // window and a cached page settles at once).
+            return $this->fetchHoleWindow();
         }
 
         $grid = match ($msg->type) {
@@ -301,6 +312,35 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         return [$next, $this->fetchRange($start, $end)];
     }
 
+    /**
+     * Enter on an unloaded slot: fetch the window around the cursor, applying
+     * the same rewind bookkeeping as the scroll-driven fetch so a failure of
+     * this dispatch lands in the partial-error state with its exact window
+     * queued for 'r'. No-op while nothing is on grid (first load in flight,
+     * whole-frame error, or an empty library — an empty grid has no unloaded
+     * slot to rescue).
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function fetchHoleWindow(): array
+    {
+        $count = max($this->total, count($this->albums));
+        if (!$this->loaded || $count <= 0) {
+            return [$this, null];
+        }
+
+        $start = max(0, $this->selected - $this->fetchBehind());
+        $end = min($count - 1, $this->selected + $this->fetchAhead());
+
+        $next = clone $this;
+        $next->rewindTarget = [$start, $end] === $this->requestedRange
+            ? $this->rewindTarget
+            : $this->requestedRange;
+        $next->requestedRange = [$start, $end];
+
+        return [$next, $this->fetchRange($start, $end)];
+    }
+
     /** @return array{self, ?\Closure} */
     private function onResize(int $cols, int $rows): array
     {
@@ -317,8 +357,19 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
     // ---- data ----------------------------------------------------------
 
     /**
-     * The paged album list landed: splice albums in at their absolute indices
-     * and load the covers for the cells now on screen.
+     * The paged album list landed: splice the page's albums in at their absolute
+     * indices and load the covers for the cells now on screen.
+     *
+     * [review console__screens-009] Donor law from LibraryScreen::onRange: only
+     * the FIRST arrival of a result set resets the grid (fresh cards, cursor at
+     * top); a later page updates the total with withTotal(), which keeps the
+     * cached cards and preserves the cursor, then fills ONLY the indices that
+     * arrived. The old per-page `reset()` dropped the grid cursor to 0 while the
+     * screen kept its own selection — desyncing pointer from highlight — and
+     * rebuilt a card for every index, wiping decoded covers and re-queuing them
+     * for a fresh decode. Unloaded slots need no placeholder cards: the seam
+     * renders absent indices as skeleton cells (with the cursor surviving into
+     * them) on its own.
      *
      * @return array{self, ?\Closure}
      */
@@ -331,8 +382,10 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         // Splice albums in at their absolute indices.
         $next = clone $this;
         $next->albums = $this->albums;
+        $cards = [];
         foreach ($range->albums as $index => $album) {
             $next->albums[$index] = $album;
+            $cards[$index] = PhotoCardFactory::fromAlbum($album);
         }
         $next->total = $range->total;
         $next->loaded = true;
@@ -340,29 +393,20 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         $next->partialError = null;   // data on the wire: the partial disclosure is stale
         $next->retryWindow = null;    // ...and the queued hole (refetched or refetchable by scroll)
 
-        // Clamp selection to valid range.
         $count = $range->total > 0 ? $range->total : count($next->albums);
-        if ($count > 0 && $next->selected >= $count) {
-            $next->selected = $count - 1;
-        }
+
+        $grid = $this->loaded ? $this->grid->withTotal($count) : $this->grid->reset($count);
+        $next->grid = $grid->withItems($cards);
+
+        // The grid cursor owns the highlight: withTotal keeps (and clamps) it,
+        // reset parks it at the top. Re-anchor the selection to it so the two
+        // can never disagree about which cell the pointer is on.
+        $next->selected = $next->grid->cursorIndex();
 
         // Extend the requested window to cover what we now have loaded.
         $minIndex = $next->albums === [] ? 0 : min(array_keys($next->albums));
         $maxIndex = $next->albums === [] ? 0 : max(array_keys($next->albums));
         $next->requestedRange = [$minIndex, $maxIndex];
-
-        // Rebuild cards for loaded albums and load covers.
-        $cards = [];
-        for ($i = 0; $i < $count; $i++) {
-            if (array_key_exists($i, $next->albums)) {
-                $cards[$i] = PhotoCardFactory::fromAlbum($next->albums[$i]);
-            } else {
-                // For unloaded positions, create a blank card as placeholder.
-                // PosterGrid renders empty poster area for cards with no posterUrl.
-                $cards[$i] = new PosterCard('album-loading', '…');
-            }
-        }
-        $next->grid = $this->grid->reset($count)->withItems($cards);
 
         return [$next, $next->loadVisibleCovers($next->grid)];
     }

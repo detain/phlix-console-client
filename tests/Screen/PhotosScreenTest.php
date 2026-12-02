@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Tests\Screen;
 
 use Phlix\Console\Api\ApiClient;
+use Phlix\Console\Api\Dto\Photo;
 use Phlix\Console\Api\Dto\PhotoAlbum;
 use Phlix\Console\Media\PosterLoader;
 use Phlix\Console\Msg\GridPosterLoadedMsg;
@@ -43,7 +44,7 @@ final class PhotosScreenTest extends TestCase
         parent::tearDown();
     }
 
-    private function screenWith(FakeTransport $transport, ?PosterLoader $posters = null, string $base = 'https://srv'): PhotosScreen
+    private function screenWith(FakeTransport $transport, ?PosterLoader $posters = null, string $base = 'https://srv', int $cols = 120, int $rows = 40): PhotosScreen
     {
         $api = new ApiClient($base, $transport);
 
@@ -53,9 +54,20 @@ final class PhotosScreenTest extends TestCase
             $base,
             'lib-photos',
             'Photos',
-            cols: 120,
-            rows: 40,
+            cols: $cols,
+            rows: $rows,
         );
+    }
+
+    /**
+     * A PhotoAlbum DTO for direct range feeds. With $thumb set, the album's
+     * cover card is fillable (the seam can load its poster); without, coverless.
+     */
+    private function albumDto(string $id, ?string $thumb = null): PhotoAlbum
+    {
+        $cover = $thumb === null ? null : new Photo("{$id}-p0", "{$id}.jpg", $thumb, $thumb, null);
+
+        return new PhotoAlbum($id, '2026-06-01', 3, $cover, $cover === null ? [] : [$cover]);
     }
 
     /**
@@ -169,7 +181,14 @@ final class PhotosScreenTest extends TestCase
         self::assertSame(30, $loaded->grid()->total());
         self::assertSame('a0', $loaded->grid()->item(0)?->id);
         self::assertStringContainsString('30 albums', $loaded->view());
-        self::assertCount(30, $loaded->albums());
+        // [review console__screens-021] the first window is one rows×cols
+        // screenful plus an overscan row — computed off the grid's own geometry
+        // (at 120x40: 7 cols x (2 rows + 1) = 21), replacing the 30 the old
+        // rows-only estimate requested by mis-counting terminal rows as cells.
+        self::assertCount(
+            $loaded->grid()->columns() * ($loaded->grid()->visibleRows() + 1),
+            $loaded->albums(),
+        );
     }
 
     public function testTheCardTitleCarriesTheDateAndPhotoCount(): void
@@ -581,6 +600,119 @@ final class PhotosScreenTest extends TestCase
         $posterMsgs = array_filter($this->runBatch($coverCmd), static fn (Msg $m): bool => $m instanceof GridPosterLoadedMsg);
         self::assertEmpty($posterMsgs, 'a broken cover yields no poster');
         self::assertFalse($loaded->grid()->item(0)?->hasPoster());
+    }
+
+    // ---- grid window discipline [review console__screens-009/021] ------
+
+    public function testCursorSurvivesAPageLanding(): void
+    {
+        $screen = $this->screenWith((new FakeTransport())->pending());
+        [$loaded] = $screen->update(new PhotoRangeLoadedMsg(
+            new PhotoRange([0 => $this->albumDto('a0'), 1 => $this->albumDto('a1')], 5000),
+            0,
+        ));
+        [$atOne] = $loaded->update(new KeyMsg(KeyType::Right));
+        self::assertSame(1, $atOne->grid()->cursorIndex());
+
+        [$afterPage] = $atOne->update(new PhotoRangeLoadedMsg(
+            new PhotoRange([40 => $this->albumDto('a40'), 41 => $this->albumDto('a41')], 5000),
+            0,
+        ));
+
+        self::assertSame(1, $afterPage->grid()->cursorIndex(), 'a later page never drops the cursor to the top');
+        [, $enter] = $afterPage->update(new KeyMsg(KeyType::Enter));
+        $msg = $enter?->__invoke();
+        self::assertInstanceOf(OpenPhotoAlbumMsg::class, $msg, 'pointer and highlight still agree after the landing');
+        self::assertSame('a1', $msg->album->id);
+    }
+
+    public function testLaterPageKeepsLoadedCardsAndStampsNoPlaceholders(): void
+    {
+        $screen = $this->screenWith((new FakeTransport())->pending());
+        [$loaded] = $screen->update(new PhotoRangeLoadedMsg(
+            new PhotoRange([0 => $this->albumDto('a0'), 1 => $this->albumDto('a1')], 5000),
+            0,
+        ));
+        $card0 = $loaded->grid()->item(0);
+        self::assertNotNull($card0);
+
+        [$afterPage] = $loaded->update(new PhotoRangeLoadedMsg(
+            new PhotoRange([40 => $this->albumDto('a40'), 41 => $this->albumDto('a41')], 5000),
+            0,
+        ));
+
+        self::assertSame($card0, $afterPage->grid()->item(0), 'loaded cards survive a later page untouched (no rebuild)');
+        self::assertNull($afterPage->grid()->item(300), 'unloaded slots stay seam skeletons — no placeholder cards are stamped');
+        self::assertSame(5000, $afterPage->grid()->total(), 'the landing page still carries the total forward');
+    }
+
+    public function testLaterPageDoesNotReQueueLoadedCovers(): void
+    {
+        // Counter spy: how many cover loads a page landing (re)schedules. The
+        // old full rebuild blanked every card, so each page re-queued the
+        // visible covers for another decode; the withTotal window must schedule
+        // zero once the visible art is already attached.
+        $screen = $this->screenWith((new FakeTransport())->pending());
+        [$loaded] = $screen->update(new PhotoRangeLoadedMsg(
+            new PhotoRange([0 => $this->albumDto('a0', 'https://srv/t.png'), 1 => $this->albumDto('a1', 'https://srv/t.png')], 5000),
+            0,
+        ));
+        [$posted] = $loaded->update(new GridPosterLoadedMsg(0, '▀▀▀'));
+        [$posted] = $posted->update(new GridPosterLoadedMsg(1, '▄▄▄'));
+        self::assertTrue($posted->grid()->item(0)?->hasPoster());
+
+        [, $coverCmd] = $posted->update(new PhotoRangeLoadedMsg(
+            new PhotoRange([40 => $this->albumDto('a40'), 41 => $this->albumDto('a41')], 5000),
+            0,
+        ));
+
+        self::assertSame(0, $this->scheduledPosterLoads($coverCmd), 'a page landing schedules no re-decode of loaded covers');
+    }
+
+    public function testEnterOnUnloadedSlotFetchesItsWindow(): void
+    {
+        $transport = (new FakeTransport())->json(200, $this->albumsEnvelope(5, null));
+        $screen = $this->screenWith($transport);
+        // Land a SPARSE page: index 1 missing although the dedup window covers
+        // it — the cursor can walk onto the hole without arming any fetch.
+        [$loaded] = $screen->update(new PhotoRangeLoadedMsg(
+            new PhotoRange([0 => $this->albumDto('a0'), 2 => $this->albumDto('a2')], 5),
+            0,
+        ));
+        [$atHole] = $loaded->update(new KeyMsg(KeyType::Right));
+        self::assertSame(1, $atHole->grid()->cursorIndex());
+        self::assertArrayNotHasKey(1, $atHole->albums(), 'the cursor sits on an unloaded slot');
+
+        [, $cmd] = $atHole->update(new KeyMsg(KeyType::Enter));
+        self::assertNotNull($cmd, 'Enter on a skeleton slot re-issues its window instead of vanishing');
+
+        $msgs = $this->runBatch($cmd);
+        self::assertInstanceOf(PhotoRangeLoadedMsg::class, $msgs[0]);
+        [$filled] = $atHole->update($msgs[0]);
+        [, $enter] = $filled->update(new KeyMsg(KeyType::Enter));
+        $msg = $enter?->__invoke();
+        self::assertInstanceOf(OpenPhotoAlbumMsg::class, $msg, 'once the window lands, Enter opens the cursor album');
+        self::assertSame('a1', $msg->album->id);
+    }
+
+    public function testInitialWindowCoversARowByColumnScreenful(): void
+    {
+        // The screens-021 geometry: a tall, wide terminal where the old
+        // rows-only estimate under-covered the grid. The first window must
+        // span at least one full rows×cols screenful of cells.
+        $screen = $this->screenWith((new FakeTransport())->pending(), cols: 240, rows: 96);
+        $grid = $screen->grid();
+        self::assertGreaterThanOrEqual(2, $grid->columns(), 'premise: a multi-column grid');
+        self::assertGreaterThanOrEqual(2, $grid->visibleRows(), 'premise: a multi-row screen');
+
+        [$start, $end] = $screen->requestedRange();
+
+        self::assertSame(0, $start);
+        self::assertGreaterThanOrEqual(
+            $grid->columns() * $grid->visibleRows(),
+            $end + 1,
+            'the first window covers at least one full rows×cols screenful of cards',
+        );
     }
 
     // ---- async Cmd runners (mirror BooksScreenTest) --------------------
