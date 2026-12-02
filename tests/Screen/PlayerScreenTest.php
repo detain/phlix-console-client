@@ -50,13 +50,14 @@ final class PlayerScreenTest extends TestCase
 {
     private const STREAM = 'https://srv/media/m1/stream?exp=1&sig=abc';
 
-    private function item(?string $streamUrl = self::STREAM): MediaItem
+    private function item(?string $streamUrl = self::STREAM, bool $watched = false): MediaItem
     {
         return MediaItem::fromArray([
             'id' => 'm1',
             'name' => 'The Matrix',
             'type' => 'movie',
             'stream_url' => $streamUrl,
+            'watched' => $watched,
         ]);
     }
 
@@ -245,6 +246,7 @@ final class PlayerScreenTest extends TestCase
         int $cols = 80,
         int $rows = 24,
         ?FakeTransport $transport = null,
+        ?MediaItem $item = null,
     ): array {
         $decoder = new FakeDecoder($this->frames());
         $factory = function (string $url, int $c, int $r) use ($decoder, &$captured): Player {
@@ -256,7 +258,7 @@ final class PlayerScreenTest extends TestCase
         $transport ??= (new FakeTransport())->json(200, $this->markersResponse());
         $api = new ApiClient($base, $transport);
         $syncPlayService = new SyncPlayService($api);
-        $screen = new PlayerScreen($this->item($streamUrl), $base, $api, $factory, $syncPlayService, cols: $cols, rows: $rows);
+        $screen = new PlayerScreen($item ?? $this->item($streamUrl), $base, $api, $factory, $syncPlayService, cols: $cols, rows: $rows);
 
         return [$screen, $decoder];
     }
@@ -1622,29 +1624,36 @@ final class PlayerScreenTest extends TestCase
         self::assertFalse($screen->hasPrev(), 'no prev when episode not found');
     }
 
-    public function testPagedSiblings100PageSafetyCapStopsRecursion(): void
+    public function testPagedSiblingsBoundStopsThePageHunt(): void
     {
-        // The safety cap of 100 pages is a fallback to prevent infinite recursion.
-        // This test verifies the paging logic correctly handles many full pages.
-        // We use 2 full pages and look for ep350 which is NOT in any of them.
-        // The paging correctly continues through both pages, then stops when
-        // the third page returns 0 items (since we only queued 2 responses).
-
+        // playback-043: the season hunt is bounded at PlayerScreen's
+        // MAX_SIBLING_PAGES (16 pages) instead of walking every offset a long
+        // season could produce. Sixteen full pages are queued and the item is
+        // in none of them: the bound must end the hunt empty without ever
+        // reaching for another page.
         $fullPageItems = [];
         for ($i = 1; $i <= 100; $i++) {
             $fullPageItems[] = ['id' => 'ep' . $i, 'name' => 'Episode ' . $i, 'type' => 'episode', 'season_number' => 1, 'episode_number' => $i];
         }
 
-        $transport = $this->multiPageTransport('ep350', [
-            ['items' => $fullPageItems, 'total' => 10000],
-            ['items' => $fullPageItems, 'total' => 10000],
-        ]);
+        $pages = [];
+        for ($p = 0; $p < 16; $p++) {
+            $pages[] = ['items' => $fullPageItems, 'total' => 10000];
+        }
 
-        $screen = $this->episodeScreenWithParent('ep350', 'season-1', $transport);
+        $transport = $this->multiPageTransport('ep999999', $pages);
 
-        // ep350 is NOT in ep1-ep200, so it should not be found
-        self::assertFalse($screen->hasNext(), 'no next when episode not found (paging exhausted)');
-        self::assertFalse($screen->hasPrev(), 'no prev when episode not found (paging exhausted)');
+        $screen = $this->episodeScreenWithParent('ep999999', 'season-1', $transport);
+
+        // ep999999 is beyond the bound's 1,600-episode reach, so the queue
+        // gives up empty — the same shape as an exhausted season.
+        self::assertFalse($screen->hasNext(), 'no next when the page hunt hits its bound');
+        self::assertFalse($screen->hasPrev(), 'no prev when the page hunt hits its bound');
+
+        // Request-count pin: the three requests every open makes (markers,
+        // resume rail, playback) + exactly 16 season pages = 19. The old
+        // shape allowed a 100-page walk (103 requests) on this same screen.
+        self::assertSame(19, $transport->requestCount(), 'bounded page hunt: 3 open requests + 16 season pages, never 100');
     }
 
     // ---- resume --------------------------------------------------------
@@ -1698,6 +1707,47 @@ final class PlayerScreenTest extends TestCase
 
         self::assertFalse($resumed->isResumed());
         self::assertSame(0.0, $resumed->position());
+    }
+
+    public function testWatchedItemSkipsTheResumeRailFetch(): void
+    {
+        // playback-042: an item the DTO on hand already marks watched is not
+        // on the continue-watching rail (the server finalizes completed rows
+        // away), so the whole rail request is skipped at open — markers and
+        // playback only, zero continue-watching calls.
+        $transport = (new FakeTransport())
+            ->json(200, $this->markersResponse())
+            ->json(200, $this->playbackResponse());
+
+        [$screen] = $this->screen(transport: $transport, item: $this->item(watched: true));
+        $ready = $this->ready($screen);
+
+        self::assertFalse($ready->isResumed());
+        self::assertSame(0.0, $ready->position());
+        self::assertSame(2, $transport->requestCount(), 'the rail fetch is skipped for a watched item');
+
+        foreach ($transport->requests as $request) {
+            self::assertStringNotContainsString('continue-watching', $request['url'], 'no rail request at all');
+        }
+    }
+
+    public function testUnwatchedItemStillFetchesTheResumeRailOnce(): void
+    {
+        // The bound is the watched early-exit, not a behavior change for
+        // resumable items: an unwatched open keeps exactly one rail request.
+        $transport = (new FakeTransport())
+            ->json(200, $this->markersResponse())
+            ->json(200, $this->continueWatching([
+                $this->watchedRow('m1', 60 * 10_000_000, 100 * 10_000_000),
+            ]))
+            ->json(200, $this->playbackResponse());
+
+        [$screen] = $this->screen(transport: $transport);
+        $ready = $this->ready($screen);
+
+        self::assertTrue($ready->isResumed());
+        self::assertSame(60.0, $ready->position());
+        self::assertSame(3, $transport->requestCount(), 'markers, one rail fetch, playback');
     }
 
     public function testStartOverSeeksToZeroAndDismissesTheHint(): void

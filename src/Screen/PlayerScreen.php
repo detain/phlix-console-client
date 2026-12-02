@@ -152,6 +152,15 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     private const RESUME_HINT_WINDOW = 45.0;
     /** Fraction of duration past which a session is considered complete. */
     private const COMPLETE_THRESHOLD = 0.95;
+
+    /**
+     * Upper bound on the sequential season pages fetched for the up-next
+     * queue (playback-043). 16 pages of 100 covers a 1,600-episode season —
+     * past the 1,000-episode catalog the m36 review walked — and keeps the
+     * worst-case open at 17 requests (16 pages + 1 successor probe) instead
+     * of the 101 an unbounded walk over a long listing allowed.
+     */
+    private const MAX_SIBLING_PAGES = 16;
     /** Seconds the up-next card counts down before auto-advancing. */
     private const UP_NEXT_COUNTDOWN = 8;
     /** Seconds between transcode-readiness polls. */
@@ -867,16 +876,26 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
      * Look up this item's saved position in continue-watching → ResumeInfoMsg.
      * Null when absent, near-complete (at/past {@see self::COMPLETE_THRESHOLD}),
      * or on any error — best-effort.
+     *
+     * An item the DTO on hand already marks watched never asks the rail
+     * (playback-042: the rail fetch was a per-open cost): the server
+     * continue-watching set holds in-progress rows only — a completion
+     * finalizes the row away — so the lookup could not hit. Skipping the
+     * request outright is the honest bound the shape was missing.
      */
     private function fetchResume(): \Closure
     {
         $id = $this->item->id;
 
+        if ($this->item->watched) {
+            return Cmd::promise(static fn (): PromiseInterface => \React\Promise\resolve(new ResumeInfoMsg(null)));
+        }
+
         return Cmd::promise(fn (): PromiseInterface => $this->api->continueWatching()->then(
             static function (array $items) use ($id): Msg {
                 foreach ($items as $cw) {
                     // Resume only below the completion cutoff — the same threshold named by self::COMPLETE_THRESHOLD.
-                    if ($cw->item->id === $id && $cw->positionTicks > 0 && $cw->progress() < 0.95) {
+                    if ($cw->item->id === $id && $cw->positionTicks > 0 && $cw->progress() < self::COMPLETE_THRESHOLD) {
                         return new ResumeInfoMsg($cw->positionTicks / self::TICKS_PER_SECOND);
                     }
                 }
@@ -904,8 +923,13 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
      * Now each page carries only its last episode forward as the prev-item
      * candidate, the successor page (when the current item ends a page) is
      * probed for its first item, and the promise resolves with the
-     * [prev, current, next] window — retention O(1), allocation O(one page),
-     * wire calls unchanged.
+     * [prev, current, next] window — retention O(1), allocation O(one page).
+     *
+     * The hunt itself is bounded at {@see self::MAX_SIBLING_PAGES} pages
+     * (playback-043): the old shape walked every page of a long season
+     * sequentially — up to 100 round-trips in the worst case — before the
+     * window could resolve. Past the bound the queue gives up empty, the
+     * same best-effort outcome as an exhausted season.
      */
     private function fetchSiblings(): ?\Closure
     {
@@ -969,7 +993,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
 
                     // Current is the last item on its page: the successor is
                     // the first item of the next page, if the season continues.
-                    if ($count >= $limit && $pageCount < 100) {
+                    if ($count >= $limit && $pageCount < self::MAX_SIBLING_PAGES) {
                         return $fetchNext($offset + $limit, $prev, $episode);
                     }
 
@@ -977,7 +1001,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
                 }
 
                 // Not on this page — carry its last episode and continue.
-                if ($count >= $limit && $pageCount < 100) {
+                if ($count >= $limit && $pageCount < self::MAX_SIBLING_PAGES) {
                     return $fetchPage($offset + $limit, $items[$count - 1], $pageCount);
                 }
 
