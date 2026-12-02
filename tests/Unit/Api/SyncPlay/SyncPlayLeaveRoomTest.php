@@ -178,6 +178,77 @@ final class SyncPlayLeaveRoomTest extends TestCase
         self::assertSame(1, $connection->closeCalls, 'the thrown-through socket is still closed out');
     }
 
+    public function testSendReturningFalseFallsBackToRestLeave(): void
+    {
+        $transport = new FakeTransport();
+        $clock = new FakeClockLoop();
+
+        // A dial that accepts the handshake but drops the write: send() answers
+        // false once the room is live (write-buffer-full era) — the goodbye never
+        // left this process even though nothing threw. Same sink shape as the
+        // thrower above; RecordingConnection is final, so it lives here too.
+        $connection = new class extends AsyncTcpConnection {
+            public bool $falseNow = false;
+
+            /** @var list<string> */
+            public array $sent = [];
+
+            public int $closeCalls = 0;
+
+            public function __construct()
+            {
+                // Skips parent — no socket, no DNS, no event loop.
+            }
+
+            public function send(mixed $sendBuffer, bool $raw = false): bool|null
+            {
+                if ($this->falseNow) {
+                    return false;
+                }
+
+                $this->sent[] = (string) $sendBuffer;
+
+                return true;
+            }
+
+            public function connect(): void
+            {
+            }
+
+            public function close(mixed $data = null, bool $raw = false): void
+            {
+                $this->closeCalls++;
+            }
+
+            public function destroy(): void
+            {
+            }
+        };
+
+        $service = new SyncPlayService(new ApiClient('https://srv', $transport), $clock, static function (string $url) use ($connection): AsyncTcpConnection {
+            return $connection;
+        });
+
+        $transport->json(200, self::joinEnvelope());
+        $service->joinRoom(self::GROUP_ID)->then(null, static fn (): null => null);
+
+        /** @var \Closure $onConnect */
+        $onConnect = $connection->onConnect;
+        $onConnect($connection);
+
+        // The room is live; NOW the write path starts answering false.
+        $connection->falseNow = true;
+
+        $service->leaveRoom();
+
+        self::assertFalse($service->isInRoom());
+        $leave = $this->leaveRequest($transport);
+        self::assertNotNull($leave, 'a dropped goodbye (send() === false) must be carried by the REST door');
+        self::assertStringEndsWith('/leave', $leave['url']);
+        self::assertSame(2, $transport->requestCount(), 'join + exactly one REST goodbye, no more');
+        self::assertSame(1, $connection->closeCalls, 'the false-returning socket is still closed out');
+    }
+
     public function testLeaveWithoutRoomTouchesNothing(): void
     {
         $harness = $this->createHarness();
