@@ -88,7 +88,9 @@ final class ServerRouteManifestGateTest extends TestCase
      */
     private const PER_CLASS_ANCHORS = [
         'src/Api/Admin/AdminClient.php' => 118,
-        'src/Api/ApiClient.php' => 67,
+        // S-console-once-23: 67 → 65 — the dead singular album/track music rails
+        // left the file with two anchor sites. Measured red, rotated.
+        'src/Api/ApiClient.php' => 65,
         'src/Api/Hub/HubClient.php' => 9,
         'src/Screen/RecommendationsScreen.php' => 1,
     ];
@@ -160,7 +162,9 @@ final class ServerRouteManifestGateTest extends TestCase
      */
     private const SWEEP_TOKEN_COUNTS = [
         'src/Api/Admin/AdminClient.php' => 30,
-        'src/Api/ApiClient.php' => 68,
+        // S-console-once-23: 68 → 66 — the pruned singular album/track music rails
+        // took two /api/v1 literals with them. Measured red, rotated.
+        'src/Api/ApiClient.php' => 66,
         'src/Api/Cast/CastBackend.php' => 4,
         // CU-005: 3 → 2 — the fabricated '/api/v1/me/shares' SHARES const left
         // the file with the shared-with-me rail's move to the federation
@@ -170,7 +174,9 @@ final class ServerRouteManifestGateTest extends TestCase
     ];
 
     /** Total server-manifest-compared sites (anchors − glue − hub + expansions + cast + serve-url). */
-    private const TOTAL_COMPARED = 223;
+    // S-console-once-23: 223 → 221 — the two pruned singular music rails left the
+    // compared set. Measured red, rotated.
+    private const TOTAL_COMPARED = 221;
 
     // ── manifest integrity ─────────────────────────────────────────────
 
@@ -390,9 +396,10 @@ final class ServerRouteManifestGateTest extends TestCase
         );
         self::assertTrue(self::isServed('DELETE', '/api/v1/media/{P}/rating'), 'the S405 repointed singular rail is served');
         self::assertTrue(self::isServed('GET', '/api/v1/users/me/settings'), 'the S405 repointed settings rail is served');
-        // cs#43 / S240: the additive music query-param rails must be served — the
-        // console musicAlbum client now rides `/music/album?name=`; if the vendored
-        // manifest regressed to the pre-S240 402-tuple set these two RED.
+        // cs#43 / S240: the additive music query-param rails must be present in the
+        // vendored manifest (the client retired its singular album rail in
+        // S-console-once-23; these pins now guard manifest regression only); if the
+        // vendored manifest regressed to the pre-S240 402-tuple set these two RED.
         self::assertTrue(self::isServed('GET', '/api/v1/music/album'), 'the S240 album query rail is served');
         self::assertTrue(self::isServed('GET', '/api/v1/music/artist'), 'the S240 artist query rail is served');
         self::assertTrue(

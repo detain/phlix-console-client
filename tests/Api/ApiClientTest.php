@@ -576,29 +576,6 @@ final class ApiClientTest extends TestCase
         self::assertStringContainsString('/api/v1/music/albums?', $req['url']);
     }
 
-    public function testMusicAlbumHitsEndpointWithRawUrlEncodedNameAndMapsOne(): void
-    {
-        $t = (new FakeTransport())->json(200, ['album' => [
-            'name' => 'Abbey Road',
-            'artist' => 'The Beatles',
-            'year' => 1969,
-            'track_count' => 1,
-            'tracks' => [
-                ['id' => 't1', 'name' => 'x', 'metadata' => ['title' => 'Come Together']],
-            ],
-        ]]);
-        $client = new ApiClient(self::BASE, $t);
-        $client->setToken(new TokenBundle('t', 'r'));
-
-        $album = $this->await($client->musicAlbum('Abbey Road'));
-
-        self::assertInstanceOf(Album::class, $album);
-        self::assertSame('Abbey Road', $album->name);
-        self::assertCount(1, $album->tracks);
-        self::assertSame('Come Together', $album->tracks[0]->title);
-        self::assertSame(self::BASE . '/api/v1/music/album?name=Abbey+Road', $t->requestAt(0)['url']);
-    }
-
     // ---- books ---------------------------------------------------------
 
     public function testBooksHitsEndpointWithLibraryIdAndPagingAndMaps(): void

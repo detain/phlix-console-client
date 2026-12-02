@@ -9,7 +9,6 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Api;
 
-use Phlix\Console\Api\Dto\Album;
 use Phlix\Console\Api\Dto\AlbumPage;
 use Phlix\Console\Api\Dto\Audiobook;
 use Phlix\Console\Api\Dto\AudiobookChapter;
@@ -39,7 +38,6 @@ use Phlix\Console\Api\Dto\SubtitleSearchCandidate;
 use Phlix\Console\Api\Dto\SubtitleTrack;
 use Phlix\Console\Api\Dto\SyncPlayGroup;
 use Phlix\Console\Api\Dto\SyncPlaySession;
-use Phlix\Console\Api\Dto\Track;
 use Phlix\Console\Api\Dto\TranscodeJob;
 use Phlix\Console\Api\Dto\Trickplay;
 use Phlix\Console\Config\TokenBundle;
@@ -576,22 +574,6 @@ final class ApiClient
     }
 
     /**
-     * A single album by name via the S240 query-param rail
-     * (`GET /api/v1/music/album?name=`; the server keys albums by name,
-     * case-insensitive). The value rides the query array exactly like the
-     * `musicAlbums` list rail above, so `http_build_query` RFC1738-encodes it
-     * (space → `+`) — the singular `/music/album?name=` replaces the legacy
-     * plural `/music/albums/{name}` path segment.
-     *
-     * @return PromiseInterface<Album>
-     */
-    public function musicAlbum(string $name): PromiseInterface
-    {
-        return $this->authed('GET', '/api/v1/music/album', ['name' => $name])
-            ->then(static fn (array $data): Album => Album::fromArray(Coerce::map($data['album'] ?? null)));
-    }
-
-    /**
      * A page of the music library's artist list, paged by limit/offset.
      *
      * @return PromiseInterface<MusicArtistPage>
@@ -600,26 +582,6 @@ final class ApiClient
     {
         return $this->authed('GET', '/api/v1/music/artists', ['limit' => (string) $limit, 'offset' => (string) $offset])
             ->then(static fn (array $data): MusicArtistPage => MusicArtistPage::fromArray($data));
-    }
-
-    /**
-     * A page of the music library's track list, paged by limit/offset.
-     *
-     * @return PromiseInterface<list<Track>>
-     */
-    public function musicTracks(int $limit = 100, int $offset = 0): PromiseInterface
-    {
-        return $this->authed('GET', '/api/v1/music/tracks', ['limit' => (string) $limit, 'offset' => (string) $offset])
-            ->then(static function (array $data): array {
-                $tracks = [];
-                foreach (Coerce::map($data['tracks'] ?? null) as $row) {
-                    if (is_array($row)) {
-                        $tracks[] = Track::fromArray($row);
-                    }
-                }
-
-                return $tracks;
-            });
     }
 
     // ---- books ---------------------------------------------------------
