@@ -62,19 +62,23 @@ talk to your server's own sync endpoint, not to a hub.
 > maintained against the same scripts, so a changed install step changes on
 > both pages in the same commit.
 
-### Composer (for development)
+Step 0 before either route below: **You need PHP 8.3+ with `ext-gd`,
+`ext-mbstring`, `ext-intl`, `ext-json` and `ext-ffi` installed** (plus
+`ext-curl` for the `doctor` / `run --selftest` reachability probes and
+`watch`'s hub relay-token mint; the enforced set with reasons is in the
+README's [Requirements](../../README.md#requirements)). A missing extension is
+the usual reason a freshly downloaded PHAR refuses to start — see
+[The PHAR exits immediately about missing requirements](#the-phar-exits-immediately-about-missing-requirements)
+below.
 
-Clone over HTTPS (no SSH key needed) and run from the checkout:
-
-```sh
-git clone https://github.com/detain/phlix-console-client.git
-cd phlix-console-client
-composer install
-bin/phlix run    # needs a real TTY; first run asks for your server URL
-```
-
-(Examples below run `bin/phlix …`, the checkout layout; a PATH-installed PHAR
-takes the same commands as `phlix …`.)
+<!-- TODO(2026-12-01, S-console-once-42): the published PHAR carries box's
+     boot requirements check (box.json sets no check-requirements override),
+     so today it refuses to start outright when PHP itself or a
+     composer-enforced extension — including ext-pcntl — is missing. The "soft
+     only in PHAR" phrasing in the requirements list below describes the
+     guarded runtime degradation (every pcntl call is function_exists()-
+     guarded) and becomes boot-accurate as well once S-console-once-42 lands
+     its check exclusions. -->
 
 ### PHAR (for end users)
 
@@ -138,6 +142,22 @@ composer install
 # Building needs phar.readonly=0 (CI sets it); box reports a clear error
 # if your PHP has it enabled.
 ```
+
+### Composer (for development)
+
+Clone over HTTPS (no SSH key needed) and run from the checkout:
+
+```sh
+git clone https://github.com/detain/phlix-console-client.git
+cd phlix-console-client
+composer install
+bin/phlix run    # needs a real TTY; first run asks for your server URL
+```
+
+(Examples below run `bin/phlix …`, the checkout layout; a PATH-installed PHAR
+takes the same commands as `phlix …`. `composer install` enforces the Step 0
+PHP version and extensions at the platform check, so a source install reports
+a missing piece there rather than at boot.)
 
 ## Configuration
 
@@ -714,6 +734,27 @@ without moving it, and a screen's own keys are consolidated under
 | **Federation Shares** | Outgoing federation shares (`GET /api/v1/me/federation/library-shares/outgoing`) — libraries your hub has shared to peers, listed with peer, permission and status; `↑`/`↓` (or `j`/`k`) move the cursor, `r` revokes the selected share (the hub deletes it, then the list re-reads), `q`/`Q`/`Esc` goes back |
 
 ## Troubleshooting
+
+### `php: command not found`
+
+Both install routes run through the `php` binary — the `bin/phlix` launcher is
+a `#!/usr/bin/env php` script and the PHAR boots the same way — so PHP must be
+installed and on your PATH first. You need PHP 8.3+ with the required
+extensions (the set and reasons: the README's
+[Requirements](../../README.md#requirements)). Install PHP for your distro or
+platform, confirm with `php -v`, then re-run the install step.
+
+### The PHAR exits immediately about missing requirements
+
+If `php phlix.phar …` prints a boot message naming missing requirements and
+exits instead of starting, that is the box boot check compiled into the
+published PHAR: it refuses to run when PHP itself or one of the
+composer-enforced extensions (`ext-gd`, `ext-mbstring`, `ext-intl`, `ext-json`,
+`ext-ffi`) is absent. Install the named extension (packaged per-distro, e.g.
+`apt install php8.3-gd`), or run from a checkout — where `composer install`
+reports the same gap at its platform check instead of at boot. (As of this
+writing the boot check also counts `ext-pcntl`, despite its guarded-soft
+runtime behavior above; excluding it is the open S-console-once-42.)
 
 ### "Composer autoloader not found"
 

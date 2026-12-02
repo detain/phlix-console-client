@@ -8,9 +8,11 @@
 **Phlix is an open-source media server you run yourself** — your own movies,
 shows and music on your own hardware, streamed to your devices. The server is a
 separate project, [`phlix-server`](https://github.com/detain/phlix-server), and
-you need one running before this client can do anything. This repository is its
-full-window **terminal (TUI) client**: the whole library, browsed and played
-from any terminal — over SSH if you like.
+you need one running before this client can do anything — no server yet? The
+[server install guide](https://detain.github.io/phlix-docs/install/linux) walks
+through standing one up. This repository is its full-window **terminal (TUI)
+client**: the whole library, browsed and played from any terminal — over SSH if
+you like.
 
 What it does once connected:
 
@@ -76,7 +78,10 @@ Issues and questions:
 
 - **A running Phlix media server** — without one this client has nothing to
   connect to. The server is a separate project you run yourself:
-  [`phlix-server`](https://github.com/detain/phlix-server).
+  [`phlix-server`](https://github.com/detain/phlix-server). No server yet?
+  Step-by-step guides on the phlix-docs site:
+  [install on Linux](https://detain.github.io/phlix-docs/install/linux)
+  (Docker, Windows and macOS variants there too).
 - **PHP ≥ 8.3** with `ext-gd` (image decode), `ext-mbstring` (multibyte text
   width — src/ and sugar-image), `ext-intl` (sugar-core), `ext-ffi` (PTY
   control via sugar-pty), `ext-json` (required by workerman; bundled in
@@ -104,20 +109,21 @@ Issues and questions:
 
 ## Install
 
-### Composer (developer)
+Step 0 before either route below: **You need PHP 8.3+ with `ext-gd`,
+`ext-mbstring`, `ext-intl`, `ext-json` and `ext-ffi` installed** (plus
+`ext-curl` for the `doctor` / `run --selftest` reachability probes and
+`watch`'s hub relay-token mint). The full list with reasons sits in
+[Requirements](#requirements) above. A missing extension is the usual reason a
+freshly downloaded PHAR refuses to start; see
+[Troubleshooting](docs/clients/console.md#troubleshooting) in the manual.
 
-The fully verified install path — clone over HTTPS (no SSH key needed) and run
-from the checkout:
-
-```sh
-git clone https://github.com/detain/phlix-console-client.git
-cd phlix-console-client
-composer install
-bin/phlix run    # needs a real TTY; first run asks for your server URL
-```
-
-The SugarCraft libraries are normal Composer dependencies, pulled from
-Packagist (`sugarcraft/*`, currently tracking `dev-master`).
+<!-- TODO(2026-12-01, S-console-once-42): box bakes a boot requirements check
+     into the published PHAR (box.json carries no check-requirements override),
+     so today a PHAR refuses to start outright when PHP itself or a
+     composer-enforced extension — including ext-pcntl — is missing. The "soft
+     only in PHAR" wording in the lists below describes the guarded runtime
+     degradation (every pcntl call is function_exists()-guarded) and becomes
+     boot-accurate as well once S-console-once-42 lands its check exclusions. -->
 
 ### PHAR (end user)
 
@@ -177,6 +183,23 @@ composer install
 # Building needs phar.readonly=0 (CI sets it); box reports a clear error
 # if your PHP has it enabled.
 ```
+
+### Composer (developer)
+
+The fully verified install path — clone over HTTPS (no SSH key needed) and run
+from the checkout:
+
+```sh
+git clone https://github.com/detain/phlix-console-client.git
+cd phlix-console-client
+composer install
+bin/phlix run    # needs a real TTY; first run asks for your server URL
+```
+
+The SugarCraft libraries are normal Composer dependencies, pulled from
+Packagist (`sugarcraft/*`, currently tracking `dev-master`). `composer
+install` enforces the Step 0 PHP version and extensions at the platform check,
+so a source install reports a missing piece there rather than at boot.
 
 ### Developing against unreleased library changes
 
