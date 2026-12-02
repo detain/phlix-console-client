@@ -24,12 +24,22 @@ use SugarCraft\Table\Table as SugarTable;
  * width, and wasn't ANSI-safe for selection. Those are fixed upstream now
  * (borderless mode, width-exact Flex columns, reverse-video selection that
  * sugar-panels's ANSI-aware placement keeps from bleeding), so this just maps the
- * caller's spec onto the library and lets it do all the rendering — no padding,
- * truncation, or windowing logic of our own.
+ * caller's spec onto the library and lets it do all the rendering — no padding
+ * or truncation logic of our own.
  *
  * Borderless so it nests in Chrome's content box without a double border;
  * width-exact so the table is precisely the given content width; the selected row
  * renders real reverse-video spanning the full row.
+ *
+ * The row feed is windowed: {@see rows()} materializes only the visible
+ * [$offset, $offset + $viewport) slice, so a 5k-row dataset no longer builds
+ * thousands of discarded Row objects on every frame
+ * [S-shell-17/phlix-console-shell-020]. The window law itself stays app-wide —
+ * {@see ListWindow::offset()} through {@see scrollY()}; this class chooses WHICH
+ * rows reach the library, the library still decides how they render. The slice
+ * is fed with scroll pinned to 0 and the selection re-expressed slice-relative
+ * ({@see windowedIndex()}); the case analysis in that helper shows both paths
+ * land the highlight on the same physical row, frame for frame.
  *
  * When the caller's width cannot pay for the declared columns, the layout
  * degrades GRACEFULLY instead of silently deleting its primary column: named
@@ -55,9 +65,18 @@ final class Table
     private const PRIMARY_MIN_WIDTH = 4;
 
     /**
+     * Rows materialized by the most recent {@see render()} call. A counted seam
+     * for the windowing pin in TableWindowMaterializationTest
+     * [S-shell-17/phlix-console-shell-020], not a tuning knob; process-static
+     * because Table is a static facade, and the single-threaded TUI makes the
+     * last render the live measurement.
+     */
+    private static int $rowsMaterialized = 0;
+
+    /**
      * Render the table to `\n`-joined lines: a header, a rule, then the data rows
-     * windowed to $viewportRows around $selected (the library handles the window
-     * and the reverse-video highlight).
+     * windowed to $viewportRows around $selected (this adapter builds only the
+     * visible window; the library paints the reverse-video highlight inside it).
      *
      * @param list<array{title: string, width: int, align?: string}> $columns each column's
      *        header title, fixed width (0 = the single flex column, filling the remainder), and
@@ -75,17 +94,28 @@ final class Table
         $count = count($rows);
         $viewport = max(1, $viewportRows);
         $kept = self::reservePrimaryColumns($columns, $totalWidth);
+        $offset = self::scrollY($count, $selected, $viewport);
+        self::$rowsMaterialized = 0;
 
         return SugarTable::fromColumns(self::columns($kept))
-            ->withRows(self::rows($kept, $rows))
+            ->withRows(self::rows($kept, $rows, $offset, $viewport))
             ->withBorderless()
             ->withWidth(max(1, $totalWidth))
             ->withCellPadding(0)
             ->withSelectable($selectable && $count > 0)
-            ->withSelectedIndex(max(0, $selected))
+            ->withSelectedIndex(self::windowedIndex($count, $selected, $offset))
             ->withViewportHeight($viewport)
-            ->withScrollY(self::scrollY($count, $selected, $viewport))
+            ->withScrollY(0)
             ->View();
+    }
+
+    /**
+     * Rows built by the most recent {@see render()} call — the window size, by
+     * construction. Witness for the materialization pin; see the property doc.
+     */
+    public static function rowsMaterialized(): int
+    {
+        return self::$rowsMaterialized;
     }
 
     /**
@@ -213,19 +243,23 @@ final class Table
      * @param array<int, array{title: string, width: int, align?: string}> $columns
      *        original keys allowed; each row's cell at index `$i` feeds the
      *        kept column `$i`
-     * @param list<list<string>> $rows
-     * @return list<Row>
+     * @param list<list<string>> $rows the FULL dataset; only the
+     *        [$offset, $offset + $viewport) window is turned into Row objects
+     * @param int $offset first visible row (from {@see scrollY()})
+     * @param int $viewport number of data rows the renderer will show
+     * @return list<Row> the window only, in original order
      */
-    private static function rows(array $columns, array $rows): array
+    private static function rows(array $columns, array $rows, int $offset, int $viewport): array
     {
         $out = [];
-        foreach ($rows as $row) {
+        foreach (array_slice($rows, $offset, $viewport) as $row) {
             $data = [];
             foreach ($columns as $i => $col) {
                 $data['c' . $i] = $row[$i] ?? '';
             }
             $out[] = Row::new(RowData::from($data));
         }
+        self::$rowsMaterialized = count($out);
 
         return $out;
     }
@@ -239,5 +273,30 @@ final class Table
     private static function scrollY(int $count, int $selected, int $viewport): int
     {
         return ListWindow::offset($count, $selected, $viewport);
+    }
+
+    /**
+     * Selection index in the SLICE domain the windowed {@see rows()} feed
+     * occupies, replacing the absolute index the library used to clamp itself.
+     *
+     * The old chain handed the library the full list with `withScrollY(o)` and
+     * `withSelectedIndex(clampA)` where clampA = max(0, min(selected, count-1));
+     * the library sliced [o, o+v) internally and highlighted the slice position
+     * `ri` where `ri + o === clampA`. Feeding only the slice with scroll 0 means
+     * the same physical row is hit at `ri === clampA - o`, so that difference IS
+     * the slice-domain index. Case check (v = viewport, c = intdiv(v-1,2)):
+     * count <= v gives o = 0 and clampA < count, so clampA - o stays in range;
+     * count > v gives o = min(selected - c, count - v) clamped at 0, both arms
+     * of which sit <= clampA <= count - 1 and leave clampA - o below the slice
+     * length min(v, count - o). Negative $selected degrades to 0/0 like before.
+     * The goldens in TableTest pin the byte-identity this helper promises.
+     */
+    private static function windowedIndex(int $count, int $selected, int $offset): int
+    {
+        if ($count === 0) {
+            return 0;
+        }
+
+        return max(0, min($selected, $count - 1) - $offset);
     }
 }
