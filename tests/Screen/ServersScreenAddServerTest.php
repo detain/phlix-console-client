@@ -269,8 +269,18 @@ final class ServersScreenAddServerTest extends TestCase
         self::assertStringNotContainsString('REMOVE server', Ansi::strip($inFlight->view()), 'and closes the gate');
 
         // A re-arm while in flight is inert (busy guard, donor in-flight pin).
-        [, $secondCmd] = $inFlight->update(new KeyMsg(KeyType::Char, 'r'));
+        [$stillBusy, $secondCmd] = $inFlight->update(new KeyMsg(KeyType::Char, 'r'));
         self::assertNull($secondCmd, 'no double RemoveServerMsg while a removal is in flight');
+        self::assertStringNotContainsString(
+            "Type 'remove' to confirm:",
+            Ansi::strip($stillBusy->view()),
+            'the re-press never opened the gate behind the busy frame',
+        );
+
+        // The hazard the guard blocks: an armed gate under the busy frame whose
+        // typed confirm word would dispatch a SECOND RemoveServerMsg.
+        [, $typedCmd] = $this->typeInto($stillBusy, 'remove');
+        self::assertNull($typedCmd, 'typing the full confirm word on the busy frame emits no command');
     }
 
     public function testRemoveGateFreezesAtSixCharsAgainstKeyRepeat(): void
@@ -285,7 +295,11 @@ final class ServersScreenAddServerTest extends TestCase
         self::assertNull($cmd, 'a stuck-key stream never dispatches');
         $view = Ansi::strip($after->view());
         self::assertStringContainsString("confirm: remoov", $view, 'the echo freezes at six characters');
-        self::assertStringNotContainsString("confirm: remoovx", $view, 'overshoot is dropped, never appended');
+        // The cap-less clamp grows the echo with the 7th rune ('e' here) — the
+        // absence must name what the mutation ACTUALLY builds, not an 'x'-form
+        // this stream never produces (the original pin was vacuously true).
+        self::assertStringNotContainsString("confirm: remoove", $view, 'overshoot is dropped, never appended');
+        self::assertStringNotContainsString("confirm: remoovx", $view, 'no later rune is appended either');
     }
 
     public function testActiveServerRefusalStaysImmediateAndUngated(): void
@@ -309,8 +323,21 @@ final class ServersScreenAddServerTest extends TestCase
     {
         $screen = new ServersScreen([$this->oneServer()], null, 0, true);
 
-        [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'r'));
+        [$busy, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'r'));
 
         self::assertNull($cmd, 'the gate cannot arm while a refresh is in flight');
+        // Unlike the spinner-only list screens, this view renders rows under the
+        // "Refreshing…" line: a stripped loading clause in armRemove would show
+        // the prompt right here.
+        self::assertStringNotContainsString(
+            "Type 'remove' to confirm:",
+            Ansi::strip($busy->view()),
+            'no confirm prompt renders on the busy frame',
+        );
+
+        // The hazard the guard blocks: an armed gate behind the refresh whose
+        // typed confirm word would dispatch a RemoveServerMsg mid-flight.
+        [, $typedCmd] = $this->typeInto($busy, 'remove');
+        self::assertNull($typedCmd, 'typing the full confirm word on a busy frame emits no command');
     }
 }

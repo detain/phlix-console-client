@@ -318,7 +318,20 @@ final class FederationSharesScreenTest extends TestCase
         // A second 'r' while the DELETE is in flight must be inert (no double send).
         [$alsoInert, $secondCmd] = $inFlight->update(new KeyMsg(KeyType::Char, 'r'));
         self::assertNull($secondCmd, 'the busy guard swallows a re-arm mid-flight');
+        self::assertStringNotContainsString(
+            'REVOKE outgoing share',
+            Ansi::strip($alsoInert->view()),
+            'the re-press never opened the gate behind the spinner',
+        );
         self::assertSame(2, $transport->requestCount(), 'GET + one DELETE, nothing more');
+
+        // The hazard the guard blocks: mid-flight 'r' ARMING the gate (a
+        // stripped guard arms it invisibly under the spinner) so typing the
+        // full confirm word dispatches a SECOND irreversible hub DELETE. The
+        // whole word on the busy frame must stay inert — this leg convicts.
+        [, $typedCmd] = $this->typeWords($alsoInert, 'revoke');
+        self::assertNull($typedCmd, 'typing the full confirm word mid-flight dispatches nothing');
+        self::assertSame(2, $transport->requestCount(), 'the stuck-key stream never reached the hub');
 
         $outcome = $cmd();
         self::assertInstanceOf(AsyncCmd::class, $outcome);
@@ -332,10 +345,22 @@ final class FederationSharesScreenTest extends TestCase
         $transport = (new FakeTransport())->json(200, $this->outgoingEnvelope($this->outgoingPayload()));
         $screen = $this->screenWith($transport);
 
-        [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'r'));
+        [$busy, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'r'));
 
         self::assertNull($cmd, 'revoke cannot fire against a not-yet-loaded (stale) row set');
+        self::assertStringNotContainsString(
+            'REVOKE outgoing share',
+            Ansi::strip($busy->view()),
+            'no confirm prompt renders on the busy frame',
+        );
         self::assertSame(0, $transport->requestCount());
+
+        // Whole-frame inertness: the full confirm word on the fresh busy frame
+        // dispatches nothing either (guard-strip conviction rides the rows the
+        // in-flight pin above carries; this leg pins the prompt-free frame).
+        [, $typedCmd] = $this->typeWords($busy, 'revoke');
+        self::assertNull($typedCmd, 'typing the confirm word behind the spinner dispatches nothing');
+        self::assertSame(0, $transport->requestCount(), 'the word never reached the hub');
     }
 
     /**
