@@ -217,14 +217,14 @@ final class MediaItemTest extends TestCase
 
     public function testBooleanFieldsCoerceStringForms(): void
     {
-        // The server may hand back booleans as "true"/"false" text (raw metadata
-        // paths) or as 0/1 ints and "0"/"1" numeric strings (PDO-era shapes).
+        // The per-user flags ride in the nested `user_data` block; the server
+        // may hand back booleans as "true"/"false" text (raw metadata paths)
+        // or as 0/1 ints and "0"/"1" numeric strings (PDO-era shapes).
         // A raw (bool) cast read string "false" as TRUE; Coerce::bool is the SSOT.
         $item = MediaItem::fromArray([
             'id' => 'x',
             'name' => 'Bool',
-            'is_favorite' => 'false',
-            'watched' => 'true',
+            'user_data' => ['favorite' => 'false', 'watched' => 'true'],
         ]);
 
         self::assertFalse($item->isFavorite, 'string "false" is absent, not a truthy PHP string');
@@ -233,8 +233,7 @@ final class MediaItemTest extends TestCase
         $item = MediaItem::fromArray([
             'id' => 'x',
             'name' => 'Bool',
-            'is_favorite' => '1',
-            'watched' => '0',
+            'user_data' => ['favorite' => '1', 'watched' => '0'],
         ]);
 
         self::assertTrue($item->isFavorite);
@@ -243,8 +242,7 @@ final class MediaItemTest extends TestCase
         $item = MediaItem::fromArray([
             'id' => 'x',
             'name' => 'Bool',
-            'is_favorite' => 1,
-            'watched' => 0,
+            'user_data' => ['favorite' => 1, 'watched' => 0],
         ]);
 
         self::assertTrue($item->isFavorite);
@@ -253,8 +251,7 @@ final class MediaItemTest extends TestCase
         $item = MediaItem::fromArray([
             'id' => 'x',
             'name' => 'Bool',
-            'is_favorite' => true,
-            'watched' => false,
+            'user_data' => ['favorite' => true, 'watched' => false],
         ]);
 
         self::assertTrue($item->isFavorite);
@@ -267,8 +264,7 @@ final class MediaItemTest extends TestCase
             'media_item_id' => 'm1',
             'name' => 'Bare',
             'type' => 'movie',
-            'is_favorite' => 'false',
-            'watched' => 'true',
+            'user_data' => ['favorite' => 'false', 'watched' => 'true'],
         ]);
 
         self::assertFalse($item->isFavorite);
@@ -277,11 +273,11 @@ final class MediaItemTest extends TestCase
 
     public function testLikeLevelCoercesStringFormsAndClamps(): void
     {
-        // like_level parses through Coerce::int (numeric strings convert, the
-        // string "false" and other non-numeric text land on 0) and clamps to the
-        // valid [-2, 2] range.
+        // like_level arrives inside `user_data`, parses through Coerce::int
+        // (numeric strings convert, the string "false" and other non-numeric
+        // text land on 0) and clamps to the valid [-2, 2] range.
         $level = static fn (mixed $value): int => MediaItem::fromArray(
-            ['id' => 'x', 'name' => 'L', 'like_level' => $value],
+            ['id' => 'x', 'name' => 'L', 'user_data' => ['like_level' => $value]],
         )->likeLevel;
 
         self::assertSame(1, $level('1'));
@@ -293,5 +289,93 @@ final class MediaItemTest extends TestCase
         self::assertSame(-2, $level(-3));
         self::assertSame(0, $level(null));
         self::assertSame(0, MediaItem::fromArray(['id' => 'x', 'name' => 'L'])->likeLevel);
+    }
+
+    public function testFromArrayParsesNestedUserDataDetailBlock(): void
+    {
+        // The server's detail envelope carries the per-user state in a nested
+        // `user_data` block: {favorite, rating, like_level, watched} (no ticks).
+        $item = MediaItem::fromArray([
+            'id' => 'x',
+            'name' => 'Detail',
+            'user_data' => ['favorite' => true, 'rating' => 8, 'like_level' => 2, 'watched' => true],
+        ]);
+
+        self::assertTrue($item->isFavorite);
+        self::assertTrue($item->watched);
+        self::assertSame(2, $item->likeLevel);
+        self::assertSame(8, $item->userRating);
+    }
+
+    public function testFromArrayParsesNestedUserDataListBlock(): void
+    {
+        // Drill-down list rows carry `user_data` = {watched, position_ticks,
+        // duration_ticks, progress_percent} — favorite/rating/like_level are NOT
+        // in that block, so they stay on their defaults even on a watched row.
+        // The ticks are flattened to top level by ApiClient's hoist before the
+        // DTO parses the row, which is what fills the resume fields.
+        $item = MediaItem::fromArray([
+            'id' => 'x',
+            'name' => 'List',
+            'watched' => true,
+            'position_ticks' => 90,
+            'duration_ticks' => 300,
+            'user_data' => [
+                'watched' => true, 'position_ticks' => 90, 'duration_ticks' => 300, 'progress_percent' => 30,
+            ],
+        ]);
+
+        self::assertTrue($item->watched);
+        self::assertFalse($item->isFavorite);
+        self::assertSame(0, $item->likeLevel);
+        self::assertNull($item->userRating);
+        self::assertSame(90, $item->resumePositionTicks);
+        self::assertSame(300, $item->resumeDurationTicks);
+    }
+
+    public function testFromArrayIgnoresPhantomTopLevelStateKeys(): void
+    {
+        // MediaItemShaper never emits top-level is_favorite/like_level keys —
+        // parsing them was the phantom bug (detail favorite/like silently
+        // stayed false/0 on the hosted API). The nested `user_data` block is
+        // the only source: truthy top-level keys must NOT reach the DTO.
+        $item = MediaItem::fromArray([
+            'id' => 'x',
+            'name' => 'Phantom',
+            'is_favorite' => true,
+            'like_level' => 2,
+            'user_data' => ['favorite' => false, 'like_level' => 0, 'watched' => false],
+        ]);
+
+        self::assertFalse($item->isFavorite);
+        self::assertSame(0, $item->likeLevel);
+        self::assertFalse($item->watched);
+        self::assertNull($item->userRating);
+    }
+
+    public function testFromContinueWatchingParsesNestedUserData(): void
+    {
+        // Continue-watching rows carry ticks top-level and (when the server
+        // starts attaching one) the same nested per-user block; absent block
+        // lands on defaults, present block fills the state fields.
+        $item = MediaItem::fromContinueWatching([
+            'media_item_id' => 'm1',
+            'name' => 'CW',
+            'position_ticks' => 4,
+            'duration_ticks' => 10,
+            'user_data' => ['favorite' => true, 'rating' => 3, 'like_level' => -1, 'watched' => false],
+        ]);
+
+        self::assertTrue($item->isFavorite);
+        self::assertSame(-1, $item->likeLevel);
+        self::assertSame(3, $item->userRating);
+        self::assertFalse($item->watched);
+        self::assertSame(4, $item->resumePositionTicks);
+
+        $item = MediaItem::fromContinueWatching(['media_item_id' => 'm2', 'name' => 'CW']);
+
+        self::assertFalse($item->isFavorite);
+        self::assertSame(0, $item->likeLevel);
+        self::assertNull($item->userRating);
     }
 }

@@ -564,11 +564,12 @@ final class BrowseScreenTest extends TestCase
 
         $watchedFavorite = ContinueWatchingItem::fromArray([
             'media_item_id' => 'cw-fav', 'name' => 'Fav Run', 'position_ticks' => 4, 'duration_ticks' => 10,
-            'metadata' => ['poster_url' => 'https://p/fav.jpg'], 'is_favorite' => true, 'watched' => true,
+            'metadata' => ['poster_url' => 'https://p/fav.jpg'], 'user_data' => ['favorite' => true, 'watched' => true],
         ]);
         $unwatchedStranger = ContinueWatchingItem::fromArray([
             'media_item_id' => 'cw-new', 'name' => 'Fresh', 'position_ticks' => 2, 'duration_ticks' => 10,
-            'metadata' => ['poster_url' => 'https://p/new.jpg'], 'is_favorite' => false, 'watched' => false,
+            'metadata' => ['poster_url' => 'https://p/new.jpg'],
+            'user_data' => ['favorite' => false, 'watched' => false],
         ]);
 
         [$next] = $screen->update(new ContinueWatchingLoadedMsg([$watchedFavorite, $unwatchedStranger]));

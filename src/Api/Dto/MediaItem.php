@@ -18,11 +18,14 @@ namespace Phlix\Console\Api\Dto;
  *
  * Resume positions: the server emits a per-user `user_data` block on list
  * rows (watched + position/duration ticks + progress) and on the detail
- * envelope (favorite/rating/like_level/watched, no ticks). The tick fields
- * (`position_ticks` / `duration_ticks`, scale 10_000_000 per second) are
- * flattened onto the shaped row by ApiClient's parse sites, which is what
- * fills {@see self::$resumePositionTicks} / {@see self::$resumeDurationTicks}
- * below; a row the server sent without a per-user block leaves them null.
+ * envelope (favorite/rating/like_level/watched, no ticks); the shaped row
+ * itself carries NO top-level state keys. The flags are parsed from that
+ * nested block only — the `user_data` map is the single source of truth —
+ * while the tick fields (`position_ticks` / `duration_ticks`, scale
+ * 10_000_000 per second) arrive flattened onto the shaped row by ApiClient's
+ * parse sites, which is what fills {@see self::$resumePositionTicks} /
+ * {@see self::$resumeDurationTicks} below; a row the server sent without a
+ * per-user block leaves the state fields on their defaults.
  */
 final readonly class MediaItem
 {
@@ -59,16 +62,23 @@ final readonly class MediaItem
         public int $likeLevel = 0,
         public ?int $resumePositionTicks = null,
         public ?int $resumeDurationTicks = null,
+        /** The signed user rating from `user_data.rating` (1-10), distinct from the content `$rating`. */
+        public ?int $userRating = null,
     ) {
     }
 
     /**
      * Build from a shaped media item (the `items[]` / `item` server shape).
      *
+     * Per-user state comes only from the nested `user_data` block the server
+     * attaches; the shaped row has no top-level state keys to read.
+     *
      * @param array<array-key,mixed> $data
      */
     public static function fromArray(array $data): self
     {
+        $userData = Coerce::map($data['user_data'] ?? null);
+
         return new self(
             id: Coerce::str($data['id'] ?? ''),
             name: Coerce::str($data['name'] ?? ''),
@@ -92,9 +102,11 @@ final readonly class MediaItem
             streamUrl: Coerce::nstr($data['stream_url'] ?? null),
             createdAt: Coerce::nstr($data['created_at'] ?? null),
             updatedAt: Coerce::nstr($data['updated_at'] ?? null),
-            isFavorite: Coerce::bool($data['is_favorite'] ?? false),
-            watched: Coerce::bool($data['watched'] ?? false),
-            likeLevel: self::coerceLikeLevel($data['like_level'] ?? null),
+            isFavorite: Coerce::bool($userData['favorite'] ?? false),
+            watched: Coerce::bool($userData['watched'] ?? false),
+            likeLevel: self::coerceLikeLevel($userData['like_level'] ?? null),
+            userRating: Coerce::nint($userData['rating'] ?? null),
+            // Ticks are flattened onto the row by ApiClient's hoist before parsing.
             resumePositionTicks: Coerce::nint($data['position_ticks'] ?? null),
             resumeDurationTicks: Coerce::nint($data['duration_ticks'] ?? null),
         );
@@ -131,6 +143,7 @@ final readonly class MediaItem
     public static function fromContinueWatching(array $row): self
     {
         $meta = Coerce::map($row['metadata'] ?? null);
+        $userData = Coerce::map($row['user_data'] ?? null);
 
         return new self(
             id: Coerce::str($row['media_item_id'] ?? ($row['id'] ?? '')),
@@ -159,10 +172,13 @@ final readonly class MediaItem
             streamUrl: null,
             createdAt: Coerce::nstr($row['created_at'] ?? null),
             updatedAt: Coerce::nstr($row['updated_at'] ?? null),
-            isFavorite: Coerce::bool($row['is_favorite'] ?? false),
-            watched: Coerce::bool($row['watched'] ?? false),
-            likeLevel: self::coerceLikeLevel($row['like_level'] ?? null),
-            // Continue-watching rows carry the ticks top-level (no user_data block).
+            isFavorite: Coerce::bool($userData['favorite'] ?? false),
+            watched: Coerce::bool($userData['watched'] ?? false),
+            likeLevel: self::coerceLikeLevel($userData['like_level'] ?? null),
+            userRating: Coerce::nint($userData['rating'] ?? null),
+            // Continue-watching rows carry the ticks top-level; today the server
+            // attaches no per-user block to them, so the state fields land on
+            // their defaults until it does.
             resumePositionTicks: Coerce::nint($row['position_ticks'] ?? null),
             resumeDurationTicks: Coerce::nint($row['duration_ticks'] ?? null),
         );
