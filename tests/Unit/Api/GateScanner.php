@@ -438,13 +438,16 @@ final class GateScanner
             }
             $frames = preg_match_all('/\$this->wsConnection\??->send\(/', $code);
             // Endpoint law: the room socket is dialled on the dedicated WS
-            // worker path (/syncplay/{room}), NOT under /api/v1 — the HTTP
-            // worker never upgrades. Pin the dial-literal shape. Carrier law
-            // (phlix-server 424c14d0): the URL carries no credential — the
-            // JWT rides the Sec-WebSocket-Protocol bearer offer — so the
-            // needle's closing quote after %s doubles as a ?token= ban pin.
-            $occ = substr_count($code, "'%s%s:%d/syncplay/%s'");
-            $out[] = ['file' => $file, 'occurrences' => $occ, 'frames' => $frames, 'path' => '/syncplay/{P}'];
+            // worker at the estate convention path /api/v1/syncplay/ws
+            // (phlix-syncplay SPEC §8.4; phlix-console-once-046) — the
+            // worker gates on the handshake credential and never routes on
+            // the path; the group id rides the join/leave frames, not the
+            // URL (access-log hygiene). Pin the dial-literal shape. Carrier
+            // law (phlix-server 424c14d0): the URL carries no credential —
+            // the JWT rides the Sec-WebSocket-Protocol bearer offer — so the
+            // needle's closing quote after ws doubles as a ?token= ban pin.
+            $occ = substr_count($code, "'%s%s:%d/api/v1/syncplay/ws'");
+            $out[] = ['file' => $file, 'occurrences' => $occ, 'frames' => $frames, 'path' => '/api/v1/syncplay/ws'];
         }
         return $out;
     }

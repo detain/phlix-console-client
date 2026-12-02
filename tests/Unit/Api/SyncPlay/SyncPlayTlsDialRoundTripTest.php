@@ -120,9 +120,14 @@ final class SyncPlayTlsDialRoundTripTest extends TestCase
             // on the vendor client socket (transport='ssl' mechanism).
             $request = $this->readHttpRequest($client);
             $this->assertStringStartsWith(
-                'GET /syncplay/' . rawurlencode(self::GROUP_ID) . ' HTTP/1.1',
+                'GET /api/v1/syncplay/ws HTTP/1.1',
                 $request,
-                "room-path law unchanged over TLS:\n$request",
+                "SPEC §8.4 convention path unchanged over TLS: /api/v1/syncplay/ws:\n$request",
+            );
+            $this->assertStringNotContainsString(
+                self::GROUP_ID,
+                $request,
+                "access-log hygiene over TLS: the group id rides the join frame, never the dial path:\n$request",
             );
             $this->assertStringNotContainsString('token=', $request, 'the retired query carrier must stay gone');
             $this->assertMatchesRegularExpression(
@@ -436,7 +441,7 @@ final class SyncPlayTlsDialRoundTripTest extends TestCase
         $harness['service']->joinRoom(self::GROUP_ID)->then(null, static fn (): mixed => null);
 
         $this->assertSame(
-            'ws://srv:8097/syncplay/sp_tls_harness_1',
+            'ws://srv:8097/api/v1/syncplay/ws',
             $harness['urls'][0] ?? 'no dial',
             'an explicit ws override must force plaintext even on an https base',
         );
@@ -448,7 +453,7 @@ final class SyncPlayTlsDialRoundTripTest extends TestCase
         $harness['service']->joinRoom(self::GROUP_ID)->then(null, static fn (): mixed => null);
 
         $this->assertSame(
-            'wss://srv:8097/syncplay/sp_tls_harness_1',
+            'wss://srv:8097/api/v1/syncplay/ws',
             $harness['urls'][0] ?? 'no dial',
             'an explicit wss override must force TLS even on an http base (value is normalised)',
         );
@@ -461,8 +466,8 @@ final class SyncPlayTlsDialRoundTripTest extends TestCase
         $plain = $this->schemeHarness('http://srv');
         $plain['service']->joinRoom(self::GROUP_ID)->then(null, static fn (): mixed => null);
 
-        $this->assertSame('wss://srv:8097/syncplay/sp_tls_harness_1', $secure['urls'][0] ?? 'no dial');
-        $this->assertSame('ws://srv:8097/syncplay/sp_tls_harness_1', $plain['urls'][0] ?? 'no dial');
+        $this->assertSame('wss://srv:8097/api/v1/syncplay/ws', $secure['urls'][0] ?? 'no dial');
+        $this->assertSame('ws://srv:8097/api/v1/syncplay/ws', $plain['urls'][0] ?? 'no dial');
     }
 
     public function testEnvironmentEscapeHatchOverridesConstructorParam(): void
@@ -473,7 +478,7 @@ final class SyncPlayTlsDialRoundTripTest extends TestCase
             $harness['service']->joinRoom(self::GROUP_ID)->then(null, static fn (): mixed => null);
 
             $this->assertSame(
-                'ws://srv:8097/syncplay/sp_tls_harness_1',
+                'ws://srv:8097/api/v1/syncplay/ws',
                 $harness['urls'][0] ?? 'no dial',
                 'documented doctrine: the env var takes precedence over the stored/param value',
             );
@@ -511,7 +516,7 @@ final class SyncPlayTlsDialRoundTripTest extends TestCase
     {
         $harness = $this->schemeHarness('https://srv');
         $harness['service']->joinRoom(self::GROUP_ID)->then(null, static fn (): mixed => null);
-        $this->assertSame('wss://srv:8097/syncplay/sp_tls_harness_1', $harness['urls'][0] ?? 'no dial');
+        $this->assertSame('wss://srv:8097/api/v1/syncplay/ws', $harness['urls'][0] ?? 'no dial');
 
         $tlsDetail = 'SSL routines::read bytes wrong version number';
         $this->fireDialFailure($harness, 0, $tlsDetail);

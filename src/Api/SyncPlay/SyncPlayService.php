@@ -33,7 +33,11 @@ use Workerman\Connection\AsyncTcpConnection;
  *
  * Endpoint law (phlix-server): the SyncPlay WebSocket lives on the DEDICATED
  * plaintext worker at port {@see DEFAULT_WS_PORT} (:8097), NOT on the HTTP
- * API port (:8096) — the HTTP worker does not upgrade `/api/v1/*`. The
+ * API port (:8096) — the HTTP worker does not upgrade `/api/v1/*`. The dial
+ * uses the estate convention path `/api/v1/syncplay/ws` (phlix-syncplay
+ * SPEC §8.4): the worker gates on the handshake credential and never routes
+ * on the path, so the group id rides the join/leave frames — not the URL
+ * (access-log hygiene, finding phlix-console-once-046). The
  * handshake carries the JWT in the `Sec-WebSocket-Protocol: bearer, <jwt>`
  * request header (Workerman seam: the `websocketClientProtocol` connection
  * property, read by the vendored client handshake builder
@@ -915,7 +919,13 @@ final class SyncPlayService
      * Scheme and host follow the configured server base; the PORT is the
      * dedicated SyncPlay worker ({@see DEFAULT_WS_PORT}, overridable per
      * server entry) — never the API port baked into serverUrl, because the
-     * :8096 HTTP worker does not perform the WebSocket upgrade. The URL
+     * :8096 HTTP worker does not perform the WebSocket upgrade. The PATH is
+     * the estate convention {@code /api/v1/syncplay/ws} (phlix-syncplay
+     * SPEC §8.4): the :8097 worker authenticates from the handshake and
+     * does NOT route on the path, so the group is addressed inside the
+     * GROUP_JOIN/GROUP_LEAVE frames (see onConnect) and the raw group id
+     * never enters the dial URL — WS path access logs stay free of room
+     * identifiers (finding phlix-console-once-046). The URL
      * carries NO credential: since phlix-server 424c14d0 the handshake
      * law is the `Sec-WebSocket-Protocol: bearer, <jwt>` header (see
      * class docblock and server docs/dev/WEBSOCKET_AUTH_CARRIERS.md);
@@ -952,11 +962,10 @@ final class SyncPlayService
         $port = $this->wsPort ?? self::DEFAULT_WS_PORT;
 
         return sprintf(
-            '%s%s:%d/syncplay/%s',
+            '%s%s:%d/api/v1/syncplay/ws',
             $scheme,
             $host,
             $port,
-            rawurlencode($session->roomId),
         );
     }
 

@@ -336,17 +336,17 @@ final class WebSocketDialerTest extends TestCase
         $build = new ReflectionMethod($service, 'buildWebSocketUrl');
 
         self::assertSame(
-            'wss://server.example.com:8097/syncplay/room-1',
+            'wss://server.example.com:8097/api/v1/syncplay/ws',
             $build->invoke($service, new SyncPlaySession('room-1', 'HTTPS://server.example.com')),
             'a typed HTTPS:// base must never derive plaintext ws://',
         );
         self::assertSame(
-            'ws://server.example.com:8097/syncplay/room-1',
+            'ws://server.example.com:8097/api/v1/syncplay/ws',
             $build->invoke($service, new SyncPlaySession('room-1', 'HTTP://server.example.com')),
             'HTTP:// keeps the deliberate plaintext form — the arm the insecure warning covers',
         );
         self::assertSame(
-            'wss://server.example.com:8097/syncplay/room-1',
+            'wss://server.example.com:8097/api/v1/syncplay/ws',
             $build->invoke($service, new SyncPlaySession('room-1', 'https://server.example.com')),
             'lowercase https control is unmoved',
         );

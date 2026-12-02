@@ -95,9 +95,14 @@ final class SyncPlayBearerCarrierHandshakeTest extends TestCase
                 "the retired query carrier must be gone from the whole handshake:\n$request",
             );
             $this->assertStringStartsWith(
-                'GET /syncplay/' . rawurlencode(self::GROUP_ID) . ' HTTP/1.1',
+                'GET /api/v1/syncplay/ws HTTP/1.1',
                 $request,
-                'room-path law unchanged: /syncplay/{room}, no query string',
+                'SPEC §8.4 convention path: /api/v1/syncplay/ws, no query string (phlix-console-once-046)',
+            );
+            $this->assertStringNotContainsString(
+                self::GROUP_ID,
+                $request,
+                "access-log hygiene: the group id must NEVER ride the dial path — it is addressed by the join frame (asserted below):\n$request",
             );
             $this->assertMatchesRegularExpression(
                 '/^Sec-WebSocket-Protocol: bearer, ' . preg_quote(self::JWT, '/') . '\r?$/mi',

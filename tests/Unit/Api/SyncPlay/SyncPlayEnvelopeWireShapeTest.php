@@ -213,11 +213,15 @@ final class SyncPlayEnvelopeWireShapeTest extends TestCase
 
         self::assertNotSame('', (string) $urlRef);
         // Endpoint law: the WS dial targets the DEDICATED :8097 SyncPlay
-        // worker with the /syncplay/{room} path — never the :8096 HTTP base
-        // port, which does not upgrade. Carrier law (phlix-server 424c14d0):
-        // the URL carries NO credential; the JWT rides the handshake header.
-        self::assertStringStartsWith('wss://srv:8097/syncplay/', (string) $urlRef, 'the WS dial must hit the dedicated :8097 SyncPlay worker path, derived from the configured base (the :8096 HTTP port never upgrades)');
-        self::assertStringContainsString(rawurlencode(self::REAL_GROUP_ID), (string) $urlRef);
+        // worker at the /api/v1/syncplay/ws convention path — never the
+        // :8096 HTTP base port, which does not upgrade. Carrier law
+        // (phlix-server 424c14d0): the URL carries NO credential; the JWT
+        // rides the handshake header.
+        self::assertStringStartsWith('wss://srv:8097/api/v1/syncplay/ws', (string) $urlRef, 'the WS dial must hit the dedicated :8097 SyncPlay worker on the SPEC §8.4 convention path, derived from the configured base (the :8096 HTTP port never upgrades)');
+        // Access-log hygiene (phlix-console-once-046): the group id rides
+        // the join frame — never the dial URL.
+        self::assertStringNotContainsString(rawurlencode(self::REAL_GROUP_ID), (string) $urlRef, 'the dial URL must never carry the group id, encoded or raw');
+        self::assertStringNotContainsString(self::REAL_GROUP_ID, (string) $urlRef, 'the dial URL must never carry the raw group id');
         self::assertStringNotContainsString('?token=', (string) $urlRef, 'the retired query carrier must not reappear — dual-carrier mismatch is refused pre-101 by the server');
         // Bearer sub-protocol offer (the flipped carrier): two comma-
         // separated entries, marker then credential, set on the connection
@@ -273,7 +277,7 @@ final class SyncPlayEnvelopeWireShapeTest extends TestCase
         self::assertNotNull($sinkRef, 'the injected factory built the connection stand-in');
         self::assertFalse(isset($sinkRef->websocketClientProtocol), 'no token must mean NO Sec-WebSocket-Protocol offer — an empty or marker-only offer would be a fake credential');
         self::assertStringNotContainsString('token=', (string) $urlRef, 'the retired query carrier must not reappear as the no-token fallback');
-        self::assertStringStartsWith('wss://srv:8097/syncplay/', (string) $urlRef, 'the dial still targets the dedicated :8097 worker path');
+        self::assertStringStartsWith('wss://srv:8097/api/v1/syncplay/ws', (string) $urlRef, 'the dial still targets the dedicated :8097 worker path on the SPEC §8.4 convention path');
     }
 
     public function testJoinFrameGroupMatchesFramingDecoder(): void

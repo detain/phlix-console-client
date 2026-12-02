@@ -87,7 +87,11 @@ final class ServerRouteManifestGateTest extends TestCase
      * which BEFORE touching a number).
      */
     private const PER_CLASS_ANCHORS = [
-        'src/Api/Admin/AdminClient.php' => 118,
+        // S-console-once-51 DEBT-CURE (landed by S-console-once-38): 118 → 120 —
+        // the two GET service-status rails added per-class anchor sites; the
+        // manifest tuples matched (only this size pin went stale). Measured red
+        // at 904823c, green at parent a008d31; rotated with attribution.
+        'src/Api/Admin/AdminClient.php' => 120,
         // S-console-once-23: 67 → 65 — the dead singular album/track music rails
         // left the file with two anchor sites. Measured red, rotated.
         'src/Api/ApiClient.php' => 65,
@@ -170,13 +174,22 @@ final class ServerRouteManifestGateTest extends TestCase
         // the file with the shared-with-me rail's move to the federation
         // incoming endpoint (one /api/v1 literal fewer). Measured red, rotated.
         'src/Api/Hub/HubClient.php' => 2,
+        // S-console-once-38: absent -> 1 — the WS dial literal moved onto the
+        // SPEC §8.4 convention path, making it the file's first /api/v1 string
+        // literal (accounted by the SyncPlayService.php carve-out in
+        // GateScanner::sweep()). Measured red, rotated.
+        'src/Api/SyncPlay/SyncPlayService.php' => 1,
         'src/Screen/RecommendationsScreen.php' => 1,
     ];
 
     /** Total server-manifest-compared sites (anchors − glue − hub + expansions + cast + serve-url). */
     // S-console-once-23: 223 → 221 — the two pruned singular music rails left the
     // compared set. Measured red, rotated.
-    private const TOTAL_COMPARED = 221;
+    // S-console-once-51 DEBT-CURE (landed by S-console-once-38): 221 → 223 —
+    // the two GET service-status rails re-entered the compared set; each was
+    // tuple-exact against the vendored manifest (only this size pin went
+    // stale). Measured red at 904823c, green at parent a008d31.
+    private const TOTAL_COMPARED = 223;
 
     // ── manifest integrity ─────────────────────────────────────────────
 
@@ -336,7 +349,7 @@ final class ServerRouteManifestGateTest extends TestCase
         $scan = self::scan();
         self::assertCount(1, $scan['ws']);
         $ws = $scan['ws'][0];
-        self::assertSame('/syncplay/{P}', $ws['path']);
+        self::assertSame('/api/v1/syncplay/ws', $ws['path'], 'the ws dial must use the SPEC §8.4 estate convention path (phlix-console-once-046: group id rides frames, never the URL)');
         self::assertSame(1, $ws['occurrences'], "the ws dial literal must occur exactly once ({$ws['file']})");
         self::assertSame(6, $ws['frames'], 'ws frame sends (terminal, no HTTP literal) must stay 6');
 
@@ -345,7 +358,7 @@ final class ServerRouteManifestGateTest extends TestCase
         self::assertSame(
             [],
             $shadowKeys,
-            'the syncplay ROOM socket must not collide with a server HTTP rail — it lives on the :8097 worker, outside /api/v1'
+            'the syncplay convention path must not collide with a server HTTP rail — the :8097 worker registers no HTTP routes'
         );
     }
 
