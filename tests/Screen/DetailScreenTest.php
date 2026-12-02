@@ -8,6 +8,7 @@ use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\MediaItem;
 use Phlix\Console\Api\Dto\MediaRatings;
 use Phlix\Console\Api\Dto\Rating;
+use Phlix\Console\Api\Dto\ShuffleResult;
 use Phlix\Console\Media\PosterLoader;
 use Phlix\Console\Msg\ChildPosterLoadedMsg;
 use Phlix\Console\Msg\ChildrenFailedMsg;
@@ -15,12 +16,16 @@ use Phlix\Console\Msg\ChildrenLoadedMsg;
 use Phlix\Console\Msg\DetailFailedMsg;
 use Phlix\Console\Msg\DetailLoadedMsg;
 use Phlix\Console\Msg\DetailPosterLoadedMsg;
+use Phlix\Console\Msg\DownloadFailedMsg;
+use Phlix\Console\Msg\FavoriteToggleFailedMsg;
+use Phlix\Console\Msg\MissingEpisodesLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\CastRequestedMsg;
 use Phlix\Console\Msg\OpenDetailMsg;
 use Phlix\Console\Msg\PlayRequestedMsg;
 use Phlix\Console\Msg\RatingsLoadedMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
+use Phlix\Console\Msg\ShufflePlayMsg;
 use Phlix\Console\Msg\SimilarLoadedMsg;
 use Phlix\Console\Screen\DetailScreen;
 use Phlix\Console\Store\FavoritesStore;
@@ -436,8 +441,14 @@ final class DetailScreenTest extends TestCase
         [$loaded, $cmd] = $screen->update($msg);
 
         self::assertFalse($loaded->hasHero());
-        self::assertNull($cmd, 'no poster → no hero fetch Cmd');
         self::assertIsString($loaded->view(), 'the placeholder still renders');
+
+        // [review console__screens-002] A missing poster skips ONLY the hero command —
+        // ratings and similar are content-driven and must still dispatch.
+        self::assertInstanceOf(\Closure::class, $cmd, 'a posterless item still dispatches the content batch');
+        foreach ($this->runBatch($cmd) as $batchMsg) {
+            self::assertNotInstanceOf(DetailPosterLoadedMsg::class, $batchMsg, 'no poster → no hero fetch');
+        }
     }
 
     public function testMissingSynopsisFallsBack(): void
@@ -536,7 +547,9 @@ final class DetailScreenTest extends TestCase
     /**
      * Empty string posterUrl must not produce a hero fetch command — it must
      * be skipped silently just like a null URL, to avoid "URL scheme unknown"
-     * errors from the poster loader when an empty string is passed.
+     * errors from the poster loader when an empty string is passed. [review
+     * console__screens-002]: skipping the hero must not gate the content batch —
+     * ratings and similar still dispatch for the poster-less item.
      */
     public function testEmptyStringPosterUrlForHeroIsSkippedAndDoesNotCrash(): void
     {
@@ -544,10 +557,15 @@ final class DetailScreenTest extends TestCase
         $screen = $this->screenWith($transport);
 
         $loadMsg = $this->runBatch($screen->init())[0];
-        [$loaded, $heroCmd] = $screen->update($loadMsg);
+        [$loaded, $batchCmd] = $screen->update($loadMsg);
 
-        // An empty-string poster URL must produce no hero fetch command.
-        self::assertNull($heroCmd, 'empty string posterUrl for hero is skipped');
+        // An empty-string poster URL must produce no hero fetch command, while the
+        // content batch still rides on.
+        self::assertInstanceOf(\Closure::class, $batchCmd);
+        foreach ($this->runBatch($batchCmd) as $msg) {
+            self::assertNotInstanceOf(DetailPosterLoadedMsg::class, $msg, 'empty string posterUrl for hero is skipped');
+        }
+        self::assertIsString($loaded->view());
     }
 
     public function testResizeStillRenders(): void
@@ -1339,5 +1357,130 @@ final class DetailScreenTest extends TestCase
         self::assertMatchesRegularExpression('/▶[^\n]*Similar 01/', $screen->view(), 'the wrap-around cursor stays visible');
         [$screen] = $screen->update(new KeyMsg(KeyType::Left));
         self::assertMatchesRegularExpression('/▶[^\n]*Similar 30/', $screen->view(), 'wrapping back to the tail stays visible');
+    }
+
+    private static function privatePropOf(DetailScreen $screen, string $name): mixed
+    {
+        return (new \ReflectionProperty($screen, $name))->getValue($screen);
+    }
+
+    /**
+     * [review console__screens-001] The App routes every resolved message to the
+     * TOP screen, so a response started by detail A lands on detail B when B was
+     * stacked over A via More Like This. Every per-item arm must recognize the
+     * foreign id and drop the message — never overwrite the item, apply foreign
+     * ratings, or toast for a sibling screen's shuffle/download result.
+     */
+    public function testMessagesForAStackedSiblingScreenAreDropped(): void
+    {
+        $screen = $this->loaded();
+
+        // A foreign detail result must not replace the shown item.
+        $foreign = MediaItem::fromArray(['id' => 'z9', 'name' => 'Foreign Film', 'type' => 'movie', 'year' => 2020]);
+        [$afterForeignLoad, $cmd] = $screen->update(new DetailLoadedMsg($foreign));
+        self::assertSame($screen, $afterForeignLoad, 'a foreign DetailLoadedMsg is dropped');
+        self::assertNull($cmd, 'a dropped detail result dispatches nothing');
+        self::assertStringContainsString('The Matrix', $afterForeignLoad->view());
+
+        // Foreign ratings must not be applied (identity rides the message via the fetch stamp).
+        $foreignRatings = new MediaRatings(
+            'z9',
+            [new Rating(id: 5, mediaItemId: 'z9', source: 'tmdb', type: 'average', score: 9.9, votes: 10)],
+            9.9,
+        );
+        [$afterForeignRatings] = $screen->update(new RatingsLoadedMsg($foreignRatings));
+        self::assertSame($screen, $afterForeignRatings, 'a foreign RatingsLoadedMsg is dropped');
+        self::assertStringNotContainsString('9.9/10', $afterForeignRatings->view());
+
+        // A foreign shuffle result must not toast here; our own still does.
+        [, $foreignCmd] = $screen->update(new ShufflePlayMsg('z9', new ShuffleResult(['a', 'b'], 'shuffle')));
+        self::assertNull($foreignCmd, 'a foreign ShufflePlayMsg toasts nowhere');
+        [, $ownCmd] = $screen->update(new ShufflePlayMsg('m1', new ShuffleResult(['a', 'b'], 'shuffle')));
+        self::assertInstanceOf(\Closure::class, $ownCmd, 'our own shuffle still toasts');
+
+        // A foreign download failure must not toast here.
+        [, $downloadCmd] = $screen->update(new DownloadFailedMsg('z9', 'sibling download died'));
+        self::assertNull($downloadCmd, 'a foreign DownloadFailedMsg toasts nowhere');
+
+        // A foreign missing-episodes report must not be stored here; ours is applied.
+        [$afterForeignMissing] = $screen->update(new MissingEpisodesLoadedMsg('z9', [['episode_number' => 3]]));
+        self::assertSame($screen, $afterForeignMissing, 'a foreign MissingEpisodesLoadedMsg is dropped');
+        [$afterOwnMissing] = $screen->update(new MissingEpisodesLoadedMsg('m1', [['episode_number' => 3]]));
+        self::assertNotSame($screen, $afterOwnMissing, 'our own missing-episodes report still lands');
+    }
+
+    /**
+     * [review console__screens-001] A sibling screen's toggle FAILURE used to
+     * revert whatever optimistic toggle the top screen happened to be holding —
+     * the failed twins now carry mediaId and a foreign one must leave our
+     * pending flip (and its revert snapshot) untouched.
+     */
+    public function testAFailedToggleFromAStackedSiblingDoesNotRevertThisScreensOptimisticState(): void
+    {
+        $screen = $this->loaded();
+
+        // 'f' flips this screen optimistically and arms the revert snapshot.
+        [$toggled] = $screen->update(new KeyMsg(KeyType::Char, 'f'));
+        self::assertTrue(self::privatePropOf($toggled, 'isFavorited'), 'the optimistic flip applied');
+        self::assertNotNull(self::privatePropOf($toggled, 'previousItem'), 'the revert snapshot is armed');
+
+        // A sibling screen's failure (foreign mediaId) neither reverts nor toasts…
+        [$afterForeign, $foreignCmd] = $toggled->update(new FavoriteToggleFailedMsg('z9', 'a sibling failed'));
+        self::assertNull($foreignCmd, 'no toast for a sibling failure');
+        self::assertTrue(self::privatePropOf($afterForeign, 'isFavorited'), 'a foreign failure leaves the optimistic flip alone');
+        self::assertNotNull(self::privatePropOf($afterForeign, 'previousItem'), 'a foreign failure leaves our snapshot armed');
+
+        // …while OUR failure still reverts with a toast.
+        [$reverted, $ownCmd] = $toggled->update(new FavoriteToggleFailedMsg('m1', 'network died'));
+        self::assertInstanceOf(\Closure::class, $ownCmd, 'our own failure still toasts');
+        self::assertFalse(self::privatePropOf($reverted, 'isFavorited'), 'our own failure reverts the flip');
+        self::assertNull(self::privatePropOf($reverted, 'previousItem'), 'the revert clears the snapshot');
+    }
+
+    /**
+     * [review console__screens-002] Ratings and More Like This are content, not
+     * artwork: an item without a poster must still fetch, receive and render them.
+     */
+    public function testAPosterlessItemStillShowsRatingsAndMoreLikeThis(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->detailResponse(['poster_url' => null]))
+            ->json(200, [
+                'ratings' => [
+                    ['id' => 1, 'media_item_id' => 'm1', 'source' => 'tmdb', 'type' => 'average', 'score' => 8.7, 'votes' => 1234],
+                ],
+                'aggregate_score' => 8.7,
+            ])
+            ->json(200, ['items' => [['id' => 's1', 'name' => 'Similar One', 'type' => 'movie', 'year' => 2001]]]);
+        $screen = $this->screenWith($transport);
+
+        $loadMsg = $this->runBatch($screen->init())[0];
+        [$loaded, $batchCmd] = $screen->update($loadMsg);
+        self::assertInstanceOf(\Closure::class, $batchCmd, 'a posterless item dispatches ratings + similar');
+
+        $ratingsMsg = null;
+        $similarMsg = null;
+        foreach ($this->runBatch($batchCmd) as $msg) {
+            if ($msg instanceof RatingsLoadedMsg) {
+                $ratingsMsg = $msg;
+            }
+            if ($msg instanceof SimilarLoadedMsg) {
+                $similarMsg = $msg;
+            }
+        }
+        self::assertInstanceOf(RatingsLoadedMsg::class, $ratingsMsg);
+        self::assertSame(
+            'm1',
+            $ratingsMsg->ratings->itemId,
+            'the requested id rides the message even though the envelope lacks one',
+        );
+        self::assertInstanceOf(SimilarLoadedMsg::class, $similarMsg);
+
+        [$withRatings] = $loaded->update($ratingsMsg);
+        [$withBoth] = $withRatings->update($similarMsg);
+        $view = $withBoth->view();
+
+        self::assertStringContainsString('8.7/10', $view, 'the rating badge renders for a posterless item');
+        self::assertStringContainsString('More Like This', $view, 'the similar section renders for a posterless item');
     }
 }

@@ -212,6 +212,12 @@ final class DetailScreen implements Breadcrumbed, Themed
             return $this->handleKey($msg);
         }
         if ($msg instanceof DetailLoadedMsg) {
+            // Ignore a detail result for a different stacked DetailScreen (the App
+            // routes resolved messages to the TOP screen — [review console__screens-001]).
+            if ($msg->item->id !== $this->id) {
+                return [$this, null];
+            }
+
             return $this->onLoaded($msg->item);
         }
         if ($msg instanceof DetailPosterLoadedMsg) {
@@ -231,9 +237,20 @@ final class DetailScreen implements Breadcrumbed, Themed
             return [$msg->parentId === $this->id && !$this->childLoaded ? $this->withError($msg->reason) : $this, null];
         }
         if ($msg instanceof RatingsLoadedMsg) {
+            // Drop ratings for a different stacked DetailScreen; fetchRatings stamps
+            // the requested id onto the DTO so this comparison has teeth [review console__screens-001].
+            if ($msg->ratings->itemId !== $this->id) {
+                return [$this, null];
+            }
+
             return [$this->withRatings($msg->ratings), null];
         }
         if ($msg instanceof FavoriteToggledMsg) {
+            // Ignore a toggle result for a different stacked DetailScreen [review console__screens-001].
+            if ($msg->mediaId !== $this->id) {
+                return [$this, null];
+            }
+
             // Invalidate caches so lists show fresh favorite status.
             $this->favorites->invalidate();
 
@@ -248,6 +265,11 @@ final class DetailScreen implements Breadcrumbed, Themed
             return [$this, null];
         }
         if ($msg instanceof FavoriteToggleFailedMsg) {
+            // A sibling screen's failure must not revert THIS screen's optimistic state [review console__screens-001].
+            if ($msg->mediaId !== $this->id) {
+                return [$this, null];
+            }
+
             // Revert the optimistic update and show a toast.
             $next = clone $this;
             if ($this->previousItem !== null) {
@@ -259,6 +281,11 @@ final class DetailScreen implements Breadcrumbed, Themed
             return [$next, Cmd::send(ShowToastMsg::error($msg->reason))];
         }
         if ($msg instanceof WatchedToggledMsg) {
+            // Ignore a toggle result for a different stacked DetailScreen [review console__screens-001].
+            if ($msg->mediaId !== $this->id) {
+                return [$this, null];
+            }
+
             // Invalidate caches so lists show fresh watched status.
             $this->media->invalidate();
             $this->favorites->invalidate();
@@ -274,6 +301,11 @@ final class DetailScreen implements Breadcrumbed, Themed
             return [$this, null];
         }
         if ($msg instanceof WatchedToggleFailedMsg) {
+            // A sibling screen's failure must not revert THIS screen's optimistic state [review console__screens-001].
+            if ($msg->mediaId !== $this->id) {
+                return [$this, null];
+            }
+
             // Revert the optimistic update and show a toast.
             $next = clone $this;
             if ($this->previousItem !== null) {
@@ -285,6 +317,11 @@ final class DetailScreen implements Breadcrumbed, Themed
             return [$next, Cmd::send(ShowToastMsg::error($msg->reason))];
         }
         if ($msg instanceof LikeToggledMsg) {
+            // Ignore a toggle result for a different stacked DetailScreen [review console__screens-001].
+            if ($msg->mediaId !== $this->id) {
+                return [$this, null];
+            }
+
             // Optimistic update already applied; clear the revert snapshot.
             if ($this->previousItem !== null) {
                 $next = clone $this;
@@ -296,6 +333,11 @@ final class DetailScreen implements Breadcrumbed, Themed
             return [$this, null];
         }
         if ($msg instanceof LikeToggleFailedMsg) {
+            // A sibling screen's failure must not revert THIS screen's optimistic state [review console__screens-001].
+            if ($msg->mediaId !== $this->id) {
+                return [$this, null];
+            }
+
             // Revert the optimistic update and show a toast.
             $next = clone $this;
             if ($this->previousItem !== null) {
@@ -318,6 +360,11 @@ final class DetailScreen implements Breadcrumbed, Themed
             return [$this, null];
         }
         if ($msg instanceof RatingSetFailedMsg) {
+            // A sibling screen's rating failure must not revert THIS screen's snapshot [review console__screens-001].
+            if ($msg->mediaId !== $this->id) {
+                return [$this, null];
+            }
+
             // Revert the optimistic update and show a toast.
             $next = clone $this;
             if ($this->previousRatings !== null) {
@@ -335,6 +382,11 @@ final class DetailScreen implements Breadcrumbed, Themed
             return [$this, null];
         }
         if ($msg instanceof MissingEpisodesLoadedMsg) {
+            // Ignore a report for a different stacked DetailScreen [review console__screens-001].
+            if ($msg->mediaId !== $this->id) {
+                return [$this, null];
+            }
+
             return [$this->withMissingEpisodes($msg), null];
         }
         if ($msg instanceof MissingEpisodesFailedMsg) {
@@ -342,19 +394,39 @@ final class DetailScreen implements Breadcrumbed, Themed
             return [$this, null];
         }
         if ($msg instanceof ShufflePlayMsg) {
+            // Ignore a shuffle result for a different stacked DetailScreen [review console__screens-001].
+            if ($msg->mediaId !== $this->id) {
+                return [$this, null];
+            }
+
             $count = count($msg->result->shuffledIds);
 
             return [$this, Cmd::send(ShowToastMsg::success("Shuffled {$count} tracks"))];
         }
         if ($msg instanceof ShufflePlayFailedMsg) {
+            // Ignore a shuffle failure for a different stacked DetailScreen [review console__screens-001].
+            if ($msg->mediaId !== $this->id) {
+                return [$this, null];
+            }
+
             // Shuffle failure is non-critical; just show a toast.
             return [$this, Cmd::send(ShowToastMsg::error($msg->reason))];
         }
         if ($msg instanceof DownloadCompleteMsg) {
+            // Ignore a download result for a different stacked DetailScreen [review console__screens-001].
+            if ($msg->mediaId !== $this->id) {
+                return [$this, null];
+            }
+
             // Show download completed successfully.
             return [$this, Cmd::send(ShowToastMsg::success("Download complete: {$msg->filename} ({$msg->sizeFormatted()}) saved to {$msg->filepath}"))];
         }
         if ($msg instanceof DownloadFailedMsg) {
+            // Ignore a download failure for a different stacked DetailScreen [review console__screens-001].
+            if ($msg->mediaId !== $this->id) {
+                return [$this, null];
+            }
+
             return [$this, Cmd::send(ShowToastMsg::error("Download failed: {$msg->reason}"))];
         }
         if ($msg instanceof SubtitleSearchResultMsg) {
@@ -747,9 +819,10 @@ final class DetailScreen implements Breadcrumbed, Themed
         }
 
         // Build the API promise
+        $id = $this->id;
         $apiPromise = $isClearing
-            ? $this->media->api()->deleteMediaRating($this->id)
-            : $this->media->api()->setMediaRating($this->id, (float) $rating);
+            ? $this->media->api()->deleteMediaRating($id)
+            : $this->media->api()->setMediaRating($id, (float) $rating);
 
         return [
             $next,
@@ -760,8 +833,8 @@ final class DetailScreen implements Breadcrumbed, Themed
                 // toasts instead of silently blessing it.
                 static fn (bool $result): Msg => $result
                     ? new RatingSetMsg()
-                    : new RatingSetFailedMsg(Lang::t('detail.rating_save_unconfirmed')),
-                static fn (\Throwable $e): Msg => new RatingSetFailedMsg(ExceptionSentences::sentence($e, 'detail-screen')),
+                    : new RatingSetFailedMsg($id, Lang::t('detail.rating_save_unconfirmed')),
+                static fn (\Throwable $e): Msg => new RatingSetFailedMsg($id, ExceptionSentences::sentence($e, 'detail-screen')),
             )),
         ];
     }
@@ -838,7 +911,7 @@ final class DetailScreen implements Breadcrumbed, Themed
             $next,
             Cmd::promise(fn () => $apiPromise->then(
                 static fn (bool $_): Msg => new FavoriteToggledMsg($id, !$wasFavorited),
-                static fn (\Throwable $e): Msg => new FavoriteToggleFailedMsg(ExceptionSentences::sentence($e, 'detail-screen')),
+                static fn (\Throwable $e): Msg => new FavoriteToggleFailedMsg($id, ExceptionSentences::sentence($e, 'detail-screen')),
             )),
         ];
     }
@@ -870,7 +943,7 @@ final class DetailScreen implements Breadcrumbed, Themed
             $next,
             Cmd::promise(fn () => $apiPromise->then(
                 static fn (bool $_): Msg => new WatchedToggledMsg($id, !$wasWatched),
-                static fn (\Throwable $e): Msg => new WatchedToggleFailedMsg(ExceptionSentences::sentence($e, 'detail-screen')),
+                static fn (\Throwable $e): Msg => new WatchedToggleFailedMsg($id, ExceptionSentences::sentence($e, 'detail-screen')),
             )),
         ];
     }
@@ -909,7 +982,7 @@ final class DetailScreen implements Breadcrumbed, Themed
             $next,
             Cmd::promise(fn () => $apiPromise->then(
                 static fn (bool $_): Msg => new LikeToggledMsg($id, $newLevel),
-                static fn (\Throwable $e): Msg => new LikeToggleFailedMsg(ExceptionSentences::sentence($e, 'detail-screen')),
+                static fn (\Throwable $e): Msg => new LikeToggleFailedMsg($id, ExceptionSentences::sentence($e, 'detail-screen')),
             )),
         ];
     }
@@ -1032,11 +1105,10 @@ final class DetailScreen implements Breadcrumbed, Themed
             return [$next, Cmd::batch($childCmd, $missingCmd)];
         }
 
-        // Leaf: load the hero poster (if any), ratings, and similar items.
+        // Leaf: ratings and similar are content-driven — they must never be gated on
+        // artwork availability [review console__screens-002]. The hero poster rides
+        // along in the batch only when there is one to fetch (Cmd::batch drops nulls).
         $posterCmd = ($item->posterUrl !== null && $item->posterUrl !== '') ? $next->fetchHero($item->posterUrl) : null;
-        if ($posterCmd === null) {
-            return [$next, null];
-        }
         $ratingsCmd = $next->fetchRatings();
         $similarCmd = $next->fetchSimilar();
 
@@ -1064,8 +1136,16 @@ final class DetailScreen implements Breadcrumbed, Themed
 
     private function fetchRatings(): \Closure
     {
-        return Cmd::promise(fn () => $this->media->ratings($this->id)->then(
-            static fn (MediaRatings $ratings): Msg => new RatingsLoadedMsg($ratings),
+        $id = $this->id;
+
+        return Cmd::promise(fn () => $this->media->ratings($id)->then(
+            // Stamp the requested id at the request boundary: the server's ratings
+            // envelope carries no item id, yet this fetch knows which item it asked
+            // for — the id makes the stacked-screen guard on the RatingsLoadedMsg
+            // arm effective [review console__screens-001].
+            static fn (MediaRatings $ratings): Msg => new RatingsLoadedMsg(
+                new MediaRatings($id, $ratings->ratings, $ratings->aggregateScore),
+            ),
             static fn (\Throwable $e): ?Msg => null, // ratings failure renders nothing
         ));
     }
