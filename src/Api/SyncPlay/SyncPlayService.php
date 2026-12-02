@@ -992,8 +992,16 @@ final class SyncPlayService
     {
         try {
             $message = Framing::decode($raw);
-        } catch (\Throwable) {
-            return; // Ignore malformed messages
+        } catch (\Throwable $throwable) {
+            // Malformed inbound text is dropped, but never swallowed dark
+            // (S-playback-02, XPLAT fold of playback-018): one diagnostic
+            // line rides the sanctioned off-tty error_log sink so an
+            // upstream writing garbage onto our socket is visible instead
+            // of looking like a dead room. Only the exception's own
+            // message is quoted — never the raw frame bytes.
+            error_log('SyncPlay inbound frame undecodable: ' . $throwable::class . ': ' . $throwable->getMessage());
+
+            return;
         }
 
         // SPEC §2 receive law at the dispatch entry (S-console-once-31): a
@@ -1038,6 +1046,24 @@ final class SyncPlayService
 
             case Messages::TYPE_HOST_ELECT:
                 $this->handleHostElect($message);
+                break;
+
+            default:
+                // The envelope gate (SPEC §2, S-console-once-31) guarantees
+                // a string type but deliberately owns no vocabulary — that is
+                // the dispatcher's domain. Any type reaching no arm above
+                // (a future server feature, or a declared-in-Messages type
+                // this client never grew a handler for: queue/chat/typing/
+                // host_transfer/playback_sync/group_list...) is dropped,
+                // never silently (S-playback-02): one line per frame names
+                // the type on the off-tty sink so server-side contract
+                // drift is observable instead of dark. The is_string guard is
+                // the type-narrowing belt mirroring what the gate already
+                // pins (the validator refuses non-string types): the log arm
+                // must never cast blind mixed on this config's rules.
+                if (is_string($type)) {
+                    error_log('SyncPlay inbound frame type has no handler: ' . $type);
+                }
                 break;
         }
     }
@@ -1111,15 +1137,21 @@ final class SyncPlayService
      */
     private function handleTimePong(array $message): void
     {
-        $clientTime = is_int($message['client_time']) ? $message['client_time'] : 0;
-        $serverTime = is_int($message['server_time']) ? $message['server_time'] : 0;
+        // Wire-boundary law (S-playback-02, playback-014): `?? null` BEFORE
+        // the type test — `is_int($message['client_time'])` evaluates the key
+        // access first, and on a missing key PHP 8 emits "Undefined array
+        // key" as a Warning straight onto stderr, i.e. onto the user's TUI
+        // render surface. A frame missing either time leg is REFUSED whole:
+        // the old coerce-to-zero fallback poisoned the offset with a bogus
+        // epoch sample (processPong(0, 0) is a measurement of nothing).
+        $clientTime = $message['client_time'] ?? null;
+        $serverTime = $message['server_time'] ?? null;
 
-        /** @var int */
-        $clientTimeInt = $clientTime;
-        /** @var int */
-        $serverTimeInt = $serverTime;
+        if (!is_int($clientTime) || !is_int($serverTime)) {
+            return;
+        }
 
-        $this->timeSync->processPong($clientTimeInt, $serverTimeInt);
+        $this->timeSync->processPong($clientTime, $serverTime);
     }
 
     /**
@@ -1128,15 +1160,20 @@ final class SyncPlayService
      */
     private function handleTimeSync(array $message): void
     {
-        $serverTime = is_int($message['server_time']) ? $message['server_time'] : 0;
-        $clientTime = is_int($message['client_time']) ? $message['client_time'] : 0;
+        // Same wire-boundary law as {@see self::handleTimePong()}
+        // (S-playback-02, playback-014): guard the keys before the type
+        // tests so a missing leg cannot emit an "Undefined array key"
+        // Warning onto the TUI surface, and refuse the frame outright
+        // instead of feeding applyDriftCorrection() zeros — a zero leg on
+        // a server-initiated correction drags the offset toward the epoch.
+        $serverTime = $message['server_time'] ?? null;
+        $clientTime = $message['client_time'] ?? null;
 
-        /** @var int */
-        $serverTimeInt = $serverTime;
-        /** @var int */
-        $clientTimeInt = $clientTime;
+        if (!is_int($serverTime) || !is_int($clientTime)) {
+            return;
+        }
 
-        $this->timeSync->applyDriftCorrection($serverTimeInt, $clientTimeInt);
+        $this->timeSync->applyDriftCorrection($serverTime, $clientTime);
     }
 
     /**

@@ -315,4 +315,212 @@ final class SyncPlayErrorWireTest extends TestCase
         self::assertSame(Messages::TYPE_TIME_PING, $decoded['type']);
         self::assertSame(1, $decoded['protocol_version']);
     }
+
+    /**
+     * Read the live clock offset off the service's private TimeSync so the
+     * time handlers' refusal (and their green complements) is observable
+     * through the wire surface instead of by reaching into handler internals.
+     */
+    private function offsetOf(SyncPlayService $service): float
+    {
+        $timeSync = (new \ReflectionProperty(SyncPlayService::class, 'timeSync'))->getValue($service);
+        self::assertInstanceOf(\Phlix\Console\Api\SyncPlay\TimeSync::class, $timeSync);
+
+        return $timeSync->getOffset();
+    }
+
+    /**
+     * Drive the callable with error_log pointed at a scratch sink and hand
+     * back everything it wrote (the off-tty diagnostic channel pinned by
+     * S-playback-01; same ini-capture shape SyncPlayServiceTest uses).
+     *
+     * @param callable(): void $drive
+     */
+    private function captureErrorLog(callable $drive): string
+    {
+        $logFile = tempnam(sys_get_temp_dir(), 'phlix-playback-02-');
+        self::assertIsString($logFile);
+
+        $previous = ini_get('error_log');
+        ini_set('error_log', $logFile);
+
+        try {
+            $drive();
+        } finally {
+            ini_set('error_log', $previous === false ? '' : (string) $previous);
+        }
+
+        $written = (string) file_get_contents($logFile);
+        unlink($logFile);
+
+        return $written;
+    }
+
+    /**
+     * Collect every PHP diagnostic raised while the callable runs (warnings
+     * included), returning true from the handler so nothing reaches stderr.
+     *
+     * @return list<string>
+     */
+    private function collectDiagnostics(callable $drive): array
+    {
+        $diagnostics = [];
+
+        set_error_handler(static function (int $severity, string $message) use (&$diagnostics): bool {
+            $diagnostics[] = $message;
+
+            return true;
+        });
+
+        try {
+            $drive();
+        } finally {
+            restore_error_handler();
+        }
+
+        return $diagnostics;
+    }
+
+    public function testTimePongMissingTimeLegsIsRefusedWithoutWarnings(): void
+    {
+        $service = $this->service();
+
+        // playback-014: the old shape read is_int($message['client_time'])
+        // directly, so a short pong emitted "Undefined array key" warnings
+        // onto the TUI surface AND coerced the hole to 0 ms — processPong()
+        // then sampled the epoch against the wall clock and pinned the
+        // offset to a garbage value in the trillions. Refusal (handleHostElect
+        // idiom, `?? null` before the type test) must produce neither.
+        $diagnostics = $this->collectDiagnostics(function () use ($service): void {
+            $this->dispatch($service, ['type' => Messages::TYPE_TIME_PONG, 'server_time' => 1_700_000_000_000]);
+            $this->dispatch($service, ['type' => Messages::TYPE_TIME_PONG, 'client_time' => 1_700_000_000_000]);
+            $this->dispatch($service, ['type' => Messages::TYPE_TIME_PONG]);
+        });
+
+        self::assertSame([], $diagnostics, 'a short pong must never surface Undefined array key warnings');
+        self::assertSame(0.0, $this->offsetOf($service), 'a refused pong must leave the clock untouched');
+    }
+
+    public function testTimePongWithIntegerLegsStillFeedsTheClock(): void
+    {
+        $service = $this->service();
+        $nowMs = (int) (microtime(true) * 1000);
+
+        $this->dispatch($service, [
+            'type' => Messages::TYPE_TIME_PONG,
+            'client_time' => $nowMs,
+            'server_time' => $nowMs + 5000,
+        ]);
+
+        // processPong() measures against the real wall clock, so the exact
+        // offset is rtt-sized noise around the 5000 ms server lead. With the
+        // legs intact the lane must still flow — this complement convicts
+        // any "refusal" that was really just a dead handler.
+        self::assertGreaterThan(4000.0, $this->offsetOf($service));
+    }
+
+    public function testTimeSyncMissingOrNonIntegerLegsIsRefusedWithoutWarnings(): void
+    {
+        $service = $this->service();
+
+        // Same playback-014 law on the server-initiated correction lane.
+        // At the old code each frame below both warned (missing legs) or
+        // poisoned deterministically: applyDriftCorrection(0, 400) drifts
+        // the offset to -200.0, (1000, 0) drags it to +400.0, the string
+        // leg coerces to 0 and lands on -100.0. Refusal keeps 0.0 exactly.
+        $diagnostics = $this->collectDiagnostics(function () use ($service): void {
+            $this->dispatch($service, ['type' => Messages::TYPE_TIME_SYNC, 'client_time' => 400]);
+            $this->dispatch($service, ['type' => Messages::TYPE_TIME_SYNC, 'server_time' => 1000]);
+            $this->dispatch($service, ['type' => Messages::TYPE_TIME_SYNC]);
+            $this->dispatch($service, ['type' => Messages::TYPE_TIME_SYNC, 'server_time' => '1000', 'client_time' => 400]);
+        });
+
+        self::assertSame([], $diagnostics, 'a short sync frame must never surface Undefined array key warnings');
+        self::assertSame(0.0, $this->offsetOf($service), 'a refused sync correction must leave the clock untouched');
+    }
+
+    public function testTimeSyncWithIntegerLegsStillAppliesDriftCorrection(): void
+    {
+        $service = $this->service();
+
+        $this->dispatch($service, [
+            'type' => Messages::TYPE_TIME_SYNC,
+            'server_time' => 1000,
+            'client_time' => 400,
+        ]);
+
+        // Deterministic: offset 0.0 + ((1000 - 0.0) - 400) * 0.5 = 300.0.
+        self::assertSame(300.0, $this->offsetOf($service));
+    }
+
+    public function testFrameWithNoMatchingHandlerIsDroppedButNamedOnceInTheLog(): void
+    {
+        $service = $this->service();
+
+        // playback-018's "dark drop" fold: an envelope the gate accepts but
+        // the dispatcher has no arm for — a declared-but-unhandled vocabulary
+        // member (syncplay_chat) and a type this build has never heard of —
+        // must each fall through to the default arm and log exactly once,
+        // naming the type, while still being dropped (no callbacks fire).
+        $received = null;
+        $written = $this->captureErrorLog(function () use ($service, &$received): void {
+            $received = $this->dispatch($service, ['type' => Messages::TYPE_CHAT_MESSAGE, 'message' => 'hello']);
+            $received = $received ?? $this->dispatch($service, ['type' => 'syncplay_quantum_leap']);
+        });
+
+        self::assertNull($received, 'an unhandled frame must not surface on the error lane');
+        self::assertSame(
+            1,
+            substr_count($written, 'SyncPlay inbound frame type has no handler: ' . Messages::TYPE_CHAT_MESSAGE),
+            'the dropped chat frame must be named exactly once'
+        );
+        self::assertSame(
+            1,
+            substr_count($written, 'SyncPlay inbound frame type has no handler: syncplay_quantum_leap'),
+            'the dropped future frame must be named exactly once'
+        );
+        self::assertSame(2, substr_count($written, 'SyncPlay inbound frame type has no handler:'));
+    }
+
+    public function testHandledFrameTypesProduceNoDefaultArmLog(): void
+    {
+        $service = $this->service();
+
+        // The default arm must stay vocabulary-scoped: frames that DO own a
+        // handler travel the log-free lanes (their refusal diagnostics, if
+        // any, belong to the handler under test, never to this gate).
+        $written = $this->captureErrorLog(function () use ($service): void {
+            $this->dispatch($service, [
+                'type' => Messages::TYPE_TIME_SYNC,
+                'server_time' => 1000,
+                'client_time' => 400,
+            ]);
+            $nowMs = (int) (microtime(true) * 1000);
+            $this->dispatch($service, [
+                'type' => Messages::TYPE_TIME_PONG,
+                'client_time' => $nowMs,
+                'server_time' => $nowMs + 1,
+            ]);
+        });
+
+        self::assertStringNotContainsString('type has no handler', $written);
+    }
+
+    public function testMalformedFrameIsDroppedButLoggedOnce(): void
+    {
+        $service = $this->service();
+
+        // XPLAT fold (playback-018 family): the catch used to swallow the
+        // decode throw into a bare return, so upstream garbage looked like
+        // a dead room. Now it logs once, with the exception's own words —
+        // and the raw frame bytes never reach the sink.
+        $received = null;
+        $written = $this->captureErrorLog(function () use ($service, &$received): void {
+            $received = $this->dispatchRaw($service, '{not json at all');
+        });
+
+        self::assertNull($received, 'undecodable text must not fire the error lane');
+        self::assertSame(1, substr_count($written, 'SyncPlay inbound frame undecodable:'));
+        self::assertStringNotContainsString('{not json at all', $written, 'raw frame bytes must never reach the sink');
+    }
 }
