@@ -50,6 +50,7 @@ use SugarCraft\Async\AsyncCache;
 use SugarCraft\Core\Util\Sanitize;
 
 use function React\Promise\reject;
+use function React\Promise\resolve;
 
 /**
  * Async, typed client for the Phlix server REST API.
@@ -100,6 +101,19 @@ final class ApiClient
      */
     private int $generation = 0;
 
+    /**
+     * Runtime knowledge of what this base URL serves: true = hub, false =
+     * plain server, null = not yet known. Fed by the caller's explicit
+     * {@see setHubConnection()} declaration and by self-learning — a 404 on a
+     * hub-marker list route proves the connection is NOT a hub, because a hub
+     * answers those routes 200 (empty sets included) [phlix-console-once-058].
+     * The capability shape behind the declaration seam: hub GET /health
+     * answers carry `service: "phlix-hub"` (phlix-hub src/Health/
+     * HealthController.php) while the phlix-server /health answer never does.
+     * Reset on every setBaseUrl() — a new connection is a new unknown.
+     */
+    private ?bool $hubConnection = null;
+
     public function __construct(
         private string $baseUrl,
         ?Transport $transport = null,
@@ -118,6 +132,9 @@ final class ApiClient
         // doomed settle from touching anything afterwards) [S-api-17].
         $this->generation++;
         $this->refreshes->clear();
+        // Hub-ness belongs to the connection, not the client: a fresh base URL
+        // is a fresh unknown [phlix-console-once-058].
+        $this->hubConnection = null;
     }
 
     public function baseUrl(): string
@@ -359,6 +376,51 @@ final class ApiClient
     // ---- servers (hub) -------------------------------------------------
 
     /**
+     * Declare what this base URL serves. The App's connection setup owns this
+     * knowledge (a hub import, a hand-picked server, or a /health capability
+     * read — see the {@see $hubConnection} note); until someone declares (or
+     * the client learns otherwise via {@see noteMissingHubRoute()}), hub rails
+     * dial freely, exactly as they do today [phlix-console-once-058].
+     */
+    public function setHubConnection(bool $isHub): void
+    {
+        $this->hubConnection = $isHub;
+    }
+
+    /** Current hub-ness knowledge: null means not yet known. */
+    public function isHubConnection(): ?bool
+    {
+        return $this->hubConnection;
+    }
+
+    /** True when the connection is KNOWN to be a plain server. */
+    public function hubRailsBlocked(): bool
+    {
+        return $this->hubConnection === false;
+    }
+
+    /**
+     * Pass-through latch for hub-only rejections: a 404 on a hub-marker list
+     * route (a hub answers those 200, empty included) teaches the client it
+     * sits on a plain server. Every other error — including a legitimate 404
+     * on an id-scoped route — is rethrown untouched [phlix-console-once-058].
+     */
+    public function noteMissingHubRoute(\Throwable $error): never
+    {
+        if ($error instanceof ApiError && $error->statusCode === 404) {
+            $this->hubConnection = false;
+        }
+
+        throw $error;
+    }
+
+    /** The honest disclosure line for every short-circuited hub rail. */
+    public function warnHubOnly(string $rail): void
+    {
+        error_log('phlix-console: ' . $rail . ' is hub-only and the connection is server-origin — short-circuited [phlix-console-once-058]');
+    }
+
+    /**
      * The list of servers the authenticated user has access to on the hub.
      * Rows are the hub's camelCase ServerInfoDto payloads — `serverId`,
      * `serverName`, `status`, `version`, `lastSeenAt`, `hostnameCandidates`,
@@ -370,16 +432,29 @@ final class ApiClient
      * PRODUCTION caller — {@see \Phlix\Console\Api\Hub\HubClient::servers()}
      * resolves the invite-create target from it].
      *
+     * Hub-only rail [phlix-console-once-058]: on a connection KNOWN to be a
+     * plain server this short-circuits to an empty list with a one-line warn
+     * instead of paying a 404 round-trip; an unproven connection dials, and a
+     * 404 teaches the client the connection is not a hub (later rails
+     * short-circuit). The guard adds no wire site: the dial below stays the
+     * single canonical send site in the GateScanner HUB_TUPLES census.
+     *
      * @return PromiseInterface<list<array<string, mixed>>>
      */
     public function myServers(): PromiseInterface
     {
+        if ($this->hubRailsBlocked()) {
+            $this->warnHubOnly('myServers');
+
+            return resolve([]);
+        }
+
         return $this->authed('GET', '/api/v1/me/servers')->then(static function (array $data): array {
             /** @var list<array<string, mixed>> $servers */
             $servers = Coerce::map($data['servers'] ?? null);
 
             return $servers;
-        });
+        })->otherwise(fn (\Throwable $error): never => $this->noteMissingHubRoute($error));
     }
 
     // ---- media ---------------------------------------------------------
