@@ -14,27 +14,15 @@ use SugarCraft\Video\Subtitle\WebVtt;
 
 /**
  * The chosen subtitle track has been fetched + parsed (or null when the item has
- * no usable text track / the fetch failed). The
+ * no usable text track / the tracks fetch failed). The
  * {@see \Phlix\Console\Screen\PlayerScreen} shows its active cue while captions
- * are on.
+ * are on. Load errors never ride on this message: the fetch chain surfaces them
+ * as a ShowToastMsg directly.
  */
 final readonly class SubtitleVttLoadedMsg implements Msg
 {
-    /**
-     * @param WebVtt|Msg|null  $captionsOrError  Parsed VTT captions, or a Msg (e.g. ShowToastMsg) when load failed
-     */
     public function __construct(
-        private WebVtt|Msg|null $captionsOrError = null,
+        public ?WebVtt $captions = null,
     ) {
-    }
-
-    public function getCaptions(): ?WebVtt
-    {
-        return $this->captionsOrError instanceof WebVtt ? $this->captionsOrError : null;
-    }
-
-    public function getError(): ?Msg
-    {
-        return !$this->captionsOrError instanceof WebVtt ? $this->captionsOrError : null;
     }
 }

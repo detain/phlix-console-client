@@ -517,15 +517,9 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
             return $this->onUpNextTick();
         }
         if ($msg instanceof SubtitleVttLoadedMsg) {
-            // If an error Msg was stored (e.g. ShowToastMsg from a failed VTT load),
-            // bubble it up so App can handle ShowToastMsg.
-            $error = $msg->getError();
-            if ($error !== null) {
-                return [$this, Cmd::send($error)];
-            }
             $next = clone $this;
-            $next->captions = $msg->getCaptions();
-            if ($msg->getCaptions() === null) {
+            $next->captions = $msg->captions;
+            if ($msg->captions === null) {
                 $next->captionsOn = false; // nothing to show
             }
 
@@ -1114,11 +1108,11 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
 
     /**
      * Fetch the subtitle tracks, pick the default (or first), fetch + parse its
-     * WebVTT → SubtitleVttLoadedMsg(?WebVtt). If no track is available, returns
-     * SubtitleVttLoadedMsg(null). On VTT fetch failure, returns ShowToastMsg::error
-     * ('Could not load the subtitles.') — the promise chain uses ->then(success)->catch(error)
-     * rather than the two-argument .then(success, error) form to satisfy PHPStan level 9
-     * type inference on ReactPHP promises.
+     * WebVTT → SubtitleVttLoadedMsg($captions). If no track is available (or the
+     * tracks fetch fails), resolves SubtitleVttLoadedMsg(null). On VTT fetch or
+     * parse failure the chain resolves a ShowToastMsg::error
+     * ('Could not load the subtitles.') directly — errors travel out-of-band as
+     * ShowToastMsg, never stored on the loaded-caption message.
      *
      * @return \Closure(): Msg
      */
@@ -1146,17 +1140,6 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
                     );
             },
             static fn (): Msg => new SubtitleVttLoadedMsg(null),
-        )->then(
-            // Unwrap SubtitleVttLoadedMsg: if the resolved value is a ShowToastMsg
-            // (error from inner chain), return it directly so callers see the error.
-            // Otherwise return the SubtitleVttLoadedMsg as-is.
-            static function (Msg $msg): Msg {
-                if ($msg instanceof SubtitleVttLoadedMsg) {
-                    $error = $msg->getError();
-                    return $error ?? $msg;
-                }
-                return $msg;
-            },
         ));
     }
 
