@@ -218,7 +218,13 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
         // Second line: the filter bar when filtering, else the A–Z rail.
         $secondLine = '';
         if ($this->filtering) {
-            $secondLine = $this->filterBar->render();
+            // [phlix-console-shell-013] Pass the width: this line composes into
+            // Chrome::frame's content panel, whose body is cols - 4, and
+            // FilterBar::render(C) keeps the drawn line at or under C - 2.
+            // cols - 2 is therefore the widest argument whose chip strip lands
+            // fully inside the panel — unbounded, Chrome silently clips the
+            // tail and the genre cursor walks out of sight.
+            $secondLine = $this->filterBar->render($this->cols - 2);
         } elseif ($this->letterIndex !== null && $this->isNameAscending()) {
             $secondLine = (new LetterRail($this->letterIndex, $this->letterIndex->letterAt($this->grid->cursorIndex())))->render();
         }

@@ -99,8 +99,30 @@ final class FilterBarChipWindowTest extends TestCase
             self::assertStringContainsString(
                 "[$genre]",
                 $plain,
-                'LibraryScreen renders without a width: law unchanged',
+                'a width-less caller keeps drawing every chip (explicit opt-out, not the app path)',
             );
         }
+    }
+
+    /**
+     * Ceiling pins alone cannot tell a widest-fit window from the degenerate
+     * lone-chip fallback — both are "within budget". These growth pins demand
+     * the strip EXPANDS into the budget it was given.
+     */
+    public function testTheWindowGrowsIntoTheBudgetBesideTheCursor(): void
+    {
+        $plain = Ansi::strip(self::bar(self::genres(12))->render(60));
+
+        self::assertStringContainsString('[g2]', $plain, 'the budget pays for the cursor chip plus its neighbour');
+    }
+
+    public function testTheWindowCentersOnAMidStripCursor(): void
+    {
+        $plain = Ansi::strip(self::bar(self::genres(12), 6)->render(80));
+
+        self::assertStringContainsString('[g7]', $plain, 'the cursor chip anchors the window');
+        self::assertStringContainsString('[g5]', $plain, 'lower neighbours enter the window');
+        self::assertStringContainsString('[g9]', $plain, 'upper neighbours enter the window');
+        self::assertStringNotContainsString('[g10]', $plain, 'but only as far as the budget reaches');
     }
 }
