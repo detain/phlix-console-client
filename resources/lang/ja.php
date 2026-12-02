@@ -166,6 +166,7 @@ return [
     'palette.music_artists'  => 'ミュージックアーティスト',
     'palette.music_albums'  => 'ミュージックアルバム',
     'palette.recommendations'  => 'おすすめ',
+    'palette.no_books'       => '書籍ライブラリがありません。',
     'palette.playlists'  => 'プレイリスト',
     'palette.collections'  => 'コレクション',
     'palette.servers'    => 'サーバー',

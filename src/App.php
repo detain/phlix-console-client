@@ -2120,16 +2120,19 @@ final class App implements Model
      * Open the Books grid, mirroring the 'book' arm of {@see openLibrary()}.
      * Look for a cached book library to get its id and count; the
      * LibrariesStore is pre-loaded by the browse home, so cached() returns
-     * immediately without a new fetch (uncached, the grid opens on the
-     * default library scope). Ships the palette destination the README
-     * promises [phlix-console-once-027].
+     * immediately without a new fetch. Books requests are library-scoped
+     * with no all-library fallback (BooksScreen takes a required library
+     * id), so with no book library the action fails loud with a toast
+     * instead of pushing a grid that would load empty. Ships the palette
+     * destination the README promises [phlix-console-once-027], scope
+     * fallback made honest after the r1 review [S-console-once-20 r2].
      *
      * @return array{App, ?\Closure}
      */
     private function openBooks(): array
     {
-        $libraryId = '';
-        $name = 'Books';
+        $libraryId = null;
+        $name = '';
         $itemCount = 0;
         $libraries = $this->libraries->cached();
         if ($libraries !== null) {
@@ -2142,6 +2145,10 @@ final class App implements Model
                     break;
                 }
             }
+        }
+
+        if ($libraryId === null) {
+            return [$this, Cmd::send(ShowToastMsg::error(Lang::t('palette.no_books')))];
         }
 
         $screen = new BooksScreen(
@@ -2162,15 +2169,19 @@ final class App implements Model
      * Open the Audiobooks list, mirroring the 'audiobook' arm of
      * {@see openLibrary()}. Look for a cached audiobook library to get its
      * id and name; the LibrariesStore is pre-loaded by the browse home, so
-     * cached() returns immediately without a new fetch. Ships the palette
-     * destination the README promises [phlix-console-once-027].
+     * cached() returns immediately without a new fetch. With no cached
+     * audiobook library the id stays null, which AudiobooksScreen (and
+     * ApiClient) treat as the whole-server scope, and the header falls
+     * back to the localized palette label. Ships the palette destination
+     * the README promises [phlix-console-once-027], scope fallback made
+     * honest after the r1 review [S-console-once-20 r2].
      *
      * @return array{App, ?\Closure}
      */
     private function openAudiobooks(): array
     {
-        $libraryId = '';
-        $name = 'Audiobooks';
+        $libraryId = null;
+        $name = Lang::t('palette.audiobooks');
         $libraries = $this->libraries->cached();
         if ($libraries !== null) {
             foreach ($libraries as $library) {

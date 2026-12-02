@@ -166,6 +166,7 @@ return [
     'palette.music_artists'  => 'Artistes musicaux',
     'palette.music_albums'  => 'Albums musicaux',
     'palette.recommendations'  => 'Recommandations',
+    'palette.no_books'       => 'Aucune bibliothèque de livres disponible.',
     'palette.playlists'  => 'Listes de lecture',
     'palette.collections'  => 'Collections',
     'palette.servers'    => 'Serveurs',
