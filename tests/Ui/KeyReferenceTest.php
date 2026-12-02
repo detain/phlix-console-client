@@ -54,4 +54,31 @@ final class KeyReferenceTest extends TestCase
             \SugarCraft\Core\I18n\T::reset();
         }
     }
+
+    /**
+     * The table's section titles and row labels ride the catalog
+     * [S-shell-18, finding 006]: byte-identical through en (zero-golden law),
+     * translated through de. The de 'Wiedergabe' (player) / 'Befehlspalette'
+     * terms also prove the labels resolve from the catalog, not from literals.
+     */
+    public function testSectionTitlesAndRowLabelsAreLocalized(): void
+    {
+        \SugarCraft\Core\I18n\T::reset();
+        $en = implode("\n", KeyReference::lines());
+        self::assertStringContainsString('Navigation', $en);
+        self::assertStringContainsString('Command palette', $en);
+        self::assertStringContainsString('Close the player', $en);
+
+        \SugarCraft\Core\I18n\T::setLocale('de');
+        try {
+            $de = implode("\n", KeyReference::lines());
+            self::assertStringContainsString('Befehlspalette', $de);
+            self::assertStringContainsString('Wiedergabe / Pause', $de);
+            self::assertStringContainsString('Player schließen', $de);
+            self::assertStringNotContainsString('Command palette', $de);
+            self::assertStringNotContainsString('Play / pause', $de);
+        } finally {
+            \SugarCraft\Core\I18n\T::reset();
+        }
+    }
 }

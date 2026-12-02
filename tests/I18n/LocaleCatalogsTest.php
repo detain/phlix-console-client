@@ -67,11 +67,17 @@ final class LocaleCatalogsTest extends TestCase
             'adminmenu.dlna', 'adminmenu.webhooks',
             'filter.order_asc', 'filter.order_desc', 'filter.sort_genre',
             'palette.collections', 'palette.photos', 'player.hint_sleep', 'syncplay.modal_public',
+            // 'Navigation' — spelling-identical loanword in French software UI
+            // (same class as palette.collections; S-shell-18 key reference).
+            'keys.section.navigation',
         ],
         'de' => [
             'adminmenu.dashboard', 'adminmenu.plugins', 'adminmenu.dlna', 'adminmenu.webhooks',
             'filter.order_asc', 'filter.order_desc', 'player.hint_sleep',
             'settings.server_line', 'syncplay.modal_name_label',
+            // 'Navigation' — established German loanword, spelled identically
+            // (Duden: die Navigation); S-shell-18 key reference.
+            'keys.section.navigation',
         ],
         'it' => [
             'adminmenu.dashboard', 'adminmenu.backup', 'adminmenu.dlna',
@@ -326,7 +332,10 @@ final class LocaleCatalogsTest extends TestCase
     public function testCatalogHasNoDuplicateKeyLiterals(string $locale): void
     {
         $source = (string) file_get_contents(__DIR__ . "/../../resources/lang/$locale.php");
-        preg_match_all("/^    '([a-z_]+\.[a-z_]+)'/m", $source, $matches);
+        // [S-shell-18] 3-segment keys (keys.section.* / keys.row.*) shipped
+        // with the KeyReference catalog; the old 2-segment pattern silently
+        // skipped them, so the parsed count no longer matched the array count.
+        preg_match_all("/^    '([a-z0-9_]+(?:\.[a-z0-9_]+)+)'/m", $source, $matches);
 
         self::assertSame(
             count($matches[1]),

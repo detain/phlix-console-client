@@ -28,6 +28,7 @@ $files = [
     __DIR__ . '/../src/Screen/RecommendationsScreen.php',
     __DIR__ . '/../src/Screen/DetailScreen.php',
     __DIR__ . '/../src/Ui/FilterBar.php',
+    __DIR__ . '/../src/Ui/KeyReference.php',
 ];
 
 // Known technical values that are not user-facing display strings.
@@ -45,6 +46,12 @@ $knownTechnical = [
     'recommendations', 'shuffled_ids', 'season', 'series', 'movie',
     'episode', 'item', 'user', 'admin', 'genre', 'artist',
     'tmdb', 'imdb', 'phlix', 'markdown', 'utf-8', 'ascii',
+    // KeyReference chords [S-shell-18]: column-0 key names are technical —
+    // they name literal keystrokes, never prose to translate. The remaining
+    // chords in that table ('R', 'q', 'H / P', 'a / S / C', 'n / p', …) pass
+    // the scanner's technical rules already (symbol runs / single letters).
+    'PgUp / PgDn', 'Home / End', 'Enter', 'Esc', 'Tab', 'Space',
+    'Ctrl-C', 'Ctrl-Z', 'Ctrl-K or :', 'q or Esc',
 ];
 
 /**
