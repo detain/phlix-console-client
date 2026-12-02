@@ -25,6 +25,7 @@ use Phlix\Console\Msg\TranscodeStatusMsg;
 use Phlix\Console\Msg\UpNextTickMsg;
 use Phlix\Console\Screen\PlayerScreen;
 use Phlix\Console\Tests\Api\FakeTransport;
+use Phlix\Console\Tests\Support\FakeDecoder;
 use Phlix\Console\Ui\DisplayCells;
 use PHPUnit\Framework\TestCase;
 use React\EventLoop\Loop;
@@ -42,7 +43,6 @@ use SugarCraft\Video\Decode\RgbFrame;
 use SugarCraft\Video\Msg\ResizeRebuildMsg;
 use SugarCraft\Video\Msg\TickMsg as VideoTickMsg;
 use SugarCraft\Video\Player;
-use SugarCraft\Video\Tests\FakeDecoder;
 
 use function React\Promise\resolve;
 

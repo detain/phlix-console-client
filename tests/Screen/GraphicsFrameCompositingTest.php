@@ -25,6 +25,7 @@ use Phlix\Console\Store\AuthStore;
 use Phlix\Console\Store\LibrariesStore;
 use Phlix\Console\Store\MediaStore;
 use Phlix\Console\Tests\Api\FakeTransport;
+use Phlix\Console\Tests\Support\FakeDecoder;
 use Phlix\Console\Tests\Video\FakeAudioPlayer;
 use Phlix\Console\Ui\AudioTrackList;
 use Phlix\Console\Ui\ChapterList;
@@ -50,7 +51,6 @@ use SugarCraft\Video\Render\RendererFactory;
 use SugarCraft\ColorProfile\Probe\Capability;
 use SugarCraft\ColorProfile\Probe\ProbeReport;
 use SugarCraft\Video\Player;
-use SugarCraft\Video\Tests\FakeDecoder;
 
 /**
  * Regression law for M-CONSOLE-42: a graphics-mode player frame carries its
