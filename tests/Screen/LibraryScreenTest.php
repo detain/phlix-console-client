@@ -7,6 +7,7 @@ namespace Phlix\Console\Tests\Screen;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Media\PosterLoader;
 use Phlix\Console\Store\FacetsStore;
+use Phlix\Console\Msg\FacetsLoadedMsg;
 use Phlix\Console\Msg\GridPosterLoadedMsg;
 use Phlix\Console\Msg\LibraryFailedMsg;
 use Phlix\Console\Msg\MediaRangeLoadedMsg;
@@ -49,13 +50,14 @@ final class LibraryScreenTest extends TestCase
         parent::tearDown();
     }
 
-    private function screenWith(FakeTransport $transport, ?PosterLoader $posters = null, string $baseUrl = 'https://srv'): LibraryScreen
+    private function screenWith(FakeTransport $transport, ?PosterLoader $posters = null, string $baseUrl = 'https://srv', ?FakeTransport $facetsTransport = null): LibraryScreen
     {
         $api = new ApiClient($baseUrl, $transport);
         // Use a separate transport for FacetsStore so it doesn't interfere with
         // MediaStore's response sequence. The FacetsStore is only used when the
-        // user enters filter mode (pressing '/'), which most tests don't exercise.
-        $facetsApi = new ApiClient($baseUrl, new FakeTransport());
+        // user enters filter mode (pressing '/'), which most tests don't exercise;
+        // the facet-chain tests (S-screens-37) script that transport explicitly.
+        $facetsApi = new ApiClient($baseUrl, $facetsTransport ?? new FakeTransport());
 
         return new LibraryScreen(
             'lib-a',
@@ -885,5 +887,199 @@ final class LibraryScreenTest extends TestCase
         self::assertStringContainsString('1 Eintrag ', $one, 'singular inflects (the old line said "1 items")');
         self::assertStringNotContainsString('1 items', $one);
         self::assertStringContainsString('Keine Einträge', $empty, 'the empty state is translated too');
+    }
+
+    // ---- S-screens-37: shuffle dispatch arms, facet chain, dual-'c' ----
+    // [phlix-console-screens-042/043/064] What the S-screens-09 toast pins left
+    // unexercised: the 's' key's dispatch legs (guard, auth escalation, payload
+    // fidelity to the FOCUSED card), the whole '/' → fetchFacets →
+    // FacetsLoadedMsg → filter-bar chain, and the dual-'c' fork. All driven
+    // through real keypress → command → message → state paths.
+
+    /** A screen with its first window (and the optional A–Z index) loaded. */
+    private function initialized(FakeTransport $media, ?FakeTransport $facets = null): LibraryScreen
+    {
+        $screen = $this->screenWith($media, facetsTransport: $facets);
+        $msgs = $this->runBatch($screen->init());
+        self::assertNotEmpty($msgs);
+        self::assertInstanceOf(MediaRangeLoadedMsg::class, $msgs[0]);
+        foreach ($msgs as $msg) {
+            [$screen] = $screen->update($msg);
+        }
+
+        return $screen;
+    }
+
+    public function testShuffleOnAnUnloadedCellIsANoOp(): void
+    {
+        // The guard at the top of the 's' arm: a skeleton cell must dispatch
+        // nothing (the whole key had zero coverage before this step).
+        $screen = $this->screenWith((new FakeTransport())->pending());
+
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 's'));
+
+        self::assertNull($cmd, 'shuffle on a not-yet-loaded cell stays silent');
+    }
+
+    public function testShuffleDispatchesTheFocusedItemAndCarriesItsPayload(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->pageResponse(0, 50, 200, 50))              // init: window
+            ->json(200, $this->letterIndexResponse())                     // init: A–Z index
+            ->json(200, ['shuffled_ids' => ['7', '8', '9'], 'mode' => 'single']); // 'S'
+
+        $screen = $this->initialized($transport);
+        [$screen] = $screen->update(new KeyMsg(KeyType::Right)); // cursor 1, inside the loaded window
+        self::assertSame(1, $screen->grid()->cursorIndex());
+
+        [, $shuffleCmd] = $screen->update(new KeyMsg(KeyType::Char, 'S')); // uppercase shares the arm
+        self::assertInstanceOf(\Closure::class, $shuffleCmd);
+
+        $msg = $this->runBatch($shuffleCmd)[0];
+        self::assertInstanceOf(ShufflePlayMsg::class, $msg);
+        self::assertSame('1', $msg->mediaId, 'the message names the FOCUSED item, not the first cell');
+        self::assertSame(['7', '8', '9'], $msg->shuffledIds);
+        self::assertSame('single', $msg->mode, 'the server mode rides through to the message');
+
+        $request = $transport->lastRequest();
+        self::assertStringContainsString('/api/v1/shuffle', (string) $request['url']);
+        self::assertSame('1', json_decode((string) $request['body'], true)['media_id'], 'the request carries the focused card id');
+    }
+
+    public function testShuffleAuthFailureEscalatesToSessionExpired(): void
+    {
+        // The reject handler has two legs; S-screens-09 pinned only the
+        // ShufflePlayFailedMsg one. The auth leg must still escalate.
+        $transport = (new FakeTransport())
+            ->json(200, $this->pageResponse(0, 50, 200, 50))
+            ->json(200, $this->letterIndexResponse())
+            ->json(401, ['error' => 'Unauthorized']);
+
+        $screen = $this->initialized($transport);
+        [, $shuffleCmd] = $screen->update(new KeyMsg(KeyType::Char, 's'));
+
+        $msg = $this->runBatch($shuffleCmd)[0];
+
+        self::assertInstanceOf(SessionExpiredMsg::class, $msg, 'a 401 shuffle is a session event, not a silent failure');
+    }
+
+    public function testSlashFetchesFacetsAndTheLoadedMsgFillsTheFilterBar(): void
+    {
+        $media = (new FakeTransport())->json(200, $this->pageResponse(0, 50, 200, 50));
+        $facets = (new FakeTransport())->json(200, ['genres' => ['Action', 'Comedy']]);
+        $screen = $this->initialized($media, $facets);
+        self::assertSame([], $screen->filterBar()->availableGenres, 'no facets before /');
+
+        [$filtering, $cmd] = $screen->update(new KeyMsg(KeyType::Char, '/'));
+        self::assertTrue($filtering->isFiltering());
+        self::assertInstanceOf(\Closure::class, $cmd, "'/' must fetch facets, not only open the bar");
+
+        $msg = $this->runBatch($cmd)[0];
+        self::assertSame(1, $facets->requestCount(), 'the fetch hits the facets transport once');
+        self::assertInstanceOf(FacetsLoadedMsg::class, $msg);
+        self::assertSame(['Action', 'Comedy'], $msg->facets['genres']);
+        self::assertSame(0, $msg->generation, 'the message carries the generation it was fetched under');
+
+        [$filled] = $filtering->update($msg);
+        self::assertSame(['Action', 'Comedy'], $filled->filterBar()->availableGenres, 'the payload lands on the bar');
+        self::assertSame(4, $filled->filterBar()->cycleSize(), 'the GENRE chip joins the Tab cycle once facets land');
+    }
+
+    public function testStaleGenerationFacetsAreDropped(): void
+    {
+        $media = (new FakeTransport())->json(200, $this->pageResponse(0, 50, 200, 50));
+        $screen = $this->initialized($media, (new FakeTransport())->json(200, ['genres' => ['Action']]));
+        [$filtering] = $screen->update(new KeyMsg(KeyType::Char, '/'));
+
+        [$same, $cmd] = $filtering->update(new FacetsLoadedMsg(['genres' => ['Ghost']], 7));
+
+        self::assertSame($filtering, $same, 'a facets result from a superseded generation cannot touch the bar');
+        self::assertNull($cmd);
+        self::assertSame([], $same->filterBar()->availableGenres);
+    }
+
+    public function testFacetFetchFailureFailsQuietly(): void
+    {
+        $media = (new FakeTransport())->json(200, $this->pageResponse(0, 50, 200, 50));
+        $facets = (new FakeTransport())->json(500, ['error' => 'boom']);
+        $screen = $this->initialized($media, $facets);
+
+        [$filtering, $cmd] = $screen->update(new KeyMsg(KeyType::Char, '/'));
+
+        self::assertSame([], $this->runBatch($cmd), 'a failed facet fetch yields no message — the bar still opens');
+        self::assertTrue($filtering->isFiltering());
+    }
+
+    public function testTogglingAFacetChipAppliesItToTheQuery(): void
+    {
+        $media = (new FakeTransport())->json(200, $this->pageResponse(0, 50, 200, 50));
+        $facets = (new FakeTransport())->json(200, ['genres' => ['Action', 'Comedy']]);
+        $screen = $this->initialized($media, $facets);
+        [$filtering, $slashCmd] = $screen->update(new KeyMsg(KeyType::Char, '/'));
+        [$withFacets] = $filtering->update($this->runBatch($slashCmd)[0]);
+
+        [$next] = $withFacets->update(new KeyMsg(KeyType::Tab));   // SORT
+        [$next] = $next->update(new KeyMsg(KeyType::Tab));         // ORDER
+        [$next] = $next->update(new KeyMsg(KeyType::Tab));         // GENRE (cycle grew to 4)
+        self::assertSame(3, $next->filterBar()->active);
+
+        [$applied, $cmd] = $next->update(new KeyMsg(KeyType::Space));
+
+        self::assertSame(['Action'], $applied->filterBar()->genres);
+        self::assertSame(['Action'], $applied->query()->genres, 'the selected facet reaches the query at once');
+        self::assertFalse($applied->isLoaded(), 'the grid resets for the faceted query');
+        self::assertInstanceOf(\Closure::class, $cmd, 'the facet toggle refetches');
+    }
+
+    public function testClearOutsideFilterModeReappliesTheUnfilteredQuery(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->pageResponse(0, 50, 200, 50))   // init: window
+            ->json(200, $this->letterIndexResponse());         // init: A–Z index
+        $screen = $this->initialized($transport);
+
+        [$filtering] = $screen->update(new KeyMsg(KeyType::Char, '/'));
+        [$onSort] = $filtering->update(new KeyMsg(KeyType::Tab));
+        [$sorted] = $onSort->update(new KeyMsg(KeyType::Right));   // name → year (applies at once)
+        [$browse] = $sorted->update(new KeyMsg(KeyType::Escape));  // leave the bar, keep the filter
+        self::assertSame('year', $browse->query()->sort);
+
+        [$cleared, $cmd] = $browse->update(new KeyMsg(KeyType::Char, 'C'));
+
+        self::assertNull($cleared->query()->sort, "'C' with an active filter clears it instead of jumping");
+        self::assertNull($cleared->query()->search);
+        self::assertSame([], $cleared->query()->genres);
+        self::assertFalse($cleared->isLoaded(), 'the clear resets the grid for the unfiltered query');
+        self::assertInstanceOf(\Closure::class, $cmd, 'the clear refetches');
+    }
+
+    public function testClearWithNoActiveFiltersFallsThroughToTheLetterJump(): void
+    {
+        // Same index as the shared helper, but the C bucket has items (offset
+        // 20, count 30) so the letter-jump branch has somewhere to land.
+        $letters = $this->letterIndexResponse();
+        foreach ($letters['letters'] as $i => $bucket) {
+            if ($bucket['letter'] === 'C') {
+                $letters['letters'][$i] = ['letter' => 'C', 'offset' => 20, 'count' => 30];
+            }
+        }
+        $transport = (new FakeTransport())
+            ->json(200, $this->pageResponse(0, 50, 200, 50))
+            ->json(200, $letters);
+
+        $screen = $this->initialized($transport);
+        [$jumped] = $screen->update(new KeyMsg(KeyType::Char, 'c'));
+
+        self::assertSame(20, $jumped->grid()->cursorIndex(), 'with nothing to clear, c jumps to the C bucket');
+    }
+
+    public function testClearLetterJumpStaysSilentWhenTheBucketIsEmpty(): void
+    {
+        $screen = $this->loadedWithIndex(); // C has count 0 in the shared index
+
+        [$next, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'c'));
+
+        self::assertSame(0, $next->grid()->cursorIndex());
+        self::assertNull($cmd, 'a disabled bucket is consumed silently, matching the other letters');
     }
 }
