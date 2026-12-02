@@ -135,7 +135,7 @@ neutering wrap (`ci.yml:213-218`).
 
 ## Build Gates (`.github/workflows/build.yml`)
 
-### phar job (`build.yml:16-105`)
+### phar job (`build.yml:16-137`)
 
 1. `composer install --no-dev` (`build.yml:34`), then `box compile` →
    `build/phlix.phar` (`build.yml:37`)
@@ -157,14 +157,14 @@ neutering wrap (`ci.yml:213-218`).
    `build.yml:86-91`)
 6. Uploads `phlix.phar` and `SHA256SUMS` as artifacts (`build.yml:93-105`)
 
-### release-latest job (`build.yml:107-169`, on master push only)
+### release-latest job (`build.yml:139-202`, on master push only)
 
 Overwrites the rolling `latest` **prerelease** with the raw, directly
 downloadable `phlix.phar` + `SHA256SUMS` (GitHub artifacts are always served
 zipped; a Release is the only way to ship a bare runnable phar). Deletes and
 recreates the tag so it points at this commit. Skipped on PRs and tag pushes.
 
-### release-tag job (`build.yml:171-254`, on tag push `v*.*.*`)
+### release-tag job (`build.yml:204-288`, on tag push `v*.*.*`)
 
 1. Verifies `SHA256SUMS` integrity (`build.yml:204-208`)
 2. Extracts version from tag and compares against `PHLIX_VERSION` in the PHAR
