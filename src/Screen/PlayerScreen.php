@@ -355,7 +355,9 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     ) {
         $this->syncPlayService = $syncPlayService;
         $this->pendingSyncPlayEvents = new \ArrayObject();
-        $this->watchState = new \ArrayObject(['sessionId' => null]);
+        /** @var \ArrayObject<string, ?string> $watchState */
+        $watchState = new \ArrayObject(['sessionId' => null]);
+        $this->watchState = $watchState;
         $this->sleepTimer = new SleepTimer();
         $this->syncPlayStatus = Lang::t('syncplay.status_not_in_group');
         $this->initSyncPlay();
@@ -1242,44 +1244,52 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
      */
     private function createSessionCmd(): \Closure
     {
-        /** @var \Closure(int): PromiseInterface $attempt */
-        $attempt = function (int $tries) use (&$attempt): PromiseInterface {
-            return $this->api->createSession(Config::deviceId())->then(
-                static fn (string $sessionId): ?Msg => $sessionId !== '' ? new SessionStartedMsg($sessionId) : null,
-                function (\Throwable $e) use (&$attempt, $tries): Msg|PromiseInterface|null {
-                    // P5-S5: Surface access-schedule and stream-limit errors to the
-                    // viewer — classified FIRST by the machine-readable contract
-                    // code the server carries in the error body (phlix-contracts
-                    // registry: `access.scheduled`, `stream.limit_exceeded`; server
-                    // Response::error dual placement). The English-prose probe
-                    // survives only as the legacy fallback for servers predating
-                    // that placement — matching it alone was review m35's silent
-                    // null-downgrade on any server reword.
-                    if ($e instanceof ApiError) {
-                        $code = isset($e->body['code']) && is_string($e->body['code'])
-                            ? $e->body['code']
-                            : '';
-                        if ($e->statusCode === 403 && ($code === 'access.scheduled' || str_contains($e->getMessage(), 'AccessSchedule'))) {
-                            return new AccessScheduleDeniedMsg('Playback blocked by access schedule. Try again during allowed hours.');
-                        }
-                        if ($e->statusCode === 429 && ($code === 'stream.limit_exceeded' || str_contains($e->getMessage(), 'StreamLimit'))) {
-                            return new StreamLimitExceededMsg('Stream limit reached. Stop another stream to continue watching.');
-                        }
+        return Cmd::promise(fn (): PromiseInterface => $this->createSessionAttempt(1));
+    }
+
+    /**
+     * One attempt at the watch-session create [finding phlix-console-playback-029]:
+     * generic failures recurse until the bounded budget is exhausted, then exactly
+     * one error_log line names the failure class. Classified server denials return
+     * before the retry branch and are never re-earned.
+     *
+     * @return PromiseInterface<Msg|null>
+     */
+    private function createSessionAttempt(int $attempt): PromiseInterface
+    {
+        return $this->api->createSession(Config::deviceId())->then(
+            static fn (string $sessionId): ?Msg => $sessionId !== '' ? new SessionStartedMsg($sessionId) : null,
+            function (\Throwable $e) use ($attempt): Msg|PromiseInterface|null {
+                // P5-S5: Surface access-schedule and stream-limit errors to the
+                // viewer — classified FIRST by the machine-readable contract
+                // code the server carries in the error body (phlix-contracts
+                // registry: `access.scheduled`, `stream.limit_exceeded`; server
+                // Response::error dual placement). The English-prose probe
+                // survives only as the legacy fallback for servers predating
+                // that placement — matching it alone was review m35's silent
+                // null-downgrade on any server reword.
+                if ($e instanceof ApiError) {
+                    $code = isset($e->body['code']) && is_string($e->body['code'])
+                        ? $e->body['code']
+                        : '';
+                    if ($e->statusCode === 403 && ($code === 'access.scheduled' || str_contains($e->getMessage(), 'AccessSchedule'))) {
+                        return new AccessScheduleDeniedMsg('Playback blocked by access schedule. Try again during allowed hours.');
                     }
-
-                    if ($tries < self::MAX_SESSION_CREATE_ATTEMPTS) {
-                        // Transient blips get a bounded immediate retry.
-                        return $attempt($tries + 1);
+                    if ($e->statusCode === 429 && ($code === 'stream.limit_exceeded' || str_contains($e->getMessage(), 'StreamLimit'))) {
+                        return new StreamLimitExceededMsg('Stream limit reached. Stop another stream to continue watching.');
                     }
+                }
 
-                    error_log('phlix-player: could not open a playback session after ' . $tries . ' attempts: ' . $e::class);
+                if ($attempt < self::MAX_SESSION_CREATE_ATTEMPTS) {
+                    // Transient blips get a bounded immediate retry.
+                    return $this->createSessionAttempt($attempt + 1);
+                }
 
-                    return null; // session failures do not interrupt playback
-                },
-            );
-        };
+                error_log('phlix-player: could not open a playback session after ' . $attempt . ' attempts: ' . $e::class);
 
-        return Cmd::promise(fn (): PromiseInterface => $attempt(1));
+                return null; // session failures do not interrupt playback
+            },
+        );
     }
 
     /** @return array{self, ?\Closure} */
@@ -1403,22 +1413,17 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         $api = $this->api;
         $watch = $this->watchState;
 
-        // Retire the session exactly once, and only by identity: a newer
-        // session id written by a later rebuild must never be blanked here.
-        $retire = static function () use ($sessionId, $watch): void {
-            if ($watch['sessionId'] === $sessionId) {
-                $watch['sessionId'] = null;
-            }
-        };
-
         $innerPromise = $api->completeSession($sessionId)->then(
-            function (bool $ok) use ($sessionId, $api, $following, $retire): PromiseInterface {
+            function (bool $ok) use ($sessionId, $api, $following, $watch): PromiseInterface {
                 // Chain endSession after completeSession succeeds; swallow its errors (best-effort).
                 return $api->endSession($sessionId)->then(
                     static fn (bool $_): ?Msg => $following !== null ? $following() : null,
                     static fn (\Throwable $_): ?Msg => $following !== null ? $following() : null,
-                )->then(static function (?Msg $advanced) use ($retire): ?Msg {
-                    $retire();
+                )->then(static function (?Msg $advanced) use ($sessionId, $watch): ?Msg {
+                    // Retire by identity: a newer id from a later rebuild is never blanked.
+                    if ($watch['sessionId'] === $sessionId) {
+                        $watch['sessionId'] = null;
+                    }
 
                     return $advanced;
                 });
@@ -1426,12 +1431,15 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
             // completeSession failed: the session is still open server-side, so
             // end it best-effort, retire the handle, and RESOLVE (never reject)
             // a batch carrying both the following Cmd and the error toast.
-            function (\Throwable $e) use ($sessionId, $api, $following, $retire): Msg {
+            function (\Throwable $e) use ($sessionId, $api, $following, $watch): Msg {
                 $api->endSession($sessionId)->then(
                     static fn (bool $_): ?Msg => null,
                     static fn (\Throwable $_): ?Msg => null,
                 );
-                $retire();
+                // Same retire-by-identity rule as the success arm.
+                if ($watch['sessionId'] === $sessionId) {
+                    $watch['sessionId'] = null;
+                }
 
                 return Cmd::batch($following, Cmd::send(ShowToastMsg::error('Could not mark as watched.')))();
             },

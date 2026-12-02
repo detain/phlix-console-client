@@ -2508,7 +2508,7 @@ final class PlayerScreenTest extends TestCase
 
     public function testPermanentSessionCreateFailureLogsOnceAndPlaybackContinues(): void
     {
-        $log = tempnam('/tmp/opencode/phlix-exec-1124/scratch/S-playback-17', 'errlog');
+        $log = tempnam(sys_get_temp_dir(), 'errlog');
         self::assertNotFalse($log);
         $previous = ini_get('error_log');
         ini_set('error_log', $log);
@@ -2548,7 +2548,7 @@ final class PlayerScreenTest extends TestCase
 
     public function testClassifiedSessionDenialIsNotRetriedOrLogged(): void
     {
-        $log = tempnam('/tmp/opencode/phlix-exec-1124/scratch/S-playback-17', 'errlog');
+        $log = tempnam(sys_get_temp_dir(), 'errlog');
         self::assertNotFalse($log);
         $previous = ini_get('error_log');
         ini_set('error_log', $log);
