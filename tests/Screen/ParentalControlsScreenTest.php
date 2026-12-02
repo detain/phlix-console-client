@@ -371,4 +371,297 @@ final class ParentalControlsScreenTest extends TestCase
             $transport->requestAt(3)['url']
         );
     }
+
+    // ---- message-consumption arms (S-screens-39) --------------------------
+
+    public function testStreamLimitsLoadedMsgRendersTheLimitsSection(): void
+    {
+        $transport = (new FakeTransport())->json(200, ['schedules' => []]);
+        $screen = $this->screenWith($transport);
+        $msg = $this->runCmd($screen->init());
+        self::assertInstanceOf(\Phlix\Console\Screen\ParentalSchedulesLoadedMsg::class, $msg);
+
+        $s1 = $screen->update($msg)[0]->update(new KeyMsg(KeyType::Right))[0];
+        $s2 = $s1->update(new KeyMsg(KeyType::Right))[0];
+
+        [$next, $cmd] = $s2->update(new \Phlix\Console\Screen\ParentalStreamLimitsLoadedMsg(
+            ProfileStreamLimit::fromArray(['max_concurrent_streams' => 2, 'max_total_bandwidth_kbps' => 500]),
+        ));
+        self::assertNull($cmd);
+        $view = $next->view();
+        self::assertStringContainsString('Max concurrent streams: 2', $view);
+        self::assertStringContainsString('Max total bandwidth: 500 Kbps', $view);
+    }
+
+    public function testActionDoneMsgToastsAndRefetchesTheSection(): void
+    {
+        $transport = (new FakeTransport())->json(200, ['schedules' => []]);
+        $screen = $this->screenWith($transport);
+        $msg = $this->runCmd($screen->init());
+        self::assertInstanceOf(\Phlix\Console\Screen\ParentalSchedulesLoadedMsg::class, $msg);
+        $loaded = $screen->update($msg)[0];
+
+        [, $cmd] = $loaded->update(new \Phlix\Console\Screen\ParentalActionDoneMsg('Schedule updated'));
+        $msgs = $this->runCmdAll($cmd);
+
+        self::assertNotEmpty($msgs);
+        $toast = $msgs[0];
+        self::assertInstanceOf(ShowToastMsg::class, $toast);
+        self::assertSame(ToastType::Success, $toast->type);
+        self::assertSame('Schedule updated', $toast->message);
+        // init GET + the post-action refetch GET
+        self::assertSame(2, $transport->requestCount());
+        self::assertSame('GET', $transport->requestAt(1)['method']);
+        self::assertStringContainsString(
+            '/api/v1/profiles/' . self::PROFILE_ID . '/schedules',
+            $transport->requestAt(1)['url']
+        );
+    }
+
+    public function testActionDoneMsgWithEmptyMessageToastsDone(): void
+    {
+        $transport = (new FakeTransport())->json(200, ['schedules' => []]);
+        $screen = $this->screenWith($transport);
+        $msg = $this->runCmd($screen->init());
+        $loaded = $screen->update($msg)[0];
+
+        [, $cmd] = $loaded->update(new \Phlix\Console\Screen\ParentalActionDoneMsg(''));
+        $msgs = $this->runCmdAll($cmd);
+
+        self::assertNotEmpty($msgs);
+        self::assertInstanceOf(ShowToastMsg::class, $msgs[0]);
+        self::assertSame(ToastType::Success, $msgs[0]->type);
+        self::assertSame('Done', $msgs[0]->message);
+    }
+
+    // ---- schedule edit atomicity (S-screens-39) ----------------------------
+
+    public function testScheduleEditCreatesReplacementBeforeDeletingOriginal(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, [
+                'schedules' => [
+                    ['id' => 1, 'profile_id' => 42, 'name' => 'Weekday Evenings', 'start_time' => '18:00:00', 'end_time' => '22:00:00', 'days_of_week' => ['mon', 'tue', 'wed', 'thu', 'fri'], 'is_active' => true],
+                ],
+            ])
+            ->json(201, ['schedule_id' => 2, 'message' => 'Schedule created'])
+            ->json(200, ['message' => 'Schedule deleted']);
+        $screen = $this->screenWith($transport);
+
+        $msg = $this->runCmd($screen->init());
+        $loaded = $screen->update($msg)[0];
+
+        // 'E' opens the edit form pre-filled; Tab×4 walks to the last field, Enter submits.
+        $form = $loaded->update(new KeyMsg(KeyType::Char, 'E'))[0];
+        $form = $this->tab($form, 4);
+        [$busy, $cmd] = $form->update(new KeyMsg(KeyType::Enter));
+
+        $done = $this->runCmd($cmd);
+        self::assertInstanceOf(\Phlix\Console\Screen\ParentalActionDoneMsg::class, $done);
+        self::assertSame('Schedule updated', $done->message);
+
+        // The flip under test: request 1 is the create, request 2 the delete.
+        self::assertSame('POST', $transport->requestAt(1)['method']);
+        self::assertStringContainsString(
+            '/api/v1/profiles/' . self::PROFILE_ID . '/schedules',
+            $transport->requestAt(1)['url']
+        );
+        self::assertSame('DELETE', $transport->requestAt(2)['method']);
+        self::assertStringContainsString(
+            '/api/v1/profiles/' . self::PROFILE_ID . '/schedules/1',
+            $transport->requestAt(2)['url']
+        );
+
+        $body = json_decode($transport->requestAt(1)['body'], true);
+        self::assertIsArray($body);
+        self::assertSame('Weekday Evenings', $body['name']);
+        self::assertSame(['mon', 'tue', 'wed', 'thu', 'fri'], $body['days_of_week']);
+    }
+
+    public function testFailedScheduleEditNeverDeletesTheOriginal(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, [
+                'schedules' => [
+                    ['id' => 1, 'profile_id' => 42, 'name' => 'Weekday Evenings', 'start_time' => '18:00:00', 'end_time' => '22:00:00', 'days_of_week' => ['mon', 'tue', 'wed', 'thu', 'fri'], 'is_active' => true],
+                ],
+            ])
+            ->json(400, ['error' => 'Name already in use']);
+        $screen = $this->screenWith($transport);
+
+        $msg = $this->runCmd($screen->init());
+        $loaded = $screen->update($msg)[0];
+        $form = $this->tab($loaded->update(new KeyMsg(KeyType::Char, 'E'))[0], 4);
+        [$busy, $cmd] = $form->update(new KeyMsg(KeyType::Enter));
+
+        $toast = $this->runCmd($cmd);
+        self::assertInstanceOf(ShowToastMsg::class, $toast);
+        self::assertSame(ToastType::Error, $toast->type);
+        self::assertSame('Name already in use', $toast->message);
+
+        // GET init + the failed POST only: no DELETE was ever dispatched.
+        self::assertSame(2, $transport->requestCount());
+        self::assertSame('POST', $transport->requestAt(1)['method']);
+        self::assertStringContainsString('Weekday Evenings', $busy->view());
+    }
+
+    public function testDeleteFailureAfterCreatedReplacementIsDisclosed(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, [
+                'schedules' => [
+                    ['id' => 1, 'profile_id' => 42, 'name' => 'Weekday Evenings', 'start_time' => '18:00:00', 'end_time' => '22:00:00', 'days_of_week' => ['mon', 'tue', 'wed', 'thu', 'fri'], 'is_active' => true],
+                ],
+            ])
+            ->json(201, ['schedule_id' => 2, 'message' => 'Schedule created'])
+            ->json(404, ['error' => 'Schedule not found']);
+        $screen = $this->screenWith($transport);
+
+        $msg = $this->runCmd($screen->init());
+        $loaded = $screen->update($msg)[0];
+        $form = $this->tab($loaded->update(new KeyMsg(KeyType::Char, 'E'))[0], 4);
+        [, $cmd] = $form->update(new KeyMsg(KeyType::Enter));
+
+        $done = $this->runCmd($cmd);
+        self::assertInstanceOf(\Phlix\Console\Screen\ParentalActionDoneMsg::class, $done);
+        self::assertSame(
+            'Schedule saved, but the previous schedule could not be removed - delete the duplicate.',
+            $done->message,
+        );
+    }
+
+    // ---- form validation reporting (S-screens-39) --------------------------
+
+    public function testUnknownDayTokenIsReportedNotSilentlyDropped(): void
+    {
+        $transport = (new FakeTransport())->json(200, ['schedules' => []]);
+        $screen = $this->screenWith($transport);
+        $msg = $this->runCmd($screen->init());
+        $loaded = $screen->update($msg)[0];
+
+        $form = $this->type($loaded->update(new KeyMsg(KeyType::Char, 'c'))[0], 'X');
+        $form = $this->tab($form, 3);                    // start → end → days
+        $form = $this->backspace($form, 19);             // clear 'mon,tue,wed,thu,fri'
+        $form = $this->type($form, 'mon,fun');
+        $form = $this->tab($form, 1);                    // → isActive
+        [$next, $cmd] = $form->update(new KeyMsg(KeyType::Enter));
+
+        self::assertNull($cmd);
+        self::assertStringContainsString('Unknown day: fun', $next->view());
+        self::assertSame(1, $transport->requestCount());
+        // The rejected entry stays visible for correction, not silently rewritten.
+        self::assertStringContainsString('mon,fun', $next->view());
+    }
+
+    public function testWellFormedButOutOfRangeTimeIsRejected(): void
+    {
+        $transport = (new FakeTransport())->json(200, ['schedules' => []]);
+        $screen = $this->screenWith($transport);
+        $msg = $this->runCmd($screen->init());
+        $loaded = $screen->update($msg)[0];
+
+        $form = $this->type($loaded->update(new KeyMsg(KeyType::Char, 'c'))[0], 'X');
+        $form = $this->tab($form, 1);                    // → startTime
+        $form = $this->backspace($form, 8);              // clear '08:00:00'
+        $form = $this->type($form, '99:99');
+        $form = $this->tab($form, 3);                    // → end → days → isActive
+        [$next, $cmd] = $form->update(new KeyMsg(KeyType::Enter));
+
+        self::assertNull($cmd);
+        self::assertStringContainsString('Invalid start time. Use a time within a single day', $next->view());
+        self::assertSame(1, $transport->requestCount());
+    }
+
+    public function testScheduleNameLimitCountsCharactersNotBytes(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, ['schedules' => []])
+            ->json(201, ['schedule_id' => 2, 'message' => 'Schedule created']);
+        $screen = $this->screenWith($transport);
+        $msg = $this->runCmd($screen->init());
+        $loaded = $screen->update($msg)[0];
+
+        $name = str_repeat('é', 100);                    // 200 bytes, 100 characters
+        $form = $this->tab($this->type($loaded->update(new KeyMsg(KeyType::Char, 'c'))[0], $name), 4);
+        [, $cmd] = $form->update(new KeyMsg(KeyType::Enter));
+
+        self::assertSame(2, $transport->requestCount());
+        self::assertSame('POST', $transport->requestAt(1)['method']);
+        $body = json_decode($transport->requestAt(1)['body'], true);
+        self::assertSame($name, $body['name']);
+    }
+
+    public function testScheduleNameOverOneHundredCharactersIsRejected(): void
+    {
+        $transport = (new FakeTransport())->json(200, ['schedules' => []]);
+        $screen = $this->screenWith($transport);
+        $msg = $this->runCmd($screen->init());
+        $loaded = $screen->update($msg)[0];
+
+        $form = $this->tab($this->type($loaded->update(new KeyMsg(KeyType::Char, 'c'))[0], str_repeat('é', 101)), 4);
+        [$next, $cmd] = $form->update(new KeyMsg(KeyType::Enter));
+
+        self::assertNull($cmd);
+        self::assertStringContainsString('Name must be 100 characters or less.', $next->view());
+        self::assertSame(1, $transport->requestCount());
+    }
+
+    // ---- keystroke helpers --------------------------------------------------
+
+    private function type(ParentalControlsScreen $screen, string $text): ParentalControlsScreen
+    {
+        foreach (mb_str_split($text) as $rune) {
+            $screen = $screen->update(new KeyMsg(KeyType::Char, $rune))[0];
+        }
+
+        return $screen;
+    }
+
+    private function tab(ParentalControlsScreen $screen, int $times): ParentalControlsScreen
+    {
+        for ($i = 0; $i < $times; $i++) {
+            $screen = $screen->update(new KeyMsg(KeyType::Tab))[0];
+        }
+
+        return $screen;
+    }
+
+    private function backspace(ParentalControlsScreen $screen, int $times): ParentalControlsScreen
+    {
+        for ($i = 0; $i < $times; $i++) {
+            $screen = $screen->update(new KeyMsg(KeyType::Backspace))[0];
+        }
+
+        return $screen;
+    }
+
+    /**
+     * Like {@see runCmd()} but drains every batch child (toast AND refetch).
+     *
+     * @return list<Msg>
+     */
+    private function runCmdAll(?\Closure $cmd): array
+    {
+        if ($cmd === null) {
+            return [];
+        }
+        $result = $cmd();
+        if ($result instanceof BatchMsg) {
+            $msgs = [];
+            foreach ($result->cmds as $child) {
+                foreach ($this->runCmdAll($child) as $msg) {
+                    $msgs[] = $msg;
+                }
+            }
+
+            return $msgs;
+        }
+        if ($result instanceof AsyncCmd) {
+            $msg = $this->await($result->promise);
+
+            return $msg instanceof Msg ? [$msg] : [];
+        }
+
+        return $result instanceof Msg ? [$result] : [];
+    }
 }

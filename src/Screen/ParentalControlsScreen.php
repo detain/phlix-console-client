@@ -410,12 +410,13 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
         $name = trim($form->getString('name'));
         $startTime = trim($form->getString('startTime'));
         $endTime = trim($form->getString('endTime'));
-        $days = self::parseDaysFromForm($form);
+        $daysRaw = $form->getString('daysOfWeek');
+        [$days, $unknownDays] = self::parseDaysFromForm($form);
         $isActive = $form->getBool('isActive');
 
-        $error = self::validateSchedule($name, $startTime, $endTime, $days);
+        $error = self::validateSchedule($name, $startTime, $endTime, $days, $unknownDays);
         if ($error !== null) {
-            return [$this->reopenCreate($name, $startTime, $endTime, $days, $isActive, $error), null];
+            return [$this->reopenCreate($name, $startTime, $endTime, $daysRaw, $isActive, $error), null];
         }
 
         return [$this->closeForm()->working(), $this->actionCmd(
@@ -430,26 +431,35 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
         $name = trim($form->getString('name'));
         $startTime = trim($form->getString('startTime'));
         $endTime = trim($form->getString('endTime'));
-        $days = self::parseDaysFromForm($form);
+        $daysRaw = $form->getString('daysOfWeek');
+        [$days, $unknownDays] = self::parseDaysFromForm($form);
         $isActive = $form->getBool('isActive');
 
-        $error = self::validateSchedule($name, $startTime, $endTime, $days);
+        $error = self::validateSchedule($name, $startTime, $endTime, $days, $unknownDays);
         if ($error !== null) {
-            return [$this->reopenEdit($original, $name, $startTime, $endTime, $days, $isActive, $error), null];
+            return [$this->reopenEdit($original, $name, $startTime, $endTime, $daysRaw, $isActive, $error), null];
         }
 
-        // Note: The server doesn't have a PUT for individual schedule fields,
-        // so we use the create to update (or we'd need to add a new endpoint)
-        // For now, this will delete and recreate - in a real implementation
-        // you'd add an updateSchedule endpoint to the server
+        // The server has no PUT for a schedule, so an edit creates the replacement first
+        // and only deletes the original once the new row exists: a failed create leaves the
+        // original schedule untouched. A delete that fails after the create succeeded is
+        // disclosed in the toast - the refetch then shows both rows for the user to prune.
         $admin = $this->admin;
         $profileId = $this->profileId;
-        return [$this->closeForm()->working(), $this->actionCmd(
-            $admin->deleteProfileSchedule($profileId, $original->id)->then(
-                static fn (): PromiseInterface => $admin->createProfileSchedule($profileId, $name, $startTime, $endTime, $days, $isActive),
-            ),
-            'Schedule updated',
-        )[1]];
+        $promise = $admin->createProfileSchedule($profileId, $name, $startTime, $endTime, $days, $isActive)
+            ->then(
+                static fn (): PromiseInterface => $admin->deleteProfileSchedule($profileId, $original->id)
+                    ->then(
+                        static fn (): ?string => null,
+                        static function (\Throwable $e): string {
+                            error_log('parental schedule delete-after-create failed: ' . $e->getMessage());
+
+                            return 'Schedule saved, but the previous schedule could not be removed - delete the duplicate.';
+                        },
+                    ),
+            );
+
+        return [$this->closeForm()->working(), $this->actionCmd($promise, 'Schedule updated')[1]];
     }
 
     /** @return array{self, ?\Closure} */
@@ -554,35 +564,77 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
         );
     }
 
-    /** @return list<string> */
+    /**
+     * Split the raw comma list into accepted day tokens and rejected ones - an
+     * unrecognised entry is reported back to the caller, never silently dropped.
+     *
+     * @return array{0: list<string>, 1: list<string>}
+     */
     private static function parseDaysFromForm(Form $form): array
     {
         $raw = $form->getString('daysOfWeek');
         $parts = array_map('trim', explode(',', $raw));
         $validDays = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 
-        return array_values(array_filter($parts, static fn (string $d): bool => in_array(strtolower($d), $validDays, true)));
+        $days = [];
+        $unknown = [];
+        foreach ($parts as $part) {
+            if ($part === '') {
+                continue;
+            }
+            $lower = strtolower($part);
+            if (in_array($lower, $validDays, true)) {
+                $days[] = $lower;
+            } else {
+                $unknown[] = $part;
+            }
+        }
+
+        return [$days, $unknown];
     }
 
     /**
      * @param list<string> $days
+     * @param list<string> $unknownDays
      */
-    private static function validateSchedule(string $name, string $startTime, string $endTime, array $days): ?string
+    private static function validateSchedule(string $name, string $startTime, string $endTime, array $days, array $unknownDays): ?string
     {
         if ($name === '') {
             return 'Name is required.';
         }
-        if (strlen($name) > 100) {
+        if (mb_strlen($name) > 100) {
             return 'Name must be 100 characters or less.';
         }
-        if (!preg_match('/^\d{1,2}:\d{2}(:\d{2})?$/', $startTime)) {
-            return 'Invalid start time format. Use HH:MM or HH:MM:SS.';
+        $startError = self::validateTime($startTime, 'start');
+        if ($startError !== null) {
+            return $startError;
         }
-        if (!preg_match('/^\d{1,2}:\d{2}(:\d{2})?$/', $endTime)) {
-            return 'Invalid end time format. Use HH:MM or HH:MM:SS.';
+        $endError = self::validateTime($endTime, 'end');
+        if ($endError !== null) {
+            return $endError;
+        }
+        if ($unknownDays !== []) {
+            return 'Unknown day: ' . implode(', ', $unknownDays) . '. Use mon,tue,wed,thu,fri,sat,sun.';
         }
         if ($days === []) {
             return 'At least one day is required.';
+        }
+
+        return null;
+    }
+
+    private static function validateTime(string $time, string $label): ?string
+    {
+        if (!preg_match('/^([0-9]{1,2}):([0-9]{2})(?::([0-9]{2}))?$/', $time, $matches)) {
+            return 'Invalid ' . $label . ' time format. Use HH:MM or HH:MM:SS.';
+        }
+
+        $hour = (int) $matches[1];
+        $minute = (int) $matches[2];
+        $second = ($matches[3] ?? '') === '' ? null : (int) $matches[3];
+
+        if ($hour > 23 || $minute > 59 || ($second !== null && $second > 59)) {
+            return 'Invalid ' . $label . ' time. Use a time within a single day (HH:MM:SS).';
         }
 
         return null;
@@ -730,14 +782,13 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
         return $this->withForm(self::buildStreamLimitsForm($this->streamLimits), null);
     }
 
-    /** @param list<string> $days */
-    private function reopenCreate(string $name, string $startTime, string $endTime, array $days, bool $isActive, string $error): self
+    private function reopenCreate(string $name, string $startTime, string $endTime, string $daysRaw, bool $isActive, string $error): self
     {
         $form = Form::new(
             Input::new('name')->withTitle('Name')->withValue($name),
             Input::new('startTime')->withTitle('Start time (HH:MM:SS)')->withValue($startTime),
             Input::new('endTime')->withTitle('End time (HH:MM:SS)')->withValue($endTime),
-            Input::new('daysOfWeek')->withTitle('Days')->withValue(implode(',', $days)),
+            Input::new('daysOfWeek')->withTitle('Days')->withValue($daysRaw),
             Select::new('isActive')->withTitle('Active')->withOptions('Yes', 'No')->withSelectedIndex($isActive ? 0 : 1),
         );
         $next = $this->withForm($form, null);
@@ -746,16 +797,13 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
         return $next;
     }
 
-    /**
-     * @param list<string> $days
-     */
-    private function reopenEdit(AccessSchedule $schedule, string $name, string $startTime, string $endTime, array $days, bool $isActive, string $error): self
+    private function reopenEdit(AccessSchedule $schedule, string $name, string $startTime, string $endTime, string $daysRaw, bool $isActive, string $error): self
     {
         $form = Form::new(
             Input::new('name')->withTitle('Name')->withValue($name),
             Input::new('startTime')->withTitle('Start time (HH:MM:SS)')->withValue($startTime),
             Input::new('endTime')->withTitle('End time (HH:MM:SS)')->withValue($endTime),
-            Input::new('daysOfWeek')->withTitle('Days')->withValue(implode(',', $days)),
+            Input::new('daysOfWeek')->withTitle('Days')->withValue($daysRaw),
             Select::new('isActive')->withTitle('Active')->withOptions('Yes', 'No')->withSelectedIndex($isActive ? 0 : 1),
         );
         $next = $this->withForm($form, $schedule);
