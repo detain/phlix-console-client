@@ -17,6 +17,7 @@ use Phlix\Console\Msg\AdminMetricsLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\Panel;
 use SugarCraft\Core\Cmd;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
@@ -176,13 +177,13 @@ final class AdminMetricsScreen implements Breadcrumbed, Themed
             'Latency p99     ' . $this->formatMs($p99),
         ];
 
-        return self::panel('Snapshot', $lines);
+        return Panel::titled('Snapshot', $lines);
     }
 
     private function historyPanel(): string
     {
         if ($this->history === []) {
-            return self::panel('History', ['No history data.']);
+            return Panel::titled('History', ['No history data.']);
         }
 
         $lines = [];
@@ -203,13 +204,13 @@ final class AdminMetricsScreen implements Breadcrumbed, Themed
             $lines[] = "{$time}  req:{$req}  err:{$err}  p95:" . $this->formatMs($p95);
         }
 
-        return self::panel('History (recent)', $lines);
+        return Panel::titled('History (recent)', $lines);
     }
 
     private function connectionsPanel(): string
     {
         if ($this->connections === []) {
-            return self::panel('Live Connections', ['No active connections.']);
+            return Panel::titled('Live Connections', ['No active connections.']);
         }
 
         $lines = [];
@@ -226,13 +227,13 @@ final class AdminMetricsScreen implements Breadcrumbed, Themed
             $lines[] = "{$kind}  user:{$user}  ip:{$ip}";
         }
 
-        return self::panel('Live Connections', $lines);
+        return Panel::titled('Live Connections', $lines);
     }
 
     private function routesPanel(): string
     {
         if ($this->routes === []) {
-            return self::panel('Top Routes', ['No route data.']);
+            return Panel::titled('Top Routes', ['No route data.']);
         }
 
         $lines = [];
@@ -259,25 +260,7 @@ final class AdminMetricsScreen implements Breadcrumbed, Themed
             $lines[] = "{$method} {$path}  {$count}  p95:" . $this->formatMs($p95);
         }
 
-        return self::panel('Top Routes', $lines);
-    }
-
-    /**
-     * A titled panel: the heading then its lines, each indented two spaces.
-     *
-     * @param list<string> $lines
-     */
-    private static function panel(string $title, array $lines): string
-    {
-        if ($lines === []) {
-            return '';
-        }
-        $out = '  ' . $title;
-        foreach ($lines as $line) {
-            $out .= "\n    " . $line;
-        }
-
-        return $out;
+        return Panel::titled('Top Routes', $lines);
     }
 
     private function formatFloat(float $value): string

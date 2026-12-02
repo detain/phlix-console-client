@@ -18,6 +18,7 @@ use Phlix\Console\Msg\AdminDashboardLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\Panel;
 use SugarCraft\Core\Cmd;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
@@ -147,7 +148,7 @@ final class AdminDashboardScreen implements Breadcrumbed, Themed
     private function nowPlayingPanel(AdminDashboard $dashboard): string
     {
         if ($dashboard->nowPlaying === []) {
-            return self::panel('Now Playing', ['Nobody is watching.']);
+            return Panel::titled('Now Playing', ['Nobody is watching.']);
         }
 
         $lines = [];
@@ -156,7 +157,7 @@ final class AdminDashboardScreen implements Breadcrumbed, Themed
             $lines[] = $session->watcherLabel() . ' — ' . $session->titleLabel() . ' (' . $pct . '%)';
         }
 
-        return self::panel('Now Playing', $lines);
+        return Panel::titled('Now Playing', $lines);
     }
 
     private function storagePanel(AdminDashboard $dashboard): string
@@ -171,13 +172,13 @@ final class AdminDashboardScreen implements Breadcrumbed, Themed
             'Total           ' . self::humanBytes($storage->totalBytes()),
         ];
 
-        return self::panel('Storage', $lines);
+        return Panel::titled('Storage', $lines);
     }
 
     private function topUsersPanel(AdminDashboard $dashboard): string
     {
         if ($dashboard->topUsers === []) {
-            return self::panel('Top Users', ['No watch activity yet.']);
+            return Panel::titled('Top Users', ['No watch activity yet.']);
         }
 
         $lines = [];
@@ -186,13 +187,13 @@ final class AdminDashboardScreen implements Breadcrumbed, Themed
             $lines[] = $user->label() . ' — ' . $user->playCount . ' ' . $plays;
         }
 
-        return self::panel('Top Users', $lines);
+        return Panel::titled('Top Users', $lines);
     }
 
     private function topMediaPanel(AdminDashboard $dashboard): string
     {
         if ($dashboard->topMedia === []) {
-            return self::panel('Top Media', ['No play history yet.']);
+            return Panel::titled('Top Media', ['No play history yet.']);
         }
 
         $lines = [];
@@ -201,13 +202,13 @@ final class AdminDashboardScreen implements Breadcrumbed, Themed
             $lines[] = $item->label() . ' — ' . $item->playCount . ' ' . $plays;
         }
 
-        return self::panel('Top Media', $lines);
+        return Panel::titled('Top Media', $lines);
     }
 
     private function activityPanel(AdminDashboard $dashboard): string
     {
         if ($dashboard->activity === []) {
-            return self::panel('Recent Activity', ['No recent activity.']);
+            return Panel::titled('Recent Activity', ['No recent activity.']);
         }
 
         $lines = [];
@@ -215,22 +216,7 @@ final class AdminDashboardScreen implements Breadcrumbed, Themed
             $lines[] = $entry->occurredAt . '  ' . $entry->actorLabel() . '  ' . $entry->eventType;
         }
 
-        return self::panel('Recent Activity', $lines);
-    }
-
-    /**
-     * A titled panel: the heading then its lines, each indented two spaces.
-     *
-     * @param list<string> $lines
-     */
-    private static function panel(string $title, array $lines): string
-    {
-        $out = '  ' . $title;
-        foreach ($lines as $line) {
-            $out .= "\n    " . $line;
-        }
-
-        return $out;
+        return Panel::titled('Recent Activity', $lines);
     }
 
     /**
