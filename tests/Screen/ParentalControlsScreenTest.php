@@ -119,7 +119,7 @@ final class ParentalControlsScreenTest extends TestCase
         ]);
         $screen = $this->screenWith($transport);
         $msg = $this->runCmd($screen->init());
-        self::assertInstanceOf(\Phlix\Console\Screen\ParentalSchedulesLoadedMsg::class, $msg);
+        self::assertInstanceOf(\Phlix\Console\Msg\ParentalSchedulesLoadedMsg::class, $msg);
         self::assertCount(1, $msg->schedules);
         self::assertInstanceOf(AccessSchedule::class, $msg->schedules[0]);
         self::assertStringContainsString(
@@ -149,7 +149,7 @@ final class ParentalControlsScreenTest extends TestCase
         ]);
         $screen = $this->screenWith($transport);
         $msg = $this->runCmd($screen->init());
-        self::assertInstanceOf(\Phlix\Console\Screen\ParentalSchedulesLoadedMsg::class, $msg);
+        self::assertInstanceOf(\Phlix\Console\Msg\ParentalSchedulesLoadedMsg::class, $msg);
         $loaded = $screen->update($msg)[0];
         self::assertStringContainsString('Weekday Evenings', $loaded->view());
         $resized = $loaded->update(new WindowSizeMsg(60, 20))[0];
@@ -193,7 +193,7 @@ final class ParentalControlsScreenTest extends TestCase
 
         // Init fetches schedules
         $msg = $this->runCmd($screen->init());
-        self::assertInstanceOf(\Phlix\Console\Screen\ParentalSchedulesLoadedMsg::class, $msg);
+        self::assertInstanceOf(\Phlix\Console\Msg\ParentalSchedulesLoadedMsg::class, $msg);
 
         // Move to tags section
         $withTags = $screen->update($msg)[0]->update(new KeyMsg(KeyType::Right))[0];
@@ -213,7 +213,7 @@ final class ParentalControlsScreenTest extends TestCase
         $screen = $this->screenWith($transport);
 
         $msg = $this->runCmd($screen->init());
-        self::assertInstanceOf(\Phlix\Console\Screen\ParentalSchedulesLoadedMsg::class, $msg);
+        self::assertInstanceOf(\Phlix\Console\Msg\ParentalSchedulesLoadedMsg::class, $msg);
 
         // Navigate to stream limits
         $s1 = $screen->update($msg)[0]->update(new KeyMsg(KeyType::Right))[0];
@@ -235,7 +235,7 @@ final class ParentalControlsScreenTest extends TestCase
         $screen = $this->screenWith($transport);
 
         $msg = $this->runCmd($screen->init());
-        self::assertInstanceOf(\Phlix\Console\Screen\ParentalSchedulesLoadedMsg::class, $msg);
+        self::assertInstanceOf(\Phlix\Console\Msg\ParentalSchedulesLoadedMsg::class, $msg);
 
         // 'c' opens the create form; Tab×4 moves focus through fields to isActive (the last
         // non-skippable field) where Enter submits the filled-in defaults.
@@ -267,7 +267,7 @@ final class ParentalControlsScreenTest extends TestCase
         $screen = $this->screenWith($transport);
 
         $msg = $this->runCmd($screen->init());
-        self::assertInstanceOf(\Phlix\Console\Screen\ParentalSchedulesLoadedMsg::class, $msg);
+        self::assertInstanceOf(\Phlix\Console\Msg\ParentalSchedulesLoadedMsg::class, $msg);
 
         // Schedules are already loaded via init(). 'x' arms the inline delete confirm; 'y' confirms it.
         $next = $screen->update($msg)[0];
@@ -290,7 +290,7 @@ final class ParentalControlsScreenTest extends TestCase
         $screen = $this->screenWith($transport);
 
         $msg = $this->runCmd($screen->init());
-        self::assertInstanceOf(\Phlix\Console\Screen\ParentalSchedulesLoadedMsg::class, $msg);
+        self::assertInstanceOf(\Phlix\Console\Msg\ParentalSchedulesLoadedMsg::class, $msg);
 
         // Navigate to tags section (Right arrow)
         $s1 = $screen->update($msg)[0]->update(new KeyMsg(KeyType::Right))[0];
@@ -318,12 +318,12 @@ final class ParentalControlsScreenTest extends TestCase
         $screen = $this->screenWith($transport);
 
         $msg = $this->runCmd($screen->init());
-        self::assertInstanceOf(\Phlix\Console\Screen\ParentalSchedulesLoadedMsg::class, $msg);
+        self::assertInstanceOf(\Phlix\Console\Msg\ParentalSchedulesLoadedMsg::class, $msg);
 
         // Navigate to tags section
         $s1 = $screen->update($msg)[0]->update(new KeyMsg(KeyType::Right))[0];
         // Manually load tags into screen state so selectedItem() works
-        $tagMsg = new \Phlix\Console\Screen\ParentalTagsLoadedMsg([
+        $tagMsg = new \Phlix\Console\Msg\ParentalTagsLoadedMsg([
             \Phlix\Console\Api\Dto\Admin\Parental\ProfileTag::fromArray([
                 'id' => 1,
                 'profile_id' => 42,
@@ -353,7 +353,7 @@ final class ParentalControlsScreenTest extends TestCase
         $screen = $this->screenWith($transport);
 
         $msg = $this->runCmd($screen->init());
-        self::assertInstanceOf(\Phlix\Console\Screen\ParentalSchedulesLoadedMsg::class, $msg);
+        self::assertInstanceOf(\Phlix\Console\Msg\ParentalSchedulesLoadedMsg::class, $msg);
 
         // Navigate to stream limits section (Right arrow twice)
         $s1 = $screen->update($msg)[0]->update(new KeyMsg(KeyType::Right))[0];
@@ -379,12 +379,12 @@ final class ParentalControlsScreenTest extends TestCase
         $transport = (new FakeTransport())->json(200, ['schedules' => []]);
         $screen = $this->screenWith($transport);
         $msg = $this->runCmd($screen->init());
-        self::assertInstanceOf(\Phlix\Console\Screen\ParentalSchedulesLoadedMsg::class, $msg);
+        self::assertInstanceOf(\Phlix\Console\Msg\ParentalSchedulesLoadedMsg::class, $msg);
 
         $s1 = $screen->update($msg)[0]->update(new KeyMsg(KeyType::Right))[0];
         $s2 = $s1->update(new KeyMsg(KeyType::Right))[0];
 
-        [$next, $cmd] = $s2->update(new \Phlix\Console\Screen\ParentalStreamLimitsLoadedMsg(
+        [$next, $cmd] = $s2->update(new \Phlix\Console\Msg\ParentalStreamLimitsLoadedMsg(
             ProfileStreamLimit::fromArray(['max_concurrent_streams' => 2, 'max_total_bandwidth_kbps' => 500]),
         ));
         self::assertNull($cmd);
@@ -398,10 +398,10 @@ final class ParentalControlsScreenTest extends TestCase
         $transport = (new FakeTransport())->json(200, ['schedules' => []]);
         $screen = $this->screenWith($transport);
         $msg = $this->runCmd($screen->init());
-        self::assertInstanceOf(\Phlix\Console\Screen\ParentalSchedulesLoadedMsg::class, $msg);
+        self::assertInstanceOf(\Phlix\Console\Msg\ParentalSchedulesLoadedMsg::class, $msg);
         $loaded = $screen->update($msg)[0];
 
-        [, $cmd] = $loaded->update(new \Phlix\Console\Screen\ParentalActionDoneMsg('Schedule updated'));
+        [, $cmd] = $loaded->update(new \Phlix\Console\Msg\ParentalActionDoneMsg('Schedule updated'));
         $msgs = $this->runCmdAll($cmd);
 
         self::assertNotEmpty($msgs);
@@ -425,7 +425,7 @@ final class ParentalControlsScreenTest extends TestCase
         $msg = $this->runCmd($screen->init());
         $loaded = $screen->update($msg)[0];
 
-        [, $cmd] = $loaded->update(new \Phlix\Console\Screen\ParentalActionDoneMsg(''));
+        [, $cmd] = $loaded->update(new \Phlix\Console\Msg\ParentalActionDoneMsg(''));
         $msgs = $this->runCmdAll($cmd);
 
         self::assertNotEmpty($msgs);
@@ -457,7 +457,7 @@ final class ParentalControlsScreenTest extends TestCase
         [$busy, $cmd] = $form->update(new KeyMsg(KeyType::Enter));
 
         $done = $this->runCmd($cmd);
-        self::assertInstanceOf(\Phlix\Console\Screen\ParentalActionDoneMsg::class, $done);
+        self::assertInstanceOf(\Phlix\Console\Msg\ParentalActionDoneMsg::class, $done);
         self::assertSame('Schedule updated', $done->message);
 
         // The flip under test: request 1 is the create, request 2 the delete.
@@ -523,7 +523,7 @@ final class ParentalControlsScreenTest extends TestCase
         [, $cmd] = $form->update(new KeyMsg(KeyType::Enter));
 
         $done = $this->runCmd($cmd);
-        self::assertInstanceOf(\Phlix\Console\Screen\ParentalActionDoneMsg::class, $done);
+        self::assertInstanceOf(\Phlix\Console\Msg\ParentalActionDoneMsg::class, $done);
         self::assertSame(
             'Schedule saved, but the previous schedule could not be removed - delete the duplicate.',
             $done->message,

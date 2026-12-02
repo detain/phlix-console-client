@@ -7,13 +7,13 @@
 
 declare(strict_types=1);
 
-namespace Phlix\Console\Screen;
+namespace Phlix\Console\Msg;
 
 use SugarCraft\Core\Msg;
 
 /**
  * Signals that a parental-controls mutation completed, with a toast-ready
- * message, for {@see ParentalControlsScreen}.
+ * message, for {@see \Phlix\Console\Screen\ParentalControlsScreen}.
  */
 final readonly class ParentalActionDoneMsg implements Msg
 {

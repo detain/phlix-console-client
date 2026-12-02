@@ -7,13 +7,13 @@
 
 declare(strict_types=1);
 
-namespace Phlix\Console\Screen;
+namespace Phlix\Console\Msg;
 
 use Phlix\Console\Api\Dto\Admin\Parental\AccessSchedule;
 use SugarCraft\Core\Msg;
 
 /**
- * Carries the fetched access schedules into {@see ParentalControlsScreen}.
+ * Carries the fetched access schedules into {@see \Phlix\Console\Screen\ParentalControlsScreen}.
  */
 final readonly class ParentalSchedulesLoadedMsg implements Msg
 {

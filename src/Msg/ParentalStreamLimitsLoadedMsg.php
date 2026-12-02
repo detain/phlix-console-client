@@ -7,13 +7,13 @@
 
 declare(strict_types=1);
 
-namespace Phlix\Console\Screen;
+namespace Phlix\Console\Msg;
 
 use Phlix\Console\Api\Dto\Admin\Parental\ProfileStreamLimit;
 use SugarCraft\Core\Msg;
 
 /**
- * Carries the fetched stream limits into {@see ParentalControlsScreen}.
+ * Carries the fetched stream limits into {@see \Phlix\Console\Screen\ParentalControlsScreen}.
  */
 final readonly class ParentalStreamLimitsLoadedMsg implements Msg
 {

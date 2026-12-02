@@ -7,13 +7,13 @@
 
 declare(strict_types=1);
 
-namespace Phlix\Console\Screen;
+namespace Phlix\Console\Msg;
 
 use Phlix\Console\Api\Dto\Admin\Parental\ProfileTag;
 use SugarCraft\Core\Msg;
 
 /**
- * Carries the fetched profile tags into {@see ParentalControlsScreen}.
+ * Carries the fetched profile tags into {@see \Phlix\Console\Screen\ParentalControlsScreen}.
  */
 final readonly class ParentalTagsLoadedMsg implements Msg
 {
