@@ -2557,7 +2557,7 @@ final class AppTest extends TestCase
 
     public function testOpenStatsPushesTheStatsScreenWithAFetchCmd(): void
     {
-        $browse = $this->browsing();
+        [$browse] = $this->appWithAdminUser(true);
         self::assertSame(1, $browse->stackDepth());
 
         [$stats, $cmd] = $browse->update(new OpenStatsMsg());
@@ -2671,6 +2671,65 @@ final class AppTest extends TestCase
         self::assertInstanceOf(AdminMenuScreen::class, $admin->screen());
         self::assertSame(2, $admin->stackDepth(), 'the admin menu is pushed onto Browse');
         self::assertNull($cmd, 'the admin menu has no fetch on push');
+    }
+
+    // Defense in depth [phlix-console-admin-022]: hiding the Admin/Stats palette
+    // actions is the first gate; a FORCED message must still refuse to mount the
+    // admin shell (or any section / stats screen) for a non-admin — the handler
+    // re-checks the is_admin flag itself, and the refusal is disclosed as a
+    // warning toast rather than a silent drop.
+
+    public function testAForcedOpenAdminMsgMountsNoShellForANonAdminUser(): void
+    {
+        [$plainApp] = $this->appWithAdminUser(false);
+
+        [$next, $cmd] = $plainApp->update(new OpenAdminMsg());
+
+        self::assertSame(1, $next->stackDepth(), 'the admin shell is never mounted for a member');
+        self::assertNotInstanceOf(AdminMenuScreen::class, $next->screen());
+        $toast = $this->runCmd($cmd);
+        self::assertInstanceOf(ShowToastMsg::class, $toast, 'the refusal is disclosed, not silent');
+        self::assertSame('The admin area needs an admin account.', $toast->message);
+    }
+
+    public function testAForcedOpenAdminSectionMsgIsRefusedForANonAdminUser(): void
+    {
+        [$plainApp] = $this->appWithAdminUser(false);
+
+        [$next, $cmd] = $plainApp->update(new OpenAdminSectionMsg(Route::AdminDashboard));
+
+        self::assertSame(1, $next->stackDepth(), 'no admin section screen is mounted for a member');
+        self::assertNotInstanceOf(AdminDashboardScreen::class, $next->screen());
+        $toast = $this->runCmd($cmd);
+        self::assertInstanceOf(ShowToastMsg::class, $toast);
+        self::assertSame('The admin area needs an admin account.', $toast->message);
+    }
+
+    public function testAForcedOpenStatsMsgIsRefusedForANonAdminUser(): void
+    {
+        [$plainApp] = $this->appWithAdminUser(false);
+
+        [$next, $cmd] = $plainApp->update(new OpenStatsMsg());
+
+        self::assertSame(1, $next->stackDepth(), 'the stats screen needs an admin account');
+        self::assertNotInstanceOf(StatsScreen::class, $next->screen());
+        $toast = $this->runCmd($cmd);
+        self::assertInstanceOf(ShowToastMsg::class, $toast);
+        self::assertSame(
+            'Server statistics need an admin account.',
+            $toast->message,
+            'the gate says the same honest sentence the StatsScreen 403 frame says'
+        );
+    }
+
+    public function testAForcedOpenAdminMsgIsRefusedForALoggedOutSession(): void
+    {
+        $app = $this->appWithStack([['route' => Route::Browse, 'screen' => new SpyTeardownScreen()]]);
+
+        [$next, $cmd] = $app->update(new OpenAdminMsg());
+
+        self::assertSame(1, $next->stackDepth(), 'no session means no admin shell');
+        self::assertInstanceOf(ShowToastMsg::class, $this->runCmd($cmd));
     }
 
     public function testOpenAdminSectionDashboardPushesTheDashboardScreenWithAFetch(): void

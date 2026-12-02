@@ -2155,7 +2155,14 @@ final class App implements Model
     {
         // Server statistics come from the admin stats API via AdminClient [CU-021:
         // review console__enduser #3] — the palette only offers this screen to admin
-        // accounts, mirroring the Admin action's is_admin gate.
+        // accounts, mirroring the Admin action's is_admin gate. Defense in depth
+        // [phlix-console-admin-022]: the handler re-checks that gate, so a forced
+        // OpenStatsMsg cannot mount the screen for a non-admin either; the same
+        // honest sentence StatsScreen shows on a server-side 403 explains the refusal.
+        if ($this->auth->currentUser()?->isAdmin !== true) {
+            return [$this, Cmd::send(ShowToastMsg::warning('Server statistics need an admin account.'))];
+        }
+
         $screen = new StatsScreen(new AdminClient($this->api), $this->cols, $this->rows);
 
         return [$this->push(Route::Stats, $screen), $screen->init()];
@@ -2437,15 +2444,27 @@ final class App implements Model
         ))];
     }
 
+    /** Shown when a forced admin message meets a non-admin (or logged-out) session. */
+    private const ADMIN_GATE_REFUSAL = 'The admin area needs an admin account.';
+
     /**
      * Open the admin area's section index (the menu). The {@see AdminMenuScreen}
      * is the scaffolding every later admin surface hangs off; it needs no store,
      * so it is pushed with no fetch.
      *
+     * Defense in depth [phlix-console-admin-022]: the palette only ever offers
+     * the Admin action to an {@see AuthUser} whose is_admin flag is set, but the
+     * handler re-checks that flag — a forced OpenAdminMsg is refused with a
+     * warning toast and the shell is never mounted.
+     *
      * @return array{App, ?\Closure}
      */
     private function openAdmin(): array
     {
+        if ($this->auth->currentUser()?->isAdmin !== true) {
+            return [$this, Cmd::send(ShowToastMsg::warning(self::ADMIN_GATE_REFUSAL))];
+        }
+
         $screen = new AdminMenuScreen($this->cols, $this->rows);
 
         return [$this->push(Route::Admin, $screen), $screen->init()];
@@ -2460,10 +2479,18 @@ final class App implements Model
      * a no-op (the menu only emits available
      * sections).
      *
+     * Defense in depth [phlix-console-admin-022]: like {@see self::openAdmin()},
+     * the handler re-checks the is_admin flag the menu's producer is gated on, so
+     * a forced OpenAdminSectionMsg mounts no admin screen for a non-admin.
+     *
      * @return array{App, ?\Closure}
      */
     private function openAdminSection(Route $section): array
     {
+        if ($this->auth->currentUser()?->isAdmin !== true) {
+            return [$this, Cmd::send(ShowToastMsg::warning(self::ADMIN_GATE_REFUSAL))];
+        }
+
         if ($section === Route::AdminDashboard) {
             $screen = new AdminDashboardScreen(new AdminClient($this->api), $this->cols, $this->rows);
 
