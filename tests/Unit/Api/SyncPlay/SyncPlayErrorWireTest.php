@@ -31,6 +31,15 @@ final class SyncPlayErrorWireTest extends TestCase
      */
     private function dispatch(SyncPlayService $service, array $frame): ?array
     {
+        return $this->dispatchRaw($service, json_encode($frame, JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * Drive the live entry point with exact wire text (json_encode cannot
+     * produce every hostile shape — e.g. a float protocol_version literal).
+     */
+    private function dispatchRaw(SyncPlayService $service, string $raw): ?array
+    {
         $received = null;
         $service->onError(function (string $code, string $message) use (&$received): void {
             $received = [$code, $message];
@@ -38,7 +47,7 @@ final class SyncPlayErrorWireTest extends TestCase
 
         $handle = new \ReflectionMethod($service, 'handleMessage');
         $handle->setAccessible(true);
-        $handle->invoke($service, json_encode($frame, JSON_THROW_ON_ERROR));
+        $handle->invoke($service, $raw);
 
         return $received;
     }
@@ -178,15 +187,125 @@ final class SyncPlayErrorWireTest extends TestCase
         }
     }
 
-    public function testFramingAcceptsServerErrorEnvelope(): void
+    /**
+     * S-console-once-31 repin: the envelope law is pinned on the LIVE path.
+     * `dispatch()` drives `SyncPlayService::handleMessage`, which now calls
+     * `Framing::validateEnvelope` at entry. At the parent commit the validator
+     * was dead code and the switch read no `protocol_version` at all, so every
+     * refusal frame below reached the error callback — these tests are the
+     * red-first conviction of the gate.
+     */
+    public function testFrameWithProtocolVersionBelowMineIsDropped(): void
     {
+        // SRV-46 floor mirrored from the server's inbound guard: 0/negative
+        // versions are as unsupported as future ones. Red at parent: dispatched.
+        $received = $this->dispatch($this->service(), [
+            'type' => 'syncplay_error',
+            'protocol_version' => 0,
+            'error_code' => 'NOT_IN_GROUP',
+            'message' => 'Must never surface — stale pre-floor version',
+            'timestamp' => 1771000000,
+        ]);
+
+        self::assertNull($received, 'a present protocol_version below the floor must be dropped, not dispatched');
+    }
+
+    public function testFrameWithProtocolVersionAboveMineIsDropped(): void
+    {
+        // Red at parent: dispatched.
+        $received = $this->dispatch($this->service(), [
+            'type' => 'syncplay_error',
+            'protocol_version' => 2,
+            'error_code' => 'NOT_IN_GROUP',
+            'message' => 'Must never surface — future version',
+            'timestamp' => 1771000000,
+        ]);
+
+        self::assertNull($received, 'a present protocol_version above the implemented version must be dropped');
+    }
+
+    public function testFrameWithNonIntegerProtocolVersionIsDropped(): void
+    {
+        // The server guard refuses `!is_int`. A string version survives the
+        // array round-trip; a FLOAT one only exists as raw wire text
+        // (json_encode of a PHP float emits an int literal here), so drive
+        // the true float shape verbatim. Red at parent: dispatched.
+        $received = $this->dispatch($this->service(), [
+            'type' => 'syncplay_error',
+            'protocol_version' => '1',
+            'error_code' => 'NOT_IN_GROUP',
+            'message' => 'Must never surface — string version',
+            'timestamp' => 1771000000,
+        ]);
+
+        self::assertNull($received, 'a string protocol_version must be dropped');
+
+        $received = $this->dispatchRaw($this->service(), '{"type":"syncplay_error","protocol_version":1.0,"error_code":"NOT_IN_GROUP","message":"Must never surface — float version","timestamp":1771000000}');
+
+        self::assertNull($received, 'a float protocol_version must be dropped (is_int law)');
+    }
+
+    public function testFrameWithoutProtocolVersionStillDispatches(): void
+    {
+        // Tolerance arm (over-correction guard): an ABSENT version falls
+        // through to the deprecated no-version lane, accepted exactly like
+        // the server's BC lane. This frame must still reach the callback.
+        $received = $this->dispatch($this->service(), [
+            'type' => 'syncplay_error',
+            'error_code' => 'NOT_IN_GROUP',
+            'message' => 'Pre-1 build, no version stamped',
+            'timestamp' => 1771000000,
+        ]);
+
+        self::assertNotNull($received, 'an absent protocol_version must fall through to the deprecated lane and dispatch');
+        self::assertSame('NOT_IN_GROUP', $received[0]);
+    }
+
+    public function testDeprecatedEnvelopeExemptionSurvivesOnTheLivePath(): void
+    {
+        // The `{type,data}` legacy envelope is the server's BC shape and the
+        // version law binds FLAT canonical frames only — even a future
+        // version riding on a data envelope must not trip the exemption
+        // (a blanket isset-gate would drop this live path).
+        $received = $this->dispatch($this->service(), [
+            'type' => 'error',
+            'data' => ['message' => 'Websocket authentication failed'],
+            'protocol_version' => 99,
+            'timestamp' => 1771000000,
+        ]);
+
+        self::assertNotNull($received, 'the deprecated {type,data} lane must stay exempt from the version law');
+        self::assertSame('unknown', $received[0]);
+        self::assertSame('Websocket authentication failed', $received[1]);
+    }
+
+    public function testEnvelopeValidatorImplementsSpecReceiveLaw(): void
+    {
+        // Predicate table for the entry gate (SPEC §2 receive law arms).
         self::assertTrue(Framing::validateEnvelope([
             'type' => 'syncplay_error',
             'protocol_version' => 1,
             'error_code' => 'NOT_AUTHENTICATED',
             'message' => 'Authentication required',
             'timestamp' => 1771000000,
-        ]));
+        ]), 'a current-version canonical frame is receiveable');
+
+        self::assertTrue(Framing::validateEnvelope(['type' => 'syncplay_error']));
+        self::assertTrue(Framing::validateEnvelope([
+            'type' => 'error',
+            'data' => ['message' => 'x'],
+            'protocol_version' => 99,
+        ]), 'the {type,data} BC lane is exempt');
+
+        self::assertFalse(Framing::validateEnvelope(['type' => 'syncplay_error', 'protocol_version' => 0]));
+        self::assertFalse(Framing::validateEnvelope(['type' => 'syncplay_error', 'protocol_version' => -5]));
+        self::assertFalse(Framing::validateEnvelope(['type' => 'syncplay_error', 'protocol_version' => 2]));
+        self::assertFalse(Framing::validateEnvelope(['type' => 'syncplay_error', 'protocol_version' => '1']));
+        self::assertFalse(Framing::validateEnvelope(['type' => 'syncplay_error', 'protocol_version' => 1.5]));
+
+        // Frame-kind sanity: the dispatcher switch needs a string type.
+        self::assertFalse(Framing::validateEnvelope(['protocol_version' => 1]));
+        self::assertFalse(Framing::validateEnvelope(['type' => 7, 'protocol_version' => 1]));
     }
 
     public function testOutboundFramesStampIntegerProtocolVersion(): void

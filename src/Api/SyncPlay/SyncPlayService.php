@@ -987,6 +987,16 @@ final class SyncPlayService
             return; // Ignore malformed messages
         }
 
+        // SPEC §2 receive law at the dispatch entry (S-console-once-31): a
+        // frame whose `protocol_version` this build does not understand is
+        // dropped whole — never read, never dispatched. Absent versions and
+        // the deprecated {type,data} error envelope stay tolerated exactly
+        // like the server's BC lanes; see the validator's docblock for the
+        // arm-by-arm law and the silent-drop posture rationale.
+        if (!Framing::validateEnvelope($message)) {
+            return;
+        }
+
         $type = $message['type'] ?? '';
 
         switch ($type) {
