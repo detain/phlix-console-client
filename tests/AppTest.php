@@ -2023,6 +2023,54 @@ final class AppTest extends TestCase
         self::assertSame(Route::Login, $next->route());
     }
 
+    /**
+     * [S-console-once-20 r3 pin of the r2 cure] Books requests are library-scoped
+     * with no all-library fallback, so the Books palette opener with no resolvable
+     * book library must fail loud — a localized error toast, no push. Before the
+     * cure the opener defaulted the id to '' and pushed a grid that loaded the
+     * nonexistent ''-scope empty (ApiClient filters only null ids).
+     */
+    public function testOpenBooksWithNoBookLibraryToastsAndPushesNothing(): void
+    {
+        $app = $this->paletteApp();
+
+        [$next, $cmd] = $app->update(new OpenBooksMsg());
+
+        self::assertSame(Route::Browse, $next->route(), 'the empty scope never reaches BooksScreen');
+        self::assertSame(1, $next->stackDepth(), 'no grid is pushed without a real library id');
+        self::assertNotInstanceOf(BooksScreen::class, $next->screen());
+        $toast = $this->runCmd($cmd);
+        self::assertInstanceOf(ShowToastMsg::class, $toast, 'the refusal is disclosed, not silent');
+        self::assertSame(ToastType::Error, $toast->type);
+        self::assertSame(Lang::t('palette.no_books'), $toast->message);
+    }
+
+    /**
+     * [S-console-once-20 r3 pin of the r2 cure] Audiobooks is NOT library-scoped:
+     * with no cached audiobook library the opener passes null — the whole-server
+     * scope ApiClient and the screen understand (never the fake '' id) — and the
+     * header falls back to the localized palette label instead of hardcoded English.
+     */
+    public function testOpenAudiobooksWithNoCachedLibraryPushesNullScopeWithLocalizedHeader(): void
+    {
+        $app = $this->paletteApp();
+
+        [$next, $cmd] = $app->update(new OpenAudiobooksMsg());
+
+        self::assertSame(Route::Audiobooks, $next->route());
+        self::assertSame(2, $next->stackDepth(), 'audiobooks is pushed onto Browse');
+        $screen = $next->screen();
+        self::assertInstanceOf(AudiobooksScreen::class, $screen);
+        $libraryId = (new \ReflectionProperty(AudiobooksScreen::class, 'libraryId'))->getValue($screen);
+        self::assertNull($libraryId, 'null is the whole-server scope — never the fake "" id');
+        self::assertSame(
+            Lang::t('palette.audiobooks'),
+            $screen->crumbLabel(),
+            'the fallback header rides the localized palette label'
+        );
+        self::assertInstanceOf(\Closure::class, $cmd, 'the screen fetches its first window on push');
+    }
+
     // ---- global search -------------------------------------------------
 
     public function testSlashOpensGlobalSearchOnANonCapturingScreen(): void
