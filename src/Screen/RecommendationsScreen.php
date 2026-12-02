@@ -16,6 +16,7 @@ use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\OpenDetailMsg;
 use Phlix\Console\Msg\RecommendationDismissFailedMsg;
 use Phlix\Console\Msg\RecommendationDismissedMsg;
+use Phlix\Console\Msg\RecommendationsFailedMsg;
 use Phlix\Console\Msg\RecommendationsLoadedMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Ui\Chrome;
@@ -98,13 +99,13 @@ final class RecommendationsScreen implements Model, Teardownable, CapturesSlash,
             return $this->handleKey($msg);
         }
         if ($msg instanceof RecommendationsLoadedMsg) {
-            return [$msg->screenWith($this), null];
+            return [$this->withLoaded($msg), null];
         }
-        if ($msg instanceof \Phlix\Console\Msg\RecommendationsFailedMsg) {
+        if ($msg instanceof RecommendationsFailedMsg) {
             return [$this->withError($msg->reason), null];
         }
         if ($msg instanceof RecommendationDismissedMsg) {
-            return [$msg->screenWith($this), null];
+            return [$this->withDismissed($msg), null];
         }
         if ($msg instanceof RecommendationDismissFailedMsg) {
             // Non-fatal: just show the error and keep the current view.
@@ -193,7 +194,7 @@ final class RecommendationsScreen implements Model, Teardownable, CapturesSlash,
 
         return [$this, Cmd::promise(function () use ($item): \React\Promise\PromiseInterface {
             return $this->api->dismissRecommendation($item->id())->then(
-                static function (bool $_) use ($item): \Phlix\Console\Msg\RecommendationDismissedMsg {
+                static function (bool $_) use ($item): RecommendationDismissedMsg {
                     return new RecommendationDismissedMsg($item->id());
                 },
                 static function (\Throwable $e): \Phlix\Console\Msg\RecommendationDismissFailedMsg {
@@ -205,6 +206,49 @@ final class RecommendationsScreen implements Model, Teardownable, CapturesSlash,
                 },
             );
         })];
+    }
+
+    /**
+     * Applies a load result: the raw rows coerce to cards and the
+     * loading/error flags clear. Plain-VO consumption per
+     * docs/dev/client-console.md Step 2.
+     */
+    private function withLoaded(RecommendationsLoadedMsg $msg): self
+    {
+        return $this
+            ->withLoading(false)
+            ->withError(null)
+            ->withItems(array_map(
+                static fn (array $row): RecommendationCard => RecommendationCard::fromArray($row),
+                $msg->recommendations,
+            ));
+    }
+
+    /**
+     * Applies an optimistic dismissal: filter the item out, then clamp the
+     * selection into the surviving range.
+     */
+    private function withDismissed(RecommendationDismissedMsg $msg): self
+    {
+        $filtered = [];
+        foreach ($this->items as $item) {
+            if ($item->id() !== $msg->mediaItemId) {
+                $filtered[] = $item;
+            }
+        }
+
+        $next = $this->withItems($filtered);
+
+        $count = count($filtered);
+        if ($count === 0) {
+            return $next->withSelectedIndex(0);
+        }
+
+        if ($next->selectedIndex >= $count) {
+            return $next->withSelectedIndex($count - 1);
+        }
+
+        return $next;
     }
 
     private function body(): string
