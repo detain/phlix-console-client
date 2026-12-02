@@ -2345,6 +2345,76 @@ final class PlayerScreenTest extends TestCase
         self::assertNotNull($cmd, 'seeking out of ended must re-arm the frame pump (it had stopped ticking)');
     }
 
+    // ---- S-playback-23: chrome recomposition memo (phlix-console-playback-044) ----
+
+    public function testIdenticalTicksRebuildZeroChromeRows(): void
+    {
+        $ready = $this->ready($this->screen()[0]);
+        [$paused] = $ready->update(new KeyMsg(KeyType::Space));
+        self::assertFalse($paused->isPlaying(), 'Space parks the playhead so the memo probe sees unmoving inputs');
+
+        $warm = $paused->view();
+        $built = $paused->chromeBuildCount();
+
+        $screen = $paused;
+        for ($tick = 0; $tick < 3; $tick++) {
+            [$screen] = $screen->update(new VideoTickMsg());
+
+            self::assertSame($warm, $screen->view(), 'an identical tick must re-emit byte-identical chrome');
+        }
+
+        self::assertSame(
+            $built,
+            $screen->chromeBuildCount(),
+            'three identical ticks rebuilt zero chrome lines [finding phlix-console-playback-044]',
+        );
+    }
+
+    public function testPauseToggleRebuildsExactlyTheStatusRow(): void
+    {
+        $ready = $this->ready($this->screen()[0]);
+        $playing = $ready->view();
+        self::assertStringNotContainsString('⏸', $playing, 'a playing status row carries the ▶ glyph');
+        $built = $ready->chromeBuildCount();
+
+        [$paused] = $ready->update(new KeyMsg(KeyType::Space));
+        $pausedView = $paused->view();
+
+        self::assertStringContainsString('⏸', $pausedView, 'the paused row carries the pause glyph');
+        self::assertSame(
+            $built + 1,
+            $paused->chromeBuildCount(),
+            'only the status key moved, so exactly one chrome row recomposed — the memo rode the hit branch',
+        );
+    }
+
+    public function testSeekAndResizeInvalidateTheChromeMemo(): void
+    {
+        $ready = $this->ready($this->screen()[0]);
+        $ready->view();
+        $built = $ready->chromeBuildCount();
+
+        // → +10s moves the scrubber position AND lands inside the 5–30s intro,
+        // so the skip prompt (part of the status key) changes too: one rebuild each.
+        [$seeked] = $ready->update(new KeyMsg(KeyType::Right));
+        $seeked->view();
+
+        self::assertSame(
+            $built + 2,
+            $seeked->chromeBuildCount(),
+            'a seek recomposes the scrubber (position) and the status row (skip prompt) exactly once each',
+        );
+
+        [$resized] = $seeked->update(new WindowSizeMsg(120, 40));
+        $resized->view();
+
+        self::assertSame(
+            $built + 4,
+            $resized->chromeBuildCount(),
+            'the moved width rides both keys — status and scrubber recompose once each on resize',
+        );
+    }
+
     // ---- harness (mirrors DetailScreenTest) ----------------------------
 
     /**

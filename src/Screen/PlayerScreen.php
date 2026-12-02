@@ -12,6 +12,7 @@ namespace Phlix\Console\Screen;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\ApiError;
 use Phlix\Console\Api\AuthError;
+use Phlix\Console\Api\Dto\Chapter;
 use Phlix\Console\Api\Dto\MediaItem;
 use Phlix\Console\Api\Dto\MediaPage;
 use Phlix\Console\Api\Dto\PlaybackMarkers;
@@ -297,6 +298,26 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     private ?Trickplay $trickplay = null;
     /** True once the trickplay fetch has been dispatched (prevents re-fetching). */
     private bool $trickplayFetchAttempted = false;
+    /**
+     * Memo for the three transport rows {@see renderBase()} rebuilds every tick.
+     * While playing, the caption/scrubber/status trio recomposes at ~1/fps even
+     * when none of its inputs moved — `Lang::t` catalog lookups, cell-aware
+     * truncation, bar composition (finding phlix-console-playback-044). Each row
+     * is a pure function of the key its call site computes, so an unchanged key
+     * re-emits the cached string at zero composition cost; state changes
+     * invalidate naturally because everything the row reads is in the key.
+     * Bounded at three entries (status/scrubber/caption), replaced not appended,
+     * and a cloned screen simply carries it — a stale entry can only miss.
+     *
+     * @var array<string, array{0: string, 1: string}>
+     */
+    private array $chromeMemo = [];
+    /**
+     * How many chrome rows were actually recomposed (memo misses) — the test
+     * seam that pins the "identical ticks rebuild nothing" claim
+     * [S-playback-23].
+     */
+    private int $chromeBuildCount = 0;
 
     /**
      * @param \Closure(string $url, int $cols, int $rows): Player $playerFactory
@@ -2586,6 +2607,26 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
 
     // ---- rendering -----------------------------------------------------
 
+    /**
+     * The rendered chrome row for $name, recomposed only when the caller-
+     * computed $key moved [finding phlix-console-playback-044]. The key must
+     * enumerate every input $build reads — that discipline is the memo's whole
+     * staleness surface, so each builder inlines its own dependency list.
+     */
+    private function chromeLine(string $name, string $key, \Closure $build): string
+    {
+        $memo = $this->chromeMemo[$name] ?? null;
+        if ($memo !== null && $memo[0] === $key) {
+            return $memo[1];
+        }
+
+        $line = $build();
+        $this->chromeMemo[$name] = [$key, $line];
+        $this->chromeBuildCount++;
+
+        return $line;
+    }
+
     /** The active caption, centered, while captions are on — else a blank line. */
     private function captionLine(Player $inner): string
     {
@@ -2597,25 +2638,77 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
             return '';
         }
 
-        // CU-054 sibling: the caption rides a full frame row, so it truncates
-        // and pads by conservative cells — a ▶/⏸ inside cue text the scorer
-        // calls 1 cell is charged 2 by an emoji-aware terminal, which would
-        // push the row to cols+1, DECAWM-wrap it, and scroll the pixel
-        // payloads out from under the absolute chrome.
-        $text = DisplayCells::truncate(str_replace("\n", '  ', $text), max(1, $this->cols - 2));
-        $pad = max(0, intdiv($this->cols - DisplayCells::string($text), 2));
+        // Cue text and row width are the only inputs, so consecutive ticks inside
+        // one cue ride the memo — the cell-aware truncation and centering are
+        // recomposed only when the cue or the geometry moves.
+        $cols = $this->cols;
 
-        return str_repeat(' ', $pad) . Style::new()->bold()->render($text);
+        return $this->chromeLine('caption', $cols . '|' . $text, static function () use ($text, $cols): string {
+            // CU-054 sibling: the caption rides a full frame row, so it truncates
+            // and pads by conservative cells — a ▶/⏸ inside cue text the scorer
+            // calls 1 cell is charged 2 by an emoji-aware terminal, which would
+            // push the row to cols+1, DECAWM-wrap it, and scroll the pixel
+            // payloads out from under the absolute chrome.
+            $truncated = DisplayCells::truncate(str_replace("\n", '  ', $text), max(1, $cols - 2));
+            $pad = max(0, intdiv($cols - DisplayCells::string($truncated), 2));
+
+            return str_repeat(' ', $pad) . Style::new()->bold()->render($truncated);
+        });
     }
 
     /** The progress bar with chapter ticks. */
     private function scrubberLine(Player $inner): string
     {
-        return Scrubber::of($inner->position(), $inner->duration(), $this->cols, $this->chapters())->render();
+        $position = $inner->position();
+        $duration = $inner->duration();
+        // Only chapter starts land in the bar (Scrubber::chapterCell); this
+        // fingerprint is that dependency list — O(chapters) per tick against an
+        // O(cols) rebuild.
+        $chapters = $this->chapters();
+        $starts = implode(',', array_map(static fn (Chapter $chapter): float => $chapter->start, $chapters));
+
+        return $this->chromeLine(
+            'scrubber',
+            $position . '|' . $duration . '|' . $this->cols . '|' . $starts,
+            fn (): string => Scrubber::of($position, $duration, $this->cols, $chapters)->render(),
+        );
     }
 
     /** play/pause glyph + title + a contextual resume/skip prompt + the key hints. */
     private function statusLine(Player $inner): string
+    {
+        // The only position-sensitive parts are the resume/skip prompts, so the
+        // prompt string itself rides the key: ticks where no prompt, state, or
+        // geometry moved perform zero `Lang::t` lookups (finding
+        // phlix-console-playback-044). Every input composeStatusLine() reads is
+        // enumerated below — the key IS that function's argument list.
+        // A live resume hint wins over the skip prompt (resume usually clears the intro).
+        $prompt = $this->resumeHint($inner) ?? $this->skipPrompt($inner);
+        $next = $this->nextItem();
+
+        $key = implode('|', [
+            $this->upNext !== null && $inner->ended ? 'u' : 's',
+            $inner->paused ? 'paused' : 'playing',
+            $inner->ended ? 'ended' : 'live',
+            $this->upNext ?? '-',
+            $next !== null ? $this->episodeLabel($next) : '-',
+            $prompt,
+            $this->captionsOn ? 'cc-on' : 'cc-off',
+            $this->variants !== [] ? 'abr' : '-',
+            $this->sleepTimer->isActive() ? $this->sleepTimer->formatRemaining() : '-',
+            $this->item->name,
+            $this->cols,
+        ]);
+
+        return $this->chromeLine('status', $key, fn (): string => $this->composeStatusLine($inner, $prompt));
+    }
+
+    /**
+     * The normal status row's composition — pure string work, invoked only on a
+     * status-memo miss ({@see chromeLine}). $prompt is the caller's resolved
+     * resume/skip text, already part of the memo key.
+     */
+    private function composeStatusLine(Player $inner, string $prompt): string
     {
         // End of episode: the up-next countdown replaces the normal status line
         // (only while actually ended — scrubbing back reveals the normal line).
@@ -2624,8 +2717,6 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         }
 
         $glyph = $inner->paused ? '⏸' : '▶';
-        // A live resume hint wins over the skip prompt (resume usually clears the intro).
-        $prompt = $this->resumeHint($inner) ?? $this->skipPrompt($inner);
         $nav = $this->nextItem() !== null ? Lang::t('player.hint_next') : '';
         $cc = $this->captionsOn ? Lang::t('player.hint_captions_on') : Lang::t('player.hint_captions_off');
         $quality = $this->variants !== [] ? Lang::t('player.hint_quality') : '';
@@ -2826,6 +2917,15 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     public function hasCaptions(): bool
     {
         return $this->captions !== null;
+    }
+
+    /**
+     * Chrome rows recomposed so far (memo misses) — test seam pinning that
+     * unchanged ticks ride the render memo [S-playback-23].
+     */
+    public function chromeBuildCount(): int
+    {
+        return $this->chromeBuildCount;
     }
 
     public function isTranscoding(): bool
