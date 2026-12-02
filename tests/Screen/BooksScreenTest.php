@@ -450,15 +450,25 @@ final class BooksScreenTest extends TestCase
 
     public function testLazyCoverSkipsAMalformedCoverUrlWithoutRoundTrippingThePosterTransport(): void
     {
-        // Behavioral law [phlix-console-screens-016]: a detail row whose cover_url
-        // is a malformed http value (invalid port — parse_url refuses it) must be
-        // skipped by the fetch policy BEFORE any poster-load round-trip is
-        // attempted: the cover transport is never handed the URL (the API
-        // transport request count stays at the list + detail calls, the
-        // server-base resolver seam is never consulted) and the cover chain
-        // settles to a null Msg with no GridPosterLoadedMsg — the cell keeps its
-        // placeholder. This mirrors the PhotoViewerScreen malformed-URL pin at
-        // the BooksScreen's discovery-time rung.
+        // Regression pin [phlix-console-screens-016] — the USER-OBSERVABLE law:
+        // a detail row whose cover_url is a malformed http value (invalid port —
+        // parse_url refuses it) never reaches a fetch. The cell keeps its
+        // placeholder, the cover chain settles to a null Msg with no
+        // GridPosterLoadedMsg, the API transport sees only the list + detail
+        // calls, and the server-base resolver seam is never consulted. This pin
+        // cannot regress without losing observable behavior: it reddens if a
+        // future change drops the poster loader's scheme guard or fetches covers
+        // eagerly. It does NOT convict the check-before-promise ORDERING law —
+        // PosterLoader::load applies its own scheme guard before the seam is
+        // consulted, and the loader is final with no spy seam — so an ordering
+        // swap inside the screen is unobservable through its public interface.
+        // The ORDERING law inside loadCover() (resolve/scheme-check runs before
+        // the load promise is built, src/Screen/BooksScreen.php) remains pinned
+        // by the source-text grep pin
+        // testCoverTransportRunsTheFetchPolicyBeforeTheLoadPromise below — which
+        // is exactly what the plan's Acceptance names. No mutation conviction is
+        // claimed for this test. This mirrors the PhotoViewerScreen
+        // malformed-URL pin at the BooksScreen's discovery-time rung.
         $port = $this->startCoverServer();
         $base = "http://127.0.0.1:{$port}";
         $serverBaseCalls = 0;
