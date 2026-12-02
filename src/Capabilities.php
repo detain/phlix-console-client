@@ -10,6 +10,8 @@ declare(strict_types=1);
 namespace Phlix\Console;
 
 use SugarCraft\Image\Mosaic;
+use SugarCraft\Image\TermDb;
+use SugarCraft\Image\TermInfo;
 use SugarCraft\ColorProfile\Probe;
 
 /**
@@ -27,10 +29,11 @@ use SugarCraft\ColorProfile\Probe;
  *
  * The probe lives on behind one explicit opt-in: {@see detect()} (and
  * `phlix doctor --probe`). The default {@see detectFromEnv()} reads ONLY
- * environment variables — same inference table the vendor's retired probe
- * consults first (SugarCraft\Image\Detect::probeEnv), mirrored here because
- * that entry point is private — and writes nothing to the terminal, flips no
- * tty modes, and blocks on no replies [review console__tuispec #1 / CU-053].
+ * environment variables — it delegates the recognition itself to the
+ * vendor's public chain-table API ({@see TermDb::snapshotEnv()} +
+ * {@see TermDb::matchChain()}), the very rows the retired probe's private
+ * env pass consulted [shell-003] — and writes nothing to the terminal,
+ * flips no tty modes, and blocks on no replies [review console__tuispec #1 / CU-053].
  * {@see report()} always labels which stage produced the numbers.
  */
 final class Capabilities
@@ -65,10 +68,11 @@ final class Capabilities
 
     /**
      * The quiet survey: environment variables only — no terminal writes, no
-     * tty mode changes, no query/reply waits. The rule set mirrors the
-     * vendor's env precedence (Kitty → iTerm2 → Sixel → unknown) so the
-     * snapshot agrees with what the retired probe would have concluded from
-     * env alone; the half-block fallback is always available.
+     * tty mode changes, no query/reply waits. The recognition itself lives in
+     * the vendor's public chain table ({@see TermDb}); this method only
+     * flattens a {@see TermInfo} into the doctor-report shape, keeping the
+     * vendor's Kitty → iTerm2 → Sixel precedence for the single protocol
+     * label. The half-block fallback is always available.
      *
      * @return array{
      *   protocol: string, sixel: bool, kitty: bool, iterm2: bool,
@@ -77,27 +81,15 @@ final class Capabilities
      */
     public function detectFromEnv(): array
     {
-        $inTmux = getenv('TMUX') !== false;
-        $term = (string) getenv('TERM');
+        $env = TermDb::snapshotEnv();
+        $info = TermDb::matchChain($env);
 
-        // Kitty block (vendor order: definite env hit skips every query).
-        $kitty = getenv('KITTY_WINDOW_ID') !== false
-            || getenv('TERM_PROGRAM') === 'WezTerm'
-            || getenv('TERM_PROGRAM') === 'ghostty'
-            || preg_match('/xterm-kitty/i', $term) === 1;
-
-        // iTerm2 block (mintty speaks OSC 1337 too; WezTerm stays Kitty-family).
-        $termProgram = (string) getenv('TERM_PROGRAM');
-        $iterm2 = !$kitty && ($termProgram === 'iTerm.app'
-            || $termProgram === 'iTerm2'
-            || $termProgram === 'mintty'
-            || (string) getenv('LC_TERMINAL') === 'iTerm2');
-
-        // Sixel block: strong $TERM hints, or xterm carrying XTERM_VERSION.
-        $sixel = !$kitty && !$iterm2 && (
-            preg_match('/^(mlterm(-256color)?|foot(-extra|-direct)?)$/i', $term) === 1
-            || ((string) getenv('XTERM_VERSION') !== '' && preg_match('/^xterm(-256color)?$/i', $term) === 1)
-        );
+        // Vendor precedence, flags mutually exclusive the way the retired
+        // probe reported them: a terminal like mintty claims both iterm2 and
+        // sixel but leads with OSC 1337, so iterm2 wins and sixel stays false.
+        $kitty = $info->supports(TermInfo::PROTOCOL_KITTY);
+        $iterm2 = !$kitty && $info->supports(TermInfo::PROTOCOL_ITERM2);
+        $sixel = !$kitty && !$iterm2 && $info->supports(TermInfo::PROTOCOL_SIXEL);
 
         return [
             'protocol'     => $kitty ? 'kitty' : ($iterm2 ? 'iterm2' : ($sixel ? 'sixel' : 'halfblock')),
@@ -108,8 +100,11 @@ final class Capabilities
             // fallback the vendor reports as always-true on every Capability.
             'halfblock'    => true,
             'colorProfile' => Probe::colorProfile()->name,
-            'term'         => $term,
-            'tmux'         => $inTmux,
+            'term'         => $env['TERM'] ?? '',
+            // Recognized through the table, so a tmux pane that advertises
+            // itself via TERM_PROGRAM counts even when the socket path is
+            // absent, and an empty TMUX value no longer over-reports [shell-042].
+            'tmux'         => $info->passthroughMode() === TermInfo::PASSTHROUGH_TMUX,
         ];
     }
 
