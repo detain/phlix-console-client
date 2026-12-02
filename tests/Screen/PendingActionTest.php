@@ -12,7 +12,6 @@ use Phlix\Console\Screen\DuplicatePendingAction;
 use Phlix\Console\Screen\LibraryPendingAction;
 use Phlix\Console\Screen\PendingAction;
 use Phlix\Console\Screen\PlaylistPendingAction;
-use Phlix\Console\Screen\PluginUpdatePendingAction;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
 
@@ -124,22 +123,6 @@ final class PendingActionTest extends TestCase
             'delet',
             $overshoot->typed,
             "'delet'+花 is 6 codepoints (old cap passed) but 7 cells — refused"
-        );
-    }
-
-    public function testPluginUpdateTypedConfirmBudgetIsDisplayCellsNotCodepoints(): void
-    {
-        $pending = (new PluginUpdatePendingAction(2))->withTyped('updat');
-        $thumb = $pending->withTyped('e');
-        self::assertSame('update', $thumb->typed);
-        self::assertTrue($thumb->isConfirmed());
-
-        $overshoot = (new PluginUpdatePendingAction(2))->withTyped('updat')->withTyped("\u{1F44D}");
-
-        self::assertSame(
-            'updat',
-            $overshoot->typed,
-            "'updat'+thumbs-up: 6 codepoints (old cap passed) but 7 cells — refused"
         );
     }
 

@@ -23,6 +23,7 @@ use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\Skeleton;
 use Phlix\Console\Ui\Table;
 use React\Promise\PromiseInterface;
 use SugarCraft\Core\Cmd;
@@ -67,11 +68,12 @@ use SugarCraft\Forms\Form;
  * edits) are private mutable view state set via clone-mutate (the established
  * screen idiom).
  */
-final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput
+final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput, Loadable, Shimmering
 {
     use SubscriptionCapable;
     use ThemedScreen;
     use ResizesTo;
+    use ShimmeringScreen;
 
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const LOAD_FAILED = 'Could not load the settings.';
@@ -454,8 +456,15 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput
 
     private function body(): string
     {
-        if (!$this->loaded && $this->error === null) {
-            return "\n  Loading settings…";
+        if ($this->isLoading()) {
+            // Shimmer skeleton while the first fetch is outstanding, like the
+            // sibling admin surfaces [review phlix-console-admin-052].
+            return "\n\n  Loading settings…\n\n" . Skeleton::bars(
+                $this->cols - 4,
+                max(1, Chrome::bodyHeight($this->rows) - 4),
+                $this->shimmerPhase(),
+                $this->theme(),
+            );
         }
         if ($this->error !== null) {
             return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  Press r to retry.";
@@ -536,6 +545,12 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput
     }
 
     // ---- accessors (for tests) ----------------------------------------
+
+    /** True exactly while the body renders the loading skeleton [review phlix-console-admin-052]. */
+    public function isLoading(): bool
+    {
+        return !$this->loaded && $this->error === null;
+    }
 
     public function isLoaded(): bool
     {
