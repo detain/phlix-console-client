@@ -2705,6 +2705,56 @@ final class AdminClient
     // ---- services (Trakt / Last.fm) -------------------------------------
 
     /**
+     * Read the Trakt link state BEFORE offering the disconnect below. The
+     * server route `GET /api/v1/admin/services/trakt/status` (wired at
+     * phlix-server/src/Server/Core/Application.php:1137 to
+     * TraktOAuthController::status) replies with a FLAT
+     * `{connected: bool, username: string|null}` payload — no `{success,data}`
+     * envelope. Finding phlix-console-once-064: the console only ever POSTed
+     * the irreversible disconnects, leaving admins cutting links sight-unseen;
+     * this rail is the render-before-mutate read surface. Rejects with the
+     * server `error` on non-2xx (AuthError on an expired session).
+     *
+     * @return PromiseInterface<array{connected: bool, username: ?string}>
+     */
+    public function traktStatus(): PromiseInterface
+    {
+        return $this->api->send('GET', self::SERVICES . '/trakt/status')
+            ->then(static fn (array $body): array => self::serviceStatus($body));
+    }
+
+    /**
+     * Read the Last.fm link state (server route
+     * phlix-server/src/Server/Core/Application.php:1142 ->
+     * LastfmController::status). Same flat `{connected, username}` shape as
+     * traktStatus(); render it before the irreversible disconnect below.
+     *
+     * @return PromiseInterface<array{connected: bool, username: ?string}>
+     */
+    public function lastfmStatus(): PromiseInterface
+    {
+        return $this->api->send('GET', self::SERVICES . '/lastfm/status')
+            ->then(static fn (array $body): array => self::serviceStatus($body));
+    }
+
+    /**
+     * Fold a service-status body into `{connected, username}`. Only the flat
+     * top-level payload is a status: a missing `connected` reads as
+     * not-connected, and a stray `{data}` wrapper (never sent by these
+     * routes) folds to not-connected rather than trusting envelope bytes.
+     *
+     * @param array<string,mixed> $body
+     * @return array{connected: bool, username: ?string}
+     */
+    private static function serviceStatus(array $body): array
+    {
+        return [
+            'connected' => isset($body['connected']) ? Coerce::bool($body['connected']) : false,
+            'username' => Coerce::nstr($body['username'] ?? null),
+        ];
+    }
+
+    /**
      * Disconnect the Trakt OAuth session (clear stored tokens). ⚠️ Tokens are
      * precious and were wiped on a previous plugin update — this action is
      * irreversible for the user. The server returns `{message}` on success.
