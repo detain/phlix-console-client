@@ -78,6 +78,12 @@ final class DownloadService
     private readonly ?LoopInterface $loop;
 
     /**
+     * Monotonic-ish wall clock (seconds) the idle deadline is measured with.
+     * Tests freeze time through this seam; production reads microtime.
+     */
+    private readonly \Closure $now;
+
+    /**
      * The mode the service gives the download directory WHEN IT CREATES IT, and
      * the mode every file it downloads gets. 0700/0600 keeps the user's media —
      * and the signed-URL filenames that ship alongside — private to the account
@@ -167,6 +173,7 @@ final class DownloadService
      * @param int             $maxBytes    per-download ceiling, see {@see MAX_DOWNLOAD_BYTES}
      * @param LoopInterface|null $loop     loop for the stream idle timer (tests); null = global loop
      * @param float           $idleTimeout body inactivity budget, see {@see STREAM_IDLE_TIMEOUT_SECONDS}
+     * @param \Closure|null   $now         clock returning seconds (tests); null = microtime(true)
      */
     public function __construct(
         ?Browser $browser = null,
@@ -174,6 +181,7 @@ final class DownloadService
         int $maxBytes = self::MAX_DOWNLOAD_BYTES,
         ?LoopInterface $loop = null,
         float $idleTimeout = self::STREAM_IDLE_TIMEOUT_SECONDS,
+        ?\Closure $now = null,
     ) {
         // Redirects are followed by hand (see fetch()) so every hop re-runs the
         // media-authority law [CON-4]; an injected Browser is the test seam.
@@ -183,6 +191,7 @@ final class DownloadService
         $this->maxBytes = max(1, $maxBytes);
         $this->loop = $loop;
         $this->idleTimeout = $idleTimeout > 0 ? $idleTimeout : self::STREAM_IDLE_TIMEOUT_SECONDS;
+        $this->now = $now ?? static fn (): float => microtime(true);
     }
 
     /**
@@ -198,9 +207,19 @@ final class DownloadService
         return $this->browser->requestStreaming('GET', $url)->then(
             function ($response) use ($url, $hop) {
                 $status = $response->getStatusCode();
-                $location = $response->getHeaderLine('Location');
-                if ($status < 300 || $status >= 400 || $location === '') {
+                if ($status < 300 || $status >= 400) {
                     return $response;
+                }
+                $location = $response->getHeaderLine('Location');
+                if ($location === '') {
+                    // A redirect with nowhere to redirect is not a final
+                    // response [phlix-console-playback-053]: passing it on
+                    // would stream the stub HTML page into the download file.
+                    $response->getBody()->close();
+                    throw new DownloadException(
+                        'Download refused: the server returned a redirect without a location.',
+                        0,
+                    );
                 }
                 $response->getBody()->close();
                 $next = BrowserTransport::resolveLocation($url, $location);
@@ -326,6 +345,11 @@ final class DownloadService
                             'The server response cannot be streamed.',
                             0,
                         ));
+                        // Stop the refused body behind the reject like every
+                        // other early-exit arm [phlix-console-playback-052]:
+                        // a PSR-7 body is a StreamInterface, and close() is
+                        // part of that contract even when it is not React.
+                        $body->close();
                         return;
                     }
 
@@ -351,8 +375,10 @@ final class DownloadService
                     $maxBytes = $this->maxBytes;
                     $idleTimeout = $this->idleTimeout;
                     $loop = $this->loop ?? Loop::get();
+                    $nowFn = $this->now;
                     $receivedBytes = 0;
                     $settled = false;
+                    $deadline = $nowFn() + $idleTimeout;
                     /** @var TimerInterface|null $idleTimer */
                     $idleTimer = null;
 
@@ -390,32 +416,47 @@ final class DownloadService
                         $body->close();
                     };
 
-                    // Streaming (idle) timeout [CON-9]: the Browser's own
-                    // timeout stops at the response headers, so a server that
-                    // goes silent mid-body would otherwise hold the Deferred
-                    // open forever. Every chunk re-arms the timer.
-                    $armIdleTimer = static function () use (&$idleTimer, &$settled, $loop, $idleTimeout, $fail): void {
-                        if ($idleTimer !== null) {
-                            $loop->cancelTimer($idleTimer);
-                        }
-                        $idleTimer = null;
+                    // Streaming (idle) timeout [CON-9, phlix-console-playback-066]:
+                    // the Browser's own timeout stops at the response headers, so
+                    // a server that goes silent mid-body would otherwise hold the
+                    // Deferred open forever. One one-shot deadline tick is armed
+                    // and simply rescheduled from its own callback; every chunk
+                    // only refreshes $deadline — no per-chunk cancel+add churn.
+                    $idleTick = static function () use (
+                        &$idleTick,
+                        &$idleTimer,
+                        &$settled,
+                        &$deadline,
+                        $loop,
+                        $idleTimeout,
+                        $nowFn,
+                        $fail,
+                    ): void {
                         if ($settled) {
+                            $idleTimer = null;
                             return;
                         }
-                        $onStall = static function () use (&$idleTimer, $fail, $idleTimeout): void {
+                        // The deadline is the last moment new bytes may land;
+                        // an early fire (activity refreshed it since arming)
+                        // simply re-arms the remaining budget.
+                        $remaining = $deadline - $nowFn();
+                        if ($remaining <= 0.0) {
                             $idleTimer = null;
                             $fail("Download stalled: no data arrived for {$idleTimeout} seconds.");
-                        };
-                        $idleTimer = $loop->addTimer($idleTimeout, $onStall);
+                            return;
+                        }
+                        $idleTimer = $loop->addTimer($remaining, $idleTick);
                     };
 
                     $body->on('data', static function ($chunk) use (
                         &$handle,
                         &$receivedBytes,
                         &$settled,
+                        &$deadline,
                         $maxBytes,
                         $fail,
-                        $armIdleTimer,
+                        $nowFn,
+                        $idleTimeout,
                     ): void {
                         if ($settled) {
                             return; // Already settled: discard.
@@ -439,7 +480,9 @@ final class DownloadService
                             return;
                         }
                         $receivedBytes += $written;
-                        $armIdleTimer();
+                        // One deadline refresh, not a timer operation: the
+                        // armed tick reads this on its next fire.
+                        $deadline = $nowFn() + $idleTimeout;
                     });
 
                     $body->on('end', static function () use (
@@ -520,7 +563,7 @@ final class DownloadService
                         $fail('Download interrupted: the connection closed before the file finished.');
                     });
 
-                    $armIdleTimer();
+                    $idleTimer = $loop->addTimer($idleTimeout, $idleTick);
                 },
                 function (\Throwable $error) use ($deferred): void {
                     $deferred->reject(new DownloadException(
@@ -680,7 +723,11 @@ final class DownloadService
     }
 
     /**
-     * Extract a filename from the signed URL's Content-Disposition header or URL path.
+     * Extract a filename from the signed URL's path.
+     *
+     * The URL path is the only name source: extraction runs before the request
+     * is made, so no response header — disposition or otherwise — exists yet,
+     * and none is claimed here [phlix-console-playback-054].
      *
      * Trust-boundary note (M-CONSOLE-33 census): $signedUrl has exactly one
      * producer — {@see \Phlix\Console\Api\ApiClient::downloadMedia()} parses

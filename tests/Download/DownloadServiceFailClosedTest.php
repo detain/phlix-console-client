@@ -165,11 +165,13 @@ final class DownloadServiceFailClosedTest extends TestCase
         array $headers,
         ?FakeClockLoop $loop = null,
         float $idle = 60.0,
+        ?\Closure $now = null,
     ): DownloadService {
         return new DownloadService(
             browser: $this->stubBrowser(resolve($this->response($headers, $body))),
             loop: $loop ?? new FakeClockLoop(),
             idleTimeout: $idle,
+            now: $now,
         );
     }
 
@@ -305,19 +307,43 @@ final class DownloadServiceFailClosedTest extends TestCase
         self::assertSame([], $this->scratchFiles());
     }
 
+    /**
+     * [CON-9, phlix-console-playback-066] The idle law under the deadline
+     * model: chunks refresh $deadline with zero timer operations; an armed
+     * window that expires early (activity landed inside the budget) reschedules
+     * with the remaining time; only genuine silence past the budget fails.
+     * The frozen clock seam is what lets a test advance past the deadline.
+     */
     public function testAStalledBodyTimesOutAndCleansUp(): void
     {
         $loop = new FakeClockLoop();
         $body = new ThroughStream();
-        [$resolved, $rejected] = $this->start($this->service($body, ['Content-Type' => 'video/mp4'], $loop, 5.0));
+        $now = 100.0;
+        [$resolved, $rejected] = $this->start($this->service(
+            $body,
+            ['Content-Type' => 'video/mp4'],
+            $loop,
+            5.0,
+            static function () use (&$now): float {
+                return $now;
+            },
+        ));
 
         self::assertSame([5.0], $loop->oneShotDelays, 'the idle timer arms once the file is open');
-        $body->write('hel');
-        self::assertSame(1, $loop->pendingOneShotCount(), 'each chunk re-arms (cancel + one fresh timer)');
+        $now = 102.0;
+        $body->write('hel'); // deadline -> 107.0, and no timer operation at all
+        self::assertSame([5.0], $loop->oneShotDelays, 'a chunk arms no new timer');
+        self::assertSame([], $loop->cancelledDelays, 'a chunk cancels no timer');
+        self::assertSame(1, $loop->pendingOneShotCount(), 'the single armed window still stands');
         self::assertCount(0, $rejected);
 
-        $loop->fireNextOneShot(); // the server went silent
+        $now = 104.0;
+        $loop->fireNextOneShot(); // the original window expires, but the chunk moved it
+        self::assertCount(0, $rejected, 'activity inside the refreshed budget is not a stall');
+        self::assertSame([5.0, 3.0], $loop->oneShotDelays, 'the tick reschedules the remaining budget');
 
+        $now = 107.5;
+        $loop->fireNextOneShot(); // and now the server has genuinely gone silent
         self::assertCount(0, $resolved);
         $this->assertSingleRejection($rejected, 'stalled');
         self::assertSame([], $this->scratchFiles(), 'the partial file is unlinked');

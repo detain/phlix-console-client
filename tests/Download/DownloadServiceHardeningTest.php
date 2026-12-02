@@ -339,9 +339,22 @@ final class DownloadServiceHardeningTest extends TestCase
      */
     public function testNonStreamingResponseRejectsWithAUserVoiceSentence(): void
     {
-        // Duck-typed response whose body is NOT a React stream (no `on()`) —
-        // exactly the shape the service refuses.
-        $response = new class {
+        // Duck-typed response whose body is NOT a React stream (no `on()`)
+        // but is still a PSR-7 shape (it has `close()`) — exactly the shape
+        // the service refuses, and the refusal must still close it.
+        $body = new class {
+            public bool $closed = false;
+
+            public function close(): void
+            {
+                $this->closed = true;
+            }
+        };
+        $response = new class($body) {
+            public function __construct(private readonly object $body)
+            {
+            }
+
             public function getStatusCode(): int
             {
                 return 200;
@@ -352,9 +365,9 @@ final class DownloadServiceHardeningTest extends TestCase
                 return '';
             }
 
-            public function getBody(): \stdClass
+            public function getBody(): object
             {
-                return new \stdClass();
+                return $this->body;
             }
         };
         $service = new DownloadService(browser: $this->stubBrowser(resolve($response)));
@@ -362,6 +375,7 @@ final class DownloadServiceHardeningTest extends TestCase
         $reason = $this->rejectionReason($service->download('https://srv.example/media/m1/show.mp4', 'm1'));
 
         self::assertSame('The server response cannot be streamed.', $reason);
+        self::assertTrue($body->closed, 'the refused body is closed, not left streaming behind the reject');
     }
 
     /**
