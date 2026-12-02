@@ -14,21 +14,30 @@ use SugarCraft\Core\Util\Width;
 /**
  * Conservative cell accounting for emoji-presentation glyphs.
  *
- * The vendored {@see Width} scorer follows wcwidth: U+23F8 (⏸) and U+25B6 (▶)
- * score ONE cell — yet their Unicode Emoji_Presentation property is Yes, so
- * emoji-aware terminals (kitty, WezTerm, foot with an emoji font) render them
- * TWO cells wide. Any line our renderer pads/truncates to EXACTLY the terminal
- * width and that carries one of these glyphs can therefore occupy width+1
- * cells: on the last physical row a DECAWM wrap scrolls the screen a line,
- * sliding sixel/kitty pixel payloads under PlayerScreen's absolute chrome
- * [review console__tuispec #2 / CU-054].
+ * The vendored {@see Width} scorer is the ONLY width authority here: it pins
+ * wcwidth plus the Unicode 16.0 Emoji_Presentation=Yes set, so its combining,
+ * zero-width, East-Asian-wide and emoji tables cover everything an earlier
+ * revision of this class carried privately — those fork tables are gone and
+ * this class no longer measures anything itself. The one place the scorer
+ * diverges from some terminals: U+23F8 (⏸) and U+25B6 (▶) are Emoji=Yes but
+ * Emoji_Presentation=No, so {@see Width} scores them ONE cell — while
+ * emoji-aware terminals (kitty, WezTerm, foot with an emoji-first font
+ * fallback) render them TWO cells wide. Any line our renderer pads/truncates
+ * to EXACTLY the terminal width and that carries one of these glyphs can
+ * therefore occupy width+1 cells: on the last physical row a DECAWM wrap
+ * scrolls the screen a line, sliding sixel/kitty pixel payloads under
+ * PlayerScreen's absolute chrome [review console__tuispec #2 / CU-054].
  *
  * The scorer cannot be patched (vendored dep, vendor-patches policy), so this
  * is the client-side reservation: every glyph in {@see WIDE_GLYPHS} is billed
  * an extra cell, turning an under-count into a (visibly harmless) one-cell
- * over-count on 1-cell terminals. U+23CE (⏎, the hints' Enter key) is
- * Emoji_Presentation=No and needs no reservation; CJK and the thumbs-up
- * pair already score 2 in the vendor.
+ * over-count on 1-cell terminals. The reservation is the whole of the fork's
+ * delta — {@see tests/Ui/DisplayCellsParityTest.php} sweeps the vendor scorer
+ * across the codepoint ranges and pins it, so a re-introduced private table
+ * reddens the suite first; the upstream ask to move the reservation into
+ * vendor is recorded in docs/vendor-patches.md (item 3). U+23CE (⏎, the
+ * hints' Enter key) is not Emoji=Yes at all and needs no reservation; CJK
+ * and the thumbs-up pair already score 2 in the vendor.
  *
  * This class is only for lines that ride the FULL terminal width. Rows inside
  * a bordered panel have slack (the panel's own placement clips them), so the

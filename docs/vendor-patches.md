@@ -69,9 +69,10 @@ the world moves without the prose.
 
 ## Upstream Report Items (write-ups only — no vendor patches)
 
-Two sugar-core behaviors this app compensates for locally. Neither is patched
-here (the policy above forbids it); these are the records to carry to upstream
-issues so the fixes land where they belong.
+Four sugar-core/vendor behaviors this app compensates for locally. Neither
+patching nor silent divergence is the answer (the policy above forbids the
+first; the estate width-drift law forbids the second); these are the records to
+carry to upstream issues so the fixes land where they belong.
 
 1. **`InputReader` surfaces raw control bytes as plain Char keys**
    [phlix-console-shell-024 class]. Bytes that do not decode as control KEYS
@@ -91,3 +92,30 @@ issues so the fixes land where they belong.
    Any app hosting text input must re-implement the same replay today; if
    `Program` expanded pastes into the key sequence the terminal would emit
    for identical typed characters, that bug class would be removed estate-wide.
+
+3. **`Width` has no notion of an emoji-aware terminal's presentation choice**
+   [review console__shell-026]. `SugarCraft\Core\Util\Width` scores by wcwidth
+   plus the Unicode 16.0 `Emoji_Presentation=Yes` set, so U+23F8 (⏸) and
+   U+25B6 (▶) — `Emoji=Yes` but `Emoji_Presentation=No` — charge ONE cell even
+   though kitty, WezTerm and foot with emoji-first font fallback render them
+   TWO. Every app that truncates a line to exactly the full terminal width
+   must therefore carry its own reservation; this client keeps it in
+   `Phlix\Console\Ui\DisplayCells` and `tests/Ui/DisplayCellsParityTest.php`
+   pins the delta to exactly the reserved glyphs (a full codepoint sweep
+   against the vendor scorer), so the fork can never grow a silent second
+   table. Upstream ask: either an emoji-presentation-aware scorer (e.g. a
+   conservative mode, or a per-codepoint presentation table alongside the
+   EAW/EP tables), or a documented ruling that strict wcwidth is canonical and
+   full-width presentation is every app's problem to reserve.
+4. **No shareable letter rail upstream** [review console__shell-055]. The
+   review flagged `Phlix\Console\Ui\LetterRail` as duplicating a vendor
+   sugar-listtable rail; the consolidation probe found no such package in
+   `vendor/` at all: sugar-table ships no A–Z rail, and the only `Rail` class
+   in the estate vendor tree is `SugarCraft\Gallery\Rail`, sugar-gallery's
+   poster carousel — a card/cursor/scroll widget with no letter buckets and a
+   different render signature. The console therefore keeps the thin
+   `LetterIndex`-bound adapter, with its rendered bytes and the vendor-API
+   shape pinned by `tests/Ui/DisplayCellsParityTest.php`. Upstream ask: if an
+   A–Z bucket rail (dimmed empty letters, current-letter highlight) is ever
+   generalized out of a console-style app into a sugarcraft package, adopt it
+   and delete the adapter — the shape pins redden the suite exactly then.
