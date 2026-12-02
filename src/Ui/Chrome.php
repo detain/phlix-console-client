@@ -67,13 +67,24 @@ final class Chrome
      */
     private static function tooSmallNotice(int $cols, int $rows): string
     {
+        $budget = max(1, $cols - 1);
+
+        $size = Lang::t('chrome.too_small_size', ['cols' => $cols, 'rows' => $rows, 'min_cols' => self::MIN_COLS, 'min_rows' => self::MIN_ROWS]);
+        if (Width::string($size) > $budget) {
+            // [review console__shell-048] below roughly a third of the floor
+            // width the sentence loses its tail — including the minimum the
+            // user is being asked to reach — to the ellipsis. Collapse to the
+            // short numeric form (have < need) so every cols/rows/min digit
+            // survives at low widths; locale-neutral by construction.
+            $size = $cols . '×' . $rows . '<' . self::MIN_COLS . '×' . self::MIN_ROWS;
+        }
+
         $lines = [
             Lang::t('chrome.too_small_title'),
-            Lang::t('chrome.too_small_size', ['cols' => $cols, 'rows' => $rows, 'min_cols' => self::MIN_COLS, 'min_rows' => self::MIN_ROWS]),
+            $size,
             Lang::t('chrome.too_small_resize'),
         ];
 
-        $budget = max(1, $cols - 1);
         $fit = static fn (string $line): string => Truncate::withEllipsis($line, $budget);
 
         return implode("\n", array_map($fit, array_slice($lines, 0, max(1, $rows))));

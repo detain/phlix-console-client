@@ -242,8 +242,11 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
             // Grapheme delete [review console__screens-031]: mb_substr drops a
             // CODEPOINT, so one press on 👨‍💻 left 👨‍ (a man, a dangling ZWJ) and
             // on e\u{0301} left a bare combining mark. DisplayCells::backspace
-            // removes one visible cluster — the shared helper the shell group's
-            // FilterBar/SyncPlayModal siblings adopt.
+            // removes one visible cluster HERE only — the shell group's FilterBar
+            // and SyncPlayModal boxes keep the codepoint mb_substr rule with an
+            // explicit 'UTF-8' [review console__shell-035]; this search box is
+            // the one surface that clusters, because it is where ZWJ emoji are
+            // typed.
             return $this->searchText === ''
                 ? [$this, null]
                 : $this->editSearch(DisplayCells::backspace($this->searchText));

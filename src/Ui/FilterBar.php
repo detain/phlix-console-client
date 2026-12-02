@@ -175,7 +175,11 @@ final readonly class FilterBar
             }
 
             return new self(
-                mb_substr($this->search, 0, -1),
+                // Codepoint cut with the encoding pinned [review console__shell-035]:
+                // bare mb_substr follows mbstring.internal_encoding, so a host set
+                // to a legacy single-byte codepage would slice UTF-8 searches into
+                // mojibake tails. SyncPlayModal::backspace() already spells it out.
+                mb_substr($this->search, 0, -1, 'UTF-8'),
                 $this->sort,
                 $this->order,
                 $this->active,

@@ -66,6 +66,35 @@ final class FilterBarTest extends TestCase
         self::assertSame($empty, $empty->handleKey(new KeyMsg(KeyType::Backspace)));
     }
 
+    /**
+     * [review console__shell-035] The backspace cut pins its encoding: under a
+     * legacy single-byte mbstring.internal_encoding (some distros ship one for
+     * CLI), a bare mb_substr slices one BYTE off the composed e-acute and
+     * orphans its lead byte mid-word. The explicit 'UTF-8' argument keeps this
+     * surface and the SyncPlayModal sibling on one codepoint law whatever the
+     * host's mbstring default says.
+     */
+    public function testBackspaceCutsCodepointsRegardlessOfMbstringInternalEncoding(): void
+    {
+        $bar = FilterBar::new()
+            ->handleKey($this->char('c'))
+            ->handleKey($this->char('a'))
+            ->handleKey($this->char('f'))
+            ->handleKey($this->char("\u{00E9}"));
+        self::assertSame("caf\u{00E9}", $bar->search);
+
+        $previous = mb_internal_encoding();
+        mb_internal_encoding('ISO-8859-1');
+        try {
+            $bar = $bar->handleKey(new KeyMsg(KeyType::Backspace));
+        } finally {
+            mb_internal_encoding($previous);
+        }
+
+        self::assertSame('caf', $bar->search);
+        self::assertTrue(mb_check_encoding($bar->search, 'UTF-8'), 'no partial sequence survives');
+    }
+
     public function testNextAndPrevCycleControls(): void
     {
         $bar = FilterBar::new();

@@ -298,6 +298,23 @@ final class ChromeTest extends TestCase
         self::assertLessThanOrEqual(6, max($widths));
     }
 
+    public function testTheNoticeCollapsesToFullDigitsWhenTheSentenceCannotFit(): void
+    {
+        // [review console__shell-048] 'Have N×M — Phlix needs at least A×B.'
+        // cannot survive a 12-cell budget: the ellipsis ate the trailing
+        // minimum, the one fact a shrunken user must read. The short numeric
+        // form (have < need) keeps all four digits whole at every low width
+        // they fit; the m46 sentence form stays on wider sub-floor frames.
+        $out = Chrome::frame('Movies', 'body', 'hint', 12, 4);
+
+        self::assertStringContainsString('12×4<20×9', $out);
+        self::assertStringNotContainsString('Have ', $out, 'the doomed sentence is replaced, not clipped');
+
+        foreach (explode("\n", $out) as $line) {
+            self::assertLessThanOrEqual(12, Width::string($line), 'notice lines never spill past the terminal');
+        }
+    }
+
     public function testTheFrameHealsTheMomentTheTerminalGrowsBack(): void
     {
         // Recovery law: the notice is stateless — the very next geometry at

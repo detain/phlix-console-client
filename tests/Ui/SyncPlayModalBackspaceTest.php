@@ -21,10 +21,11 @@ use PHPUnit\Framework\TestCase;
  *
  * Granularity law (deliberate, documented in SyncPlayModal::backspace()):
  * removal is per codepoint, not per grapheme cluster. A base character plus
- * combining marks takes one backspace per mark; grapheme clustering would need
- * ext-intl, which composer.json does not require and the CI matrix does not
- * install. mb_substr(..., 'UTF-8') is the house idiom (see FilterBar and
- * SearchScreen backspace paths).
+ * combining marks takes one backspace per mark. The codepoint rule is a
+ * choice, not a capability gap: composer.json DOES require ext-intl [CU-058],
+ * and the cluster-cutter DisplayCells::backspace exists — SearchScreen's box
+ * adopted it [screens-031], while this modal and FilterBar keep the explicit
+ * mb_substr(..., 'UTF-8') idiom [review console__shell-035].
  *
  * All multi-byte fixtures below are written as \u{} escapes, never literals,
  * so source-file normalization can never silently change what is tested.
@@ -77,6 +78,29 @@ final class SyncPlayModalBackspaceTest extends TestCase
         $modal = $this->createMode()->appendChar("caf\u{00E9}");
 
         self::assertSame('caf', $modal->backspace()->roomName());
+    }
+
+    /**
+     * [review console__shell-035] The explicit 'UTF-8' argument is the pin:
+     * with a legacy single-byte mbstring.internal_encoding on the host, a bare
+     * mb_substr would drop one BYTE of the composed e-acute and leave its
+     * dangling lead byte in the room name. Spelling the encoding keeps the cut
+     * a codepoint cut whatever the host's mbstring default says.
+     */
+    public function testBackspaceIsIndependentOfMbstringInternalEncoding(): void
+    {
+        $modal = $this->createMode()->appendChar("caf\u{00E9}");
+
+        $previous = mb_internal_encoding();
+        mb_internal_encoding('ISO-8859-1');
+        try {
+            $after = $modal->backspace()->roomName();
+        } finally {
+            mb_internal_encoding($previous);
+        }
+
+        self::assertSame('caf', $after);
+        self::assertTrue(mb_check_encoding($after, 'UTF-8'), 'no dangling lead byte');
     }
 
     /**

@@ -189,10 +189,13 @@ final class SyncPlayModal
      * That granularity is deliberate house idiom, not a capability limit:
      * composer.json DOES require ext-intl, so IntlBreakIterator was available
      * [review console__devops #3 / CU-058 cures the false "composer.json does
-     * not require" claim this comment used to carry] — and FilterBar and
-     * SearchScreen already backspace the same codepoint way (mb_substr with
-     * an explicit 'UTF-8'), which keeps one deletion rule across every text
-     * surface instead of one per screen.
+     * not require" claim this comment used to carry]. The rule is spelled out
+     * with an explicit 'UTF-8' here and in FilterBar's backspace
+     * [review console__shell-035]; SearchScreen's box deliberately diverges
+     * the other way, cutting whole visible clusters via DisplayCells::backspace
+     * [review console__screens-031]. One deletion rule per text surface, each
+     * stated where it runs — not the single cross-surface law this comment
+     * used to (falsely) claim.
      */
     public function backspace(): self
     {
