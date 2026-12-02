@@ -417,7 +417,8 @@ hints, rating stars, badges, danger marks, cast-avatar fields):
 | Signal | Effect |
 | --- | --- |
 | `NO_COLOR` set to **any non-empty value** | Colour drops out entirely — text and layout unchanged. A literal `NO_COLOR=0` still disables (the convention is presence-based; an empty value does **not** disable). |
-| `TERM` unset, empty, `dumb`, or `unknown` | **`phlix run` refuses to start** (exit 2, `Error: phlix run needs a full-screen terminal (TERM=dumb)`, with the fix and the `phlix run --selftest` headless hint); wherever the styling layer is reached outside the full-window app, the same signal suppresses colour. Set `TERM` to your terminal's real type (e.g. `TERM=xterm-256color phlix run`). |
+| `TERM=dumb` or `TERM=unknown` | **`phlix run` refuses to start** (exit 2, `Error: phlix run needs a full-screen terminal (TERM=dumb)`, with the fix and the `phlix run --selftest` headless hint); `--force-color` pins full colour and overrides the refusal. Wherever the styling layer is reached outside the full-window app, these two names suppress colour too. Set `TERM` to your terminal's real type (e.g. `TERM=xterm-256color phlix run`). |
+| `TERM` unset or empty | Not refused — the sugar-colorprofile detection chain resolves the missing name to the safe ANSI (16-colour) fallback, so `phlix run` starts and colour survives, depth-limited. |
 
 `NO_COLOR` suppression is colour-only by design: the structural attributes —
 **bold** emphasis, faint avatar initials, reverse-video selection cursor —
@@ -437,13 +438,18 @@ protocols paint posters as block glyphs or inline-image escapes that carry no
 readable text at all. A basic `TERM` is different: a line-mode
 terminal cannot interpret the full-window renderer's cursor-positioning and
 alternate-screen stream, so dropping colour alone would still leave escape
-garbage on screen — which is why `phlix run` refuses such terminals outright
-rather than painting a degraded screen. The refusal covers line-mode terminals
-(Emacs `M-x shell`, `ed`-style linters, some `screen` sessions), shells that
-never advertise a terminal type (minimal containers, tmux/screen misconfigs —
-the ncurses convention treats an unset `TERM` as the most basic terminal), and
-ncurses' own `unknown` fallback. `NO_COLOR` never triggers that refusal — it is
-a colour preference, not a statement about what the terminal can draw.
+garbage on screen — which is why `phlix run` refuses the terminal names that
+cannot address a screen outright rather than painting a degraded screen. The
+refusal covers exactly two: `TERM=dumb` (line-mode terminals — Emacs
+`M-x shell`, `ed`-style linters, some `screen` sessions) and `TERM=unknown`
+(ncurses' fallback name); `--force-color` pins full colour and overrides the
+refusal. An unset or empty `TERM` — what minimal containers and misconfigured
+multiplexers hand you, what the ncurses convention treats as the most basic
+terminal — is deliberately not in the refusal set: the sugar-colorprofile
+detection chain resolves it to the safe ANSI (16-colour) fallback, so the app
+starts and colour survives, depth-limited. `NO_COLOR` never triggers that
+refusal — it is a colour preference, not a statement about what the terminal
+can draw.
 
 - Live window resizing is handled: the terminal's size-change signal re-flows
   every screen in the stack — including the ones you have navigated away
@@ -773,13 +779,16 @@ use `ssh -t user@host 'bin/phlix run'` or a terminal multiplexer (tmux, screen).
 
 ### "needs a full-screen terminal" on `phlix run`
 
-Your terminal is interactive, but `TERM` is unset, empty, `dumb`, or `unknown`
-— a basic terminal that cannot draw the full-window app (see
-[Accessibility and basic terminals](#accessibility-and-basic-terminals)).
-Typical sources: Emacs `M-x shell`, a container or service shell that never
-exported `TERM`, or a broken tmux/screen `default-terminal`. Set your
-terminal's real type, e.g. `TERM=xterm-256color bin/phlix run`; for a headless
-wiring check use `bin/phlix run --selftest`, which never needs a terminal.
+Your terminal is interactive, but `TERM` is `dumb` or `unknown` — the two
+terminal names that cannot address the full-window app (see
+[Accessibility and basic terminals](#accessibility-and-basic-terminals)). The
+refusal no longer fires for an unset or empty `TERM`: those start degraded on
+the safe 16-colour ANSI palette instead. Typical sources of the refusing
+names: Emacs `M-x shell` (`dumb`) and the ncurses fallback name (`unknown`).
+Set your terminal's real type, e.g. `TERM=xterm-256color bin/phlix run`;
+`--force-color` overrides the refusal when the name understates a capable
+terminal; for a headless wiring check use `bin/phlix run --selftest`, which
+never needs a terminal.
 
 ### Running inside a container
 
