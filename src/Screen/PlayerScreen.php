@@ -2327,6 +2327,9 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         $next->subtitleTrackMenu = null;
 
         if ($menu->isOff()) {
+            // The pin and visibility clear; a previously fetched cue set stays
+            // loaded — a later 'c' toggles visibility of the loaded set
+            // regardless of the pin (pre-existing lineage, disclosed r1-i2).
             $next->selectedSubtitleTrack = null;
             $next->captionsOn = false;
 

@@ -1452,7 +1452,10 @@ final class PlayerScreenTest extends TestCase
         // S-playback-18: when the picked embedded row has no counterpart on
         // the /subtitles rail, the fetch resolves the honest "no captions"
         // arm — the OTHER track's cues must not stay on screen under the new
-        // pin. (The pin stays so a later 'c' can retry per the join note.)
+        // pin. (The pin stays so a later MENU RE-PICK can retry: 'c' is inert
+        // after a join-miss because applySubtitleTrackSelection() latches
+        // captionsFetched before dispatching and the null-resolution handler
+        // never resets it; re-opening 'S' and re-picking re-dispatches.)
         $transport = (new FakeTransport())
             ->json(200, $this->markersResponse())
             ->json(200, $this->continueWatching())
