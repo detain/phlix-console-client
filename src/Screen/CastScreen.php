@@ -306,10 +306,23 @@ final class CastScreen implements Breadcrumbed, Themed
         // to a living-room device to fetch — never let a hostile server drive
         // that from an arbitrary host. Refuse locally, before the POST.
         $rawStream = $this->item->streamUrl ?? '';
+        if ($rawStream === '') {
+            // [S-playback-29 / playback-048] an empty source is not castable at
+            // all — the old gate only fired on the foreign-host arm, so the
+            // console POSTed media_url:'' and let the device sort it out.
+            return Cmd::send(new CastFailedMsg('This item has no streamable source to cast.'));
+        }
+
         $mediaUrl = $this->resolveMediaUrl($rawStream);
-        if ($rawStream !== '' && $mediaUrl === '') {
+        if ($mediaUrl === '') {
             return Cmd::send(new CastFailedMsg('The cast source points outside your configured server.'));
         }
+
+        // [S-playback-29 / playback-023] announce the container the item really
+        // is: path metadata outranks the (typically extensionless) signed stream
+        // URL; if neither proves it, castTo ships no mime claim at all.
+        $mime = CastClient::mimeForPath((string) ($this->item->path ?? ''))
+            ?? CastClient::mimeForPath($rawStream);
 
         $promise = $this->cast->castTo(
             $device,
@@ -318,6 +331,7 @@ final class CastScreen implements Breadcrumbed, Themed
             $this->item->name,
             ($this->item->posterUrl !== null && $this->item->posterUrl !== '') ? $this->resolveUrl($this->item->posterUrl) : null,
             $this->item->runtime ?? $this->item->duration,
+            $mime,
         );
 
         return Cmd::promise(static fn () => $promise->then(

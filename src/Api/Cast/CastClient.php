@@ -98,11 +98,59 @@ final class CastClient
     }
 
     /**
+     * Container types the cast bridges understand, keyed by lower-case file
+     * extension. Unknown extensions resolve to null on purpose: a guess is a
+     * claim we cannot honour, and the server applies its own declared default.
+     */
+    private const MIME_BY_EXTENSION = [
+        'mp4' => 'video/mp4',
+        'm4v' => 'video/mp4',
+        'mkv' => 'video/x-matroska',
+        'webm' => 'video/webm',
+        'mov' => 'video/quicktime',
+        'avi' => 'video/x-msvideo',
+        'ts' => 'video/mp2t',
+        'm2ts' => 'video/mp2t',
+        'wmv' => 'video/x-ms-wmv',
+        'flv' => 'video/x-flv',
+        'm3u8' => 'application/x-mpegurl',
+    ];
+
+    /**
+     * Derive the container mime from a source path or URL (query/fragment are
+     * stripped before the extension lookup). Returns null when nothing proves
+     * the container — signed stream URLs are typically extensionless.
+     */
+    public static function mimeForPath(string $path): ?string
+    {
+        $clean = parse_url($path, PHP_URL_PATH);
+        if (!is_string($clean) || $clean === '') {
+            $clean = $path;
+        }
+
+        $extension = strtolower(pathinfo($clean, PATHINFO_EXTENSION));
+
+        return self::MIME_BY_EXTENSION[$extension] ?? null;
+    }
+
+    /** Drop the mime placeholder keys; a null mime means "no announcement". */
+    private static function castBody(array $body): array
+    {
+        return array_filter($body, static fn (mixed $value): bool => $value !== null);
+    }
+
+    /**
      * Cast a media item to a device. Each backend takes a different send endpoint
      * and body (the field landmines are honoured: AirPlay uses `audio_url` +
      * `content_type`; DLNA needs both `media_item_id` and `uri`). Resolves the
      * `session_id` (or `state` when absent) string; rejects with the server `error`
      * on a non-2xx (the {@see \Phlix\Console\Api\ApiError} carries it).
+     *
+     * The container mime is honest [S-playback-29]: an explicit `$mimeType` from
+     * caller metadata wins, else it is derived from the media URL, else the mime
+     * key is omitted entirely — the old hardcoded `video/mp4` lie made mkv and
+     * HLS sources die device-side. DLNA never announces: the server resolves the
+     * item by id.
      *
      * @return PromiseInterface<string>
      */
@@ -113,25 +161,28 @@ final class CastClient
         string $title,
         ?string $thumbnail,
         ?int $durationSecs,
+        ?string $mimeType = null,
     ): PromiseInterface {
+        $mime = $mimeType ?? self::mimeForPath($mediaUrl);
+
         [$suffix, $body] = match ($device->backend) {
-            CastBackend::Chromecast => ['/cast', [
+            CastBackend::Chromecast => ['/cast', self::castBody([
                 'media_url' => $mediaUrl,
-                'mime_type' => 'video/mp4',
+                'mime_type' => $mime,
                 'title' => $title,
                 'duration' => $durationSecs ?? 0,
-            ]],
-            CastBackend::Roku => ['/send', [
+            ])],
+            CastBackend::Roku => ['/send', self::castBody([
                 'media_url' => $mediaUrl,
-                'mime_type' => 'video/mp4',
+                'mime_type' => $mime,
                 'title' => $title,
                 'thumbnail' => $thumbnail ?? '',
-            ]],
-            CastBackend::AirPlay => ['/stream', [
+            ])],
+            CastBackend::AirPlay => ['/stream', self::castBody([
                 'audio_url' => $mediaUrl,
-                'content_type' => 'video/mp4',
+                'content_type' => $mime,
                 'duration' => $durationSecs ?? 0,
-            ]],
+            ])],
             CastBackend::Dlna => ['/play', [
                 'media_item_id' => $mediaItemId,
                 'uri' => $mediaUrl,

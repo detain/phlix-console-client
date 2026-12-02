@@ -274,6 +274,55 @@ final class CastClientTest extends TestCase
         self::assertStringContainsString('media_url is required', $error->getMessage());
     }
 
+    public function testCastToAnnouncesTheRealMimeForANonMp4Source(): void
+    {
+        // [S-playback-29 / playback-023] an mkv source must NOT announce video/mp4 —
+        // the device would try to demux a container it was promised it holds.
+        $transport = (new FakeTransport())->json(200, ['session_id' => 'sess-1']);
+        $device = CastDevice::fromChromecast(['device_id' => 'cc-1', 'name' => 'TV']);
+
+        $this->await($this->clientWith($transport)->castTo($device, 'item-9', 'http://x/movie.mkv', 'Heat', null, 0));
+
+        self::assertSame('video/x-matroska', $this->body($transport, 0)['mime_type']);
+    }
+
+    public function testCastToUsesTheExplicitMimeTypeOverride(): void
+    {
+        // Caller metadata (the item's real container) outranks any URL guess —
+        // the screen knows the path even when the signed stream URL is extensionless.
+        $transport = (new FakeTransport())->json(200, ['session_id' => 'sess-r'])->json(200, ['session_id' => 'sess-a']);
+        $roku = CastDevice::fromRoku(['device_id' => 'roku-1', 'name' => 'Roku']);
+        $airplay = CastDevice::fromAirPlay(['device_id' => 'ap-1', 'name' => 'Apple TV']);
+
+        $this->await($this->clientWith($transport)->castTo($roku, 'item-9', 'http://x/stream.mp4', 'Heat', null, 0, 'video/webm'));
+        $this->await($this->clientWith($transport)->castTo($airplay, 'item-9', 'http://x/stream.mp4', 'Heat', null, 0, 'video/x-matroska'));
+
+        self::assertSame('video/webm', $this->body($transport, 0)['mime_type'], 'the explicit mime lands on the Roku body');
+        self::assertSame('video/x-matroska', $this->body($transport, 1)['content_type'], 'the explicit mime lands on the AirPlay body');
+    }
+
+    public function testCastToOmitsTheMimeAnnouncementForAnUnknownSource(): void
+    {
+        // An extensionless signed stream URL carries no provable container —
+        // saying nothing is honest; the server applies its own declared default.
+        $transport = (new FakeTransport())
+            ->json(200, ['session_id' => 'sess-1'])
+            ->json(200, ['session_id' => 'sess-a']);
+        $cc = CastDevice::fromChromecast(['device_id' => 'cc-1', 'name' => 'TV']);
+        $ap = CastDevice::fromAirPlay(['device_id' => 'ap-1', 'name' => 'Apple TV']);
+
+        $this->await($this->clientWith($transport)->castTo($cc, 'item-9', 'https://srv.example/media/m-7/stream?sig=x', 'Heat', null, 0));
+        $this->await($this->clientWith($transport)->castTo($ap, 'item-9', 'https://srv.example/media/m-7/stream?sig=x', 'Heat', null, 0));
+
+        self::assertArrayNotHasKey('mime_type', $this->body($transport, 0));
+        self::assertArrayNotHasKey('content_type', $this->body($transport, 1));
+        self::assertSame(
+            'https://srv.example/media/m-7/stream?sig=x',
+            $this->body($transport, 0)['media_url'],
+            'the url still ships — only the false mime is dropped',
+        );
+    }
+
     // ---- pause ---------------------------------------------------------
 
     public function testPauseChromecastPostsPause(): void

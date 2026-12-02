@@ -440,6 +440,95 @@ final class CastScreenTest extends TestCase
         self::assertSame(7200, $body['duration']);
     }
 
+    public function testEnterWithoutAStreamUrlRefusesBeforeAnyRequest(): void
+    {
+        // [S-playback-29 / playback-048] an absent streamUrl must be refused locally.
+        // The old gate `$rawStream !== '' && $mediaUrl === ''` never fired on the
+        // empty side, so the console happily POSTed media_url:''.
+        $item = MediaItem::fromArray([
+            'id' => 'm-7',
+            'name' => 'The Matrix',
+            'type' => 'movie',
+            'runtime' => 136,
+        ]);
+
+        $transport = $this->fullDiscovery()->json(200, ['session_id' => 'sess-1', 'state' => 'PLAYING']);
+        $api = new ApiClient(self::BASE, $transport);
+        $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
+        $screen = $this->pickerOn(new CastScreen(new CastClient($api), $item, self::BASE, cols: 120, rows: 40));
+
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Enter));
+        $msg = $this->runCmd($cmd);
+
+        self::assertInstanceOf(CastFailedMsg::class, $msg, 'no streamable source must fail locally');
+        self::assertCount(4, $transport->requests, 'the refusal happens before the cast POST ever leaves');
+    }
+
+    public function testEnterWithAnEmptyStreamUrlRefusesBeforeAnyRequest(): void
+    {
+        // The ''-variant of the same gate: a present-but-empty stream_url is no
+        // more castable than an absent one.
+        $item = MediaItem::fromArray([
+            'id' => 'm-7',
+            'name' => 'The Matrix',
+            'type' => 'movie',
+            'runtime' => 136,
+            'stream_url' => '',
+        ]);
+
+        $transport = $this->fullDiscovery()->json(200, ['session_id' => 'sess-1', 'state' => 'PLAYING']);
+        $api = new ApiClient(self::BASE, $transport);
+        $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
+        $screen = $this->pickerOn(new CastScreen(new CastClient($api), $item, self::BASE, cols: 120, rows: 40));
+
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Enter));
+        $msg = $this->runCmd($cmd);
+
+        self::assertInstanceOf(CastFailedMsg::class, $msg, 'an empty stream url must fail locally');
+        self::assertCount(4, $transport->requests, 'the refusal happens before the cast POST ever leaves');
+    }
+
+    public function testEnterDerivesTheCastMimeFromItemPathMetadata(): void
+    {
+        // [S-playback-29 / playback-023] the item's real container (path metadata)
+        // must ride the cast body — not a hardcoded video/mp4 — even though the
+        // signed stream URL itself is extensionless.
+        $item = MediaItem::fromArray([
+            'id' => 'm-7',
+            'name' => 'The Matrix',
+            'type' => 'movie',
+            'runtime' => 136,
+            'path' => '/mnt/Movies/The Matrix.mkv',
+            'stream_url' => 'https://srv.example/media/m-7/stream?sig=x',
+        ]);
+
+        $transport = $this->fullDiscovery()->json(200, ['session_id' => 'sess-1']);
+        $api = new ApiClient(self::BASE, $transport);
+        $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
+        $screen = $this->pickerOn(new CastScreen(new CastClient($api), $item, self::BASE, cols: 120, rows: 40));
+
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Enter));
+        $this->runCmd($cmd);
+
+        $body = json_decode($transport->requests[4]['body'], true);
+        self::assertSame('video/x-matroska', $body['mime_type'], 'the mkv container is announced honestly');
+    }
+
+    public function testEnterWithNoProvableContainerOmitsTheMimeAnnouncement(): void
+    {
+        // Default item(): extensionless signed URL, no path metadata — there is
+        // nothing honest to announce, so the body must not claim video/mp4.
+        $transport = $this->fullDiscovery()->json(200, ['session_id' => 'sess-1']);
+        $screen = $this->picker($transport);
+
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Enter));
+        $this->runCmd($cmd);
+
+        $body = json_decode($transport->requests[4]['body'], true);
+        self::assertArrayNotHasKey('mime_type', $body, 'unknown container ships without a mime claim');
+        self::assertSame('https://srv.example/media/m-7/stream?sig=x', $body['media_url']);
+    }
+
     public function testCastSendAirPlayAbsoluteUrlAndPoster(): void
     {
         // Pick the AirPlay device (index 2) and assert the send goes to /stream.
