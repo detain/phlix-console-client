@@ -29,6 +29,7 @@ use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\Clock;
 use Phlix\Console\Ui\Table;
 use React\Promise\PromiseInterface;
 use SugarCraft\Core\Cmd;
@@ -335,12 +336,14 @@ final class CastScreen implements Breadcrumbed, Themed
         $next->active = $device;
         $next->paused = false;
         $next->state = null;
-        // Initialize position from the item's runtime (seconds → ms); the status
-        // poll will overwrite this with the live position once available. The
-        // multiply is saturating: a hostile runtime that survived nint() at
-        // PHP_INT_MAX must not overflow into a float TypeError on the write.
-        $seconds = $this->item->runtime ?? $this->item->duration ?? 0;
-        $next->positionMs = Coerce::clampedMul($seconds, 1000);
+        // The device position is UNKNOWN until the first status poll lands —
+        // deliberately null, not the item's total runtime [phlix-console-playback-032]:
+        // seeding runtime × 1000 anchored every pre-poll arrow-seek near the
+        // end of the movie. The transport starts from the resume point (the
+        // MediaItem DTO carries no saved-progress field, so that is 0, which
+        // the readout renders as 0:00), and the null position keeps the
+        // pre-first-poll seek guard in handleTransportKey shut.
+        $next->positionMs = null;
         // Arm a fresh poll generation for this device.
         $next->pollEpoch = $this->pollEpoch + 1;
 
@@ -576,7 +579,29 @@ final class CastScreen implements Breadcrumbed, Themed
         $header = sprintf('  Casting to %s', $device->label());
         $now = sprintf('  %s %s · %s', $glyph, $this->item->name, $state);
 
-        return "\n" . $header . "\n\n" . $now;
+        return "\n" . $header . "\n\n" . $now . "\n  " . $this->clockLine();
+    }
+
+    /**
+     * The transport clock [phlix-console-playback-031]: last-known device
+     * position over the item total. Before the first status poll the position
+     * renders from the resume seed (0 → 0:00) while the seek guard still
+     * treats the real position as unknown; once a poll reports positionMs the
+     * readout follows it, and any value past the item's end clamps to the end.
+     * Plain digits — no language keys, no width-hostile glyphs.
+     */
+    private function clockLine(): string
+    {
+        $positionSeconds = intdiv(max(0, $this->positionMs ?? 0), 1000);
+        $totalSeconds = $this->item->runtime ?? $this->item->duration;
+        if ($totalSeconds !== null) {
+            $totalSeconds = max(0, $totalSeconds);
+            $positionSeconds = min($positionSeconds, $totalSeconds);
+        }
+
+        return $totalSeconds === null
+            ? Clock::format($positionSeconds)
+            : Clock::format($positionSeconds) . ' / ' . Clock::format($totalSeconds);
     }
 
     private function hint(): string

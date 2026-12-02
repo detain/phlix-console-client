@@ -652,17 +652,21 @@ final class CastScreenTest extends TestCase
     public function testLeftArrowSeeksBackwardTenSeconds(): void
     {
         // Chromecast can seek — ← subtracts 10 s from the last-known position.
+        // [phlix-console-playback-032] The last-known position arrives with the
+        // status poll; the item's runtime never seeds it.
         $transport = $this->fullDiscovery()->json(200, ['state' => 'PLAYING']);
         $screen = $this->picker($transport);
         [$tp] = $screen->update(new CastStartedMsg($this->device(CastBackend::Chromecast)));
-        self::assertSame(136000, $tp->positionMs(), 'position initialised from item runtime (ms)');
+        self::assertNull($tp->positionMs(), 'the item runtime must not seed the position');
+
+        [$tp] = $tp->update(new CastStatusLoadedMsg($tp->pollEpoch(), new CastStatus(true, 'PLAYING', 50000)));
 
         [$seeked, $cmd] = $tp->update(new KeyMsg(KeyType::Left));
-        self::assertSame(126000, $seeked->positionMs(), '← seeks −10 s');
+        self::assertSame(40000, $seeked->positionMs(), '← seeks −10 s');
         $this->runCmd($cmd);
         self::assertStringContainsString('/api/v1/cast/devices/id-1/seek', $transport->requests[4]['url']);
         $body = json_decode($transport->requests[4]['body'], true);
-        self::assertSame(126000, $body['position_ms']);
+        self::assertSame(40000, $body['position_ms']);
     }
 
     public function testRightArrowSeeksForwardTenSeconds(): void
@@ -670,12 +674,13 @@ final class CastScreenTest extends TestCase
         $transport = $this->fullDiscovery()->json(200, ['state' => 'PLAYING']);
         $screen = $this->picker($transport);
         [$tp] = $screen->update(new CastStartedMsg($this->device(CastBackend::Chromecast)));
+        [$tp] = $tp->update(new CastStatusLoadedMsg($tp->pollEpoch(), new CastStatus(true, 'PLAYING', 50000)));
 
         [$seeked, $cmd] = $tp->update(new KeyMsg(KeyType::Right));
-        self::assertSame(146000, $seeked->positionMs(), '→ seeks +10 s');
+        self::assertSame(60000, $seeked->positionMs(), '→ seeks +10 s');
         $this->runCmd($cmd);
         $body = json_decode($transport->requests[4]['body'], true);
-        self::assertSame(146000, $body['position_ms']);
+        self::assertSame(60000, $body['position_ms']);
     }
 
     public function testShiftLeftSeeksBackwardSixtySeconds(): void
@@ -683,12 +688,13 @@ final class CastScreenTest extends TestCase
         $transport = $this->fullDiscovery()->json(200, ['state' => 'PLAYING']);
         $screen = $this->picker($transport);
         [$tp] = $screen->update(new CastStartedMsg($this->device(CastBackend::Chromecast)));
+        [$tp] = $tp->update(new CastStatusLoadedMsg($tp->pollEpoch(), new CastStatus(true, 'PLAYING', 200000)));
 
         [$seeked, $cmd] = $tp->update(new KeyMsg(KeyType::Left, shift: true));
-        self::assertSame(76000, $seeked->positionMs(), 'Shift+← seeks −60 s');
+        self::assertSame(140000, $seeked->positionMs(), 'Shift+← seeks −60 s');
         $this->runCmd($cmd);
         $body = json_decode($transport->requests[4]['body'], true);
-        self::assertSame(76000, $body['position_ms']);
+        self::assertSame(140000, $body['position_ms']);
     }
 
     public function testShiftRightSeeksForwardSixtySeconds(): void
@@ -696,9 +702,10 @@ final class CastScreenTest extends TestCase
         $transport = $this->fullDiscovery()->json(200, ['state' => 'PLAYING']);
         $screen = $this->picker($transport);
         [$tp] = $screen->update(new CastStartedMsg($this->device(CastBackend::Chromecast)));
+        [$tp] = $tp->update(new CastStatusLoadedMsg($tp->pollEpoch(), new CastStatus(true, 'PLAYING', 50000)));
 
         [$seeked] = $tp->update(new KeyMsg(KeyType::Right, shift: true));
-        self::assertSame(196000, $seeked->positionMs(), 'Shift+→ seeks +60 s');
+        self::assertSame(110000, $seeked->positionMs(), 'Shift+→ seeks +60 s');
     }
 
     public function testSeekClampsAtZero(): void
@@ -706,12 +713,12 @@ final class CastScreenTest extends TestCase
         $transport = $this->fullDiscovery()->json(200, ['state' => 'PLAYING']);
         $screen = $this->picker($transport);
         [$tp] = $screen->update(new CastStartedMsg($this->device(CastBackend::Chromecast)));
+        [$tp] = $tp->update(new CastStatusLoadedMsg($tp->pollEpoch(), new CastStatus(true, 'PLAYING', 30000)));
 
-        // Seek −200 s from 136 s → clamped to 0.
-        [$seeked, $cmd] = $tp->update(new KeyMsg(KeyType::Left, shift: true));
+        // Seek −60 s twice from 30 s → clamped to 0.
+        [$seeked] = $tp->update(new KeyMsg(KeyType::Left, shift: true));
         $seeked2 = $seeked->update(new KeyMsg(KeyType::Left, shift: true))[0];
-        $seeked3 = $seeked2->update(new KeyMsg(KeyType::Left, shift: true))[0];
-        self::assertSame(0, $seeked3->positionMs(), 'position clamps at 0');
+        self::assertSame(0, $seeked2->positionMs(), 'position clamps at 0');
     }
 
     public function testSeekIgnoredForRoku(): void
@@ -766,6 +773,65 @@ final class CastScreenTest extends TestCase
         self::assertSame(50000, $next->positionMs());
     }
 
+    public function testTransportClockSeedsFromResumeNotRuntime(): void
+    {
+        // [phlix-console-playback-031/032] Before the first status poll the
+        // readout renders the resume seed (0 → '0:00' — the MediaItem DTO
+        // carries no saved-progress field) over the item total, while the
+        // position itself stays null so the pre-first-poll seek door holds.
+        $tp = $this->transport(CastBackend::Chromecast);
+
+        self::assertNull($tp->positionMs(), 'the device position is unknown until the first poll');
+        self::assertStringContainsString('0:00 / 2:16', $tp->view(), 'the clock renders the resume seed over the item total');
+
+        [$same, $cmd] = $tp->update(new KeyMsg(KeyType::Left));
+        self::assertSame($tp, $same, 'a pre-first-poll seek stays blocked behind the null guard');
+        self::assertNull($cmd);
+    }
+
+    public function testTransportClockFollowsPolledPosition(): void
+    {
+        // [phlix-console-playback-031] The polled positionMs drives the readout,
+        // and a local seek moves it too.
+        $tp = $this->transport(CastBackend::Chromecast);
+
+        [$polled] = $tp->update(new CastStatusLoadedMsg($tp->pollEpoch(), new CastStatus(true, 'PLAYING', 50000)));
+        self::assertStringContainsString('0:50 / 2:16', $polled->view());
+
+        [$moved] = $polled->update(new KeyMsg(KeyType::Right));
+        self::assertStringContainsString('1:00 / 2:16', $moved->view(), 'the clock follows the seek');
+    }
+
+    public function testTransportClockClampsToItemEnd(): void
+    {
+        // A hostile poll far past the end must not render a position beyond
+        // the item's total.
+        $tp = $this->transport(CastBackend::Chromecast);
+
+        [$polled] = $tp->update(new CastStatusLoadedMsg($tp->pollEpoch(), new CastStatus(true, 'PLAYING', 999999000)));
+        self::assertStringContainsString('2:16 / 2:16', $polled->view(), 'the readout clamps at the item end');
+    }
+
+    public function testTransportClockOmitsTotalWhenRuntimeUnknown(): void
+    {
+        // An item with neither runtime nor duration renders position only.
+        $item = MediaItem::fromArray([
+            'id' => 'm-8',
+            'name' => 'Mystery Reel',
+            'type' => 'movie',
+            'poster_url' => 'https://srv.example/p/m-8.jpg',
+            'stream_url' => 'https://srv.example/media/m-8/stream?sig=x',
+        ]);
+        $api = new ApiClient(self::BASE, $this->fullDiscovery());
+        $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
+        $screen = $this->pickerOn(new CastScreen(new CastClient($api), $item, self::BASE, cols: 120, rows: 40));
+        [$tp] = $screen->update(new CastStartedMsg($this->device(CastBackend::Chromecast)));
+
+        [$polled] = $tp->update(new CastStatusLoadedMsg($tp->pollEpoch(), new CastStatus(true, 'PLAYING', 25000)));
+        self::assertStringContainsString('0:25', $polled->view());
+        self::assertStringNotContainsString('0:25 /', $polled->view(), 'no total, no separator');
+    }
+
     public function testSeekFromSaturatedPositionStaysIntAndNeverThrows(): void
     {
         // Acceptance pin [S-playback-27]: a hostile status that adopts
@@ -788,11 +854,12 @@ final class CastScreenTest extends TestCase
         self::assertSame(PHP_INT_MAX - 60000, $back->positionMs(), '← still moves normally from the ceiling');
     }
 
-    public function testHostileRuntimeSeedSaturatesWithoutTypeError(): void
+    public function testHostileRuntimeNeverSeedsThePosition(): void
     {
-        // The onCastStarted seed multiplies runtime × 1000: a wire value at
-        // PHP_INT_MAX must saturate into a real int, never promote to float
-        // and TypeError the strict ?int property write.
+        // Re-aimed by [phlix-console-playback-032]: the item runtime is no
+        // longer the position seed at all, so a hostile PHP_INT_MAX runtime
+        // cannot mis-anchor a pre-poll seek. It still must not TypeError the
+        // clock render — the total label saturates inside int math.
         $item = MediaItem::fromArray([
             'id' => 'm-7',
             'name' => 'The Matrix',
@@ -807,7 +874,12 @@ final class CastScreenTest extends TestCase
 
         [$tp] = $screen->update(new CastStartedMsg($this->device(CastBackend::Chromecast)));
 
-        self::assertSame(PHP_INT_MAX, $tp->positionMs(), 'runtime × 1000 saturates at the int ceiling');
+        self::assertNull($tp->positionMs(), 'no runtime value reaches the position any more');
+        self::assertIsString($tp->view(), 'the huge total still renders as a bounded int label');
+
+        [$same, $cmd] = $tp->update(new KeyMsg(KeyType::Right));
+        self::assertSame($tp, $same, 'the pre-first-poll door stays the null guard');
+        self::assertNull($cmd);
     }
 
     public function testActionDoneAdoptsTheNewState(): void
