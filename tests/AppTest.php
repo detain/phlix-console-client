@@ -13,6 +13,7 @@ use Phlix\Console\Api\Dto\Library;
 use Phlix\Console\Api\Dto\MediaItem;
 use Phlix\Console\Api\Dto\PhotoAlbum;
 use Phlix\Console\App;
+use Phlix\Console\Api\SyncPlay\SyncPlayService;
 use Phlix\Console\Api\SyncPlay\WorkermanEventBridge;
 use Phlix\Console\Audio\NowPlayingSession;
 use Phlix\Console\I18n\Lang;
@@ -64,6 +65,7 @@ use Phlix\Console\Msg\PlayTrackMsg;
 use Phlix\Console\Msg\RequestLogoutMsg;
 use Phlix\Console\Msg\RequestQuitMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
+use Phlix\Console\Msg\SessionStartedMsg;
 use Phlix\Console\Msg\SettingsSavedMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Msg\StopAudioMsg;
@@ -119,6 +121,7 @@ use Phlix\Console\Store\MediaRange;
 use Phlix\Console\Store\AudiobooksStore;
 use Phlix\Console\Store\MediaStore;
 use Phlix\Console\Tests\Api\FakeTransport;
+use Phlix\Console\Tests\Support\FakeDecoder;
 use Phlix\Console\Tests\Video\FakeAudioPlayer;
 use Phlix\Console\Ui\Theme;
 use PHPUnit\Framework\TestCase;
@@ -139,6 +142,8 @@ use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Toast\Position;
 use SugarCraft\Toast\Toast;
 use SugarCraft\Toast\ToastType;
+use SugarCraft\Video\Decode\RgbFrame;
+use SugarCraft\Video\Player;
 use Workerman\Timer;
 use Workerman\Worker;
 
@@ -1300,6 +1305,243 @@ final class AppTest extends TestCase
                 }
             }
         }
+    }
+
+    /**
+     * A real PlayerScreen driven to autoplay WITH an open watch session — the
+     * PlayerScreenTest::readyWithSession() drive re-homed here so the App's exit
+     * drain can be proven against the screen's actual exit Cmds [S-playback-33].
+     * The transport queue carries exactly the four init legs (markers, resume,
+     * audio-tracks, create session); returns the frame the App would hold.
+     */
+    private function playerScreenWithLiveSession(FakeTransport $transport): PlayerScreen
+    {
+        $item = MediaItem::fromArray([
+            'id' => 'm1',
+            'name' => 'The Matrix',
+            'type' => 'movie',
+            'stream_url' => 'https://srv/media/m1/stream?exp=1&sig=abc',
+        ]);
+        $frames = [];
+        for ($i = 0; $i < 60; $i++) {
+            $frames[] = new RgbFrame(str_repeat("\x20\x30\x40", 64), 8, 8);
+        }
+
+        $decoder = new FakeDecoder($frames);
+        $factory = static fn (string $url, int $c, int $r): Player => Player::fromDecoder(
+            $decoder,
+            fps: 24.0,
+            totalFrames: 2400,
+            cellsW: $c,
+            cellsH: $r,
+            videoPath: '/fake',
+            paused: true,
+        );
+        $api = new ApiClient('https://srv', $transport);
+        $screen = new PlayerScreen($item, 'https://srv', $api, $factory, new SyncPlayService($api), cols: 80, rows: 24);
+
+        $cur = $screen;
+        foreach ($this->runCmdMsgs($screen->init()) as $msg) {
+            [$cur, $cmd] = $cur->update($msg);
+            foreach ($this->runCmdMsgs($cmd) as $sub) {
+                [$cur] = $cur->update($sub);
+            }
+        }
+
+        self::assertSame(4, $transport->requestCount(), 'init consumed markers, resume, audio-tracks, session');
+        self::assertInstanceOf(PlayerScreen::class, $cur);
+        self::assertTrue($cur->isReady(), 'the drive reached autoplay with a live player');
+
+        return $cur;
+    }
+
+    public function testSignalQuitDrivesThePlayersFinalExitReportBeforeTeardown(): void
+    {
+        // [review console__playback 067] The final report batch only existed on the
+        // screen's own Esc arm; a signal quit tore the subprocesses down and LEFT
+        // the watch session open on the server, dropping the last progress
+        // heartbeat. The SIGQUIT handler must drain the live player's exit Cmds
+        // (heartbeat POST + session-end DELETE) before anything stops.
+        if (!function_exists('pcntl_signal')) {
+            self::markTestSkipped('ext-pcntl is not available');
+        }
+
+        $markers = [
+            'item_id' => 'm1',
+            'intro_marker' => ['start_seconds' => 5.0, 'end_seconds' => 30.0],
+            'outro_marker' => ['start_seconds' => 90.0, 'end_seconds' => 100.0],
+            'chapters' => [
+                ['start_seconds' => 0.0, 'end_seconds' => 50.0, 'title' => 'Part 1'],
+                ['start_seconds' => 50.0, 'end_seconds' => 100.0, 'title' => 'Part 2'],
+            ],
+            'skip_button_spec' => [
+                'skip_intro_start' => 5.0,
+                'skip_intro_end' => 30.0,
+                'skip_outro_start' => 90.0,
+                'skip_outro_end' => 100.0,
+            ],
+        ];
+        $playback = [
+            'playback_info' => [
+                'id' => 'm1',
+                'name' => 'The Matrix',
+                'type' => 'movie',
+                'media_sources' => [
+                    ['id' => 'default', 'container' => 'mkv', 'path' => '/media/m1.mkv', 'direct_play' => true],
+                ],
+                'markers' => [
+                    'skip_intro_start' => 5.0,
+                    'skip_intro_end' => 30.0,
+                    'skip_outro_start' => 90.0,
+                    'skip_outro_end' => 100.0,
+                ],
+                'audio_tracks' => [],
+                'subtitle_tracks' => [],
+            ],
+        ];
+        $transport = (new FakeTransport())
+            ->json(200, $markers)          // 1: markers (init)
+            ->json(200, ['items' => []])   // 2: resume (init)
+            ->json(200, $playback)          // 3: audio tracks (init)
+            ->json(201, ['session_id' => 'sess-9']) // 4: createSession
+            ->json(200, ['ok' => true])     // 5: exit drain — final progress POST
+            ->json(200, []);                // 6: exit drain — session-end DELETE
+        $screen = $this->playerScreenWithLiveSession($transport);
+        $app = $this->appWithStack([['route' => Route::Player, 'screen' => $screen]]);
+        $program = new Program($app, new ProgramOptions(
+            input: fopen('php://memory', 'r+') ?: throw new \RuntimeException('memory stream unavailable'),
+            output: fopen('php://memory', 'r+') ?: throw new \RuntimeException('memory stream unavailable'),
+            loop: new StreamSelectLoop(),
+        ));
+
+        $prev = [SIGINT => pcntl_signal_get_handler(SIGINT)];
+        if (!defined('SIGQUIT')) {
+            self::markTestSkipped('SIGQUIT is not defined on this platform');
+        }
+
+        $prev[SIGQUIT] = pcntl_signal_get_handler(SIGQUIT);
+        try {
+            $app->armSignalTeardown($program);
+            self::assertNull($app->init(), 'init arms the exit handler');
+
+            $handler = pcntl_signal_get_handler(SIGQUIT);
+            self::assertInstanceOf(\Closure::class, $handler);
+            $handler();
+
+            self::assertSame(
+                6,
+                $transport->requestCount(),
+                'the signal quit drains the player exit report before teardown',
+            );
+            $progress = $transport->requestAt(4);
+            self::assertSame('POST', $progress['method']);
+            self::assertStringContainsString('/api/v1/sessions/sess-9/progress', $progress['url']);
+            self::assertStringContainsString('position_ticks', $progress['body']);
+            $end = $transport->lastRequest();
+            self::assertSame('DELETE', $end['method'], 'the watch session is ended, not left open');
+            self::assertStringContainsString('/api/v1/sessions/sess-9', $end['url']);
+            self::assertTrue($program->wait());
+        } finally {
+            foreach ($prev as $signo => $previous) {
+                if (is_array($previous) || $previous instanceof \Closure) {
+                    pcntl_signal($signo, $previous);
+                } else {
+                    pcntl_signal($signo, is_int($previous) ? $previous : SIG_DFL);
+                }
+            }
+        }
+    }
+
+    public function testQuitArmPersistsTheAudiobookPositionItHadReached(): void
+    {
+        // [review console__playback 067] The pause arm saved progress but the quit
+        // arms did not, so whatever the 10-tick throttle had not reported died with
+        // the process. teardownForExit drains the audiobook save (still at the
+        // position it reached) BEFORE stopping the player.
+        $transport = (new FakeTransport())->json(200, ['progress' => []]);
+        $playing = $this->startAudiobook($this->audiobookApp($transport));
+
+        $epoch = $this->abEpochOf($playing);
+        [$playing] = $playing->update(new AudiobookTickMsg($epoch));
+        [$playing] = $playing->update(new AudiobookTickMsg($epoch));
+        self::assertInstanceOf(App::class, $playing);
+        self::assertSame(2_000, $this->abPositionOf($playing), 'two heartbeats advanced two seconds');
+        self::assertSame(0, $transport->requestCount(), 'the 10-tick throttle has not reported yet');
+
+        $playing->teardownForExit();
+
+        self::assertSame(1, $transport->requestCount(), 'the quit drain saved the position');
+        self::assertStringContainsString('/api/v1/audiobooks/ab1/progress', $transport->lastRequest()['url']);
+        self::assertStringContainsString('"position_ms":2000', $transport->lastRequest()['body']);
+        self::assertSame(1, $this->lastAbPlayer?->stopCalls, 'the quit still stops the player');
+    }
+
+    public function testTheMusicPlayheadFollowsRealTimeNotTickCounts(): void
+    {
+        // [review console__playback 070] positionSecs advanced +1 per SYNTHETIC
+        // heartbeat, so a stalled loop drifted the bar behind the audio it showed.
+        // With the hrtime anchor a five-second-late wake moves the playhead five
+        // seconds, a healthy chain still lands exactly +1 per tick (the floor), and
+        // a paused chain carries no anchor at all — floor-only, gap never counts.
+        $stalled = 0;
+        $stalledClock = static function () use (&$stalled): int {
+            $stalled += 5_000_000_000;
+
+            return $stalled;
+        };
+        $session = new MusicSession(
+            new FakeAudioPlayer(self::AB_STREAM),
+            $this->audioAlbum(),
+            0,
+            paused: false,
+            positionSecs: 0,
+            epoch: 1,
+            positionClock: $stalledClock,
+        );
+
+        $positions = [];
+        $current = $session;
+        for ($i = 0; $i < 3; $i++) {
+            $current = $current->ticked();
+            $positions[] = $current->positionSecs();
+        }
+
+        self::assertSame([5, 10, 15], $positions, 'a five-second-stalled loop catches the playhead up to real time');
+
+        $steady = 0;
+        $steadyClock = static function () use (&$steady): int {
+            $steady += 1_000_000_000;
+
+            return $steady;
+        };
+        $healthy = new MusicSession(
+            new FakeAudioPlayer(self::AB_STREAM),
+            $this->audioAlbum(),
+            0,
+            paused: false,
+            positionSecs: 0,
+            epoch: 1,
+            positionClock: $steadyClock,
+        );
+        $healthyPositions = [];
+        $current = $healthy;
+        for ($i = 0; $i < 3; $i++) {
+            $current = $current->ticked();
+            $healthyPositions[] = $current->positionSecs();
+        }
+
+        self::assertSame([1, 2, 3], $healthyPositions, 'a healthy 1 Hz chain still lands exactly +1 per tick');
+
+        $parked = new MusicSession(
+            new FakeAudioPlayer(self::AB_STREAM),
+            $this->audioAlbum(),
+            0,
+            paused: true,
+            positionSecs: 7,
+            epoch: 1,
+            positionClock: $steadyClock,
+        );
+        self::assertSame(8, $parked->ticked()->positionSecs(), 'a paused chain advances by the floor alone');
     }
 
     public function testNavigateBackTearsDownAPoppedPlayer(): void
@@ -4100,13 +4342,20 @@ final class AppTest extends TestCase
 
     public function testStopAudioClearsAnAudiobookSessionAndStopsThePlayer(): void
     {
-        $playing = $this->startAudiobook($this->audiobookApp());
+        // The stop arm persists too, exactly like the pause arm already did
+        // [review console__playback 067]: the position at stop was the one the
+        // throttle had not necessarily reported, and it used to die with the bar.
+        $transport = (new FakeTransport())->json(200, ['progress' => []]);
+        $playing = $this->startAudiobook($this->audiobookApp($transport));
         $player = $this->lastAbPlayer;
         self::assertStringContainsString('▶ Beginnings', $playing->view());
 
         [$stopped, $cmd] = $playing->update(new StopAudioMsg());
 
-        self::assertNull($cmd);
+        self::assertNotNull($cmd, 'the stop arm returns the position save like the pause arm does');
+        $this->runCmd($cmd);
+        self::assertSame(1, $transport->requestCount(), 'the save POST landed');
+        self::assertStringContainsString('/api/v1/audiobooks/ab1/progress', $transport->lastRequest()['url']);
         self::assertSame(1, $player?->stopCalls, 'stop tears the player down');
         self::assertNull($stopped->nowPlaying(), 'the session is cleared');
         self::assertStringNotContainsString('▶ Beginnings', $stopped->view(), 'the bar is gone');

@@ -553,7 +553,8 @@ final class App implements Model
     }
 
     /**
-     * The model-side teardown every quit path shares: EVERY {@see Teardownable}
+     * The model-side teardown every quit path shares. First the exit reports
+     * drain (see {@see drainExitReports()}); then EVERY {@see Teardownable}
      * frame on the stack (a player's ffmpeg/ffplay subprocesses) and the
      * App-owned now-playing audio (ffplay/mpv) stop before the process leaves.
      * The walk is whole-stack, not top-only [review console__qa C2]: the palette
@@ -566,9 +567,42 @@ final class App implements Model
      */
     public function teardownForExit(): void
     {
+        $this->drainExitReports();
         $this->tearDownFrames($this->stack);
         // The App owns the music audio now, so leaving stops ffplay/mpv too.
         $this->nowPlaying?->teardown();
+    }
+
+    /**
+     * Emit the final watch reports BEFORE anything is torn down [review
+     * console__playback 067]: the signal/Ctrl-C/quit-command arms used to stop
+     * subprocesses only, so the server kept the watch session open and the last
+     * throttle interval's progress died with the process, while the player's own
+     * Esc arm (and the audiobook pause arm) DID persist. Every stack frame that
+     * can still report is drained — a live {@see PlayerScreen} fires its exit
+     * batch (final progress heartbeat + session end, positions read from the
+     * player that is still running) — and an {@see AudiobookSession} still
+     * playing saves its position exactly like the pause arm does. Invoking a
+     * report Cmd synchronously issues its request immediately (the async handle
+     * is discarded with the loop about to stop, so delivery is best-effort);
+     * screens already torn down answer with no commands, so quit paths that
+     * already flushed through the Esc arm never double-report here.
+     */
+    private function drainExitReports(): void
+    {
+        foreach ($this->stack as $frame) {
+            $screen = $frame['screen'];
+            if ($screen instanceof PlayerScreen) {
+                foreach ($screen->exitReportCmds() as $cmd) {
+                    $cmd();
+                }
+            }
+        }
+
+        $nowPlaying = $this->nowPlaying;
+        if ($nowPlaying instanceof AudiobookSession) {
+            ($this->reportProgressCmd($nowPlaying))();
+        }
     }
 
     /**
@@ -2920,7 +2954,11 @@ final class App implements Model
             return [$this->withNowPlaying($np), Cmd::send(ShowToastMsg::error(Lang::t('audio.died')))];
         }
 
-        $advanced = $np->withPositionSecs($np->positionSecs() + 1);
+        // The session's own tick advances it [review console__playback 070]:
+        // music derives the new position from hrtime deltas since its last
+        // (re)anchor, so a stalled loop CATCHES the playhead up instead of
+        // drifting it one nominal second per synthetic tick.
+        $advanced = $np->ticked();
 
         $duration = $np->durationSecs();
         if ($duration !== null && $advanced->positionSecs() >= $duration) {
@@ -3009,9 +3047,15 @@ final class App implements Model
      */
     private function stopAudio(): array
     {
-        $this->nowPlaying?->teardown();
+        $nowPlaying = $this->nowPlaying;
+        // The stop arm persists too, like the pause arm already does [review
+        // console__playback 067]: the position held at stop is the one the
+        // throttle has not necessarily reported. Music has no progress
+        // endpoint, so its branch stays a plain stop (null command).
+        $save = $nowPlaying instanceof AudiobookSession ? $this->reportProgressCmd($nowPlaying) : null;
+        $nowPlaying?->teardown();
 
-        return [$this->withNowPlaying(null), null];
+        return [$this->withNowPlaying(null), $save];
     }
 
     private function nowPlayingTickCmd(int $epoch): \Closure

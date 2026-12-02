@@ -33,10 +33,37 @@ use SugarCraft\Video\AudioPlayer;
  * {@see \Phlix\Console\Msg\NowPlayingTickMsg} armed by a superseded chain is
  * dropped as stale — guarding against two heartbeats running at once. The App
  * owns the epoch arithmetic; this object just carries the current value.
+ *
+ * The playhead is pinned to real time [review console__playback 070]:
+ * {@see ticked()} measures hrtime deltas since the session's last monotonic
+ * anchor (re-captured on every position/pause/epoch change) instead of counting
+ * a nominal +1 per synthetic tick — a stalled event loop catches the position
+ * UP, it never drifts the displayed time behind the audio it represents. The
+ * clock is a constructor seam ({@see $positionClock}) so tests drive it directly.
  */
 final class MusicSession implements NowPlayingSession
 {
+    /** Nanoseconds per second, the unit the monotonic anchor clock is read in. */
+    public const NS_PER_SECOND = 1_000_000_000;
+
     private bool $tornDown = false;
+
+    /**
+     * Monotonic playhead anchor [review console__playback 070]: the position
+     * held when {@see $anchorNs} was read (null anchor while paused — a pause
+     * gap must never count towards the playhead), re-captured by
+     * {@see reanchor()} whenever position, pause state, or epoch changes.
+     */
+    private ?int $anchorNs = null;
+
+    private int $anchorPositionSecs = 0;
+
+    /**
+     * The clock this session measures against: production reads
+     * {@see \hrtime()}, tests inject their own monotonic counter. Assigned once
+     * in the constructor, so it is effectively immutable across clones.
+     */
+    private \Closure $positionClock;
 
     /**
      * The {@see $album} is the only stable collaborator (readonly); the rest is
@@ -44,6 +71,9 @@ final class MusicSession implements NowPlayingSession
      * `$selected`/`$paused`/`$position`/`$audioEpoch` are non-readonly). PHP forbids
      * reassigning a readonly property even on a clone, so the mutated fields cannot
      * be readonly — the immutability is enforced by only ever exposing copies.
+     *
+     * @param \Closure(): int|null $positionClock nanosecond monotonic clock seam (tests),
+     *                                           default the production hrtime
      */
     public function __construct(
         private AudioPlayer $player,
@@ -52,7 +82,10 @@ final class MusicSession implements NowPlayingSession
         private bool $paused,
         private int $positionSecs,
         private int $epoch,
+        ?\Closure $positionClock = null,
     ) {
+        $this->positionClock = $positionClock ?? self::productionClock();
+        $this->reanchor();
     }
 
     /**
@@ -158,6 +191,7 @@ final class MusicSession implements NowPlayingSession
     {
         $next = clone $this;
         $next->paused = $paused;
+        $next->reanchor();
 
         return $next;
     }
@@ -166,6 +200,7 @@ final class MusicSession implements NowPlayingSession
     {
         $next = clone $this;
         $next->positionSecs = $positionSecs;
+        $next->reanchor();
 
         return $next;
     }
@@ -174,14 +209,29 @@ final class MusicSession implements NowPlayingSession
     {
         $next = clone $this;
         $next->epoch = $epoch;
+        $next->reanchor();
 
         return $next;
     }
 
-    /** One playback second elapsed: the position advances by one. */
+    /**
+     * Advance one heartbeat: the floor is +1 nominal second (a healthy 1 Hz
+     * chain lands exactly there), but the anchor wins when the loop lagged —
+     * the position is at least `anchorPositionSecs + elapsed-seconds-since-
+     * (re)anchor`, so a stalled loop never moves the playhead 1:1 with ticks
+     * [review console__playback 070]. A paused chain carries no anchor and
+     * advances by the floor alone (the App never ticks a paused session).
+     */
     public function ticked(): static
     {
-        return $this->withPositionSecs($this->positionSecs + 1);
+        $floor = $this->positionSecs + 1;
+        if ($this->anchorNs === null) {
+            return $this->withPositionSecs($floor);
+        }
+
+        $elapsed = intdiv(($this->positionClock)() - $this->anchorNs, self::NS_PER_SECOND);
+
+        return $this->withPositionSecs(max($floor, $this->anchorPositionSecs + $elapsed));
     }
 
     /** Stop the underlying audio subprocess (idempotent — leaving the app calls this). */
@@ -198,5 +248,28 @@ final class MusicSession implements NowPlayingSession
     private static function clock(int $seconds): string
     {
         return Clock::format($seconds);
+    }
+
+    /**
+     * Re-capture the monotonic anchor for this object's CURRENT state: an
+     * unpaused session marks "position X started now"; a paused one carries no
+     * anchor at all, so the resume (or first play) re-marks from the pause
+     * boundary and the gap never counts [review console__playback 070].
+     */
+    private function reanchor(): void
+    {
+        $this->anchorNs = $this->paused ? null : ($this->positionClock)();
+        $this->anchorPositionSecs = $this->positionSecs;
+    }
+
+    /**
+     * The production anchor clock: nanoseconds since an arbitrary boot epoch
+     * ({@see \hrtime()} — monotonic, immune to wall-clock steps).
+     *
+     * @return \Closure(): int
+     */
+    private static function productionClock(): \Closure
+    {
+        return static fn (): int => hrtime(true);
     }
 }

@@ -1451,11 +1451,14 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
 
     /**
      * Exit-time Cmds: a final progress report then end the session (both
-     * best-effort). Empty when no session was ever opened.
+     * best-effort). Empty when no session was ever opened. Public because the
+     * App's quit paths drain it before tearing the stack down on a signal or
+     * quit-command exit, where the screen's own Esc arm never runs
+     * [review console__playback 067, S-playback-33].
      *
      * @return list<\Closure>
      */
-    private function exitReportCmds(): array
+    public function exitReportCmds(): array
     {
         $sessionId = $this->watchState['sessionId'];
         if (!is_string($sessionId)) {
