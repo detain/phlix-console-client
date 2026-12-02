@@ -692,12 +692,13 @@ final class LibraryScreenTest extends TestCase
     public function testPosterCmdRendersAndProducesGridPosterLoaded(): void
     {
         $port = $this->startPosterServer();
-        $transport = (new FakeTransport())->json(200, [
+        $page = [
             'items' => [['id' => '0', 'name' => 'M', 'type' => 'movie', 'poster_url' => "http://127.0.0.1:{$port}/p.png"]],
             'total' => 1,
             'limit' => 50,
             'offset' => 0,
-        ]);
+        ];
+        $transport = (new FakeTransport())->json(200, $page);
         $screen = $this->screenWith($transport, new PosterLoader(Mosaic::halfBlock(), serverBaseUrl: static fn (): string => "http://127.0.0.1:{$port}"));
 
         $range = $this->runBatch($screen->init())[0];
@@ -710,6 +711,38 @@ final class LibraryScreenTest extends TestCase
         self::assertInstanceOf(GridPosterLoadedMsg::class, $msg);
         self::assertSame(0, $msg->index);
         self::assertNotSame('', $msg->ansi);
+        // [phlix-console-screens-025 producer half, review S-screens-16-r1 M2]
+        // The produced message carries the dispatch-time generation — a fresh
+        // screen dispatches generation 0.
+        self::assertSame(
+            0,
+            $msg->generation,
+            'the producer tags its resolution with the dispatch-time generation (fresh screen: 0)',
+        );
+
+        // Refresh bumps the generation; the next produced resolution must
+        // carry the NEW value (dropping the tag would leave the stale-poster
+        // race unpinned and this suite green).
+        $transport->json(200, $page)->json(200, $this->letterIndexResponse());
+        [$loaded, $refreshCmd] = $loaded->update(new KeyMsg(KeyType::Char, 'r'));
+        $refreshPosterCmd = null;
+        foreach ($this->runBatch($refreshCmd) as $refreshMsg) {
+            [$loaded, $nextCmd] = $loaded->update($refreshMsg);
+            if ($refreshMsg instanceof MediaRangeLoadedMsg) {
+                $refreshPosterCmd = $nextCmd;
+            }
+        }
+        self::assertInstanceOf(\Closure::class, $refreshPosterCmd, 'the refreshed grid schedules its own poster loads');
+        $refreshMsgs = array_filter(
+            $this->runBatch($refreshPosterCmd),
+            static fn (Msg $m): bool => $m instanceof GridPosterLoadedMsg,
+        );
+        self::assertNotEmpty($refreshMsgs);
+        self::assertSame(
+            1,
+            array_values($refreshMsgs)[0]->generation,
+            'the producer captures the bumped generation',
+        );
     }
 
     /**

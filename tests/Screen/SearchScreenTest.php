@@ -525,15 +525,59 @@ final class SearchScreenTest extends TestCase
      * cover server, so the resolved URL genuinely loads and yields a poster msg,
      * proving the relative path was resolved against the base (an unresolved
      * "/cover.png" has no host and could not load).
+     *
+     * [phlix-console-screens-025 producer half, review S-screens-16-r1 M2] The
+     * genuinely-produced message must also carry the dispatch-time generation:
+     * every applySearch advances it (the first search dispatches at 1), and a
+     * superseding search advances it again — otherwise dropping the producer
+     * tag would reintroduce the stale-poster race with the suite still green.
      */
     public function testRelativeUrlPosterIsResolvedAndLoaded(): void
     {
         $port = $this->startCoverServer();
+        $base = "http://127.0.0.1:{$port}";
+        $loader = new PosterLoader(Mosaic::halfBlock(), serverBaseUrl: static fn (): string => $base);
+        $page = [
+            'items' => [['id' => '0', 'name' => 'Movie 0', 'type' => 'movie', 'poster_url' => '/cover.png']],
+            'total' => 1,
+            'limit' => 50,
+            'offset' => 0,
+        ];
+        $transport = (new FakeTransport())->json(200, $page)->json(200, $page);
+        $screen = $this->screenWith($transport, $loader, $base);
+        [$screen] = $screen->update(new KeyMsg(KeyType::Char, 'm'));
+        [$screen, $fetch] = $screen->update(new SearchDebouncedMsg(1));
+        $range = $this->runCmd($fetch);
+
+        [$loaded, $posterCmd] = $screen->update($range);
         $posterMsgs = array_filter(
-            $this->runBatch($this->posterCmdFor('/cover.png', "http://127.0.0.1:{$port}")),
+            $this->runBatch($posterCmd),
             static fn (Msg $m): bool => $m instanceof GridPosterLoadedMsg,
         );
         self::assertCount(1, $posterMsgs, 'the relative posterUrl is resolved against the base and loaded');
+        self::assertSame(
+            1,
+            array_values($posterMsgs)[0]->generation,
+            'the producer tags its resolution with the dispatch-time generation (first search: 1)',
+        );
+
+        // A superseding search bumps the generation; the next produced
+        // resolution must carry the NEW value, not a dropped null.
+        [$loaded] = $loaded->update(new KeyMsg(KeyType::Char, 'b'));
+        [$loaded, $refetch] = $loaded->update(new SearchDebouncedMsg(2));
+        $second = $this->runCmd($refetch);
+        self::assertInstanceOf(MediaRangeLoadedMsg::class, $second);
+        [$loaded, $secondPosterCmd] = $loaded->update($second);
+        $secondMsgs = array_filter(
+            $this->runBatch($secondPosterCmd),
+            static fn (Msg $m): bool => $m instanceof GridPosterLoadedMsg,
+        );
+        self::assertNotEmpty($secondMsgs, 'the replacement query schedules its own poster loads');
+        self::assertSame(
+            2,
+            array_values($secondMsgs)[0]->generation,
+            'the producer captures the bumped generation',
+        );
     }
 
     /**

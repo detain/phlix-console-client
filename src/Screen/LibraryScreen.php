@@ -648,7 +648,11 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
             }
             $cmds[] = Cmd::promise(fn () => $this->posters->load($url, self::CARD_WIDTH, self::POSTER_HEIGHT)->then(
                 static fn (PosterLoadResult $result): Msg => new GridPosterLoadedMsg(
-                    $index, $result->marker, $result->imageId, $result->digest, $generation
+                    $index,
+                    $result->marker,
+                    $result->imageId,
+                    $result->digest,
+                    $generation,
                 ),
                 static fn (\Throwable $e): ?Msg => null, // a broken poster keeps its skeleton
             ));
