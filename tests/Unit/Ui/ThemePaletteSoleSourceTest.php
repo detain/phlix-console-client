@@ -46,13 +46,15 @@ use RecursiveIteratorIterator;
  *     attribute modes) and the whole avatar ramp; an unknown role, a
  *     palette-less theme id, or a negative slot throws at the boundary.
  *
- * This pin governs COLOUR VALUES only. The theme-id VOCABULARY (the id set
- * itself) is pinned cross-repo by phlix-tokens test/themes-vocabulary.test.mjs
- * ([S-tokens-19], finding phlix-tokens-014): the presets here must stay set-
- * equal to @phlix/tokens THEMES and phlix-server's BuiltInThemes::IDS, while
- * the hexes above deliberately mirror the browser palette for terminal
- * surfaces rather than copy it. Adding or renaming a preset id here without
- * the other two lists reddens THAT pin, not this file.
+ * This file governs COLOUR VALUES (sections 1-4) and, since [S-shell-10],
+ * the built-in id VOCABULARY (section 5) plus the unknown-id fallback
+ * disclosure (finding 014). The vocabulary is triple-copied across the
+ * estate — phlix-server's BuiltInThemes::IDS, the phlix-ui presets, and
+ * Theme::all() here — and mirrored cross-repo by phlix-tokens'
+ * themes-vocabulary test ([S-tokens-19], finding phlix-tokens-014); the
+ * hexes above deliberately mirror the browser palette for terminal surfaces
+ * rather than copy it. Adding or renaming a preset id here without the
+ * other lists now reddens BOTH this tripwire and that cross-repo pin.
  */
 final class ThemePaletteSoleSourceTest extends TestCase
 {
@@ -252,5 +254,72 @@ final class ThemePaletteSoleSourceTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Avatar slot -1 must be non-negative');
         Theme::nocturne()->avatarStyle(-1);
+    }
+
+    // ---- 5. built-in id tripwire + fallback disclosure (S-shell-10) -------
+
+    /**
+     * [finding 056, console leg] The built-in theme vocabulary is copied at
+     * three sites in the estate: phlix-server's BuiltInThemes::IDS (what
+     * UserRepository::validateThemeId accepts, plugin slugs aside), the
+     * phlix-ui preset list, and Theme::all() here — mirrored cross-repo by
+     * phlix-tokens' themes-vocabulary test. This pin makes LOCAL drift loud
+     * (silent fallback — finding 014 — was hiding it). It deliberately does
+     * NOT invent a new source of truth: the upstream rider (orchestrator
+     * row) publishes the list through phlix-shared/contracts, and when that
+     * lands this literal, Theme::all() and the siblings swap to the shared
+     * constant together.
+     */
+    public function testTheBuiltInPresetIdListMatchesTheEstateVocabulary(): void
+    {
+        self::assertSame(
+            ['nocturne', 'daylight', 'midnight'],
+            array_map(static fn (Theme $t): string => $t->id, Theme::all()),
+            'console preset ids drifted from the estate built-in vocabulary (server BuiltInThemes::IDS / ui presets)'
+        );
+        self::assertSame(
+            ['Nocturne', 'Daylight', 'Midnight'],
+            array_map(static fn (Theme $t): string => $t->name, Theme::all()),
+            'console preset names drifted from the picker-canonical display names'
+        );
+    }
+
+    public function testUnknownThemeIdResolvesToNocturneWithAPluginOnlyDisclosure(): void
+    {
+        // A server-legal plugin theme slug ('emerald-abyss' — finding 014's
+        // exact scenario): the theme verdict is unchanged Nocturne, but the
+        // miss is recorded and disclosable in every locale.
+        $theme = Theme::byName('emerald-abyss');
+
+        self::assertSame('nocturne', $theme->id, 'the never-crash fallback stays Nocturne');
+        self::assertSame('emerald-abyss', Theme::lastFallbackId());
+
+        $line = Theme::fallbackDisclosure();
+        self::assertIsString($line);
+        self::assertNotSame('', $line);
+        self::assertStringContainsString('emerald-abyss', $line, 'the disclosure must name the id');
+        self::assertStringNotContainsString('{id}', $line, 'the {id} token must interpolate');
+    }
+
+    public function testKnownThemeIdLeavesNoDisclosure(): void
+    {
+        Theme::byName('emerald-abyss'); // arm the recorder first
+
+        $theme = Theme::byName('Midnight');
+
+        self::assertSame('midnight', $theme->id);
+        self::assertNull(Theme::lastFallbackId(), 'a match must clear a previous miss');
+        self::assertNull(Theme::fallbackDisclosure());
+    }
+
+    public function testUnsetThemeFallsBackQuietly(): void
+    {
+        Theme::byName('emerald-abyss'); // arm the recorder first
+
+        $theme = Theme::byName('   ');
+
+        self::assertSame('nocturne', $theme->id);
+        self::assertNull(Theme::lastFallbackId(), 'a never-chosen theme is not an unknown plugin id');
+        self::assertNull(Theme::fallbackDisclosure());
     }
 }

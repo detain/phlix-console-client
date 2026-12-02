@@ -243,4 +243,6 @@ return [
     'keys.hint' => 'Esc  戻る      ↑/↓  スクロール',
     'quality.auto' => '自動 (推奨)',
     'books.read_hint' => 'この URL をブラウザで開いて読んでください：',
+    // ---- Theme fallback disclosure (S-shell-10, finding 014) ----------------
+    'theme.plugin_only' => 'テーマ {id} はプラグインテーマのため、コンソールでは利用できません。代わりに Nocturne を表示します。',
 ];

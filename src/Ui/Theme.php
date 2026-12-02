@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Ui;
 
 use InvalidArgumentException;
+use Phlix\Console\I18n\Lang;
 use SugarCraft\ColorProfile\DetectionChain;
 use SugarCraft\Core\Util\Color;
 use SugarCraft\Style\Style;
@@ -84,6 +85,20 @@ use SugarCraft\Style\Style;
  * or an enabled plugin theme slug — anything else, display names included,
  * answers 400. Every settings sync therefore sends {@see $id} and never
  * {@see $name}.
+ *
+ * ## Fallback disclosure (S-shell-10, finding 014)
+ *
+ * Since the estate theme-registry work the server accepts built-in ids AND
+ * enabled plugin theme slugs on the settings wire, so a member living on
+ * 'emerald-abyss' on the web lands on plain Nocturne here with nothing
+ * saying why. {@see byName()} still returns Nocturne (the never-crash-the-
+ * boot law stands) but RECORDS the unknown id, and {@see fallbackDisclosure()}
+ * renders the one-line localized note ('theme.plugin_only', carried by all
+ * seven catalogs) for the surface applying the theme to print. Empty/unset
+ * values stay silent — a theme was never chosen there, not hidden by a
+ * plugin. The upstream rider (finding 056) publishes the built-in id list
+ * as a shared constant; the tripwire pin lives in
+ * ThemePaletteSoleSourceTest, naming the other two copies.
  */
 final readonly class Theme
 {
@@ -470,11 +485,35 @@ final readonly class Theme
     /**
      * Every preset, in picker order (Nocturne first as the default).
      *
+     * These three ids are the built-in theme vocabulary copied at three
+     * sites in the estate — here, phlix-server's BuiltInThemes::IDS (the
+     * value UserRepository::validateThemeId accepts, plugin slugs aside)
+     * and phlix-ui's preset list. The console-leg tripwire is
+     * ThemePaletteSoleSourceTest [S-shell-10/finding 056]: do not invent a
+     * fourth local source of truth; when the upstream rider publishes the
+     * shared constant, every copy swaps to it together.
+     *
      * @return list<self>
      */
     public static function all(): array
     {
         return [self::nocturne(), self::daylight(), self::midnight()];
+    }
+
+    /**
+     * The fallback-disclosure recorder for the most recent {@see byName()}
+     * call: the trimmed unknown id when that call resolved a NON-EMPTY value
+     * no built-in preset matches, otherwise null. A by-ref static local, the
+     * same idiom {@see detectionState()} uses (a readonly class forbids
+     * default-valued static properties outright).
+     *
+     * @return array{0: ?string}
+     */
+    private static function &fallbackState(): array
+    {
+        static $state = [null];
+
+        return $state;
     }
 
     /**
@@ -485,16 +524,54 @@ final readonly class Theme
      * fossil / null-ish value (e.g. a pre-S85 'phlix-dark' row surviving on the
      * server) falls back to {@see nocturne()} so a stale or hand-edited config
      * can never crash the boot.
+     *
+     * The fallback is no longer silent for anything except an unset/blank
+     * value [S-shell-10/finding 014]: a non-empty miss is exactly the shape
+     * of a server-side plugin theme id, so it is recorded for
+     * {@see fallbackDisclosure()} while the returned theme stays Nocturne.
      */
     public static function byName(string $name): self
     {
-        $needle = strtolower(trim($name));
+        $trimmed = trim($name);
+        $needle = strtolower($trimmed);
+        $state = &self::fallbackState();
+        $state[0] = null;
+
         foreach (self::all() as $theme) {
             if ($theme->id === $needle || strtolower($theme->name) === $needle) {
                 return $theme;
             }
         }
 
+        if ($needle !== '') {
+            $state[0] = $trimmed;
+        }
+
         return self::nocturne();
+    }
+
+    /**
+     * The unknown theme id recorded by the most recent {@see byName()} call,
+     * or null when that call matched a built-in preset or resolved a blank
+     * (never-chosen) value. Raw-trimmed display casing preserved so the
+     * disclosure names exactly what the server carries.
+     */
+    public static function lastFallbackId(): ?string
+    {
+        return self::fallbackState()[0];
+    }
+
+    /**
+     * The one-line localized note explaining a plugin-only theme id that
+     * this client cannot render ('theme.plugin_only', interpolated with the
+     * unknown id) — null when there is nothing to disclose. The surface
+     * APPLYING a resolved theme prints this exactly once; it never changes
+     * the theme verdict itself.
+     */
+    public static function fallbackDisclosure(): ?string
+    {
+        $id = self::lastFallbackId();
+
+        return $id === null ? null : Lang::t('theme.plugin_only', ['id' => $id]);
     }
 }

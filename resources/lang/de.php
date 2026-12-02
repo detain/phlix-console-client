@@ -243,4 +243,6 @@ return [
     'keys.hint' => 'Esc  zurück      ↑/↓  scrollen',
     'quality.auto' => 'Auto (empfohlen)',
     'books.read_hint' => 'Diese URL im Browser öffnen, um zu lesen:',
+    // ---- Theme fallback disclosure (S-shell-10, finding 014) ----------------
+    'theme.plugin_only' => 'Das Theme {id} ist ein Plugin-Theme – die Konsole zeigt nur eingebaute Themes und nutzt daher Nocturne.',
 ];

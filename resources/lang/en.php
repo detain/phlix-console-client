@@ -243,4 +243,6 @@ return [
     'keys.hint' => 'Esc  back      ↑/↓  scroll',
     'quality.auto' => 'Auto (recommended)',
     'books.read_hint' => 'Open this URL in a browser to read:',
+    // ---- Theme fallback disclosure (S-shell-10, finding 014) ----------------
+    'theme.plugin_only' => 'Theme {id} is a plugin theme — the console shows built-in themes only, so it uses Nocturne.',
 ];
