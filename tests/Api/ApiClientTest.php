@@ -26,6 +26,7 @@ use Phlix\Console\Api\Dto\Photo;
 use Phlix\Console\Api\Dto\PhotoAlbum;
 use Phlix\Console\Api\Dto\PlaybackInfo;
 use Phlix\Console\Api\Dto\PlaybackMarkers;
+use Phlix\Console\Api\Dto\ShuffleResult;
 use Phlix\Console\Api\Dto\SubtitleSearchCandidate;
 use Phlix\Console\Api\Dto\SubtitleTrack;
 use Phlix\Console\Api\Dto\TranscodeJob;
@@ -1052,8 +1053,9 @@ final class ApiClientTest extends TestCase
 
         $result = $this->await($client->shufflePlay('album-42'));
 
-        self::assertSame(['track-1', 'track-3', 'track-2'], $result['shuffled_ids']);
-        self::assertSame('shuffle', $result['mode']);
+        self::assertInstanceOf(ShuffleResult::class, $result);
+        self::assertSame(['track-1', 'track-3', 'track-2'], $result->shuffledIds);
+        self::assertSame('shuffle', $result->mode);
         $req = $t->requestAt(0);
         self::assertSame('POST', $req['method']);
         self::assertStringEndsWith('/api/v1/shuffle', $req['url']);
@@ -1071,8 +1073,59 @@ final class ApiClientTest extends TestCase
 
         $result = $this->await($client->shufflePlay('movie-99'));
 
-        self::assertSame(['movie-99'], $result['shuffled_ids']);
-        self::assertSame('single', $result['mode']);
+        self::assertInstanceOf(ShuffleResult::class, $result);
+        self::assertSame(['movie-99'], $result->shuffledIds);
+        self::assertSame('single', $result->mode);
+    }
+
+    public function testShufflePlayDegradedPayloadResolvesATotalResultInsteadOfFataling(): void
+    {
+        // [S-screens-44] The screens used to read $result['shuffled_ids'] /
+        // $result['mode'] raw off the wire array inside their success closures
+        // (whose typed ShufflePlayMsg constructor is strict); a degraded 200
+        // with the keys absent reached them as missing keys. The promise now
+        // resolves ShuffleResult::fromArray, which totalises the payload:
+        // empty list + the 'shuffle' default. Stripping the DTO's ?? null
+        // tolerance reddens this pin with a TypeError at the strict ctor.
+        $t = (new FakeTransport())->json(200, []);
+        $client = new ApiClient(self::BASE, $t);
+        $client->setToken(new TokenBundle('t', 'r'));
+
+        $result = $this->await($client->shufflePlay('album-42'));
+
+        self::assertInstanceOf(ShuffleResult::class, $result);
+        self::assertSame([], $result->shuffledIds);
+        self::assertSame('shuffle', $result->mode);
+    }
+
+    public function testShufflePlayHostilePayloadShapesAreDroppedAtTheBoundary(): void
+    {
+        // A non-array shuffled_ids coerces to the empty list, and non-string
+        // entries never reach the list<string> the player queues into; an
+        // empty-string mode falls back to the default (Coerce::str ?: 'shuffle').
+        $t = (new FakeTransport())->json(200, [
+            'shuffled_ids' => 'not-a-list',
+            'mode' => '',
+        ]);
+        $client = new ApiClient(self::BASE, $t);
+        $client->setToken(new TokenBundle('t', 'r'));
+
+        $result = $this->await($client->shufflePlay('album-42'));
+
+        self::assertSame([], $result->shuffledIds);
+        self::assertSame('shuffle', $result->mode);
+
+        $t2 = (new FakeTransport())->json(200, [
+            'shuffled_ids' => ['ok-1', 7, null, ['nested'], 'ok-2'],
+            'mode' => 'single',
+        ]);
+        $client2 = new ApiClient(self::BASE, $t2);
+        $client2->setToken(new TokenBundle('t', 'r'));
+
+        $result2 = $this->await($client2->shufflePlay('album-43'));
+
+        self::assertSame(['ok-1', 'ok-2'], $result2->shuffledIds);
+        self::assertSame('single', $result2->mode);
     }
 
     public function testMissingEpisodesHitsTheCorrectEndpointAndMapsTheReport(): void

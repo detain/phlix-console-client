@@ -743,6 +743,42 @@ final class LibraryScreenTest extends TestCase
         self::assertSame('Shuffled 3 items', $toast->message);
     }
 
+    public function testShuffleDegradedPayloadToastsZeroInsteadOfFataling(): void
+    {
+        // [S-screens-44] The four shuffle success handlers read
+        // $result['shuffled_ids']/$result['mode'] raw off the wire array into
+        // the strict-typed ShufflePlayMsg constructor; a degraded 200 that
+        // omits the keys reached them as missing-key reads fed to a
+        // (list<string>, string) signature. shufflePlay now resolves the
+        // totalised ShuffleResult DTO, so this drives the REAL
+        // keypress -> promise -> message -> toast path on the empty payload.
+        // What this pin CAN convict: stripping ShuffleResult::fromArray's
+        // '?? null' tolerance (or handing the closure the raw wire array)
+        // fatals this test with a TypeError instead of passing silently.
+        $transport = (new FakeTransport())
+            ->json(200, $this->pageResponse(0, 50, 200, 50))              // init: window
+            ->json(200, $this->letterIndexResponse())                     // init: A–Z index
+            ->json(200, []);                                              // 's' — degraded: no keys at all
+
+        $screen = $this->screenWith($transport);
+        $range = $this->runBatch($screen->init())[0];
+        self::assertInstanceOf(MediaRangeLoadedMsg::class, $range);
+        $screen = $screen->update($range)[0];
+
+        [, $shuffleCmd] = $screen->update(new KeyMsg(KeyType::Char, 's'));
+        self::assertInstanceOf(\Closure::class, $shuffleCmd);
+        $shuffle = $this->runBatch($shuffleCmd)[0];
+        self::assertInstanceOf(ShufflePlayMsg::class, $shuffle);
+        self::assertSame([], $shuffle->result->shuffledIds, 'the degraded payload totalises to an empty list');
+        self::assertSame('shuffle', $shuffle->result->mode, 'the missing mode takes the default');
+
+        [$screen, $toastCmd] = $screen->update($shuffle);
+        $toast = $this->runBatch($toastCmd)[0];
+        self::assertInstanceOf(ShowToastMsg::class, $toast);
+        self::assertSame(ToastType::Success, $toast->type);
+        self::assertSame('Shuffled 0 items', $toast->message);
+    }
+
     public function testShuffleFailureToastsTheReason(): void
     {
         // The non-auth reject leg built ShufflePlayFailedMsg that fell through
@@ -938,8 +974,8 @@ final class LibraryScreenTest extends TestCase
         $msg = $this->runBatch($shuffleCmd)[0];
         self::assertInstanceOf(ShufflePlayMsg::class, $msg);
         self::assertSame('1', $msg->mediaId, 'the message names the FOCUSED item, not the first cell');
-        self::assertSame(['7', '8', '9'], $msg->shuffledIds);
-        self::assertSame('single', $msg->mode, 'the server mode rides through to the message');
+        self::assertSame(['7', '8', '9'], $msg->result->shuffledIds);
+        self::assertSame('single', $msg->result->mode, 'the server mode rides through to the message');
 
         $request = $transport->lastRequest();
         self::assertStringContainsString('/api/v1/shuffle', (string) $request['url']);

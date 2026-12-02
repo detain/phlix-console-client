@@ -9,23 +9,22 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Msg;
 
+use Phlix\Console\Api\Dto\ShuffleResult;
 use SugarCraft\Core\Msg;
 
 /**
  * Carries the result of a shuffle-play request.
  *
- * @param list<string> $shuffledIds The shuffled media item IDs to play.
- * @param string       $mode       'shuffle' for containers, 'single' for leaf items.
+ * The payload is the typed {@see ShuffleResult} DTO parsed at the API
+ * boundary (ShuffleResult::fromArray), never a raw wire array: a degraded
+ * server response cannot make a screen's success handler fatal on a
+ * missing key — the DTO totalises it (empty list + 'shuffle' default).
  */
 final readonly class ShufflePlayMsg implements Msg
 {
-    /**
-     * @param list<string> $shuffledIds
-     */
     public function __construct(
         public string $mediaId,
-        public array $shuffledIds,
-        public string $mode,
+        public ShuffleResult $result,
     ) {
     }
 }

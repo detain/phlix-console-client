@@ -11,6 +11,7 @@ namespace Phlix\Console\Screen;
 
 use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\LetterIndex;
+use Phlix\Console\Api\Dto\ShuffleResult;
 use Phlix\Console\Api\MediaQuery;
 use Phlix\Console\I18n\ExceptionSentences;
 use Phlix\Console\I18n\Lang;
@@ -171,7 +172,7 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
         // update() into silence. Toast them with the same idiom BrowseScreen
         // and DetailScreen already use for shuffle outcomes.
         if ($msg instanceof ShufflePlayMsg) {
-            $count = count($msg->shuffledIds);
+            $count = count($msg->result->shuffledIds);
 
             return [$this, Cmd::send(ShowToastMsg::success("Shuffled {$count} items"))];
         }
@@ -261,7 +262,7 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
             $mediaId = $card->id;
 
             return [$this, Cmd::promise(fn () => $this->media->api()->shufflePlay($mediaId)->then(
-                static fn (array $result): Msg => new ShufflePlayMsg($mediaId, $result['shuffled_ids'], $result['mode']),
+                static fn (ShuffleResult $result): Msg => new ShufflePlayMsg($mediaId, $result),
                 static fn (\Throwable $e): Msg => $e instanceof AuthError
                     ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
                     : new ShufflePlayFailedMsg($mediaId, ExceptionSentences::sentence($e, 'library-screen')),

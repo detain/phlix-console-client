@@ -15,6 +15,7 @@ use Phlix\Console\Api\Dto\CrewMember;
 use Phlix\Console\Api\Dto\MediaItem;
 use Phlix\Console\Api\Dto\MediaRatings;
 use Phlix\Console\Api\Dto\Rating;
+use Phlix\Console\Api\Dto\ShuffleResult;
 use Phlix\Console\Api\MediaQuery;
 use Phlix\Console\Download\DownloadException;
 use Phlix\Console\Download\DownloadService;
@@ -334,7 +335,7 @@ final class DetailScreen implements Breadcrumbed, Themed
             return [$this, null];
         }
         if ($msg instanceof ShufflePlayMsg) {
-            $count = count($msg->shuffledIds);
+            $count = count($msg->result->shuffledIds);
 
             return [$this, Cmd::send(ShowToastMsg::success("Shuffled {$count} tracks"))];
         }
@@ -462,7 +463,7 @@ final class DetailScreen implements Breadcrumbed, Themed
             $mediaId = $this->id;
 
             return [$this, Cmd::promise(fn () => $this->media->api()->shufflePlay($mediaId)->then(
-                static fn (array $result): Msg => new ShufflePlayMsg($mediaId, $result['shuffled_ids'], $result['mode']),
+                static fn (ShuffleResult $result): Msg => new ShufflePlayMsg($mediaId, $result),
                 static fn (\Throwable $e): Msg => $e instanceof AuthError
                     ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
                     : new ShufflePlayFailedMsg($mediaId, ExceptionSentences::sentence($e, 'detail-screen')),
@@ -617,7 +618,7 @@ final class DetailScreen implements Breadcrumbed, Themed
             $mediaId = $this->id;
 
             return [$this, Cmd::promise(fn () => $this->media->api()->shufflePlay($mediaId)->then(
-                static fn (array $result): Msg => new ShufflePlayMsg($mediaId, $result['shuffled_ids'], $result['mode']),
+                static fn (ShuffleResult $result): Msg => new ShufflePlayMsg($mediaId, $result),
                 static fn (\Throwable $e): Msg => $e instanceof AuthError
                     ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
                     : new ShufflePlayFailedMsg($mediaId, ExceptionSentences::sentence($e, 'detail-screen')),

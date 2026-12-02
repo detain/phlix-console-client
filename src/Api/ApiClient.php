@@ -34,6 +34,7 @@ use Phlix\Console\Api\Dto\PhotoAlbumPage;
 use Phlix\Console\Api\Dto\PlaybackInfo;
 use Phlix\Console\Api\Dto\PlaybackMarkers;
 use Phlix\Console\Api\Dto\Rating;
+use Phlix\Console\Api\Dto\ShuffleResult;
 use Phlix\Console\Api\Dto\SubtitleSearchCandidate;
 use Phlix\Console\Api\Dto\SubtitleTrack;
 use Phlix\Console\Api\Dto\SyncPlayGroup;
@@ -566,27 +567,19 @@ final class ApiClient
      *
      * The server shuffles the item's children and returns the shuffled IDs
      * plus a mode ('shuffle' for containers, 'single' for leaf items that
-     * have no children but are themselves playable).
+     * have no children but are themselves playable). The payload is parsed
+     * here, at the API boundary, into a total {@see ShuffleResult}: a
+     * degraded response missing either key resolves to an empty list and
+     * the 'shuffle' default instead of fataling the screens' success
+     * handlers (which construct {@see \Phlix\Console\Msg\ShufflePlayMsg}
+     * from the typed object, never from raw wire keys).
      *
-     * @return PromiseInterface<array{shuffled_ids: list<string>, mode: string}>
+     * @return PromiseInterface<ShuffleResult>
      */
     public function shufflePlay(string $mediaId): PromiseInterface
     {
         return $this->authed('POST', '/api/v1/shuffle', [], ['media_id' => $mediaId])
-            ->then(static function (array $data): array {
-                /** @var list<string> $shuffledIds */
-                $shuffledIds = [];
-                foreach (Coerce::map($data['shuffled_ids'] ?? null) as $id) {
-                    if (is_string($id)) {
-                        $shuffledIds[] = $id;
-                    }
-                }
-
-                return [
-                    'shuffled_ids' => $shuffledIds,
-                    'mode' => Coerce::str($data['mode'] ?? null) ?: 'shuffle',
-                ];
-            });
+            ->then(static fn (array $data): ShuffleResult => ShuffleResult::fromArray($data));
     }
 
     /**
