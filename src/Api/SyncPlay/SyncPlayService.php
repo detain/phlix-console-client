@@ -503,12 +503,19 @@ final class SyncPlayService
     /**
      * Send a play command to all members.
      *
+     * Host-gated: a non-host call is refused with a typed, translated
+     * outcome (finding phlix-console-playback-001) — never the old silent
+     * void that made theater of the guard.
+     *
      * @param int $position Position in milliseconds
      */
-    public function sendPlay(int $position): void
+    public function sendPlay(int $position): SyncPlayControlResult
     {
-        if (!$this->isHost || !$this->connected) {
-            return;
+        if (!$this->isHost) {
+            return SyncPlayControlResult::NOT_HOST;
+        }
+        if (!$this->connected) {
+            return SyncPlayControlResult::NOT_CONNECTED;
         }
 
         $serverTime = $this->timeSync->getSynchronizedTime();
@@ -521,17 +528,25 @@ final class SyncPlayService
         ]);
 
         $this->wsConnection?->send($message);
+
+        return SyncPlayControlResult::SENT;
     }
 
     /**
      * Send a pause command to all members.
      *
+     * Host-gated with a typed, translated refusal outcome (finding
+     * phlix-console-playback-001).
+     *
      * @param int $position Position in milliseconds
      */
-    public function sendPause(int $position): void
+    public function sendPause(int $position): SyncPlayControlResult
     {
-        if (!$this->isHost || !$this->connected) {
-            return;
+        if (!$this->isHost) {
+            return SyncPlayControlResult::NOT_HOST;
+        }
+        if (!$this->connected) {
+            return SyncPlayControlResult::NOT_CONNECTED;
         }
 
         $serverTime = $this->timeSync->getSynchronizedTime();
@@ -544,18 +559,26 @@ final class SyncPlayService
         ]);
 
         $this->wsConnection?->send($message);
+
+        return SyncPlayControlResult::SENT;
     }
 
     /**
      * Send a seek command to all members.
      *
+     * Host-gated with a typed, translated refusal outcome (finding
+     * phlix-console-playback-001).
+     *
      * @param int $fromPosition Position being seeked from (ms)
      * @param int $toPosition Target position (ms)
      */
-    public function sendSeek(int $fromPosition, int $toPosition): void
+    public function sendSeek(int $fromPosition, int $toPosition): SyncPlayControlResult
     {
-        if (!$this->isHost || !$this->connected) {
-            return;
+        if (!$this->isHost) {
+            return SyncPlayControlResult::NOT_HOST;
+        }
+        if (!$this->connected) {
+            return SyncPlayControlResult::NOT_CONNECTED;
         }
 
         $serverTime = $this->timeSync->getSynchronizedTime();
@@ -569,6 +592,8 @@ final class SyncPlayService
         ]);
 
         $this->wsConnection?->send($message);
+
+        return SyncPlayControlResult::SENT;
     }
 
     // ---- Internal -------------------------------------------------------
@@ -1332,15 +1357,24 @@ final class SyncPlayService
 
     /**
      * Handle HOST_ELECT message - host transfer.
+     *
+     * The elected id is untrusted wire text: it is sanitized with the same
+     * Sanitize::untrustedForDisplay pass once-29 applies to the adopted
+     * your_id (75886e1), so the compare is symmetric on both sides and
+     * subscribers only ever see display-safe text (finding
+     * phlix-console-playback-050). The int cast and the `!== null` gate
+     * (no identity, no event) are carried forward unchanged.
+     *
      * @param array<string, mixed> $message
      */
     private function handleHostElect(array $message): void
     {
         $newHostId = $message['elected_id'] ?? null;
         if ($newHostId !== null) {
-            $this->isHost = ($newHostId === $this->memberId);
             $newHostIdStr = is_string($newHostId) ? $newHostId : (is_int($newHostId) ? (string) $newHostId : '');
-            ($this->onHostChanged ?? fn () => null)($newHostIdStr);
+            $electedId = Sanitize::untrustedForDisplay($newHostIdStr);
+            $this->isHost = ($electedId === $this->memberId);
+            ($this->onHostChanged ?? fn () => null)($electedId);
         }
     }
 
