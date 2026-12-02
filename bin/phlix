@@ -36,7 +36,7 @@ usage:
   phlix watch [--hub URL] [--server-id ID] [--once] [--timeout SECS]
                     consume hub-relay "play X" commands
                     (tokens: env PHLIX_*_TOKEN or --hub-token-stdin / --relay-token-stdin)
-  phlix run [--mode=…] [--selftest]         launch the full-window app (needs a TTY and a full-screen TERM);
+  phlix run [--mode=…] [--selftest] [--force-color]   launch the full-window app (needs a TTY and a full-screen TERM);
                                             --selftest runs the wiring ladder headless
   phlix version  (-V|--version)            print version information
   phlix help     (-h|--help)               show this help message
@@ -50,6 +50,15 @@ render modes:
   run/poster only: aliases half | ansi | quarter | chafa (sugar-image)
   forms: --mode=NAME, --mode NAME, or a bare NAME as the last argument
   (run, poster, frame); frame takes the nine canonical names only
+
+colour controls:
+  NO_COLOR / CLICOLOR / CLICOLOR_FORCE / FORCE_COLOR are honoured through
+  the sugar-colorprofile detection chain (one cached verdict per process).
+  PHX_TERMINAL=TYPE overrides TERM for detection (colour and run-gate).
+  --force-color pins full colour and bypasses the basic-TERM run refusal.
+  An unset/empty TERM no longer refuses `run`: it degrades to the safe
+  16-colour ANSI palette. TERM=dumb and TERM=unknown still refuse (they
+  cannot address a screen); suppression everywhere else follows the chain.
 
 In-app keys: ↑↓←→ navigate · / search · Ctrl-K / : command palette
  · Enter open · p play · A–Z jump · Esc back · Ctrl-C quit
@@ -90,6 +99,7 @@ use Phlix\Console\Ui\Theme;
 use SugarCraft\Core\Program;
 use SugarCraft\Core\ProgramOptions;
 use SugarCraft\Image\DiskCache;
+use SugarCraft\Style\Style;
 use Workerman\Events\Select;
 use Workerman\Timer;
 use Workerman\Worker;
@@ -778,6 +788,29 @@ if ($modeFromFlag && !$modeOblivious && !in_array(strtolower(trim((string) $mode
     fwrite(STDERR, 'usage: --mode one of ' . implode(' | ', $allowedModes((string) $cmd)) . "  (see: phlix help)\n");
     exit(2);
 }
+/*
+ * [S-shell-09] --force-color: presence-only flag feeding chain step 1
+ * (Theme::forceColor) and bypassing the basic-TERM run refusal. A value
+ * form (--force-color=anything) is a fail-loud usage error mirrored on
+ * the --mode scan posture — refused before the switch dispatches, so a
+ * mistyped `--force-color=help` can never be absorbed as help [finding 043].
+ */
+$forceColor = false;
+foreach ($argv as $arg) {
+    if (!is_string($arg)) {
+        continue;
+    }
+    if ($arg === '--force-color') {
+        $forceColor = true;
+    } elseif (str_starts_with($arg, '--force-color=')) {
+        fwrite(STDERR, "Error: --force-color takes no value (use --force-color or omit it)\n");
+        fwrite(STDERR, "usage: phlix run [--force-color]  (see: phlix help)\n");
+        exit(2);
+    }
+}
+if ($forceColor) {
+    Theme::forceColor(true);
+}
 $intArg = static fn(int $i, int $default): int =>
     isset($argv[$i]) && ctype_digit((string) $argv[$i]) ? (int) $argv[$i] : $default;
 
@@ -834,7 +867,7 @@ try {
                 echo sprintf("  %-9s: %s\n", $tool, $found ?? 'not found');
             }
             echo "Colour output: " . (Theme::colorSuppressed()
-                ? 'suppressed (NO_COLOR set or basic/unset TERM)'
+                ? 'suppressed (' . Theme::colorSuppressionReason() . ')'
                 : 'enabled') . "\n";
             echo "\n";
             // [CU-053] the default survey is env-only: doctor must never write
@@ -939,28 +972,32 @@ try {
                 fwrite(STDERR, "headless check? use: phlix run --selftest\n");
                 exit(2);
             }
-            // [review CON-16] a real terminal is not enough: TERM must also
-            // advertise one that can draw the full-window app. Under a basic
-            // TERM — unset, empty, `dumb` (Emacs shell-mode, line-mode
-            // terminals) or ncurses' `unknown` fallback — colour suppression
-            // (Theme::colorSuppressed) still leaves the renderer's
-            // alternate-screen and cursor-positioning stream as raw escape
-            // garbage, so refuse at the boundary with the same exit-2 /
-            // --selftest guidance idiom as the TTY guards above. Theme owns
-            // the one basic-TERM predicate so the refusal and the colour arm
-            // can never disagree on what "basic" means.
-            if (Theme::basicTerminal()) {
-                $termValue = getenv('TERM');
-                $termLabel = match (true) {
-                    $termValue === false => 'TERM is not set',
-                    $termValue === '' => 'TERM is empty',
-                    default => 'TERM=' . $termValue,
-                };
+            // [review CON-16 → S-shell-09] a real terminal is not enough: TERM must
+            // also name a type that can ADDRESS the full-window renderer (cursor
+            // positioning, alternate screen). The refusal set is now exactly the
+            // chain-verified line-mode names — `dumb` and ncurses' `unknown` —
+            // because an unset/empty TERM degrades safely to the ANSI palette
+            // instead of being locked out [finding 043]. Theme::basicTerminal()
+            // stays the one predicate (detection-backed: PHX_TERMINAL and
+            // --force-color can never disagree with the colour arm); --force-color
+            // bypasses this gate entirely — an explicit user override outranks the
+            // advertised capability, same exit-2/--selftest guidance idiom as the
+            // TTY guards above.
+            if (!$forceColor && Theme::basicTerminal()) {
+                $termLabel = 'TERM=' . Theme::detection()->term();
                 fwrite(STDERR, "Error: phlix run needs a full-screen terminal ({$termLabel})\n");
                 fwrite(STDERR, "set TERM to your terminal's type, e.g.: TERM=xterm-256color phlix run\n");
                 fwrite(STDERR, "headless check? use: phlix run --selftest\n");
                 exit(2);
             }
+            // [S-shell-09] THE install point: the boot gate that actually renders
+            // the app is the only place sugar-style's process-default profile gets
+            // negotiated from the chain verdict (unset TERM → ANSI 16-colour safe
+            // degrade; COLORTERM/CLICOLOR_FORCE → truecolor; FORCE_COLOR=2 → 256).
+            // Deliberately AFTER the --selftest short-circuit and the refusal gate,
+            // and ONLY on this path — poster/frame/watch and the phpunit process
+            // keep the vendor default (TrueColor), so no golden ever moves.
+            Style::setDefaultProfile(Theme::detection()->toColorProfile());
             $container = buildContainer($mode);
             // Enable bracketed paste (terminal mode 2004): the terminal then
             // wraps a paste in ESC[200~…ESC[201~ and sugar-core surfaces it as

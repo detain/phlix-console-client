@@ -70,7 +70,7 @@ final class BinPhlixTest extends TestCase
                 "doctor lost the $tool PATH row"
             );
         }
-        $this->assertMatchesRegularExpression('/^Colour output: (enabled|suppressed \(NO_COLOR set or basic\/unset TERM\))$/m', $out);
+        $this->assertMatchesRegularExpression('/^Colour output: (enabled|suppressed \([^)]*\))$/m', $out);
         $this->assertStringContainsString('Poster cache directory: ', $out);
         $this->assertMatchesRegularExpression('/^Poster cache entry limit: \d+$/m', $out);
         $this->assertMatchesRegularExpression('/^Poster cache current entries: \d+$/m', $out);
@@ -95,6 +95,19 @@ final class BinPhlixTest extends TestCase
         $probing = $this->runPhlixWithDeadline(['doctor', '--probe'], 15.0, $this->scratchHome(), ['TERM_PROGRAM' => 'ghostty']);
         $this->assertSame(0, $probing['exitCode'], 'doctor --probe stderr: ' . $probing['stderr']);
         $this->assertStringContainsString('Protocol source : live DA1/XTWINOPS query', $probing['stdout']);
+    }
+
+    /**
+     * [S-shell-09 finding 025] the doctor colour line names the winning
+     * source of the vendor chain instead of the retired hand-rolled prose:
+     * NO_COLOR rides the ladder and reports where the verdict came from.
+     */
+    public function testDoctorReportsChainReasonForNoColor(): void
+    {
+        $result = $this->runPhlixWithDeadline(['doctor'], 15.0, $this->scratchHome(), ['NO_COLOR' => '1']);
+
+        $this->assertSame(0, $result['exitCode'], 'doctor stderr: ' . $result['stderr']);
+        $this->assertMatchesRegularExpression('/^Colour output: suppressed \(env:NO_COLOR\)$/m', $result['stdout']);
     }
 
     /**
@@ -528,24 +541,22 @@ final class BinPhlixTest extends TestCase
     }
 
     /**
-     * [review CON-16] boot matrix on a REAL terminal: stdin and stdout are a
-     * pty (stream_isatty() true on both), so the TTY guards pass and only the
-     * TERM value decides. Every basic-TERM signal — the same four
-     * Theme::basicTerminal() names for colour suppression — must refuse with
-     * exit 2, the repo-standard `Error:` prefix on STDERR, the --selftest
-     * guidance idiom, and NOTHING painted onto the terminal (the cured
-     * vector: the full-window renderer's cursor/alternate-screen stream
-     * landing as raw garbage on a line-mode terminal).
+     * [review CON-16 -> S-shell-09 finding 043] boot matrix on a REAL
+     * terminal: stdin and stdout are a pty (stream_isatty() true on both), so
+     * the TTY guards pass and only the effective TERM decides. The refusal
+     * set is now the NAMED-basic terminals dumb and unknown (the renderer
+     * would still paint garbage there); an uninformative TERM (unset or
+     * empty) no longer refuses — the vendor DetectionChain cannot say
+     * "dumb", so the app boots degraded instead of locking the user out
+     * (the termDegradeMatrix legs below pin the other half).
      *
-     * @return array<string, array{0: string|null, 1: string}>
+     * @return array<string, array{0: string, 1: string}>
      */
     public static function basicTermMatrix(): array
     {
         return [
             'TERM=dumb' => ['dumb', '(TERM=dumb)'],
             'TERM=unknown' => ['unknown', '(TERM=unknown)'],
-            'TERM empty' => ['', '(TERM is empty)'],
-            'TERM unset' => [null, '(TERM is not set)'],
         ];
     }
 
@@ -568,6 +579,34 @@ final class BinPhlixTest extends TestCase
             'the refusal reuses the TTY guards\' --selftest guidance idiom',
         );
         $this->assertSame('', $result['tty'], 'nothing may be painted onto the basic terminal');
+    }
+
+    /**
+     * [S-shell-09 finding 043] the degrade arms: with no TERM information the
+     * run must NOT be refused on a real terminal — bin/phlix installs the
+     * chain's conservative profile at the real gate and boots, so neither
+     * refusal message may appear and the exit is never the usage-error code.
+     *
+     * @return array<string, array{0: string|null}>
+     */
+    public static function termDegradeMatrix(): array
+    {
+        return [
+            'TERM empty' => [''],
+            'TERM unset' => [null],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('termDegradeMatrix')]
+    public function testRunOnARealTtyDegradesInsteadOfRefusingAnUninformativeTerm(?string $term): void
+    {
+        $result = $this->runPhlixOnPty(['run'], 3.0, $term);
+
+        $this->assertStringNotContainsString('needs a full-screen terminal', $result['stderr']);
+        $this->assertStringNotContainsString('needs a TTY', $result['stderr'], 'the pty must satisfy both TTY guards');
+        if (!$result['timedOut']) {
+            $this->assertNotSame(2, $result['exitCode'], 'an uninformative TERM is not a usage error [finding 043]');
+        }
     }
 
     /**
@@ -599,10 +638,80 @@ final class BinPhlixTest extends TestCase
     }
 
     /**
+     * [S-shell-09 finding 043] --force-color outranks the basic-TERM run
+     * refusal: on a real pty with TERM=dumb the flag must clear the gate and
+     * boot the app (the refusal text may never appear). The flag also installs
+     * the chain step-1 truecolor profile — it is a claim of capability, not
+     * just a gate bypass.
+     */
+    public function testForceColorBypassesTheBasicTermRefusalOnAPty(): void
+    {
+        $result = $this->runPhlixOnPty(['run', '--force-color'], 3.0, 'dumb');
+
+        $this->assertStringNotContainsString('needs a full-screen terminal', $result['stderr']);
+        $this->assertStringNotContainsString('needs a TTY', $result['stderr']);
+        if (!$result['timedOut']) {
+            $this->assertNotSame(2, $result['exitCode'], '--force-color is not a usage error under a dumb TERM');
+        }
+    }
+
+    /**
+     * [S-shell-09 finding 043] PHX_TERMINAL overrides the TERM the detection
+     * ladder reads for BOTH arms: a capable override rehabilitates a dumb
+     * terminal (no refusal, app boots degraded-but-allowed).
+     */
+    public function testPhxTerminalOverridesTheDumbTermRefusalOnAPty(): void
+    {
+        $result = $this->runPhlixOnPty(['run'], 3.0, 'dumb', ['PHX_TERMINAL' => 'xterm-256color']);
+
+        $this->assertStringNotContainsString('needs a full-screen terminal', $result['stderr']);
+        $this->assertStringNotContainsString('needs a TTY', $result['stderr']);
+        if (!$result['timedOut']) {
+            $this->assertNotSame(2, $result['exitCode'], 'PHX_TERMINAL=xterm-256color is not a usage error');
+        }
+    }
+
+    /**
+     * The override cuts both ways: a basic PHX_TERMINAL imposes the refusal
+     * on an ambient capable TERM, and the label names the EFFECTIVE value —
+     * proof the gate reads the chain view, not raw getenv.
+     */
+    public function testPhxTerminalCanImposeTheRefusalOnACapableTerm(): void
+    {
+        $result = $this->runPhlixOnPty(['run'], 10.0, 'xterm-256color', ['PHX_TERMINAL' => 'dumb']);
+
+        $this->assertFalse($result['timedOut'], 'the imposed refusal must exit on its own');
+        $this->assertSame(2, $result['exitCode'], 'an imposed dumb TERM is a usage error');
+        $this->assertStringStartsWith(
+            'Error: phlix run needs a full-screen terminal (TERM=dumb)',
+            $result['stderr'],
+            'the refusal label names the effective (overridden) TERM',
+        );
+        $this->assertSame('', $result['tty'], 'nothing may be painted when the override refuses');
+    }
+
+    /**
+     * [S-shell-09 finding 043] the misparse guard: --force-color takes no
+     * value. The =-form fails loud (exit 2) on EVERY command — even a value
+     * that looks like a subcommand (help) must never reach its handler.
+     */
+    public function testForceColorFlagTakesNoValue(): void
+    {
+        $result = $this->runPhlix(['--force-color=help']);
+
+        $this->assertSame(2, $result['exitCode']);
+        $this->assertStringContainsString('takes no value', $result['stderr']);
+        $this->assertStringNotContainsString('phlix — Phlix console client', $result['stdout'], 'help must never run');
+    }
+
+    /**
      * Structural pin: the basic-TERM refusal sits AFTER both TTY guards (a
      * pipe keeps its historical "needs a TTY" message whatever TERM says)
-     * and consults Theme's single predicate, so the refusal and the colour
-     * arm can never disagree on what "basic" means.
+     * and consults the same cached Theme detection verdict the colour arm
+     * uses, so the refusal and suppression can never disagree. The vendor
+     * chain is the sole colour authority [finding 025] and the Style default
+     * profile installs at the real boot gate — bin/phlix, never src/App.php
+     * [finding 043].
      */
     public function testBasicTermRefusalFollowsTheTtyGuardsAndSharesThemesPredicate(): void
     {
@@ -615,9 +724,26 @@ final class BinPhlixTest extends TestCase
         $this->assertNotFalse($termAt, 'the run case must refuse via Theme::basicTerminal() (CON-16)');
         $this->assertLessThan($termAt, $stdoutAt, 'the TERM refusal must follow both TTY guards');
         $this->assertStringContainsString(
-            'return self::basicTerminal();',
-            (string) file_get_contents('src/Ui/Theme.php'),
-            'colorSuppressed() must delegate its TERM arm to the shared predicate',
+            'if (!$forceColor && Theme::basicTerminal()) {',
+            $src,
+            '--force-color must outrank the basic-TERM refusal [S-shell-09]',
+        );
+        $this->assertStringContainsString(
+            'Style::setDefaultProfile(Theme::detection()->toColorProfile());',
+            $src,
+            'the Style default profile installs at the real boot gate [finding 025]',
+        );
+
+        $themeSrc = (string) file_get_contents('src/Ui/Theme.php');
+        $this->assertStringContainsString(
+            'DetectionChain::detect(',
+            $themeSrc,
+            'Theme must route colour verdicts through the vendor chain [finding 025]',
+        );
+        $this->assertStringContainsString(
+            'public static function basicTerminal(): bool',
+            $themeSrc,
+            'the shared basic-TERM predicate survives as the run-gate arm',
         );
     }
 

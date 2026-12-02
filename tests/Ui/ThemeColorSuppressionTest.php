@@ -1,15 +1,23 @@
 <?php
 
 /**
- * M-CONSOLE-04 (review console__a11y item 5) — NO_COLOR and a basic TERM
- * ('dumb', unset, empty, or ncurses' 'unknown' — the CU-059 breadth) are
- * honoured by the theme's style factories: colour drops out of every emitter,
- * the structural attributes (bold, faint, reverse) stay, and Nocturne's zero-SGR
- * identity is what every suppressed surface renders as.
+ * M-CONSOLE-04 (review console__a11y item 5) + [S-shell-09] — the colour
+ * verdict is the vendor sugar-colorprofile DetectionChain run ONCE and cached
+ * in Theme::detection(): NO_COLOR, CLICOLOR, CLICOLOR_FORCE and FORCE_COLOR
+ * ride the canonical ladder, TERM=dumb stays suppression at the chain's own
+ * step 5, and the console keeps ONE add-on (ncurses' 'unknown'). The 043
+ * degrade law: an unset/empty TERM is no longer a suppression signal — the
+ * chain's ANSI fallback keeps colour, depth-limited.
+ *
+ * PHX_TERMINAL overrides TERM for the whole detection (colour + run-gate arm)
+ * and Theme::forceColor() pins chain step 1 — both are asserted here because
+ * both flow through the single cached verdict.
  *
  * The tests manipulate the process environment with putenv — the house env
- * doctrine's one true read (Theme::colorSuppressed consults exactly getenv()),
- * and every mutation is restored in tearDown so the suite never leaks state.
+ * doctrine's one true read — and clear every ladder-relevant variable in
+ * setUp so ambient COLORTERM/FORCE_COLOR (a developer tmux session must not
+ * decide an assertion) can never bleed in; Theme::resetDetection() drops the cached
+ * verdict whenever the map moves, and tearDown restores both env and cache.
  *
  * @copyright 2026 Joe Huss <detain@interserver.net>
  * @license   MIT
@@ -25,8 +33,36 @@ use PHPUnit\Framework\TestCase;
 
 final class ThemeColorSuppressionTest extends TestCase
 {
+    /**
+     * Every variable the chain ladder (or the console's PHX_TERMINAL knob)
+     * consults — the hermetic set this file owns.
+     */
+    private const LADDER_VARS = [
+        'CLICOLOR_FORCE',
+        'FORCE_COLOR',
+        'NO_COLOR',
+        'CLICOLOR',
+        'TERM',
+        'COLORTERM',
+        'TERM_PROGRAM',
+        'WT_SESSION',
+        'GOOGLE_CLOUD_SHELL',
+        'TMUX',
+        'STY',
+        'PHX_TERMINAL',
+    ];
+
     /** @var array<string, string|false> */
     private array $savedEnv = [];
+
+    protected function setUp(): void
+    {
+        foreach (self::LADDER_VARS as $variable) {
+            $this->setEnv($variable, null);
+        }
+
+        Theme::resetDetection();
+    }
 
     protected function tearDown(): void
     {
@@ -39,6 +75,7 @@ final class ThemeColorSuppressionTest extends TestCase
         }
 
         $this->savedEnv = [];
+        Theme::resetDetection();
     }
 
     private function setEnv(string $variable, ?string $value): void
@@ -49,11 +86,12 @@ final class ThemeColorSuppressionTest extends TestCase
 
         if ($value === null) {
             putenv($variable);
-
-            return;
+        } else {
+            putenv("{$variable}={$value}");
         }
 
-        putenv("{$variable}={$value}");
+        // The cached chain verdict must never serve a stale environment.
+        Theme::resetDetection();
     }
 
     /** @return iterable<string,array{Theme}> */
@@ -68,7 +106,6 @@ final class ThemeColorSuppressionTest extends TestCase
     #[DataProvider('colouredThemeProvider')]
     public function testWithoutSuppressionTheEmittersCarryColour(Theme $theme): void
     {
-        $this->setEnv('NO_COLOR', null);
         $this->setEnv('TERM', 'xterm-256color');
 
         self::assertFalse(Theme::colorSuppressed());
@@ -78,12 +115,13 @@ final class ThemeColorSuppressionTest extends TestCase
         self::assertNotNull($theme->avatarStyle(0)->getBackground(), 'avatars keep their field');
     }
 
-    // ---- NO_COLOR: presence disables ------------------------------------
+    // ---- NO_COLOR: presence disables (chain step 3) --------------------
 
     #[DataProvider('colouredThemeProvider')]
     public function testNoColorRendersChromeAsThePlainIdentity(Theme $theme): void
     {
         $this->setEnv('NO_COLOR', '1');
+        $this->setEnv('TERM', 'xterm-256color');
 
         self::assertTrue(Theme::colorSuppressed());
         self::assertSame(' Phlix ', $theme->brandStyle()->render(' Phlix '), 'brand: zero SGR');
@@ -94,6 +132,7 @@ final class ThemeColorSuppressionTest extends TestCase
     public function testNoColorKeepsWidgetAttributesAndDropsColours(Theme $theme): void
     {
         $this->setEnv('NO_COLOR', '1');
+        $this->setEnv('TERM', 'xterm-256color');
 
         $star = $theme->widgetStyle(Theme::ROLE_STAR);
         self::assertTrue($star->isBold(), 'emphasis survives suppression');
@@ -110,6 +149,7 @@ final class ThemeColorSuppressionTest extends TestCase
     public function testAnyNonEmptyNoColorValueDisablesIncludingZero(): void
     {
         $this->setEnv('NO_COLOR', '0');
+        $this->setEnv('TERM', 'xterm-256color');
 
         self::assertTrue(
             Theme::colorSuppressed(),
@@ -128,67 +168,182 @@ final class ThemeColorSuppressionTest extends TestCase
         );
     }
 
-    // ---- TERM=dumb: the classic line-mode terminal --------------------
+    public function testNoColorSuppressesEvenWithNoTermAtAll(): void
+    {
+        // [S-shell-09] step 3 outranks the 043 unset-TERM degrade: the
+        // explicit no-colour request is honoured whatever TERM (not) says.
+        $this->setEnv('NO_COLOR', '1');
+
+        self::assertTrue(Theme::colorSuppressed());
+        self::assertSame('env:NO_COLOR', Theme::colorSuppressionReason());
+    }
+
+    // ---- the CLICOLOR family the chain gains (finding 025) -------------
+
+    public function testClicolorZeroSuppressesColour(): void
+    {
+        $this->setEnv('CLICOLOR', '0');
+        $this->setEnv('TERM', 'xterm-256color');
+
+        self::assertTrue(Theme::colorSuppressed(), 'CLICOLOR=0 is the BSD "no colour please"');
+        self::assertSame('env:CLICOLOR=0', Theme::colorSuppressionReason());
+    }
+
+    public function testClicolorForceBeatsNoColorAndDumb(): void
+    {
+        // Chain step 1 overrides everything: "always NoTTY unless
+        // CLICOLOR_FORCE=1" is the documented upstream rule.
+        $this->setEnv('CLICOLOR_FORCE', '1');
+        $this->setEnv('NO_COLOR', '1');
+        $this->setEnv('TERM', 'dumb');
+
+        self::assertFalse(Theme::colorSuppressed());
+        self::assertSame('env:CLICOLOR_FORCE', Theme::detection()->source());
+    }
+
+    public function testForceColorNumericLevelsMapViaTheChain(): void
+    {
+        $this->setEnv('TERM', 'xterm-256color');
+
+        $this->setEnv('FORCE_COLOR', '2');
+        self::assertFalse(Theme::colorSuppressed(), 'FORCE_COLOR=2 → ansi256, colour keeps');
+
+        $this->setEnv('FORCE_COLOR', '0');
+        self::assertTrue(Theme::colorSuppressed(), 'FORCE_COLOR=0 is the pipenv "colour off"');
+        self::assertSame('env:FORCE_COLOR', Theme::colorSuppressionReason());
+    }
+
+    // ---- TERM=dumb: the classic line-mode terminal (chain step 5) -----
 
     public function testDumbTermSuppressesColour(): void
     {
-        $this->setEnv('NO_COLOR', null);
         $this->setEnv('TERM', 'dumb');
 
         self::assertTrue(Theme::colorSuppressed());
+        self::assertTrue(Theme::basicTerminal(), 'dumb still cannot address a screen');
 
         $theme = Theme::midnight();
         self::assertNull($theme->brandStyle()->getForeground());
         self::assertNull($theme->widgetStyle(Theme::ROLE_DANGER)->getForeground());
     }
 
-    // ---- basic-TERM breadth [review console__a11y #6 / CU-059] ---------
-    //
-    // 'dumb' was the only literal the arm honoured. A shell that never
-    // advertises a terminal type — TERM unset or empty, common in minimal
-    // containers and some tmux/screen misconfigs — or advertises ncurses'
-    // own fallback name 'unknown' is exactly as line-mode as 'dumb', yet
-    // used to receive the full truecolor SGR stream. The ncurses convention
-    // treats an unset TERM as the most basic terminal; so does the client.
-
-    public function testUnsetTermSuppressesColour(): void
+    public function testDumbTermStaysSuppressedAgainstAmbientTruecolorClaims(): void
     {
-        $this->setEnv('NO_COLOR', null);
-        $this->setEnv('TERM', null);
+        // Step 5 is checked BEFORE COLORTERM by the vendor ladder — a dumb
+        // terminal outranks a smuggled 24-bit advertisement.
+        $this->setEnv('TERM', 'dumb');
+        $this->setEnv('COLORTERM', 'truecolor');
 
-        self::assertTrue(
-            Theme::colorSuppressed(),
-            'TERM unset means "no terminal type advertised" — assume basic'
-        );
+        self::assertTrue(Theme::colorSuppressed());
+        self::assertSame('env:TERM=dumb', Theme::colorSuppressionReason());
     }
 
-    public function testEmptyTermSuppressesColour(): void
+    // ---- basic-TERM breadth → the 043 degrade split ---------------------
+    //
+    // 'unknown' stays suppressed as the console's own add-on (the chain
+    // grades it ordinary-ansi). unset/empty FLIPPED under S-shell-09: they
+    // degrade to the chain's safe ANSI fallback — colour survives — instead
+    // of the old hand-rolled "assume basic" suppression. The run-gate
+    // (Theme::basicTerminal) keeps them out of the REFUSE set for the same
+    // reason: a 16-colour stream is not escape garbage.
+
+    public function testUnsetTermDegradesInsteadOfSuppressing(): void
     {
-        $this->setEnv('NO_COLOR', null);
+        // setUp already cleared TERM — the hermetic unset arm.
+        self::assertFalse(
+            Theme::colorSuppressed(),
+            'TERM unset now resolves to the safe ANSI fallback (finding 043)'
+        );
+        self::assertFalse(Theme::basicTerminal(), 'unset TERM no longer refuses `phlix run`');
+        self::assertNotNull(Theme::midnight()->brandStyle()->getForeground(), 'degrade keeps colour');
+    }
+
+    public function testEmptyTermDegradesInsteadOfSuppressing(): void
+    {
         $this->setEnv('TERM', '');
 
-        self::assertTrue(Theme::colorSuppressed(), 'TERM= is as uninformative as TERM unset');
+        self::assertFalse(Theme::colorSuppressed(), 'TERM= rides the same ANSI degrade');
+        self::assertFalse(Theme::basicTerminal());
     }
 
     public function testUnknownTermSuppressesColour(): void
     {
-        $this->setEnv('NO_COLOR', null);
         $this->setEnv('TERM', 'unknown');
 
         self::assertTrue(
             Theme::colorSuppressed(),
-            "ncurses' own fallback name is a basic-terminal signal"
+            "ncurses' own fallback name is the console's chain add-on"
         );
+        self::assertTrue(Theme::basicTerminal(), "'unknown' still cannot address a screen");
+        self::assertSame('env:TERM=unknown', Theme::colorSuppressionReason());
     }
 
     public function testOrdinaryTermsDoNotTriggerTheDumbArm(): void
     {
-        $this->setEnv('NO_COLOR', null);
-
         foreach (['xterm-256color', 'screen-256color', 'alacritty', 'dumb-ish'] as $term) {
             $this->setEnv('TERM', $term);
             self::assertFalse(Theme::colorSuppressed(), "TERM={$term} must keep colour");
+            self::assertFalse(Theme::basicTerminal(), "TERM={$term} may address a screen");
         }
+    }
+
+    // ---- PHX_TERMINAL: the console override knob (finding 043) ---------
+
+    public function testPhxTerminalOverridesADumbTermForBothArms(): void
+    {
+        $this->setEnv('TERM', 'dumb');
+        $this->setEnv('PHX_TERMINAL', 'xterm-256color');
+
+        self::assertFalse(Theme::colorSuppressed(), 'the override rehabilitates colour');
+        self::assertFalse(Theme::basicTerminal(), 'and lifts the run refusal — one shared verdict');
+        self::assertSame('xterm-256color', Theme::detection()->term());
+    }
+
+    public function testPhxTerminalCanImposeBasicityOnACapableTerm(): void
+    {
+        $this->setEnv('TERM', 'xterm-256color');
+        $this->setEnv('PHX_TERMINAL', 'dumb');
+
+        self::assertTrue(Theme::colorSuppressed());
+        self::assertTrue(Theme::basicTerminal());
+        self::assertSame('env:TERM=dumb', Theme::colorSuppressionReason());
+    }
+
+    // ---- Theme::forceColor: the --force-color in-process seam ----------
+
+    public function testForceColorSeamPinsChainStepOne(): void
+    {
+        $this->setEnv('NO_COLOR', '1');
+        $this->setEnv('TERM', 'dumb');
+
+        self::assertTrue(Theme::colorSuppressed());
+
+        Theme::forceColor();
+        self::assertFalse(Theme::colorSuppressed(), '--force-color outranks the ladder');
+        self::assertSame('env:CLICOLOR_FORCE', Theme::detection()->source());
+    }
+
+    public function testForceColorDoesNotMutateTheRealEnvironment(): void
+    {
+        // Subprocesses must inherit the honest picture: the seam is a map
+        // injection into the cached detection, never a putenv.
+        Theme::forceColor();
+
+        self::assertFalse(getenv('CLICOLOR_FORCE'), 'the flag lives in Theme, not in env');
+    }
+
+    // ---- detection is cached once (finding 025) -------------------------
+
+    public function testDetectionIsResolvedOnceAndShared(): void
+    {
+        $this->setEnv('TERM', 'xterm-256color');
+
+        $first = Theme::detection();
+        putenv('TERM=dumb'); // deliberately bypassing setEnv: no reset
+        self::assertSame($first, Theme::detection(), 'one verdict per process until resetDetection');
+
+        Theme::resetDetection();
+        self::assertNotSame($first, Theme::detection(), 'resetDetection re-resolves from the moved env');
     }
 
     // ---- Nocturne stays the identity under suppression too -------------

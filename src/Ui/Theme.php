@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Ui;
 
 use InvalidArgumentException;
+use SugarCraft\ColorProfile\DetectionChain;
 use SugarCraft\Core\Util\Color;
 use SugarCraft\Style\Style;
 
@@ -32,16 +33,29 @@ use SugarCraft\Style\Style;
  * {@see Style::resolveProfile()} so a truecolor accent downgrades to 256 / ANSI
  * per the terminal's capability.
  *
- * ## Color suppression — NO_COLOR and a basic TERM
+ * ## Color suppression — the vendor detection chain (S-shell-09)
  *
- * A user who exports {@see colorSuppressed()} — `NO_COLOR` with any non-empty
- * value (the no-color.org convention: the mere presence disables, an empty
- * value does not), or a `TERM` that signals a basic terminal: unset, empty,
- * the literal `dumb`, or ncurses' fallback name `unknown` — gets COLOR-FREE
- * output from every styled surface here, regardless of theme.
- * Suppression is color-only, exactly as the two conventions specify: bold,
+ * The colour verdict is no longer hand-rolled env logic: {@see detection()}
+ * runs sugar-colorprofile's {@see DetectionChain} ONCE per process and caches
+ * the answer. The canonical ladder gains CLICOLOR / CLICOLOR_FORCE /
+ * FORCE_COLOR handling on top of the no-color.org `NO_COLOR` rule the client
+ * already honoured. {@see colorSuppressed()} reports chain levels `none` and
+ * `ascii` as colour-free, plus ONE console add-on the vendor ladder does not
+ * carry: ncurses' fallback name `TERM=unknown` (an uninformative terminal
+ * type is suppressed here exactly like `dumb` is by the chain itself).
+ * Suppression is color-only, exactly as the conventions specify: bold,
  * faint and reverse attributes survive, so emphasis and selection stay
  * visible on terminals that render color poorly or not at all.
+ *
+ * An unset/empty `TERM` NO LONGER suppresses: the chain resolves it to the
+ * safe ANSI (16-colour) fallback — colour survives, depth-limited — which is
+ * the degrade half of [S-shell-09]/finding 043. The full-window app's
+ * addressing check is separate and narrower now: {@see basicTerminal()} is
+ * the `bin/phlix run` refusal predicate only (`dumb`/`unknown` still cannot
+ * address a screen; unset/empty may try). `PHX_TERMINAL` overrides `TERM`
+ * for the whole detection (both arms — colour and run-gate — share the one
+ * cached verdict, so they can never disagree), and {@see forceColor()} is
+ * the in-process `--force-color` seam feeding chain step 1.
  *
  * ## Content-widget roles (M-CONSOLE-48)
  *
@@ -92,50 +106,167 @@ final readonly class Theme
     }
 
     /**
-     * Whether the process environment asks for color-free output: `NO_COLOR`
-     * set to any non-empty value (no-color.org: presence disables, an empty
-     * value does not), or `TERM` signalling a basic terminal — unset or
-     * empty (no terminal type was ever advertised: minimal containers,
-     * tmux/screen misconfigs; the ncurses convention treats this as the most
-     * basic terminal), the literal `dumb` (the classic line-mode terminal),
-     * or ncurses' own fallback name `unknown`.
-     *
-     * Read fresh per call — the same per-decision-snapshot posture the rest of
-     * the estate takes: a TUI process's environment does not change under it,
-     * and a memoised flag is one more stale state to test against. The house
-     * env doctrine (PosterLoader/DownloadService): getenv() is the one true
-     * process-environment read — putenv lands here; $_ENV only when
-     * variables_order says so.
+     * The colour-environment variables {@see DetectionChain} consults, read
+     * through the house env doctrine (getenv() is the one true process-
+     * environment read — PosterLoader/DownloadService) into the chain's
+     * hermetic map. A non-empty injected map is a COMPLETE replacement per
+     * the vendor Env rule, so this list is the full ladder vocabulary.
      */
-    public static function colorSuppressed(): bool
+    private const DETECTION_KEYS = [
+        'CLICOLOR_FORCE',
+        'FORCE_COLOR',
+        'NO_COLOR',
+        'CLICOLOR',
+        'TERM',
+        'COLORTERM',
+        'TERM_PROGRAM',
+        'WT_SESSION',
+        'GOOGLE_CLOUD_SHELL',
+        'TMUX',
+        'STY',
+    ];
+
+    /**
+     * The one mutable state in this readonly class: [cached chain verdict,
+     * --force-color flag]. Held in a by-ref static local (not a static
+     * property — a readonly class forbids default-valued statics outright).
+     *
+     * @return array{0: ?DetectionChain, 1: bool}
+     */
+    private static function &detectionState(): array
     {
-        $noColor = getenv('NO_COLOR');
+        static $state = [null, false];
 
-        if (is_string($noColor) && $noColor !== '') {
-            return true;
-        }
-
-        return self::basicTerminal();
+        return $state;
     }
 
     /**
-     * Whether `TERM` signals a basic terminal: unset or empty (no terminal
-     * type was ever advertised — the ncurses convention treats this as the
-     * most basic terminal), the literal `dumb` (the classic line-mode
-     * terminal), or ncurses' own fallback name `unknown`.
+     * Run the vendor detection ladder ONCE and cache it (finding 025's
+     * "call DetectionChain once, cache the verdict"). Every colour and
+     * run-gate question in the estate answers from this single object.
+     */
+    public static function detection(): DetectionChain
+    {
+        $state = &self::detectionState();
+
+        if ($state[0] instanceof DetectionChain) {
+            return $state[0];
+        }
+
+        $env = [];
+        foreach (self::DETECTION_KEYS as $key) {
+            $value = getenv($key);
+            if ($value !== false) {
+                $env[$key] = $value;
+            }
+        }
+
+        // TERM is ALWAYS present in the map — unset normalises to '' — which
+        // serves two laws at once: the house doctrine (getenv() is the one
+        // true read; a non-empty injected map is the chain's complete
+        // replacement, so a stale $_ENV snapshot can never leak in), and the
+        // 043 degrade identity (unset and empty are the same uninformative
+        // signal, both resolving to the safe ANSI fallback).
+        $env['TERM'] = getenv('TERM') ?: '';
+
+        // Console knob (finding 043): PHX_TERMINAL overrides TERM for the
+        // whole detection — the run-gate and the colour arm share it.
+        $termOverride = getenv('PHX_TERMINAL');
+        if (is_string($termOverride) && $termOverride !== '') {
+            $env['TERM'] = $termOverride;
+        }
+
+        // --force-color feeds chain step 1 without mutating the real
+        // environment (subprocesses must inherit the honest picture).
+        if ($state[1] === true) {
+            $env['CLICOLOR_FORCE'] = '1';
+        }
+
+        $chain = DetectionChain::detect($env);
+        $state[0] = $chain;
+
+        return $chain;
+    }
+
+    /**
+     * In-process seam for `phlix run --force-color`: pins chain step 1 for
+     * every subsequent verdict. Idempotent; clears the cache so a verdict
+     * taken before the flag is not served stale.
+     */
+    public static function forceColor(bool $forced = true): void
+    {
+        $state = &self::detectionState();
+        $state[1] = $forced;
+        $state[0] = null;
+    }
+
+    /**
+     * Test seam mirroring the vendor Probe::_reset() semantics (the name is
+     * PSR1-compliant here because src/ is inside the phpcs corpus): drops the
+     * cached verdict and the forced flag so a suite may re-arrange the
+     * environment between assertions without leaking either.
+     */
+    public static function resetDetection(): void
+    {
+        $state = &self::detectionState();
+        $state = [null, false];
+    }
+
+    /**
+     * Whether every styled surface here renders COLOR-FREE: the vendor chain
+     * answered `none` (NO_COLOR present, CLICOLOR=0, TERM=dumb, forced-off
+     * FORCE_COLOR) or `ascii` (no colour vocabulary at all), or the console
+     * add-on fires — ncurses' fallback name `TERM=unknown`, which the chain
+     * grades as ordinary-ansi but this client has always treated as basic.
      *
-     * One predicate, two consumers: {@see colorSuppressed()} drops colour on
-     * it, and `bin/phlix run` refuses to start the full-window app on it — a
-     * terminal that advertises no cursor addressing cannot interpret the
-     * renderer's alternate-screen / cursor-positioning stream, so colour
-     * suppression alone would still leave escape garbage on screen
-     * [review CON-16]. Same fresh getenv() read as colorSuppressed().
+     * Suppression is colour-only by law: bold, faint and reverse attributes
+     * survive (the class docblock; pinned by ThemeColorSuppressionTest).
+     */
+    public static function colorSuppressed(): bool
+    {
+        $chain = self::detection();
+
+        if ($chain->level() === DetectionChain::LEVEL_NONE || $chain->level() === DetectionChain::LEVEL_ASCII) {
+            return true;
+        }
+
+        return strtolower($chain->term()) === 'unknown';
+    }
+
+    /**
+     * Machine-readable reason for the current {@see colorSuppressed()}
+     * verdict — the chain's own source string ('env:NO_COLOR',
+     * 'env:TERM=dumb', 'env:CLICOLOR=0', 'env:FORCE_COLOR', ...) or the
+     * console add-on's 'env:TERM=unknown'. Doctor's colour line renders it;
+     * meaningful only while suppressed.
+     */
+    public static function colorSuppressionReason(): string
+    {
+        $chain = self::detection();
+
+        if ($chain->level() === DetectionChain::LEVEL_NONE || $chain->level() === DetectionChain::LEVEL_ASCII) {
+            return $chain->source();
+        }
+
+        return 'env:TERM=unknown';
+    }
+
+    /**
+     * Whether the detected terminal cannot ADDRESS a full-screen app: the
+     * literal `dumb` (line-mode) or ncurses' `unknown` fallback — read
+     * through {@see detection()}, so PHX_TERMINAL and --force-color apply
+     * here exactly as they do to the colour arm.
+     *
+     * This is the `bin/phlix run` refusal predicate (finding 043 narrowed
+     * it): an unset/empty TERM is NO LONGER a refusal — those degrades run
+     * on the chain's safe ANSI verdict instead of being locked out. Colour
+     * questions go to {@see colorSuppressed()}, never here.
      */
     public static function basicTerminal(): bool
     {
-        $term = getenv('TERM');
+        $term = strtolower(self::detection()->term());
 
-        return $term === false || $term === '' || $term === 'dumb' || $term === 'unknown';
+        return $term === 'dumb' || $term === 'unknown';
     }
 
     /**
