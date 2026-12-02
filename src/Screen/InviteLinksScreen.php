@@ -61,8 +61,11 @@ final class InviteLinksScreen implements Model, Breadcrumbed, Themed, Loadable, 
     use ResizesTo;
     use SelectsNext;
     use SelectsPrevious;
+    use RetriesFailedLoad;
 
     private const HINT = 'q/Esc  back      ↑↓  navigate      c  create      r  revoke';
+    /** Failed-load hint: names only keys the error state arms [CON-44]. */
+    private const ERROR_HINT = 'r  retry      Esc  back';
 
     /** @var list<array<string, mixed>> */
     private array $items = [];
@@ -149,7 +152,7 @@ final class InviteLinksScreen implements Model, Breadcrumbed, Themed, Loadable, 
         return Chrome::frame(
             'Invite Links',
             $this->body(),
-            self::HINT,
+            $this->error !== null ? self::ERROR_HINT : self::HINT,
             $this->cols,
             $this->rows,
             $this->crumbs,
@@ -212,6 +215,20 @@ final class InviteLinksScreen implements Model, Breadcrumbed, Themed, Loadable, 
             || ($msg->type === KeyType::Char && ($msg->rune === 'q' || $msg->rune === 'Q'))
         ) {
             return [$this, Cmd::send(new NavigateBackMsg())];
+        }
+
+        // 'r' retries a failed load [CON-44]: the error hint publishes it and the
+        // failed-list message promised it, so the arm must exist. Inert otherwise;
+        // modifier chords stay inert [M-CONSOLE-65]. In the healthy state 'r' stays
+        // the revoke key — an error frame has no list to revoke against.
+        if (
+            $this->error !== null
+            && $msg->type === KeyType::Char
+            && ($msg->rune === 'r' || $msg->rune === 'R')
+            && !$msg->ctrl
+            && !$msg->alt
+        ) {
+            return $this->retryLoad();
         }
 
         if ($msg->type === KeyType::Up || ($msg->type === KeyType::Char && $msg->rune === 'k')) {

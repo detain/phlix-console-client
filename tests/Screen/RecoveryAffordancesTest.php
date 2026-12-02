@@ -9,19 +9,26 @@ use Phlix\Console\Api\Dto\AuthUser;
 use Phlix\Console\Api\Hub\HubClient;
 use Phlix\Console\Media\PosterLoader;
 use Phlix\Console\Msg\BooksFailedMsg;
+use Phlix\Console\Msg\CollectionsFailedMsg;
 use Phlix\Console\Msg\FederationSharesFailedMsg;
+use Phlix\Console\Msg\InviteLinksFailedMsg;
 use Phlix\Console\Msg\LibrariesFailedMsg;
 use Phlix\Console\Msg\MusicFailedMsg;
+use Phlix\Console\Msg\PhotosFailedMsg;
 use Phlix\Console\Msg\SharedWithMeFailedMsg;
 use Phlix\Console\Screen\BooksScreen;
 use Phlix\Console\Screen\BrowseScreen;
+use Phlix\Console\Screen\CollectionsScreen;
 use Phlix\Console\Screen\FederationSharesScreen;
+use Phlix\Console\Screen\InviteLinksScreen;
 use Phlix\Console\Screen\MusicScreen;
+use Phlix\Console\Screen\PhotosScreen;
 use Phlix\Console\Screen\SharedWithMeScreen;
 use Phlix\Console\Store\BooksStore;
 use Phlix\Console\Store\LibrariesStore;
 use Phlix\Console\Store\MediaStore;
 use Phlix\Console\Store\MusicStore;
+use Phlix\Console\Store\PhotosStore;
 use SugarCraft\Image\Mosaic;
 use Phlix\Console\Screen\FavoritesScreen;
 use Phlix\Console\Screen\PlaylistsScreen;
@@ -69,9 +76,11 @@ final class RecoveryAffordancesTest extends TestCase
     }
 
     /**
-     * The other five screens that publish a retry/refresh hint over a failed
+     * The other eight screens that publish a retry/refresh hint over a failed
      * load [CON-S28]: each is driven into the error state through its real
-     * failure Msg, its frame names the key, and the key re-fetches.
+     * failure Msg, its frame names the key, and the key re-fetches. The paged
+     * gallery/table trio (photos/collections/invite-links) joined with
+     * screens-020 — their error frames used to be dead ends.
      *
      * @return iterable<string, array{object, string, string}>
      */
@@ -89,6 +98,21 @@ final class RecoveryAffordancesTest extends TestCase
 
         [$music] = (new MusicScreen(new MusicStore($api)))->update(new MusicFailedMsg($boom));
         yield 'music' => [$music, 'r  retry', 'r'];
+
+        [$photos] = (new PhotosScreen(
+            new PhotosStore($api),
+            new PosterLoader(Mosaic::halfBlock()),
+            'https://srv',
+            'lib-photos',
+            'Photos',
+        ))->update(new PhotosFailedMsg($boom));
+        yield 'photos' => [$photos, 'r  retry', 'r'];
+
+        [$collections] = (new CollectionsScreen($api))->update(new CollectionsFailedMsg($boom));
+        yield 'collections' => [$collections, 'r  retry', 'r'];
+
+        [$invites] = (new InviteLinksScreen($hub))->update(new InviteLinksFailedMsg($boom));
+        yield 'invite links' => [$invites, 'r  retry', 'r'];
 
         [$books] = (new BooksScreen(
             new BooksStore($api),

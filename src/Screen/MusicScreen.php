@@ -81,6 +81,15 @@ final class MusicScreen implements Breadcrumbed, Themed, Loadable, Shimmering
     private int $generation = 0;
     /** @var array{0:int,1:int} the last absolute window requested (dedups fetches) */
     private array $requestedRange;
+    /**
+     * @var array{0:int,1:int} the window requested before the current one —
+     * the rewind target when a scroll page fails [review console__screens-020]
+     */
+    private array $rewindTarget = [0, 0];
+    /** @var array{0:int,1:int}|null the failed scroll window awaiting an 'r' retry (null: nothing queued) */
+    private ?array $retryWindow = null;
+    /** @var ?string reason of a scroll-page failure shown over the loaded table (the partial-error state) */
+    private ?string $partialError = null;
     /** @var list<string> */
     private array $crumbs = [];
 
@@ -110,7 +119,7 @@ final class MusicScreen implements Breadcrumbed, Themed, Loadable, Shimmering
             return $this->onRange($msg->range, $msg->generation);
         }
         if ($msg instanceof MusicFailedMsg) {
-            return [$this->withError($msg->reason), null];
+            return $this->onFailed($msg);
         }
 
         return [$this, null];
@@ -134,8 +143,15 @@ final class MusicScreen implements Breadcrumbed, Themed, Loadable, Shimmering
         }
 
         $count = $this->total > 0 ? $this->total : count($this->albums);
+        $hint = self::HINT . Table::positionIndicator($count, $this->selected);
 
-        return self::HINT . Table::positionIndicator($count, $this->selected);
+        if ($this->partialError !== null) {
+            // Load-more failed over the kept table: the reason rides the hint
+            // line (Chrome::fitHint already width-manages it) [screens-020].
+            $hint .= '   ·   ' . $this->partialError . ($this->retryWindow !== null ? ' — press r to retry' : '');
+        }
+
+        return $hint;
     }
 
     // ---- input ---------------------------------------------------------
@@ -146,14 +162,10 @@ final class MusicScreen implements Breadcrumbed, Themed, Loadable, Shimmering
         if ($msg->type === KeyType::Escape || ($msg->type === KeyType::Char && $msg->rune === 'q')) {
             return [$this, Cmd::send(new NavigateBackMsg())];
         }
-        if ($this->error !== null && $msg->type === KeyType::Char && ($msg->rune === 'r' || $msg->rune === 'R')) {
-            // Failed load: 'r' is the retry the error hint publishes [CON-44].
-            $next = clone $this;
-            $next->error = null;
-            $next->loaded = false;
-            $next->requestedRange = [0, $this->initialWindowEnd()];
-
-            return [$next, $this->init()];
+        if ($this->isRetryKey($msg)) {
+            // Failed load: 'r' is the retry the error hint publishes [CON-44];
+            // bare 'r' only — modifier chords stay inert here [M-CONSOLE-65].
+            return $this->error !== null ? $this->retryWholeFrame() : $this->retryHole();
         }
         if ($msg->type === KeyType::Enter) {
             $album = $this->albums[$this->selected] ?? null;
@@ -170,6 +182,83 @@ final class MusicScreen implements Breadcrumbed, Themed, Loadable, Shimmering
         }
 
         return [$this, null];
+    }
+
+    /**
+     * Load-more failure over an already-loaded table keeps the table and
+     * discloses the reason inline [screens-020]; only a never-loaded screen
+     * falls to the whole-frame error. Messages here are untagged — always the
+     * current dispatch (this screen is its range's sole producer) — so the
+     * failed window is queued and the dedup range rewinds to its predecessor.
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function onFailed(MusicFailedMsg $msg): array
+    {
+        if (!$this->loaded) {
+            return [$this->withError($msg->reason), null];
+        }
+
+        $next = clone $this;
+        $next->partialError = $msg->reason;
+        $next->retryWindow = $this->requestedRange;
+        $next->requestedRange = $this->rewindTarget;
+
+        return [$next, null];
+    }
+
+    /**
+     * True when a key press is the bare retry rune ('r'/'R', no modifiers —
+     * chords stay inert [M-CONSOLE-65]) AND a failure is actionable: the
+     * whole-frame error, or the partial state with a queued window.
+     */
+    private function isRetryKey(KeyMsg $msg): bool
+    {
+        return $msg->type === KeyType::Char
+            && !$msg->ctrl
+            && !$msg->alt
+            && ($msg->rune === 'r' || $msg->rune === 'R')
+            && ($this->error !== null || ($this->partialError !== null && $this->retryWindow !== null));
+    }
+
+    /**
+     * 'r' on the whole-frame error: re-issue the first window from scratch.
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function retryWholeFrame(): array
+    {
+        $next = clone $this;
+        $next->error = null;
+        $next->loaded = false;
+        $next->partialError = null;
+        $next->retryWindow = null;
+        $next->rewindTarget = [0, 0];
+        $next->requestedRange = [0, $this->initialWindowEnd()];
+
+        return [$next, $this->init()];
+    }
+
+    /**
+     * 'r' in the partial-error state: refetch exactly the window that failed,
+     * re-advancing the dedup range over it while the retry is in flight. The
+     * disclosure clears at dispatch; a repeat failure re-paints it.
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function retryHole(): array
+    {
+        if ($this->retryWindow === null) {
+            return [$this, null];
+        }
+
+        [$start, $end] = $this->retryWindow;
+        $next = clone $this;
+        $next->partialError = null;
+        $next->retryWindow = null;
+        $next->requestedRange = [$start, $end];
+
+        return [$next, $this->fetchRange($start, $end)];
     }
 
     /**
@@ -195,8 +284,11 @@ final class MusicScreen implements Breadcrumbed, Themed, Loadable, Shimmering
         $cmds = [];
         if ($nextSelected < $next->requestedRange[0] || $nextSelected > $next->requestedRange[1]) {
             $fetchEnd = min($count - 1, $nextSelected + $this->fetchAhead());
-            $cmds[] = $this->fetchRange($nextSelected - $this->fetchAhead(), $fetchEnd);
-            $next->requestedRange = [$nextSelected - $this->fetchAhead(), $fetchEnd];
+            $window = [$nextSelected - $this->fetchAhead(), $fetchEnd];
+            $cmds[] = $this->fetchRange($window[0], $window[1]);
+            // The window this dispatch replaces is the rewind target if it fails [screens-020].
+            $next->rewindTarget = $window === $this->requestedRange ? $this->rewindTarget : $this->requestedRange;
+            $next->requestedRange = $window;
         }
 
         return [$next, $cmds === [] ? null : Cmd::batch(...$cmds)];
@@ -234,6 +326,8 @@ final class MusicScreen implements Breadcrumbed, Themed, Loadable, Shimmering
         $next->total = $range->total;
         $next->loaded = true;
         $next->error = null;
+        $next->partialError = null;
+        $next->retryWindow = null;
 
         // Clamp selection to valid range.
         $count = $range->total > 0 ? $range->total : count($next->albums);
@@ -386,5 +480,23 @@ final class MusicScreen implements Breadcrumbed, Themed, Loadable, Shimmering
     public function albumsByIndex(): array
     {
         return $this->albums;
+    }
+
+    /** @return array{0:int,1:int} the dedup window currently requested */
+    public function requestedRange(): array
+    {
+        return $this->requestedRange;
+    }
+
+    /** @return array{0:int,1:int}|null the failed scroll window awaiting 'r' */
+    public function retryWindow(): ?array
+    {
+        return $this->retryWindow;
+    }
+
+    /** Reason of the scroll-page failure shown over the loaded table (null: none). */
+    public function partialError(): ?string
+    {
+        return $this->partialError;
     }
 }

@@ -14,6 +14,7 @@ use Phlix\Console\Msg\PhotoRangeLoadedMsg;
 use Phlix\Console\Msg\PhotosFailedMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Screen\PhotosScreen;
+use Phlix\Console\Store\PhotoRange;
 use Phlix\Console\Store\PhotosStore;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
@@ -295,6 +296,100 @@ final class PhotosScreenTest extends TestCase
 
         self::assertStringContainsString('Could not load this library.', $next->view());
         self::assertStringContainsString('Could not load this library.', (string) $next->error());
+    }
+
+    // ---- load-more failure model [review console__screens-020] ----------
+
+    /**
+     * Load two albums against a huge total, scroll the cursor out of the
+     * loaded window (arming a page fetch over a pending transport), then fail
+     * that page: returns [armed-screen, failed-window, partial-state].
+     *
+     * @return array{PhotosScreen, array{0:int,1:int}, PhotosScreen}
+     */
+    private function partialPhotosState(): array
+    {
+        $a0 = new PhotoAlbum('a0', '2026-06-01', 3, null, []);
+        $a1 = new PhotoAlbum('a1', '2026-06-02', 3, null, []);
+        $screen = $this->screenWith((new FakeTransport())->pending());
+
+        [$loaded] = $screen->update(new PhotoRangeLoadedMsg(new PhotoRange([0 => $a0, 1 => $a1], 5000), 0));
+        [$stepped] = $loaded->update(new KeyMsg(KeyType::Right));
+        [$armed, $fetchCmd] = $stepped->update(new KeyMsg(KeyType::Right));
+        self::assertNotNull($fetchCmd, 'scrolling past the loaded window arms a page fetch');
+        $failedWindow = $armed->requestedRange();
+
+        [$partial] = $armed->update(new PhotosFailedMsg('Could not load more albums.'));
+
+        return [$armed, $failedWindow, $partial];
+    }
+
+    public function testScrollFailureKeepsTheGridAndDisclosesTheHole(): void
+    {
+        [, $failedWindow, $partial] = $this->partialPhotosState();
+
+        self::assertNull($partial->error(), 'a load-more failure never becomes the whole-frame error');
+        self::assertTrue($partial->isLoaded());
+
+        $view = $partial->view();
+        self::assertStringContainsString('5000 albums', $view, 'the loaded count line is kept, not an error frame');
+        self::assertStringNotContainsString('r  retry', $view, 'the whole-frame error hint never shows here');
+        self::assertStringContainsString('Could not load more albums.', $view);
+        self::assertStringContainsString('press r to retry', $view);
+
+        self::assertSame('Could not load more albums.', $partial->partialError());
+        self::assertSame($failedWindow, $partial->retryWindow(), 'the failed window is queued for r');
+        self::assertSame([0, 1], $partial->requestedRange(), 'the dedup window rewinds over the hole');
+    }
+
+    public function testBareRRefetchesTheFailedWindowAndClearsTheDisclosure(): void
+    {
+        [, $failedWindow, $partial] = $this->partialPhotosState();
+
+        [$retried, $cmd] = $partial->update(new KeyMsg(KeyType::Char, 'r'));
+
+        self::assertNotNull($cmd, "'r' re-issues exactly the failed window");
+        self::assertNull($retried->partialError(), 'the disclosure clears at dispatch');
+        self::assertNull($retried->retryWindow());
+        self::assertSame($failedWindow, $retried->requestedRange());
+        self::assertStringNotContainsString('press r to retry', $retried->view());
+    }
+
+    public function testWholeFrameErrorPublishesRetryAndBareRReissues(): void
+    {
+        [$errored] = $this->screenWith(new FakeTransport())->update(new PhotosFailedMsg('boom'));
+
+        $view = $errored->view();
+        self::assertStringContainsString('r  retry', $view);
+        self::assertStringContainsString('Press r to retry.', $view);
+
+        [$retried, $cmd] = $errored->update(new KeyMsg(KeyType::Char, 'r'));
+        self::assertNotNull($cmd);
+        self::assertNull($retried->error());
+        self::assertTrue($retried->isLoading(), 'the retry re-runs the first window from scratch');
+    }
+
+    public function testRetryArmsIgnoreModifierChords(): void
+    {
+        [, , $partial] = $this->partialPhotosState();
+        [$errored] = $this->screenWith(new FakeTransport())->update(new PhotosFailedMsg('boom'));
+
+        foreach ([['ctrl', ['ctrl' => true]], ['alt', ['alt' => true]]] as [$name, $flags]) {
+            [$kept, $cmd] = $partial->update(new KeyMsg(KeyType::Char, 'r', ...$flags));
+            self::assertNull($cmd, "{$name}-r must not fire the hole retry");
+            self::assertSame($partial, $kept);
+
+            [$still, $cmd] = $errored->update(new KeyMsg(KeyType::Char, 'r', ...$flags));
+            self::assertNull($cmd, "{$name}-r must not fire the whole-frame retry");
+            self::assertSame($errored, $still);
+        }
+    }
+
+    public function testHealthyGridIgnoresBareR(): void
+    {
+        [$same, $cmd] = $this->loadedScreen(30)->update(new KeyMsg(KeyType::Char, 'r'));
+
+        self::assertNull($cmd, "'r' is inert while no failure is on screen");
     }
 
     public function testResizeReflowsTheGridAndKeepsRendering(): void

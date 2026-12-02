@@ -171,6 +171,100 @@ final class MusicScreenTest extends TestCase
         self::assertStringContainsString("Could not load more albums.", (string) $failed->error());
     }
 
+    // ---- load-more failure model [review console__screens-020] ----------
+
+    /**
+     * Two albums against a huge total, step the cursor out of the loaded
+     * window (arming a page fetch over a pending transport), then fail that
+     * page: returns [failed-window, partial-state].
+     *
+     * @return array{array{0:int,1:int}, MusicScreen}
+     */
+    private function partialMusicState(): array
+    {
+        $album = new Album('Abbey Road', 'The Beatles', 1969, 17, []);
+        $screen = $this->screenWith((new FakeTransport())->pending());
+
+        [$loaded] = $screen->update(new MusicRangeLoadedMsg(new MusicRange([0 => $album, 1 => $album], 5000), 0));
+        [$stepped] = $loaded->update(new KeyMsg(KeyType::Down));
+        [$armed, $fetchCmd] = $stepped->update(new KeyMsg(KeyType::Down)); // cursor 2 sits outside [0, 1]
+        self::assertNotNull($fetchCmd, 'scrolling past the loaded window arms a page fetch');
+        $failedWindow = $armed->requestedRange();
+
+        [$partial] = $armed->update(new MusicFailedMsg('Could not load more albums.'));
+
+        return [$failedWindow, $partial];
+    }
+
+    public function testScrollFailureKeepsTheTableAndDisclosesTheHole(): void
+    {
+        [$failedWindow, $partial] = $this->partialMusicState();
+
+        self::assertNull($partial->error(), 'a load-more failure never becomes the whole-frame error');
+        self::assertTrue($partial->isLoaded());
+
+        $view = $partial->view();
+        self::assertStringContainsString('Abbey Road', $view, 'the loaded table is kept');
+        self::assertStringNotContainsString('r  retry      Esc  back', $view, 'the whole-frame error hint never shows here');
+        self::assertStringContainsString('Could not load more albums.', $view);
+        self::assertStringContainsString('press r to retry', $view, 'the disclosure rides the hint line');
+
+        self::assertSame('Could not load more albums.', $partial->partialError());
+        self::assertSame($failedWindow, $partial->retryWindow(), 'the failed window is queued for r');
+        self::assertSame([0, 1], $partial->requestedRange(), 'the dedup window rewinds over the hole');
+    }
+
+    public function testBareRRefetchesTheFailedWindowAndClearsTheDisclosure(): void
+    {
+        [$failedWindow, $partial] = $this->partialMusicState();
+
+        [$retried, $cmd] = $partial->update(new KeyMsg(KeyType::Char, 'r'));
+
+        self::assertNotNull($cmd, "'r' re-issues exactly the failed window");
+        self::assertNull($retried->partialError(), 'the disclosure clears at dispatch');
+        self::assertNull($retried->retryWindow());
+        self::assertSame($failedWindow, $retried->requestedRange());
+    }
+
+    public function testWholeFrameErrorRetryReissuesFirstWindow(): void
+    {
+        $transport = (new FakeTransport())->fail(new \RuntimeException('boom'));
+        [$errored] = $this->screenWith($transport)->update(new MusicFailedMsg('Could not load more albums.'));
+
+        [$retried, $cmd] = $errored->update(new KeyMsg(KeyType::Char, 'R'));
+
+        self::assertNotNull($cmd, 'the whole-frame retry re-runs the first window');
+        self::assertNull($retried->error());
+        self::assertTrue($retried->isLoading());
+    }
+
+    public function testRetryArmsIgnoreModifierChords(): void
+    {
+        [, $partial] = $this->partialMusicState();
+        [$errored] = $this->screenWith(new FakeTransport())->update(new MusicFailedMsg('boom'));
+
+        foreach ([['ctrl', ['ctrl' => true]], ['alt', ['alt' => true]]] as [$name, $flags]) {
+            [$kept, $cmd] = $partial->update(new KeyMsg(KeyType::Char, 'r', ...$flags));
+            self::assertNull($cmd, "{$name}-r must not fire the hole retry");
+            self::assertSame($partial, $kept);
+
+            [$still, $cmd] = $errored->update(new KeyMsg(KeyType::Char, 'r', ...$flags));
+            self::assertNull($cmd, "{$name}-r must not fire the whole-frame retry");
+            self::assertSame($errored, $still);
+        }
+    }
+
+    public function testHealthyTableIgnoresBareR(): void
+    {
+        $album = new Album('Abbey Road', 'The Beatles', 1969, 17, []);
+        [$loaded] = $this->screenWith(new FakeTransport())
+            ->update(new MusicRangeLoadedMsg(new MusicRange([0 => $album], 1), 0));
+
+        [, $cmd] = $loaded->update(new KeyMsg(KeyType::Char, 'r'));
+
+        self::assertNull($cmd, "'r' is inert while no failure is on screen");
+    }
+
     public function testAuthErrorBecomesSessionExpired(): void
     {
         $transport = (new FakeTransport())->json(401, ['error' => 'unauthorized']);

@@ -25,6 +25,7 @@ use Phlix\Console\Store\PhotoRange;
 use Phlix\Console\Store\PhotosStore;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\Skeleton;
+use Phlix\Console\Ui\Truncate;
 use SugarCraft\Core\Cmd;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
@@ -65,6 +66,8 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
     private const OVERSCAN = 1;
     private const PAGE_LIMIT = 100;
     private const HINT = '↑↓←→  move      ⏎  open      Esc  back';
+    /** Failed-load hint: names only keys the error state arms [CON-44]. */
+    private const ERROR_HINT = 'r  retry      Esc  back';
     private const LOAD_MORE_FAILED = "Could not load more albums.";
 
     private PosterGrid $grid;
@@ -80,6 +83,15 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
     private int $generation = 0;
     /** @var array{0:int,1:int} the last absolute window requested (dedups fetches) */
     private array $requestedRange;
+    /**
+     * @var array{0:int,1:int} the window requested before the current one —
+     * the rewind target when a scroll page fails [review console__screens-020]
+     */
+    private array $rewindTarget = [0, 0];
+    /** @var array{0:int,1:int}|null the failed scroll window awaiting an 'r' retry (null: nothing queued) */
+    private ?array $retryWindow = null;
+    /** @var ?string reason of a scroll-page failure shown over the loaded grid (the partial-error state) */
+    private ?string $partialError = null;
     /** @var list<string> */
     private array $crumbs = [];
 
@@ -124,7 +136,7 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
             return [$this->onPoster($msg->index, $msg->ansi), null];
         }
         if ($msg instanceof PhotosFailedMsg) {
-            return [$this->withError($msg->reason), null];
+            return $this->onFailed($msg);
         }
 
         return [$this, null];
@@ -133,7 +145,12 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
     public function view(): string
     {
         if ($this->error !== null) {
-            return Chrome::frame($this->name, "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()), self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+            // Whole-frame error: the hint names the armed keys and the body
+            // publishes the retry arm right under the reason [review
+            // console__screens-020, mirrors S-screens-10's SearchScreen].
+            $body = "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n  Press r to retry.";
+
+            return Chrome::frame($this->name, $body, self::ERROR_HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
         if (!$this->loaded) {
@@ -152,6 +169,15 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
             $header = $total . ' albums   ·   ' . ($this->grid->cursorIndex() + 1) . '/' . $total;
         }
 
+        // Partial-error state [review console__screens-020]: a failed scroll
+        // page keeps the grid and rides the header line (budget cols - 4, the
+        // S-screens-10 disclosure law) instead of replacing the whole body;
+        // the retry note only rides along when a window is actually queued.
+        if ($this->partialError !== null) {
+            $note = $this->partialError . ($this->retryWindow !== null ? ' — press r to retry' : '');
+            $header = Truncate::withEllipsis($header . '   ·   ' . $note, $this->cols - 4);
+        }
+
         $body = $header . "\n\n" . $this->grid->render(true);
 
         return Chrome::frame($this->name, $body, self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
@@ -164,6 +190,9 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
     {
         if ($msg->type === KeyType::Escape) {
             return [$this, Cmd::send(new NavigateBackMsg())];
+        }
+        if ($this->isRetryKey($msg)) {
+            return $this->error !== null ? $this->retryWholeFrame() : $this->retryHole();
         }
         if ($msg->type === KeyType::Enter) {
             $album = $this->albums[$this->selected] ?? null;
@@ -190,6 +219,86 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         }
 
         return $this->afterGridChange($grid);
+    }
+
+    /**
+     * A load failure landed. Before the first page arrives there is nothing to
+     * keep, so the whole body becomes the error frame; afterwards the grid
+     * stays live and the failure surfaces as the partial-error state — with
+     * the dedup window REWOUND so the hole is refetchable by scrolling, and
+     * its exact window remembered for 'r' [review console__screens-020].
+     *
+     * The failure Msg is untagged (no window travels with it) and this screen
+     * is its only producer, so it is taken as the current dispatch's failure.
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function onFailed(PhotosFailedMsg $msg): array
+    {
+        if (!$this->loaded) {
+            return [$this->withError($msg->reason), null];
+        }
+
+        $next = clone $this;
+        $next->partialError = $msg->reason;
+        $next->retryWindow = $this->requestedRange;
+        $next->requestedRange = $this->rewindTarget;
+
+        return [$next, null];
+    }
+
+    /**
+     * True when a key press is the bare retry rune ('r'/'R', no modifiers —
+     * chords stay inert [M-CONSOLE-65]) AND a failure is actionable: the
+     * whole-frame error, or the partial state with a queued window.
+     */
+    private function isRetryKey(KeyMsg $msg): bool
+    {
+        return $msg->type === KeyType::Char
+            && !$msg->ctrl
+            && !$msg->alt
+            && ($msg->rune === 'r' || $msg->rune === 'R')
+            && ($this->error !== null || ($this->partialError !== null && $this->retryWindow !== null));
+    }
+
+    /**
+     * 'r' on the whole-frame error: re-issue the first window from scratch.
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function retryWholeFrame(): array
+    {
+        $next = clone $this;
+        $next->error = null;
+        $next->loaded = false;
+        $next->partialError = null;
+        $next->retryWindow = null;
+        $next->rewindTarget = [0, 0];
+        $next->requestedRange = [0, $this->initialWindowEnd()];
+
+        return [$next, $this->init()];
+    }
+
+    /**
+     * 'r' in the partial-error state: refetch exactly the window that failed,
+     * re-advancing the dedup range over it while the retry is in flight. The
+     * disclosure clears at dispatch; a repeat failure re-paints it.
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function retryHole(): array
+    {
+        if ($this->retryWindow === null) {
+            return [$this, null];
+        }
+
+        [$start, $end] = $this->retryWindow;
+        $next = clone $this;
+        $next->partialError = null;
+        $next->retryWindow = null;
+        $next->requestedRange = [$start, $end];
+
+        return [$next, $this->fetchRange($start, $end)];
     }
 
     /** @return array{self, ?\Closure} */
@@ -228,6 +337,8 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         $next->total = $range->total;
         $next->loaded = true;
         $next->error = null;
+        $next->partialError = null;   // data on the wire: the partial disclosure is stale
+        $next->retryWindow = null;    // ...and the queued hole (refetched or refetchable by scroll)
 
         // Clamp selection to valid range.
         $count = $range->total > 0 ? $range->total : count($next->albums);
@@ -296,6 +407,13 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
             $fetchStart = max(0, $cursor - $fetchBehind);
             $fetchEnd = min($count - 1, $cursor + $fetchAhead);
             $cmds[] = $this->fetchRange($fetchStart, $fetchEnd);
+            // The window we are replacing becomes the rewind target for the
+            // next failure — unless we are only re-requesting it (the retry
+            // hole's own window), in which case the old target still holds
+            // [review console__screens-020, the S-screens-10 dispatch law].
+            $next->rewindTarget = [$fetchStart, $fetchEnd] === $this->requestedRange
+                ? $this->rewindTarget
+                : $this->requestedRange;
             $next->requestedRange = [$fetchStart, $fetchEnd];
         }
 
@@ -450,5 +568,23 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
     public function albums(): array
     {
         return $this->albums;
+    }
+
+    /** @return array{0:int,1:int} the dedup window currently requested */
+    public function requestedRange(): array
+    {
+        return $this->requestedRange;
+    }
+
+    /** @return array{0:int,1:int}|null the failed scroll window awaiting 'r' */
+    public function retryWindow(): ?array
+    {
+        return $this->retryWindow;
+    }
+
+    /** Reason of the scroll-page failure shown over the loaded grid (null: none). */
+    public function partialError(): ?string
+    {
+        return $this->partialError;
     }
 }

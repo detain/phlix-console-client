@@ -46,8 +46,11 @@ final class CollectionsScreen implements Model, Teardownable, Breadcrumbed, Them
     use SelectsNext;
     use SelectsPrevious;
     use WindowedList;
+    use RetriesFailedLoad;
 
     private const HINT = 'q  back      ↑↓  navigate      ⏎  open      a/r  web only      d  delete';
+    /** Failed-load hint: names only keys the error state arms [CON-44]. */
+    private const ERROR_HINT = 'r  retry      Esc  back';
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const LOAD_FAILED = 'Could not load the collections.';
     private const ADD_ITEM_NOT_IMPLEMENTED = 'Item add/remove happens on the server web portal — not in the console.';
@@ -138,7 +141,7 @@ final class CollectionsScreen implements Model, Teardownable, Breadcrumbed, Them
         return Chrome::frame(
             'Collections',
             $this->body(),
-            self::HINT,
+            $this->error !== null ? self::ERROR_HINT : self::HINT,
             $this->cols,
             $this->rows,
             $this->crumbs,
@@ -159,6 +162,18 @@ final class CollectionsScreen implements Model, Teardownable, Breadcrumbed, Them
             || ($msg->type === KeyType::Char && ($msg->rune === 'q' || $msg->rune === 'Q'))
         ) {
             return [$this, Cmd::send(new NavigateBackMsg())];
+        }
+
+        // 'r' retries a failed load [CON-44]: the error hint publishes it, so the
+        // arm must exist. Inert otherwise; modifier chords stay inert [M-CONSOLE-65].
+        if (
+            $this->error !== null
+            && $msg->type === KeyType::Char
+            && ($msg->rune === 'r' || $msg->rune === 'R')
+            && !$msg->ctrl
+            && !$msg->alt
+        ) {
+            return $this->retryLoad();
         }
 
         if ($msg->type === KeyType::Up || ($msg->type === KeyType::Char && $msg->rune === 'k')) {
