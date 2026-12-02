@@ -17,7 +17,10 @@ use Phlix\Console\Config\Config;
 use Phlix\Console\Config\ServerEntry;
 use Phlix\Console\Config\TokenStore;
 use Phlix\Console\Media\PosterLoader;
+use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Msg\SwitchServerMsg;
+use Phlix\Console\Route;
+use Phlix\Console\Screen\Teardownable;
 use Phlix\Console\Store\AuthStore;
 use Phlix\Console\Store\AudiobooksStore;
 use Phlix\Console\Store\BooksStore;
@@ -31,6 +34,8 @@ use Phlix\Console\Store\PhotosStore;
 use Phlix\Console\Tests\Support\DeferredTransport;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use SugarCraft\Core\Model;
+use SugarCraft\Core\Msg;
 use SugarCraft\Image\Mosaic;
 
 /**
@@ -299,5 +304,80 @@ final class ServerSwitchInvalidationTest extends TestCase
         $load($store);
         self::assertSame(2, $transport->requestCount(), $class.': the switch drops the cached page, so it refetches');
         self::assertStringStartsWith('https://two.example', $transport->requests[1]['url'], $class.': the refetch is addressed to the new server');
+    }
+
+    public function testSwitchingToAnUnknownServerKeepsTheStackAndOnlyToasts(): void
+    {
+        // [finding console-shell-030] The refusal arm used to return an EMPTY
+        // stack, pushing the App onto no screen at all — a typo'd or stale server
+        // id blanked the live session. It must stay a toast-only refusal: the
+        // screen the user is standing on survives, nothing is torn down, and no
+        // request fires against any server.
+        $transport = new DeferredTransport();
+        $api = new ApiClient('https://one.example', $transport);
+        $config = new Config(
+            servers: [
+                new ServerEntry(id: 's1', label: 'One', url: 'https://one.example'),
+                new ServerEntry(id: 's2', label: 'Two', url: 'https://two.example'),
+            ],
+            activeServerId: 's1',
+        );
+        $screen = new SwitchProbeScreen();
+        $app = new App(
+            $config,
+            new AuthStore($api, TokenStore::default()),
+            $api,
+            new LibrariesStore($api, 60.0, static fn (): float => 1000.0),
+            new MediaStore($api, 60.0, static fn (): float => 1000.0),
+            new PosterLoader(Mosaic::halfBlock()),
+            [['route' => Route::Browse, 'screen' => $screen]],
+        );
+
+        self::assertSame(1, $app->stackDepth(), 'precondition — one frame is on the stack');
+
+        [$kept, $cmd] = $app->update(new SwitchServerMsg('no-such-server'));
+
+        self::assertSame(1, $kept->stackDepth(), 'an unknown server does not wipe the stack');
+        self::assertSame($screen, $kept->screen(), 'the screen the user was on survives untouched');
+        self::assertNotNull($cmd, 'the refusal is surfaced as a toast');
+        $toast = $cmd();
+        self::assertInstanceOf(ShowToastMsg::class, $toast);
+        self::assertStringContainsString('Server not found', $toast->message);
+        self::assertSame(0, $screen->teardownCalls, 'the surviving screen is never torn down');
+        self::assertSame(0, $transport->requestCount(), 'the refusal fires no request against any server');
+    }
+}
+
+/**
+ * A stack-frame double that records teardown calls, so the unknown-server test
+ * can prove the refusal neither clears the stack nor disposes of its screen.
+ */
+final class SwitchProbeScreen implements Model, Teardownable
+{
+    public int $teardownCalls = 0;
+
+    public function init(): ?\Closure
+    {
+        return null;
+    }
+
+    public function update(Msg $msg): array
+    {
+        return [$this, null];
+    }
+
+    public function view(): string
+    {
+        return '';
+    }
+
+    public function subscriptions(): ?\SugarCraft\Core\Subscriptions
+    {
+        return null;
+    }
+
+    public function teardown(): void
+    {
+        ++$this->teardownCalls;
     }
 }

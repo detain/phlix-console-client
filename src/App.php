@@ -30,6 +30,7 @@ use Phlix\Console\Audio\AudiobookSession;
 use Phlix\Console\Audio\MusicSession;
 use Phlix\Console\Audio\NowPlayingSession;
 use Phlix\Console\Config\Config;
+use Phlix\Console\Config\ServerEntry;
 use Phlix\Console\Download\DownloadService;
 use Phlix\Console\I18n\ExceptionSentences;
 use Phlix\Console\I18n\Lang;
@@ -2401,9 +2402,12 @@ final class App implements Model
         }
 
         if ($server === null) {
+            // Refusal only: the stack the user is standing on survives [finding
+            // console-shell-030]. Clearing it here pushed the App onto no screen
+            // at all — a typo'd or stale server id blanked the whole session.
             $toast = ShowToastMsg::warning("Server not found: {$serverId}");
 
-            return [$this->withStack([]), Cmd::send($toast)];
+            return [$this, Cmd::send($toast)];
         }
 
         // Persist the active server id
@@ -2452,7 +2456,7 @@ final class App implements Model
         // CU-003 sibling].
         return [$this->withConfig($newConfig), Cmd::promise(
             fn () => $this->auth->restore()->then(
-                static fn (?\Phlix\Console\Api\Dto\AuthUser $user): \SugarCraft\Core\Msg => new \Phlix\Console\Msg\BootResolvedMsg($user),
+                static fn (?AuthUser $user): Msg => new BootResolvedMsg($user),
             ),
         )];
     }
@@ -2476,7 +2480,7 @@ final class App implements Model
                 $serversWithHubId = [];
                 foreach ($servers as $s) {
                     if ($s === $last) {
-                        $serversWithHubId[] = new \Phlix\Console\Config\ServerEntry(
+                        $serversWithHubId[] = new ServerEntry(
                             id: $s->id,
                             label: $s->label,
                             url: $s->url,
@@ -2526,7 +2530,7 @@ final class App implements Model
 
         $newServers = array_values(array_filter(
             $this->config->servers,
-            static fn (\Phlix\Console\Config\ServerEntry $s): bool => $s->id !== $serverId,
+            static fn (ServerEntry $s): bool => $s->id !== $serverId,
         ));
 
         try {
@@ -2589,9 +2593,10 @@ final class App implements Model
      * with an {@see AdminClient} built LOCALLY from the shared {@see ApiClient} (the
      * App holds no AdminClient field — the paged stores moved to App fields
      * [phlix-console-api-006]; the admin client is a write-side proxy with no
-     * cache to share, so it stays built per-open). Any not-yet-wired section is
-     * a no-op (the menu only emits available
-     * sections).
+     * cache to share, so it stays built per-open). The menu only emits wired
+     * sections, so a route reaching here unmapped is a programming error: it
+     * throws naming the route [finding console-shell-032] — the old silent no-op
+     * made a forced OpenAdminSectionMsg indistinguishable from a dead key.
      *
      * Defense in depth [phlix-console-admin-022]: like {@see self::openAdmin()},
      * the handler re-checks the is_admin flag the menu's producer is gated on, so
@@ -2605,108 +2610,35 @@ final class App implements Model
             return [$this, Cmd::send(ShowToastMsg::warning(self::ADMIN_GATE_REFUSAL))];
         }
 
-        if ($section === Route::AdminDashboard) {
-            $screen = new AdminDashboardScreen(new AdminClient($this->api), $this->cols, $this->rows);
+        // One named lookup in place of twenty sequential arms [finding console-shell-032].
+        // The admin client is shared by every screen, so it is built once per open.
+        $client = new AdminClient($this->api);
 
-            return [$this->push(Route::AdminDashboard, $screen), $screen->init()];
-        }
-        if ($section === Route::AdminUsers) {
-            $screen = new AdminUsersScreen(new AdminClient($this->api), $this->cols, $this->rows);
+        $screen = match ($section) {
+            Route::AdminDashboard => new AdminDashboardScreen($client, $this->cols, $this->rows),
+            Route::AdminUsers => new AdminUsersScreen($client, $this->cols, $this->rows),
+            Route::AdminPlugins => new AdminPluginsScreen($client, $this->cols, $this->rows),
+            Route::AdminPluginUpdate => new AdminPluginUpdateScreen($client),
+            Route::AdminLogs => new AdminLogsScreen($client, $this->cols, $this->rows),
+            Route::AdminBackup => new AdminBackupScreen($client, $this->cols, $this->rows),
+            Route::AdminSettings => new AdminSettingsScreen($client, $this->cols, $this->rows),
+            Route::AdminTranscoding => new AdminTranscodingScreen($client, $this->cols, $this->rows),
+            Route::AdminLibraries => new AdminLibrariesScreen($client, $this->libraries, $this->media, $this->cols, $this->rows),
+            Route::AdminDlna => new AdminDlnaScreen($client, $this->cols, $this->rows),
+            Route::AdminRemote => new AdminRemoteAccessScreen($client, $this->cols, $this->rows),
+            Route::AdminLiveTv => new AdminLiveTvScreen($client, $this->cols, $this->rows),
+            Route::AdminParentalControls => new ParentalControlsScreen($client, '0', '', $this->cols, $this->rows),
+            Route::AdminMetrics => new AdminMetricsScreen($client, $this->cols, $this->rows),
+            Route::AdminWatchHistory => new AdminWatchHistoryScreen($client, $this->cols, $this->rows),
+            Route::AdminWebhooks => new AdminWebhooksScreen($client, $this->cols, $this->rows),
+            Route::AdminDuplicates => new AdminDuplicatesScreen($client, '', $this->cols, $this->rows),
+            Route::AdminAuthProviders => new AdminAuthProvidersScreen($client, $this->cols, $this->rows),
+            Route::AdminServerRestart => new AdminServerRestartScreen($client, $this->cols, $this->rows),
+            Route::AdminFilesystem => new AdminFilesystemScreen($client, $this->cols, $this->rows),
+            default => throw new \RuntimeException(sprintf('No admin screen is wired for section %s.', $section->name)),
+        };
 
-            return [$this->push(Route::AdminUsers, $screen), $screen->init()];
-        }
-        if ($section === Route::AdminPlugins) {
-            $screen = new AdminPluginsScreen(new AdminClient($this->api), $this->cols, $this->rows);
-
-            return [$this->push(Route::AdminPlugins, $screen), $screen->init()];
-        }
-        if ($section === Route::AdminPluginUpdate) {
-            $screen = new AdminPluginUpdateScreen(new AdminClient($this->api));
-
-            return [$this->push(Route::AdminPluginUpdate, $screen), $screen->init()];
-        }
-        if ($section === Route::AdminLogs) {
-            $screen = new AdminLogsScreen(new AdminClient($this->api), $this->cols, $this->rows);
-
-            return [$this->push(Route::AdminLogs, $screen), $screen->init()];
-        }
-        if ($section === Route::AdminBackup) {
-            $screen = new AdminBackupScreen(new AdminClient($this->api), $this->cols, $this->rows);
-
-            return [$this->push(Route::AdminBackup, $screen), $screen->init()];
-        }
-        if ($section === Route::AdminSettings) {
-            $screen = new AdminSettingsScreen(new AdminClient($this->api), $this->cols, $this->rows);
-
-            return [$this->push(Route::AdminSettings, $screen), $screen->init()];
-        }
-        if ($section === Route::AdminTranscoding) {
-            $screen = new AdminTranscodingScreen(new AdminClient($this->api), $this->cols, $this->rows);
-
-            return [$this->push(Route::AdminTranscoding, $screen), $screen->init()];
-        }
-        if ($section === Route::AdminLibraries) {
-            $screen = new AdminLibrariesScreen(new AdminClient($this->api), $this->libraries, $this->media, $this->cols, $this->rows);
-
-            return [$this->push(Route::AdminLibraries, $screen), $screen->init()];
-        }
-        if ($section === Route::AdminDlna) {
-            $screen = new AdminDlnaScreen(new AdminClient($this->api), $this->cols, $this->rows);
-
-            return [$this->push(Route::AdminDlna, $screen), $screen->init()];
-        }
-        if ($section === Route::AdminRemote) {
-            $screen = new AdminRemoteAccessScreen(new AdminClient($this->api), $this->cols, $this->rows);
-
-            return [$this->push(Route::AdminRemote, $screen), $screen->init()];
-        }
-        if ($section === Route::AdminLiveTv) {
-            $screen = new AdminLiveTvScreen(new AdminClient($this->api), $this->cols, $this->rows);
-
-            return [$this->push(Route::AdminLiveTv, $screen), $screen->init()];
-        }
-        if ($section === Route::AdminParentalControls) {
-            $screen = new ParentalControlsScreen(new AdminClient($this->api), '0', '', $this->cols, $this->rows);
-
-            return [$this->push(Route::AdminParentalControls, $screen), $screen->init()];
-        }
-        if ($section === Route::AdminMetrics) {
-            $screen = new AdminMetricsScreen(new AdminClient($this->api), $this->cols, $this->rows);
-
-            return [$this->push(Route::AdminMetrics, $screen), $screen->init()];
-        }
-        if ($section === Route::AdminWatchHistory) {
-            $screen = new AdminWatchHistoryScreen(new AdminClient($this->api), $this->cols, $this->rows);
-
-            return [$this->push(Route::AdminWatchHistory, $screen), $screen->init()];
-        }
-        if ($section === Route::AdminWebhooks) {
-            $screen = new AdminWebhooksScreen(new AdminClient($this->api), $this->cols, $this->rows);
-
-            return [$this->push(Route::AdminWebhooks, $screen), $screen->init()];
-        }
-        if ($section === Route::AdminDuplicates) {
-            $screen = new AdminDuplicatesScreen(new AdminClient($this->api), '', $this->cols, $this->rows);
-
-            return [$this->push(Route::AdminDuplicates, $screen), $screen->init()];
-        }
-        if ($section === Route::AdminAuthProviders) {
-            $screen = new AdminAuthProvidersScreen(new AdminClient($this->api), $this->cols, $this->rows);
-
-            return [$this->push(Route::AdminAuthProviders, $screen), $screen->init()];
-        }
-        if ($section === Route::AdminServerRestart) {
-            $screen = new AdminServerRestartScreen(new AdminClient($this->api), $this->cols, $this->rows);
-
-            return [$this->push(Route::AdminServerRestart, $screen), $screen->init()];
-        }
-        if ($section === Route::AdminFilesystem) {
-            $screen = new AdminFilesystemScreen(new AdminClient($this->api), $this->cols, $this->rows);
-
-            return [$this->push(Route::AdminFilesystem, $screen), $screen->init()];
-        }
-
-        return [$this, null];
+        return [$this->push($section, $screen), $screen->init()];
     }
 
     /**
@@ -2879,10 +2811,10 @@ final class App implements Model
     /**
      * Start playing track $index of $album: resolve its signed stream URL
      * ({@see MediaStore::item}), then → {@see TrackResolvedMsg} which spawns the
-     * player. An out-of-range index is a no-op. If a session is already playing,
-     * its heartbeat is superseded (epoch bumped) so the outgoing track can't keep
-     * ticking/auto-advancing while the new track resolves — exactly as the old
-     * AlbumScreen::play did.
+     * player. An out-of-range index is a no-op. The current session's heartbeat
+     * is superseded (epoch bumped) exactly once, when the new track RESOLVES
+     * [finding console-shell-031]: bumping before the fetch froze the outgoing
+     * heartbeat on every failed switch, leaving a silent, un-advancing bar.
      *
      * @return array{App, ?\Closure}
      */
@@ -2893,11 +2825,7 @@ final class App implements Model
             return [$this, null];
         }
 
-        $app = $this->nowPlaying !== null
-            ? $this->withNowPlaying($this->nowPlaying->withEpoch($this->nowPlaying->epoch() + 1))
-            : $this;
-
-        return [$app, $app->fetchTrackCmd($album, $index, $track->id)];
+        return [$this, $this->fetchTrackCmd($album, $index, $track->id)];
     }
 
     /**

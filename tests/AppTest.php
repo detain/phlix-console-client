@@ -3065,16 +3065,19 @@ final class AppTest extends TestCase
         self::assertInstanceOf(\Closure::class, $cmd, 'the Live TV screen fetches the tuners on push');
     }
 
-    public function testOpenAdminSectionForAnUnwiredSectionIsANoOp(): void
+    public function testOpenAdminSectionForAnUnwiredSectionFailsLoud(): void
     {
         [$adminApp] = $this->appWithAdminUser(true);
         [$admin] = $adminApp->update(new OpenAdminMsg());
 
-        // Route::Admin is not a section destination — the handler is a no-op.
-        [$same, $cmd] = $admin->update(new OpenAdminSectionMsg(Route::Admin));
+        // Route::Admin is not a section destination: a forced OpenAdminSectionMsg
+        // reaching the lookup unmapped is a programming error and throws naming the
+        // route [finding console-shell-032] — the old silent no-op made it
+        // indistinguishable from a dead key.
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Admin');
 
-        self::assertSame(2, $same->stackDepth(), 'no section screen is pushed');
-        self::assertNull($cmd);
+        $admin->update(new OpenAdminSectionMsg(Route::Admin));
     }
 
     // ---- music audio (App-owned session) -------------------------------
@@ -3463,6 +3466,58 @@ final class AppTest extends TestCase
         [, $cmd] = $app->update(new PlayTrackMsg($this->audioAlbum(), 0));
 
         self::assertInstanceOf(SessionExpiredMsg::class, $this->runCmd($cmd));
+    }
+
+    public function testAFailedTrackSwitchLeavesTheHeartbeatGenerationAlive(): void
+    {
+        // [finding console-shell-031] The epoch bump must not happen before the
+        // fetch: a switch that then FAILS used to leave the old session at a
+        // superseded (dead) generation — a silent, un-advancing bar with no
+        // heartbeat re-arm. With the bump deferred to resolve, the outgoing
+        // heartbeat survives a failed switch untouched.
+        $transport = (new FakeTransport())
+            ->json(200, $this->itemResponse(self::STREAM)) // startPlaying's fetch
+            ->fail(new \RuntimeException('network'));       // the switch's fetch
+
+        $playing = $this->startPlaying($this->audioApp($transport));
+        $epoch = $this->epochOf($playing);
+
+        [$resolving, $cmd] = $playing->update(new PlayTrackMsg($this->audioAlbum(), 1));
+
+        self::assertSame($epoch, $this->epochOf($resolving), 'a switch that is still fetching does not bump the epoch');
+        $failMsg = $this->runCmd($cmd);
+        self::assertInstanceOf(ShowToastMsg::class, $failMsg);
+        self::assertStringContainsString('Could not play', $failMsg->message);
+
+        // The original generation is NOT frozen: its tick still advances and re-arms.
+        [$after, $arm] = $resolving->update(new NowPlayingTickMsg($this->epochOf($resolving)));
+
+        self::assertNotNull($arm, 'the surviving heartbeat re-arms — it was never superseded');
+        self::assertSame(1, $this->positionOf($after), 'the old track keeps advancing across the failed switch');
+        self::assertStringContainsString('Come Together', $after->view(), 'the bar still shows the outgoing track');
+    }
+
+    public function testTheHeartbeatEpochBumpsExactlyOnceWhenTheNewTrackResolves(): void
+    {
+        // The other half of [finding console-shell-031]: on the SUCCESS path the
+        // generation still advances exactly once (old + 1), at spawn — the
+        // supersession the pre-bump did too early now happens where onTrackResolved
+        // already performs it.
+        $transport = (new FakeTransport())
+            ->json(200, $this->itemResponse(self::STREAM)) // startPlaying's fetch
+            ->json(200, $this->itemResponse(self::STREAM)); // the switch's fetch
+
+        $playing = $this->startPlaying($this->audioApp($transport));
+        $epoch = $this->epochOf($playing);
+
+        [$resolving, $cmd] = $playing->update(new PlayTrackMsg($this->audioAlbum(), 1));
+        $resolved = $this->runCmd($cmd);
+        self::assertInstanceOf(TrackResolvedMsg::class, $resolved);
+
+        [$spawned, $arm] = $resolving->update($resolved);
+
+        self::assertSame($epoch + 1, $this->epochOf($spawned), 'the generation advances exactly once, at spawn');
+        self::assertNotNull($arm, 'the new track arms its own heartbeat');
     }
 
     public function testPlayingATrackThenNavigatingAwayKeepsTheAudio(): void
