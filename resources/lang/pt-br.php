@@ -92,6 +92,8 @@ return [
     'player.hint_next' => '  n próximo',
     'player.hint_sleep' => '  z ⏰ ',
     'player.hint_back' => '  q voltar',
+    'player.audio_switching_unavailable' => 'A troca de faixa de áudio não está disponível neste player.',
+    'player.subtitle_external_unavailable' => 'Esta faixa de legenda não está disponível neste player.',
     'audio.no_backend' => 'Nenhum mecanismo de áudio encontrado - instale ffplay ou mpv para ouvir a reprodução.',
     'audio.died' => 'A reprodução de áudio parou inesperadamente.',
 

@@ -87,6 +87,8 @@ return [
     'player.hint_next' => '  n next',
     'player.hint_sleep' => '  z ⏰ ',
     'player.hint_back' => '  q back',
+    'player.audio_switching_unavailable' => 'Audio track switching is not available in this player.',
+    'player.subtitle_external_unavailable' => 'This subtitle track is not available in this player.',
     'audio.no_backend' => 'No audio backend found - install ffplay or mpv to hear playback.',
     'audio.died' => 'Audio playback stopped unexpectedly.',
 

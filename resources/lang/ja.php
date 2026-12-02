@@ -87,6 +87,8 @@ return [
     'player.hint_next' => '  n 次へ',
     'player.hint_sleep' => '  z ⏰ ',
     'player.hint_back' => '  q 戻る',
+    'player.audio_switching_unavailable' => '音声トラックの切り替えはこのプレイヤーでは利用できません。',
+    'player.subtitle_external_unavailable' => 'この字幕トラックはこのプレイヤーでは利用できません。',
     'audio.no_backend' => 'オーディオバックエンドが見つかりません。再生するには ffplay か mpv をインストールしてください。',
     'audio.died' => 'オーディオ再生が予期せず停止しました。',
 

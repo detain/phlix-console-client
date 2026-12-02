@@ -265,9 +265,11 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     /** The available subtitle tracks from playback-info. */
     /** @var list<StreamSubtitleTrack> */
     private array $subtitleTracks = [];
-    /** The selected audio track id, or null for the first track. */
-    private ?string $selectedAudioTrack = null;
-    /** The selected subtitle track id, or null for "off". */
+    /**
+     * The picked subtitle track id, or null for "Off". Read back by
+     * {@see fetchCaptionsCmd()} (selection-aware re-fetch) and by the overlay
+     * pre-highlight — never write-only (finding phlix-console-playback-005).
+     */
     private ?string $selectedSubtitleTrack = null;
     /** The open audio track picker overlay, or null when closed. */
     private ?AudioTrackList $audioTrackMenu = null;
@@ -1153,7 +1155,8 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
 
     /**
      * Toggle captions. The track is fetched lazily on first enable (tracks →
-     * default track → WebVTT, in one Cmd); afterwards `c` just flips visibility.
+     * the picked track when the subtitle menu pinned one, else the default →
+     * WebVTT, in one Cmd); afterwards `c` just flips visibility.
      *
      * @return array{self, ?\Closure}
      */
@@ -1180,22 +1183,36 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     }
 
     /**
-     * Fetch the subtitle tracks, pick the default (or first), fetch + parse its
-     * WebVTT → SubtitleVttLoadedMsg($captions). If no track is available (or the
-     * tracks fetch fails), resolves SubtitleVttLoadedMsg(null). On VTT fetch or
+     * Fetch the subtitle tracks rail, resolve the row that addresses the
+     * CURRENTLY PINNED menu track (or the default/first when nothing is
+     * pinned), fetch + parse its WebVTT → SubtitleVttLoadedMsg($captions).
+     * If no rail row addresses the selection (or the tracks fetch fails),
+     * resolves SubtitleVttLoadedMsg(null) — which clears captions honestly
+     * rather than leaving another track's cues on screen. On VTT fetch or
      * parse failure the chain resolves a ShowToastMsg::error
-     * ('Could not load the subtitles.') directly — errors travel out-of-band as
-     * ShowToastMsg, never stored on the loaded-caption message.
+     * ('Could not load the subtitles.') directly — errors travel out-of-band
+     * as ShowToastMsg, never stored on the loaded-caption message.
+     *
+     * Selection-awareness is the cure for finding phlix-console-playback-005:
+     * a subtitle pick re-dispatches this Cmd, and it now reads
+     * $selectedSubtitleTrack instead of always taking the default row.
+     * Known limitation: SubtitleVttLoadedMsg (src/Msg, outside this lane's
+     * locks) carries no track identity, and two picks whose fetches overlap
+     * could settle out of order — sequential Elm dispatch makes the later
+     * resolution win, which matches the later pick in every same-window case.
      *
      * @return \Closure(): Msg
      */
     private function fetchCaptionsCmd(): \Closure
     {
         $id = $this->item->id;
+        $selected = $this->selectedSubtitleTrack;
 
         return Cmd::promise(fn (): PromiseInterface => $this->api->subtitleTracks($id)->then(
-            function (array $tracks) use ($id): PromiseInterface {
-                $track = $this->pickDefaultTrack($tracks);
+            function (array $tracks) use ($id, $selected): PromiseInterface {
+                $track = $selected !== null
+                    ? $this->joinRailTrack($this->menuTrackById($selected), $tracks)
+                    : $this->pickDefaultTrack($tracks);
                 if ($track === null) {
                     return resolve(new SubtitleVttLoadedMsg(null));
                 }
@@ -1214,6 +1231,69 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
             },
             static fn (): Msg => new SubtitleVttLoadedMsg(null),
         ));
+    }
+
+    /** The loaded menu row with this id, or null when the list no longer carries it. */
+    private function menuTrackById(string $id): ?StreamSubtitleTrack
+    {
+        foreach ($this->subtitleTracks as $track) {
+            if ($track->id === $id) {
+                return $track;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Best-effort join from a playback-info menu row to the /subtitles rail
+     * row that addresses the same caption payload. The two rails carry
+     * disjoint DTO shapes by the S404 ruling on {@see StreamSubtitleTrack}:
+     * the menu row has no index, the rail row no id. Both, however, derive
+     * their embedded-text rows from the same ffmpeg ordinals over the same
+     * stream order, and both raw language tags come from the same probe
+     * source — so (language, codec) plus the occurrence rank within that
+     * pair is the stable join key. Labels are NOT join keys: the rail uses a
+     * display name, the menu row a raw tag. A miss resolves the honest
+     * "no captions for this track" arm.
+     *
+     * @param list<SubtitleTrack> $railRows
+     */
+    private function joinRailTrack(?StreamSubtitleTrack $menuTrack, array $railRows): ?SubtitleTrack
+    {
+        if ($menuTrack === null) {
+            return null;
+        }
+
+        // Occurrence rank of the pinned row among the EMBEDDED menu rows that
+        // share its (language, codec) pair — external rows never join.
+        $rank = 0;
+        $seen = 0;
+        foreach ($this->subtitleTracks as $candidate) {
+            if ($candidate->source !== null) {
+                continue;
+            }
+            if ($candidate->language !== $menuTrack->language || $candidate->codec !== $menuTrack->codec) {
+                continue;
+            }
+            if ($candidate->id === $menuTrack->id) {
+                $rank = $seen;
+            }
+            ++$seen;
+        }
+
+        $matches = 0;
+        foreach ($railRows as $row) {
+            if ($row->language !== $menuTrack->language || $row->codec !== $menuTrack->codec) {
+                continue;
+            }
+            if ($matches === $rank) {
+                return $row;
+            }
+            ++$matches;
+        }
+
+        return null;
     }
 
     /**
@@ -1996,6 +2076,9 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
 
     /**
      * Open the audio track overlay. A no-op when no audio tracks are available.
+     * The overlay is a VIEWER: there is no audio sink wired to a pick (see
+     * {@see applyAudioTrackSelection()}), so nothing is pinned and the menu
+     * always pre-highlights the first track.
      *
      * @return array{self, ?\Closure}
      */
@@ -2006,7 +2089,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         }
 
         $next = clone $this;
-        $next->audioTrackMenu = AudioTrackList::open($this->audioTracks, $this->selectedAudioTrack, $this->cols, $this->rows);
+        $next->audioTrackMenu = AudioTrackList::open($this->audioTracks, null, $this->cols, $this->rows);
 
         return [$next, null];
     }
@@ -2047,7 +2130,11 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     }
 
     /**
-     * Apply the highlighted audio track selection.
+     * "Apply" the highlighted audio track: close the overlay and disclose the
+     * limitation. The console has no audio sink wired to a selection (finding
+     * phlix-console-playback-005) — pinning a track id nothing observable, a
+     * write-only lie, so the pick now tells the user plainly that switching
+     * is not available here instead.
      *
      * @return array{self, ?\Closure}
      */
@@ -2055,9 +2142,8 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     {
         $next = clone $this;
         $next->audioTrackMenu = null;
-        $next->selectedAudioTrack = $menu->selectedId();
 
-        return [$next, null];
+        return [$next, Cmd::send(ShowToastMsg::warning(Lang::t('player.audio_switching_unavailable')))];
     }
 
     // ---- sleep timer ---------------------------------------------------
@@ -2223,19 +2309,43 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     /**
      * Apply the highlighted subtitle track selection (or "Off").
      *
+     * Finding phlix-console-playback-015: the "Off" row now actually turns
+     * captions OFF — it used to pin a null selection while leaving captionsOn
+     * (and the on-screen cues) untouched.
+     * Finding phlix-console-playback-005: an embedded pick re-dispatches
+     * fetchCaptionsCmd(), which addresses the PINNED row's rail index — the
+     * cues on screen become that track's. Downloaded-external rows cannot be
+     * addressed through the /subtitles index rail (S404 DTO ruling; see
+     * {@see joinRailTrack()}), so the pick is honestly refused with a
+     * localized notice instead of faking an enable with another track's cues.
+     *
      * @return array{self, ?\Closure}
      */
     private function applySubtitleTrackSelection(SubtitleTrackList $menu): array
     {
         $next = clone $this;
         $next->subtitleTrackMenu = null;
-        $next->selectedSubtitleTrack = $menu->selectedId();
-        // When subtitles are turned on (non-null selection), enable captions.
-        if (!$menu->isOff()) {
-            $next->captionsOn = true;
+
+        if ($menu->isOff()) {
+            $next->selectedSubtitleTrack = null;
+            $next->captionsOn = false;
+
+            return [$next, null];
         }
 
-        return [$next, null];
+        $trackId = $menu->selectedId();
+        $track = $trackId === null ? null : $this->menuTrackById($trackId);
+        if ($track === null || $track->source !== null) {
+            // External row (or a selection that vanished): keep the prior
+            // caption state untouched and say why this one cannot open.
+            return [$next, Cmd::send(ShowToastMsg::warning(Lang::t('player.subtitle_external_unavailable')))];
+        }
+
+        $next->selectedSubtitleTrack = $trackId;
+        $next->captionsOn = true;
+        $next->captionsFetched = true;
+
+        return [$next, $next->fetchCaptionsCmd()];
     }
 
     // ---- chapter picker -------------------------------------------------
@@ -3098,12 +3208,6 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     public function subtitleTracks(): array
     {
         return $this->subtitleTracks;
-    }
-
-    /** The selected audio track id, or null for the first track. */
-    public function selectedAudioTrack(): ?string
-    {
-        return $this->selectedAudioTrack;
     }
 
     /** The selected subtitle track id, or null for "off". */

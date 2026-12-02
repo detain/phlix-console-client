@@ -1183,7 +1183,6 @@ final class PlayerScreenTest extends TestCase
         self::assertNull($tracks[0]->title);
         self::assertSame('Director Commentary', $tracks[1]->title);
         self::assertSame(2, $tracks[1]->channels);
-        self::assertNull($ready->selectedAudioTrack(), 'nothing pinned yet → the default track plays');
     }
 
     public function testAudioTracksFetchFailureLeavesTheTrackListEmpty(): void
@@ -1222,7 +1221,7 @@ final class PlayerScreenTest extends TestCase
         );
     }
 
-    public function testAudioTrackMenuListsTheLoadedTracksAndPicksOne(): void
+    public function testAudioTrackMenuListsTheLoadedTracksAndDisclosesTheLimitationOnPick(): void
     {
         $ready = $this->readyWithAudioTracks();
         self::assertFalse($ready->isAudioTrackMenuOpen());
@@ -1238,17 +1237,26 @@ final class PlayerScreenTest extends TestCase
         self::assertSame(0, $open->audioTrackMenu()?->cursor(), 'the first track is pre-highlighted');
         self::assertStringContainsString('Director Commentary', $open->view(), 'the overlay lists the track labels');
 
-        // ↓ → Enter pins the commentary track and closes the overlay.
+        // ↓ → Enter closes the overlay and says switching is not available —
+        // S-playback-18 (finding phlix-console-playback-005): the console has
+        // no audio sink wired to a pick, so pinning a track was a write-only
+        // lie. The honest contract is: the menu informs, the pick discloses.
         [$moved] = $open->update(new KeyMsg(KeyType::Down));
         self::assertSame(1, $moved->audioTrackMenu()?->cursor());
-        [$picked] = $moved->update(new KeyMsg(KeyType::Enter));
+        [$picked, $pickCmd] = $moved->update(new KeyMsg(KeyType::Enter));
 
         self::assertFalse($picked->isAudioTrackMenuOpen(), 'the overlay closes on pick');
-        self::assertSame('as2', $picked->selectedAudioTrack());
+        self::assertNotNull($pickCmd, 'the pick dispatches a disclosure Cmd');
+        $toast = $this->firstOfType($this->runBatch($pickCmd), ShowToastMsg::class);
+        self::assertInstanceOf(ShowToastMsg::class, $toast);
+        self::assertStringContainsString('not available', $toast->message);
     }
 
-    public function testAudioTrackMenuReopensOnThePinnedTrack(): void
+    public function testAudioTrackMenuReopensAtTheFirstTrackBecauseNothingPins(): void
     {
+        // S-playback-18: the old "reopens on the pinned track" pin encoded the
+        // write-only selection as policy. There is no pin anymore — every open
+        // starts at the first track.
         $ready = $this->readyWithAudioTracks();
         [$open] = $ready->update(new KeyMsg(KeyType::Char, 'a'));
         [$moved] = $open->update(new KeyMsg(KeyType::Down));
@@ -1256,7 +1264,7 @@ final class PlayerScreenTest extends TestCase
 
         [$reopened] = $picked->update(new KeyMsg(KeyType::Char, 'a'));
 
-        self::assertSame(1, $reopened->audioTrackMenu()?->cursor(), 'the pinned track is pre-highlighted');
+        self::assertSame(0, $reopened->audioTrackMenu()?->cursor(), 'no cross-pick memory — the overlay is a viewer');
     }
 
     public function testAudioTrackMenuIsDismissedByEscape(): void
@@ -1268,7 +1276,6 @@ final class PlayerScreenTest extends TestCase
 
         self::assertFalse($closed->isAudioTrackMenuOpen(), 'Esc dismisses the overlay, not the player');
         self::assertNull($cmd, 'and does NOT exit playback');
-        self::assertNull($closed->selectedAudioTrack(), 'a dismissed overlay pins nothing');
     }
 
     public function testEmptyAudioTracksPayloadLeavesTheMenuUnavailable(): void
@@ -1334,29 +1341,139 @@ final class PlayerScreenTest extends TestCase
         self::assertStringContainsString('Español (SDH)', $open->view(), 'the overlay lists the wire labels');
     }
 
-    public function testSubtitleTrackSelectionHasObservableEffectAndCaptionsFlip(): void
+    public function testSubtitleTrackPickRefetchesThePickedTracksRailRow(): void
     {
-        $ready = $this->readyWithSubtitleTracks();
+        // S-playback-18 (finding phlix-console-playback-005): a subtitle pick
+        // must re-target the caption payload at the PICKED track, not at the
+        // rail's default row. The menu's sub1 is embedded English/subrip; the
+        // rail lists a French default (index 5) BEFORE the English row (index
+        // 0), so the fetched URL distinguishes selection-aware from the old
+        // always-default behaviour.
+        $railRows = [
+            ['index' => 5, 'language' => 'fr', 'label' => 'Français', 'default' => true, 'codec' => 'subrip'],
+            ['index' => 0, 'language' => 'en', 'label' => 'English', 'default' => false, 'codec' => 'subrip'],
+        ];
+        $transport = (new FakeTransport())
+            ->json(200, $this->markersResponse())
+            ->json(200, $this->continueWatching())
+            ->json(200, $this->playbackResponse(subtitleTracks: $this->subtitleTracksPayload()))
+            ->json(200, ['tracks' => $railRows])
+            ->raw(200, "WEBVTT\n\n00:00:00.000 --> 00:00:20.000\nSelected cue text\n");
+        [$screen] = $this->screen(transport: $transport);
+        $ready = $this->ready($screen);
+
         [$open] = $ready->update(new KeyMsg(KeyType::Char, 'S'));
-        // The overlay leads with an "Off" row (cursor 0); two Downs reach sub2.
         self::assertSame(0, $open->subtitleTrackMenu()?->cursor(), 'pre-highlight is the leading Off row');
-        [$one] = $open->update(new KeyMsg(KeyType::Down));
-        [$moved] = $one->update(new KeyMsg(KeyType::Down));
-        [$picked] = $moved->update(new KeyMsg(KeyType::Enter));
+        [$moved] = $open->update(new KeyMsg(KeyType::Down));
+        [$picked, $cmd] = $moved->update(new KeyMsg(KeyType::Enter));
 
         self::assertNull($picked->subtitleTrackMenu(), 'the overlay closes on pick');
-        self::assertSame('sub2', $picked->selectedSubtitleTrack(), 'the picked row is pinned (accessor-visible)');
-        self::assertTrue($picked->captionsOn(), 'a non-OFF subtitle pick enables captions (existing apply path)');
+        self::assertNotNull($cmd, 'an embedded pick dispatches the selection-aware caption fetch');
+        $settled = $this->runBatch($cmd);
+        $current = $picked;
+        foreach ($settled as $msg) {
+            [$current] = $current->update($msg);
+        }
 
-        // NAMED, TESTED REFUSAL: selection does NOT re-target the singular
-        // caption rail's fetched cue text. The screen has no player surface
-        // capable of an embedded-stream switch — the AUDIO selection is
-        // identically state-only (applyAudioTrackSelection pins
-        // selectedAudioTrack and dispatches nothing), and caption CONTENT is
-        // owned by the separate /subtitles rail (toggleCaptions →
-        // fetchCaptionsCmd). Wiring stream-level subtitle OUTPUT is a player-
-        // surface feature this console does not have; the observable contract
-        // is menu → pin → captions flag, pinned here on the audio precedent.
+        self::assertSame('sub1', $current->selectedSubtitleTrack(), 'the picked row is pinned');
+        self::assertTrue($current->captionsOn(), 'a non-Off subtitle pick enables captions');
+        self::assertSame(5, $transport->requestCount(), 'tracks rail + the picked row VTT are fetched');
+        self::assertStringEndsWith('/api/v1/media/m1/subtitles', $transport->requestAt(3)['url']);
+        self::assertStringContainsString(
+            '/subtitles/0',
+            $transport->requestAt(4)['url'],
+            'the PICKED row (index 0) is fetched, not the default row (index 5)'
+        );
+        self::assertStringContainsString('Selected cue text', $current->view(), 'the cues of the picked track render');
+    }
+
+    public function testSubtitleOffRowTurnsCaptionsFullyOff(): void
+    {
+        // S-playback-18 (finding phlix-console-playback-015): the "Off" row
+        // used to pin a null selection while leaving captionsOn — and the
+        // on-screen cues — running.
+        $transport = (new FakeTransport())
+            ->json(200, $this->markersResponse())
+            ->json(200, $this->continueWatching())
+            ->json(200, $this->playbackResponse(subtitleTracks: $this->subtitleTracksPayload()))
+            ->json(200, ['tracks' => [
+                ['index' => 0, 'language' => 'en', 'label' => 'English', 'default' => true, 'codec' => 'subrip'],
+            ]])
+            ->raw(200, "WEBVTT\n\n00:00:00.000 --> 00:00:20.000\nLive cue\n");
+        [$screen] = $this->screen(transport: $transport);
+        $ready = $this->ready($screen);
+
+        [$on, $toggleCmd] = $ready->update(new KeyMsg(KeyType::Char, 'c'));
+        foreach ($this->runBatch($toggleCmd) as $msg) {
+            [$on] = $on->update($msg);
+        }
+        self::assertTrue($on->captionsOn(), 'captions are on after the toggle fetch');
+        self::assertStringContainsString('Live cue', $on->view());
+
+        [$open] = $on->update(new KeyMsg(KeyType::Char, 'S'));
+        [$off, $cmd] = $open->update(new KeyMsg(KeyType::Enter));
+
+        self::assertNull($cmd, 'turning Off dispatches nothing');
+        self::assertFalse($off->captionsOn(), 'the Off row really turns captions off');
+        self::assertNull($off->selectedSubtitleTrack(), 'and clears the pinned track');
+        self::assertStringNotContainsString('Live cue', $off->view(), 'the cues are gone');
+    }
+
+    public function testExternalSubtitlePickIsHonestlyRefused(): void
+    {
+        // S-playback-18: the download-external row (sub2) cannot be addressed
+        // through the index rail — the pick must disclose "not available"
+        // rather than pin + fake-enable another track's cues. The transport
+        // queues no caption responses: any fetch attempt would error.
+        $transport = (new FakeTransport())
+            ->json(200, $this->markersResponse())
+            ->json(200, $this->continueWatching())
+            ->json(200, $this->playbackResponse(subtitleTracks: $this->subtitleTracksPayload()));
+        [$screen] = $this->screen(transport: $transport);
+        $ready = $this->ready($screen);
+
+        [$open] = $ready->update(new KeyMsg(KeyType::Char, 'S'));
+        [$one] = $open->update(new KeyMsg(KeyType::Down));
+        [$moved] = $one->update(new KeyMsg(KeyType::Down));
+        [$refused, $cmd] = $moved->update(new KeyMsg(KeyType::Enter));
+
+        self::assertNull($refused->subtitleTrackMenu(), 'the overlay closes');
+        self::assertNotNull($cmd, 'the refusal carries a disclosure Cmd');
+        $toast = $this->firstOfType($this->runBatch($cmd), ShowToastMsg::class);
+        self::assertInstanceOf(ShowToastMsg::class, $toast);
+        self::assertStringContainsString('not available', $toast->message);
+        self::assertFalse($refused->captionsOn(), 'captions stay OFF - the fake-enable is gone');
+        self::assertNull($refused->selectedSubtitleTrack(), 'the refused row does not pin');
+        self::assertSame(3, $transport->requestCount(), 'no caption fetch is fired for a refused pick');
+    }
+
+    public function testUnjoinableSubtitlePickClearsCaptionsHonestly(): void
+    {
+        // S-playback-18: when the picked embedded row has no counterpart on
+        // the /subtitles rail, the fetch resolves the honest "no captions"
+        // arm — the OTHER track's cues must not stay on screen under the new
+        // pin. (The pin stays so a later 'c' can retry per the join note.)
+        $transport = (new FakeTransport())
+            ->json(200, $this->markersResponse())
+            ->json(200, $this->continueWatching())
+            ->json(200, $this->playbackResponse(subtitleTracks: $this->subtitleTracksPayload()))
+            ->json(200, ['tracks' => [
+                ['index' => 5, 'language' => 'fr', 'label' => 'Français', 'default' => true, 'codec' => 'subrip'],
+            ]]);
+        [$screen] = $this->screen(transport: $transport);
+        $ready = $this->ready($screen);
+
+        [$open] = $ready->update(new KeyMsg(KeyType::Char, 'S'));
+        [$moved] = $open->update(new KeyMsg(KeyType::Down));
+        [$picked, $cmd] = $moved->update(new KeyMsg(KeyType::Enter));
+        $current = $picked;
+        foreach ($this->runBatch($cmd) as $msg) {
+            [$current] = $current->update($msg);
+        }
+
+        self::assertSame(4, $transport->requestCount(), 'the VTT fetch is skipped when no rail row addresses the pick');
+        self::assertSame('sub1', $current->selectedSubtitleTrack(), 'the pick still pins for a later retry');
+        self::assertFalse($current->captionsOn(), 'captions clear rather than keep a foreign track cue set');
     }
 
     public function testSubtitleMenuStaysClosedWhenWireCarriesNoSubtitleRows(): void

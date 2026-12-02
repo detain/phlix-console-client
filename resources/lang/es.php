@@ -87,6 +87,8 @@ return [
     'player.hint_next' => '  n siguiente',
     'player.hint_sleep' => '  z ⏰ ',
     'player.hint_back' => '  q atrás',
+    'player.audio_switching_unavailable' => 'El cambio de pista de audio no está disponible en este reproductor.',
+    'player.subtitle_external_unavailable' => 'Esta pista de subtítulos no está disponible en este reproductor.',
     'audio.no_backend' => 'No se encontró ningún motor de audio - instala ffplay o mpv para oír la reproducción.',
     'audio.died' => 'La reproducción de audio se detuvo de forma inesperada.',
 
