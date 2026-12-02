@@ -456,6 +456,187 @@ final class SearchScreenTest extends TestCase
         self::assertNull($afterMsg->error());
     }
 
+    // ---- scroll-page failure: no permanent hole [review console__screens-019]
+
+    public function testAFailedFetchNamesItsGenerationAndWindow(): void
+    {
+        $transport = (new FakeTransport())->fail(new \RuntimeException('blip'));
+        $screen = $this->screenWith($transport);
+
+        foreach (mb_str_split('matrix') as $rune) {
+            [$screen] = $screen->update(new KeyMsg(KeyType::Char, $rune));
+        }
+        [$applied, $fetch] = $screen->update(new SearchDebouncedMsg(6));
+
+        $msg = $this->runCmd($fetch);
+        self::assertInstanceOf(LibraryFailedMsg::class, $msg, 'the rejection surfaces as a failure msg');
+        self::assertSame(1, $msg->generation, 'failures carry the query generation');
+        self::assertSame($applied->requestedRange(), $msg->window, 'failures name the window they belong to');
+    }
+
+    public function testScrollPageFailureRewindsTheDedupWindowAndKeepsResults(): void
+    {
+        $screen = $this->runSearch('matrix', 200);
+        $initial = $screen->requestedRange();
+
+        [$moved, $endCmd] = $screen->update(new KeyMsg(KeyType::End));
+        self::assertInstanceOf(\Closure::class, $endCmd, 'precondition: End jumps fetch a new window');
+        $hole = $moved->requestedRange();
+        self::assertNotSame($initial, $hole, 'precondition: the dedup window advanced');
+
+        [$failed] = $moved->update(new LibraryFailedMsg('Could not run your search.', 1, $hole));
+
+        self::assertSame(200, $failed->grid()->total(), 'results survive the failed page');
+        self::assertSame('Could not run your search.', $failed->partialError());
+        self::assertSame($hole, $failed->retryWindow());
+        self::assertSame($initial, $failed->requestedRange(), 'the dedup window rewinds so the hole is refetchable');
+        self::assertStringContainsString('press r to retry', $failed->view(), 'the gap is disclosed, not silent');
+    }
+
+    public function testTheRewoundWindowRefetchesOnScrollSoNoHoleRemains(): void
+    {
+        $screen = $this->runSearch('matrix', 200);
+        [$moved, $endCmd] = $screen->update(new KeyMsg(KeyType::End));
+        $hole = $moved->requestedRange();
+        [$failed] = $moved->update(new LibraryFailedMsg('Could not run your search.', 1, $hole));
+
+        // Home is inside the rewound (good) window; the End jump back must
+        // re-dispatch the very window that failed. Before the rewind fix the
+        // screen believed it already had it — the permanent hole.
+        [$atTop] = $failed->update(new KeyMsg(KeyType::Home));
+        [, $refetch] = $atTop->update(new KeyMsg(KeyType::End));
+
+        self::assertInstanceOf(\Closure::class, $refetch, 'a failed window is never remembered as fetched');
+    }
+
+    public function testRRetriesTheFailedWindowAndSuccessClearsTheDisclosure(): void
+    {
+        $transport = (new FakeTransport())->json(200, $this->pageResponse(0, 50, 200, 50));
+        $screen = $this->runSearchOn($transport, 'matrix');
+        [$moved, $endCmd] = $screen->update(new KeyMsg(KeyType::End));
+        $hole = $moved->requestedRange();
+        [$failed] = $moved->update(new LibraryFailedMsg('Could not run your search.', 1, $hole));
+
+        $transport->json(200, $this->pageResponse(0, 50, 200, 50));
+        [$retried, $cmd] = $failed->update(new KeyMsg(KeyType::Char, 'r'));
+
+        self::assertNull($retried->partialError());
+        self::assertNull($retried->retryWindow());
+        self::assertInstanceOf(\Closure::class, $cmd, 'r re-issues the failed window');
+        self::assertSame($hole, $retried->requestedRange(), 'the retry dedups the window it is refetching');
+
+        $ok = $this->runCmd($cmd);
+        self::assertInstanceOf(MediaRangeLoadedMsg::class, $ok);
+        [$done] = $retried->update($ok);
+        self::assertNull($done->partialError(), 'the disclosure clears when the page lands');
+        self::assertStringNotContainsString('press r to retry', $done->view());
+        self::assertSame(200, $done->grid()->total());
+    }
+
+    public function testWholeFrameErrorPublishesTheRetryKeyAndRRerunsTheQuery(): void
+    {
+        $transport = (new FakeTransport())->fail(new \RuntimeException('blip'));
+        $screen = $this->screenWith($transport);
+
+        foreach (mb_str_split('matrix') as $rune) {
+            [$screen] = $screen->update(new KeyMsg(KeyType::Char, $rune));
+        }
+        [$applied, $fetch] = $screen->update(new SearchDebouncedMsg(6));
+        $msg = $this->runCmd($fetch);
+        self::assertInstanceOf(LibraryFailedMsg::class, $msg);
+        [$errored] = $applied->update($msg);
+
+        self::assertSame('Could not run your search.', $errored->error());
+        self::assertStringContainsString('Press r to retry.', $errored->view());
+
+        $transport->json(200, $this->pageResponse(0, 3, 3, 50));
+        [$retry, $cmd] = $errored->update(new KeyMsg(KeyType::Char, 'r'));
+
+        self::assertNull($retry->error());
+        self::assertSame('matrix', $retry->searchText(), 'the retry key is consumed, not typed into the query');
+        self::assertInstanceOf(\Closure::class, $cmd);
+
+        $range = $this->runCmd($cmd);
+        self::assertInstanceOf(MediaRangeLoadedMsg::class, $range);
+        [$loaded] = $retry->update($range);
+        self::assertSame(3, $loaded->grid()->total());
+        self::assertStringContainsString('3 results', $loaded->view());
+    }
+
+    public function testModifierRChordsNeverFireARetry(): void
+    {
+        $screen = $this->screenWith((new FakeTransport())->fail(new \RuntimeException('blip')));
+
+        [$typed] = $screen->update(new KeyMsg(KeyType::Char, 'm'));
+        [$applied, $fetch] = $typed->update(new SearchDebouncedMsg(1));
+        self::assertInstanceOf(\Closure::class, $fetch);
+        $msg = $this->runCmd($fetch);
+        self::assertInstanceOf(LibraryFailedMsg::class, $msg);
+        [$errored] = $applied->update($msg);
+
+        [$withCtrl, $ctrlCmd] = $errored->update(new KeyMsg(KeyType::Char, 'r', ctrl: true));
+        self::assertNull($ctrlCmd, 'ctrl+r is a command chord, not a retry');
+        self::assertSame('Could not run your search.', $withCtrl->error(), 'the error frame survives the chord');
+
+        [$withAlt, $altCmd] = $errored->update(new KeyMsg(KeyType::Char, 'r', alt: true));
+        self::assertNull($altCmd, 'alt+r is a command chord, not a retry');
+    }
+
+    public function testAStaleGenerationFailureNeverPaintsOverANewerQuery(): void
+    {
+        $screen = $this->runSearch('matrix', 200);
+
+        // Refine the query: generation advances, the fresh fetch is in flight.
+        [$typed] = $screen->update(new KeyMsg(KeyType::Char, 'z'));
+        [$applied, $inFlight] = $typed->update(new SearchDebouncedMsg(7));
+        self::assertNotNull($inFlight);
+
+        // The OLD query's failure answers late — tagged gen 1 against gen 2.
+        [$kept] = $applied->update(new LibraryFailedMsg('Could not run your search.', 1, [0, 49]));
+
+        self::assertNull($kept->error(), 'a superseded failure cannot show its frame');
+        self::assertNull($kept->partialError());
+        self::assertTrue($kept->isLoading(), 'the screen stays on the newer query');
+
+        // An untagged failure (legacy producer) is always treated as current.
+        [$painted] = $applied->update(new LibraryFailedMsg('Could not run your search.'));
+        self::assertSame('Could not run your search.', $painted->error());
+    }
+
+    public function testAFailureOnTheLoadedGridWithoutAWindowDisclosesWithoutTheRetryHint(): void
+    {
+        $screen = $this->runSearch('matrix', 200);
+
+        // Untagged producer (LibraryScreen-era 1-arg construction): the reason
+        // is disclosed over the grid, but nothing is queued to retry — 'r'
+        // must keep typing into the query.
+        [$partial] = $screen->update(new LibraryFailedMsg('Could not run your search.'));
+
+        self::assertSame('Could not run your search.', $partial->partialError());
+        self::assertNull($partial->retryWindow());
+        self::assertSame(
+            $screen->requestedRange(),
+            $partial->requestedRange(),
+            'an untagged failure rewinds nothing',
+        );
+        self::assertStringContainsString('Could not run your search.', $partial->view());
+        self::assertStringNotContainsString('press r to retry', $partial->view(), 'the hint only rides a real retry');
+
+        [$typed] = $partial->update(new KeyMsg(KeyType::Char, 'r'));
+        self::assertSame('matrixr', $typed->searchText(), 'r still types when nothing is queued to retry');
+    }
+
+    public function testAFailureForAnotherWindowDisclosesWithoutRewinding(): void
+    {
+        $screen = $this->runSearch('matrix', 200);
+
+        [$partial] = $screen->update(new LibraryFailedMsg('Could not run your search.', 1, [900, 999]));
+
+        self::assertSame('Could not run your search.', $partial->partialError());
+        self::assertNull($partial->retryWindow(), 'a window the screen never requested cannot be rewound');
+        self::assertSame($screen->requestedRange(), $partial->requestedRange());
+    }
+
     // ---- helpers -------------------------------------------------------
 
     private function screenWith(FakeTransport $transport, ?PosterLoader $posters = null, string $base = 'https://srv'): SearchScreen
@@ -501,6 +682,16 @@ final class SearchScreenTest extends TestCase
     private function runSearch(string $query, int $total): SearchScreen
     {
         $transport = (new FakeTransport())->json(200, $this->pageResponse(0, min($total, 50), $total, 50));
+
+        return $this->runSearchOn($transport, $query);
+    }
+
+    /**
+     * Same as runSearch on a caller-owned transport, so a test can script the
+     * queue positions (initial page, a later rejection, a retry success).
+     */
+    private function runSearchOn(FakeTransport $transport, string $query): SearchScreen
+    {
         $screen = $this->screenWith($transport);
 
         foreach (mb_str_split($query) as $rune) {

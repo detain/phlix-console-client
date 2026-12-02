@@ -76,6 +76,15 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
     private int $searchSeq = 0;
     /** @var array{0:int,1:int} the last absolute window requested (dedups fetches) */
     private array $requestedRange = [0, 0];
+    /**
+     * @var array{0:int,1:int} the window requested before the current one —
+     * the rewind target when a scroll page fails [review console__screens-019]
+     */
+    private array $rewindTarget = [0, 0];
+    /** @var array{0:int,1:int}|null the failed scroll window awaiting an 'r' retry (null: nothing queued) */
+    private ?array $retryWindow = null;
+    /** @var ?string reason of a scroll-page failure shown over the loaded grid (the partial-error state) */
+    private ?string $partialError = null;
     private ?string $error = null;
     /** @var list<string> */
     private array $crumbs = [];
@@ -118,7 +127,14 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
             return [$this->onPoster($msg->index, $msg->ansi, $msg->imageId, $msg->digest), null];
         }
         if ($msg instanceof LibraryFailedMsg) {
-            return [$this->loaded ? $this : $this->withError($msg->reason), null];
+            // A failure tagged to a superseded query must never paint over the
+            // current one [review console__screens-019]; untagged producers
+            // (null generation) are always treated as current.
+            if ($msg->generation !== null && $msg->generation !== $this->generation) {
+                return [$this, null];
+            }
+
+            return $this->onFailed($msg);
         }
 
         return [$this, null];
@@ -139,7 +155,9 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
         if ($this->error !== null) {
             // Same law for the wire reason (capped at 160 cells upstream, still
             // wider than a 40-col panel): 2-space indent, budget cols - 6.
-            $body = $inputLine . "\n\n  " . Truncate::withEllipsis($this->error, $this->cols - 6);
+            // The retry arm is published right under it [review console__screens-019].
+            $body = $inputLine . "\n\n  " . Truncate::withEllipsis($this->error, $this->cols - 6)
+                . "\n  Press r to retry.";
 
             return Chrome::frame('Search', $body, self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
@@ -171,6 +189,16 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
                 . '   ·   ' . ($this->grid->cursorIndex() + 1) . '/' . $total;
         }
 
+        // Partial-error state [review console__screens-019]: a failed scroll page
+        // must be distinguishable from "no more results". The disclosure rides
+        // the existing count line (replacing it, budget cols - 4) so it never
+        // steals a viewport row from the grid; the 'r' hint only rides along when
+        // a retry window is actually queued.
+        if ($this->partialError !== null) {
+            $note = $this->partialError . ($this->retryWindow !== null ? ' — press r to retry' : '');
+            $count = Truncate::withEllipsis($count . '   ·   ' . $note, $this->cols - 4);
+        }
+
         $body = $inputLine . "\n" . $count . "\n" . $this->grid->render(true);
 
         return Chrome::frame('Search', $body, self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
@@ -183,6 +211,15 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
     {
         if ($msg->type === KeyType::Escape) {
             return [$this, Cmd::send(new NavigateBackMsg())];
+        }
+        // 'r' retries a failed page [review console__screens-019]: both the
+        // whole-frame error and the partial-error disclosure publish the key, so
+        // the arm must exist. Modifier-free only [review console__tuispec,
+        // M-CONSOLE-65] — a chord must not fire a reload. In the partial state
+        // the first 'r' after a failure is consumed by the retry; typing any
+        // other rune (or the next 'r') continues to edit the query as normal.
+        if ($this->isRetryKey($msg)) {
+            return $this->error !== null ? $this->retrySearch() : $this->retryHole();
         }
         if ($msg->type === KeyType::Enter) {
             $card = $this->grid->cursorCard();
@@ -260,12 +297,18 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
             // Cleared the box → back to the prompt, no fetch.
             $next->hasSearched = false;
             $next->requestedRange = [0, 0];
+            $next->rewindTarget = [0, 0];
+            $next->retryWindow = null;
+            $next->partialError = null;
 
             return [$next, null];
         }
 
         $next->hasSearched = true;
         $next->requestedRange = [0, $next->initialWindowEnd()];
+        $next->rewindTarget = $next->requestedRange;
+        $next->retryWindow = null;
+        $next->partialError = null;
 
         // IMPORTANT: fetchRange must be called on $next (not $this) so the
         // closure captures $next->generation (the incremented value), not
@@ -311,6 +354,9 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
         $next = clone $this;
         $next->grid = $grid;
         $next->requestedRange = $requested;
+        // Remember where to rewind if THIS dispatch fails: the window that was
+        // requested immediately before the advance [review console__screens-019].
+        $next->rewindTarget = $requested === $this->requestedRange ? $this->rewindTarget : $this->requestedRange;
 
         return [$next, $cmds === [] ? null : Cmd::batch(...$cmds)];
     }
@@ -331,8 +377,92 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
         // [CONSOLIDATED M18] data arriving is the definition of "the error is
         // no longer current" — search/filter refetches escape the frame too.
         $next->error = null;
+        $next->partialError = null;
+        $next->retryWindow = null;
 
         return [$next, $next->loadVisiblePosters($grid)];
+    }
+
+    /**
+     * A fetch failed. Before the first page lands the whole frame is the error;
+     * afterwards the grid stays live and the failure surfaces as the
+     * partial-error state — with the dedup window REWOUND so the hole is
+     * refetchable by scrolling, and its exact window remembered for 'r'
+     * [review console__screens-019].
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function onFailed(LibraryFailedMsg $msg): array
+    {
+        if (!$this->loaded) {
+            return [$this->withError($msg->reason), null];
+        }
+
+        $next = clone $this;
+        $next->partialError = $msg->reason;
+
+        if ($msg->window !== null && $msg->window === $this->requestedRange) {
+            $next->retryWindow = $this->requestedRange;
+            $next->requestedRange = $this->rewindTarget;
+        }
+
+        return [$next, null];
+    }
+
+    /**
+     * True when a key press is the bare retry rune ('r'/'R', no modifiers) AND
+     * a failure is currently actionable: the whole-frame error, or the partial
+     * state with a queued window [review console__screens-019].
+     */
+    private function isRetryKey(KeyMsg $msg): bool
+    {
+        return $msg->type === KeyType::Char
+            && !$msg->ctrl
+            && !$msg->alt
+            && ($msg->rune === 'r' || $msg->rune === 'R')
+            && ($this->error !== null || ($this->partialError !== null && $this->retryWindow !== null));
+    }
+
+    /**
+     * 'r' on the whole-frame error: re-issue the current query's first window
+     * (the typed text is untouched, so the user can also just edit and retype).
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function retrySearch(): array
+    {
+        $next = clone $this;
+        $next->error = null;
+
+        if (!$next->hasSearched || $next->searchText === '') {
+            return [$next, null];
+        }
+
+        $next->requestedRange = [0, $next->initialWindowEnd()];
+
+        return [$next, $next->fetchRange(0, $next->initialWindowEnd())];
+    }
+
+    /**
+     * 'r' in the partial-error state: refetch exactly the window that failed,
+     * re-advancing the dedup range over it while the retry is in flight. The
+     * disclosure clears at dispatch; a repeat failure re-paints it.
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function retryHole(): array
+    {
+        if ($this->retryWindow === null) {
+            return [$this, null];
+        }
+
+        [$start, $end] = $this->retryWindow;
+        $next = clone $this;
+        $next->partialError = null;
+        $next->retryWindow = null;
+        $next->requestedRange = [$start, $end];
+
+        return [$next, $next->fetchRange($start, $end)];
     }
 
     private function onPoster(int $index, string $ansi, ?int $imageId = null, ?string $digest = null): self
@@ -363,9 +493,12 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
 
         return Cmd::promise(fn () => $this->media->ensureRange($this->query, $start, $end)->then(
             static fn (MediaRange $range): Msg => new MediaRangeLoadedMsg($range, $generation),
+            // The failure carries its generation and window so the screen can
+            // refuse a superseded one and rewind the right hole
+            // [review console__screens-019].
             static fn (\Throwable $e): Msg => $e instanceof AuthError
                 ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new LibraryFailedMsg('Could not run your search.'),
+                : new LibraryFailedMsg('Could not run your search.', $generation, [$start, $end]),
         ));
     }
 
@@ -509,5 +642,33 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
     public function error(): ?string
     {
         return $this->error;
+    }
+
+    /** The partial-error disclosure reason, or null while no scroll page has failed. */
+    public function partialError(): ?string
+    {
+        return $this->partialError;
+    }
+
+    /**
+     * The failed scroll window awaiting an 'r' retry (its dedup range was
+     * rewound, so scrolling toward it also refetches) [review console__screens-019].
+     *
+     * @return array{0:int,1:int}|null
+     */
+    public function retryWindow(): ?array
+    {
+        return $this->retryWindow;
+    }
+
+    /**
+     * The last absolute window requested (the dedup range) — pinned by the
+     * hole-after-failure regression tests [review console__screens-019].
+     *
+     * @return array{0:int,1:int}
+     */
+    public function requestedRange(): array
+    {
+        return $this->requestedRange;
     }
 }
