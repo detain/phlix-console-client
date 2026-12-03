@@ -850,7 +850,7 @@ final class DetailScreen implements Breadcrumbed, Themed
     {
         return [$this, Cmd::promise(fn (): \React\Promise\PromiseInterface => $this->media->api()->getPlaylists()->then(
             static fn (array $playlists): Msg => new PlaylistChoicesLoadedMsg($playlists),
-            static fn (\Throwable $e): Msg => ShowToastMsg::error(Lang::t('detail.playlist_load_failed')),
+            static fn (\Throwable $e): Msg => ShowToastMsg::error(Lang::t($e instanceof AuthError ? self::SESSION_EXPIRED_KEY : 'detail.playlist_load_failed')),
         ))];
     }
 
@@ -908,7 +908,7 @@ final class DetailScreen implements Breadcrumbed, Themed
 
                             return ShowToastMsg::success(str_replace('{name}', $label, Lang::t('detail.added_to_playlist')));
                         },
-                        static fn (\Throwable $e): Msg => ShowToastMsg::error(Lang::t('detail.add_to_playlist_failed')),
+                        static fn (\Throwable $e): Msg => ShowToastMsg::error(Lang::t($e instanceof AuthError ? self::SESSION_EXPIRED_KEY : 'detail.add_to_playlist_failed')),
                     );
                 }),
             ];

@@ -206,7 +206,7 @@ final class PlaylistDetailScreenTest extends TestCase
         self::assertInstanceOf(AsyncCmd::class, $result, 'the mount is a legal dispatchable command message');
 
         $msg = $this->await($result->promise);
-        self::assertInstanceOf($msg instanceof Msg ? $msg::class : Msg::class, $msg);
+        self::assertInstanceOf(Msg::class, $msg, 'the settled promise carries a Msg');
 
         return [$msg];
     }
