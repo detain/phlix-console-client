@@ -17,6 +17,7 @@ use Phlix\Console\Msg\SearchDebouncedMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShufflePlayFailedMsg;
 use Phlix\Console\Msg\ShufflePlayDoneMsg;
+use Phlix\Console\Msg\ShufflePlayMode;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Store\MediaRange;
 use Phlix\Console\Screen\LibraryScreen;
@@ -932,6 +933,10 @@ final class LibraryScreenTest extends TestCase
         self::assertInstanceOf(ShufflePlayDoneMsg::class, $shuffle);
         self::assertSame([], $shuffle->result->shuffledIds, 'the degraded payload totalises to an empty list');
         self::assertSame('shuffle', $shuffle->result->mode, 'the missing mode takes the default');
+        // [S-msg-13b r2 fix] the enum carrier mirrors the string default on
+        // the live path: a missing wire mode totalises to ShufflePlayMode::
+        // Shuffle through ShufflePlayMode::fromWire(), not a stray string.
+        self::assertSame(ShufflePlayMode::Shuffle, $shuffle->mode, 'the carrier mode totalises to the Shuffle case');
 
         [$screen, $toastCmd] = $screen->update($shuffle);
         $toast = $this->runBatch($toastCmd)[0];
@@ -1137,6 +1142,10 @@ final class LibraryScreenTest extends TestCase
         self::assertSame('1', $msg->mediaId, 'the message names the FOCUSED item, not the first cell');
         self::assertSame(['7', '8', '9'], $msg->result->shuffledIds);
         self::assertSame('single', $msg->result->mode, 'the server mode rides through to the message');
+        // [S-msg-13b r2 fix] real-path teeth for the enum: the server's
+        // 'single' must reach the carrier as ShufflePlayMode::Single — a
+        // hard-coded Shuffle at the emitter site reddens this pin.
+        self::assertSame(ShufflePlayMode::Single, $msg->mode, 'the wire mode parses to the Single case');
 
         $request = $transport->lastRequest();
         self::assertStringContainsString('/api/v1/shuffle', (string) $request['url']);
