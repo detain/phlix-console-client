@@ -58,7 +58,7 @@ return [
     'detail.rating_save_unconfirmed' => 'il server non ha confermato la modifica.',
     'detail.play_notice' => '▶  Questo titolo non ha una sorgente riproducibile.',
     'detail.actions_hint' => '▶  p  Riproduci      Esc  Indietro',
-    'detail.hint' => '↑↓  scorri sinossi      p  riproduci      s  casuale      C  cast      r  valuta      F  preferito      w  visto      l  mi piace      j  non mi piace      d  scarica      u  sottotitoli      Esc  indietro',
+    'detail.hint' => '↑↓  scorri sinossi      p  riproduci      s  casuale      C  cast      r  valuta      F  preferito      w  visto      l  mi piace      j  non mi piace      d  scarica      u  sottotitoli      a  aggiungi alla playlist      Esc  indietro',
     'detail.download_busy' => '⬇  Download in corso…',
     'detail.container_hint' => '↑↓←→  sposta      ⏎  apri      s  casuale      Esc  indietro',
     'detail.error_hint' => 'r  riprova      Esc  indietro',
@@ -79,6 +79,12 @@ return [
     'detail.missing_episodes_one' => '⚠  {count} episodio mancante',
     'detail.missing_episodes_many' => '⚠  {count} episodi mancanti',
     'detail.loading_content' => 'Caricamento…',
+    'detail.playlist_picker_title' => 'Aggiungi alla playlist — selezionane una:',
+    'detail.playlist_picker_hint' => '↑↓  scegli      ⏎  aggiungi      Esc  annulla',
+    'detail.playlist_load_failed' => 'Impossibile caricare le playlist.',
+    'detail.added_to_playlist' => 'Aggiunto alla playlist "{name}".',
+    'detail.add_to_playlist_failed' => 'Impossibile aggiungere alla playlist.',
+    'detail.no_playlists_notice' => 'Non hai ancora playlist — creane una sul portale web.',
 
     // ---- Player -------------------------------------------------------
     'player.hint_main' => 'Space ⏯  ←→ ±10s  [ ] velocità  m modo',

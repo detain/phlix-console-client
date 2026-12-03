@@ -55,7 +55,7 @@ return [
     'detail.rating_save_unconfirmed' => 'the server did not confirm the change.',
     'detail.play_notice' => '▶  This title has no playable source.',
     'detail.actions_hint' => '▶  p  play      Esc  back',
-    'detail.hint' => '↑↓  scroll synopsis      p  play      s  shuffle      C  cast      r  rate      F  favorite      w  watched      l  thumbs up      j  thumbs down      d  download      u  subtitles      Esc  back',
+    'detail.hint' => '↑↓  scroll synopsis      p  play      s  shuffle      C  cast      r  rate      F  favorite      w  watched      l  thumbs up      j  thumbs down      d  download      u  subtitles      a  add to playlist      Esc  back',
     'detail.download_busy' => '⬇  Download in progress…',
     'detail.container_hint' => '↑↓←→  move      ⏎  open      s  shuffle      Esc  back',
     'detail.error_hint' => 'r  retry      Esc  back',
@@ -76,6 +76,12 @@ return [
     'detail.missing_episodes_one' => '⚠  {count} episode missing',
     'detail.missing_episodes_many' => '⚠  {count} episodes missing',
     'detail.loading_content' => 'Loading…',
+    'detail.playlist_picker_title' => 'Add to playlist — choose one:',
+    'detail.playlist_picker_hint' => '↑↓  choose      ⏎  add      Esc  cancel',
+    'detail.playlist_load_failed' => 'Could not load the playlists.',
+    'detail.added_to_playlist' => 'Added to playlist "{name}".',
+    'detail.add_to_playlist_failed' => 'Could not add to the playlist.',
+    'detail.no_playlists_notice' => 'You have no playlists yet — create one on the web portal.',
 
     // ---- Player -------------------------------------------------------
     // Fragments compose PlayerScreen's status-line hints: leading double

@@ -47,12 +47,11 @@ final class PlaylistsScreen implements Model, Teardownable, Breadcrumbed, Themed
     use SelectsPrevious;
     use WindowedList;
 
-    private const HINT = 'q  back      ↑↓  navigate      ⏎  open      a/r  web only      d  delete';
+    private const HINT = 'q  back      ↑↓  navigate      ⏎  open      d  delete';
     /** Failed-load hint: names only keys the error state arms [CON-44]. */
     private const ERROR_HINT = 'r  retry      q/Esc  back';
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const LOAD_FAILED = 'Could not load the playlists.';
-    private const ADD_ITEM_NOT_IMPLEMENTED = 'Item add/remove happens on the server web portal — not in the console.';
     private const DELETE_CONFIRM_CANCELLED = 'Delete cancelled.';
 
     /** @var list<MediaItem> */
@@ -175,11 +174,6 @@ final class PlaylistsScreen implements Model, Teardownable, Breadcrumbed, Themed
             return $this->openSelected();
         }
 
-        // 'a' - Add item to playlist (not available from list view)
-        if ($msg->type === KeyType::Char && $msg->rune === 'a') {
-            return [$this, Cmd::send(ShowToastMsg::info(self::ADD_ITEM_NOT_IMPLEMENTED))];
-        }
-
         // Failed load: 'r' is the retry the error hint publishes [CON-44].
         if ($this->error !== null && $msg->type === KeyType::Char && $msg->rune === 'r') {
             $next = clone $this;
@@ -187,11 +181,6 @@ final class PlaylistsScreen implements Model, Teardownable, Breadcrumbed, Themed
             $next->loading = true;
 
             return [$next, $this->init()];
-        }
-
-        // 'r' - Remove item from playlist (not available from list view)
-        if ($msg->type === KeyType::Char && $msg->rune === 'r') {
-            return [$this, Cmd::send(ShowToastMsg::info(self::ADD_ITEM_NOT_IMPLEMENTED))];
         }
 
         // 'd' or 'D' - Arm delete confirmation
@@ -297,7 +286,7 @@ final class PlaylistsScreen implements Model, Teardownable, Breadcrumbed, Themed
 
         $item = $this->items[$this->selectedIndex];
 
-        return [$this, Cmd::send(new OpenDetailMsg($item->id, $item->name))];
+        return [$this, Cmd::send(new OpenDetailMsg($item->id, $item->name, 'playlist'))];
     }
 
     private function body(): string

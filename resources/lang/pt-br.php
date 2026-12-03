@@ -63,7 +63,7 @@ return [
     'detail.rating_save_unconfirmed' => 'o servidor não confirmou a alteração.',
     'detail.play_notice' => '▶  Este título não tem uma fonte reproduzível.',
     'detail.actions_hint' => '▶  p  Reproduzir      Esc  Voltar',
-    'detail.hint' => '↑↓  rolar sinopse      p  reproduzir      s  aleatório      C  elenco      r  avaliar      F  favorito      w  assistido      l  curtir      j  não curtir      d  baixar      u  legendas      Esc  voltar',
+    'detail.hint' => '↑↓  rolar sinopse      p  reproduzir      s  aleatório      C  elenco      r  avaliar      F  favorito      w  assistido      l  curtir      j  não curtir      d  baixar      u  legendas      a  adicionar à playlist      Esc  voltar',
     'detail.download_busy' => '⬇  Download em andamento…',
     'detail.container_hint' => '↑↓←→  mover      ⏎  abrir      s  aleatório      Esc  voltar',
     'detail.error_hint' => 'r  tentar novamente      Esc  voltar',
@@ -84,6 +84,12 @@ return [
     'detail.missing_episodes_one' => '⚠  {count} episódio faltante',
     'detail.missing_episodes_many' => '⚠  {count} episódios faltantes',
     'detail.loading_content' => 'Carregando…',
+    'detail.playlist_picker_title' => 'Adicionar à playlist — escolha uma:',
+    'detail.playlist_picker_hint' => '↑↓  escolher      ⏎  adicionar      Esc  cancelar',
+    'detail.playlist_load_failed' => 'Não foi possível carregar as playlists.',
+    'detail.added_to_playlist' => 'Adicionado à playlist "{name}".',
+    'detail.add_to_playlist_failed' => 'Não foi possível adicionar à playlist.',
+    'detail.no_playlists_notice' => 'Você ainda não tem playlists — crie uma no portal web.',
 
     // ---- Player -------------------------------------------------------
     'player.hint_main' => 'Space ⏯  ←→ ±10s  [ ] velocidade  m modo',

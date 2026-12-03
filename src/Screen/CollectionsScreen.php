@@ -48,12 +48,11 @@ final class CollectionsScreen implements Model, Teardownable, Breadcrumbed, Them
     use WindowedList;
     use RetriesFailedLoad;
 
-    private const HINT = 'q  back      ↑↓  navigate      ⏎  open      a/r  web only      d  delete';
+    private const HINT = 'q  back      ↑↓  navigate      ⏎  open      d  delete';
     /** Failed-load hint: names only keys the error state arms [CON-44]. */
     private const ERROR_HINT = 'r  retry      Esc  back';
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const LOAD_FAILED = 'Could not load the collections.';
-    private const ADD_ITEM_NOT_IMPLEMENTED = 'Item add/remove happens on the server web portal — not in the console.';
     private const DELETE_CONFIRM_CANCELLED = 'Delete cancelled.';
 
     /** @var list<MediaItem> */
@@ -188,16 +187,6 @@ final class CollectionsScreen implements Model, Teardownable, Breadcrumbed, Them
             return $this->openSelected();
         }
 
-        // 'a' - Add item to collection (not available from list view)
-        if ($msg->type === KeyType::Char && $msg->rune === 'a') {
-            return [$this, Cmd::send(ShowToastMsg::info(self::ADD_ITEM_NOT_IMPLEMENTED))];
-        }
-
-        // 'r' - Remove item from collection (not available from list view)
-        if ($msg->type === KeyType::Char && $msg->rune === 'r') {
-            return [$this, Cmd::send(ShowToastMsg::info(self::ADD_ITEM_NOT_IMPLEMENTED))];
-        }
-
         // 'd' or 'D' - Arm delete confirmation
         if ($msg->type === KeyType::Char && ($msg->rune === 'd' || $msg->rune === 'D')) {
             return $this->armDelete();
@@ -303,7 +292,7 @@ final class CollectionsScreen implements Model, Teardownable, Breadcrumbed, Them
 
         $item = $this->items[$this->selectedIndex];
 
-        return [$this, Cmd::send(new OpenDetailMsg($item->id, $item->name))];
+        return [$this, Cmd::send(new OpenDetailMsg($item->id, $item->name, 'collection'))];
     }
 
     private function body(): string

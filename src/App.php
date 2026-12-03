@@ -164,6 +164,7 @@ use Phlix\Console\Screen\TakesModifierChords;
 use Phlix\Console\Screen\WatchHistoryScreen;
 use Phlix\Console\Screen\FavoritesScreen;
 use Phlix\Console\Screen\FederationSharesScreen;
+use Phlix\Console\Screen\PlaylistDetailScreen;
 use Phlix\Console\Screen\PlaylistsScreen;
 use Phlix\Console\Screen\CollectionsScreen;
 use Phlix\Console\Screen\Teardownable;
@@ -960,7 +961,13 @@ final class App implements Model
             OpenDetailMsg::class => static function (App $app, Msg $msg): array {
                 assert($msg instanceof OpenDetailMsg);
 
-                return $app->openDetail($msg->id, $msg->name);
+                // A playlist/collection id is not a media id: the kind routes
+                // the push to the membership screen fed by
+                // GET /api/v1/collections/{id} [S-console-once-14].
+                return match ($msg->kind) {
+                    'playlist', 'collection' => $app->openPlaylistDetail($msg->id, $msg->name),
+                    default => $app->openDetail($msg->id, $msg->name),
+                };
             },
             OpenSearchMsg::class => static fn (App $app, Msg $msg): array => $app->openSearch(),
             OpenKeyHelpMsg::class => static fn (App $app, Msg $msg): array => $app->openKeyHelp(),
@@ -2384,6 +2391,19 @@ final class App implements Model
         $screen = new CollectionsScreen($this->api, $this->cols, $this->rows);
 
         return [$this->push(Route::Collections, $screen), $screen->init()];
+    }
+
+    /**
+     * Push the playlist membership screen — the list of titles inside one
+     * playlist/collection with the real add/remove keys [S-console-once-14].
+     *
+     * @return array{App, ?\Closure}
+     */
+    private function openPlaylistDetail(string $id, string $name): array
+    {
+        $screen = new PlaylistDetailScreen($this->api, $id, $name, $this->cols, $this->rows);
+
+        return [$this->push(Route::PlaylistDetail, $screen), $screen->init()];
     }
 
     /**

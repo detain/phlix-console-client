@@ -58,7 +58,7 @@ return [
     'detail.rating_save_unconfirmed' => 'サーバーが変更を確認できませんでした。',
     'detail.play_notice' => '▶  このタイトルには再生可能なソースがありません。',
     'detail.actions_hint' => '▶  p  再生      Esc  戻る',
-    'detail.hint' => '↑↓  あらすじをスクロール      p  再生      s  シャッフル      C  キャスト      r  評価      F  お気に入り      w  視聴済み      l  高評価      j  低評価      d  ダウンロード      u  字幕      Esc  戻る',
+    'detail.hint' => '↑↓  あらすじをスクロール      p  再生      s  シャッフル      C  キャスト      r  評価      F  お気に入り      w  視聴済み      l  高評価      j  低評価      d  ダウンロード      u  字幕      a  プレイリストに追加      Esc  戻る',
     'detail.download_busy' => '⬇  ダウンロード中…',
     'detail.container_hint' => '↑↓←→  移動      ⏎  開く      s  シャッフル      Esc  戻る',
     'detail.error_hint' => 'r  再試行      Esc  戻る',
@@ -79,6 +79,12 @@ return [
     'detail.missing_episodes_one' => '⚠  欠落エピソード {count} 話',
     'detail.missing_episodes_many' => '⚠  欠落エピソード {count} 話',
     'detail.loading_content' => '読み込み中…',
+    'detail.playlist_picker_title' => 'プレイリストに追加 — 1つを選択:',
+    'detail.playlist_picker_hint' => '↑↓  選択      ⏎  追加      Esc  キャンセル',
+    'detail.playlist_load_failed' => 'プレイリストを読み込めませんでした。',
+    'detail.added_to_playlist' => 'プレイリスト「{name}」に追加しました。',
+    'detail.add_to_playlist_failed' => 'プレイリストに追加できませんでした。',
+    'detail.no_playlists_notice' => 'プレイリストがまだありません — Web ポータルで作成してください。',
 
     // ---- Player -------------------------------------------------------
     'player.hint_main' => 'Space ⏯  ←→ ±10s  [ ] 再生速度  m モード',

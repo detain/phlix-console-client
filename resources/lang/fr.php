@@ -58,7 +58,7 @@ return [
     'detail.rating_save_unconfirmed' => "le serveur n’a pas confirmé la modification.",
     'detail.play_notice' => "▶  Ce titre n’a aucune source lisible.",
     'detail.actions_hint' => '▶  p  Lire      Esc  Retour',
-    'detail.hint' => "↑↓  défilez le résumé      p  lire      s  aléatoire      C  distribution      r  noter      F  favori      w  vu      l  j’aime      j  je n’aime pas      d  télécharger      u  sous-titres      Esc  retour",
+    'detail.hint' => "↑↓  défilez le résumé      p  lire      s  aléatoire      C  distribution      r  noter      F  favori      w  vu      l  j’aime      j  je n’aime pas      d  télécharger      u  sous-titres      a  ajouter à la playlist      Esc  retour",
     'detail.download_busy' => '⬇  Téléchargement en cours…',
     'detail.container_hint' => '↑↓←→  déplacer      ⏎  ouvrir      s  aléatoire      Esc  retour',
     'detail.error_hint' => 'r  réessayer      Esc  retour',
@@ -79,6 +79,12 @@ return [
     'detail.missing_episodes_one' => '⚠  {count} épisode manquant',
     'detail.missing_episodes_many' => '⚠  {count} épisodes manquants',
     'detail.loading_content' => 'Chargement…',
+    'detail.playlist_picker_title' => 'Ajouter à la playlist — choisissez-en une :',
+    'detail.playlist_picker_hint' => '↑↓  choisir      ⏎  ajouter      Esc  annuler',
+    'detail.playlist_load_failed' => 'Impossible de charger les playlists.',
+    'detail.added_to_playlist' => 'Ajouté à la playlist « {name} ».',
+    'detail.add_to_playlist_failed' => 'Ajout impossible à la playlist.',
+    'detail.no_playlists_notice' => 'Vous n’avez pas encore de playlist — créez-en une sur le portail web.',
 
     // ---- Player -------------------------------------------------------
     'player.hint_main' => 'Space ⏯  ←→ ±10s  [ ] vitesse  m mode',

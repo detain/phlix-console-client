@@ -58,7 +58,7 @@ return [
     'detail.rating_save_unconfirmed' => 'der Server hat die Änderung nicht bestätigt.',
     'detail.play_notice' => '▶  Dieser Titel hat keine abspielbare Quelle.',
     'detail.actions_hint' => '▶  p  Abspielen      Esc  Zurück',
-    'detail.hint' => '↑↓  Handlung scrollen      p  abspielen      s  Zufall      C  Besetzung      r  bewerten      F  Favorit      w  gesehen      l  Daumen hoch      j  Daumen runter      d  herunterladen      u  Untertitel      Esc  zurück',
+    'detail.hint' => '↑↓  Handlung scrollen      p  abspielen      s  Zufall      C  Besetzung      r  bewerten      F  Favorit      w  gesehen      l  Daumen hoch      j  Daumen runter      d  herunterladen      u  Untertitel      a  zur Playlist hinzufügen      Esc  zurück',
     'detail.download_busy' => '⬇  Download läuft…',
     'detail.container_hint' => '↑↓←→  bewegen      ⏎  öffnen      s  Zufall      Esc  zurück',
     'detail.error_hint' => 'r  erneut versuchen      Esc  zurück',
@@ -79,6 +79,12 @@ return [
     'detail.missing_episodes_one' => '⚠  {count} Folge fehlt',
     'detail.missing_episodes_many' => '⚠  {count} Folgen fehlen',
     'detail.loading_content' => 'Wird geladen…',
+    'detail.playlist_picker_title' => 'Zur Playlist hinzufügen — eine auswählen:',
+    'detail.playlist_picker_hint' => '↑↓  auswählen      ⏎  hinzufügen      Esc  abbrechen',
+    'detail.playlist_load_failed' => 'Die Playlists konnten nicht geladen werden.',
+    'detail.added_to_playlist' => 'Zur Playlist "{name}" hinzugefügt.',
+    'detail.add_to_playlist_failed' => 'Das Hinzufügen zur Playlist ist fehlgeschlagen.',
+    'detail.no_playlists_notice' => 'Du hast noch keine Playlists — erstelle eine im Webportal.',
 
     // ---- Player -------------------------------------------------------
     'player.hint_main' => 'Space ⏯  ←→ ±10s  [ ] Tempo  m Modus',

@@ -41,6 +41,7 @@ use Phlix\Console\Msg\MissingEpisodesFailedMsg;
 use Phlix\Console\Msg\MissingEpisodesLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\OpenDetailMsg;
+use Phlix\Console\Msg\PlaylistChoicesLoadedMsg;
 use Phlix\Console\Msg\PlayRequestedMsg;
 use Phlix\Console\Msg\RatingSetFailedMsg;
 use Phlix\Console\Msg\RatingSetMsg;
@@ -139,6 +140,9 @@ final class DetailScreen implements Breadcrumbed, Themed
     private int $synopsisScroll = 0;
     private ?MediaRatings $ratings = null;
     private ?UserRatingPicker $ratingPicker = null;
+    /** @var ?list<array{id: string, name: string, library_id?: string}> Playlists offered by the 'a' add-to-playlist picker (null = closed). */
+    private ?array $playlistChoices = null;
+    private int $playlistChoice = 0;
     private ?bool $isFavorited = null;
     private ?bool $isWatched = null;
     private ?int $likeLevel = null;
@@ -233,6 +237,19 @@ final class DetailScreen implements Breadcrumbed, Themed
         }
         if ($msg instanceof ChildPosterLoadedMsg) {
             return [$this->onChildPoster($msg->parentId, $msg->index, $msg->marker, $msg->imageId), null];
+        }
+        if ($msg instanceof PlaylistChoicesLoadedMsg) {
+            // 'a' resolved with nothing to choose: notice, and the picker
+            // never opens [S-console-once-14].
+            if ($msg->playlists === []) {
+                return [$this, Cmd::send(ShowToastMsg::info(Lang::t('detail.no_playlists_notice')))];
+            }
+
+            $next = clone $this;
+            $next->playlistChoices = $msg->playlists;
+            $next->playlistChoice = 0;
+
+            return [$next, null];
         }
         if ($msg instanceof ChildrenFailedMsg) {
             // Only a failure that blocked the first child load is surfaced.
@@ -501,6 +518,9 @@ final class DetailScreen implements Breadcrumbed, Themed
         if (!$this->loaded || $this->item === null) {
             return Chrome::frame($this->headerTitle(), "\n  " . Lang::t('detail.loading'), Lang::t(self::LOADING_HINT_KEY), $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
+        if ($this->playlistChoices !== null) {
+            return $this->playlistPickerFrame();
+        }
         if ($this->childGrid !== null) {
             return $this->containerView($this->item, $this->childGrid);
         }
@@ -527,6 +547,11 @@ final class DetailScreen implements Breadcrumbed, Themed
         // While the rating picker is open it captures every keystroke.
         if ($this->ratingPicker !== null) {
             return $this->handleRatingPickerKey($this->ratingPicker, $msg);
+        }
+
+        // While the add-to-playlist picker is open it captures every keystroke.
+        if ($this->playlistChoices !== null) {
+            return $this->handlePlaylistPickerKey($msg);
         }
 
         if ($msg->type === KeyType::Escape) {
@@ -610,6 +635,16 @@ final class DetailScreen implements Breadcrumbed, Themed
             }
 
             return $this->openRatingPicker();
+        }
+        // Leaf: a → add this title to one of the user's playlists: opens a
+        // picker over GET /api/v1/collections; Enter fires the real
+        // POST /api/v1/collections/{id}/items/{media_id} [S-console-once-14].
+        if ($msg->type === KeyType::Char && $msg->rune === 'a') {
+            if ($this->item === null) {
+                return [$this, null];
+            }
+
+            return $this->openPlaylistPicker();
         }
         // Leaf: F → toggle favorite (optimistic update, revert on failure).
         if ($msg->type === KeyType::Char && ($msg->rune === 'f' || $msg->rune === 'F')) {
@@ -802,6 +837,104 @@ final class DetailScreen implements Breadcrumbed, Themed
         $next->ratingPicker = UserRatingPicker::open($currentUserRating !== null ? (int) $currentUserRating : null, $this->cols, $this->rows);
 
         return [$next, null];
+    }
+
+    /**
+     * 'a' on a loaded leaf: read the user's playlists so the picker can
+     * offer them. The picker state lands with the resolved message, never
+     * before [S-console-once-14].
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function openPlaylistPicker(): array
+    {
+        return [$this, Cmd::promise(fn (): \React\Promise\PromiseInterface => $this->media->api()->getPlaylists()->then(
+            static fn (array $playlists): Msg => new PlaylistChoicesLoadedMsg($playlists),
+            static fn (\Throwable $e): Msg => ShowToastMsg::error(Lang::t('detail.playlist_load_failed')),
+        ))];
+    }
+
+    /**
+     * Drive the open add-to-playlist picker: ↑/↓ (j/k) move, Enter adds the
+     * title to the highlighted playlist with a real membership call, Esc
+     * dismisses. Other keys are inert while it is open.
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function handlePlaylistPickerKey(KeyMsg $msg): array
+    {
+        $choices = (array) $this->playlistChoices;
+
+        if ($msg->type === KeyType::Escape) {
+            $next = clone $this;
+            $next->playlistChoices = null;
+            $next->playlistChoice = 0;
+
+            return [$next, null];
+        }
+
+        if ($msg->type === KeyType::Up || ($msg->type === KeyType::Char && $msg->rune === 'k')) {
+            $next = clone $this;
+            $next->playlistChoice = max(0, $this->playlistChoice - 1);
+
+            return [$next, null];
+        }
+
+        if ($msg->type === KeyType::Down || ($msg->type === KeyType::Char && $msg->rune === 'j')) {
+            $next = clone $this;
+            $next->playlistChoice = min(max(0, count($choices) - 1), $this->playlistChoice + 1);
+
+            return [$next, null];
+        }
+
+        if ($msg->type === KeyType::Enter) {
+            $choice = $choices[$this->playlistChoice] ?? null;
+            $next = clone $this;
+            $next->playlistChoices = null;
+            $next->playlistChoice = 0;
+
+            if ($choice === null) {
+                return [$next, null];
+            }
+
+            $mediaId = $this->id;
+
+            return [
+                $next,
+                Cmd::promise(function () use ($choice, $mediaId): \React\Promise\PromiseInterface {
+                    return $this->media->api()->addPlaylistItem((string) $choice['id'], $mediaId)->then(
+                        function (bool $_) use ($choice): Msg {
+                            $label = ($choice['name'] ?? '') !== '' ? (string) $choice['name'] : (string) $choice['id'];
+
+                            return ShowToastMsg::success(str_replace('{name}', $label, Lang::t('detail.added_to_playlist')));
+                        },
+                        static fn (\Throwable $e): Msg => ShowToastMsg::error(Lang::t('detail.add_to_playlist_failed')),
+                    );
+                }),
+            ];
+        }
+
+        return [$this, null];
+    }
+
+    private function playlistPickerFrame(): string
+    {
+        $lines = [Lang::t('detail.playlist_picker_title'), ''];
+        foreach ($this->playlistChoices ?? [] as $index => $playlist) {
+            $prefix = $index === $this->playlistChoice ? '▶ ' : '  ';
+            $label = ($playlist['name'] ?? '') !== '' ? (string) $playlist['name'] : (string) ($playlist['id'] ?? '');
+            $lines[] = $prefix . Width::truncate($label, $this->cols - 4);
+        }
+
+        return Chrome::frame(
+            $this->headerTitle(),
+            "\n\n  " . implode("\n  ", $lines),
+            Lang::t('detail.playlist_picker_hint'),
+            $this->cols,
+            $this->rows,
+            $this->crumbs,
+            $this->theme(),
+        );
     }
 
     /**

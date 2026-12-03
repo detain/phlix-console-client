@@ -1,0 +1,23 @@
+<?php
+
+/**
+ * @copyright 2026 Joe Huss <detain@interserver.net>
+ * @license   MIT
+ */
+
+declare(strict_types=1);
+
+namespace Phlix\Console\Msg;
+
+use SugarCraft\Core\Msg;
+
+/**
+ * Loading the playlist members failed.
+ */
+final readonly class PlaylistDetailFailedMsg implements Msg
+{
+    public function __construct(
+        public string $message,
+    ) {
+    }
+}

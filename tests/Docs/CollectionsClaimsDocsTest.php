@@ -4,12 +4,13 @@
  * Guard against the M-CONSOLE-22 round-2 class (review console__enduser): the
  * Collections row asserted "items are added/removed from the collection's
  * detail screen" — a flow that exists nowhere in the console. DetailScreen.php
- * carries zero collection/playlist membership surface; the `a`/`r` keys on
- * CollectionsScreen/PlaylistsScreen only raise the ADD_ITEM_NOT_IMPLEMENTED
- * notice (whose earlier "collection detail screen" pointer was an in-code
- * mislabel, cured 2026-11-03 with review M10 — the notice now names the web
- * portal, matching these rows); and ApiClient's membership calls (addPlaylistItem /
- * removePlaylistItem / createPlaylist) have no caller anywhere in src/.
+ * carries the add-to-playlist picker (`a` opens it, `Enter` fires the real
+ * POST membership call); the `a`/`r` keys on CollectionsScreen/PlaylistsScreen
+ * no longer raise notices — `Enter` now opens the membership screen
+ * (GET /api/v1/collections/{id}), where `r` removes with the real DELETE and
+ * the list re-reads [S-console-once-14]; ApiClient's getPlaylist /
+ * addPlaylistItem / removePlaylistItem all have console callers now —
+ * createPlaylist still has none (parts 2-4 of the split).
  *
  * The same manual pass swept every Screens-table row's action claims against
  * its handler and corrected two more attribution phantoms: the **Series** row
@@ -21,10 +22,10 @@
  * Doctrine, per ScreenInventoryDocsTest / DetailScreenClaimsDocsTest: pinned
  * row texts move only with a deliberate rotation, the phantom sentence is
  * banned outright, every promised surface has a producer regex over the real
- * source, the negative pins (no membership surface in DetailScreen, no
- * console caller of the membership API) redden the moment the code catches up
- * with — or contradicts — the manual, and the row-label set is pinned so an
- * orphan row (the Series failure mode) cannot reappear unannounced.
+ * source, the pins stand on the shipped side (the list-screen notices are
+ * gone, the membership methods have console callers, DetailScreen carries the
+ * picker), and the row-label set is pinned so an orphan row (the Series
+ * failure mode) cannot reappear unannounced.
  */
 
 declare(strict_types=1);
@@ -51,11 +52,11 @@ final class CollectionsClaimsDocsTest extends TestCase
      * the same change.
      */
     private const PINNED_ROWS = [
-        'Collections' => 'Your collections; `Enter` opens one, `d` deletes it (typed `delete` confirms);'
-            . ' `a`/`r` are notice-only — adding and removing items is not a console feature;'
-            . ' it happens on the server\'s web portal',
+        'Collections' => 'Your collections; `Enter` opens the membership screen — its titles, with'
+            . ' add/remove wired to the server — `d` deletes one (typed `delete` confirms)',
         'Playlists' => 'Your playlists — the same server-side list as Collections'
-            . ' (`GET /api/v1/collections`), with the same keys including the notice-only `a`/`r` pair',
+            . ' (`GET /api/v1/collections`), with the same keys: `Enter` opens the membership screen,'
+            . ' `d` deletes (typed `delete` confirms)',
         'Series' => 'Not a screen of its own — `Enter` on a series opens nested **Detail** screens'
             . ' in container mode: a seasons grid, then each season\'s episodes grid,'
             . ' with breadcrumbs tracking the drill-down',
@@ -138,49 +139,42 @@ final class CollectionsClaimsDocsTest extends TestCase
             self::assertSame(
                 0,
                 preg_match_all($pattern, $table),
-                'The Screens table asserts console membership editing again — the M-CONSOLE-22'
-                . ' phantom. The console has no add/remove surface: a/r only raise the'
-                . ' ADD_ITEM_NOT_IMPLEMENTED notice.'
+                'The Screens table asserts bare membership editing again — the M-CONSOLE-22'
+                . ' phantom shape. The shipped wording names the membership screen and the'
+                . ' add-to-playlist picker [S-console-once-14].'
             );
         }
     }
 
-    public function testTheNoticeIsStillWhatAAndRProduceOnBothListScreens(): void
+    public function testTheMembershipNoticesAreGoneFromBothListScreens(): void
     {
         foreach (['CollectionsScreen', 'PlaylistsScreen'] as $class) {
             $source = self::readRepoFile('src/Screen/' . $class . '.php');
 
             self::assertSame(
-                1,
-                preg_match('/private const ADD_ITEM_NOT_IMPLEMENTED/', $source),
-                $class . ' lost the ADD_ITEM_NOT_IMPLEMENTED notice the pinned rows describe.'
+                0,
+                preg_match('/ADD_ITEM_NOT_IMPLEMENTED/', $source),
+                $class . ' still carries the ADD_ITEM_NOT_IMPLEMENTED notice — membership'
+                . ' add/remove now ships on the membership screen and the detail picker'
+                . ' [S-console-once-14]; rotate this pin with the shipped flow, never back.'
             );
-
-            foreach (['a', 'r'] as $rune) {
-                self::assertSame(
-                    1,
-                    preg_match("/rune === '$rune'[\s\S]{0,160}ADD_ITEM_NOT_IMPLEMENTED/", $source),
-                    $class . ': the \'' . $rune . '\' arm no longer raises the notice — if a real'
-                    . ' membership surface shipped, update the Collections/Playlists rows and'
-                    . ' this pin together.'
-                );
-            }
         }
     }
 
-    // [review console__writer #2 / console__a11y #3, CU-028] The footer hint on
-    // both list screens advertised 'a  add      r  remove' while the handlers'
-    // a/r arms only raise the refusal notice above. Law: the hint describes
-    // what the keys do — the truthful short form is 'a/r  web only'.
+    // [review console__writer #2 / console__a11y #3, CU-028] Law: the hint
+    // describes what the keys do. Enter now opens the membership screen
+    // [S-console-once-14], so the 'a/r  web only' pair is gone — and the list
+    // screens must not advertise add/remove keys they do not arm.
     public function testTheListScreenHintsDoNotAdvertiseRefusedCrud(): void
     {
         foreach (['CollectionsScreen', 'PlaylistsScreen'] as $class) {
             $source = self::readRepoFile('src/Screen/' . $class . '.php');
 
             self::assertSame(
-                1,
+                0,
                 preg_match("/private const HINT = '[^']*a\/r  web only[^']*'/", $source),
-                $class . "'s HINT no longer carries the truthful 'a/r  web only' pair [CU-028]."
+                $class . "'s HINT advertises 'a/r  web only' again — membership add/remove is"
+                . ' a shipped console flow now [S-console-once-14].'
             );
 
             foreach (['a  add', 'r  remove'] as $claimed) {
@@ -200,40 +194,58 @@ final class CollectionsClaimsDocsTest extends TestCase
         }
     }
 
-    public function testDetailScreenStillCarriesNoMembershipSurface(): void
+    public function testDetailScreenCarriesTheAddToPlaylistSurface(): void
     {
         $source = self::readRepoFile('src/Screen/DetailScreen.php');
 
         self::assertSame(
-            0,
-            preg_match('/collection|playlist/i', $source),
-            'DetailScreen.php gained collection/playlist wording. The r2 Collections row'
-            . ' states the detail screen has no membership surface — if that became false,'
-            . ' rewrite the row to the shipped flow and rotate the pin, never the other way round.'
+            1,
+            preg_match('/addPlaylistItem\s*\(/', $source),
+            'DetailScreen lost the add-to-playlist membership call — the shipped rows credit it'
+            . ' [S-console-once-14].'
+        );
+
+        self::assertSame(
+            1,
+            preg_match('/playlist/i', $source),
+            'DetailScreen no longer mentions playlists at all — the add-to-playlist picker'
+            . ' shipped with the membership screen [S-console-once-14].'
         );
     }
 
-    public function testTheMembershipApiMethodsStillHaveNoConsoleCaller(): void
+    public function testTheWiredMembershipMethodsHaveConsoleCallers(): void
     {
         $definer = 'src/Api/ApiClient.php';
-        $offenders = [];
+        $wired = ['getPlaylist', 'addPlaylistItem', 'removePlaylistItem'];
+        $found = array_fill_keys($wired, []);
+        $stray = [];
 
         foreach (self::srcPhpFiles() as [ $relative, $source ]) {
             if ($relative === $definer) {
                 continue;
             }
 
-            if (preg_match('/\b(addPlaylistItem|removePlaylistItem|createPlaylist)\s*\(/', $source) === 1) {
-                $offenders[] = $relative;
+            foreach ($wired as $method) {
+                if (preg_match('/\b' . $method . '\s*\(/', $source) === 1) {
+                    $found[$method][] = $relative;
+                }
+            }
+
+            if (preg_match('/\bcreatePlaylist\s*\(/', $source) === 1) {
+                $stray[] = $relative;
             }
         }
 
+        self::assertNotSame([], $found['getPlaylist'], 'getPlaylist has no console caller — the membership screen feeds on it [S-console-once-14].');
+        self::assertNotSame([], $found['addPlaylistItem'], 'addPlaylistItem has no console caller — the DetailScreen add-to-playlist picker ships it [S-console-once-14].');
+        self::assertNotSame([], $found['removePlaylistItem'], 'removePlaylistItem has no console caller — the membership screen removes with it [S-console-once-14].');
+
         self::assertSame(
             [],
-            $offenders,
-            'src/ outside ApiClient.php now calls the membership API — the console grew the'
-            . ' surface the manual says is not implemented. Update the Collections/Playlists rows'
-            . ' (and their pins / the notice tests) in the same change.'
+            $stray,
+            'createPlaylist gained a caller outside this lane plan — playlist CREATION belongs'
+            . ' to parts 2-4 of the S-console-once-14 split; fold its rows and pins together'
+            . ' when it ships.'
         );
     }
 

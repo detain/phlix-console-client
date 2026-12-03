@@ -80,5 +80,6 @@ enum Route
     case FederationShares;
     case Playlists;
     case Collections;
+    case PlaylistDetail;
     case KeyHelp;
 }
