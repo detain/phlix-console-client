@@ -15,6 +15,7 @@ use Phlix\Console\Api\Dto\Coerce;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\AdminAuthProvidersFailedMsg;
 use Phlix\Console\Msg\AdminAuthProvidersLoadedMsg;
+use Phlix\Console\Msg\AdminAuthProvidersToggledMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Ui\Chrome;
@@ -34,8 +35,13 @@ use SugarCraft\Core\SubscriptionCapable;
  * server's rows carry {name, enabled, supports_authentication, live} — there
  * is no 'configured' flag on the wire, so the table renders `live` (falling
  * back to the legacy `supports_authentication` key on old servers).
- * `r` refetches; `e` toggles enable/disable on the selected provider;
- * `s` opens the settings form for the selected provider; Esc/q goes back.
+ * `r` refetches; `e` toggles enable/disable on the selected provider — an
+ * enable fires immediately, a disable arms an inline (y/n) confirm on the
+ * status line first (a wrong disable is lockout-adjacent; only the server's
+ * guard brakes it). While a toggle is in flight further `e` presses are
+ * ignored, and a successful toggle re-issues the list GET so the rows update
+ * in place instead of blanking. `s` opens the settings form for the selected
+ * provider; Esc/q goes back.
  *
  * Secrets (client_secret, bind_pw) are masked at the API client level and
  * never logged — see AdminClient::maskOidcSecret() / maskLdapSecret().
@@ -62,6 +68,10 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
     private array $providers = [];
     private int $selectedIndex = 0;
     private bool $loading = true;
+    /** A toggle (or its authoritative refetch) is in flight — `e` is gated. */
+    private bool $toggling = false;
+    /** The provider name whose disable is armed awaiting a y/n confirm, else null. */
+    private ?string $pendingDisable = null;
     private ?string $error = null;
     /** @var list<string> */
     private array $crumbs = [];
@@ -105,10 +115,17 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
             $next = clone $this;
             $next->providers = $msg->providers;
             $next->loading = false;
+            $next->toggling = false;
             $next->error = null;
             $next->selectedIndex = 0;
 
             return [$next, null];
+        }
+        if ($msg instanceof AdminAuthProvidersToggledMsg) {
+            // The toggle landed: re-issue the list GET for the authoritative
+            // rows. The current rows stay on screen while it's in flight —
+            // nothing blanks, unlike the old empty-payload resolution.
+            return [$this, $this->fetchCmd()];
         }
         if ($msg instanceof AdminAuthProvidersFailedMsg) {
             return [$this->withError($msg->message), null];
@@ -135,6 +152,11 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
     /** @return array{self, ?\Closure} */
     private function handleKey(KeyMsg $msg): array
     {
+        // An armed disable confirm captures y/n/Esc before anything else —
+        // the question is answered or dismissed, never bypassed by other keys.
+        if ($this->pendingDisable !== null) {
+            return $this->handleConfirmKey($msg);
+        }
         if ($msg->type === KeyType::Escape || ($msg->type === KeyType::Char && $msg->rune === 'q')) {
             return [$this, Cmd::send(new NavigateBackMsg())];
         }
@@ -179,6 +201,12 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
     /** @return array{self, ?\Closure} */
     private function toggleSelected(): array
     {
+        // Busy gate: while the list is loading or a toggle (or its refetch)
+        // is in flight, 'e' is ignored — a double press must not start a
+        // second request from the same stale snapshot.
+        if ($this->loading || $this->toggling) {
+            return [$this, null];
+        }
         if ($this->providers === []) {
             return [$this, null];
         }
@@ -194,25 +222,71 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
             return [$this, null];
         }
 
-        $currentlyEnabled = !empty($provider['enabled']);
-        $newEnabled = !$currentlyEnabled;
+        if (empty($provider['enabled'])) {
+            // Enabling unlocks nothing destructive — fire it directly.
+            return $this->fireToggle($name, true);
+        }
 
+        // Disabling is lockout-adjacent: arm the inline (y/n) confirm first.
         $next = clone $this;
+        $next->pendingDisable = $name;
+
+        return [$next, null];
+    }
+
+    /**
+     * Answer to the armed disable confirm: `y` fires the disable, `n`/Esc
+     * dismisses the question without any request.
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function handleConfirmKey(KeyMsg $msg): array
+    {
+        $name = $this->pendingDisable;
+        if ($name === null) {
+            return [$this, null];
+        }
+        if ($msg->type === KeyType::Char && $msg->rune === 'y') {
+            return $this->fireToggle($name, false);
+        }
+        if ($msg->type === KeyType::Escape || ($msg->type === KeyType::Char && $msg->rune === 'n')) {
+            $next = clone $this;
+            $next->pendingDisable = null;
+
+            return [$next, null];
+        }
+
+        return [$this, null];
+    }
+
+    /**
+     * Arm the busy state and return the deferred toggle command — the HTTP
+     * request is only started when the Program runs the closure, never during
+     * key handling.
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function fireToggle(string $name, bool $enabled): array
+    {
+        $next = clone $this;
+        $next->toggling = true;
+        $next->pendingDisable = null;
         $next->selectedIndex = 0;
 
-        return [$next, $this->toggleCmd($name, $newEnabled)];
+        return [$next, $this->toggleCmd($name, $enabled)];
     }
 
     private function toggleCmd(string $name, bool $enabled): \Closure
     {
-        $promise = $enabled
-            ? $this->admin->enableAuthProvider($name)
-            : $this->admin->disableAuthProvider($name);
-
         return Cmd::promise(
-            fn (): \React\Promise\PromiseInterface => $promise
+            fn (): \React\Promise\PromiseInterface => ($enabled
+                ? $this->admin->enableAuthProvider($name)
+                : $this->admin->disableAuthProvider($name))
                 ->then(
-                    static fn (): AdminAuthProvidersLoadedMsg => new AdminAuthProvidersLoadedMsg([]),
+                    // The reply carries no rows; resolve a refetch trigger so
+                    // the table re-reads the authoritative state in place
+                    // instead of blanking on an empty LoadedMsg.
+                    static fn (): Msg => new AdminAuthProvidersToggledMsg(),
                     static fn (\Throwable $e): Msg => $e instanceof AuthError
                         ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
                         : new AdminAuthProvidersFailedMsg(self::LOAD_FAILED),
@@ -227,6 +301,8 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
         $next = clone $this;
         $next->error = $reason;
         $next->loading = false;
+        $next->toggling = false;
+        $next->pendingDisable = null;
 
         return $next;
     }
@@ -236,6 +312,7 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
         $next = clone $this;
         $next->loading = true;
         $next->error = null;
+        $next->pendingDisable = null;
 
         return $next;
     }
@@ -254,7 +331,18 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
             return "\n\n  No auth providers registered.";
         }
 
-        return "\n" . Table::render(
+        return "\n" . $this->renderTable();
+    }
+
+    /**
+     * The table, plus the status line beneath it when there is one to show.
+     * With no status note the rendering is byte-identical to the bare table;
+     * when a note is present the data window yields its two rows to it.
+     */
+    private function renderTable(): string
+    {
+        $status = $this->statusLine();
+        $table = Table::render(
             [
                 ['title' => 'Provider', 'width' => 0],
                 ['title' => 'Enabled', 'width' => 10],
@@ -263,8 +351,26 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
             $this->tableRows(),
             $this->selectedIndex,
             $this->cols - 4,
-            Chrome::bodyHeight($this->rows),
+            Chrome::bodyHeight($this->rows) - ($status === '' ? 0 : 2),
         );
+
+        return $status === '' ? $table : $table . "\n\n" . $status;
+    }
+
+    /**
+     * The line under the table: the armed disable confirm prompt, else the
+     * in-flight toggle note, else nothing (no trailing rows).
+     */
+    private function statusLine(): string
+    {
+        if ($this->pendingDisable !== null) {
+            return sprintf("  Disable '%s'? This can lock out provider sign-in. (y/n)", $this->pendingDisable);
+        }
+        if ($this->toggling) {
+            return '  Toggling provider…';
+        }
+
+        return '';
     }
 
     /** @return list<array{string}> */
@@ -318,6 +424,16 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
     public function isLoading(): bool
     {
         return $this->loading;
+    }
+
+    public function isToggling(): bool
+    {
+        return $this->toggling;
+    }
+
+    public function pendingDisable(): ?string
+    {
+        return $this->pendingDisable;
     }
 
     public function error(): ?string
