@@ -164,7 +164,7 @@ final class MsgCatalogCrossReferenceTest extends TestCase
      * covered end-to-end elsewhere); seed from the measured catalog —
      * shrinking only, rot-guarded so covering one forces its deletion here.
      */
-    private const UNTTESTED_ALLOWLIST = [
+    private const UNTESTED_ALLOWLIST = [
         'AdminDuplicatesFailedMsg',
         'AdminMetricsFailedMsg',
         'AdminMetricsLoadedMsg',
@@ -189,10 +189,12 @@ final class MsgCatalogCrossReferenceTest extends TestCase
     ];
 
     /**
-     * Non-admin FailedMsg carriers whose error text is still `$message`.
-     * The S-msg-14 rename wave standardises the visible cohort onto
-     * `reason`; these are the measured survivors with their own docblock
-     * notes — shrinking only, rot-guarded.
+     * Non-admin FailedMsg carriers whose error text is still `$message` — or
+     * that carry no user-visible error text at all (pure markers / generation
+     * carriers: `TrickplayFailedMsg` is a bare marker, `PhotoImageFailedMsg`
+     * holds only the load `$generation`). The S-msg-14 rename wave
+     * standardises the visible cohort onto `reason`; these are the measured
+     * survivors — shrinking only, rot-guarded.
      */
     private const ERROR_WORD_MESSAGE_COHORT = [
         'CastActionFailedMsg',
@@ -307,7 +309,7 @@ final class MsgCatalogCrossReferenceTest extends TestCase
         $mentioned = self::catalog()['mentioned'];
         $unmentioned = array_keys(array_filter($mentioned, static fn(bool $v): bool => !$v));
         sort($unmentioned);
-        $offenders = array_values(array_diff($unmentioned, self::UNTTESTED_ALLOWLIST));
+        $offenders = array_values(array_diff($unmentioned, self::UNTESTED_ALLOWLIST));
         self::assertSame([], $offenders, 'carriers with zero test-file mention');
     }
 
@@ -316,7 +318,7 @@ final class MsgCatalogCrossReferenceTest extends TestCase
         // Rot guard: the moment a test names one of these classes, the
         // allowlist entry has to go (delete-step list hygiene, same law).
         $mentioned = self::catalog()['mentioned'];
-        $nowCovered = array_values(array_filter(self::UNTTESTED_ALLOWLIST, static fn(string $n): bool => $mentioned[$n]));
+        $nowCovered = array_values(array_filter(self::UNTESTED_ALLOWLIST, static fn(string $n): bool => $mentioned[$n]));
         self::assertSame([], $nowCovered, 'allowlisted classes that tests now mention');
     }
 
