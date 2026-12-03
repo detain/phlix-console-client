@@ -52,6 +52,10 @@ $knownTechnical = [
     // the scanner's technical rules already (symbol runs / single letters).
     'PgUp / PgDn', 'Home / End', 'Enter', 'Esc', 'Tab', 'Space',
     'Ctrl-C', 'Ctrl-Z', 'Ctrl-K or :', 'q or Esc',
+    // [S-console-once-02] chord cells the expanded reference adds; symbol runs
+    // and ranges pass isTechnical's non-lowercase rule, the word-key cells
+    // ride this list, same discipline as S-shell-18 above.
+    'Shift', 'q / Q / Esc', 'Tab / ←→ / c / Esc',
 ];
 
 /**

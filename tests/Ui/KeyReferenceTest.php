@@ -11,26 +11,66 @@ namespace Phlix\Console\Tests\Ui;
 
 use Phlix\Console\Ui\KeyReference;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 
+/**
+ * The drift guard [findings 003, phlix-console-once-006]: the '?' overlay and
+ * the manual's Keybindings chapter are cross-checked IN BOTH DIRECTIONS —
+ * every chord the reference carries must be in the manual
+ * ({@see testEveryChordIsDocumentedInTheShippedKeybindingsSection}) and every
+ * chord the manual's tables name must be in the reference
+ * ({@see testEveryChordInTheManualTablesIsInTheReference}). The window stops
+ * at Administration keys by design: admin screens advertise their own keys in
+ * their hint lines, and the exemption is stated in the manual's `?` row and
+ * the KeyReference class docblock, so it cannot rot silently either.
+ */
 final class KeyReferenceTest extends TestCase
 {
+    /** Named chords longer than one cell character (word keys + combos). */
+    private const NAMED_CHORDS = ['PgUp', 'PgDn', 'Home', 'End', 'Enter', 'Esc', 'Tab', 'Space', 'Shift', 'Ctrl-C', 'Ctrl-K', 'Ctrl-Z', 'A–Z', '0–9', '↑↓←→'];
+
     public function testEveryChordIsDocumentedInTheShippedKeybindingsSection(): void
     {
-        $doc = (string) file_get_contents(__DIR__ . '/../../docs/clients/console.md');
-        $start = strpos($doc, '### Keybindings');
-        $end = strpos($doc, '#### Administration keys');
-        self::assertNotFalse($start);
-        self::assertNotFalse($end);
-        $section = substr($doc, $start, $end - $start);
+        $section = self::keybindingsWindow();
 
         foreach (KeyReference::sections() as $s) {
             foreach ($s['rows'] as [$keys]) {
-                // Split "a / b", "a or b" into individual chords; each must appear in backticks.
+                // Split "a / b", "a or b" into individual chords; arrow runs
+                // ("↑↓←→", "←→") stand for each arrow and expand per-char; each
+                // chord must appear in backticks.
                 foreach (preg_split('~ / | or ~', $keys) ?: [] as $chord) {
-                    self::assertStringContainsString('`' . $chord, $section, "chord '$chord' missing from docs/clients/console.md Keybindings");
+                    foreach (self::expandRun($chord) as $one) {
+                        self::assertStringContainsString('`' . $one, $section, "chord '$one' missing from docs/clients/console.md Keybindings");
+                    }
                 }
             }
         }
+    }
+
+    /**
+     * [finding 003] The other direction: the overlay must carry the FULL
+     * chapter (up to Administration keys), not a subset. Backticked cells in
+     * the manual's tables that name a chord — single characters, the word
+     * keys, ranges and the Enter glyph — must all resolve into the reference;
+     * prose cells (endpoint verbs, `delete`, `fg`, multi-word spans) are not
+     * chords and the accept-rule excludes them mechanically.
+     */
+    public function testEveryChordInTheManualTablesIsInTheReference(): void
+    {
+        $reference = self::referenceChords();
+
+        $missing = [];
+        foreach (self::manualChords() as $chord) {
+            if (!in_array($chord, $reference, true)) {
+                $missing[] = $chord;
+            }
+        }
+
+        self::assertSame(
+            [],
+            array_values(array_unique($missing)),
+            'the manual names chords the ? overlay does not carry — the drift the one-directional guard let through (phlix-console-once-003).',
+        );
     }
 
     public function testLinesRenderEveryRow(): void
@@ -115,5 +155,88 @@ final class KeyReferenceTest extends TestCase
         } finally {
             \SugarCraft\Core\I18n\T::reset();
         }
+    }
+
+    /** The Keybindings chapter, stopping at the exempted Administration subsection. */
+    private static function keybindingsWindow(): string
+    {
+        $doc = (string) file_get_contents(__DIR__ . '/../../docs/clients/console.md');
+        $start = strpos($doc, '### Keybindings');
+        $end = strpos($doc, '#### Administration keys');
+        if ($start === false || $end === false) {
+            throw new RuntimeException('the Keybindings chapter or its Administration-keys terminator moved — re-anchor the window');
+        }
+
+        return substr($doc, $start, $end - $start);
+    }
+
+    /**
+     * Every chord the reference can answer with: raw cells, their ' / ' and
+     * ' or ' parts, and the individual arrows of any arrow run.
+     *
+     * @return list<string>
+     */
+    private static function referenceChords(): array
+    {
+        $set = [];
+        foreach (KeyReference::sections() as $section) {
+            foreach ($section['rows'] as [$keys]) {
+                $set[] = $keys;
+                foreach (preg_split('~ / | or ~', $keys) ?: [] as $part) {
+                    foreach (self::expandRun($part) as $one) {
+                        $set[] = $one;
+                    }
+                }
+            }
+        }
+
+        return array_values(array_unique($set));
+    }
+
+    /**
+     * The chords the manual's tables name: backticked cells that are a single
+     * character, a named word key, or the Enter glyph (same chord, different
+     * rendering, on the two playlist screens).
+     *
+     * @return list<string>
+     */
+    private static function manualChords(): array
+    {
+        if (!preg_match_all('/`([^`]+)`/u', self::keybindingsWindow(), $matches)) {
+            throw new RuntimeException('the Keybindings window names no backticked cells — scanner is broken');
+        }
+
+        $chords = [];
+        foreach ($matches[1] as $cell) {
+            if ($cell === '⏎') {
+                $chords[] = 'Enter';
+                continue;
+            }
+            if (mb_strlen($cell) === 1) {
+                // Star-picker digits ride the player's percentage range row.
+                $chords[] = ctype_digit($cell) ? '0–9' : $cell;
+                continue;
+            }
+            if (in_array($cell, self::NAMED_CHORDS, true)) {
+                foreach (self::expandRun($cell) as $one) {
+                    $chords[] = $one;
+                }
+            }
+        }
+
+        return $chords;
+    }
+
+    /**
+     * An arrow run ('↑↓←→', '←→') is a stand for each arrow it shows; every
+     * other cell is its own chord.
+     *
+     * @return list<string>
+     */
+    private static function expandRun(string $cell): array
+    {
+        return preg_match('/^[↑↓←→]+$/u', $cell) === 1
+            ? mb_str_split($cell)
+            : [$cell];
     }
 }

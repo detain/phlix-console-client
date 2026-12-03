@@ -529,7 +529,7 @@ and will never press Enter for you.
 | `/` | Global search (or filter within a grid) — once you're signed in; on the sign-in and server-pick forms it types as characters |
 | Filter bar keys | While the library filter bar is open: `Tab` cycles to the next field (shift-`Tab` back), `←`/`→` change the focused field's value, `c` clears all filters, `Esc` closes the bar (applied filters stay) |
 | `Ctrl-K` or `:` | Open command palette — same sign-in gate as `/` |
-| `?` | In-app key reference (scrollable; `Esc`/`q`/`?` close it) — same sign-in gate as `/`; also the palette's **Keyboard shortcuts** action. It renders the same table this section documents, so the two cannot drift |
+| `?` | In-app key reference (scrollable; `Esc`/`q`/`?` close it) — same sign-in gate as `/`; also the palette's **Keyboard shortcuts** action. It renders every table in this chapter up to Administration keys, and tests/Ui/KeyReferenceTest cross-checks the two in both directions, so they cannot drift; the admin surface stays out of the overlay — each admin screen advertises its own keys in its hint line and the Administration keys table below is its reference |
 
 #### Media playback
 

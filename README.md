@@ -258,17 +258,10 @@ All → Watched → Unwatched → ♥ Favorites, and `H` / `P` open your watch h
 and playlists. The manual's [Watching & ratings](docs/clients/console.md#watching--ratings)
 section covers the loop in full.
 
-The command palette (`Ctrl-K` or `:`) is the universal navigator: **Search**,
-**Home**, **Settings** (theme + slideshow interval), **Watch History**,
-**Favorites**, **Photos**, **Books**, **Audiobooks**, **Music Artists**,
-**Music Albums**, **Recommendations**, **Playlists**, **Collections**, **Servers**, **Shared With Me**, **Invite
-Links**, **Federation Shares**, **Show metrics** / **Hide metrics**, **Sign out**,
-**Quit** — plus a `Go to <library>` jump per library, the read-only **Stats**
-screen and the **Admin** menu
-when you're signed in as an admin (see *Status* below), and **Resume
-playback** / **Pause playback** and **Stop playback** while a music or
-audiobook session is live. Every live screen is listed with how to reach
-it in the manual's [Screens](docs/clients/console.md#screens) section.
+The command palette (`Ctrl-K` or `:`) is the universal navigator — its full action
+list is stated once, in the command-palette paragraph at the top of this file, and
+every live screen it reaches is listed with how to reach it in the manual's
+[Screens](docs/clients/console.md#screens) section.
 
 **In the player:** `Space` play/pause · `←`/`→` seek ±10s · `0`–`9` seek to % ·
 `[` / `]` speed · `m` cycle render mode · `s` skip intro/outro · `o` start over ·
@@ -404,16 +397,10 @@ screen through every `--mode`; the stills below compare them side by side.
 > then the keys type as characters) — and **toasts**
 > — transient top-right notifications that surface errors
 > which used to fail silently. The palette has since grown into the client's
-> universal navigator, registered screen-by-screen in `src/App.php`: **Search**,
-> **Home**, **Settings**, **Keyboard shortcuts**, **Watch History**, **Favorites**,
-> **Photos**, **Music Artists**, **Playlists**, **Collections**, **Servers**,
-> **Shared With Me**, **Invite Links**, **Federation Shares**, **Show metrics**
-> / **Hide metrics**, **Stats** and **Admin** (offered only while signed in as an admin),
-> **Resume playback** / **Pause playback** and **Stop playback** (while a music
-> or audiobook session is live), **Sign out**, and **Quit** — plus a `Go to
-> <library>` jump per library. The same list, with what each action opens, is
-> in the manual's [Screens](docs/clients/console.md#screens)
-> section.
+> universal navigator, registered screen-by-screen in `src/App.php` — its full
+> action list is stated once, in the command-palette paragraph at the top of this
+> file, and the manual's [Screens](docs/clients/console.md#screens) section maps
+> what each action opens.
 >
 > **Every library type is browsable**, and audio + photos are fully usable —
 > opening a library now routes to a browser built for its type:
