@@ -21,6 +21,10 @@ use Phlix\Console\Msg\DetailLoadedMsg;
 use Phlix\Console\Msg\DetailPosterLoadedMsg;
 use Phlix\Console\Msg\DownloadFailedMsg;
 use Phlix\Console\Msg\FavoriteToggleFailedMsg;
+use Phlix\Console\Msg\FavoriteToggledMsg;
+use Phlix\Console\Msg\LikeToggledMsg;
+use Phlix\Console\Msg\RatingSetFailedMsg;
+use Phlix\Console\Msg\WatchedToggleFailedMsg;
 use Phlix\Console\Msg\MissingEpisodesLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\CastRequestedMsg;
@@ -1426,19 +1430,19 @@ final class DetailScreenTest extends TestCase
         // 'f' flips this screen optimistically and arms the revert snapshot.
         [$toggled] = $screen->update(new KeyMsg(KeyType::Char, 'f'));
         self::assertTrue(self::privatePropOf($toggled, 'isFavorited'), 'the optimistic flip applied');
-        self::assertNotNull(self::privatePropOf($toggled, 'previousItem'), 'the revert snapshot is armed');
+        self::assertNotNull(self::privatePropOf($toggled, 'favoriteRevert'), 'the revert snapshot is armed');
 
         // A sibling screen's failure (foreign mediaId) neither reverts nor toasts…
         [$afterForeign, $foreignCmd] = $toggled->update(new FavoriteToggleFailedMsg('z9', 'a sibling failed'));
         self::assertNull($foreignCmd, 'no toast for a sibling failure');
         self::assertTrue(self::privatePropOf($afterForeign, 'isFavorited'), 'a foreign failure leaves the optimistic flip alone');
-        self::assertNotNull(self::privatePropOf($afterForeign, 'previousItem'), 'a foreign failure leaves our snapshot armed');
+        self::assertNotNull(self::privatePropOf($afterForeign, 'favoriteRevert'), 'a foreign failure leaves our snapshot armed');
 
         // …while OUR failure still reverts with a toast.
         [$reverted, $ownCmd] = $toggled->update(new FavoriteToggleFailedMsg('m1', 'network died'));
         self::assertInstanceOf(\Closure::class, $ownCmd, 'our own failure still toasts');
         self::assertFalse(self::privatePropOf($reverted, 'isFavorited'), 'our own failure reverts the flip');
-        self::assertNull(self::privatePropOf($reverted, 'previousItem'), 'the revert clears the snapshot');
+        self::assertNull(self::privatePropOf($reverted, 'favoriteRevert'), 'the revert clears the snapshot');
     }
 
     /**
@@ -1501,7 +1505,7 @@ final class DetailScreenTest extends TestCase
         self::assertSame(4, $transport->requestCount(), 'the markWatched POST is the only new request');
 
         [$confirmed] = $toggled->update($msg);
-        self::assertNull(self::privatePropOf($confirmed, 'previousItem'), 'the revert snapshot clears');
+        self::assertNull(self::privatePropOf($confirmed, 'watchedRevert'), 'the revert snapshot clears');
 
         $page = $this->await($mediaStore->page($query));
         self::assertInstanceOf(MediaPage::class, $page);
@@ -1559,5 +1563,227 @@ final class DetailScreenTest extends TestCase
 
         self::assertStringContainsString('8.7/10', $view, 'the rating badge renders for a posterless item');
         self::assertStringContainsString('More Like This', $view, 'the similar section renders for a posterless item');
+    }
+
+    // ---- screens-024: pending markers + authoritative echo ----------------
+
+    /**
+     * [review console__screens-024] A second favorite press while the first
+     * toggle is still in flight must be ignored: no second request and no
+     * clobbered revert snapshot (the shared slot used to capture the already
+     * flipped value, reverting the failure onto the optimistic state).
+     */
+    public function testAFavoriteDoublePressDuringFlightIsIgnored(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->detailResponse())
+            ->json(200, ['message' => 'favorite']);
+        $screen = $this->screenWith($transport);
+
+        $loadMsg = $this->runBatch($screen->init())[0];
+        self::assertInstanceOf(DetailLoadedMsg::class, $loadMsg);
+        [$loaded] = $screen->update($loadMsg);
+
+        [$toggled, $cmd] = $loaded->update(new KeyMsg(KeyType::Char, 'f'));
+        self::assertInstanceOf(\Closure::class, $cmd, 'the first press dispatches');
+        self::assertTrue(self::privatePropOf($toggled, 'isFavorited'), 'the optimistic flip applied');
+        self::assertSame(false, self::privatePropOf($toggled, 'favoriteRevert'), 'the snapshot holds the PRE value');
+        $requestsAfterFirst = $transport->requestCount();
+
+        [$again, $secondCmd] = $toggled->update(new KeyMsg(KeyType::Char, 'f'));
+        self::assertSame($toggled, $again, 'a double press during flight is inert');
+        self::assertNull($secondCmd, 'no second dispatch');
+        self::assertSame($requestsAfterFirst, $transport->requestCount(), 'no second request fired');
+
+        $msg = $this->runBatch($cmd)[0];
+        self::assertInstanceOf(FavoriteToggledMsg::class, $msg);
+        [$confirmed] = $toggled->update($msg);
+        self::assertTrue(self::privatePropOf($confirmed, 'isFavorited'), 'the single in-flight flip still confirms');
+        self::assertNull(self::privatePropOf($confirmed, 'favoriteRevert'), 'the confirmation releases the pending slot');
+    }
+
+    /**
+     * [review console__screens-024] Each toggle kind owns its pending slot:
+     * a favorite failure reverts only the favorite, and the still-in-flight
+     * watched flip (plus its snapshot) survives untouched in both directions.
+     */
+    public function testToggleKindsKeepIndependentPendingSlots(): void
+    {
+        $screen = $this->loaded();
+
+        [$favorited] = $screen->update(new KeyMsg(KeyType::Char, 'f'));
+        [$both] = $favorited->update(new KeyMsg(KeyType::Char, 'w'));
+        self::assertTrue(self::privatePropOf($both, 'isFavorited'));
+        self::assertTrue(self::privatePropOf($both, 'isWatched'), 'a watched press stacks on a pending favorite press');
+
+        [$afterFail, $failCmd] = $both->update(new FavoriteToggleFailedMsg('m1', 'favorite call died'));
+        self::assertInstanceOf(\Closure::class, $failCmd, 'the failure still toasts');
+        self::assertFalse(self::privatePropOf($afterFail, 'isFavorited'), 'the favorite flip reverted');
+        self::assertNull(self::privatePropOf($afterFail, 'favoriteRevert'), 'the favorite slot released');
+        self::assertTrue(self::privatePropOf($afterFail, 'isWatched'), 'the watched flip survived the favorite revert');
+        self::assertNotNull(self::privatePropOf($afterFail, 'watchedRevert'), 'the watched slot stays armed');
+
+        [$afterConfirm] = $afterFail->update(new WatchedToggledMsg('m1', true));
+        self::assertNull(self::privatePropOf($afterConfirm, 'watchedRevert'), 'the watched echo releases only its own slot');
+        self::assertTrue(self::privatePropOf($afterConfirm, 'isWatched'));
+
+        [$late] = $afterConfirm->update(new FavoriteToggleFailedMsg('m1', 'a duplicate late failure'));
+        self::assertFalse(self::privatePropOf($late, 'isFavorited'), 'a late duplicate failure finds no slot and reverts nothing');
+        self::assertTrue(self::privatePropOf($late, 'isWatched'), 'and never touches the confirmed watched flag');
+    }
+
+    /**
+     * [review console__screens-024] The success arms apply the authoritative
+     * server echo instead of assuming the optimistic flip was right — an echo
+     * contradicting the press wins.
+     */
+    public function testAConfirmedToggleAppliesTheServerEchoEvenWhenItContradictsTheOptimisticFlip(): void
+    {
+        $screen = $this->loaded();
+        [$toggled] = $screen->update(new KeyMsg(KeyType::Char, 'f'));
+        self::assertTrue(self::privatePropOf($toggled, 'isFavorited'), 'the optimistic flip applied');
+
+        [$confirmed] = $toggled->update(new FavoriteToggledMsg('m1', false));
+        self::assertFalse(self::privatePropOf($confirmed, 'isFavorited'), 'the server truth overrules the optimistic flip');
+        self::assertNull(self::privatePropOf($confirmed, 'favoriteRevert'), 'the pending slot releases');
+    }
+
+    /**
+     * [review console__screens-024] In-flight toggles trail their meta-line
+     * glyph with a marker; the resolved state (either direction) strips it.
+     */
+    public function testPendingTogglesRenderAMarkerWhileInFlight(): void
+    {
+        $screen = $this->loaded();
+
+        [$favorited] = $screen->update(new KeyMsg(KeyType::Char, 'f'));
+        self::assertStringContainsString('♥…', $favorited->view(), 'a pending favorite trails the marker');
+
+        [$watched] = $screen->update(new KeyMsg(KeyType::Char, 'w'));
+        self::assertStringContainsString('✓…', $watched->view(), 'a pending watched trails the marker');
+
+        [$liked] = $screen->update(new KeyMsg(KeyType::Char, 'l'));
+        self::assertStringContainsString('👍…', $liked->view(), 'a pending like trails the marker');
+
+        [$likeConfirmed] = $liked->update(new LikeToggledMsg('m1', 2));
+        self::assertStringNotContainsString('👍…', $likeConfirmed->view(), 'the echo strips the marker');
+        self::assertStringContainsString('👍', $likeConfirmed->view(), 'while the confirmed glyph stays');
+
+        [$watchedReverted] = $watched->update(new WatchedToggleFailedMsg('m1', 'network died'));
+        self::assertStringNotContainsString('✓…', $watchedReverted->view(), 'the revert strips the marker');
+        self::assertStringNotContainsString('✓', $watchedReverted->view(), 'and the reverted flag renders nothing');
+    }
+
+    /**
+     * [review console__screens-024] A press moving AWAY from a set flag is
+     * still pending — the marker keeps the glyph visible while the server
+     * decides, instead of silently blanking it.
+     */
+    public function testAnInFlightUnfavoriteStillShowsAPendingHeart(): void
+    {
+        $screen = $this->loaded(['user_data' => ['favorite' => true]]);
+        self::assertStringContainsString('♥', $screen->view(), 'the loaded favorite renders');
+        self::assertStringNotContainsString('♥…', $screen->view(), 'nothing is pending on a fresh load');
+
+        [$toggled] = $screen->update(new KeyMsg(KeyType::Char, 'f'));
+        self::assertFalse(self::privatePropOf($toggled, 'isFavorited'), 'the optimistic clear applied');
+        self::assertStringContainsString('♥…', $toggled->view(), 'the in-flight removal keeps the heart, trailed');
+
+        [$failed] = $toggled->update(new FavoriteToggleFailedMsg('m1', 'the server rejected the removal'));
+        self::assertTrue(self::privatePropOf($failed, 'isFavorited'), 'the heart comes back');
+        self::assertStringNotContainsString('♥…', $failed->view(), 'and the marker goes');
+    }
+
+    /**
+     * [review console__screens-024] A rating save in flight blocks reopening
+     * the picker (its result may still revert the optimistic stars); the
+     * resolved failure releases it again.
+     */
+    public function testARatingInFlightBlocksReopeningThePicker(): void
+    {
+        $screen = $this->loaded();
+        $ratings = new MediaRatings(
+            itemId: 'm1',
+            ratings: [new Rating(id: 7, mediaItemId: 'm1', source: 'user', type: 'user', score: 6.0, votes: 0)],
+            aggregateScore: null,
+        );
+        [$withRating] = $screen->update(new RatingsLoadedMsg($ratings));
+
+        [$opened] = $withRating->update(new KeyMsg(KeyType::Char, 'r'));
+        self::assertNotNull($this->pickerOf($opened), 'the picker opens normally');
+        [$picked] = $opened->update(new KeyMsg(KeyType::Char, '2'));
+        [$committed, $cmd] = $picked->update(new KeyMsg(KeyType::Enter));
+        self::assertNull($this->pickerOf($committed), 'confirming closes the picker');
+        self::assertInstanceOf(\Closure::class, $cmd, 'the rating save dispatches');
+        self::assertNotNull(self::privatePropOf($committed, 'previousRatings'), 'the save is in flight');
+
+        [$blocked] = $committed->update(new KeyMsg(KeyType::Char, 'r'));
+        self::assertSame($committed, $blocked, 'r is inert while a rating save is in flight');
+
+        [$afterFail] = $blocked->update(new RatingSetFailedMsg('m1', 'server rejected the rating'));
+        self::assertNull(self::privatePropOf($afterFail, 'previousRatings'), 'the revert clears the in-flight slot');
+        [$reopened] = $afterFail->update(new KeyMsg(KeyType::Char, 'r'));
+        self::assertNotNull($this->pickerOf($reopened), 'a settled save releases the picker');
+    }
+
+    /**
+     * [review console__screens-024] A fresh load supersedes in-flight flips:
+     * the pending slots (favorite/watched/like, the rating snapshot, and an
+     * open picker) drop, and a late failure for an old press only toasts
+     * instead of overwriting the freshly loaded truth.
+     */
+    public function testAFreshLoadSupersedesInFlightToggleSlots(): void
+    {
+        $screen = $this->loaded();
+        [$toggled] = $screen->update(new KeyMsg(KeyType::Char, 'f'));
+        self::assertNotNull(self::privatePropOf($toggled, 'favoriteRevert'), 'the favorite press is in flight');
+
+        [$reloaded] = $toggled->update(new DetailLoadedMsg(MediaItem::fromArray($this->detailResponse()['item'])));
+        self::assertNull(self::privatePropOf($reloaded, 'favoriteRevert'), 'the fresh load drops the stale slot');
+        self::assertFalse(self::privatePropOf($reloaded, 'isFavorited'), 'the loaded truth stands');
+
+        [$late, $lateCmd] = $reloaded->update(new FavoriteToggleFailedMsg('m1', 'the in-flight press finally failed'));
+        self::assertInstanceOf(\Closure::class, $lateCmd, 'the failure still toasts');
+        self::assertFalse(self::privatePropOf($late, 'isFavorited'), 'a late failure with no slot never reverts the fresh truth');
+
+        // Rating arm: the same late-result race survives for a rating save —
+        // a RatingSetFailedMsg carries the same id, so the mediaId guard lets
+        // it through and the restore arm would overwrite freshly loaded
+        // ratings with the pre-reload snapshot [review console__screens-024].
+        $ratings = new MediaRatings(
+            itemId: 'm1',
+            ratings: [new Rating(id: 7, mediaItemId: 'm1', source: 'user', type: 'user', score: 6.0, votes: 0)],
+            aggregateScore: null,
+        );
+        [$withRating] = $screen->update(new RatingsLoadedMsg($ratings));
+        [$opened] = $withRating->update(new KeyMsg(KeyType::Char, 'r'));
+        [$picked] = $opened->update(new KeyMsg(KeyType::Char, '2'));
+        [$committed] = $picked->update(new KeyMsg(KeyType::Enter));
+        self::assertNotNull(self::privatePropOf($committed, 'previousRatings'), 'the rating save is in flight');
+
+        [$rReloaded] = $committed->update(new DetailLoadedMsg(MediaItem::fromArray($this->detailResponse()['item'])));
+        self::assertNull(self::privatePropOf($rReloaded, 'previousRatings'), 'the fresh load drops the stale rating slot too');
+
+        // The reload re-fetches ratings and the server truth lands fresh —
+        // a value distinct from the dropped snapshot, so a surviving restore
+        // could not pass as "the optimistic flip standing".
+        [$rFresh] = $rReloaded->update(new RatingsLoadedMsg(new MediaRatings(
+            itemId: 'm1',
+            ratings: [new Rating(id: 7, mediaItemId: 'm1', source: 'user', type: 'user', score: 3.0, votes: 0)],
+            aggregateScore: null,
+        )));
+
+        [$rLate, $rLateCmd] = $rFresh->update(new RatingSetFailedMsg('m1', 'the in-flight save finally failed'));
+        self::assertInstanceOf(\Closure::class, $rLateCmd, 'the late rating failure still toasts');
+        self::assertSame(3.0, self::privatePropOf($rLate, 'ratings')?->userRating()?->score, 'the late failure restores nothing over the freshly loaded rating');
+        self::assertNull(self::privatePropOf($rLate, 'previousRatings'), 'no rating slot survives the supersede');
+
+        // Picker arm: an overlay left open across a fresh load was seeded
+        // from pre-reload data — the supersede drops it with the pending
+        // slots instead of letting it commit over the replaced model.
+        [$rReopened] = $rLate->update(new KeyMsg(KeyType::Char, 'r'));
+        self::assertNotNull($this->pickerOf($rReopened), 'the picker reopens once nothing is in flight');
+        [$rClosed] = $rReopened->update(new DetailLoadedMsg(MediaItem::fromArray($this->detailResponse()['item'])));
+        self::assertNull($this->pickerOf($rClosed), 'a fresh load closes a stale-seeded picker');
     }
 }

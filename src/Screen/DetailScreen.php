@@ -144,8 +144,12 @@ final class DetailScreen implements Breadcrumbed, Themed
     private ?bool $isFavorited = null;
     private ?bool $isWatched = null;
     private ?int $likeLevel = null;
-    /** @var ?MediaItem The item before the last optimistic favorite toggle (for revert). */
-    private ?MediaItem $previousItem = null;
+    /** @var ?bool Favorite flag before an in-flight favorite toggle (null = none pending). */
+    private ?bool $favoriteRevert = null;
+    /** @var ?bool Watched flag before an in-flight watched toggle (null = none pending). */
+    private ?bool $watchedRevert = null;
+    /** @var ?int Like level before an in-flight like toggle (null = none pending). */
+    private ?int $likeRevert = null;
     /** @var ?MediaRatings The ratings before the last optimistic rating set (for revert). */
     private ?MediaRatings $previousRatings = null;
     // Container mode (null until a loaded item proves to be a series/season).
@@ -254,15 +258,14 @@ final class DetailScreen implements Breadcrumbed, Themed
             // Invalidate caches so lists show fresh favorite status.
             $this->favorites->invalidate();
 
-            // Optimistic update already applied; clear the revert snapshot.
-            if ($this->previousItem !== null) {
-                $next = clone $this;
-                $next->previousItem = null;
+            // Apply the authoritative server echo (it outranks the optimistic
+            // flip) and clear only this kind's pending slot — never a slot
+            // another kind's stacked toggle owns [review console__screens-024].
+            $next = clone $this;
+            $next->isFavorited = $msg->isFavorite;
+            $next->favoriteRevert = null;
 
-                return [$next, null];
-            }
-
-            return [$this, null];
+            return [$next, null];
         }
         if ($msg instanceof FavoriteToggleFailedMsg) {
             // A sibling screen's failure must not revert THIS screen's optimistic state [review console__screens-001].
@@ -270,12 +273,14 @@ final class DetailScreen implements Breadcrumbed, Themed
                 return [$this, null];
             }
 
-            // Revert the optimistic update and show a toast.
+            // Revert the optimistic flip from this kind's own snapshot —
+            // the shared slot used to let a stacked watched/like toggle
+            // clobber it, reverting the wrong flag on any failure
+            // [review console__screens-024].
             $next = clone $this;
-            if ($this->previousItem !== null) {
-                $next->item = $this->previousItem;
-                $next->isFavorited = $this->previousItem->isFavorite;
-                $next->previousItem = null;
+            if ($this->favoriteRevert !== null) {
+                $next->isFavorited = $this->favoriteRevert;
+                $next->favoriteRevert = null;
             }
 
             return [$next, Cmd::send(ShowToastMsg::error($msg->reason))];
@@ -293,15 +298,13 @@ final class DetailScreen implements Breadcrumbed, Themed
             $this->media->patchWatched($msg->mediaId, $msg->isWatched);
             $this->favorites->patchWatched($msg->mediaId, $msg->isWatched);
 
-            // Optimistic update already applied; clear the revert snapshot.
-            if ($this->previousItem !== null) {
-                $next = clone $this;
-                $next->previousItem = null;
+            // Apply the authoritative server echo and clear only this kind's
+            // pending slot [review console__screens-024].
+            $next = clone $this;
+            $next->isWatched = $msg->isWatched;
+            $next->watchedRevert = null;
 
-                return [$next, null];
-            }
-
-            return [$this, null];
+            return [$next, null];
         }
         if ($msg instanceof WatchedToggleFailedMsg) {
             // A sibling screen's failure must not revert THIS screen's optimistic state [review console__screens-001].
@@ -309,12 +312,13 @@ final class DetailScreen implements Breadcrumbed, Themed
                 return [$this, null];
             }
 
-            // Revert the optimistic update and show a toast.
+            // Revert the optimistic flip from this kind's own snapshot — a
+            // shared slot let a stacked favorite/like toggle feed this arm
+            // the WRONG flag value [review console__screens-024].
             $next = clone $this;
-            if ($this->previousItem !== null) {
-                $next->item = $this->previousItem;
-                $next->isWatched = $this->previousItem->watched;
-                $next->previousItem = null;
+            if ($this->watchedRevert !== null) {
+                $next->isWatched = $this->watchedRevert;
+                $next->watchedRevert = null;
             }
 
             return [$next, Cmd::send(ShowToastMsg::error($msg->reason))];
@@ -325,15 +329,13 @@ final class DetailScreen implements Breadcrumbed, Themed
                 return [$this, null];
             }
 
-            // Optimistic update already applied; clear the revert snapshot.
-            if ($this->previousItem !== null) {
-                $next = clone $this;
-                $next->previousItem = null;
+            // Apply the authoritative server echo and clear only this kind's
+            // pending slot [review console__screens-024].
+            $next = clone $this;
+            $next->likeLevel = $msg->likeLevel;
+            $next->likeRevert = null;
 
-                return [$next, null];
-            }
-
-            return [$this, null];
+            return [$next, null];
         }
         if ($msg instanceof LikeToggleFailedMsg) {
             // A sibling screen's failure must not revert THIS screen's optimistic state [review console__screens-001].
@@ -341,12 +343,13 @@ final class DetailScreen implements Breadcrumbed, Themed
                 return [$this, null];
             }
 
-            // Revert the optimistic update and show a toast.
+            // Revert the optimistic flip from this kind's own snapshot —
+            // previousItem->likeLevel could have been captured by a favorite
+            // or watched press instead [review console__screens-024].
             $next = clone $this;
-            if ($this->previousItem !== null) {
-                $next->item = $this->previousItem;
-                $next->likeLevel = $this->previousItem->likeLevel;
-                $next->previousItem = null;
+            if ($this->likeRevert !== null) {
+                $next->likeLevel = $this->likeRevert;
+                $next->likeRevert = null;
             }
 
             return [$next, Cmd::send(ShowToastMsg::error($msg->reason))];
@@ -745,6 +748,13 @@ final class DetailScreen implements Breadcrumbed, Themed
      */
     private function openRatingPicker(): array
     {
+        // A rating save is in flight — its result may still revert the
+        // optimistic value, so reopening the picker on top of it is inert
+        // [review console__screens-024].
+        if ($this->previousRatings !== null) {
+            return [$this, null];
+        }
+
         $currentUserRating = $this->ratings?->userRating()?->score;
         $next = clone $this;
         $next->ratingPicker = UserRatingPicker::open($currentUserRating !== null ? (int) $currentUserRating : null, $this->cols, $this->rows);
@@ -898,12 +908,18 @@ final class DetailScreen implements Breadcrumbed, Themed
             return [$this, null];
         }
 
+        // A favorite toggle is already in flight — a second press must not
+        // clobber the first one's revert snapshot [review console__screens-024].
+        if ($this->favoriteRevert !== null) {
+            return [$this, null];
+        }
+
         $next = clone $this;
         $wasFavorited = $this->isFavorited ?? false;
         $next->isFavorited = !$wasFavorited;
-        // Capture for revert-on-failure: we store the current item so the
-        // failure handler can restore it if the API call rejects.
-        $next->previousItem = $this->item;
+        // Per-kind revert snapshot: only the favorite failure arm reads it,
+        // so a stacked watched/like toggle can no longer overwrite it.
+        $next->favoriteRevert = $wasFavorited;
 
         $id = $this->id;
         $apiPromise = !$wasFavorited
@@ -930,12 +946,17 @@ final class DetailScreen implements Breadcrumbed, Themed
             return [$this, null];
         }
 
+        // A watched toggle is already in flight — a second press must not
+        // clobber the first one's revert snapshot [review console__screens-024].
+        if ($this->watchedRevert !== null) {
+            return [$this, null];
+        }
+
         $next = clone $this;
         $wasWatched = $this->isWatched ?? false;
         $next->isWatched = !$wasWatched;
-        // Capture for revert-on-failure: we store the current item so the
-        // failure handler can restore it if the API call rejects.
-        $next->previousItem = $this->item;
+        // Per-kind revert snapshot: only the watched failure arm reads it.
+        $next->watchedRevert = $wasWatched;
 
         $id = $this->id;
         $apiPromise = !$wasWatched
@@ -967,6 +988,12 @@ final class DetailScreen implements Breadcrumbed, Themed
             return [$this, null];
         }
 
+        // A like toggle is already in flight — a second press must not clobber
+        // the first one's revert snapshot [review console__screens-024].
+        if ($this->likeRevert !== null) {
+            return [$this, null];
+        }
+
         $currentLevel = $this->likeLevel ?? 0;
 
         // Toggle to 0 if already at the target level, otherwise set to target.
@@ -974,9 +1001,8 @@ final class DetailScreen implements Breadcrumbed, Themed
 
         $next = clone $this;
         $next->likeLevel = $newLevel;
-        // Capture for revert-on-failure: we store the current item so the
-        // failure handler can restore it if the API call rejects.
-        $next->previousItem = $this->item;
+        // Per-kind revert snapshot: only the like failure arm reads it.
+        $next->likeRevert = $currentLevel;
 
         $id = $this->id;
         $apiPromise = $this->media->api()->setLike($id, $newLevel);
@@ -1092,6 +1118,18 @@ final class DetailScreen implements Breadcrumbed, Themed
         $next->isFavorited = $item->isFavorite;
         $next->isWatched = $item->watched;
         $next->likeLevel = $item->likeLevel;
+        // Fresh server truth supersedes any in-flight optimistic flip; the
+        // revert snapshots drop so a late result cannot overwrite what just
+        // loaded — the rating slot included, since a RatingSetFailedMsg for
+        // the same id would otherwise restore the pre-reload snapshot over
+        // the freshly loaded ratings [review console__screens-024].
+        $next->favoriteRevert = null;
+        $next->watchedRevert = null;
+        $next->likeRevert = null;
+        $next->previousRatings = null;
+        // An open picker overlays data it was seeded from; the load replaces
+        // that data, so the overlay drops with the rest of the pending state.
+        $next->ratingPicker = null;
 
         if ($item->isContainer()) {
             $grid = PosterGrid::new(self::CARD_WIDTH, self::POSTER_HEIGHT, self::H_SPACING, self::V_SPACING)
@@ -1540,19 +1578,29 @@ final class DetailScreen implements Breadcrumbed, Themed
             }
         }
 
-        // Append favorite marker if this item is favorited.
-        if ($this->isFavorited === true) {
+        // Favorite marker: solid when favorited; while a favorite toggle is in
+        // flight the glyph trails a marker whichever way the press flipped it
+        // [review console__screens-024].
+        if ($this->favoriteRevert !== null) {
+            $parts[] = '♥…';
+        } elseif ($this->isFavorited === true) {
             $parts[] = '♥';
         }
 
-        // Append watched marker if this item has been watched.
-        if ($this->isWatched === true) {
+        // Watched marker, same pending treatment.
+        if ($this->watchedRevert !== null) {
+            $parts[] = '✓…';
+        } elseif ($this->isWatched === true) {
             $parts[] = '✓';
         }
 
-        // Append like marker if this item has a like level set.
+        // Like marker — pending shows the direction in flight (optimistic
+        // value, falling back to the snapshot when the press cleared it).
         $likeLevel = $this->likeLevel ?? 0;
-        if ($likeLevel > 0) {
+        if ($this->likeRevert !== null) {
+            $pendingLevel = $likeLevel !== 0 ? $likeLevel : ($this->likeRevert ?? 0);
+            $parts[] = $pendingLevel > 0 ? '👍…' : '👎…';
+        } elseif ($likeLevel > 0) {
             $parts[] = '👍';
         } elseif ($likeLevel < 0) {
             $parts[] = '👎';
