@@ -165,7 +165,18 @@ final class TerminalRestoreTest extends TestCase
             loop: new StreamSelectLoop(),
         ));
 
-        $prev = [SIGINT => pcntl_signal_get_handler(SIGINT)];
+        // [review console__shell r1] capture every disposition armExitSignals()
+        // overwrites (src/App.php SIGINT/SIGTERM/SIGHUP/SIGQUIT), mirroring
+        // tests/AppTest.php — restoring only SIGINT left the app's stale
+        // closure installed on the other arms for the rest of the process.
+        $prev = [
+            SIGINT => pcntl_signal_get_handler(SIGINT),
+            SIGTERM => pcntl_signal_get_handler(SIGTERM),
+            SIGHUP => pcntl_signal_get_handler(SIGHUP),
+        ];
+        if (defined('SIGQUIT')) {
+            $prev[SIGQUIT] = pcntl_signal_get_handler(SIGQUIT);
+        }
         try {
             $app->armSignalTeardown($program);
             self::assertNull($app->init(), 'arming changes nothing but the handlers');
