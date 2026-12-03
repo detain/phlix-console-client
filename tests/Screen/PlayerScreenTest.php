@@ -3443,4 +3443,225 @@ final class PlayerScreenTest extends TestCase
         self::assertSame(10000, $frame['from_position']);
         self::assertSame(0, $frame['to_position']);
     }
+
+    // ------------------------------------------------------------------
+    // Position adoption law (S-console-once-36, finding phlix-console-once-044)
+    //
+    // SPEC §10.2: a console that joins a group ADOPTS the group anchor — the
+    // playhead lives at the server's `playback_position`, not wherever the
+    // local session happened to resume. SPEC §5: the adjustment a follower
+    // applies to a playhead frame is position + elapsed*driftRate, with
+    // elapsed = synchronizedNow - the frame's server stamp, floor-clamped at
+    // zero; a group_state anchor carries NO as-of stamp and is adopted
+    // verbatim. SPEC §4 at the DTO boundary: epoch-ms stamps are trusted
+    // verbatim, the epoch-seconds band is converted x1000, everything else
+    // is untrusted and takes the same lane as absent (the old raw pass-
+    // through turned a :8097 seconds stamp into ~56 years of phantom
+    // elapsed time).
+    //
+    // Inbound frames are delivered through the socket's own onMessage
+    // callback — the real receive path (decode -> dispatch ->
+    // handlePlaybackCommand / handleGroupState) — then pumped by a
+    // ProgressTickMsg, whose handler provably never touches the playhead;
+    // update() drains the queued screen events before handling it. Red
+    // before the cure by design: every adopted position is exactly what the
+    // old discard-the-anchor arms left wrong.
+    // ------------------------------------------------------------------
+
+    /**
+     * @param array<string, mixed> $group
+     * @return array{0: PlayerScreen, 1: ?\Closure}
+     */
+    private function adoptGroupState(PlayerScreen $screen, RecordingConnection $connection, array $group): array
+    {
+        $onMessage = $connection->onMessage;
+        self::assertIsCallable($onMessage, 'connecting must install the message handler');
+        $onMessage($connection, Framing::frame(Messages::TYPE_GROUP_STATE, ['group' => $group]));
+
+        return $screen->update(new ProgressTickMsg());
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     * @return array{0: PlayerScreen, 1: ?\Closure}
+     */
+    private function deliverPlayback(PlayerScreen $screen, RecordingConnection $connection, string $type, array $payload): array
+    {
+        $onMessage = $connection->onMessage;
+        self::assertIsCallable($onMessage, 'connecting must install the message handler');
+        $onMessage($connection, Framing::frame($type, $payload));
+
+        return $screen->update(new ProgressTickMsg());
+    }
+
+    /** The service's own synchronized clock, reached the same way the wire tests reach the estimator. */
+    private function syncNowMs(SyncPlayService $service): int
+    {
+        $timeSync = (new \ReflectionProperty(SyncPlayService::class, 'timeSync'))->getValue($service);
+        self::assertInstanceOf(\Phlix\Console\Api\SyncPlay\TimeSync::class, $timeSync);
+
+        return $timeSync->getSynchronizedTime();
+    }
+
+    /**
+     * Plant an estimator offset through the public quad API: T1=T4=1000,
+     * T2=T3=1000+$offsetMs gives rtt 0 (admitted) and offset exactly
+     * $offsetMs — the drift term the §5 law then acts on.
+     */
+    private function seedSyncOffsetMs(SyncPlayService $service, int $offsetMs): void
+    {
+        $timeSync = (new \ReflectionProperty(SyncPlayService::class, 'timeSync'))->getValue($service);
+        self::assertInstanceOf(\Phlix\Console\Api\SyncPlay\TimeSync::class, $timeSync);
+        self::assertTrue($timeSync->addSample(1_000, 1_000 + $offsetMs, 1_000 + $offsetMs, 1_000));
+        self::assertSame($offsetMs, $timeSync->getOffset(), 'the seeded quad yields the intended offset');
+    }
+
+    public function testInboundPlayAdoptsGroupAnchorNotLocalResume(): void
+    {
+        [$ready, $connection, $service] = $this->readyInSyncPlayRoom(asHost: false);
+
+        [$paused] = $ready->update(new KeyMsg(KeyType::Space));
+        self::assertFalse($paused->isPlaying());
+
+        [$synced] = $this->deliverPlayback($paused, $connection, Messages::TYPE_PLAYBACK_PLAY, [
+            'group_id' => self::SYNCPLAY_ROOM,
+            'member_id' => 'member_other',
+            'position' => 30_000,
+            'server_time' => $this->syncNowMs($service),
+        ]);
+
+        self::assertTrue($synced->isPlaying(), 'the play arm still resumes');
+        // The stamp is taken moments before the handler interpolates elapsed
+        // time, so the §5 law lands on the anchor plus a sub-frame drift:
+        // band [30.0, 30.1) is the honest "± drift" acceptance. Old code:
+        // bare play() stayed at 10.0 (or wherever local resume pointed).
+        self::assertGreaterThanOrEqual(30.0, $synced->position(), 'SPEC §10.2: play honors the group anchor — the old arm discarded the position and resumed wherever the follower had stopped');
+        self::assertLessThan(30.1, $synced->position(), 'playhead sits at the anchor, not decades out');
+    }
+
+    public function testInboundPauseHoldsTheCommandedPosition(): void
+    {
+        [$ready, $connection, $service] = $this->readyInSyncPlayRoom(asHost: false);
+
+        [$paused] = $this->deliverPlayback($ready, $connection, Messages::TYPE_PLAYBACK_PAUSE, [
+            'group_id' => self::SYNCPLAY_ROOM,
+            'member_id' => 'member_other',
+            'position' => 20_000,
+            'server_time' => $this->syncNowMs($service),
+        ]);
+
+        self::assertFalse($paused->isPlaying(), 'the pause arm still stops');
+        // Same sub-frame drift band as the play pin (stamp taken pre-handler).
+        self::assertGreaterThanOrEqual(20.0, $paused->position(), 'SPEC §5 consumer law: while paused the screen HOLDS the commanded anchor (the old bare pause() left it wherever local playback had drifted)');
+        self::assertLessThan(20.1, $paused->position(), 'held at the commanded anchor, nowhere near a scale-skew clamp');
+    }
+
+    public function testInboundSeekAppliesDriftAdjustedAdoption(): void
+    {
+        [$ready, $connection, $service] = $this->readyInSyncPlayRoom(asHost: false);
+
+        // This member's synchronized clock runs 5_000 ms ahead of the local
+        // wall clock. A seek stamped at the local "now" was therefore posted
+        // 5_000 ms in the group's past: the §5 law advances the 25_000 ms
+        // anchor by the elapsed span to 30_000 ms — 30.0 s, not 25 s.
+        $this->seedSyncOffsetMs($service, 5_000);
+        [$seeked] = $this->deliverPlayback($ready, $connection, Messages::TYPE_PLAYBACK_SEEK, [
+            'group_id' => self::SYNCPLAY_ROOM,
+            'member_id' => 'member_other',
+            'to_position' => 25_000,
+            'server_time' => $this->syncNowMs($service) - 5_000,
+        ]);
+
+        self::assertSame(30.0, $seeked->position(), 'SPEC §5: the seek arm adopts position + elapsed*driftRate (elapsed = synchronizedNow - stamp)');
+    }
+
+    public function testInboundCommandWithUntrustedStampAdoptsVerbatim(): void
+    {
+        [$ready, $connection] = $this->readyInSyncPlayRoom(asHost: false);
+
+        // 5e9 sits between the epoch-seconds window and the epoch-ms floor:
+        // SPEC §4 calls it untrusted. TimeSync::getAdjustedPosition would
+        // otherwise add (now_ms - 5e9) ≈ 56 years of phantom elapsed to the
+        // anchor; the untrusted lane must adopt the position verbatim.
+        [$seeked] = $this->deliverPlayback($ready, $connection, Messages::TYPE_PLAYBACK_SEEK, [
+            'group_id' => self::SYNCPLAY_ROOM,
+            'member_id' => 'member_other',
+            'to_position' => 42_000,
+            'server_time' => 5_000_000_000,
+        ]);
+
+        self::assertSame(42.0, $seeked->position(), 'an untrusted stamp takes the verbatim anchor — the epoch-elapsed injection is exactly the bug the DTO boundary closes');
+    }
+
+    public function testSecondsScaleStampAdoptsAnchorNotFiftyFiveYearsOut(): void
+    {
+        [$ready, $connection] = $this->readyInSyncPlayRoom(asHost: false);
+
+        // A :8097 seconds-scale stamp (epoch ~1.7e9) consumed as milliseconds
+        // makes elapsed ≈ 1.78e12 ms in the §5 law: without the x1000 leg the
+        // target clamps to end-of-media (100 s here, then pinned by progress).
+        [$played] = $this->deliverPlayback($ready, $connection, Messages::TYPE_PLAYBACK_PLAY, [
+            'group_id' => self::SYNCPLAY_ROOM,
+            'member_id' => 'member_other',
+            'position' => 30_000,
+            'server_time' => intdiv((int) (microtime(true) * 1000), 1000),
+        ]);
+
+        // Seconds-scale truncation puts the stamp anywhere in [now-999ms, now],
+        // so the §5 interpolation may lawfully advance the anchor by sub-second
+        // elapsed — but NEVER further. The old seconds-as-ms reading computed
+        // elapsed ≈ 1.78e12 ms and clamped to end-of-media (100.0): this band
+        // convicts it while staying honest about the drift the law mandates.
+        self::assertGreaterThanOrEqual(30.0, $played->position(), 'the anchor is adopted, not discarded');
+        self::assertLessThan(31.0, $played->position(), 'the seconds leg converts explicitly at the boundary — a seconds-accurate adoption, never a 55-year mis-seek');
+        self::assertTrue($played->isPlaying());
+    }
+
+    public function testJoinerWithLocalResumePointAdoptsGroupAnchorOnce(): void
+    {
+        [$ready, $connection] = $this->readyInSyncPlayRoom(asHost: false);
+        self::assertSame(0.0, $ready->position());
+
+        // A local (non-broadcast) arrow seek to 10 s stands in for the
+        // joiner's resume point — the §10.2 adoption must beat it.
+        [$resumed] = $ready->update(new KeyMsg(KeyType::Right));
+        self::assertSame(10.0, $resumed->position(), 'the follower moves locally first (broadcast stays host-gated)');
+
+        [$adopted] = $this->adoptGroupState($resumed, $connection, [
+            'host_id' => 'member_host',
+            'members' => ['member_host' => ['id' => 'member_host', 'name' => 'Host One', 'is_host' => true]],
+            'playback_position' => 30_000,
+            'playback_state' => 'playing',
+        ]);
+
+        self::assertSame(30.0, $adopted->position(), 'SPEC §10.2: the first group_state after joining snaps the joiner to the group anchor, verbatim (the state carries no as-of stamp — no drift compensation exists for it)');
+
+        // Convergence after adoption runs through the nudge path, not
+        // repeated group_state seeks: a later state must not re-aim.
+        [$later] = $this->adoptGroupState($adopted, $connection, [
+            'host_id' => 'member_host',
+            'members' => ['member_host' => ['id' => 'member_host', 'name' => 'Host One', 'is_host' => true]],
+            'playback_position' => 60_000,
+            'playback_state' => 'playing',
+        ]);
+
+        self::assertSame(30.0, $later->position(), 'adoption is once per join — later states update the roster, not the playhead');
+    }
+
+    public function testGroupStateAnchorAtZeroIsStillAdopted(): void
+    {
+        [$ready, $connection] = $this->readyInSyncPlayRoom(asHost: false);
+
+        [$resumed] = $ready->update(new KeyMsg(KeyType::Right));
+        self::assertSame(10.0, $resumed->position(), 'local resume point planted');
+
+        [$adopted] = $this->adoptGroupState($resumed, $connection, [
+            'host_id' => 'member_host',
+            'members' => ['member_host' => ['id' => 'member_host', 'name' => 'Host One', 'is_host' => true]],
+            'playback_position' => 0,
+            'playback_state' => 'paused',
+        ]);
+
+        self::assertSame(0.0, $adopted->position(), 'the group sitting at the start IS an anchor — the getter value 0 is adopted, not mistaken for "no anchor"');
+    }
 }

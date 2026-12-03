@@ -142,7 +142,6 @@ final class SyncPlayService
 
     private string $playbackState = 'stopped';
     /** @internal */
-    /** @phpstan-ignore-next-line property.onlyWritten */
     private int $playbackPosition = 0;
     /** @internal */
     /** @phpstan-ignore-next-line property.onlyWritten */
@@ -348,6 +347,39 @@ final class SyncPlayService
     public function getMemberCount(): int
     {
         return count($this->members);
+    }
+
+    /**
+     * The group's current anchor playhead in milliseconds, exactly as the
+     * last group_state carried it (SPEC §10.2 adoption input; finding
+     * phlix-console-once-044, step S-console-once-36).
+     *
+     * The wire gives this value NO as-of stamp, so it is the group position
+     * at the instant the server emitted the frame — adoption is verbatim and
+     * delay compensation would be invented precision. 0 means no anchor has
+     * arrived this session (start of content, or the field was absent);
+     * callers must treat 0 as "begin at the beginning", not "no data".
+     */
+    public function getPlaybackPosition(): int
+    {
+        return $this->playbackPosition;
+    }
+
+    /**
+     * Advance a trusted playhead stamp by the synchronized elapsed time
+     * since it was taken (SPEC §5 adjusted-position law, delegated to
+     * TimeSync).
+     *
+     * Input contract: $positionMs/$serverTimeMs must come from a stamp the
+     * DTO already cleared the SPEC §4 epoch-magnitude bands with (a non-zero
+     * normalized timestamp). TimeSync performs no magnitude guard of its own,
+     * so feeding it an untrusted or absent stamp would interpolate decades
+     * of phantom elapsed time; untrusted commands adopt verbatim instead
+     * (see PlayerScreen's playback-command handler).
+     */
+    public function getAdjustedPlaybackPosition(int $positionMs, int $serverTimeMs): int
+    {
+        return $this->timeSync->getAdjustedPosition($positionMs, $serverTimeMs);
     }
 
     /**
@@ -1472,7 +1504,16 @@ final class SyncPlayService
             default => 'play',
         };
 
-        $command = SyncPlayPlaybackCommand::fromArray($message);
+        // The DTO speaks the lowercase verb; the frame carries it in the
+        // ENVELOPE type only. Without merging the mapped action in,
+        // fromArray would see 'syncplay_playback_*', match neither branch
+        // arm, and default EVERY inbound pause/seek to 'play' (latent since
+        // the mapping landed; convicted by S-console-once-36's adoption
+        // pins, finding phlix-console-once-044's command-path corollary).
+        $command = SyncPlayPlaybackCommand::fromArray([
+            ...$message,
+            'type' => $type,
+        ]);
 
         if ($command->memberId !== '' && $command->memberId === $this->memberId) {
             return;

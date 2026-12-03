@@ -306,6 +306,18 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     /** The current SyncPlay sync status for overlay display. */
     private string $syncPlayStatus = '';
     /**
+     * Whether the group anchor has been adopted for the current join (SPEC
+     * §10.2 joiner clause; finding phlix-console-once-044, step
+     * S-console-once-36). The FIRST group_state after a join seeks the local
+     * playhead to the group's position exactly once — a joiner holding a
+     * stale resume point lands on the group instead of playing alone where
+     * they left off. Later states are overlay-only: convergence after
+     * adoption belongs to the nudge path, and re-seeking on every state
+     * would yank the viewer on each server tick. Re-armed on join, leave and
+     * disconnect so a reconnect re-adopts from fresh state (§10.1).
+     */
+    private bool $syncPlayAnchorAdopted = false;
+    /**
      * Pending SyncPlay events to process on the next update cycle. A single
      * \ArrayObject handle SHARED by reference across every clone of this screen:
      * the service callbacks close over the construction-time instance, while the
@@ -2795,6 +2807,9 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         $next->syncPlayRoomName = $room->name;
         $next->syncPlayMemberCount = $room->memberCount;
         $next->syncPlayStatus = Lang::t('syncplay.status_connecting');
+        // New room, new adoption: the first group_state of THIS join re-runs
+        // the §10.2 anchor seek (previous room's flag must not carry over).
+        $next->syncPlayAnchorAdopted = false;
 
         // The socket join is async and its rejection used to be discarded —
         // every failed join vanished silently. Route it through the Cmd
@@ -2899,6 +2914,8 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         $next->syncPlayRoomName = null;
         $next->syncPlayMemberCount = 0;
         $next->syncPlayStatus = Lang::t('syncplay.status_not_in_group');
+        // No room, no adoption debt — the next join's first group_state owns it.
+        $next->syncPlayAnchorAdopted = false;
 
         return [$next, null];
     }
@@ -2960,6 +2977,21 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     /**
      * Handle playback command from SyncPlay host - pause/play/seek the player.
      *
+     * Position adoption law (SPEC §5; finding phlix-console-once-044, step
+     * S-console-once-36): every arm drives the playhead to the command's
+     * position. Older builds discarded `position` for play/pause, so the
+     * group's playhead stayed behind at my local resume point while the
+     * status icon flipped. The DTO has already normalized the wire stamp to
+     * milliseconds (SPEC §4); a trusted non-zero stamp feeds the §5
+     * adjusted-position interpolation — the group advanced by the drift-aware
+     * elapsed time since the host took the snapshot. An untrusted or absent
+     * stamp adopts verbatim: interpolating elapsed time from a bogus
+     * magnitude is exactly the mis-seek this law exists to kill.
+     *
+     * Pause honors the TimeSync consumer law — while the group is paused the
+     * commanded position is HELD, so the pause arm seeks to the anchor and
+     * pauses on top of it rather than pausing wherever I happened to be.
+     *
      * @return array{self, ?\Closure}
      */
     private function onSyncPlayPlaybackCommand(SyncPlayPlaybackCommand $command): array
@@ -2969,16 +3001,22 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         }
 
         $next = clone $this;
-        $positionSeconds = $command->position / 1000.0;
+
+        $targetMs = $command->position;
+        if ($command->timestamp > 0) {
+            $targetMs = $this->syncPlayService->getAdjustedPlaybackPosition($command->position, $command->timestamp);
+        }
+
+        $positionSeconds = max(0, $targetMs) / 1000.0;
 
         switch ($command->type) {
             case 'pause':
-                $next->inner = $this->inner->pause();
+                $next->inner = $this->inner->seekToSeconds($positionSeconds)->pause();
                 $next->syncPlayStatus = Lang::t('syncplay.status_paused');
                 break;
 
             case 'play':
-                $next->inner = $this->inner->play();
+                $next->inner = $this->inner->seekToSeconds($positionSeconds)->play();
                 $next->syncPlayStatus = Lang::t('syncplay.status_synced');
                 break;
 
@@ -3007,6 +3045,12 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     /**
      * Handle group state sync - update member count and status from service state.
      *
+     * First state of a join additionally adopts the group anchor under the
+     * SPEC §10.2 joiner clause (finding phlix-console-once-044): the stored
+     * playback_position is sought verbatim, because the wire carries that
+     * field with no as-of stamp and a §5 interpolation would be invented
+     * precision. Later states are overlay-only (see syncPlayAnchorAdopted).
+     *
      * @return array{self, ?\Closure}
      */
     private function onSyncPlayGroupState(): array
@@ -3014,6 +3058,11 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         $next = clone $this;
         $next->syncPlayMemberCount = $this->syncPlayService->getMemberCount();
         $next->syncPlayStatus = $this->syncPlayService->getSyncStatus();
+
+        if (!$this->syncPlayAnchorAdopted && $this->inner !== null && $this->syncPlayService->isInRoom()) {
+            $next->inner = $this->inner->seekToSeconds($this->syncPlayService->getPlaybackPosition() / 1000.0);
+            $next->syncPlayAnchorAdopted = true;
+        }
 
         return [$next, null];
     }
@@ -3027,6 +3076,10 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     {
         $next = clone $this;
         $next->syncPlayStatus = $wasIntentional ? Lang::t('syncplay.status_not_in_group') : Lang::t('syncplay.status_reconnecting');
+        // The rung re-joins after a drop; its first fresh group_state re-adopts
+        // the anchor under SPEC §10.1/§10.2 — the pre-drop flag must not
+        // swallow that seek.
+        $next->syncPlayAnchorAdopted = false;
 
         return [$next, null];
     }
