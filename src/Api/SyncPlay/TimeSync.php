@@ -10,167 +10,501 @@ declare(strict_types=1);
 namespace Phlix\Console\Api\SyncPlay;
 
 /**
- * Time synchronization for SyncPlay - mirrors TypeScript TimeSync class.
+ * Time synchronization for SyncPlay - NTP-style clock estimator per SPEC §5,
+ * the verbatim PHP port of the shipped TypeScript reference
+ * (`phlix-syncplay/src/time-sync.ts`) and of the server's
+ * `src/Session/SyncPlay/TimeSync.php` twin's algorithm (finding
+ * phlix-console-once-040 retired this file's median/3-sample/100 ms² copy,
+ * its float half-latencies, and the jam-half `applyDriftCorrection`).
  *
- * Calculates offset between local clock and server clock using
- * round-trip time measurements from TIME_PING/TIME_PONG exchanges.
+ * Since SPEC §5's `S-syncplay-01` ruling the OFFSET SIGN follows classical
+ * NTP theta (`t2 - t1 - oneWay`): add the offset to local time to get server
+ * time. The pre-ruling `+` form led the true skew by a full rtt. The shipped
+ * server still computes its local estimate with the biased `+` form until the
+ * flip ruled in the same estate release lands in the phlix-server wave — a
+ * SAFE divergence: the offset never crosses the wire (ping/pong carry raw
+ * t1/t2 only). This console port agrees with the ruling.
+ *
+ * ## Algorithm
+ *
+ *   t1 = client send time      (client_time in the ping)
+ *   t2 = server receive time   (server_time in the pong)
+ *   t3 = server response time  (== t2 in practice: the server replies in the
+ *                               same handler with no measurable processing gap)
+ *   t4 = client receive time
+ *
+ *   rtt    = t4 - t1 - (t3 - t2)
+ *   oneWay = trunc(rtt / 2)        // INTEGER-truncated, mirroring the twin
+ *   offset = t2 - t1 - oneWay      // classical NTP theta (SPEC §5)
+ *
+ * Samples with `rtt < 0` (corrupt) or `rtt > MAX_ACCEPTABLE_RTT` are
+ * rejected; the bound is strict at 0 so a same-process rtt of exactly 0 is
+ * accepted. `getOffset()` is a weighted mean (`weight = 1 / max(1, rtt)`,
+ * favouring low-RTT samples; mean = `sum(w * offset) / sum(w)` — the REAL
+ * weight sum; the server twin's legacy `max(1, $weightSum)` divisor froze at
+ * 1 for realistic RTTs and crushed the raw weighted sum toward zero, an
+ * estate-ruled defect this port does not copy) over the most recent
+ * `OFFSET_SAMPLE_COUNT` samples, rounded with the reference's `Math.round`
+ * semantics (`floor(x + 0.5)`, halves toward positive infinity — PHP's
+ * `round()` breaks ties away from zero and would misreport negative means).
+ * Sync is "stable" once at least `OFFSET_SAMPLE_COUNT` samples exist AND the
+ * population variance of the recent offsets is < 50 (unit ms² — STRICT; the
+ * §5 vector with variance exactly 50 is NOT stable). Drift is a WINDOW
+ * SLOPE: `driftRate = 1.0 + 0.1 * (offsetDelta / timeDelta) / 1000`,
+ * recomputed from the recent window on every accepted sample with no carry
+ * from the previous rate, then clamped into [DRIFT_RATE_MIN,
+ * DRIFT_RATE_MAX] — client-side hardening only, the wire is unaffected (the
+ * server's copy shares the no-carry slope but applies no clamp; recorded in
+ * SPEC §7).
+ *
+ * ## Clock contract (units)
+ *
+ * The injected `now` closure MUST return **epoch milliseconds** (the same
+ * scale the wire stamps carry). Every quad timestamp (`t1`..`t4`), every
+ * `position` / `serverTime` argument, and the computed offset/latency are
+ * milliseconds. The only seconds-scaled value is a sample's `timestamp`,
+ * stored as `now() / 1000` purely so the drift `timeDelta` lands on the
+ * server's per-second `microtime(true)` scale — that bridge presumes a ms
+ * clock and must not be removed.
  */
 final class TimeSync
 {
-    /** Maximum number of samples to keep for smoothing. */
-    private const MAX_SAMPLES = 10;
+    /** Number of recent samples averaged for offset/latency/stability. */
+    public const OFFSET_SAMPLE_COUNT = 5;
 
-    /** Minimum samples required before reporting stable status. */
-    private const MIN_SAMPLES_FOR_STABLE = 3;
+    /** Samples with a round-trip time above this (ms) are discarded as unreliable. */
+    public const MAX_ACCEPTABLE_RTT = 1000;
 
-    /** Clock stability threshold in ms. */
-    private const STABILITY_THRESHOLD = 100.0;
+    /** Offset-variance threshold (ms² — variance of ms; the server's constant is the unit-less 50) below which sync is stable. */
+    public const STABILITY_VARIANCE_THRESHOLD = 50;
 
-    /** @var list<array{offset:float, latency:float}> */
+    /** Scale factor applied to the window-slope drift estimate (lower = a more conservative rate; no smoothing carry exists). */
+    public const DRIFT_CORRECTION_FACTOR = 0.1;
+
+    /**
+     * Lower bound for the drift-rate multiplier. A `driftRate` below this
+     * would mean the playback clock runs *slower* than wall-clock by more
+     * than 1%, and any value < 1.0 risks `getAdjustedPosition` moving the
+     * playhead BACKWARDS for a forward-elapsed interval.
+     */
+    public const DRIFT_RATE_MIN = 0.99;
+
+    /** Upper bound for the drift-rate multiplier (<=1% fast). See DRIFT_RATE_MIN. */
+    public const DRIFT_RATE_MAX = 1.01;
+
+    /**
+     * Accepted quads as {offset (ms), rtt (ms), timestamp (SECONDS — the
+     * now()/1000 drift bridge, see addSample)}.
+     *
+     * @var list<array{offset: int, rtt: int, timestamp: float}>
+     */
     private array $samples = [];
 
-    /** Most recent computed offset in ms. */
-    private float $offset = 0.0;
+    /** Current drift-rate multiplier (1.0 = no drift). */
+    private float $driftRate = 1.0;
 
-    /** Most recent computed latency in ms. */
-    private float $latency = 0.0;
+    /**
+     * Monotonic "samples version" — incremented every time the sample window
+     * changes (an accepted addSample, reset). The cached window aggregates
+     * below are keyed by this value so they invalidate exactly when the
+     * inputs change.
+     */
+    private int $samplesVersion = 0;
 
-    /** Whether the clock is considered stable. */
-    private bool $isStable = false;
+    /**
+     * Lazily-computed cache of the window aggregates (offset/latency/isStable).
+     * `cacheVersion` records the `samplesVersion` the cache was computed at;
+     * a mismatch means the cache is stale and must be recomputed. Caching is
+     * a pure performance optimization — the returned numbers are identical to
+     * recomputing on every call.
+     */
+    private int $cacheVersion = -1;
+
+    private int $cachedOffset = 0;
+
+    private int $cachedLatency = 0;
+
+    private bool $cachedIsStable = false;
 
     /** @var \Closure(): int Unix timestamp in ms */
     private \Closure $now;
 
+    /**
+     * @param \Closure(): int|null $now Clock source returning **epoch
+     *                                  milliseconds**. Omitted in production
+     *                                  (wall clock); tests inject a scripted
+     *                                  clock. The drift math presumes ms —
+     *                                  see the class-level "Clock contract".
+     */
     public function __construct(?\Closure $now = null)
     {
         $this->now = $now ?? static fn (): int => (int) (microtime(true) * 1000);
     }
 
     /**
+     * Add a sample from a completed ping/pong round, using the full NTP quad.
+     *
+     * @param int $clientSend    t1 — client send time (ms)
+     * @param int $serverRecv    t2 — server receive time (ms)
+     * @param int $serverResp    t3 — server response time (ms); pass t2 when
+     *                           the server pong carries no separate response
+     *                           timestamp.
+     * @param int $clientReceive t4 — client receive time (ms)
+     *
+     * @return bool true if the sample was accepted, false if rejected
+     *              (rtt < 0 or rtt > MAX_ACCEPTABLE_RTT)
+     */
+    public function addSample(int $clientSend, int $serverRecv, int $serverResp, int $clientReceive): bool
+    {
+        $rtt = $clientReceive - $clientSend - ($serverResp - $serverRecv);
+
+        // Reject a negative rtt: it would yield a negative one-way latency
+        // and a corrupt offset. `< 0` is strict so rtt === 0 is still
+        // accepted (the same-process / test path where the server can
+        // legitimately emit rtt 0).
+        if ($rtt < 0 || $rtt > self::MAX_ACCEPTABLE_RTT) {
+            return false;
+        }
+
+        // oneWay = trunc(rtt/2) — INTEGER ms, mirroring the reference's
+        // Math.trunc (rtt >= 0 here, so intdiv is truncation toward zero).
+        $oneWayLatency = intdiv($rtt, 2);
+        // offset = t2 - t1 - oneWay — classical NTP theta (SPEC §5,
+        // S-syncplay-01): server receive time minus client send time, MINUS
+        // the one-way delay estimate. The pre-ruling `+` form led the true
+        // skew by a full rtt.
+        $offset = $serverRecv - $clientSend - $oneWayLatency;
+
+        $this->samples[] = [
+            'offset' => $offset,
+            'rtt' => $rtt,
+            // `now()` is epoch MILLISECONDS (see the class "Clock contract"
+            // note); we store `now() / 1000` so the drift `timeDelta` is in
+            // SECONDS, the same per-second scale as the server's
+            // `microtime(true)`. This `/ 1000` is the units bridge — it
+            // presumes a ms clock and must not be removed.
+            'timestamp' => ($this->now)() / 1000,
+        ];
+
+        // Rolling buffer of up to 2x the sample count.
+        if (count($this->samples) > self::OFFSET_SAMPLE_COUNT * 2) {
+            array_shift($this->samples);
+        }
+
+        // The sample window changed — bump the version so the cached
+        // aggregates (offset/latency/isStable) recompute lazily on next access.
+        $this->samplesVersion++;
+
+        $this->updateDriftRate();
+
+        return true;
+    }
+
+    /**
+     * Weighted-mean offset (ms) over the most recent samples:
+     * `sum(weight * offset) / sum(weight)` with `weight = 1 / max(1, rtt)`.
+     * Add it to local time to get server time (SPEC §5).
+     */
+    public function getOffset(): int
+    {
+        $this->ensureWindowCache();
+
+        return $this->cachedOffset;
+    }
+
+    /**
+     * Estimated one-way latency (ms): mean of rtt/2 over recent samples,
+     * truncated toward zero like the reference's `Math.trunc`.
+     */
+    public function getLatency(): int
+    {
+        $this->ensureWindowCache();
+
+        return $this->cachedLatency;
+    }
+
+    /**
+     * True once at least OFFSET_SAMPLE_COUNT samples exist AND the population
+     * variance of the recent offsets is strictly below the stability
+     * threshold (ms²).
+     */
+    public function isStable(): bool
+    {
+        $this->ensureWindowCache();
+
+        return $this->cachedIsStable;
+    }
+
+    /**
+     * Recompute the local clock drift rate as a WINDOW SLOPE: the offset
+     * change per second across the recent sample window (first to last
+     * sample), scaled by DRIFT_CORRECTION_FACTOR. The result fully OVERWRITES
+     * the previous rate — there is no carry from it. 1.0 = no drift; >1 =
+     * local clock gaining, <1 = losing. Then clamped into
+     * [DRIFT_RATE_MIN, DRIFT_RATE_MAX]: a noisy or forged offset sequence
+     * could otherwise push the raw estimate out of range, and a value < 1.0
+     * in particular would let getAdjustedPosition move the playhead backwards
+     * for a forward-elapsed interval. Client-side hardening only — the wire
+     * is unaffected.
+     */
+    public function updateDriftRate(): void
+    {
+        if (count($this->samples) < 2) {
+            return;
+        }
+
+        $recent = array_slice($this->samples, -self::OFFSET_SAMPLE_COUNT);
+        if (count($recent) < 2) {
+            return;
+        }
+
+        $first = $recent[0];
+        $last = $recent[count($recent) - 1];
+
+        $timeDelta = $last['timestamp'] - $first['timestamp'];
+        if ($timeDelta <= 0) {
+            return;
+        }
+
+        $offsetDelta = $last['offset'] - $first['offset'];
+        $drift = $offsetDelta / $timeDelta;
+
+        $this->driftRate = 1.0 + (self::DRIFT_CORRECTION_FACTOR * $drift) / 1000;
+
+        $this->driftRate = min(self::DRIFT_RATE_MAX, max(self::DRIFT_RATE_MIN, $this->driftRate));
+    }
+
+    /** Current drift-rate multiplier (1.0 = no drift). */
+    public function getDriftRate(): float
+    {
+        return $this->driftRate;
+    }
+
+    /** Number of retained samples. */
+    public function getSampleCount(): int
+    {
+        return count($this->samples);
+    }
+
+    /**
+     * Age of the NEWEST accepted sample, in **milliseconds**, measured against
+     * this class's own clock; `null` when the window is empty. The window
+     * carries no expiry of its own — after a sleep or a frozen timer tab the
+     * aggregates keep serving stale time with full confidence — so consumers
+     * decide their own freshness bound from this accessor. Clamped at 0: a
+     * BACKWARD wall-clock step would otherwise yield a negative age, read as
+     * "fresher than fresh".
+     *
+     * Scale note: samples store SECONDS (the now()/1000 drift bridge); this
+     * converts back, so the output is ms like every other public number here.
+     */
+    public function getSampleAgeMs(): ?int
+    {
+        $count = count($this->samples);
+        if ($count === 0) {
+            return null;
+        }
+
+        $last = $this->samples[$count - 1];
+
+        return (int) max(0, ($this->now)() - $last['timestamp'] * 1000);
+    }
+
+    /**
+     * Server-synchronized current time (ms): the internal clock plus the
+     * weighted-mean offset. No-arg by console contract — SyncPlayService
+     * stamps outgoing frames through this (the TS reference passes `now` as a
+     * parameter; here the clock is the object's own, same value).
+     */
+    public function getSynchronizedTime(): int
+    {
+        return ($this->now)() + $this->getOffset();
+    }
+
+    /**
+     * Compute the playback position a member should currently be at, given
+     * the host's reported `position` captured at `serverTime`, evaluated at
+     * local time `now` (defaults to the internal clock). Applies drift to the
+     * elapsed synchronized interval.
+     *
+     * CONSUMER LAW: the advance is UNCONDITIONAL — interpolate ONLY while the
+     * group's playback_state is playing; while paused, HOLD the commanded
+     * position the frames carry.
+     *
+     * NEGATIVE-ELAPSED FLOOR (SPEC §5, MUST): elapsed is clamped to >= 0
+     * BEFORE drift is applied, so a future-landing `serverTime` (clock skew,
+     * forged or reordered stamp) holds the commanded position instead of
+     * rewinding the playhead through the content.
+     *
+     * @param int   $position   Host position (ms) at the moment of `serverTime`.
+     * @param int   $serverTime Server-synchronized timestamp the position was captured at (ms).
+     * @param int|null $now      Current local wall-clock (ms); null uses the internal clock.
+     */
+    public function getAdjustedPosition(int $position, int $serverTime, ?int $now = null): int
+    {
+        $synchronizedNow = ($now ?? ($this->now)()) + $this->getOffset();
+        $elapsed = max(0, $synchronizedNow - $serverTime);
+
+        return (int) ($position + $elapsed * $this->driftRate);
+    }
+
+    /**
      * Process a TIME_PONG response and update the clock offset.
+     *
+     * Wire legs: `client_time` is our own t1 echoed back, `server_time` is
+     * the server's receive stamp t2; the pong carries no separate response
+     * stamp, so t3 === t2 (SPEC §5: the server replies in the same handler
+     * with no measurable processing gap), and t4 is this clock on arrival.
+     * A pong whose round took longer than MAX_ACCEPTABLE_RTT (or computed
+     * negative against a stepped clock) is corrupt by the §5 admission law
+     * and is discarded — the window simply does not gain that sample.
      *
      * @param int $clientTime The original client timestamp (t1) sent in the PING
      * @param int $serverTime The server receive time (t2) from the PONG
      */
     public function processPong(int $clientTime, int $serverTime): void
     {
-        $t4 = ($this->now)();
-        $rtt = $t4 - $clientTime;
-        $latency = $rtt / 2.0;
-        $offset = $serverTime - $t4 + $latency;
-
-        // Add sample and maintain window size
-        $this->samples[] = ['offset' => $offset, 'latency' => $latency];
-        if (count($this->samples) > self::MAX_SAMPLES) {
-            array_shift($this->samples);
-        }
-
-        // Update current values using median of recent samples
-        $this->recalculate();
+        $this->addSample($clientTime, $serverTime, $serverTime, ($this->now)());
     }
 
     /**
-     * Apply a server-initiated time drift correction.
+     * Project a server-advertised time onto this client through the current
+     * drift rate — the server twin's PURE form
+     * (`phlix-server src/Session/SyncPlay/TimeSync.php`).
      *
-     * @param int $serverTime Server's current time (ms)
-     * @param int $clientTime Client's last known time (ms)
-     */
-    public function applyDriftCorrection(int $serverTime, int $clientTime): void
-    {
-        // Calculate expected server time based on offset
-        $expectedServerTime = $serverTime - $this->offset;
-
-        // Adjust offset to correct drift
-        $drift = $expectedServerTime - $clientTime;
-        $this->offset += $drift * 0.5; // Apply correction gradually
-
-        // Invalidate stability temporarily
-        $this->isStable = false;
-    }
-
-    /**
-     * Get the server-synchronized current time in ms.
-     */
-    public function getSynchronizedTime(): int
-    {
-        return ($this->now)() + (int) $this->offset;
-    }
-
-    /**
-     * Get the current time sync status.
+     * This replaces the pre-port "jam-half residual", which mutated the
+     * estimator offset by `drift * 0.5` on every TIME_SYNC advisory
+     * (finding phlix-console-once-040). The ported law keeps the estimator a
+     * pure function of ping/pong quads: this method mutates NOTHING. The
+     * service's handleTimeSync lane consumes the §4 offset_ms/drift_rate/
+     * is_stable advisory legs onto this arithmetic in S-once-34; until that
+     * row lands its return value is discarded by the caller.
      *
-     * @return array{offset:float, latency:float, isStable:bool}
+     * @param int $serverTime Server's current time (ms) — the projection target
+     * @param int $clientTime Client's last known time (ms) — the projection origin
+     */
+    public function applyDriftCorrection(int $serverTime, int $clientTime): int
+    {
+        $timeDelta = $serverTime - $clientTime;
+
+        return (int) ($serverTime + ($timeDelta * (1.0 - $this->driftRate)));
+    }
+
+    /**
+     * Snapshot of current sync state (parallels the reference's getStatus).
+     *
+     * @return array{offset: int, latency: int, driftRate: float, isStable: bool, sampleCount: int}
      */
     public function getStatus(): array
     {
         return [
-            'offset' => $this->offset,
-            'latency' => $this->latency,
-            'isStable' => $this->isStable,
+            'offset' => $this->getOffset(),
+            'latency' => $this->getLatency(),
+            'driftRate' => $this->driftRate,
+            'isStable' => $this->isStable(),
+            'sampleCount' => count($this->samples),
         ];
     }
 
     /**
-     * Get the raw offset value in ms.
-     */
-    public function getOffset(): float
-    {
-        return $this->offset;
-    }
-
-    /**
-     * Recalculate offset and latency from sample median.
-     */
-    private function recalculate(): void
-    {
-        $count = count($this->samples);
-        if ($count === 0) {
-            return;
-        }
-
-        // Sort by offset for median calculation
-        $offsets = array_column($this->samples, 'offset');
-        $latencies = array_column($this->samples, 'latency');
-
-        sort($offsets);
-        sort($latencies);
-
-        $mid = intdiv($count, 2);
-        $this->offset = $offsets[$mid];
-        $this->latency = $latencies[$mid];
-
-        // Determine stability based on sample variance
-        if ($count >= self::MIN_SAMPLES_FOR_STABLE) {
-            $this->isStable = $this->calculateVariance($offsets) < self::STABILITY_THRESHOLD;
-        }
-    }
-
-    /**
-     * Calculate variance of a list of values.
-     *
-     * @param list<float> $values
-     */
-    private function calculateVariance(array $values): float
-    {
-        $count = count($values);
-        if ($count === 0) {
-            return 0.0;
-        }
-
-        $mean = array_sum($values) / $count;
-        $squaredDiffs = array_map(fn (float $v): float => ($v - $mean) ** 2, $values);
-
-        return array_sum($squaredDiffs) / $count;
-    }
-
-    /**
-     * Reset all samples and stability state.
+     * Clear all samples, reset drift, and invalidate the cached aggregates
+     * (the window changed — a stale cache would keep serving pre-reset
+     * numbers). The generation counters riding this shape are S-once-35's;
+     * nothing is invented ahead of that row.
      */
     public function reset(): void
     {
         $this->samples = [];
-        $this->offset = 0.0;
-        $this->latency = 0.0;
-        $this->isStable = false;
+        $this->driftRate = 1.0;
+        $this->samplesVersion++;
+    }
+
+    /**
+     * Recompute the window aggregates into the cache if it is stale, then
+     * mark it fresh. Idempotent for a given samplesVersion.
+     */
+    private function ensureWindowCache(): void
+    {
+        if ($this->cacheVersion === $this->samplesVersion) {
+            return;
+        }
+
+        $this->cachedOffset = $this->computeOffset();
+        $this->cachedLatency = $this->computeLatency();
+        $this->cachedIsStable = $this->computeIsStable();
+        $this->cacheVersion = $this->samplesVersion;
+    }
+
+    /** Pure weighted-mean offset computation over the recent window. */
+    private function computeOffset(): int
+    {
+        if (count($this->samples) === 0) {
+            return 0;
+        }
+
+        $recent = array_slice($this->samples, -self::OFFSET_SAMPLE_COUNT);
+        $weightedSum = 0.0;
+        $weightSum = 0.0;
+
+        foreach ($recent as $sample) {
+            $weight = 1 / max(1, $sample['rtt']);
+            $weightedSum += $sample['offset'] * $weight;
+            $weightSum += $weight;
+        }
+
+        // Every accepted sample has rtt <= MAX_ACCEPTABLE_RTT, so each weight
+        // is >= 1/1000 > 0 and weightSum is strictly positive for a non-empty
+        // window — unreachable today. The guard keeps the function total
+        // (never NaN/INF) if the admission bounds ever change.
+        if ($weightSum === 0.0) {
+            return 0;
+        }
+
+        // Divide by the REAL weight sum (not the server twin's legacy
+        // max(1, weightSum), which crushed the result toward zero at
+        // realistic RTTs). Math.round semantics: floor(x + 0.5), ties toward
+        // positive infinity — PHP's round() breaks ties away from zero and
+        // would misreport a negative .5 mean. Disclosed divergence from the
+        // server's int cast.
+        return (int) floor($weightedSum / $weightSum + 0.5);
+    }
+
+    /** Pure mean-latency computation over the recent window. */
+    private function computeLatency(): int
+    {
+        if (count($this->samples) === 0) {
+            return 0;
+        }
+
+        $recent = array_slice($this->samples, -self::OFFSET_SAMPLE_COUNT);
+        $total = 0.0;
+        foreach ($recent as $sample) {
+            $total += $sample['rtt'] / 2;
+        }
+
+        // Math.trunc(total / max(1, count)) — PHP's int cast truncates
+        // toward zero, identical for this non-negative sum.
+        return (int) ($total / max(1, count($recent)));
+    }
+
+    /** Pure stability (offset-variance) computation over the recent window. */
+    private function computeIsStable(): bool
+    {
+        if (count($this->samples) < self::OFFSET_SAMPLE_COUNT) {
+            return false;
+        }
+
+        $recent = array_slice($this->samples, -self::OFFSET_SAMPLE_COUNT);
+        $offsets = array_column($recent, 'offset');
+        $mean = array_sum($offsets) / count($offsets);
+
+        $varianceSum = 0.0;
+        foreach ($offsets as $offset) {
+            $diff = $offset - $mean;
+            $varianceSum += $diff * $diff;
+        }
+        $variance = $varianceSum / count($offsets);
+
+        return $variance < self::STABILITY_VARIANCE_THRESHOLD;
     }
 }

@@ -439,7 +439,7 @@ final class SyncPlayErrorWireTest extends TestCase
         self::assertSame(0.0, $this->offsetOf($service), 'a refused sync correction must leave the clock untouched');
     }
 
-    public function testTimeSyncWithIntegerLegsStillAppliesDriftCorrection(): void
+    public function testTimeSyncWithIntegerLegsProjectsWithoutJammingTheClock(): void
     {
         $service = $this->service();
 
@@ -449,8 +449,23 @@ final class SyncPlayErrorWireTest extends TestCase
             'client_time' => 400,
         ]);
 
-        // Deterministic: offset 0.0 + ((1000 - 0.0) - 400) * 0.5 = 300.0.
-        self::assertSame(300.0, $this->offsetOf($service));
+        // S-console-once-33 (SPEC §5): the ported TimeSync retired the
+        // jam-half residual this test used to pin (offset += drift * 0.5
+        // dragged the clock by 300.0 — finding phlix-console-once-040).
+        // The advisory lane must leave the ping-fed estimator untouched;
+        // handleTimeSync's consumption of the offset_ms/drift_rate/is_stable
+        // legs lands on this arithmetic in S-once-34, and until then the
+        // service discards the projection's return value.
+        self::assertSame(0.0, $this->offsetOf($service), 'an accepted advisory must never jam the offset');
+
+        // Lane-flow complement (convicts a dead method without re-arming
+        // the condemned mutation): the projection exists in the server
+        // twin's pure form, and a driftless window answers with the target
+        // time verbatim.
+        $timeSync = (new \ReflectionProperty(SyncPlayService::class, 'timeSync'))->getValue($service);
+        self::assertInstanceOf(\Phlix\Console\Api\SyncPlay\TimeSync::class, $timeSync);
+        self::assertSame(1000, $timeSync->applyDriftCorrection(1000, 400), 'driftRate 1.0 projects the server time unchanged');
+        self::assertSame(0.0, $this->offsetOf($service), 'the projection is pure — it never mutates the estimator');
     }
 
     public function testFrameWithNoMatchingHandlerIsDroppedButNamedOnceInTheLog(): void
