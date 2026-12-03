@@ -24,6 +24,7 @@ use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Config\TokenStore;
 use Phlix\Console\Audio\AudiobookSession;
 use Phlix\Console\Audio\MusicSession;
+use Phlix\Console\Msg\AddServerMsg;
 use Phlix\Console\Msg\AudiobookTickMsg;
 use Phlix\Console\Media\PosterLoader;
 use Phlix\Console\Msg\AudioSkipMsg;
@@ -48,6 +49,13 @@ use Phlix\Console\Msg\OpenAudiobooksMsg;
 use Phlix\Console\Msg\OpenBookMsg;
 use Phlix\Console\Msg\OpenBooksMsg;
 use Phlix\Console\Msg\OpenDetailMsg;
+use Phlix\Console\Msg\OpenKeyHelpMsg;
+use Phlix\Console\Msg\OpenLoginMsg;
+use Phlix\Console\Msg\OpenMusicAlbumsMsg;
+use Phlix\Console\Msg\OpenPhotosMsg;
+use Phlix\Console\Msg\OpenPlaylistsMsg;
+use Phlix\Console\Msg\OpenRecommendationsMsg;
+use Phlix\Console\Msg\OpenWatchHistoryMsg;
 use Phlix\Console\Msg\OpenFavoritesMsg;
 use Phlix\Console\Msg\OpenLibraryMsg;
 use Phlix\Console\Msg\OpenPhotoAlbumMsg;
@@ -62,6 +70,9 @@ use Phlix\Console\Msg\PlayNextMsg;
 use Phlix\Console\Msg\CastRequestedMsg;
 use Phlix\Console\Msg\PlayRequestedMsg;
 use Phlix\Console\Msg\PlayTrackMsg;
+use Phlix\Console\Msg\RegisterFailedMsg;
+use Phlix\Console\Msg\RegisterSucceededMsg;
+use Phlix\Console\Msg\RemoveServerMsg;
 use Phlix\Console\Msg\RequestLogoutMsg;
 use Phlix\Console\Msg\RequestQuitMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
@@ -70,6 +81,7 @@ use Phlix\Console\Msg\SettingsSavedMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Msg\StopAudioMsg;
 use Phlix\Console\Msg\SubmitLoginMsg;
+use Phlix\Console\Msg\SubmitRegisterMsg;
 use Phlix\Console\Msg\SubmitServerMsg;
 use Phlix\Console\Msg\ToastTickMsg;
 use Phlix\Console\Msg\ToggleAudioMsg;
@@ -100,6 +112,7 @@ use Phlix\Console\Screen\CapturesSlash;
 use Phlix\Console\Screen\HostsTextInput;
 use Phlix\Console\Screen\DetailScreen;
 use Phlix\Console\Screen\LibraryScreen;
+use Phlix\Console\Screen\KeyHelpScreen;
 use Phlix\Console\Screen\LoginScreen;
 use Phlix\Console\Screen\MusicScreen;
 use Phlix\Console\Screen\PhotoAlbumScreen;
@@ -107,12 +120,16 @@ use Phlix\Console\Screen\PhotosScreen;
 use Phlix\Console\Screen\PhotoViewerScreen;
 use Phlix\Console\Screen\CastScreen;
 use Phlix\Console\Screen\PlayerScreen;
+use Phlix\Console\Screen\PlaylistsScreen;
+use Phlix\Console\Screen\RecommendationsScreen;
+use Phlix\Console\Screen\RegisterScreen;
 use Phlix\Console\Screen\ParentalControlsScreen;
 use Phlix\Console\Screen\SearchScreen;
 use Phlix\Console\Screen\ServerScreen;
 use Phlix\Console\Screen\ServersScreen;
 use Phlix\Console\Screen\SettingsScreen;
 use Phlix\Console\Screen\StatsScreen;
+use Phlix\Console\Screen\WatchHistoryScreen;
 use Phlix\Console\Screen\Teardownable;
 use Phlix\Console\Store\AuthStore;
 use Phlix\Console\Store\FavoritesStore;
@@ -4922,6 +4939,158 @@ final class AppTest extends TestCase
         self::assertFalse($twice->isShimmerTicking());
         self::assertFalse($this->armsShimmerTick($cmd1));
         self::assertFalse($this->armsShimmerTick($cmd2));
+    }
+
+    // ------------------------------------------------------------------
+    // Behavioral dispatch coverage for the App-map arms that had no
+    // `$app->update(new XMsg(...))` call site under tests/ [finding
+    // phlix-console-msg-013, S-msg-16]. Each case below is the call site
+    // the S-msg-16 guard in AppDispatchMapTest requires for its key.
+    // ------------------------------------------------------------------
+
+    public function testOpenLoginMsgReturnsToTheLoginScreen(): void
+    {
+        [$app, $cmd] = $this->browsing()->update(new OpenLoginMsg());
+
+        self::assertSame(Route::Login, $app->route());
+        self::assertInstanceOf(LoginScreen::class, $app->screen());
+        self::assertSame(1, $app->stackDepth(), 'opening login replaces, it does not stack');
+        self::assertInstanceOf(\Closure::class, $cmd, 'the login screen arms an init command');
+    }
+
+    public function testSubmitRegisterMsgKeepsTheScreenAndFiresTheRegisterPost(): void
+    {
+        [$app, $cmd] = $this->browsing()->update(new SubmitRegisterMsg('newbie', 'n@x.test', 'hunter2'));
+
+        self::assertSame(Route::Browse, $app->route(), 'the post is in flight; the screen stays put');
+        self::assertInstanceOf(\Closure::class, $cmd);
+    }
+
+    public function testRegisterSucceededMsgLandsOnBrowseForTheNewUser(): void
+    {
+        $user = AuthUser::fromArray(['id' => 'u9', 'username' => 'newbie', 'is_admin' => false, 'status' => 'active']);
+        [$app, $cmd] = $this->appWithStack([['route' => Route::Register, 'screen' => new SpyTeardownScreen()]])
+            ->update(new RegisterSucceededMsg($user));
+
+        self::assertSame(Route::Browse, $app->route());
+        self::assertInstanceOf(BrowseScreen::class, $app->screen());
+        self::assertSame(1, $app->stackDepth());
+        self::assertInstanceOf(\Closure::class, $cmd, 'browse arms its load command');
+    }
+
+    public function testRegisterFailedMsgReturnsToTheRegisterScreenWithTheReason(): void
+    {
+        [$app, $cmd] = $this->browsing()->update(new RegisterFailedMsg('That username is taken.'));
+
+        self::assertSame(Route::Register, $app->route());
+        self::assertInstanceOf(RegisterScreen::class, $app->screen());
+        self::assertSame('That username is taken.', $app->screen()->error);
+        self::assertInstanceOf(\Closure::class, $cmd, 'the register screen re-arms its init command');
+    }
+
+    public function testOpenPhotosMsgPushesThePhotosScreen(): void
+    {
+        [$app, $cmd] = $this->browsing()->update(new OpenPhotosMsg());
+
+        self::assertSame(Route::Photos, $app->route());
+        self::assertInstanceOf(PhotosScreen::class, $app->screen());
+        self::assertSame(2, $app->stackDepth());
+        self::assertInstanceOf(\Closure::class, $cmd);
+    }
+
+    public function testOpenMusicAlbumsMsgPushesTheMusicScreen(): void
+    {
+        [$app, $cmd] = $this->browsing()->update(new OpenMusicAlbumsMsg());
+
+        self::assertSame(Route::Music, $app->route());
+        self::assertInstanceOf(MusicScreen::class, $app->screen());
+        self::assertSame(2, $app->stackDepth());
+        self::assertInstanceOf(\Closure::class, $cmd);
+    }
+
+    public function testOpenKeyHelpMsgPushesTheOverlayAndIsIdempotentAtTheTop(): void
+    {
+        [$app, $cmd] = $this->browsing()->update(new OpenKeyHelpMsg());
+
+        self::assertSame(Route::KeyHelp, $app->route());
+        self::assertInstanceOf(KeyHelpScreen::class, $app->screen());
+        self::assertSame(2, $app->stackDepth());
+        self::assertNull($cmd);
+
+        [$again, $cmd2] = $app->update(new OpenKeyHelpMsg());
+        self::assertSame(2, $again->stackDepth(), 'opening key help from its own top does not stack twice');
+        self::assertNull($cmd2);
+    }
+
+    public function testOpenRecommendationsMsgPushesTheRecommendationsScreen(): void
+    {
+        [$app, $cmd] = $this->browsing()->update(new OpenRecommendationsMsg());
+
+        self::assertSame(Route::Recommendations, $app->route());
+        self::assertInstanceOf(RecommendationsScreen::class, $app->screen());
+        self::assertSame(2, $app->stackDepth());
+        self::assertInstanceOf(\Closure::class, $cmd);
+    }
+
+    public function testOpenWatchHistoryMsgPushesTheWatchHistoryScreen(): void
+    {
+        [$app, $cmd] = $this->browsing()->update(new OpenWatchHistoryMsg());
+
+        self::assertSame(Route::WatchHistory, $app->route());
+        self::assertInstanceOf(WatchHistoryScreen::class, $app->screen());
+        self::assertSame(2, $app->stackDepth());
+        self::assertInstanceOf(\Closure::class, $cmd);
+    }
+
+    public function testOpenPlaylistsMsgPushesThePlaylistsScreen(): void
+    {
+        [$app, $cmd] = $this->browsing()->update(new OpenPlaylistsMsg());
+
+        self::assertSame(Route::Playlists, $app->route());
+        self::assertInstanceOf(PlaylistsScreen::class, $app->screen());
+        self::assertSame(2, $app->stackDepth());
+        self::assertInstanceOf(\Closure::class, $cmd);
+    }
+
+    public function testAddServerMsgAppendsAndActivatesTheNewServer(): void
+    {
+        $app = $this->appWithStack([['route' => Route::Browse, 'screen' => new SpyTeardownScreen()]]);
+        [$next, $cmd] = $app->update(new AddServerMsg('https://two.example', 'Two'));
+
+        self::assertNull($cmd);
+        $config = $next->config();
+        self::assertCount(2, $config->servers);
+        self::assertSame('https://two.example', $config->activeServer()->url);
+    }
+
+    public function testRemoveServerMsgRefusesTheActiveServerAndForgetsAnother(): void
+    {
+        $app = $this->appWithStack([['route' => Route::Browse, 'screen' => new SpyTeardownScreen()]]);
+        [$withTwo] = $app->update(new AddServerMsg('https://two.example', 'Two'));
+        $activeId = $withTwo->config()->activeServerId;
+
+        [$refused, $cmd] = $withTwo->update(new RemoveServerMsg($activeId));
+        $toast = $this->runCmd($cmd);
+        self::assertInstanceOf(ShowToastMsg::class, $toast);
+        self::assertSame(ServersScreen::CANNOT_REMOVE_ACTIVE, $toast->message);
+        self::assertCount(2, $refused->config()->servers, 'the refusal forgets nothing');
+
+        [$removed, $cmd2] = $refused->update(new RemoveServerMsg('s1'));
+        $toast2 = $this->runCmd($cmd2);
+        self::assertInstanceOf(ShowToastMsg::class, $toast2);
+        self::assertSame('Server removed.', $toast2->message);
+        self::assertCount(1, $removed->config()->servers);
+    }
+
+    public function testTrackResolvedMsgStartsThePlayerAndArmsThePlayhead(): void
+    {
+        $app = $this->audioApp();
+        [$playing, $cmd] = $app->update(new TrackResolvedMsg($this->audioAlbum(), 0, self::STREAM));
+
+        self::assertNotNull($this->lastAudioPlayer);
+        self::assertSame(1, $this->lastAudioPlayer->startCalls);
+        self::assertInstanceOf(\Closure::class, $cmd);
+        self::assertStringContainsString('Come Together', (string) $playing->view());
     }
 }
 

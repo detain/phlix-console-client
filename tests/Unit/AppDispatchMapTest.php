@@ -209,6 +209,39 @@ final class AppDispatchMapTest extends TestCase
     }
 
     /**
+     * Every arm in the dispatch map must keep a real behavioral call site
+     * under tests/ — either `new <Key>(` anywhere (the DataProvider arms)
+     * or `->update(<Key>` (the direct-dispatch arms, including factory
+     * statics like ShowToastMsg::error()). [finding phlix-console-msg-013,
+     * S-msg-16] The guard names the key so a future rename or unrouting
+     * fails loudly at the missing coverage rather than silently.
+     */
+    public function testEveryMappedArmHasADispatchCallSiteUnderTests(): void
+    {
+        $root = dirname(__DIR__, 2) . '/tests';
+        $source = '';
+        $files = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS),
+        );
+        foreach ($files as $file) {
+            if ($file->isFile() && $file->getExtension() === 'php') {
+                $source .= file_get_contents($file->getPathname());
+            }
+        }
+        self::assertNotSame('', $source, 'the dispatch-coverage guard must find test sources to scan');
+
+        foreach (array_keys(self::handlers()) as $class) {
+            $short = substr((string) $class, (int) strrpos((string) $class, '\\') + 1);
+            $pattern = '/(?:new\s+|->update\(\s*)(?:\\\\?[A-Za-z0-9_\\\\]*\\\\)?' . $short . '\b/';
+            self::assertSame(
+                1,
+                preg_match($pattern, $source),
+                $short . ' is mapped in App but has no dispatch call site under tests/ (S-msg-16 coverage guard)',
+            );
+        }
+    }
+
+    /**
      * An App on a single-frame stack (the Browse-shaped standing state) built
      * the ServerSwitchInvalidationTest way — direct construction, no boot()
      * side effects, so only the dispatch under test runs. FakeTransport is
