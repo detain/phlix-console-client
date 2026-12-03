@@ -286,6 +286,7 @@ return [
     'keys.section.navigation' => 'Navigation',
     'keys.section.search_commands' => 'Recherche et commandes',
     'keys.section.player' => 'Lecteur',
+    'keys.section.lists_playlists' => 'Listes et listes de lecture',
     'keys.row.move_focus' => 'Déplacer le focus / défiler',
     'keys.row.page_grid' => 'Passer une page de la grille',
     'keys.row.first_last_grid' => 'Premier / dernier élément de la grille',
@@ -311,6 +312,10 @@ return [
     'keys.row.next_prev_episode' => 'Épisode suivant / précédent',
     'keys.row.toggle_chrome' => 'Afficher / masquer l’interface',
     'keys.row.close_player' => 'Fermer le lecteur',
+    'keys.row.create_playlist' => 'Créer une liste de lecture',
+    'keys.row.delete_list' => 'Supprimer une liste (tapez delete pour confirmer)',
+    'keys.row.add_to_playlist' => 'Ajouter un titre à une liste de lecture',
+    'keys.row.remove_from_playlist' => 'Retirer un titre d’une liste de lecture',
     'quality.auto' => 'Auto (recommandé)',
     'books.read_hint' => 'Ouvrez cette URL dans un navigateur pour lire :',
     // ---- Theme fallback disclosure (S-shell-10, finding 014) ----------------

@@ -286,6 +286,7 @@ return [
     'keys.section.navigation' => 'Navigation',
     'keys.section.search_commands' => 'Suche und Befehle',
     'keys.section.player' => 'Wiedergabe',
+    'keys.section.lists_playlists' => 'Listen und Wiedergabelisten',
     'keys.row.move_focus' => 'Fokus bewegen / scrollen',
     'keys.row.page_grid' => 'Seite im Raster blättern',
     'keys.row.first_last_grid' => 'Erster / letzter Eintrag im Raster',
@@ -311,6 +312,10 @@ return [
     'keys.row.next_prev_episode' => 'Nächste / vorherige Folge',
     'keys.row.toggle_chrome' => 'Player-Oberfläche ein-/ausblenden',
     'keys.row.close_player' => 'Player schließen',
+    'keys.row.create_playlist' => 'Wiedergabeliste erstellen',
+    'keys.row.delete_list' => 'Liste löschen (zum Bestätigen delete tippen)',
+    'keys.row.add_to_playlist' => 'Titel zu einer Wiedergabeliste hinzufügen',
+    'keys.row.remove_from_playlist' => 'Titel aus einer Wiedergabeliste entfernen',
     'quality.auto' => 'Auto (empfohlen)',
     'books.read_hint' => 'Diese URL im Browser öffnen, um zu lesen:',
     // ---- Theme fallback disclosure (S-shell-10, finding 014) ----------------

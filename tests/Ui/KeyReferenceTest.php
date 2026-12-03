@@ -56,6 +56,41 @@ final class KeyReferenceTest extends TestCase
     }
 
     /**
+     * [S-console-once-14d] The playlist flow the S-console-once-14 series
+     * shipped (n create / d delete on the list screens, a add / r remove on
+     * detail and membership) surfaces in the overlay. Labels ride the catalog
+     * — en byte-exact, de proves resolution, same discipline as CON-S16 and
+     * finding 006 above.
+     */
+    public function testPlaylistFlowRowsAreInTheReference(): void
+    {
+        \SugarCraft\Core\I18n\T::reset();
+        $rows = null;
+        foreach (KeyReference::sections() as $section) {
+            if ($section['title'] === 'Lists and playlists') {
+                $rows = $section['rows'];
+            }
+        }
+        self::assertNotNull($rows, 'the playlist flow has no section in the key reference');
+        self::assertSame(['n', 'd', 'a', 'r'], array_column($rows, 0));
+        $labels = array_column($rows, 1);
+        self::assertContains('Create a playlist', $labels);
+        self::assertContains('Delete a list (type delete to confirm)', $labels);
+        self::assertContains('Add a title to a playlist', $labels);
+        self::assertContains('Remove a title from a playlist', $labels);
+
+        \SugarCraft\Core\I18n\T::setLocale('de');
+        try {
+            $de = implode("\n", KeyReference::lines());
+            self::assertStringContainsString('Listen und Wiedergabelisten', $de);
+            self::assertStringContainsString('Wiedergabeliste erstellen', $de);
+            self::assertStringNotContainsString('Lists and playlists', $de);
+        } finally {
+            \SugarCraft\Core\I18n\T::reset();
+        }
+    }
+
+    /**
      * The table's section titles and row labels ride the catalog
      * [S-shell-18, finding 006]: byte-identical through en (zero-golden law),
      * translated through de. The de 'Wiedergabe' (player) / 'Befehlspalette'

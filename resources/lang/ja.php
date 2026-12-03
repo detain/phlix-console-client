@@ -286,6 +286,7 @@ return [
     'keys.section.navigation' => 'ナビゲーション',
     'keys.section.search_commands' => '検索とコマンド',
     'keys.section.player' => 'プレイヤー',
+    'keys.section.lists_playlists' => 'リストとプレイリスト',
     'keys.row.move_focus' => 'フォーカス移動 / スクロール',
     'keys.row.page_grid' => 'グリッドをページ送り',
     'keys.row.first_last_grid' => 'グリッドの最初 / 最後のアイテム',
@@ -311,6 +312,10 @@ return [
     'keys.row.next_prev_episode' => '次 / 前のエピソード',
     'keys.row.toggle_chrome' => 'プレイヤー表示切替',
     'keys.row.close_player' => 'プレイヤーを閉じる',
+    'keys.row.create_playlist' => 'プレイリストを作成',
+    'keys.row.delete_list' => 'リストを削除（確認には delete と入力）',
+    'keys.row.add_to_playlist' => 'タイトルをプレイリストに追加',
+    'keys.row.remove_from_playlist' => 'タイトルをプレイリストから削除',
     'quality.auto' => '自動 (推奨)',
     'books.read_hint' => 'この URL をブラウザで開いて読んでください：',
     // ---- Theme fallback disclosure (S-shell-10, finding 014) ----------------

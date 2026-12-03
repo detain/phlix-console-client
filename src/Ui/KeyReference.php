@@ -66,6 +66,12 @@ final class KeyReference
                 ['f', Lang::t('keys.row.toggle_chrome')],
                 ['q or Esc', Lang::t('keys.row.close_player')],
             ]],
+            ['title' => Lang::t('keys.section.lists_playlists'), 'rows' => [
+                ['n', Lang::t('keys.row.create_playlist')],
+                ['d', Lang::t('keys.row.delete_list')],
+                ['a', Lang::t('keys.row.add_to_playlist')],
+                ['r', Lang::t('keys.row.remove_from_playlist')],
+            ]],
         ];
     }
 
