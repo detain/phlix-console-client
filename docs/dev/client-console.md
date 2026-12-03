@@ -133,7 +133,7 @@ src/
 │   ├── Locale.php          # Env locale resolution (LC_ALL → LC_MESSAGES → LANG → catalog code)
 │   └── SyncPlayErrors.php  # Watch-group (SyncPlay) wire error codes → syncplay.* keys
 ├── Msg/                    # Message classes (internal events, ~280 files)
-│   ├── LoginSucceededMsg.php, LoginFailedMsg.php
+│   ├── LoginDoneMsg.php, LoginFailedMsg.php
 │   ├── OpenDetailMsg.php, PlayRequestedMsg.php, etc.
 ```
 

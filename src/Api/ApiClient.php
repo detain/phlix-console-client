@@ -573,7 +573,7 @@ final class ApiClient
      * here, at the API boundary, into a total {@see ShuffleResult}: a
      * degraded response missing either key resolves to an empty list and
      * the 'shuffle' default instead of fataling the screens' success
-     * handlers (which construct {@see \Phlix\Console\Msg\ShufflePlayMsg}
+     * handlers (which construct {@see \Phlix\Console\Msg\ShufflePlayDoneMsg}
      * from the typed object, never from raw wire keys).
      *
      * @return PromiseInterface<ShuffleResult>

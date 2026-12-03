@@ -9,7 +9,7 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * [S-screens-44] The shuffle-play success payload became a typed DTO so the
- * screens' ShufflePlayMsg construction cannot fatal on a degraded wire shape;
+ * screens' ShufflePlayDoneMsg construction cannot fatal on a degraded wire shape;
  * these pins own that totality contract at the parse boundary.
  */
 final class ShuffleResultTest extends TestCase

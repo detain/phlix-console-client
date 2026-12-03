@@ -38,8 +38,9 @@ use Phlix\Console\Msg\PosterLoadedMsg;
 use Phlix\Console\Msg\RequestQuitMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShowToastMsg;
+use Phlix\Console\Msg\ShufflePlayDoneMsg;
 use Phlix\Console\Msg\ShufflePlayFailedMsg;
-use Phlix\Console\Msg\ShufflePlayMsg;
+use Phlix\Console\Msg\ShufflePlayMode;
 use Phlix\Console\Store\FavoritesStore;
 use Phlix\Console\Store\LibrariesStore;
 use Phlix\Console\Store\MediaStore;
@@ -199,7 +200,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
         if ($msg instanceof NextUpFailedMsg) {
             return [$this->withNextUpRail(null), null];
         }
-        if ($msg instanceof ShufflePlayMsg) {
+        if ($msg instanceof ShufflePlayDoneMsg) {
             $count = count($msg->result->shuffledIds);
 
             return [$this, Cmd::send(ShowToastMsg::success("Shuffled {$count} items"))];
@@ -852,7 +853,11 @@ final class BrowseScreen implements Breadcrumbed, Themed
             $mediaId = $card->id;
 
             return [$this, Cmd::promise(fn () => $this->media->api()->shufflePlay($mediaId)->then(
-                static fn (ShuffleResult $result): Msg => new ShufflePlayMsg($mediaId, $result),
+                static fn (ShuffleResult $result): Msg => new ShufflePlayDoneMsg(
+                    $mediaId,
+                    $result,
+                    ShufflePlayMode::fromWire($result->mode)
+                ),
                 static fn (\Throwable $e): Msg => $e instanceof AuthError
                     ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
                     : new ShufflePlayFailedMsg($mediaId, ExceptionSentences::sentence($e, 'browse-screen')),

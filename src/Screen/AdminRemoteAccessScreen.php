@@ -24,7 +24,7 @@ use Phlix\Console\Msg\AdminRemoteFailedMsg;
 use Phlix\Console\Msg\AdminRemoteStatusLoadedMsg;
 use Phlix\Console\Msg\HubPairingDoneMsg;
 use Phlix\Console\Msg\HubPairingExpiredMsg;
-use Phlix\Console\Msg\HubPairingPollSucceededMsg;
+use Phlix\Console\Msg\HubPairingPollDoneMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShowToastMsg;
@@ -253,7 +253,7 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
 
             return [$next, $next->hubPairingPollCmd($msg->claimId, $msg->hubUrl, $msg->attempt)];
         }
-        if ($msg instanceof HubPairingPollSucceededMsg) {
+        if ($msg instanceof HubPairingPollDoneMsg) {
             // The hub is paired whichever attempt saw it, so the statuses are refetched either
             // way. Only closing the wizard is gated on the attempt: a stale poll must not close
             // a wizard the user has reopened.
@@ -770,7 +770,7 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     /**
      * Build the bounded polling command for hub pairing. Polls up to MAX_POLLS
      * times with a 3-second gap between each attempt. Resolves to
-     * HubPairingPollSucceededMsg on success, or HubPairingExpiredMsg on expiry, timeout
+     * HubPairingPollDoneMsg on success, or HubPairingExpiredMsg on expiry, timeout
      * or final network failure. Every outcome carries the attempt, so a poll outliving
      * a cancelled wizard cannot close or toast over the one that replaced it.
      */
@@ -793,7 +793,7 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
                 static function (array $result) use ($hubUrl, $remaining, $poll, $attempt): PromiseInterface {
                     if ($result['paired']) {
                         return \React\Promise\Timer\sleep(0)->then(
-                            static fn (): Msg => new HubPairingPollSucceededMsg($result['serverId'] ?? '', $hubUrl, $attempt)
+                            static fn (): Msg => new HubPairingPollDoneMsg($result['serverId'] ?? '', $hubUrl, $attempt)
                         );
                     }
 

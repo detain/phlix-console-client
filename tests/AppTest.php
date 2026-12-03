@@ -32,7 +32,7 @@ use Phlix\Console\Msg\DetailLoadedMsg;
 use Phlix\Console\Msg\FavoriteToggledMsg;
 use Phlix\Console\Msg\GoHomeMsg;
 use Phlix\Console\Msg\LoginFailedMsg;
-use Phlix\Console\Msg\LoginSucceededMsg;
+use Phlix\Console\Msg\LoginDoneMsg;
 use Phlix\Console\Msg\MediaRangeLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\NowPlayingTickMsg;
@@ -591,7 +591,7 @@ final class AppTest extends TestCase
         [, $cmd] = $app->update(new SubmitLoginMsg('joe', 'pw'));
         $result = $this->runCmd($cmd);
 
-        self::assertInstanceOf(LoginSucceededMsg::class, $result);
+        self::assertInstanceOf(LoginDoneMsg::class, $result);
         self::assertSame('joe', $result->user->username);
     }
 
@@ -685,7 +685,7 @@ final class AppTest extends TestCase
         [$app] = $this->makeApp('https://srv', new FakeTransport());
         $user = AuthUser::fromArray(['id' => 'u1', 'username' => 'joe']);
 
-        [$next, $cmd] = $app->update(new LoginSucceededMsg($user));
+        [$next, $cmd] = $app->update(new LoginDoneMsg($user));
 
         self::assertSame(Route::Browse, $next->route());
         self::assertInstanceOf(BrowseScreen::class, $next->screen());
@@ -727,7 +727,7 @@ final class AppTest extends TestCase
         ]);
         [$app, $auth] = $this->makeApp('https://srv', $transport);
         $this->await($auth->login('joe', 'secret'));
-        [$browse] = $app->update(new LoginSucceededMsg($auth->currentUser() ?? AuthUser::fromArray([])));
+        [$browse] = $app->update(new LoginDoneMsg($auth->currentUser() ?? AuthUser::fromArray([])));
 
         return $browse;
     }
@@ -776,7 +776,7 @@ final class AppTest extends TestCase
             ]);
         [$app, $auth] = $this->makeApp('https://srv', $transport);
         $this->await($auth->login('joe', 'secret'));
-        [$browse] = $app->update(new LoginSucceededMsg($auth->currentUser() ?? AuthUser::fromArray([])));
+        [$browse] = $app->update(new LoginDoneMsg($auth->currentUser() ?? AuthUser::fromArray([])));
 
         [$music, $cmd] = $browse->update(new OpenLibraryMsg('lib-music', 'Tunes', 'music'));
         $this->drainBatchCmds($cmd);
@@ -803,7 +803,7 @@ final class AppTest extends TestCase
             ->json(200, ['items' => [['id' => 'm1', 'name' => 'Movie One', 'type' => 'movie']], 'total' => 1, 'limit' => 100, 'offset' => 0]);
         [$app, $auth] = $this->makeApp('https://srv', $transport);
         $this->await($auth->login('joe', 'secret'));
-        [$browse] = $app->update(new LoginSucceededMsg($auth->currentUser() ?? AuthUser::fromArray([])));
+        [$browse] = $app->update(new LoginDoneMsg($auth->currentUser() ?? AuthUser::fromArray([])));
 
         [$favorites, $cmd] = $browse->update(new OpenFavoritesMsg());
         $this->drainBatchCmds($cmd);
@@ -839,7 +839,7 @@ final class AppTest extends TestCase
             ]);
         [$app, $auth] = $this->makeApp('https://srv', $transport);
         $this->await($auth->login('joe', 'secret'));
-        [$browse] = $app->update(new LoginSucceededMsg($auth->currentUser() ?? AuthUser::fromArray([])));
+        [$browse] = $app->update(new LoginDoneMsg($auth->currentUser() ?? AuthUser::fromArray([])));
 
         // Only /favorites requests are counted, so the detail item fetch and the
         // toggle POST cannot skew the pin.
@@ -2615,7 +2615,7 @@ final class AppTest extends TestCase
                 ->json(200, ['settings' => (object) []]);
             [$app, $auth] = $this->makeApp('https://srv', $transport);
             $this->await($auth->login('joe', 'secret'));
-            [$browse] = $app->update(new LoginSucceededMsg($auth->currentUser() ?? AuthUser::fromArray([])));
+            [$browse] = $app->update(new LoginDoneMsg($auth->currentUser() ?? AuthUser::fromArray([])));
             [$settings] = $browse->update(new OpenSettingsMsg());
 
             [, $cmd] = $settings->update(new SettingsSavedMsg($theme->name, 10));
@@ -2671,7 +2671,7 @@ final class AppTest extends TestCase
             ->json(200, ['settings' => (object) []]);
         [$app, $auth] = $this->makeApp('https://srv', $transport);
         $this->await($auth->login('joe', 'secret'));
-        [$browse] = $app->update(new LoginSucceededMsg($auth->currentUser() ?? AuthUser::fromArray([])));
+        [$browse] = $app->update(new LoginDoneMsg($auth->currentUser() ?? AuthUser::fromArray([])));
         [$settings] = $browse->update(new OpenSettingsMsg());
         [, $cmd] = $settings->update(new SettingsSavedMsg('Midnight', 12));
 
@@ -2705,7 +2705,7 @@ final class AppTest extends TestCase
             ->fail(new \RuntimeException('boom'));
         [$app, $auth] = $this->makeApp('https://srv', $transport);
         $this->await($auth->login('joe', 'secret'));
-        [$browse] = $app->update(new LoginSucceededMsg($auth->currentUser() ?? AuthUser::fromArray([])));
+        [$browse] = $app->update(new LoginDoneMsg($auth->currentUser() ?? AuthUser::fromArray([])));
         [$settings] = $browse->update(new OpenSettingsMsg());
         [, $cmd] = $settings->update(new SettingsSavedMsg('Midnight', 10));
 
@@ -2731,7 +2731,7 @@ final class AppTest extends TestCase
             $failPut ? $transport->fail(new \RuntimeException('boom')) : $transport->json(200, ['settings' => (object) []]);
             [$app, $auth] = $this->makeApp('https://srv', $transport);
             $this->await($auth->login('joe', 'secret'));
-            [$browse] = $app->update(new LoginSucceededMsg($auth->currentUser() ?? AuthUser::fromArray([])));
+            [$browse] = $app->update(new LoginDoneMsg($auth->currentUser() ?? AuthUser::fromArray([])));
             [$settings] = $browse->update(new OpenSettingsMsg());
 
             $loop = new StreamSelectLoop();
@@ -2888,7 +2888,7 @@ final class AppTest extends TestCase
         $this->await($auth->login('root', 'secret'));
 
         // Move onto Browse so the palette opens over an authed screen.
-        [$browse] = $app->update(new LoginSucceededMsg($auth->currentUser() ?? AuthUser::fromArray([])));
+        [$browse] = $app->update(new LoginDoneMsg($auth->currentUser() ?? AuthUser::fromArray([])));
 
         return [$browse, $api];
     }

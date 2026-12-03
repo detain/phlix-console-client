@@ -14,6 +14,10 @@ use SugarCraft\Core\Msg;
 
 /**
  * Download completed successfully.
+ *
+ * Grammar exception [S-msg-13]: the `Complete` suffix is kept pending the
+ * owner download-UX decision; allowlisted in the S-msg-18 catalog harness
+ * grammar arm.
  */
 final readonly class DownloadCompleteMsg implements Msg
 {

@@ -47,7 +47,7 @@ use Phlix\Console\Msg\OpenAdminPluginDetailMsg;
 use Phlix\Console\Msg\OpenAdminSectionMsg;
 use Phlix\Console\Msg\OpenAdminUserProfilesMsg;
 use Phlix\Console\Msg\OpenAdminParentalControlsMsg;
-use Phlix\Console\Msg\LoginSucceededMsg;
+use Phlix\Console\Msg\LoginDoneMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\OpenLoginMsg;
 use Phlix\Console\Msg\OpenRegisterMsg;
@@ -877,8 +877,8 @@ final class App implements Model
 
                 return $app->onLoginSubmitted($msg->username, $msg->password);
             },
-            LoginSucceededMsg::class => static function (App $app, Msg $msg): array {
-                assert($msg instanceof LoginSucceededMsg);
+            LoginDoneMsg::class => static function (App $app, Msg $msg): array {
+                assert($msg instanceof LoginDoneMsg);
 
                 return $app->goBrowse($msg->user);
             },
@@ -1800,7 +1800,7 @@ final class App implements Model
     private function onLoginSubmitted(string $username, string $password): array
     {
         $cmd = Cmd::promise(fn () => $this->auth->login($username, $password)->then(
-            static fn (AuthUser $user): Msg => new LoginSucceededMsg($user),
+            static fn (AuthUser $user): Msg => new LoginDoneMsg($user),
             fn (\Throwable $error): Msg => new LoginFailedMsg($this->friendlyError($error), $username),
         ));
 

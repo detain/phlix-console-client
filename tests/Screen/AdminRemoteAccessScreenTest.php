@@ -15,7 +15,7 @@ use Phlix\Console\Msg\AdminRemoteFailedMsg;
 use Phlix\Console\Msg\AdminRemoteStatusLoadedMsg;
 use Phlix\Console\Msg\HubPairingDoneMsg;
 use Phlix\Console\Msg\HubPairingExpiredMsg;
-use Phlix\Console\Msg\HubPairingPollSucceededMsg;
+use Phlix\Console\Msg\HubPairingPollDoneMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShowToastMsg;
@@ -978,7 +978,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
 
         // Poll A finds the hub paired. The attempt is stale, but the statuses must still refetch.
         $paired = $this->runCmd($pollCmd);
-        self::assertInstanceOf(HubPairingPollSucceededMsg::class, $paired);
+        self::assertInstanceOf(HubPairingPollDoneMsg::class, $paired);
         [$after, $fetchCmd] = $reopened->update($paired);
         self::assertNotNull($fetchCmd, 'a stale success still refetches the statuses');
         self::assertStringContainsString('Hub URL:', $after->view(), 'the live wizard stays open');
@@ -1251,7 +1251,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
         [$polling, $pollCmd] = $working->update($this->runCmd($cmd));
 
         $paired = $this->settleOnFakeClock($pollCmd);
-        self::assertInstanceOf(HubPairingPollSucceededMsg::class, $paired);
+        self::assertInstanceOf(HubPairingPollDoneMsg::class, $paired);
         self::assertStringContainsString(
             'Claim code: ABCD-1234',
             $polling->view(),

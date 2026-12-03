@@ -23,4 +23,16 @@ enum ShufflePlayMode: string
 {
     case Shuffle = 'shuffle';
     case Single = 'single';
+
+    /**
+     * Boundary parse of a wire mode string into the total enum: an
+     * unrecognised value falls back to {@see self::Shuffle}, mirroring the
+     * same default {@see \Phlix\Console\Api\Dto\ShuffleResult::fromArray()}
+     * applies to a missing key, so the shuffle carrier's $mode is never a
+     * stray string that escaped the documented set.
+     */
+    public static function fromWire(string $mode): self
+    {
+        return self::tryFrom($mode) ?? self::Shuffle;
+    }
 }

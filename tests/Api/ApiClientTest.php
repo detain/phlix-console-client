@@ -1082,7 +1082,7 @@ final class ApiClientTest extends TestCase
     {
         // [S-screens-44] The screens used to read $result['shuffled_ids'] /
         // $result['mode'] raw off the wire array inside their success closures
-        // (whose typed ShufflePlayMsg constructor is strict); a degraded 200
+        // (whose typed ShufflePlayDoneMsg constructor is strict); a degraded 200
         // with the keys absent reached them as missing keys. The promise now
         // resolves ShuffleResult::fromArray, which totalises the payload:
         // empty list + the 'shuffle' default. Stripping the DTO's ?? null

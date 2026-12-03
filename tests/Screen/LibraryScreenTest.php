@@ -16,7 +16,7 @@ use Phlix\Console\Msg\OpenDetailMsg;
 use Phlix\Console\Msg\SearchDebouncedMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShufflePlayFailedMsg;
-use Phlix\Console\Msg\ShufflePlayMsg;
+use Phlix\Console\Msg\ShufflePlayDoneMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Store\MediaRange;
 use Phlix\Console\Screen\LibraryScreen;
@@ -880,7 +880,7 @@ final class LibraryScreenTest extends TestCase
 
     public function testShuffleSuccessToastsTheItemCount(): void
     {
-        // The 's' key dispatched ShufflePlayMsg with no arm consuming it; the
+        // The 's' key dispatched ShufflePlayDoneMsg with no arm consuming it; the
         // outcome now toasts with the BrowseScreen/DetailScreen wording.
         $transport = (new FakeTransport())
             ->json(200, $this->pageResponse(0, 50, 200, 50))              // init: window
@@ -895,7 +895,7 @@ final class LibraryScreenTest extends TestCase
         [, $shuffleCmd] = $screen->update(new KeyMsg(KeyType::Char, 's'));
         self::assertInstanceOf(\Closure::class, $shuffleCmd);
         $shuffle = $this->runBatch($shuffleCmd)[0];
-        self::assertInstanceOf(ShufflePlayMsg::class, $shuffle);
+        self::assertInstanceOf(ShufflePlayDoneMsg::class, $shuffle);
 
         [$screen, $toastCmd] = $screen->update($shuffle);
         $toast = $this->runBatch($toastCmd)[0];
@@ -908,7 +908,7 @@ final class LibraryScreenTest extends TestCase
     {
         // [S-screens-44] The four shuffle success handlers read
         // $result['shuffled_ids']/$result['mode'] raw off the wire array into
-        // the strict-typed ShufflePlayMsg constructor; a degraded 200 that
+        // the strict-typed ShufflePlayDoneMsg constructor; a degraded 200 that
         // omits the keys reached them as missing-key reads fed to a
         // (list<string>, string) signature. shufflePlay now resolves the
         // totalised ShuffleResult DTO, so this drives the REAL
@@ -929,7 +929,7 @@ final class LibraryScreenTest extends TestCase
         [, $shuffleCmd] = $screen->update(new KeyMsg(KeyType::Char, 's'));
         self::assertInstanceOf(\Closure::class, $shuffleCmd);
         $shuffle = $this->runBatch($shuffleCmd)[0];
-        self::assertInstanceOf(ShufflePlayMsg::class, $shuffle);
+        self::assertInstanceOf(ShufflePlayDoneMsg::class, $shuffle);
         self::assertSame([], $shuffle->result->shuffledIds, 'the degraded payload totalises to an empty list');
         self::assertSame('shuffle', $shuffle->result->mode, 'the missing mode takes the default');
 
@@ -1133,7 +1133,7 @@ final class LibraryScreenTest extends TestCase
         self::assertInstanceOf(\Closure::class, $shuffleCmd);
 
         $msg = $this->runBatch($shuffleCmd)[0];
-        self::assertInstanceOf(ShufflePlayMsg::class, $msg);
+        self::assertInstanceOf(ShufflePlayDoneMsg::class, $msg);
         self::assertSame('1', $msg->mediaId, 'the message names the FOCUSED item, not the first cell');
         self::assertSame(['7', '8', '9'], $msg->result->shuffledIds);
         self::assertSame('single', $msg->result->mode, 'the server mode rides through to the message');

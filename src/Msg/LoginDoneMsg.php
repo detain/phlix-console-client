@@ -13,7 +13,7 @@ use Phlix\Console\Api\Dto\AuthUser;
 use SugarCraft\Core\Msg;
 
 /** Login (or boot restore) produced an authenticated user. */
-final readonly class LoginSucceededMsg implements Msg
+final readonly class LoginDoneMsg implements Msg
 {
     public function __construct(
         public AuthUser $user,

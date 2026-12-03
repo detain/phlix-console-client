@@ -46,8 +46,9 @@ use Phlix\Console\Msg\RatingSetFailedMsg;
 use Phlix\Console\Msg\RatingSetMsg;
 use Phlix\Console\Msg\RatingsLoadedMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
+use Phlix\Console\Msg\ShufflePlayDoneMsg;
 use Phlix\Console\Msg\ShufflePlayFailedMsg;
-use Phlix\Console\Msg\ShufflePlayMsg;
+use Phlix\Console\Msg\ShufflePlayMode;
 use Phlix\Console\Msg\SimilarFailedMsg;
 use Phlix\Console\Msg\SimilarLoadedMsg;
 use Phlix\Console\Msg\ShowToastMsg;
@@ -402,7 +403,7 @@ final class DetailScreen implements Breadcrumbed, Themed
             // Silently ignore missing-episodes failures — the row simply won't show.
             return [$this, null];
         }
-        if ($msg instanceof ShufflePlayMsg) {
+        if ($msg instanceof ShufflePlayDoneMsg) {
             // Ignore a shuffle result for a different stacked DetailScreen [review console__screens-001].
             if ($msg->mediaId !== $this->id) {
                 return [$this, null];
@@ -571,7 +572,11 @@ final class DetailScreen implements Breadcrumbed, Themed
             $mediaId = $this->id;
 
             return [$this, Cmd::promise(fn () => $this->media->api()->shufflePlay($mediaId)->then(
-                static fn (ShuffleResult $result): Msg => new ShufflePlayMsg($mediaId, $result),
+                static fn (ShuffleResult $result): Msg => new ShufflePlayDoneMsg(
+                    $mediaId,
+                    $result,
+                    ShufflePlayMode::fromWire($result->mode)
+                ),
                 static fn (\Throwable $e): Msg => $e instanceof AuthError
                     ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
                     : new ShufflePlayFailedMsg($mediaId, ExceptionSentences::sentence($e, 'detail-screen')),
@@ -743,7 +748,11 @@ final class DetailScreen implements Breadcrumbed, Themed
             $mediaId = $this->id;
 
             return [$this, Cmd::promise(fn () => $this->media->api()->shufflePlay($mediaId)->then(
-                static fn (ShuffleResult $result): Msg => new ShufflePlayMsg($mediaId, $result),
+                static fn (ShuffleResult $result): Msg => new ShufflePlayDoneMsg(
+                    $mediaId,
+                    $result,
+                    ShufflePlayMode::fromWire($result->mode)
+                ),
                 static fn (\Throwable $e): Msg => $e instanceof AuthError
                     ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
                     : new ShufflePlayFailedMsg($mediaId, ExceptionSentences::sentence($e, 'detail-screen')),

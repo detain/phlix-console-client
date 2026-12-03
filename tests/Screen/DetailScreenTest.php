@@ -34,7 +34,8 @@ use Phlix\Console\Msg\OpenDetailMsg;
 use Phlix\Console\Msg\PlayRequestedMsg;
 use Phlix\Console\Msg\RatingsLoadedMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
-use Phlix\Console\Msg\ShufflePlayMsg;
+use Phlix\Console\Msg\ShufflePlayDoneMsg;
+use Phlix\Console\Msg\ShufflePlayMode;
 use Phlix\Console\Msg\SimilarLoadedMsg;
 use Phlix\Console\Msg\WatchedToggledMsg;
 use Phlix\Console\Screen\DetailScreen;
@@ -1585,9 +1586,17 @@ final class DetailScreenTest extends TestCase
         self::assertStringNotContainsString('9.9/10', $afterForeignRatings->view());
 
         // A foreign shuffle result must not toast here; our own still does.
-        [, $foreignCmd] = $screen->update(new ShufflePlayMsg('z9', new ShuffleResult(['a', 'b'], 'shuffle')));
-        self::assertNull($foreignCmd, 'a foreign ShufflePlayMsg toasts nowhere');
-        [, $ownCmd] = $screen->update(new ShufflePlayMsg('m1', new ShuffleResult(['a', 'b'], 'shuffle')));
+        [, $foreignCmd] = $screen->update(new ShufflePlayDoneMsg(
+            'z9',
+            new ShuffleResult(['a', 'b'], 'shuffle'),
+            ShufflePlayMode::Shuffle
+        ));
+        self::assertNull($foreignCmd, 'a foreign ShufflePlayDoneMsg toasts nowhere');
+        [, $ownCmd] = $screen->update(new ShufflePlayDoneMsg(
+            'm1',
+            new ShuffleResult(['a', 'b'], 'shuffle'),
+            ShufflePlayMode::Shuffle
+        ));
         self::assertInstanceOf(\Closure::class, $ownCmd, 'our own shuffle still toasts');
 
         // A foreign download failure must not toast here.
