@@ -69,12 +69,7 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
     use PosterFetchPolicy;
     use ResolvesUrls;
 
-    private const CARD_WIDTH = 14;
-    private const POSTER_HEIGHT = 9;
-    private const H_SPACING = 2;
-    private const V_SPACING = 1;
     private const PAGE_LIMIT = 50;
-    private const OVERSCAN = 1;
     private const SEARCH_DEBOUNCE = 0.3;
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const LOAD_MORE_FAILED = "Could not load more items.";
@@ -85,9 +80,8 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
     private MediaQuery $query;
     private PosterGrid $grid;
     private bool $loaded = false;
-    private int $generation = 0;
-    /** @var array{0:int,1:int} the last absolute window requested (dedups fetches) */
-    private array $requestedRange;
+    /** The sweep/ownership protocol state: window dedup, digests [phlix-console-screens-012]. */
+    private GridSweep $sweep;
     private ?LetterIndex $letterIndex = null;
     private ?string $error = null;
     private FilterBar $filterBar;
@@ -95,8 +89,6 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
     private int $searchSeq = 0;
     /** @var list<string> */
     private array $crumbs = [];
-    /** @var array<int, string> digest by item index, for releaseAllExcept */
-    private array $digestByIndex = [];
 
     public function __construct(
         private readonly string $libraryId,
@@ -110,11 +102,11 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
     ) {
         // topLevel: a library grid shows movies + series, not seasons/episodes.
         $this->query = new MediaQuery(libraryId: $libraryId, topLevel: true, limit: self::PAGE_LIMIT);
-        $this->grid = PosterGrid::new(self::CARD_WIDTH, self::POSTER_HEIGHT, self::H_SPACING, self::V_SPACING)
-            ->withViewport(self::viewportCols($cols), self::viewportRows($rows));
+        $this->grid = GridSweep::newGrid()
+            ->withViewport(GridSweep::fitCols($cols), GridSweep::fitRows($rows));
         // Seed the requested window to what init() fetches, so the first cursor
         // move inside it doesn't redundantly re-request the opening page.
-        $this->requestedRange = [0, $this->initialWindowEnd()];
+        $this->sweep = GridSweep::start()->withFreshWindow($this->grid);
         $this->filterBar = FilterBar::new();
     }
 
@@ -122,17 +114,12 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
     {
         // Before the total is known, fetch a viewport-sized window from offset 0,
         // plus the A–Z index (only valid for the default name-ascending sort).
-        $cmds = [$this->fetchRange(0, $this->initialWindowEnd())];
+        $cmds = [$this->fetchRange(0, GridSweep::windowEnd($this->grid))];
         if ($this->isNameAscending()) {
             $cmds[] = $this->fetchLetterIndex();
         }
 
         return Cmd::batch(...$cmds);
-    }
-
-    private function initialWindowEnd(): int
-    {
-        return max(0, $this->grid->columns() * ($this->grid->visibleRows() + self::OVERSCAN) - 1);
     }
 
     /** @return array{self, ?\Closure} */
@@ -151,14 +138,15 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
             return $this->onRange($msg->range, $msg->generation);
         }
         if ($msg instanceof LetterIndexLoadedMsg) {
-            return [$msg->generation === $this->generation ? $this->withLetterIndex($msg->index) : $this, null];
+            return [$this->sweep->isCurrent($msg->generation) ? $this->withLetterIndex($msg->index) : $this, null];
         }
         if ($msg instanceof GridPosterLoadedMsg) {
             // A poster tagged to a superseded query must never paint onto the
             // new query's cards — wrong art, and its digest would poison the
             // keep-set released below. Untagged producers (null generation)
-            // are always treated as current [phlix-console-screens-025].
-            if ($msg->generation !== null && $msg->generation !== $this->generation) {
+            // are always treated as current; the law lives in the planner
+            // [phlix-console-screens-025].
+            if (!$this->sweep->isCurrent($msg->generation)) {
                 return [$this, null];
             }
 
@@ -173,7 +161,7 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
                 : [$this->withError($msg->reason), null];
         }
         if ($msg instanceof FacetsLoadedMsg) {
-            return $msg->generation === $this->generation
+            return $this->sweep->isCurrent($msg->generation)
                 ? [$this->withFacets($msg->facets), null]
                 : [$this, null];
         }
@@ -431,17 +419,17 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
         $next = clone $this;
         $next->filterBar = $bar;
         $next->query = $this->buildQuery($bar);
-        $next->generation = $this->generation + 1;
         $next->grid = $this->grid->reset(0);
         $next->loaded = false;
         $next->letterIndex = null;
-        // The reset grid holds none of the old cards' art, so the digest map
-        // goes with it — a surviving entry pins superseded placements into
-        // the keep-set and starves the release [phlix-console-screens-026].
-        $next->digestByIndex = [];
-        $next->requestedRange = [0, $next->initialWindowEnd()];
+        // New query generation: in-flight results from the old one are dropped
+        // by the isCurrent gates. The reset grid holds none of the old cards'
+        // art, so the digests go with it — surviving entries would pin
+        // superseded placements into the keep-set and starve the release
+        // [phlix-console-screens-026]. The window seeds to what is fetched now.
+        $next->sweep = $this->sweep->nextGeneration()->withoutAllDigests()->withFreshWindow($next->grid);
 
-        $cmds = [$next->fetchRange(0, $next->initialWindowEnd())];
+        $cmds = [$next->fetchRange(0, GridSweep::windowEnd($next->grid))];
         if ($next->isNameAscending()) {
             $cmds[] = $next->fetchLetterIndex();
         }
@@ -459,7 +447,6 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
     {
         $this->media->invalidate();
         $next = clone $this;
-        $next->generation = $this->generation + 1;
         $next->grid = $this->grid->reset(0);
         $next->loaded = false;
         // [review console__enduser CONSOLIDATED M18] a retry must be able to
@@ -468,12 +455,12 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
         // the fetch below runs, succeeds, and the user still never sees it.
         $next->error = null;
         $next->letterIndex = null;
-        // Refresh rebuilds every card; the old window's digests are stale the
-        // moment the reset lands (see the applyFilters trim) [phlix-console-screens-026].
-        $next->digestByIndex = [];
-        $next->requestedRange = [0, $next->initialWindowEnd()];
+        // Refresh rebuilds every card under a new generation: in-flight results
+        // are dropped and the old window's digests are stale the moment the
+        // reset lands (see the applyFilters trim) [phlix-console-screens-026].
+        $next->sweep = $this->sweep->nextGeneration()->withoutAllDigests()->withFreshWindow($next->grid);
 
-        $cmds = [$next->fetchRange(0, $next->initialWindowEnd())];
+        $cmds = [$next->fetchRange(0, GridSweep::windowEnd($next->grid))];
         if ($next->isNameAscending()) {
             $cmds[] = $next->fetchLetterIndex();
         }
@@ -497,7 +484,7 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
     /** @return array{self, ?\Closure} */
     private function onResize(int $cols, int $rows): array
     {
-        $grid = $this->grid->withViewport(self::viewportCols($cols), self::viewportRows($rows));
+        $grid = $this->grid->withViewport(GridSweep::fitCols($cols), GridSweep::fitRows($rows));
 
         $next = clone $this;
         $next->cols = $cols;
@@ -518,42 +505,29 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
      */
     private function afterGridChange(PosterGrid $grid): array
     {
-        [$start, $overScanEnd] = $grid->visibleRange(self::OVERSCAN);
-
         // Release image layer entries that are no longer in the visible window.
         // The keep-set is the loaded cards inside the overscan window (the seam's
         // visibleCards — skeleton cells hold no art and pin nothing); their
-        // digests come from digestByIndex, populated by onPoster as loads land.
-        $digestsToKeep = [];
-        foreach (array_keys($grid->visibleCards(self::OVERSCAN)) as $index) {
-            if (isset($this->digestByIndex[$index])) {
-                $digestsToKeep[] = $this->digestByIndex[$index];
-            }
-        }
-        $this->posters->releaseAllExcept($digestsToKeep);
+        // digests come from the sweep, populated by onPoster as loads land.
+        $this->posters->releaseAllExcept($this->sweep->keepSet($grid));
 
-        $cmds = [];
-        $requested = $this->requestedRange;
-        if ($grid->needsFetch($requested, self::OVERSCAN)) {
-            $cmds[] = $this->fetchRange($start, $overScanEnd);
-            $requested = [$start, $overScanEnd];
-        }
-        $posterCmd = $this->loadVisiblePosters($grid);
-        if ($posterCmd !== null) {
-            $cmds[] = $posterCmd;
-        }
+        [$sweep, $cmd] = $this->sweep->sweepVisible(
+            $grid,
+            fn (int $start, int $end): \Closure => $this->fetchRange($start, $end),
+            fn (): ?\Closure => $this->loadVisiblePosters($grid),
+        );
 
         $next = clone $this;
         $next->grid = $grid;
-        $next->requestedRange = $requested;
+        $next->sweep = $sweep;
 
-        return [$next, $cmds === [] ? null : Cmd::batch(...$cmds)];
+        return [$next, $cmd];
     }
 
     /** @return array{self, ?\Closure} */
     private function onRange(MediaRange $range, int $generation): array
     {
-        if ($generation !== $this->generation) {
+        if (!$this->sweep->isCurrent($generation)) {
             return [$this, null]; // a superseded query's result
         }
 
@@ -566,9 +540,7 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
         // wore before the splice is stale the moment the replacement lands —
         // drop it so it cannot join the keep-set ahead of the new load
         // [phlix-console-screens-026].
-        foreach (array_keys($cards) as $spliced) {
-            unset($next->digestByIndex[$spliced]);
-        }
+        $next->sweep = $this->sweep->withoutDigests(array_keys($cards));
         $next->grid = $grid;
         $next->loaded = true;
         // [CONSOLIDATED M18] data arriving is the definition of "the error is
@@ -588,20 +560,16 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
         $newCard = $this->acceptPoster($card, $ansi, $imageId);
 
         $next = clone $this;
-        if ($digest !== null) {
-            // Keyed write, never a spread rebuild: the spread renumbered the
-            // integer keys, so a sparse card index (e.g. 20) landed at the
-            // wrong position and its live art was dropped from the keep-set
-            // on the next scroll [phlix-console-screens-027].
-            $next->digestByIndex[$index] = $digest;
-        }
+        // Keyed write through the planner: null digests are no-ops, surviving
+        // entries keep their card's index [phlix-console-screens-027].
+        $next->sweep = $this->sweep->recordDigest($index, $digest);
 
         return $next->withGrid($this->grid->withItem($index, $newCard));
     }
 
     private function fetchRange(int $start, int $end): \Closure
     {
-        $generation = $this->generation;
+        $generation = $this->sweep->generation();
 
         return Cmd::promise(fn () => $this->media->ensureRange($this->query, $start, $end)->then(
             static fn (MediaRange $range): Msg => new MediaRangeLoadedMsg($range, $generation),
@@ -613,7 +581,7 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
 
     private function fetchLetterIndex(): \Closure
     {
-        $generation = $this->generation;
+        $generation = $this->sweep->generation();
 
         return Cmd::promise(fn () => $this->media->letterIndex($this->query)->then(
             static fn (LetterIndex $index): Msg => new LetterIndexLoadedMsg($index, $generation),
@@ -623,7 +591,7 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
 
     private function fetchFacets(): \Closure
     {
-        $generation = $this->generation;
+        $generation = $this->sweep->generation();
 
         return Cmd::promise(fn () => $this->facets->facets($this->libraryId)->then(
             static fn (array $facets): Msg => new FacetsLoadedMsg($facets, $generation),
@@ -640,30 +608,33 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
      */
     private function loadVisiblePosters(PosterGrid $grid): ?\Closure
     {
-        $cmds = [];
         // Tag every dispatch with the generation this screen holds at send
         // time, so the consumer can refuse posters that raced a superseded
         // query [phlix-console-screens-025].
-        $generation = $this->generation;
-        foreach ($grid->indicesNeedingPoster(self::OVERSCAN, $this->isFillablePoster(...)) as $index) {
-            $card = $grid->item($index);
-            $url = $card !== null ? $this->fetchablePosterUrl($card) : null;
-            if ($url === null) {
-                continue; // unreachable: the seam already applied the predicate
-            }
-            $cmds[] = Cmd::promise(fn () => $this->posters->load($url, self::CARD_WIDTH, self::POSTER_HEIGHT)->then(
-                static fn (PosterLoadResult $result): Msg => new GridPosterLoadedMsg(
-                    $index,
-                    $result->marker,
-                    $result->imageId,
-                    $result->digest,
-                    $generation,
-                ),
-                static fn (\Throwable $e): ?Msg => null, // a broken poster keeps its skeleton
-            ));
-        }
+        $generation = $this->sweep->generation();
 
-        return $cmds === [] ? null : Cmd::batch(...$cmds);
+        return GridSweep::fillBatch(
+            $grid,
+            $this->isFillablePoster(...),
+            function (int $index) use ($grid, $generation): ?\Closure {
+                $card = $grid->item($index);
+                $url = $card !== null ? $this->fetchablePosterUrl($card) : null;
+                if ($url === null) {
+                    return null; // unreachable: the seam already applied the predicate
+                }
+
+                return Cmd::promise(fn () => $this->posters->load($url, GridSweep::CARD_WIDTH, GridSweep::POSTER_HEIGHT)->then(
+                    static fn (PosterLoadResult $result): Msg => new GridPosterLoadedMsg(
+                        $index,
+                        $result->marker,
+                        $result->imageId,
+                        $result->digest,
+                        $generation,
+                    ),
+                    static fn (\Throwable $e): ?Msg => null, // a broken poster keeps its skeleton
+                ));
+            },
+        );
     }
 
     /** Resolve a (possibly relative) URL against the server base; absolute/empty pass through. */
@@ -718,19 +689,6 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
         $next->filterBar = $this->filterBar->withGenres($facets['genres'] ?? []);
 
         return $next;
-    }
-
-    private static function viewportCols(int $cols): int
-    {
-        return max(self::CARD_WIDTH, $cols - 4);
-    }
-
-    private static function viewportRows(int $rows): int
-    {
-        // The content panel now fills the frame; window the grid to that body
-        // height less the two in-content lines above it (the count line + the
-        // A–Z rail, or a blank spacer when the rail is hidden).
-        return max(self::POSTER_HEIGHT + 2, Chrome::bodyHeight($rows) - 2);
     }
 
     // ---- breadcrumb ----------------------------------------------------

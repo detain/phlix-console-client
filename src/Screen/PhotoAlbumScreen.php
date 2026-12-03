@@ -51,16 +51,11 @@ final class PhotoAlbumScreen implements Breadcrumbed, Themed
     use PosterFetchPolicy;
     use ResolvesUrls;
 
-    private const CARD_WIDTH = 14;
-    private const POSTER_HEIGHT = 9;
-    private const H_SPACING = 2;
-    private const V_SPACING = 1;
-    private const OVERSCAN = 1;
     private const HINT = '↑↓←→  move      ⏎  view      Esc  back';
 
     private PosterGrid $grid;
-    /** @var array<int, string> digest by item index, for releaseAllExcept */
-    private array $digestByIndex = [];
+    /** The sweep/ownership protocol state: digests [phlix-console-screens-012]. */
+    private GridSweep $sweep;
     /** @var list<string> */
     private array $crumbs = [];
 
@@ -76,10 +71,11 @@ final class PhotoAlbumScreen implements Breadcrumbed, Themed
             $cards[$index] = PhotoCardFactory::fromPhoto($photo);
         }
 
-        $this->grid = PosterGrid::new(self::CARD_WIDTH, self::POSTER_HEIGHT, self::H_SPACING, self::V_SPACING)
-            ->withViewport(self::viewportCols($cols), self::viewportRows($rows))
+        $this->grid = GridSweep::newGrid()
+            ->withViewport(GridSweep::fitCols($cols), GridSweep::fitRows($rows))
             ->reset(count($album->photos))
             ->withItems($cards);
+        $this->sweep = GridSweep::start();
     }
 
     public function init(): ?\Closure
@@ -157,7 +153,7 @@ final class PhotoAlbumScreen implements Breadcrumbed, Themed
     /** @return array{self, ?\Closure} */
     private function onResize(int $cols, int $rows): array
     {
-        $grid = $this->grid->withViewport(self::viewportCols($cols), self::viewportRows($rows));
+        $grid = $this->grid->withViewport(GridSweep::fitCols($cols), GridSweep::fitRows($rows));
 
         $next = clone $this;
         $next->cols = $cols;
@@ -181,14 +177,8 @@ final class PhotoAlbumScreen implements Breadcrumbed, Themed
         // Release image layer entries that are no longer in the visible window.
         // The keep-set is the loaded cards inside the overscan window (the seam's
         // visibleCards — skeleton cells hold no art and pin nothing); their
-        // digests come from digestByIndex, populated by onPoster as loads land.
-        $digestsToKeep = [];
-        foreach (array_keys($grid->visibleCards(self::OVERSCAN)) as $index) {
-            if (isset($this->digestByIndex[$index])) {
-                $digestsToKeep[] = $this->digestByIndex[$index];
-            }
-        }
-        $this->posters->releaseAllExcept($digestsToKeep);
+        // digests come from the sweep, populated by onPoster as loads land.
+        $this->posters->releaseAllExcept($this->sweep->keepSet($grid));
 
         $next = clone $this;
         $next->grid = $grid;
@@ -206,11 +196,9 @@ final class PhotoAlbumScreen implements Breadcrumbed, Themed
         $newCard = $this->acceptPoster($card, $ansi, $imageId);
 
         $next = clone $this;
-        $map = $this->digestByIndex;
-        if ($digest !== null) {
-            $map[$index] = $digest;
-        }
-        $next->digestByIndex = $map;
+        // Keyed write through the planner: null digests are no-ops, surviving
+        // entries keep their card's index [phlix-console-screens-027].
+        $next->sweep = $this->sweep->recordDigest($index, $digest);
 
         return $next->withGrid($this->grid->withItem($index, $newCard));
     }
@@ -227,22 +215,24 @@ final class PhotoAlbumScreen implements Breadcrumbed, Themed
      */
     private function loadVisibleCovers(PosterGrid $grid): ?\Closure
     {
-        $cmds = [];
-        foreach ($grid->indicesNeedingPoster(self::OVERSCAN, $this->isFillablePoster(...)) as $index) {
-            $card = $grid->item($index);
-            $url = $card !== null ? $this->fetchablePosterUrl($card) : null;
-            if ($url === null) {
-                continue; // unreachable: the seam already applied the predicate
-            }
-            $cmds[] = $this->loadCover($index, $url);
-        }
+        return GridSweep::fillBatch(
+            $grid,
+            $this->isFillablePoster(...),
+            function (int $index) use ($grid): ?\Closure {
+                $card = $grid->item($index);
+                $url = $card !== null ? $this->fetchablePosterUrl($card) : null;
+                if ($url === null) {
+                    return null; // unreachable: the seam already applied the predicate
+                }
 
-        return $cmds === [] ? null : Cmd::batch(...$cmds);
+                return $this->loadCover($index, $url);
+            },
+        );
     }
 
     private function loadCover(int $index, string $thumbnailUrl): \Closure
     {
-        return Cmd::promise(fn () => $this->posters->load($thumbnailUrl, self::CARD_WIDTH, self::POSTER_HEIGHT)->then(
+        return Cmd::promise(fn () => $this->posters->load($thumbnailUrl, GridSweep::CARD_WIDTH, GridSweep::POSTER_HEIGHT)->then(
             static fn (PosterLoadResult $result): Msg => new GridPosterLoadedMsg(
                 $index,
                 $result->marker,
@@ -262,18 +252,6 @@ final class PhotoAlbumScreen implements Breadcrumbed, Themed
         $next->grid = $grid;
 
         return $next;
-    }
-
-    private static function viewportCols(int $cols): int
-    {
-        return max(self::CARD_WIDTH, $cols - 4);
-    }
-
-    private static function viewportRows(int $rows): int
-    {
-        // The content panel fills the frame; window the grid to that body height
-        // less the count line + blank above it (2), so the bottom rows never clip.
-        return max(self::POSTER_HEIGHT + 2, Chrome::bodyHeight($rows) - 2);
     }
 
     // ---- breadcrumb ----------------------------------------------------

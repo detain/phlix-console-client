@@ -59,11 +59,6 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
     use PosterFetchPolicy;
     use ResolvesUrls;
 
-    private const CARD_WIDTH = 14;
-    private const POSTER_HEIGHT = 9;
-    private const H_SPACING = 2;
-    private const V_SPACING = 1;
-    private const OVERSCAN = 1;
     private const PAGE_LIMIT = 100;
     private const HINT = '↑↓←→  move      ⏎  open      Esc  back';
     /** Failed-load hint: names only keys the error state arms [CON-44]. */
@@ -80,18 +75,8 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
     private int $selected = 0;
     private bool $loaded = false;
     private ?string $error = null;
-    private int $generation = 0;
-    /** @var array<int, string> digest by item index, for releaseAllExcept */
-    private array $digestByIndex = [];
-    /** @var array{0:int,1:int} the last absolute window requested (dedups fetches) */
-    private array $requestedRange;
-    /**
-     * @var array{0:int,1:int} the window requested before the current one —
-     * the rewind target when a scroll page fails [review console__screens-020]
-     */
-    private array $rewindTarget = [0, 0];
-    /** @var array{0:int,1:int}|null the failed scroll window awaiting an 'r' retry (null: nothing queued) */
-    private ?array $retryWindow = null;
+    /** The sweep/ownership protocol state: window dedup, digests [phlix-console-screens-012]. */
+    private GridSweep $sweep;
     /** @var ?string reason of a scroll-page failure shown over the loaded grid (the partial-error state) */
     private ?string $partialError = null;
     /** @var list<string> */
@@ -106,27 +91,15 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         private int $cols = 80,
         private int $rows = 24,
     ) {
-        $this->grid = PosterGrid::new(self::CARD_WIDTH, self::POSTER_HEIGHT, self::H_SPACING, self::V_SPACING)
-            ->withViewport(self::viewportCols($cols), self::viewportRowsStatic($rows))
+        $this->grid = GridSweep::newGrid()
+            ->withViewport(GridSweep::fitCols($cols), GridSweep::fitRows($rows))
             ->reset(0);
-        $this->requestedRange = [0, $this->initialWindowEnd()];
+        $this->sweep = GridSweep::start()->withFreshWindow($this->grid);
     }
 
     public function init(): \Closure
     {
-        return $this->fetchRange(0, $this->initialWindowEnd());
-    }
-
-    /**
-     * The first window is one full rows×cols screenful of cells plus overscan
-     * [review console__screens-021]: the old rows-only estimate covered roughly
-     * ONE COLUMN of a multi-column grid, so the first screen painted a sheet of
-     * skeleton cells. Same formula as {@see BooksScreen::initialWindowEnd()},
-     * derived from the grid's own geometry (which already knows the viewport).
-     */
-    private function initialWindowEnd(): int
-    {
-        return max(0, $this->grid->columns() * ($this->grid->visibleRows() + self::OVERSCAN) - 1);
+        return $this->fetchRange(0, GridSweep::windowEnd($this->grid));
     }
 
     /** @return array{self, ?\Closure} */
@@ -183,7 +156,7 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         // S-screens-10 disclosure law) instead of replacing the whole body;
         // the retry note only rides along when a window is actually queued.
         if ($this->partialError !== null) {
-            $note = $this->partialError . ($this->retryWindow !== null ? ' — press r to retry' : '');
+            $note = $this->partialError . ($this->sweep->retryWindow() !== null ? ' — press r to retry' : '');
             $header = Truncate::withEllipsis($header . '   ·   ' . $note, $this->cols - 4);
         }
 
@@ -255,8 +228,11 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
 
         $next = clone $this;
         $next->partialError = $msg->reason;
-        $next->retryWindow = $this->requestedRange;
-        $next->requestedRange = $this->rewindTarget;
+        // The rewind the dedup window needs: the failed window parks for 'r'
+        // and the requested window falls back to the rewind target, re-opening
+        // the hole for the scroll check — the law lives in the planner now
+        // [phlix-console-screens-020, phlix-console-screens-012].
+        $next->sweep = $this->sweep->rewoundAfterFailure();
 
         return [$next, null];
     }
@@ -272,7 +248,7 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
             && !$msg->ctrl
             && !$msg->alt
             && ($msg->rune === 'r' || $msg->rune === 'R')
-            && ($this->error !== null || ($this->partialError !== null && $this->retryWindow !== null));
+            && ($this->error !== null || ($this->partialError !== null && $this->sweep->retryWindow() !== null));
     }
 
     /**
@@ -286,9 +262,9 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         $next->error = null;
         $next->loaded = false;
         $next->partialError = null;
-        $next->retryWindow = null;
-        $next->rewindTarget = [0, 0];
-        $next->requestedRange = [0, $this->initialWindowEnd()];
+        // Fresh first window: the retry parks nothing — the whole frame is
+        // starting over [the Books retry-arm shape from S-screens-17].
+        $next->sweep = $this->sweep->withFreshWindow($this->grid);
 
         return [$next, $this->init()];
     }
@@ -302,15 +278,18 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
      */
     private function retryHole(): array
     {
-        if ($this->retryWindow === null) {
+        $retry = $this->sweep->retryWindow();
+        if ($retry === null) {
             return [$this, null];
         }
 
-        [$start, $end] = $this->retryWindow;
+        [$start, $end] = $retry;
         $next = clone $this;
         $next->partialError = null;
-        $next->retryWindow = null;
-        $next->requestedRange = [$start, $end];
+        // Re-advance the dedup range over the retried window and retire the
+        // park: the window travels under the same rewind law as any dispatch,
+        // and a repeat failure re-queues it [phlix-console-screens-020].
+        $next->sweep = $this->sweep->withWindow($start, $end)->withRetryDispatched();
 
         return [$next, $this->fetchRange($start, $end)];
     }
@@ -336,10 +315,10 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         $end = min($count - 1, $this->selected + $this->fetchAhead());
 
         $next = clone $this;
-        $next->rewindTarget = [$start, $end] === $this->requestedRange
-            ? $this->rewindTarget
-            : $this->requestedRange;
-        $next->requestedRange = [$start, $end];
+        // The same rewind bookkeeping the planner gives every tracked dispatch
+        // — re-requesting the current window keeps the old target [review
+        // console__screens-020].
+        $next->sweep = $this->sweep->withWindow($start, $end);
 
         return [$next, $this->fetchRange($start, $end)];
     }
@@ -347,7 +326,7 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
     /** @return array{self, ?\Closure} */
     private function onResize(int $cols, int $rows): array
     {
-        $grid = $this->grid->withViewport(self::viewportCols($cols), self::viewportRowsStatic($rows));
+        $grid = $this->grid->withViewport(GridSweep::fitCols($cols), GridSweep::fitRows($rows));
 
         $next = clone $this;
         $next->cols = $cols;
@@ -378,7 +357,7 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
      */
     private function onRange(PhotoRange $range, int $generation): array
     {
-        if ($generation !== $this->generation) {
+        if (!$this->sweep->isCurrent($generation)) {
             return [$this, null]; // a superseded query's result
         }
 
@@ -394,7 +373,6 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         $next->loaded = true;
         $next->error = null;
         $next->partialError = null;   // data on the wire: the partial disclosure is stale
-        $next->retryWindow = null;    // ...and the queued hole (refetched or refetchable by scroll)
 
         $count = $range->total > 0 ? $range->total : count($next->albums);
 
@@ -406,17 +384,20 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         // can never disagree about which cell the pointer is on.
         $next->selected = $next->grid->cursorIndex();
 
-        // Extend the requested window to cover what we now have loaded.
+        // Extend the requested window to cover what we now have loaded, and
+        // retire the queued hole: with fresh data on the grid the failed window
+        // is refetchable by scrolling [review console__screens-020, mirrors the
+        // 'r' dispatch law — data that lands cancels the park].
         $minIndex = $next->albums === [] ? 0 : min(array_keys($next->albums));
         $maxIndex = $next->albums === [] ? 0 : max(array_keys($next->albums));
-        $next->requestedRange = [$minIndex, $maxIndex];
+        $next->sweep = $this->sweep->withWindow($minIndex, $maxIndex)->withRetryDispatched();
 
         return [$next, $next->loadVisibleCovers($next->grid)];
     }
 
     private function fetchRange(int $start, int $end): \Closure
     {
-        $generation = $this->generation;
+        $generation = $this->sweep->generation();
 
         return Cmd::promise(fn () => $this->store->ensureRange(
             $this->libraryId,
@@ -442,14 +423,8 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         // Release image layer entries that are no longer in the visible window.
         // The keep-set is the loaded cards inside the overscan window (the seam's
         // visibleCards — skeleton cells hold no art and pin nothing); their
-        // digests come from digestByIndex, populated by onPoster as loads land.
-        $digestsToKeep = [];
-        foreach (array_keys($grid->visibleCards(self::OVERSCAN)) as $index) {
-            if (isset($this->digestByIndex[$index])) {
-                $digestsToKeep[] = $this->digestByIndex[$index];
-            }
-        }
-        $this->posters->releaseAllExcept($digestsToKeep);
+        // digests come from the sweep, populated by onPoster as loads land.
+        $this->posters->releaseAllExcept($this->sweep->keepSet($grid));
 
         $next = clone $this;
         $next->grid = $grid;
@@ -457,25 +432,23 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
 
         $cursor = $grid->cursorIndex();
         $cmds = [];
+        $sweep = $this->sweep;
 
-        // If cursor moved beyond our loaded window, fetch more.
-        if ($cursor < $next->requestedRange[0] || $cursor > $next->requestedRange[1]) {
+        // If cursor moved beyond our loaded window, fetch more. The dispatch
+        // records the window under the planner's rewind law [review
+        // console__screens-020, the S-screens-10 dispatch law].
+        [$reqStart, $reqEnd] = $sweep->requestedRange();
+        if ($cursor < $reqStart || $cursor > $reqEnd) {
             $count = $next->total > 0 ? $next->total : count($next->albums);
             $fetchBehind = $this->fetchBehind();
             $fetchAhead = $this->fetchAhead();
             $fetchStart = max(0, $cursor - $fetchBehind);
             $fetchEnd = min($count - 1, $cursor + $fetchAhead);
             $cmds[] = $this->fetchRange($fetchStart, $fetchEnd);
-            // The window we are replacing becomes the rewind target for the
-            // next failure — unless we are only re-requesting it (the retry
-            // hole's own window), in which case the old target still holds
-            // [review console__screens-020, the S-screens-10 dispatch law].
-            $next->rewindTarget = [$fetchStart, $fetchEnd] === $this->requestedRange
-                ? $this->rewindTarget
-                : $this->requestedRange;
-            $next->requestedRange = [$fetchStart, $fetchEnd];
+            $sweep = $sweep->withWindow($fetchStart, $fetchEnd);
         }
 
+        $next->sweep = $sweep;
         $coverCmd = $next->loadVisibleCovers($grid);
 
         if ($cmds === [] && $coverCmd === null) {
@@ -494,12 +467,12 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
 
     private function fetchBehind(): int
     {
-        return max(0, $this->viewportRows() - 1 + self::OVERSCAN);
+        return max(0, $this->viewportRows() - 1 + GridSweep::OVERSCAN);
     }
 
     private function fetchAhead(): int
     {
-        return max(1, $this->viewportRows() - 1 + self::OVERSCAN);
+        return max(1, $this->viewportRows() - 1 + GridSweep::OVERSCAN);
     }
 
     private function onPoster(int $index, string $ansi, ?int $imageId = null, ?string $digest = null): self
@@ -512,11 +485,7 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         $newCard = $this->acceptPoster($card, $ansi, $imageId);
 
         $next = clone $this;
-        $map = $this->digestByIndex;
-        if ($digest !== null) {
-            $map[$index] = $digest;
-        }
-        $next->digestByIndex = $map;
+        $next->sweep = $this->sweep->recordDigest($index, $digest);
 
         return $next->withGrid($this->grid->withItem($index, $newCard));
     }
@@ -532,22 +501,24 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
      */
     private function loadVisibleCovers(PosterGrid $grid): ?\Closure
     {
-        $cmds = [];
-        foreach ($grid->indicesNeedingPoster(self::OVERSCAN, $this->isFillablePoster(...)) as $index) {
-            $card = $grid->item($index);
-            $url = $card !== null ? $this->fetchablePosterUrl($card) : null;
-            if ($url === null) {
-                continue; // unreachable: the seam already applied the predicate
-            }
-            $cmds[] = $this->loadCover($index, $url);
-        }
+        return GridSweep::fillBatch(
+            $grid,
+            $this->isFillablePoster(...),
+            function (int $index) use ($grid): ?\Closure {
+                $card = $grid->item($index);
+                $url = $card !== null ? $this->fetchablePosterUrl($card) : null;
+                if ($url === null) {
+                    return null; // unreachable: the seam already applied the predicate
+                }
 
-        return $cmds === [] ? null : Cmd::batch(...$cmds);
+                return $this->loadCover($index, $url);
+            },
+        );
     }
 
     private function loadCover(int $index, string $thumbnailUrl): \Closure
     {
-        return Cmd::promise(fn () => $this->posters->load($thumbnailUrl, self::CARD_WIDTH, self::POSTER_HEIGHT)->then(
+        return Cmd::promise(fn () => $this->posters->load($thumbnailUrl, GridSweep::CARD_WIDTH, GridSweep::POSTER_HEIGHT)->then(
             static fn (PosterLoadResult $result): Msg => new GridPosterLoadedMsg(
                 $index,
                 $result->marker,
@@ -580,18 +551,6 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
     private function viewportRows(): int
     {
         return max(1, Chrome::bodyHeight($this->rows) - 2);
-    }
-
-    private static function viewportCols(int $cols): int
-    {
-        return max(self::CARD_WIDTH, $cols - 4);
-    }
-
-    private static function viewportRowsStatic(int $rows): int
-    {
-        // The content panel fills the frame; window the grid to that body height
-        // less the count line + blank above it (2), so the bottom rows never clip.
-        return max(self::POSTER_HEIGHT + 2, Chrome::bodyHeight($rows) - 2);
     }
 
     // ---- breadcrumb ----------------------------------------------------
@@ -646,13 +605,13 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
     /** @return array{0:int,1:int} the dedup window currently requested */
     public function requestedRange(): array
     {
-        return $this->requestedRange;
+        return $this->sweep->requestedRange();
     }
 
     /** @return array{0:int,1:int}|null the failed scroll window awaiting 'r' */
     public function retryWindow(): ?array
     {
-        return $this->retryWindow;
+        return $this->sweep->retryWindow();
     }
 
     /** Reason of the scroll-page failure shown over the loaded grid (null: none). */
