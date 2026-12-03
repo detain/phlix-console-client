@@ -12,6 +12,7 @@ use Phlix\Console\Api\Dto\Rating;
 use Phlix\Console\Api\Dto\ShuffleResult;
 use Phlix\Console\Api\MediaQuery;
 use Phlix\Console\Config\TokenBundle;
+use Phlix\Console\I18n\Lang;
 use Phlix\Console\Media\PosterLoader;
 use Phlix\Console\Msg\ChildPosterLoadedMsg;
 use Phlix\Console\Msg\ChildrenFailedMsg;
@@ -55,6 +56,7 @@ use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
+use SugarCraft\Core\SequenceMsg;
 use SugarCraft\Image\Mosaic;
 
 final class DetailScreenTest extends TestCase
@@ -344,6 +346,99 @@ final class DetailScreenTest extends TestCase
         self::assertSame($busy, $same, 'a sibling screen download must not release our marker');
         self::assertNull($cmd);
         self::assertTrue($same->isDownloadBusy());
+    }
+
+    /**
+     * [review console-screens-023 r1: issue 1a] The signed-URL fetch leg —
+     * downloadMedia() — had no rejection handler in the r1 commit: a
+     * transport rejection (network down, 404, 5xx) escaped Cmd::promise,
+     * the Program dispatched a generic ExceptionMsg neither terminal arm
+     * consumes, and downloadBusy stranded true forever ('d' dead-keyed).
+     * The rejection must now resolve to a terminal DownloadFailedMsg, its
+     * dispatch must release the marker, and 'd' must be live again.
+     */
+    public function testUrlFetchRejectionResolvesToTerminalFailureAndReleasesMarker(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->detailResponse())
+            ->fail(new \RuntimeException('network is unreachable'));
+
+        $screen = $this->screenWith($transport);
+        $loadMsg = $this->runBatch($screen->init())[0];
+        self::assertInstanceOf(DetailLoadedMsg::class, $loadMsg);
+        $loaded = $screen->update($loadMsg)[0];
+
+        [, $cmd] = $loaded->update(new KeyMsg(KeyType::Char, 'd'));
+        self::assertInstanceOf(\Closure::class, $cmd, 'the press dispatches the chain');
+
+        // Pre-fix this await re-threw the unhandled rejection; post-fix the
+        // chain resolves to the screen's own terminal failure Msg.
+        $msg = $this->runCmd($cmd);
+        self::assertInstanceOf(
+            DownloadFailedMsg::class,
+            $msg,
+            'the fetch rejection became a terminal failure Msg'
+        );
+        self::assertSame('m1', $msg->mediaId);
+        self::assertNotSame('', $msg->reason, 'the disclosure carries a user-safe sentence');
+
+        [$after, $toast] = $loaded->update($msg);
+        self::assertFalse($after->isDownloadBusy(), 'dispatching the resulting Msg releases the marker');
+        self::assertInstanceOf(\Closure::class, $toast, 'the failure toast still fires');
+
+        [, $again] = $after->update(new KeyMsg(KeyType::Char, 'd'));
+        self::assertInstanceOf(\Closure::class, $again, "'d' is live again — the failed chain cannot dead-key it");
+    }
+
+    /**
+     * [review console-screens-023 r1: issue 1b] A 401 on the fetch leg must
+     * release the marker AND still navigate to login. A bare
+     * SessionExpiredMsg (the r1 mapping) never reaches this screen —
+     * App::dispatch() handles it globally (goLogin) before the top-screen
+     * fallback — so the marker would strand in the same class as 1a. The
+     * chain now resolves to an ordered SequenceMsg [DownloadFailedMsg,
+     * SessionExpiredMsg]; the runtime unpacks it before any model sees it,
+     * so the test decomposes the sentinel and drives both cmds in order.
+     */
+    public function testUrlFetchAuthRejectionReleasesMarkerBeforeNavigating(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->detailResponse())
+            ->json(401, ['error' => 'unauthorized']);
+
+        $screen = $this->screenWith($transport);
+        $loadMsg = $this->runBatch($screen->init())[0];
+        self::assertInstanceOf(DetailLoadedMsg::class, $loadMsg);
+        $loaded = $screen->update($loadMsg)[0];
+
+        [, $cmd] = $loaded->update(new KeyMsg(KeyType::Char, 'd'));
+        $msg = $this->runCmd($cmd);
+
+        self::assertInstanceOf(
+            SequenceMsg::class,
+            $msg,
+            'an Auth rejection resolves as a release-then-navigate pair'
+        );
+        self::assertCount(
+            2,
+            $msg->cmds,
+            'strict order: release first, SessionExpired second (never BatchMsg concurrency)'
+        );
+
+        $release = ($msg->cmds[0])();
+        self::assertInstanceOf(DownloadFailedMsg::class, $release, 'the first cmd is this screen’s release msg');
+        self::assertSame('m1', $release->mediaId);
+        [$after, $toast] = $loaded->update($release);
+        self::assertFalse($after->isDownloadBusy(), 'the marker is released before any navigation happens');
+        self::assertInstanceOf(\Closure::class, $toast, 'the failure toast still fires');
+
+        $navigate = ($msg->cmds[1])();
+        self::assertInstanceOf(SessionExpiredMsg::class, $navigate, 'the second cmd still drives goLogin');
+        self::assertSame(
+            Lang::t('auth.session_expired'),
+            $navigate->reason,
+            'the nav msg carries the same session-expired sentence'
+        );
     }
 
     public function testHintMentionsCast(): void

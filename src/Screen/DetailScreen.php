@@ -70,6 +70,7 @@ use SugarCraft\Core\Model;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
+use SugarCraft\Core\SequenceMsg;
 use SugarCraft\Core\SubscriptionCapable;
 use SugarCraft\Core\Util\Color;
 use SugarCraft\Core\Util\Width;
@@ -645,6 +646,17 @@ final class DetailScreen implements Breadcrumbed, Themed
             // Get signed URL, then download the file. The UX is terminal-
             // toast-only: one visible state change at start (the busy marker
             // below) and one toast at the end.
+            //
+            // Both legs of the chain carry rejection handlers [review
+            // console-screens-023 r1: issue 1a]. The r1 commit handled only
+            // the download leg: a downloadMedia() rejection (network down,
+            // 404, 5xx — the most common real-world failures) escaped
+            // Cmd::promise, the Program dispatched a generic ExceptionMsg
+            // that neither terminal arm consumes, and the marker set above
+            // stranded forever — 'd' stayed dead-keyed until restart. Both
+            // legs now funnel through downloadTerminalMsg(), which always
+            // resolves to a Msg this screen releases (or, for AuthError, an
+            // ordered pair that releases before navigating).
             return [$next, Cmd::promise(fn () => $this->media->api()->downloadMedia($mediaId)
                 ->then(function (string $url) use ($mediaId, $downloadService): \React\Promise\PromiseInterface {
                     // Start the actual download. The DownloadService handles filename
@@ -668,22 +680,10 @@ final class DetailScreen implements Breadcrumbed, Themed
                                 $result->size,
                             );
                         },
-                        function (\Throwable $e) use ($mediaId): Msg {
-                            if ($e instanceof AuthError) {
-                                return new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY));
-                            }
-
-                            // The consumer below prepends "Download failed: " exactly
-                            // once [review M15: the old composition did it twice —
-                            // arm AND consumer each carried the clause]. The reason
-                            // slot therefore holds a bare user-safe sentence.
-                            $reason = $e instanceof DownloadException
-                                ? $e->getMessage()
-                                : ExceptionSentences::sentence($e, 'detail-download');
-
-                            return new DownloadFailedMsg($mediaId, $reason);
-                        },
+                        fn (\Throwable $e): Msg => $this->downloadTerminalMsg($mediaId, $e),
                     );
+                }, function (\Throwable $e) use ($mediaId): Msg {
+                    return $this->downloadTerminalMsg($mediaId, $e);
                 }))];
         }
 
@@ -1938,6 +1938,50 @@ final class DetailScreen implements Breadcrumbed, Themed
     public function isDownloadBusy(): bool
     {
         return $this->downloadBusy;
+    }
+
+    /**
+     * Map a rejection from either leg of the 'd' download chain — the
+     * signed-URL fetch or the file download — onto terminal Msgs this
+     * screen's own DownloadCompleteMsg / DownloadFailedMsg arms consume to
+     * release the downloadBusy marker [review console-screens-023 r1:
+     * issues 1a/1b].
+     *
+     * AuthError is the special case. The naive mapping is a bare
+     * SessionExpiredMsg — what the r1 commit's inner arm returned — but
+     * App::dispatch() consumes SessionExpiredMsg globally (goLogin) before
+     * the top-screen fallback ever offers it to this screen, so the marker
+     * would strand in exactly the way issue 1b describes: any DetailScreen
+     * instance still alive after the login round-trip would keep 'd'
+     * dead-keyed. The return here is therefore an ordered pair — first a
+     * DownloadFailedMsg (the screen's arm releases the marker and shows
+     * the disclosure toast), then the SessionExpiredMsg that drives
+     * navigation. Program::dispatch() intercepts SequenceMsg during
+     * resolution and runs its cmds strictly one-after-another (contrast
+     * BatchMsg's concurrent scheduling), so the release is guaranteed to
+     * land before goLogin replaces the stack.
+     *
+     * Non-Auth failures carry a bare user-safe sentence in the reason
+     * slot: the DownloadFailedMsg arm prepends "Download failed: " exactly
+     * once [review M15: the old composition did it twice — arm AND
+     * consumer each carried the clause].
+     */
+    private function downloadTerminalMsg(string $mediaId, \Throwable $e): Msg
+    {
+        if ($e instanceof AuthError) {
+            // The guard SessionExpiredCopyTest scans source for: every
+            // SessionExpiredMsg site must inline its Lang::t() translation.
+            return new SequenceMsg([
+                Cmd::send(new DownloadFailedMsg($mediaId, Lang::t(self::SESSION_EXPIRED_KEY))),
+                Cmd::send(new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))),
+            ]);
+        }
+
+        $reason = $e instanceof DownloadException
+            ? $e->getMessage()
+            : ExceptionSentences::sentence($e, 'detail-download');
+
+        return new DownloadFailedMsg($mediaId, $reason);
     }
 
     /** Whether this detail rendered as a container (series/season) grid. */
