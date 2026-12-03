@@ -18,6 +18,7 @@ use Phlix\Console\Api\Dto\Rating;
 use Phlix\Console\Api\Dto\ShuffleResult;
 use Phlix\Console\Api\MediaQuery;
 use Phlix\Console\Download\DownloadException;
+use Phlix\Console\Download\DownloadProgress;
 use Phlix\Console\Download\DownloadService;
 use Phlix\Console\I18n\ExceptionSentences;
 use Phlix\Console\I18n\Lang;
@@ -33,6 +34,7 @@ use Phlix\Console\Msg\DetailLoadedMsg;
 use Phlix\Console\Msg\DetailPosterLoadedMsg;
 use Phlix\Console\Msg\DownloadCompleteMsg;
 use Phlix\Console\Msg\DownloadFailedMsg;
+use Phlix\Console\Msg\DownloadTickMsg;
 use Phlix\Console\Msg\FavoriteToggleFailedMsg;
 use Phlix\Console\Msg\FavoriteToggledMsg;
 use Phlix\Console\Msg\LikeToggleFailedMsg;
@@ -60,6 +62,7 @@ use Phlix\Console\Msg\WatchedToggledMsg;
 use Phlix\Console\Store\FavoritesStore;
 use Phlix\Console\Store\MediaRange;
 use Phlix\Console\Store\MediaStore;
+use Phlix\Console\Ui\Bytes;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\DisplayCells;
 use Phlix\Console\Ui\ListWindow;
@@ -119,6 +122,10 @@ final class DetailScreen implements Breadcrumbed, Themed
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const PLAY_NOTICE_KEY = 'detail.play_notice';
     private const DOWNLOAD_BUSY_KEY = 'detail.download_busy';
+    private const DOWNLOAD_PROGRESS_KEY = 'detail.download_progress';
+    private const DOWNLOAD_PROGRESS_OPEN_KEY = 'detail.download_progress_open';
+    /** Heartbeat period for sampling the live byte counter into the view. */
+    private const DOWNLOAD_TICK_SECONDS = 0.25;
     private const HINT_KEY = 'detail.hint';
     private const CONTAINER_HINT_KEY = 'detail.container_hint';
     private const LOADING_HINT_KEY = 'detail.loading_hint';
@@ -189,6 +196,23 @@ final class DetailScreen implements Breadcrumbed, Themed
      */
     private bool $downloadBusy = false;
 
+    /**
+     * [step S-console-once-16] Download progress state. The epoch is a
+     * generation stamp: each press of 'd' opens a new one, and a tick or
+     * terminal carrying an older generation is inert. downloadBytes and
+     * downloadTotalBytes are the last sampled reading — refreshed from the
+     * live counter ($downloadProgress) by the render-loop heartbeat, never
+     * written from the transfer callbacks themselves.
+     */
+    private int $downloadEpoch = 0;
+
+    private int $downloadBytes = 0;
+
+    private ?int $downloadTotalBytes = null;
+
+    /** The live byte counter the download service writes into. */
+    private readonly DownloadProgress $downloadProgress;
+
     public function __construct(
         private readonly string $id,
         private readonly string $name,
@@ -200,6 +224,7 @@ final class DetailScreen implements Breadcrumbed, Themed
         private int $rows = 24,
     ) {
         $this->downloadService = new DownloadService(serverBase: $this->baseUrl);
+        $this->downloadProgress = new DownloadProgress();
         $this->childSweep = GridSweep::start();
     }
 
@@ -433,6 +458,21 @@ final class DetailScreen implements Breadcrumbed, Themed
             // Shuffle failure is non-critical; just show a toast.
             return [$this, Cmd::send(ShowToastMsg::error($msg->reason))];
         }
+        if ($msg instanceof DownloadTickMsg) {
+            // Sample the live counter into the view [step S-console-once-16].
+            // A tick from a dead generation, another stacked screen, or a
+            // chain that already ended (terminal released the marker) is
+            // dropped — and, crucially, not re-armed, so stale chains die.
+            if (!$this->downloadBusy || $msg->mediaId !== $this->id || $msg->epoch !== $this->downloadEpoch) {
+                return [$this, null];
+            }
+
+            $next = clone $this;
+            $next->downloadBytes = $this->downloadProgress->bytes();
+            $next->downloadTotalBytes = $this->downloadProgress->totalBytes();
+
+            return [$next, $this->downloadTickCmd($this->downloadEpoch)];
+        }
         if ($msg instanceof DownloadCompleteMsg) {
             // Ignore a download result for a different stacked DetailScreen [review console__screens-001].
             if ($msg->mediaId !== $this->id) {
@@ -443,6 +483,14 @@ final class DetailScreen implements Breadcrumbed, Themed
             // again [review console-screens-023].
             $next = clone $this;
             $next->downloadBusy = false;
+
+            // The chain ends with the marker: clear the live counter and the
+            // last sampled reading so no late tick or re-render can show stale
+            // bytes [step S-console-once-16].
+            $this->downloadProgress->reset();
+            $next->downloadBytes = 0;
+            $next->downloadTotalBytes = null;
+            $next->downloadEpoch = 0;
 
             // Show download completed successfully.
             return [$next, Cmd::send(ShowToastMsg::success("Download complete: {$msg->filename} ({$msg->sizeFormatted()}) saved to {$msg->filepath}"))];
@@ -457,6 +505,14 @@ final class DetailScreen implements Breadcrumbed, Themed
             // locked out by the dead chain [review console-screens-023].
             $next = clone $this;
             $next->downloadBusy = false;
+
+            // The chain ends with the marker: clear the live counter and the
+            // last sampled reading so no late tick or re-render can show stale
+            // bytes [step S-console-once-16].
+            $this->downloadProgress->reset();
+            $next->downloadBytes = 0;
+            $next->downloadTotalBytes = null;
+            $next->downloadEpoch = 0;
 
             return [$next, Cmd::send(ShowToastMsg::error("Download failed: {$msg->reason}"))];
         }
@@ -679,15 +735,23 @@ final class DetailScreen implements Breadcrumbed, Themed
 
             $mediaId = $this->id;
             $downloadService = $this->downloadService;
+            $epoch = $this->downloadEpoch + 1;
+            $this->downloadProgress->reset();
+
             $next = clone $this;
             $next->downloadBusy = true;
+            $next->downloadEpoch = $epoch;
+            $next->downloadBytes = 0;
+            $next->downloadTotalBytes = null;
 
-            // Get signed URL, then download the file. The UX is terminal-
-            // toast-only: one visible state change at start (the busy marker
-            // below) and one toast at the end. That choice is fire-and-forget
-            // [step S-playback-37]: navigation away issues no cancel and the
-            // transfer completes without any observer — the docs' Downloads
-            // section records the shape, and DetailScreenTest pins it.
+            // Get signed URL, then download the file. The progress seam is
+            // now wired: the service reports live bytes into the shared holder
+            // and a batched heartbeat samples that counter into the view at
+            // ~4 Hz [step S-console-once-16]. What stays terminal-toast-only
+            // is the start/end notice model [step S-playback-37]: navigation
+            // away still issues no cancel and the transfer completes
+            // unwatched — the docs' Downloads section records that shape,
+            // and DetailScreenTest pins both halves.
             //
             // Both legs of the chain carry rejection handlers [review
             // console-screens-023 r1: issue 1a]. The r1 commit handled only
@@ -699,35 +763,35 @@ final class DetailScreen implements Breadcrumbed, Themed
             // legs now funnel through downloadTerminalMsg(), which always
             // resolves to a Msg this screen releases (or, for AuthError, an
             // ordered pair that releases before navigating).
-            return [$next, Cmd::promise(fn () => $this->media->api()->downloadMedia($mediaId)
-                ->then(function (string $url) use ($mediaId, $downloadService): \React\Promise\PromiseInterface {
-                    // Start the actual download. The DownloadService handles filename
-                    // extraction, private-file modes, and cleanup on failure.
-                    return $downloadService->download(
-                        $url,
-                        $mediaId,
-                        // Progress callback: null by design. The download UX is
-                        // terminal-toast-only — the user sees exactly one toast
-                        // per download (the DownloadCompleteMsg / DownloadFailedMsg
-                        // results below). Streaming interim progress messages
-                        // would require DownloadService callbacks wired into the
-                        // React event loop, which this client does not do
-                        // [step S-playback-37].
-                        null,
-                    )->then(
-                        function (\Phlix\Console\Download\DownloadResult $result) use ($mediaId): Msg {
-                            return new DownloadCompleteMsg(
-                                $mediaId,
-                                $result->url,
-                                $result->filename,
-                                $result->size,
-                            );
-                        },
-                        fn (\Throwable $e): Msg => $this->downloadTerminalMsg($mediaId, $e),
-                    );
-                }, function (\Throwable $e) use ($mediaId): Msg {
-                    return $this->downloadTerminalMsg($mediaId, $e);
-                }))];
+            return [$next, Cmd::batch(
+                Cmd::promise(fn () => $this->media->api()->downloadMedia($mediaId)
+                    ->then(function (string $url) use ($mediaId, $downloadService): \React\Promise\PromiseInterface {
+                        // Start the actual download. The DownloadService handles filename
+                        // extraction, private-file modes, and cleanup on failure; the live
+                        // observer reports bytes into the shared holder, and the tick
+                        // chain carries them to the view [step S-console-once-16].
+                        return $downloadService->download(
+                            $url,
+                            $mediaId,
+                            function (int $bytes, ?int $total): void {
+                                $this->downloadProgress->report($bytes, $total);
+                            },
+                        )->then(
+                            function (\Phlix\Console\Download\DownloadResult $result) use ($mediaId): Msg {
+                                return new DownloadCompleteMsg(
+                                    $mediaId,
+                                    $result->url,
+                                    $result->filename,
+                                    $result->size,
+                                );
+                            },
+                            fn (\Throwable $e): Msg => $this->downloadTerminalMsg($mediaId, $e),
+                        );
+                    }, function (\Throwable $e) use ($mediaId): Msg {
+                        return $this->downloadTerminalMsg($mediaId, $e);
+                    })),
+                $this->downloadTickCmd($epoch),
+            )];
         }
 
         // Leaf: U → search for external subtitles for this media item.
@@ -1620,7 +1684,7 @@ final class DetailScreen implements Breadcrumbed, Themed
         // silent waiting period after 'd' says so out loud [review console-screens-023].
         $actions = $this->playNotice
             ? Lang::t(self::PLAY_NOTICE_KEY)
-            : ($this->downloadBusy ? Lang::t(self::DOWNLOAD_BUSY_KEY) : Lang::t('detail.actions_hint'));
+            : ($this->downloadBusy ? $this->downloadStatusLine() : Lang::t('detail.actions_hint'));
 
         // Check if similar items should be rendered (non-empty).
         $hasSimilar = $this->similar !== null && $this->similar !== [];
@@ -2055,6 +2119,53 @@ final class DetailScreen implements Breadcrumbed, Themed
     public function isDownloadBusy(): bool
     {
         return $this->downloadBusy;
+    }
+
+    /**
+     * Arm one render-loop heartbeat for the live download chain
+     * [step S-console-once-16]. The tick re-arms from its own arm while the
+     * chain is busy and simply stops once a terminal (or a supersede) drops
+     * the marker — no loop references escape the screen.
+     */
+    private function downloadTickCmd(int $epoch): \Closure
+    {
+        $mediaId = $this->id;
+
+        return Cmd::tick(self::DOWNLOAD_TICK_SECONDS, static fn (): Msg => new DownloadTickMsg($mediaId, $epoch));
+    }
+
+    /**
+     * The busy hint with live bytes once a tick has sampled them
+     * [step S-console-once-16]: a declared total renders a fraction, an
+     * undeclared length falls back to the honest open-ended form.
+     */
+    private function downloadStatusLine(): string
+    {
+        if ($this->downloadBytes > 0) {
+            if ($this->downloadTotalBytes !== null && $this->downloadTotalBytes > 0) {
+                return Lang::t(self::DOWNLOAD_PROGRESS_KEY, [
+                    'bytes' => Bytes::human($this->downloadBytes),
+                    'total' => Bytes::human($this->downloadTotalBytes),
+                    'percent' => (int) min(100, (int) floor($this->downloadBytes * 100 / $this->downloadTotalBytes)),
+                ]);
+            }
+
+            return Lang::t(self::DOWNLOAD_PROGRESS_OPEN_KEY, ['bytes' => Bytes::human($this->downloadBytes)]);
+        }
+
+        return Lang::t(self::DOWNLOAD_BUSY_KEY);
+    }
+
+    /** @internal Test seam: the generation stamp of the live download chain. */
+    public function downloadEpoch(): int
+    {
+        return $this->downloadEpoch;
+    }
+
+    /** @internal Test seam: the live byte counter the service writes into. */
+    public function downloadProgress(): DownloadProgress
+    {
+        return $this->downloadProgress;
     }
 
     /**

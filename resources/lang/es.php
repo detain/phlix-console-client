@@ -60,6 +60,8 @@ return [
     'detail.actions_hint' => '▶  p  Reproducir      Esc  Atrás',
     'detail.hint' => '↑↓  mover sinopsis      p  reproducir      s  aleatorio      C  reparto      r  valorar      F  favorito      w  visto      l  me gusta      j  no me gusta      d  descargar      u  subtítulos      a  añadir a la lista      Esc  atrás',
     'detail.download_busy' => '⬇  Descarga en curso…',
+    'detail.download_progress' => '⬇  Descargando {bytes} / {total} ({percent}%)',
+    'detail.download_progress_open' => '⬇  {bytes} descargados hasta ahora…',
     'detail.container_hint' => '↑↓←→  mover      ⏎  abrir      s  aleatorio      Esc  atrás',
     'detail.error_hint' => 'r  reintentar      Esc  atrás',
     'detail.loading_hint' => 'Esc  atrás',

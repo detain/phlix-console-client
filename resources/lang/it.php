@@ -60,6 +60,8 @@ return [
     'detail.actions_hint' => '▶  p  Riproduci      Esc  Indietro',
     'detail.hint' => '↑↓  scorri sinossi      p  riproduci      s  casuale      C  cast      r  valuta      F  preferito      w  visto      l  mi piace      j  non mi piace      d  scarica      u  sottotitoli      a  aggiungi alla playlist      Esc  indietro',
     'detail.download_busy' => '⬇  Download in corso…',
+    'detail.download_progress' => '⬇  Download {bytes} / {total} ({percent}%)',
+    'detail.download_progress_open' => '⬇  {bytes} scaricati finora…',
     'detail.container_hint' => '↑↓←→  sposta      ⏎  apri      s  casuale      Esc  indietro',
     'detail.error_hint' => 'r  riprova      Esc  indietro',
     'detail.loading_hint' => 'Esc  indietro',

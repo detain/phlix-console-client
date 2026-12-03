@@ -22,6 +22,7 @@ use Phlix\Console\Msg\DetailLoadedMsg;
 use Phlix\Console\Msg\DetailPosterLoadedMsg;
 use Phlix\Console\Msg\DownloadCompleteMsg;
 use Phlix\Console\Msg\DownloadFailedMsg;
+use Phlix\Console\Msg\DownloadTickMsg;
 use Phlix\Console\Msg\FavoriteToggleFailedMsg;
 use Phlix\Console\Msg\FavoriteToggledMsg;
 use Phlix\Console\Msg\LikeToggledMsg;
@@ -58,6 +59,7 @@ use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Core\SequenceMsg;
+use SugarCraft\Core\TickRequest;
 use SugarCraft\Image\Mosaic;
 
 final class DetailScreenTest extends TestCase
@@ -2064,5 +2066,122 @@ final class DetailScreenTest extends TestCase
         self::assertNotNull($this->pickerOf($rReopened), 'the picker reopens once nothing is in flight');
         [$rClosed] = $rReopened->update(new DetailLoadedMsg(MediaItem::fromArray($this->detailResponse()['item'])));
         self::assertNull($this->pickerOf($rClosed), 'a fresh load closes a stale-seeded picker');
+    }
+
+    /**
+     * [step S-console-once-16] The press now dispatches the transfer chain AND
+     * a render-loop heartbeat together. Order is load-bearing for every harness
+     * (and the runtime) that unwraps the batch expecting the terminal first:
+     * the chain child must stay at index 0.
+     */
+    public function testDownloadPressBatchesTheChainWithAProgressTick(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->detailResponse())
+            ->json(200, ['url' => 'https://elsewhere.example/media/m1/show.mp4']);
+
+        $screen = $this->screenWith($transport);
+        $loadMsg = $this->runBatch($screen->init())[0];
+        $loaded = $screen->update($loadMsg)[0];
+
+        [$busy, $cmd] = $loaded->update(new KeyMsg(KeyType::Char, 'd'));
+        $batch = $cmd();
+        self::assertInstanceOf(BatchMsg::class, $batch, 'the press dispatches chain and heartbeat together');
+        self::assertCount(2, $batch->cmds);
+
+        $terminal = $this->runCmd($batch->cmds[0]);
+        self::assertInstanceOf(DownloadFailedMsg::class, $terminal, 'the first child is the transfer chain');
+
+        $tick = ($batch->cmds[1])();
+        self::assertInstanceOf(TickRequest::class, $tick, 'the second child arms the render-loop heartbeat');
+        self::assertTrue($busy->isDownloadBusy());
+    }
+
+    /**
+     * [step S-console-once-16] The service callback only mutates a live counter;
+     * bytes reach the view through a tick — one render-loop hop, never a write
+     * from the observer itself.
+     */
+    public function testTickSamplesTheLiveCounterIntoTheView(): void
+    {
+        $busy = $this->busyScreen();
+        $busy->downloadProgress()->report(512, 2048);
+
+        self::assertStringNotContainsString('512 B', $busy->view(), 'no tick means no redraw [S-console-once-16]');
+
+        [$ticked, $cmd] = $busy->update(new DownloadTickMsg('m1', $busy->downloadEpoch()));
+        self::assertStringContainsString('512 B', $ticked->view(), 'the tick carries the live count');
+        self::assertStringContainsString('2.0 KiB', $ticked->view(), 'the declared total rides along');
+        self::assertStringContainsString('(25%)', $ticked->view(), 'the fraction is computed, not dressed up');
+        self::assertInstanceOf(\Closure::class, $cmd, 'the chain re-arms while busy');
+    }
+
+    /** [step S-console-once-16] Zero bytes keeps the honest waiting wording; an undeclared total says "so far". */
+    public function testZeroByteTickKeepsBusyWordingAndOpenTotalIsHonest(): void
+    {
+        $busy = $this->busyScreen();
+        [$ticked, $cmd] = $busy->update(new DownloadTickMsg('m1', $busy->downloadEpoch()));
+        self::assertStringContainsString('Download in progress', $ticked->view(), 'nothing received yet keeps the plain busy line');
+        self::assertInstanceOf(\Closure::class, $cmd);
+
+        $busy->downloadProgress()->report(700, null);
+        [$open] = $busy->update(new DownloadTickMsg('m1', $busy->downloadEpoch()));
+        self::assertStringContainsString('700 B', $open->view());
+        self::assertStringContainsString('so far', $open->view(), 'an undeclared length is never guessed at');
+    }
+
+    /** [step S-console-once-16] Generation and identity guards: a tick cannot revive or cross chains. */
+    public function testStaleEpochAndForeignMediaTicksAreDropped(): void
+    {
+        $busy = $this->busyScreen();
+
+        [$same, $cmd] = $busy->update(new DownloadTickMsg('m1', $busy->downloadEpoch() + 1));
+        self::assertSame($busy, $same, 'a tick from a dead generation is inert');
+        self::assertNull($cmd, 'and it does not re-arm the chain');
+
+        [$kept, $otherCmd] = $busy->update(new DownloadTickMsg('z9', $busy->downloadEpoch()));
+        self::assertSame($busy, $kept, 'a tick stamped for a stacked sibling is dropped');
+        self::assertNull($otherCmd);
+    }
+
+    /** [step S-console-once-16] A terminal clears the counter and ends the tick chain. */
+    public function testTerminalClearsProgressAndEndsTheTickChain(): void
+    {
+        $busy = $this->busyScreen();
+        $busy->downloadProgress()->report(900, 900);
+
+        [$done, $toast] = $busy->update(new DownloadCompleteMsg('m1', '/tmp/m1.mkv', 'm1.mkv', 900));
+        self::assertInstanceOf(\Closure::class, $toast);
+        self::assertFalse($done->isDownloadBusy());
+        self::assertSame(0, $done->downloadProgress()->bytes(), 'the live counter resets at the terminal');
+
+        [$after, $cmd] = $done->update(new DownloadTickMsg('m1', $done->downloadEpoch()));
+        self::assertNull($cmd, 'the chain dies with the busy marker — no re-arm past the terminal');
+        self::assertStringNotContainsString('Downloading', $after->view());
+
+        [$failed] = $busy->update(new DownloadFailedMsg('m1', 'server said no'));
+        self::assertSame(0, $failed->downloadProgress()->bytes(), 'failure resets the counter too');
+    }
+
+    /** [step S-console-once-16] The two new keys exist in all seven catalogs with their placeholders intact. */
+    public function testDownloadProgressKeysArePresentInEveryLocaleCatalog(): void
+    {
+        $files = glob(__DIR__ . '/../../resources/lang/*.php');
+        self::assertIsArray($files);
+        self::assertCount(7, $files, 'seven catalogs is the estate floor for this client');
+
+        foreach ($files as $file) {
+            /** @var array<string,mixed> $catalog */
+            $catalog = require $file;
+            foreach (['detail.download_progress', 'detail.download_progress_open'] as $key) {
+                self::assertArrayHasKey($key, $catalog, basename($file) . ' misses ' . $key);
+                self::assertIsString($catalog[$key]);
+                self::assertStringNotContainsString('.', $catalog[$key], $key . ' must end without a period');
+                self::assertStringContainsString('{bytes}', $catalog[$key], $key . ' must keep the bytes placeholder');
+            }
+
+            self::assertStringContainsString('{total}', $catalog['detail.download_progress'], 'the declared-total form keeps its total slot');
+            self::assertStringContainsString('{percent}', $catalog['detail.download_progress'], 'and the percent slot');
+        }
     }
 }

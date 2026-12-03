@@ -253,9 +253,11 @@ final class DownloadService
      *
      * @param string $signedUrl The signed download URL
      * @param string $mediaId The media item ID (used for filename if not provided)
-     * @param callable|null $_onProgress Never invoked: the download is fire-and-forget and
-     *        terminal-notice-only by documented choice [step S-playback-37]. The parameter is
-     *        the deliberate seam should a progress stream ever be wired.
+     * @param callable|null $onProgress Optional live observer, invoked after every
+     *        successful write with (receivedBytes, declaredTotalBytes-or-null)
+     *        [step S-console-once-16]. An observer that throws is ignored: the
+     *        transfer's outcome never depends on a UI callback. Unwatched runs
+     *        keep their fire-and-forget durability [step S-playback-37].
      * @return PromiseInterface<DownloadResult> Resolves with download result on success
      */
     /**
@@ -264,7 +266,7 @@ final class DownloadService
     public function download(
         string $signedUrl,
         string $mediaId,
-        ?callable $_onProgress = null,
+        ?callable $onProgress = null,
     ): PromiseInterface {
         // Media-authority gate [review console__secaudit m4, M-CONSOLE-55]:
         // a signed URL from a compromised server must not turn this client
@@ -308,7 +310,7 @@ final class DownloadService
         // Use ReactPHP browser to make the streaming request
         $this->fetch($signedUrl, 0)
             ->then(
-                function ($response) use ($filepath, $deferred): void {
+                function ($response) use ($filepath, $deferred, $onProgress): void {
                     // Get content length if available. A declared length is a
                     // promise the body must keep [CON-9]: $declared records
                     // whether one was made at all (0 is a valid declaration).
@@ -459,6 +461,9 @@ final class DownloadService
                         $fail,
                         $nowFn,
                         $idleTimeout,
+                        $onProgress,
+                        $totalBytes,
+                        $declared,
                     ): void {
                         if ($settled) {
                             return; // Already settled: discard.
@@ -485,6 +490,19 @@ final class DownloadService
                         // One deadline refresh, not a timer operation: the
                         // armed tick reads this on its next fire.
                         $deadline = $nowFn() + $idleTimeout;
+                        // Live observation [step S-console-once-16]: report the
+                        // newest count after a successful write. A broken
+                        // observer must never abort a healthy transfer — the
+                        // outcome of the download is the writer's business,
+                        // not the UI callback's, so anything it throws dies
+                        // right here.
+                        if ($onProgress !== null) {
+                            try {
+                                $onProgress($receivedBytes, $declared ? $totalBytes : null);
+                            } catch (\Throwable) {
+                                // Deliberately swallowed: see above.
+                            }
+                        }
                     });
 
                     $body->on('end', static function () use (

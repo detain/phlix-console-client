@@ -60,6 +60,8 @@ return [
     'detail.actions_hint' => '▶  p  Abspielen      Esc  Zurück',
     'detail.hint' => '↑↓  Handlung scrollen      p  abspielen      s  Zufall      C  Besetzung      r  bewerten      F  Favorit      w  gesehen      l  Daumen hoch      j  Daumen runter      d  herunterladen      u  Untertitel      a  zur Playlist hinzufügen      Esc  zurück',
     'detail.download_busy' => '⬇  Download läuft…',
+    'detail.download_progress' => '⬇  Herunterladen {bytes} / {total} ({percent}%)',
+    'detail.download_progress_open' => '⬇  Bisher {bytes} geladen…',
     'detail.container_hint' => '↑↓←→  bewegen      ⏎  öffnen      s  Zufall      Esc  zurück',
     'detail.error_hint' => 'r  erneut versuchen      Esc  zurück',
     'detail.loading_hint' => 'Esc  zurück',

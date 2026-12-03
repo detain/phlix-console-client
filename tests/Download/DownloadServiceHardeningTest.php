@@ -168,15 +168,16 @@ final class DownloadServiceHardeningTest extends TestCase
     }
 
     /**
-     * [step S-playback-37] The fire-and-forget half of the download contract
-     * docs/clients/console.md records: the transfer needs no observer while it
-     * runs. Here the whole body lands before anyone asks for the outcome (the
-     * caller navigated away), and the resolution is durable — a late observer
-     * still receives the completed DownloadResult with the bytes on disk. The
-     * progress seam never fires: terminal-notice-only is the documented shape,
-     * so the callback passed at the call site is inert by design.
+     * [step S-playback-37 → S-console-once-16] The durability half of the
+     * download contract stays exactly as it was: the whole body lands before
+     * anyone asks for the outcome (the caller navigated away), and the
+     * resolution is durable — a late observer still receives the completed
+     * DownloadResult with the bytes on disk. The seam itself is no longer
+     * inert by design: S-console-once-16 wires progress reporting, so the
+     * observer now fires while the unwatched transfer runs. Watching-or-not
+     * never changes the transfer's outcome.
      */
-    public function testTransferCompletesWithoutAnyObserverAndNeverFiresTheProgressSeam(): void
+    public function testTransferCompletesUnwatchedAndFiresTheProgressSeamAlongTheWay(): void
     {
         $body = new ThroughStream();
         $service = new DownloadService(
@@ -214,10 +215,10 @@ final class DownloadServiceHardeningTest extends TestCase
         /** @var string $path */
         $path = (string) $result->url;
         self::assertSame('hello', file_get_contents($path), 'the bytes that landed unobserved are the file');
-        self::assertSame(
-            0,
+        self::assertGreaterThanOrEqual(
+            1,
             $progressCalls,
-            'the progress seam never fires: terminal-notice-only is the documented choice [S-playback-37]'
+            'the progress seam fires while the transfer runs [S-console-once-16]'
         );
     }
 

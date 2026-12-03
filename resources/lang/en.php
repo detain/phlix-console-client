@@ -57,6 +57,8 @@ return [
     'detail.actions_hint' => '▶  p  play      Esc  back',
     'detail.hint' => '↑↓  scroll synopsis      p  play      s  shuffle      C  cast      r  rate      F  favorite      w  watched      l  thumbs up      j  thumbs down      d  download      u  subtitles      a  add to playlist      Esc  back',
     'detail.download_busy' => '⬇  Download in progress…',
+    'detail.download_progress' => '⬇  Downloading {bytes} / {total} ({percent}%)',
+    'detail.download_progress_open' => '⬇  Downloaded {bytes} so far…',
     'detail.container_hint' => '↑↓←→  move      ⏎  open      s  shuffle      Esc  back',
     'detail.error_hint' => 'r  retry      Esc  back',
     'detail.loading_hint' => 'Esc  back',

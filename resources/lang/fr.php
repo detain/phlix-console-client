@@ -60,6 +60,8 @@ return [
     'detail.actions_hint' => '▶  p  Lire      Esc  Retour',
     'detail.hint' => "↑↓  défilez le résumé      p  lire      s  aléatoire      C  distribution      r  noter      F  favori      w  vu      l  j’aime      j  je n’aime pas      d  télécharger      u  sous-titres      a  ajouter à la playlist      Esc  retour",
     'detail.download_busy' => '⬇  Téléchargement en cours…',
+    'detail.download_progress' => '⬇  Téléchargement {bytes} / {total} ({percent}%)',
+    'detail.download_progress_open' => '⬇  {bytes} téléchargés pour l’instant…',
     'detail.container_hint' => '↑↓←→  déplacer      ⏎  ouvrir      s  aléatoire      Esc  retour',
     'detail.error_hint' => 'r  réessayer      Esc  retour',
     'detail.loading_hint' => 'Esc  retour',

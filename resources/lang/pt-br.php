@@ -65,6 +65,8 @@ return [
     'detail.actions_hint' => '▶  p  Reproduzir      Esc  Voltar',
     'detail.hint' => '↑↓  rolar sinopse      p  reproduzir      s  aleatório      C  elenco      r  avaliar      F  favorito      w  assistido      l  curtir      j  não curtir      d  baixar      u  legendas      a  adicionar à playlist      Esc  voltar',
     'detail.download_busy' => '⬇  Download em andamento…',
+    'detail.download_progress' => '⬇  Baixando {bytes} / {total} ({percent}%)',
+    'detail.download_progress_open' => '⬇  {bytes} baixados até agora…',
     'detail.container_hint' => '↑↓←→  mover      ⏎  abrir      s  aleatório      Esc  voltar',
     'detail.error_hint' => 'r  tentar novamente      Esc  voltar',
     'detail.loading_hint' => 'Esc  voltar',
