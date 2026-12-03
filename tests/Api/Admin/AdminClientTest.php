@@ -3693,6 +3693,447 @@ final class AdminClientTest extends TestCase
         self::assertSame('Subdomain claimed', $bare);
     }
 
+    // ---- admin rails coverage fill (S-admin-15 / phlix-console-admin-021) ----
+
+    /**
+     * A client whose token has NO refresh half: retryOnAuthError() skips the
+     * refresh dance and re-surfaces the 401 as an AuthError immediately, so
+     * the propagation legs below exercise the real single-request path
+     * (same shape as the startDlna 401 test above).
+     */
+    private function sessionExpiredClientWith(FakeTransport $transport): AdminClient
+    {
+        $api = new ApiClient(self::BASE, $transport);
+        $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
+
+        return new AdminClient($api);
+    }
+
+    public function testDeleteLibrarySendsDeleteAndResolvesTheMessage(): void
+    {
+        $transport = (new FakeTransport())->json(200, ['message' => 'Library deleted']);
+
+        $message = $this->await($this->clientWith($transport)->deleteLibrary('lib-7'));
+
+        self::assertSame('Library deleted', $message);
+        self::assertSame('DELETE', $transport->requestAt(0)['method']);
+        self::assertStringContainsString('/api/v1/libraries/lib-7', $transport->requestAt(0)['url']);
+    }
+
+    public function testDeleteLibrarySurfacesTheServerErrorOnA404(): void
+    {
+        $transport = (new FakeTransport())->json(404, ['error' => 'Library not found']);
+
+        $error = $this->awaitError($this->clientWith($transport)->deleteLibrary('lib-7'));
+
+        self::assertInstanceOf(ApiError::class, $error);
+        self::assertSame('Library not found', $error->getMessage());
+        self::assertSame(404, $error->statusCode);
+    }
+
+    public function testDeleteLibraryPropagatesAnAuthErrorUntouched(): void
+    {
+        $transport = (new FakeTransport())->json(401, ['error' => 'Unauthorized']);
+
+        $error = $this->awaitError($this->sessionExpiredClientWith($transport)->deleteLibrary('lib-7'));
+
+        self::assertInstanceOf(\Phlix\Console\Api\AuthError::class, $error);
+    }
+
+    public function testLibraryMaintenanceRailsPostTheirEnqueuePathAndResolveTheMessage(): void
+    {
+        // The three scan-family enqueues share the private enqueue() hop: POST
+        // on /api/v1/libraries/{id}/<verb> resolving the server's 202 `message`.
+        $prune = (new FakeTransport())->json(202, ['job_id' => 'job-1', 'status' => 'queued', 'message' => 'Prune queued']);
+        self::assertSame('Prune queued', $this->await($this->clientWith($prune)->pruneLibrary('lib-7')));
+        self::assertSame('POST', $prune->requestAt(0)['method']);
+        self::assertStringContainsString('/api/v1/libraries/lib-7/prune', $prune->requestAt(0)['url']);
+
+        $meta = (new FakeTransport())->json(202, ['job_id' => 'job-2', 'status' => 'queued', 'message' => 'Metadata reset queued']);
+        self::assertSame('Metadata reset queued', $this->await($this->clientWith($meta)->clearMetadata('lib-7')));
+        self::assertStringContainsString('/api/v1/libraries/lib-7/clear-metadata', $meta->requestAt(0)['url']);
+
+        $art = (new FakeTransport())->json(202, ['job_id' => 'job-3', 'status' => 'queued', 'message' => 'Artwork cache cleared']);
+        self::assertSame('Artwork cache cleared', $this->await($this->clientWith($art)->clearArtwork('lib-7')));
+        self::assertStringContainsString('/api/v1/libraries/lib-7/clear-artwork', $art->requestAt(0)['url']);
+    }
+
+    public function testLibraryMaintenanceRailsSurfaceTheServerErrorOnA422(): void
+    {
+        $transport = (new FakeTransport())->json(422, ['error' => 'A scan is already running for this library']);
+
+        $error = $this->awaitError($this->clientWith($transport)->pruneLibrary('lib-7'));
+
+        self::assertInstanceOf(ApiError::class, $error);
+        self::assertSame('A scan is already running for this library', $error->getMessage());
+
+        $again = (new FakeTransport())->json(422, ['error' => 'A scan is already running for this library']);
+
+        $error = $this->awaitError($this->clientWith($again)->clearMetadata('lib-7'));
+
+        self::assertSame('A scan is already running for this library', $error->getMessage());
+    }
+
+    public function testDeleteAllLibraryItemsSendsTheConfirmFlagAndResolvesTheMessage(): void
+    {
+        // LANDMINE: the wipe rail carries its confirm flag as a QUERY parameter
+        // (send's third hop), not a JSON body — the server's 400
+        // 'library.delete_all.confirm_required' guard depends on that spelling.
+        $transport = (new FakeTransport())->json(202, ['job_id' => 'job-9', 'status' => 'queued', 'message' => 'Item deletion queued']);
+
+        $message = $this->await($this->clientWith($transport)->deleteAllLibraryItems('lib-7'));
+
+        self::assertSame('Item deletion queued', $message);
+        self::assertSame('POST', $transport->requestAt(0)['method']);
+        $url = $transport->requestAt(0)['url'];
+        self::assertStringContainsString('/api/v1/libraries/lib-7/delete-all', $url);
+        self::assertStringContainsString('confirm=true', $url);
+    }
+
+    public function testDeleteAllLibraryItemsPropagatesAnAuthErrorUntouched(): void
+    {
+        $transport = (new FakeTransport())->json(401, ['error' => 'Unauthorized']);
+
+        $error = $this->awaitError($this->sessionExpiredClientWith($transport)->deleteAllLibraryItems('lib-7'));
+
+        self::assertInstanceOf(\Phlix\Console\Api\AuthError::class, $error);
+    }
+
+    public function testCreateWebhookPostsUrlAndEventsAndPrefersServerProse(): void
+    {
+        $transport = (new FakeTransport())->json(200, ['message' => 'Subscription created for media.added']);
+
+        $message = $this->await($this->clientWith($transport)->createWebhook('https://hook.example', ['media.added']));
+
+        self::assertSame('Subscription created for media.added', $message, 'server prose rides first (R-011 law)');
+        self::assertSame('POST', $transport->requestAt(0)['method']);
+        self::assertStringContainsString('/api/v1/admin/webhooks/subscriptions', $transport->requestAt(0)['url']);
+        self::assertSame(
+            ['url' => 'https://hook.example', 'events' => ['media.added']],
+            json_decode($transport->requestAt(0)['body'], true),
+        );
+    }
+
+    public function testCreateWebhookCuratesTheAcknowledgementOnSilence(): void
+    {
+        $transport = (new FakeTransport())->json(200, ['success' => true]);
+
+        self::assertSame('Webhook created', $this->await($this->clientWith($transport)->createWebhook('https://hook.example', [])));
+    }
+
+    public function testCreateWebhookSurfacesTheValidationErrorOnA422(): void
+    {
+        $transport = (new FakeTransport())->json(422, ['error' => 'The webhook url must be https.']);
+
+        $error = $this->awaitError($this->clientWith($transport)->createWebhook('http://hook.example', []));
+
+        self::assertInstanceOf(ApiError::class, $error);
+        self::assertSame('The webhook url must be https.', $error->getMessage());
+        self::assertSame(422, $error->statusCode);
+    }
+
+    public function testDeleteWebhookResolvesNullOnTheNoContentAck(): void
+    {
+        $transport = (new FakeTransport())->json(204, []);
+
+        self::assertNull($this->await($this->clientWith($transport)->deleteWebhook('wh-1')));
+        self::assertSame('DELETE', $transport->requestAt(0)['method']);
+        self::assertStringContainsString('/api/v1/admin/webhooks/subscriptions/wh-1', $transport->requestAt(0)['url']);
+    }
+
+    public function testDeleteWebhookSurfacesTheServerErrorOnA404(): void
+    {
+        $transport = (new FakeTransport())->json(404, ['error' => 'Subscription not found']);
+
+        $error = $this->awaitError($this->clientWith($transport)->deleteWebhook('wh-1'));
+
+        self::assertInstanceOf(ApiError::class, $error);
+        self::assertSame('Subscription not found', $error->getMessage());
+    }
+
+    public function testDeleteWebhookPropagatesAnAuthErrorUntouched(): void
+    {
+        $transport = (new FakeTransport())->json(401, ['error' => 'Unauthorized']);
+
+        $error = $this->awaitError($this->sessionExpiredClientWith($transport)->deleteWebhook('wh-1'));
+
+        self::assertInstanceOf(\Phlix\Console\Api\AuthError::class, $error);
+    }
+
+    public function testEnableAuthProviderPostsTheNamedRailAndResolvesNull(): void
+    {
+        $transport = (new FakeTransport())->json(200, ['success' => true]);
+
+        self::assertNull($this->await($this->clientWith($transport)->enableAuthProvider('oidc')));
+        self::assertSame('POST', $transport->requestAt(0)['method']);
+        self::assertStringContainsString('/api/v1/admin/auth-providers/oidc/enable', $transport->requestAt(0)['url']);
+    }
+
+    public function testDisableAuthProviderPostsTheNamedRailAndResolvesNull(): void
+    {
+        $transport = (new FakeTransport())->json(200, ['success' => true]);
+
+        self::assertNull($this->await($this->clientWith($transport)->disableAuthProvider('github')));
+        self::assertStringContainsString('/api/v1/admin/auth-providers/github/disable', $transport->requestAt(0)['url']);
+    }
+
+    public function testEnableAuthProviderSurfacesTheGuardOnA403(): void
+    {
+        $transport = (new FakeTransport())->json(403, ['error' => 'Admin access required']);
+
+        $error = $this->awaitError($this->clientWith($transport)->enableAuthProvider('oidc'));
+
+        self::assertInstanceOf(ApiError::class, $error);
+        self::assertSame('Admin access required', $error->getMessage());
+        self::assertSame(403, $error->statusCode);
+    }
+
+    public function testDisableAuthProviderSurfacesTheLockoutGuardOnA422(): void
+    {
+        // The server's F7 all-off lockout guard answers with its reason in `error`.
+        $transport = (new FakeTransport())->json(422, ['error' => 'Cannot disable the last enabled authentication method.']);
+
+        $error = $this->awaitError($this->clientWith($transport)->disableAuthProvider('password'));
+
+        self::assertInstanceOf(ApiError::class, $error);
+        self::assertSame('Cannot disable the last enabled authentication method.', $error->getMessage());
+    }
+
+    public function testEnableAuthProviderPropagatesAnAuthErrorUntouched(): void
+    {
+        $transport = (new FakeTransport())->json(401, ['error' => 'Unauthorized']);
+
+        $error = $this->awaitError($this->sessionExpiredClientWith($transport)->enableAuthProvider('oidc'));
+
+        self::assertInstanceOf(\Phlix\Console\Api\AuthError::class, $error);
+    }
+
+    public function testConfigSaveRailsSurfaceTheValidationErrorOnA422(): void
+    {
+        $transport = (new FakeTransport())->json(422, ['error' => 'The issuer url must be https.']);
+
+        $error = $this->awaitError($this->clientWith($transport)->saveOidcConfig(['issuer' => 'http://idp.example']));
+
+        self::assertInstanceOf(ApiError::class, $error);
+        self::assertSame('The issuer url must be https.', $error->getMessage());
+        self::assertSame(422, $error->statusCode);
+    }
+
+    public function testConfigSaveRailsPropagateAnAuthErrorUntouched(): void
+    {
+        $transport = (new FakeTransport())->json(401, ['error' => 'Unauthorized']);
+
+        $error = $this->awaitError($this->sessionExpiredClientWith($transport)->saveLdapConfig(['servers' => ['ldap.example']]));
+
+        self::assertInstanceOf(\Phlix\Console\Api\AuthError::class, $error);
+    }
+
+    public function testTestLdapConnectionPostsTheDraftConfigAndPrefersServerProse(): void
+    {
+        $spoken = (new FakeTransport())->json(200, ['message' => 'Connection succeeded - 12 users would be found']);
+
+        $message = $this->await($this->clientWith($spoken)->testLdapConnection(['servers' => ['ldap.example'], 'bind_dn' => 'cn=admin']));
+
+        self::assertSame('Connection succeeded - 12 users would be found', $message);
+        self::assertSame('POST', $spoken->requestAt(0)['method']);
+        self::assertStringContainsString('/api/v1/admin/auth-providers/ldap/test', $spoken->requestAt(0)['url']);
+        self::assertSame(
+            ['servers' => ['ldap.example'], 'bind_dn' => 'cn=admin'],
+            json_decode($spoken->requestAt(0)['body'], true),
+            'the draft form data is posted verbatim',
+        );
+
+        $silent = (new FakeTransport())->json(200, []);
+        self::assertSame('Connection test complete', $this->await($this->clientWith($silent)->testLdapConnection([])));
+    }
+
+    public function testTestLdapConnectionSurfacesTheServerErrorOnA500(): void
+    {
+        $transport = (new FakeTransport())->json(500, ['error' => 'LDAP test timed out']);
+
+        $error = $this->awaitError($this->clientWith($transport)->testLdapConnection([]));
+
+        self::assertInstanceOf(ApiError::class, $error);
+        self::assertSame('LDAP test timed out', $error->getMessage());
+        self::assertSame(500, $error->statusCode);
+    }
+
+    public function testDisconnectLastfmPrefersServerProseAndCuratesOnlyOnSilence(): void
+    {
+        // R-011 law mirrored onto the Last.fm half of the services pair.
+        $spoken = (new FakeTransport())->json(200, ['message' => 'Last.fm session revoked for user bob']);
+
+        self::assertSame(
+            'Last.fm session revoked for user bob',
+            $this->await($this->clientWith($spoken)->disconnectLastfm()),
+        );
+        self::assertSame('POST', $spoken->requestAt(0)['method']);
+        self::assertStringContainsString('/api/v1/admin/services/lastfm/disconnect', $spoken->requestAt(0)['url']);
+
+        $blank = (new FakeTransport())->json(200, ['message' => '']);
+        self::assertSame('Last.fm disconnected', $this->await($this->clientWith($blank)->disconnectLastfm()));
+    }
+
+    public function testDisconnectLastfmPropagatesAnAuthErrorUntouched(): void
+    {
+        $transport = (new FakeTransport())->json(401, ['error' => 'Unauthorized']);
+
+        $error = $this->awaitError($this->sessionExpiredClientWith($transport)->disconnectLastfm());
+
+        self::assertInstanceOf(\Phlix\Console\Api\AuthError::class, $error);
+    }
+
+    public function testHubPairPostsTheDraftIdentityAndResolvesTheClaimTuple(): void
+    {
+        $transport = (new FakeTransport())->json(200, [
+            'success' => true,
+            'claimCode' => '492-117',
+            'claimId' => 'cl-1',
+            'expiresIn' => 300,
+        ]);
+
+        $claim = $this->await($this->clientWith($transport)->hubPair('https://hub.example', 'living-room'));
+
+        self::assertSame(['claimCode' => '492-117', 'claimId' => 'cl-1', 'expiresIn' => 300], $claim);
+        self::assertSame('POST', $transport->requestAt(0)['method']);
+        self::assertStringContainsString('/api/v1/admin/remote/hub/pair', $transport->requestAt(0)['url']);
+        self::assertSame(
+            ['hubUrl' => 'https://hub.example', 'serverName' => 'living-room'],
+            json_decode($transport->requestAt(0)['body'], true),
+        );
+    }
+
+    public function testHubPairDefaultsTheServerNameWhenTheScreenOmitsIt(): void
+    {
+        $transport = (new FakeTransport())->json(200, ['success' => true, 'claimCode' => '111-111']);
+
+        $claim = $this->await($this->clientWith($transport)->hubPair('https://hub.example'));
+
+        self::assertSame(['claimCode' => '111-111', 'claimId' => '', 'expiresIn' => 600], $claim, 'missing fields coerce, never crash');
+        self::assertSame(
+            ['hubUrl' => 'https://hub.example', 'serverName' => 'Phlix Server'],
+            json_decode($transport->requestAt(0)['body'], true),
+        );
+    }
+
+    public function testHubPairSurfacesTheFriendlyBodyMessageOnA502NotTheGenericHttpText(): void
+    {
+        // LANDMINE: remote failure bodies ride `message`; without the friendly
+        // re-throw binder decode() would surface "Request failed (HTTP 502)".
+        $transport = (new FakeTransport())->json(502, ['success' => false, 'message' => 'Hub rejected the pairing request']);
+
+        $error = $this->awaitError($this->clientWith($transport)->hubPair('https://hub.example'));
+
+        self::assertInstanceOf(ApiError::class, $error);
+        self::assertSame('Hub rejected the pairing request', $error->getMessage());
+        self::assertSame(502, $error->statusCode);
+    }
+
+    public function testHubPairFallsBackToTheErrorKeyOnA403(): void
+    {
+        $transport = (new FakeTransport())->json(403, ['success' => false, 'error' => 'Remote access is disabled on this server']);
+
+        $error = $this->awaitError($this->clientWith($transport)->hubPair('https://hub.example'));
+
+        self::assertSame('Remote access is disabled on this server', $error->getMessage());
+    }
+
+    public function testHubPairPropagatesAnAuthErrorUntouched(): void
+    {
+        $transport = (new FakeTransport())->json(401, ['error' => 'Unauthorized']);
+
+        $error = $this->awaitError($this->sessionExpiredClientWith($transport)->hubPair('https://hub.example'));
+
+        self::assertInstanceOf(\Phlix\Console\Api\AuthError::class, $error, 'session expiry stays distinguishable from a pairing failure');
+    }
+
+    public function testHubPollResolvesThePairedTuple(): void
+    {
+        $transport = (new FakeTransport())->json(200, [
+            'success' => true,
+            'paired' => true,
+            'serverId' => 'srv-9',
+            'token' => 'jwt-1',
+        ]);
+
+        $result = $this->await($this->clientWith($transport)->hubPoll('cl-1', 'https://hub.example'));
+
+        self::assertSame(['paired' => true, 'serverId' => 'srv-9'], $result);
+        self::assertSame('POST', $transport->requestAt(0)['method']);
+        self::assertStringContainsString('/api/v1/admin/remote/hub/poll', $transport->requestAt(0)['url']);
+        self::assertSame(
+            ['claimId' => 'cl-1', 'hubUrl' => 'https://hub.example'],
+            json_decode($transport->requestAt(0)['body'], true),
+        );
+    }
+
+    public function testHubPollSurfacesThePendingClaimAsAFriendlyApiError(): void
+    {
+        // A still-pending claim answers HTTP 200 with {success:false,message};
+        // decode() throws at the SAME status and the binder keeps the prose.
+        $transport = (new FakeTransport())->json(200, ['success' => false, 'message' => 'Claim is still pending.']);
+
+        $error = $this->awaitError($this->clientWith($transport)->hubPoll('cl-1', 'https://hub.example'));
+
+        self::assertInstanceOf(ApiError::class, $error);
+        self::assertSame('Claim is still pending.', $error->getMessage());
+        self::assertSame(200, $error->statusCode);
+    }
+
+    public function testMergePostsTheIdSetAndResolvesTheCounters(): void
+    {
+        $transport = (new FakeTransport())->json(200, ['moved' => 2, 'deleted' => 2]);
+
+        $counts = $this->await($this->clientWith($transport)->merge('m-1', ['m-2', 'm-3']));
+
+        self::assertSame(['moved' => 2, 'deleted' => 2], $counts);
+        self::assertSame('POST', $transport->requestAt(0)['method']);
+        self::assertStringContainsString('/api/v1/admin/media/merge', $transport->requestAt(0)['url']);
+        self::assertSame(
+            ['primary_id' => 'm-1', 'duplicate_ids' => ['m-2', 'm-3']],
+            json_decode($transport->requestAt(0)['body'], true),
+        );
+    }
+
+    public function testMergeSurfacesTheSameLibraryGuardOnA400(): void
+    {
+        $transport = (new FakeTransport())->json(400, ['error' => 'All merge items must be in the same library.']);
+
+        $error = $this->awaitError($this->clientWith($transport)->merge('m-1', ['m-9']));
+
+        self::assertInstanceOf(ApiError::class, $error);
+        self::assertSame('All merge items must be in the same library.', $error->getMessage());
+        self::assertSame(400, $error->statusCode);
+    }
+
+    public function testMergePropagatesAnAuthErrorUntouched(): void
+    {
+        $transport = (new FakeTransport())->json(401, ['error' => 'Unauthorized']);
+
+        $error = $this->awaitError($this->sessionExpiredClientWith($transport)->merge('m-1', ['m-2']));
+
+        self::assertInstanceOf(\Phlix\Console\Api\AuthError::class, $error);
+    }
+
+    public function testRestartServerPropagatesAnAuthErrorUntouched(): void
+    {
+        $transport = (new FakeTransport())->json(401, ['error' => 'Unauthorized']);
+
+        $error = $this->awaitError($this->sessionExpiredClientWith($transport)->restartServer());
+
+        self::assertInstanceOf(\Phlix\Console\Api\AuthError::class, $error);
+    }
+
+    public function testRestartServerSurfacesTheAdminGuardOnA403(): void
+    {
+        $transport = (new FakeTransport())->json(403, ['error' => 'Admin access required']);
+
+        $error = $this->awaitError($this->clientWith($transport)->restartServer());
+
+        self::assertInstanceOf(ApiError::class, $error);
+        self::assertSame('Admin access required', $error->getMessage());
+    }
+
     // ---- helpers -------------------------------------------------------
 
     private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
