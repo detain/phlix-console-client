@@ -99,6 +99,11 @@ return [
     'playlist.create_cancelled' => 'Création annulée.',
     'playlist.create_failed' => 'Impossible de créer la playlist.',
     'playlist.created' => 'Playlist « {name} » créée.',
+    'playlist.add_picker_title' => 'Ajouter un titre — choisissez dans la bibliothèque :',
+    'playlist.add_picker_hint' => '↑↓  choisir      ⏎  ajouter      Esc  annuler',
+    'playlist.add_empty_notice' => 'Aucun titre trouvé dans la bibliothèque de cette playlist.',
+    'playlist.add_load_failed' => 'Impossible de charger les titres à ajouter.',
+    'playlist.added' => 'Titre « {name} » ajouté à la playlist.',
 
     // ---- Player -------------------------------------------------------
     'player.hint_main' => 'Space ⏯  ←→ ±10s  [ ] vitesse  m mode',

@@ -99,6 +99,11 @@ return [
     'playlist.create_cancelled' => '作成をキャンセルしました。',
     'playlist.create_failed' => 'プレイリストを作成できませんでした。',
     'playlist.created' => 'プレイリスト「{name}」を作成しました。',
+    'playlist.add_picker_title' => 'タイトルを追加 — ライブラリから選択:',
+    'playlist.add_picker_hint' => '↑↓  選択      ⏎  追加      Esc  キャンセル',
+    'playlist.add_empty_notice' => 'このプレイリストのライブラリにタイトルが見つかりません。',
+    'playlist.add_load_failed' => '追加するタイトルを読み込めませんでした。',
+    'playlist.added' => '「{name}」をプレイリストに追加しました。',
 
     // ---- Player -------------------------------------------------------
     'player.hint_main' => 'Space ⏯  ←→ ±10s  [ ] 再生速度  m モード',

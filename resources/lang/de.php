@@ -99,6 +99,11 @@ return [
     'playlist.create_cancelled' => 'Erstellen abgebrochen.',
     'playlist.create_failed' => 'Die Playlist konnte nicht erstellt werden.',
     'playlist.created' => 'Playlist "{name}" erstellt.',
+    'playlist.add_picker_title' => 'Titel hinzufügen — aus der Bibliothek wählen:',
+    'playlist.add_picker_hint' => '↑↓  auswählen      ⏎  hinzufügen      Esc  abbrechen',
+    'playlist.add_empty_notice' => 'In der Bibliothek dieser Playlist wurden keine Titel gefunden.',
+    'playlist.add_load_failed' => 'Die hinzuzufügenden Titel konnten nicht geladen werden.',
+    'playlist.added' => 'Titel "{name}" zur Playlist hinzugefügt.',
 
     // ---- Player -------------------------------------------------------
     'player.hint_main' => 'Space ⏯  ←→ ±10s  [ ] Tempo  m Modus',

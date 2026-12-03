@@ -96,6 +96,11 @@ return [
     'playlist.create_cancelled' => 'Create cancelled.',
     'playlist.create_failed' => 'Could not create the playlist.',
     'playlist.created' => 'Playlist "{name}" created.',
+    'playlist.add_picker_title' => 'Add a title — choose from the library:',
+    'playlist.add_picker_hint' => '↑↓  choose      ⏎  add      Esc  cancel',
+    'playlist.add_empty_notice' => 'No titles found in this playlist library.',
+    'playlist.add_load_failed' => 'Could not load titles to add.',
+    'playlist.added' => 'Added "{name}" to the playlist.',
 
     // ---- Player -------------------------------------------------------
     // Fragments compose PlayerScreen's status-line hints: leading double

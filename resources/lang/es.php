@@ -99,6 +99,11 @@ return [
     'playlist.create_cancelled' => 'Creación cancelada.',
     'playlist.create_failed' => 'No se pudo crear la lista.',
     'playlist.created' => 'Lista "{name}" creada.',
+    'playlist.add_picker_title' => 'Añadir un título — elige de la biblioteca:',
+    'playlist.add_picker_hint' => '↑↓  elegir      ⏎  añadir      Esc  cancelar',
+    'playlist.add_empty_notice' => 'No se encontraron títulos en la biblioteca de esta lista.',
+    'playlist.add_load_failed' => 'No se pudieron cargar los títulos para añadir.',
+    'playlist.added' => 'Título "{name}" añadido a la lista.',
 
     // ---- Player -------------------------------------------------------
     'player.hint_main' => 'Space ⏯  ←→ ±10s  [ ] velocidad  m modo',

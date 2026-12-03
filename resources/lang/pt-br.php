@@ -104,6 +104,11 @@ return [
     'playlist.create_cancelled' => 'Criação cancelada.',
     'playlist.create_failed' => 'Não foi possível criar a playlist.',
     'playlist.created' => 'Playlist "{name}" criada.',
+    'playlist.add_picker_title' => 'Adicionar um título — escolha da biblioteca:',
+    'playlist.add_picker_hint' => '↑↓  escolher      ⏎  adicionar      Esc  cancelar',
+    'playlist.add_empty_notice' => 'Nenhum título encontrado na biblioteca desta playlist.',
+    'playlist.add_load_failed' => 'Não foi possível carregar os títulos para adicionar.',
+    'playlist.added' => 'Título "{name}" adicionado à playlist.',
 
     // ---- Player -------------------------------------------------------
     'player.hint_main' => 'Space ⏯  ←→ ±10s  [ ] velocidade  m modo',
