@@ -9,25 +9,41 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
-use Phlix\Console\Api\Dto\Library;
 use Phlix\Console\Ui\DisplayCells;
 
 /**
  * A destructive duplicate-merge action that has been armed and is awaiting a
  * typed confirmation on the AdminDuplicatesScreen's status line.
  * Immutable.
+ *
+ * The confirmation word is FIXED app text ('merge', the same law the restart
+ * screen obeys with 'restart') — never derived from server data
+ * [phlix-console-admin-004]. The old gate demanded a retyped copy of the
+ * primary item's name: a present-but-empty name made the armed gate
+ * self-confirming ('' === '' before a single keypress, so the destructive
+ * merge fired on the first printable key), a name that neutralised to
+ * nothing asked the operator to type a 36-char UUID, and a bidi/control
+ * name was literally untypeable. A fixed word is always typeable, always
+ * short, and honest about what it gates; the primary name survives as a
+ * display label only.
+ *
+ * The action no longer carries a fabricated Library value object
+ * [phlix-console-admin-046]: the merge rail is keyed by item ids and the
+ * completion copy is merge-flavoured, so nothing here needs a library DTO
+ * the caller would have to invent.
  */
 final readonly class DuplicatePendingAction
 {
+    /** The fixed word that confirms a merge — app text, never server data. */
+    public const CONFIRM_WORD = 'merge';
+
     /**
-     * @param Library                          $library   The library being acted on
-     * @param string                           $primaryId The id of the primary item (kept)
-     * @param string                           $primaryName The name of the primary item (for typed confirmation)
-     * @param list<string>                     $duplicateIds The ids of items to merge into primary
-     * @param string                           $typed     Accumulated typed characters
+     * @param string       $primaryId   The id of the primary item (kept)
+     * @param string       $primaryName The display name of the primary item (label only, never the gate)
+     * @param list<string> $duplicateIds The ids of items to merge into primary
+     * @param string       $typed       Accumulated typed characters
      */
     public function __construct(
-        public Library $library,
         public string $primaryId,
         public string $primaryName,
         public array $duplicateIds,
@@ -36,7 +52,9 @@ final readonly class DuplicatePendingAction
     }
 
     /**
-     * The confirm prompt text for the typed confirmation.
+     * The confirm prompt text for the typed confirmation. States plainly
+     * that the duplicates are deleted [phlix-console-admin-004], and quotes
+     * the magic word in the family's single-quote form [CU-030].
      */
     public function prompt(): string
     {
@@ -44,32 +62,58 @@ final readonly class DuplicatePendingAction
         $item = $this->primaryName === '' ? 'this item' : "'{$this->primaryName}'";
         $label = $count === 1 ? '1 item' : "{$count} items";
 
-        return "Merge {$label} into {$item}? Type '{$this->primaryName}' to confirm: " . $this->typed;
+        // The word is written inline as the family's single-quoted literal so
+        // the CU-030 source scanner sees an honest quoted token — it matches
+        // only `Type 'word' to confirm` adjacency and accepts no quoting via
+        // concatenation. The const is the runtime value; the literal here must
+        // equal it, pinned by PendingActionTest.
+        return "Merge {$label} into {$item}? The duplicates will be deleted. Type 'merge' to confirm: {$this->typed}";
     }
 
     /**
-     * Whether the typed confirmation matches the primary name exactly.
+     * Whether the typed buffer holds the confirmation word exactly. The
+     * non-empty guard is deliberate belt: an armed destructive gate must
+     * never confirm on an empty buffer, whatever the word becomes later.
      */
     public function isConfirmed(): bool
     {
-        return $this->typed === $this->primaryName;
+        return $this->typed !== '' && $this->typed === self::CONFIRM_WORD;
     }
 
     /**
-     * With an additional typed character.
+     * With an additional typed character, capped at the display-cell width
+     * of the fixed word [review console__screens-055]: codepoints let a
+     * wide-char paste bill more cells than the status line reserves, and the
+     * cell budget of the honest word is the only budget that matters.
      */
     public function withTyped(string $char): self
     {
         $next = $this->typed . $char;
-        // Cap at the display-cell width of the primary name to prevent
-        // unbounded growth [review console__screens-055]: codepoints let a
-        // wide-char paste bill more cells than the status line reserves, and
-        // an honest prefix never exceeds the target's own cell count, so the
-        // exact-match confirmation path stays intact.
-        if (DisplayCells::string($next) > DisplayCells::string($this->primaryName)) {
+        if (DisplayCells::string($next) > DisplayCells::string(self::CONFIRM_WORD)) {
             return $this;
         }
 
-        return new self($this->library, $this->primaryId, $this->primaryName, $this->duplicateIds, $next);
+        return new self($this->primaryId, $this->primaryName, $this->duplicateIds, $next);
+    }
+
+    /**
+     * Delete the last typed codepoint [phlix-console-admin-050]: a mistype
+     * used to freeze the buffer at the cap with Esc-cancel as the only
+     * recovery, punishing one wrong key on a destructive gate with a full
+     * re-arm. Codepoint cut with the encoding pinned [review
+     * console__shell-035], the same law the shell group's boxes follow.
+     */
+    public function withBackspace(): self
+    {
+        if ($this->typed === '') {
+            return $this;
+        }
+
+        return new self(
+            $this->primaryId,
+            $this->primaryName,
+            $this->duplicateIds,
+            mb_substr($this->typed, 0, mb_strlen($this->typed, 'UTF-8') - 1, 'UTF-8'),
+        );
     }
 }

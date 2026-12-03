@@ -1,0 +1,333 @@
+<?php
+
+/**
+ * [phlix-console-admin-004, High] The duplicate-merge confirmation gate:
+ * the word is a FIXED app token, never derived from server data, so an
+ * empty/control/neuter primary name can never arm a self-confirming gate;
+ * a degenerate group refuses to arm [admin-004], the action carries no
+ * fabricated Library [admin-046], backspace corrects a mistype instead of
+ * freezing the buffer [admin-050], and a successful merge refetches the
+ * groups so dead ids cannot be re-armed [admin-047].
+ *
+ * @copyright 2026 Joe Huss <detain@interserver.net>
+ * @license   MIT
+ */
+
+declare(strict_types=1);
+
+namespace Phlix\Console\Tests\Screen;
+
+use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\ApiClient;
+use Phlix\Console\Api\Dto\Admin\DuplicateGroup;
+use Phlix\Console\Api\Dto\Admin\DuplicateItem;
+use Phlix\Console\Msg\AdminDuplicatesLoadedMsg;
+use Phlix\Console\Screen\AdminDuplicatesScreen;
+use Phlix\Console\Screen\DuplicatePendingAction;
+use Phlix\Console\Tests\Api\FakeTransport;
+use PHPUnit\Framework\TestCase;
+use React\EventLoop\StreamSelectLoop;
+use SugarCraft\Core\KeyType;
+use SugarCraft\Core\Model;
+use SugarCraft\Core\Msg\KeyMsg;
+use SugarCraft\Core\Program;
+use SugarCraft\Core\ProgramOptions;
+use SugarCraft\Core\Util\Ansi;
+
+final class AdminDuplicatesScreenTest extends TestCase
+{
+    /**
+     * @param list<DuplicateGroup> $groups
+     */
+    private function loadedScreen(FakeTransport $transport, array $groups): AdminDuplicatesScreen
+    {
+        $screen = new AdminDuplicatesScreen(
+            new AdminClient(new ApiClient('https://srv', $transport)),
+            'l1',
+            100,
+            30,
+        );
+
+        [$ready] = $screen->update(new AdminDuplicatesLoadedMsg('l1', $groups));
+
+        /** @var AdminDuplicatesScreen $ready */
+        return $ready;
+    }
+
+    private function pending(AdminDuplicatesScreen $screen): ?DuplicatePendingAction
+    {
+        return (function (): ?DuplicatePendingAction {
+            return $this->pendingMerge;
+        })->call($screen);
+    }
+
+    /**
+     * Build groups from the wire row shape the server answers with.
+     *
+     * @param list<array{primary: array<string,mixed>, duplicates: list<array<string,mixed>>}> $rows
+     *
+     * @return list<DuplicateGroup>
+     */
+    private function wireGroups(array $rows): array
+    {
+        $groups = [];
+        foreach ($rows as $i => $row) {
+            $groups[] = DuplicateGroup::fromArray([
+                'canonical_key' => "k{$i}",
+                'type' => 'movie',
+                'library_id' => 'l1',
+                'primary' => $row['primary'],
+                'duplicates' => $row['duplicates'],
+            ]);
+        }
+
+        return $groups;
+    }
+
+    private function key(string $rune): KeyMsg
+    {
+        return new KeyMsg(KeyType::Char, $rune);
+    }
+
+    // ---- [admin-004] the gate never self-confirms on server data --------
+
+    public function testAnEmptyPrimaryNameDoesNotArmASelfConfirmingGate(): void
+    {
+        // Direct construction: name '' with a real id is the exact shape the
+        // old bug turned into a gate that fired on the FIRST printable key.
+        $group = new DuplicateGroup('k', 'movie', 'l1', new DuplicateItem('m1', ''), [new DuplicateItem('m2', 'd')]);
+        $screen = $this->loadedScreen(new FakeTransport(), [$group]);
+
+        [$opened] = $screen->update(new KeyMsg(KeyType::Enter));
+        [$armed, $closure] = $opened->update($this->key('m'));
+
+        self::assertNotNull($this->pending($armed), 'a named-id group with a blank display name still arms');
+        self::assertNull($closure);
+
+        // Every first keypress (including 'm', the word's own first letter)
+        // must merely type, never fire.
+        foreach (['z', 'm', 'q'] as $rune) {
+            [$s2, $fired] = $armed->update($this->key($rune));
+            self::assertNull($fired, "keypress '$rune' on an empty-named gate must not fire the merge");
+            self::assertNotSame('merge', $this->pending($s2)?->typed);
+        }
+
+        // The full fixed word still fires — the gate is alive, not neutered.
+        $word = $armed;
+        $firedClosure = null;
+        foreach (str_split('merge') as $rune) {
+            [$word, $firedClosure] = $word->update($this->key($rune));
+            if ($firedClosure !== null) {
+                break;
+            }
+        }
+        self::assertNotNull($firedClosure, 'typing the fixed word still fires the merge');
+        self::assertNull($this->pending($word), 'firing clears the armed action');
+    }
+
+    // ---- [admin-046 + admin-004] arm preconditions -----------------------
+
+    public function testADegenerateGroupRefusesToArm(): void
+    {
+        $noId = $this->wireGroups([['primary' => ['id' => ''], 'duplicates' => [['id' => 'm2', 'name' => 'd']]]]);
+        $screen = $this->loadedScreen(new FakeTransport(), $noId);
+
+        [$opened] = $screen->update(new KeyMsg(KeyType::Enter));
+        [$after, $closure] = $opened->update($this->key('m'));
+
+        self::assertNull($this->pending($after), 'a primary with no honest id cannot arm a merge');
+        self::assertNull($closure);
+
+        $noDups = $this->wireGroups([['primary' => ['id' => 'm1', 'name' => 'Film'], 'duplicates' => []]]);
+        $screen2 = $this->loadedScreen(new FakeTransport(), $noDups);
+        [$opened2] = $screen2->update(new KeyMsg(KeyType::Enter));
+        [$after2] = $opened2->update($this->key('m'));
+
+        self::assertNull($this->pending($after2), 'an empty duplicate list cannot arm a "merge" that deletes nothing');
+    }
+
+    public function testTheArmedActionCarriesNoLibraryValueObject(): void
+    {
+        // [admin-046] The fabricated 9-arg Library is gone: the constructor
+        // is id/name/ids/typed — nothing more.
+        $reflection = new \ReflectionClass(DuplicatePendingAction::class);
+        $params = array_map(
+            static fn (\ReflectionParameter $p): string => $p->getName(),
+            $reflection->getConstructor()->getParameters(),
+        );
+
+        self::assertSame(['primaryId', 'primaryName', 'duplicateIds', 'typed'], $params);
+    }
+
+    // ---- [admin-050] backspace through the screen ------------------------
+
+    public function testBackspaceCorrectsAMistypeThroughTheScreen(): void
+    {
+        $groups = $this->wireGroups([['primary' => ['id' => 'm1', 'name' => 'Film A'], 'duplicates' => [['id' => 'm2', 'name' => 'd']]]]);
+        $screen = $this->loadedScreen(new FakeTransport(), $groups);
+
+        [$opened] = $screen->update(new KeyMsg(KeyType::Enter));
+        [$armed] = $opened->update($this->key('m'));
+        [$typo] = $armed->update($this->key('m'));
+        [$typo] = $typo->update($this->key('x'));
+        self::assertSame('mx', $this->pending($typo)?->typed);
+
+        [$corrected, $fired] = $typo->update(new KeyMsg(KeyType::Backspace));
+        self::assertNull($fired);
+        self::assertSame('m', $this->pending($corrected)?->typed, 'backspace deletes one typed character');
+
+        $word = $corrected;
+        $closure = null;
+        foreach (['e', 'r', 'g', 'e'] as $rune) {
+            [$word, $closure] = $word->update($this->key($rune));
+        }
+        self::assertNotNull($closure, 'the corrected buffer fires the merge');
+    }
+
+    // ---- [admin-049] plain rows, no false cursor -------------------------
+
+    public function testTheSubViewListsDuplicatesAsPlainRowsWithNoHighlight(): void
+    {
+        $groups = $this->wireGroups([['primary' => ['id' => 'm1', 'name' => 'Film A'], 'duplicates' => [['id' => 'm2', 'name' => 'Dup Two']]]]);
+        $screen = $this->loadedScreen(new FakeTransport(), $groups);
+
+        [$opened] = $screen->update(new KeyMsg(KeyType::Enter));
+        $view = $opened->view();
+
+        self::assertMatchesRegularExpression('/││ {4}Dup Two/', Ansi::strip($view), 'the duplicate renders as a plain indented row');
+        self::assertStringNotContainsString("\x1b[7m", $view, 'nothing is selectable in the sub-view, so no reverse-video cursor may appear');
+    }
+
+    // ---- [admin-004 + admin-047] full rail through a real Program --------
+
+    private function driveMerge(FakeTransport $transport, string $word): Model
+    {
+        $screen = new AdminDuplicatesScreen(
+            new AdminClient(new ApiClient('https://srv', $transport)),
+            'l1',
+        );
+
+        $loop = new StreamSelectLoop();
+        $pair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP)
+            ?: throw new \RuntimeException('socket pair unavailable');
+        $program = new Program($screen, new ProgramOptions(
+            input: $pair[0],
+            output: fopen('php://memory', 'r+') ?: throw new \RuntimeException('memory stream unavailable'),
+            loop: $loop,
+            windowSize: ['cols' => 100, 'rows' => 30],
+        ));
+
+        // Init fetches the groups first; keys arrive after the list has landed.
+        $t = 0.05;
+        $loop->addTimer($t, static function () use ($program): void {
+            $program->send(new KeyMsg(KeyType::Enter));
+        });
+        $loop->addTimer($t + 0.05, static function () use ($program): void {
+            $program->send(new KeyMsg(KeyType::Char, 'm'));
+        });
+        foreach (str_split($word) as $i => $rune) {
+            $loop->addTimer($t + 0.10 + $i * 0.02, static function () use ($program, $rune): void {
+                $program->send(new KeyMsg(KeyType::Char, $rune));
+            });
+        }
+        $loop->addTimer(0.5, static fn () => $program->quit());
+
+        $final = $program->run();
+        fclose($pair[0]);
+        fclose($pair[1]);
+
+        return $final;
+    }
+
+    public function testATypedMergeWordPostsTheMergeThenRefetchesTheGroups(): void
+    {
+        $transport = new FakeTransport();
+        $transport->json(200, ['groups' => [['canonical_key' => 'k', 'type' => 'movie', 'library_id' => 'l1',
+            'primary' => ['id' => 'm1', 'name' => 'Film A'], 'duplicates' => [['id' => 'm2', 'name' => 'Dup Two']]]]]);
+        $transport->json(200, ['moved' => 1, 'deleted' => 1]);
+        $transport->json(200, ['groups' => []]); // the refetch: the group is gone
+
+        $final = $this->driveMerge($transport, 'merge');
+
+        self::assertSame(3, $transport->requestCount(), 'init fetch + merge POST + post-merge refetch GET');
+        $first = $transport->requestAt(0);
+        self::assertSame('GET', $first['method']);
+        self::assertStringContainsString('/duplicates', $first['url']);
+        $merge = $transport->lastRequest();
+        self::assertSame('GET', $merge['method'], 'the LAST request is the refetch [admin-047]');
+        self::assertStringContainsString('/duplicates', $merge['url']);
+        $posted = $transport->requestAt(1);
+        self::assertSame('POST', $posted['method']);
+        self::assertStringContainsString('/merge', $posted['url']);
+        $mergeBody = json_decode((string) $posted['body'], true);
+        self::assertSame('m1', $mergeBody['primary_id']);
+        self::assertSame(['m2'], $mergeBody['duplicate_ids']);
+
+        // The stale, re-armable group is gone from the landed list.
+        self::assertStringContainsString('No duplicate groups found.', Ansi::strip($final->view()));
+    }
+
+    public function testTheWrongWordNeverTouchesTheMergeRail(): void
+    {
+        $transport = new FakeTransport();
+        $transport->json(200, ['groups' => [['canonical_key' => 'k', 'type' => 'movie', 'library_id' => 'l1',
+            'primary' => ['id' => 'm1', 'name' => 'Film A'], 'duplicates' => [['id' => 'm2', 'name' => 'Dup Two']]]]]);
+        $transport->json(200, ['moved' => 1, 'deleted' => 1]);
+
+        $final = $this->driveMerge($transport, 'mrx');
+
+        self::assertSame(1, $transport->requestCount(), 'a wrong word must not POST the merge (nor refetch)');
+        self::assertStringContainsString("Type 'merge' to confirm", Ansi::strip($final->view()));
+    }
+
+    public function testBackspaceThroughTheProgramReopensTheBudget(): void
+    {
+        // 'merg' + junk x2 would cap-freeze without backspace; two backspaces
+        // then 'e' complete the word and fire.
+        $transport = new FakeTransport();
+        $transport->json(200, ['groups' => [['canonical_key' => 'k', 'type' => 'movie', 'library_id' => 'l1',
+            'primary' => ['id' => 'm1', 'name' => 'Film A'], 'duplicates' => [['id' => 'm2', 'name' => 'Dup Two']]]]]);
+        $transport->json(200, ['moved' => 1, 'deleted' => 1]);
+        $transport->json(200, ['groups' => []]);
+
+        $screen = new AdminDuplicatesScreen(
+            new AdminClient(new ApiClient('https://srv', $transport)),
+            'l1',
+        );
+        $loop = new StreamSelectLoop();
+        $pair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP)
+            ?: throw new \RuntimeException('socket pair unavailable');
+        $program = new Program($screen, new ProgramOptions(
+            input: $pair[0],
+            output: fopen('php://memory', 'r+') ?: throw new \RuntimeException('memory stream unavailable'),
+            loop: $loop,
+            windowSize: ['cols' => 100, 'rows' => 30],
+        ));
+
+        $script = [
+            [0.05, new KeyMsg(KeyType::Enter)],
+            [0.10, new KeyMsg(KeyType::Char, 'm')], // arms the gate (not buffer text)
+            [0.12, new KeyMsg(KeyType::Char, 'm')], // full word begins
+            [0.14, new KeyMsg(KeyType::Char, 'e')],
+            [0.16, new KeyMsg(KeyType::Char, 'r')],
+            [0.18, new KeyMsg(KeyType::Char, 'g')],
+            [0.20, new KeyMsg(KeyType::Char, 'x')], // mistype fills the 5-cell cap
+            [0.22, new KeyMsg(KeyType::Backspace)], // -> 'merg'
+            [0.24, new KeyMsg(KeyType::Char, 'e')], // completes 'merge' -> fires
+        ];
+        foreach ($script as [$at, $msg]) {
+            $loop->addTimer($at, static function () use ($program, $msg): void {
+                $program->send($msg);
+            });
+        }
+        $loop->addTimer(0.5, static fn () => $program->quit());
+
+        $final = $program->run();
+        fclose($pair[0]);
+        fclose($pair[1]);
+
+        self::assertSame(3, $transport->requestCount(), 'backspace-corrected word fires the merge and the refetch');
+        self::assertSame('POST', $transport->requestAt(1)['method']);
+        self::assertStringContainsString('No duplicate groups found.', Ansi::strip($final->view()));
+    }
+}

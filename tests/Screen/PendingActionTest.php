@@ -126,25 +126,109 @@ final class PendingActionTest extends TestCase
         );
     }
 
-    public function testDuplicateTypedConfirmCapIsThePrimaryNameCellWidth(): void
+    // [phlix-console-admin-004] The duplicate-merge gate no longer derives
+    // its word from server data: the cap budget is the FIXED app word
+    // 'merge' (5 cells), not the primary name. This pin used to bill the
+    // name 'ab' at 2 cells; rewriting it to the word budget keeps the
+    // console__screens-055 cell law honest about what it now guards.
+    public function testDuplicateTypedConfirmCapIsTheFixedWordCellWidth(): void
     {
-        $library = Library::fromArray(['id' => 'l1', 'name' => 'Films']);
-        $pending = (new DuplicatePendingAction($library, 'm1', 'ab', ['m2']))->withTyped("\u{1F44D}");
-        self::assertSame("\u{1F44D}", $pending->typed, 'one thumbs-up costs exactly the name budget (2 cells)');
+        $pending = (new DuplicatePendingAction('m1', 'ab', ['m2']))->withTyped("\u{1F44D}");
+        self::assertSame("\u{1F44D}", $pending->typed, 'one thumbs-up costs 2 cells of the 5-cell word budget');
 
-        $overshoot = $pending->withTyped("\u{1F44D}");
+        $overshoot = $pending->withTyped('上海'); // +4 cells: 2 codepoints, 6 total > 5 — refused
 
         self::assertSame(
             $pending->typed,
             $overshoot->typed,
-            'second thumbs-up: 2 codepoints (old cap passed) but 4 cells > 2 — refused'
+            'wide paste beyond the word budget is refused (cell law, not codepoint math)'
         );
         self::assertFalse($overshoot->isConfirmed());
 
-        $exact = (new DuplicatePendingAction($library, 'm1', 'ab', ['m2']))->withTyped('a')->withTyped('b');
+        $exact = new DuplicatePendingAction('m1', 'ab', ['m2']);
+        foreach (str_split('merge') as $rune) {
+            $exact = $exact->withTyped($rune);
+        }
         self::assertTrue(
             $exact->isConfirmed(),
-            'typing the honest name still confirms — the cap never cuts below the target'
+            'typing the fixed word confirms — the cap never cuts below the target'
         );
+    }
+
+    // [phlix-console-admin-004] The gate word is a fixed app token; the CU-030
+    // source scanner only recognises the inline single-quoted literal, so the
+    // const (runtime value) and the literal (scanner-visible value) must not
+    // drift apart — this pin reddens if either moves alone.
+    public function testTheFixedWordConstAndPromptLiteralAgree(): void
+    {
+        self::assertSame('merge', DuplicatePendingAction::CONFIRM_WORD);
+        self::assertStringContainsString(
+            "Type 'merge' to confirm",
+            (new DuplicatePendingAction('m1', 'Film A', ['m2']))->prompt()
+        );
+        self::assertMatchesRegularExpression(
+            "/Type '[^'\\n]{0,24}' to confirm/u",
+            (new DuplicatePendingAction('m1', '', ['m2']))->prompt(),
+            'the empty-name prompt still quotes the fixed word'
+        );
+    }
+
+    // [phlix-console-admin-004, High] The self-confirming bug: the word used
+    // to BE the primary name, so an empty name armed a gate whose typed===name
+    // held on an untouched buffer. The fixed word makes that shape inert —
+    // this pin reddens the moment the gate starts trusting server data again.
+    public function testAnEmptyPrimaryNameNeverArmsASelfConfirmingGate(): void
+    {
+        foreach (['', 'x', 'm', 'e', 'r'] as $char) {
+            $pending = (new DuplicatePendingAction('m1', '', ['m2']))->withTyped($char);
+
+            self::assertFalse(
+                $pending->isConfirmed(),
+                "first keypress '$char' on an empty-named group must not fire the destructive merge"
+            );
+        }
+
+        $full = (new DuplicatePendingAction('m1', '', ['m2']))
+            ->withTyped('m')->withTyped('e')->withTyped('r')->withTyped('g')->withTyped('e');
+        self::assertTrue($full->isConfirmed(), 'the full fixed word fires even when the name is empty');
+    }
+
+    // [phlix-console-admin-050] Mistype recovery: backspace deletes one
+    // pinned-encoding codepoint at a time, is a no-op on an empty buffer,
+    // and re-opening the budget lets the corrected word land.
+    public function testBackspaceEditsTheDuplicateConfirmBuffer(): void
+    {
+        $typo = (new DuplicatePendingAction('m1', 'Film', ['m2']))
+            ->withTyped('m')->withTyped('x')->withTyped('e');
+        self::assertSame('mxe', $typo->typed);
+        self::assertFalse($typo->isConfirmed());
+
+        $corrected = $typo->withBackspace()->withBackspace(); // 'mxe' -> 'mx' -> 'm'
+        self::assertSame('m', $corrected->typed);
+
+        $word = $corrected;
+        foreach (['e', 'r', 'g', 'e'] as $rune) {
+            $word = $word->withTyped($rune);
+        }
+        self::assertTrue($word->isConfirmed(), 'a corrected buffer still confirms');
+
+        self::assertSame('', $corrected->withBackspace()->typed, 'backspace on an empty buffer is a no-op');
+    }
+
+    // [phlix-console-admin-050] A backspace on a wide rune removes the whole
+    // cluster the operator sees, under the pinned-encoding codepoint law.
+    public function testBackspaceOnTheDuplicateBufferCutsByPinnedCodepoint(): void
+    {
+        // The cap bills cells, so 'merge' (5) fills the budget exactly and any
+        // wide tail is refused; 'mer'+花 (3+2) fits and backspace must remove
+        // the whole wide rune in one press.
+        $full = (new DuplicatePendingAction('m1', 'Film', ['m2']))->withTyped('merge');
+        self::assertSame('merge', $full->withTyped('花')->typed, 'wide rune past the 5-cell budget is refused');
+        self::assertTrue($full->isConfirmed());
+
+        $wide = (new DuplicatePendingAction('m1', 'Film', ['m2']))->withTyped('mer')->withTyped('花');
+        self::assertSame('mer花', $wide->typed, '3 cells + 2 cells = 5 cells — the exact budget fits');
+        self::assertFalse($wide->isConfirmed());
+        self::assertSame('mer', $wide->withBackspace()->typed, 'one press removes the whole wide rune');
     }
 }

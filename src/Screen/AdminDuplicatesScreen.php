@@ -16,6 +16,7 @@ use Phlix\Console\I18n\ExceptionSentences;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\AdminDuplicatesFailedMsg;
 use Phlix\Console\Msg\AdminDuplicatesLoadedMsg;
+use Phlix\Console\Msg\AdminMergeDoneMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShowToastMsg;
@@ -123,6 +124,16 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
         if ($msg instanceof AdminDuplicatesFailedMsg) {
             return [$this->withError($msg->message), null];
         }
+        if ($msg instanceof AdminMergeDoneMsg) {
+            // Success refetches the groups [phlix-console-admin-047]: the merge
+            // deleted duplicate rows server-side, so the stale list must not
+            // stay selectable for a re-merge of dead ids. The batched
+            // toast-then-fetch is the house pattern (AdminDlnaScreen).
+            return [$this, Cmd::batch(
+                Cmd::send(ShowToastMsg::success(sprintf('Merge complete: %d moved, %d deleted', $msg->moved, $msg->deleted))),
+                $this->fetchCmd(),
+            )];
+        }
 
         return [$this, null];
     }
@@ -204,6 +215,18 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
         if ($msg->type === KeyType::Escape) {
             return [$this->cancelMerge(), null];
         }
+        // Backspace edits the buffer instead of freezing it [phlix-console-
+        // admin-050]: one mistype used to leave Esc-cancel as the only way
+        // out of an armed destructive gate. Modifier-free only — chords are
+        // commands, not text (M-CONSOLE-65).
+        if ($msg->type === KeyType::Backspace && !$msg->ctrl && !$msg->alt) {
+            $action = $this->pendingMerge;
+            if ($action === null) {
+                return [$this, null];
+            }
+
+            return [$this->withPendingMerge($action->withBackspace()), null];
+        }
         // Modifier-free typing only [review console__tuispec, M-CONSOLE-65 / CONSOLIDATED M16]:
         // ctrl/alt combos carry commands, not text.
         if ($msg->type === KeyType::Char && $msg->rune !== '' && !$msg->ctrl && !$msg->alt) {
@@ -213,6 +236,9 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
             }
             $next = $action->withTyped($msg->rune);
             if ($next->isConfirmed()) {
+                // isConfirmed compares against the fixed app word, so an empty
+                // or untypeable primary name can never arm a self-confirming
+                // gate [phlix-console-admin-004].
                 return [$this->working(), $this->mergeCmd($action)];
             }
 
@@ -229,7 +255,7 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
         return Cmd::promise(fn (): \React\Promise\PromiseInterface => $this->admin->merge($action->primaryId, $action->duplicateIds)
             ->then(
                 /** @param array{moved: int, deleted: int} $result */
-                static fn (array $result): Msg => ShowToastMsg::success(sprintf('Merge complete: %d moved, %d deleted', $result['moved'], $result['deleted'])),
+                static fn (array $result): Msg => new AdminMergeDoneMsg($result['moved'], $result['deleted']),
                 static fn (\Throwable $e): Msg => $e instanceof AuthError
                     ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
                     : ShowToastMsg::error(ExceptionSentences::composed('Merge failed', $e, 'admin-duplicates')),
@@ -302,25 +328,25 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
             return [$this, null];
         }
         // Typed at the boundary (S-admin-22c): the DTO guarantees sanitized
-        // strings and a name that already fell back to its id, so the armed
-        // action needs no per-key archaeology here.
+        // strings and a name that already fell back to its id (Coerce::nstr
+        // on the raw value, the exact law the pre-DTO armMerge adopted), so
+        // the armed action needs no per-key archaeology here.
         $primaryId = $group->primary->id;
         $primaryName = $group->primary->name;
         $duplicateIds = $group->duplicateIds();
 
-        $library = new \Phlix\Console\Api\Dto\Library(
-            id: $this->libraryId,
-            name: '',
-            type: '',
-            paths: [],
-            options: [],
-            displayOrder: 0,
-            itemCount: 0,
-            createdAt: null,
-            updatedAt: null,
-        );
+        // Refuse to arm on a degenerate group [phlix-console-admin-004]: an
+        // item with no honest id cannot be a merge target, and an empty
+        // duplicate list arms a "merge" that deletes nothing — the gate
+        // would only train the operator to wave through confirmations.
+        if ($primaryId === '' || $duplicateIds === []) {
+            return [$this, null];
+        }
 
-        return [$this->withPendingMerge(new DuplicatePendingAction($library, $primaryId, $primaryName, $duplicateIds)), null];
+        // No fabricated Library [phlix-console-admin-046]: the action is
+        // keyed by ids alone, so the value object the old arm invented
+        // purely to satisfy the constructor is gone with it.
+        return [$this->withPendingMerge(new DuplicatePendingAction($primaryId, $primaryName, $duplicateIds)), null];
     }
 
     private function withPendingMerge(DuplicatePendingAction $action): self
@@ -449,23 +475,18 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
         $lines[] = '';
 
         if ($duplicates !== []) {
-            $rows = [];
+            // Plain rows, not a Table [phlix-console-admin-049]: nothing in
+            // this sub-view is selectable (only 'm' acts), and Table clamps
+            // a selected=-1 to 0, painting a false reverse-video highlight
+            // on the first duplicate. The whole-class selectable:false cure
+            // is routed upstream; the caller stops lying to the API here.
             foreach ($duplicates as $dup) {
                 $dupName = $dup->name;
                 if ($dupName === '') {
                     $dupName = '(unknown)';
                 }
-                $rows[] = [Truncate::withEllipsis($dupName, $this->cols - 8)];
+                $lines[] = '    ' . Truncate::withEllipsis($dupName, $this->cols - 8);
             }
-
-            $table = Table::render(
-                [['title' => 'Duplicate', 'width' => 0]],
-                $rows,
-                -1,
-                $this->cols - 4,
-                max(1, Chrome::bodyHeight($this->rows) - 7),
-            );
-            $lines[] = $table;
         }
 
         $lines[] = '';
