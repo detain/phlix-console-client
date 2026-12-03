@@ -253,7 +253,9 @@ final class DownloadService
      *
      * @param string $signedUrl The signed download URL
      * @param string $mediaId The media item ID (used for filename if not provided)
-     * @param callable|null $_onProgress Called with (bytesReceived, totalBytes) for progress updates (reserved for future use)
+     * @param callable|null $_onProgress Never invoked: the download is fire-and-forget and
+     *        terminal-notice-only by documented choice [step S-playback-37]. The parameter is
+     *        the deliberate seam should a progress stream ever be wired.
      * @return PromiseInterface<DownloadResult> Resolves with download result on success
      */
     /**

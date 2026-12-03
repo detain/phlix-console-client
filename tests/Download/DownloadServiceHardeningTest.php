@@ -167,6 +167,60 @@ final class DownloadServiceHardeningTest extends TestCase
         self::assertSame([$path], glob(self::SCRATCH_DIR . '/*') ?: [], 'no .tmp leftovers after rename');
     }
 
+    /**
+     * [step S-playback-37] The fire-and-forget half of the download contract
+     * docs/clients/console.md records: the transfer needs no observer while it
+     * runs. Here the whole body lands before anyone asks for the outcome (the
+     * caller navigated away), and the resolution is durable — a late observer
+     * still receives the completed DownloadResult with the bytes on disk. The
+     * progress seam never fires: terminal-notice-only is the documented shape,
+     * so the callback passed at the call site is inert by design.
+     */
+    public function testTransferCompletesWithoutAnyObserverAndNeverFiresTheProgressSeam(): void
+    {
+        $body = new ThroughStream();
+        $service = new DownloadService(
+            browser: $this->stubBrowser(resolve($this->response(
+                ['Content-Length' => '5', 'Content-Type' => 'video/mp4'],
+                $body,
+            ))),
+        );
+
+        $progressCalls = 0;
+
+        $promise = $service->download(
+            'https://srv.example/media/m1/show.mp4',
+            'm1',
+            static function () use (&$progressCalls): void {
+                $progressCalls++;
+            },
+        );
+
+        // The caller is gone while the bytes stream in and the file publishes.
+        $body->write('hello');
+        $body->end();
+
+        // Walking back later still finds a settled, durable terminal result.
+        $result = null;
+        $promise->then(static function (DownloadResult $r) use (&$result): void {
+            $result = $r;
+        });
+
+        self::assertInstanceOf(
+            DownloadResult::class,
+            $result,
+            'the transfer completes with nobody watching — fire-and-forget [S-playback-37]'
+        );
+        /** @var string $path */
+        $path = (string) $result->url;
+        self::assertSame('hello', file_get_contents($path), 'the bytes that landed unobserved are the file');
+        self::assertSame(
+            0,
+            $progressCalls,
+            'the progress seam never fires: terminal-notice-only is the documented choice [S-playback-37]'
+        );
+    }
+
     public function testADeclaredSizeAboveTheCeilingIsRefusedBeforeOpeningFiles(): void
     {
         $body = new ThroughStream();

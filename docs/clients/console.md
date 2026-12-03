@@ -680,7 +680,12 @@ server's web portal.
 
 On the media detail screen, `d` downloads the focused item to disk: the client
 requests a signed URL from the server and saves the file into the download
-directory, with progress and completion reported as toasts. Downloads are
+directory. The download is fire-and-forget by documented choice: while bytes
+are in flight the detail screen shows a busy marker and ignores further
+presses, exactly one toast reports the terminal result (completion or
+failure), and there is no progress stream and no cancel key — navigating away
+does not stop the transfer, which finishes into the download directory as if
+you had stayed. Downloads are
 private by construction — the directory is created `0700` and files land `0600`
 (a directory that already exists keeps its own permissions) — a hostile or
 broken response is bounded by a 64 GiB ceiling, and partial files are cleaned up

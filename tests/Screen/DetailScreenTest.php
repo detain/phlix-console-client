@@ -350,6 +350,92 @@ final class DetailScreenTest extends TestCase
     }
 
     /**
+     * [step S-playback-37] The documented choice is fire-and-forget: leaving the
+     * screen mid-transfer dispatches no cancel and does not strand the chain.
+     * Escape emits navigation only; the chain runs to its terminal despite the
+     * caller's absence; delivering that terminal after leaving still releases
+     * the busy marker and toasts. (The byte-completes-without-any-observer half
+     * of the contract is pinned at the service level in
+     * {@see \Phlix\Console\Tests\Download\DownloadServiceHardeningTest}.)
+     */
+    public function testNavigatingAwayMidDownloadCancelsNothingAndTheChainStillReachesTerminal(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->detailResponse())
+            ->json(200, ['url' => 'https://elsewhere.example/media/m1/show.mp4']);
+
+        $screen = $this->screenWith($transport);
+        $loadMsg = $this->runBatch($screen->init())[0];
+        self::assertInstanceOf(DetailLoadedMsg::class, $loadMsg);
+        $loaded = $screen->update($loadMsg)[0];
+
+        [$busy, $chainCmd] = $loaded->update(new KeyMsg(KeyType::Char, 'd'));
+        self::assertInstanceOf(\Closure::class, $chainCmd, 'the press dispatches the chain');
+        self::assertTrue($busy->isDownloadBusy());
+
+        // Walk away: the screen emits navigation and nothing else — there is no
+        // cancel instruction to emit, by design.
+        [$left, $navCmd] = $busy->update(new KeyMsg(KeyType::Escape));
+        self::assertInstanceOf(\Closure::class, $navCmd);
+        self::assertInstanceOf(
+            NavigateBackMsg::class,
+            $navCmd->__invoke(),
+            'Escape dispatches navigate-back only — the transfer is untouched [S-playback-37]'
+        );
+
+        // The chain reaches its terminal with no screen watching. The URL is
+        // outside the configured server, so the service's authority gate ends
+        // the transfer there — that rejection standing in as the terminal is
+        // the point: no cancellation path replaced it.
+        $msg = $this->runCmd($chainCmd);
+        self::assertInstanceOf(DownloadFailedMsg::class, $msg, 'the chain completes after the caller left');
+        self::assertSame('m1', $msg->mediaId);
+
+        [$after, $toast] = $left->update($msg);
+        self::assertFalse($after->isDownloadBusy(), 'the terminal still releases the marker after navigating away');
+        self::assertInstanceOf(\Closure::class, $toast, 'the terminal toast still fires');
+    }
+
+    /**
+     * [step S-playback-37] Shape pin: the delete-and-document branch of the
+     * design was taken — the progress-carrier trio is gone from src/ entirely
+     * and nothing references (let alone constructs) them. Resurrecting dead
+     * progress messages would re-break the finding this step closes; the
+     * terminal pair (DownloadCompleteMsg / DownloadFailedMsg) keeps its live
+     * emitters and arms.
+     */
+    public function testTheProgressMsgShapeStaysDeletedFromTheSourceTree(): void
+    {
+        foreach ([
+            'Phlix\\Console\\Msg\\DownloadStartedMsg',
+            'Phlix\\Console\\Msg\\DownloadProgressMsg',
+            'Phlix\\Console\\Msg\\DownloadAvailableMsg',
+        ] as $gone) {
+            self::assertFalse(
+                class_exists($gone),
+                $gone . ' must not exist again — the download UX is fire-and-forget [S-playback-37]'
+            );
+        }
+
+        $iterator = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(
+            __DIR__ . '/../../src',
+            \FilesystemIterator::SKIP_DOTS,
+        ));
+        $needle = 'Download(?:Started|Progress|Available)Msg';
+        foreach ($iterator as $file) {
+            /** @var \SplFileInfo $file */
+            if (! $file->isFile() || ! str_ends_with($file->getFilename(), '.php')) {
+                continue;
+            }
+            self::assertDoesNotMatchRegularExpression(
+                '~' . $needle . '~',
+                (string) file_get_contents($file->getPathname()),
+                $file->getPathname() . ' still references a deleted download-progress carrier [S-playback-37]'
+            );
+        }
+    }
+
+    /**
      * [review console-screens-023 r1: issue 1a] The signed-URL fetch leg —
      * downloadMedia() — had no rejection handler in the r1 commit: a
      * transport rejection (network down, 404, 5xx) escaped Cmd::promise,

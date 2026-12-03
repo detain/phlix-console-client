@@ -539,6 +539,11 @@ final class DetailScreen implements Breadcrumbed, Themed
             // Leaving tears down the art this screen tracked: the hero plus the
             // child-grid posters (targeted releases — other screens' placements
             // are untouched; cached card bytes re-place on the parent's next draw).
+            //
+            // An in-flight download is NOT cancelled here: fire-and-forget is the
+            // documented choice [step S-playback-37] — the transfer completes
+            // without an observer and its terminal message still releases the
+            // busy marker on delivery.
             if ($this->heroDigest !== null) {
                 $this->posters->release($this->heroDigest);
             }
@@ -650,7 +655,10 @@ final class DetailScreen implements Breadcrumbed, Themed
 
             // Get signed URL, then download the file. The UX is terminal-
             // toast-only: one visible state change at start (the busy marker
-            // below) and one toast at the end.
+            // below) and one toast at the end. That choice is fire-and-forget
+            // [step S-playback-37]: navigation away issues no cancel and the
+            // transfer completes without any observer — the docs' Downloads
+            // section records the shape, and DetailScreenTest pins it.
             //
             // Both legs of the chain carry rejection handlers [review
             // console-screens-023 r1: issue 1a]. The r1 commit handled only
@@ -674,7 +682,8 @@ final class DetailScreen implements Breadcrumbed, Themed
                         // per download (the DownloadCompleteMsg / DownloadFailedMsg
                         // results below). Streaming interim progress messages
                         // would require DownloadService callbacks wired into the
-                        // React event loop, which this client does not do.
+                        // React event loop, which this client does not do
+                        // [step S-playback-37].
                         null,
                     )->then(
                         function (\Phlix\Console\Download\DownloadResult $result) use ($mediaId): Msg {
