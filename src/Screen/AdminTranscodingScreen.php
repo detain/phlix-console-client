@@ -245,7 +245,7 @@ final class AdminTranscodingScreen implements Breadcrumbed, Themed
 
         return [
             $this->closeEdit()->working(),
-            $this->actionCmd($this->admin->updateToneMapping($mode, $preferHdr)),
+            $this->actionCmd(fn (): \React\Promise\PromiseInterface => $this->admin->updateToneMapping($mode, $preferHdr)),
         ];
     }
 
@@ -266,14 +266,15 @@ final class AdminTranscodingScreen implements Breadcrumbed, Themed
     // ---- post-action ---------------------------------------------------
 
     /**
-     * Fire the tone-mapping PUT and resolve the done/failed message.
+     * Fire the tone-mapping PUT and resolve the done/failed message. The
+     * mutation fires only when the command is dispatched.
      *
-     * @param \React\Promise\PromiseInterface<ToneMappingSettings> $promise
+     * @param \Closure(): \React\Promise\PromiseInterface<ToneMappingSettings> $mutation
      * @return \Closure
      */
-    private function actionCmd(\React\Promise\PromiseInterface $promise): \Closure
+    private function actionCmd(\Closure $mutation): \Closure
     {
-        return Cmd::promise(static fn () => $promise->then(
+        return Cmd::promise(static fn () => $mutation()->then(
             static function (ToneMappingSettings $s): Msg {
                 return new TranscodingActionDoneMsg('Tone-mapping settings updated');
             },

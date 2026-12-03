@@ -111,14 +111,15 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
     }
 
     /**
-     * Build the command for a fired action: the action's promise mapped to a
-     * done/failed Msg with the given success message.
+     * Build the command for a fired action: the mutation fires only when the
+     * command is dispatched, then maps to a done/failed Msg with the given
+     * success message.
      *
-     * @param PromiseInterface<mixed> $promise
+     * @param \Closure(): PromiseInterface<mixed> $mutation
      */
-    private function actionCmd(PromiseInterface $promise, string $success): \Closure
+    private function actionCmd(\Closure $mutation, string $success): \Closure
     {
-        return Cmd::promise(static fn () => $promise->then(
+        return Cmd::promise(static fn () => $mutation()->then(
             static fn (mixed $_): Msg => new AdminPluginActionDoneMsg($success),
             static fn (\Throwable $e): Msg => $e instanceof AuthError
                 ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
@@ -238,7 +239,7 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
     {
         if ($msg->type === KeyType::Char && $msg->rune === 'y') {
             return [$this->working(), $this->actionCmd(
-                $this->admin->uninstallPlugin($plugin->name),
+                fn (): PromiseInterface => $this->admin->uninstallPlugin($plugin->name),
                 "Plugin '{$plugin->name}' uninstalled",
             )];
         }
@@ -290,7 +291,7 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
             }
 
             return [$this->closeInstall()->working(), $this->actionCmd(
-                $this->admin->installPlugin($url),
+                fn (): PromiseInterface => $this->admin->installPlugin($url),
                 'Plugin installed',
             )];
         }
@@ -313,14 +314,14 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
     /** @return array{self, ?\Closure} */
     private function toggleEnable(Plugin $plugin): array
     {
-        $promise = $plugin->enabled
-            ? $this->admin->disablePlugin($plugin->name)
-            : $this->admin->enablePlugin($plugin->name);
+        $mutation = $plugin->enabled
+            ? fn (): PromiseInterface => $this->admin->disablePlugin($plugin->name)
+            : fn (): PromiseInterface => $this->admin->enablePlugin($plugin->name);
         $success = $plugin->enabled
             ? "Plugin '{$plugin->name}' disabled"
             : "Plugin '{$plugin->name}' enabled";
 
-        return [$this->working(), $this->actionCmd($promise, $success)];
+        return [$this->working(), $this->actionCmd($mutation, $success)];
     }
 
     /** @return array{self, ?\Closure} */

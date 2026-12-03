@@ -94,15 +94,16 @@ final class AdminDlnaScreen implements Breadcrumbed, Themed
     }
 
     /**
-     * Build the command for a fired start/stop action: the action's promise
-     * mapped to a done/failed Msg. On rejection the friendly server `message`
-     * (re-surfaced by the client) is toasted.
+     * Build the command for a fired start/stop action: the mutation fires
+     * only when the command is dispatched, then maps to a done/failed Msg.
+     * On rejection the friendly server `message` (re-surfaced by the client)
+     * is toasted.
      *
-     * @param PromiseInterface<string> $promise
+     * @param \Closure(): PromiseInterface<string> $mutation
      */
-    private function actionCmd(PromiseInterface $promise): \Closure
+    private function actionCmd(\Closure $mutation): \Closure
     {
-        return Cmd::promise(static fn () => $promise->then(
+        return Cmd::promise(static fn () => $mutation()->then(
             static fn (string $message): Msg => new AdminDlnaActionDoneMsg($message),
             static fn (\Throwable $e): Msg => $e instanceof AuthError
                 ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
@@ -175,10 +176,10 @@ final class AdminDlnaScreen implements Breadcrumbed, Themed
         // `s` starts only when not running; `t` stops only when running. The
         // server enforces this too, but gating the keys keeps the controls honest.
         if ($rune === 's' && !$status->running) {
-            return [$this->working(), $this->actionCmd($this->admin->startDlna())];
+            return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->startDlna())];
         }
         if ($rune === 't' && $status->running) {
-            return [$this->working(), $this->actionCmd($this->admin->stopDlna())];
+            return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->stopDlna())];
         }
 
         return [$this, null];

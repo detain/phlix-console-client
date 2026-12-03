@@ -124,15 +124,16 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput,
     }
 
     /**
-     * Build the command for a fired PUT: the update promise mapped to a
-     * done/failed Msg (the server `message` on success, the server `error` on
-     * failure, a session expiry on auth).
+     * Build the command for a fired PUT: the mutation fires only when the
+     * command is dispatched, then maps to a done/failed Msg (the server
+     * `message` on success, the server `error` on failure, a session expiry on
+     * auth).
      *
-     * @param PromiseInterface<string> $promise
+     * @param \Closure(): PromiseInterface<string> $mutation
      */
-    private function actionCmd(PromiseInterface $promise): \Closure
+    private function actionCmd(\Closure $mutation): \Closure
     {
-        return Cmd::promise(static fn () => $promise->then(
+        return Cmd::promise(static fn () => $mutation()->then(
             static fn (string $message): Msg => new AdminSettingActionDoneMsg($message === '' ? 'Settings updated' : $message),
             static fn (\Throwable $e): Msg => $e instanceof AuthError
                 ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
@@ -235,7 +236,7 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput,
             return [$this, null];
         }
         if ($setting->isBool()) {
-            return [$this->working(), $this->actionCmd($this->admin->updateServerSetting($setting->key, !$setting->boolValue()))];
+            return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->updateServerSetting($setting->key, !$setting->boolValue()))];
         }
 
         return [$this->openEdit($setting), null];
@@ -285,7 +286,7 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput,
 
         [$coerced] = $value;
 
-        return [$this->closeEdit()->working(), $this->actionCmd($this->admin->updateServerSetting($setting->key, $coerced))];
+        return [$this->closeEdit()->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->updateServerSetting($setting->key, $coerced))];
     }
 
     /**

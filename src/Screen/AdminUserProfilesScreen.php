@@ -138,15 +138,16 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
     }
 
     /**
-     * Map a profile-action promise to the shared done / failed flow (toast +
+     * Map a profile-action mutation to the shared done / failed flow (toast +
      * refetch on success; the server `error` toasted on failure; an auth failure
-     * to a session expiry).
+     * to a session expiry). The mutation fires only when the command is
+     * dispatched.
      *
-     * @param PromiseInterface<string> $promise
+     * @param \Closure(): PromiseInterface<string> $mutation
      */
-    private function actionCmd(PromiseInterface $promise, string $fallback): \Closure
+    private function actionCmd(\Closure $mutation, string $fallback): \Closure
     {
-        return Cmd::promise(static fn () => $promise->then(
+        return Cmd::promise(static fn () => $mutation()->then(
             static fn (string $message): Msg => new AdminProfileActionDoneMsg($message === '' ? $fallback : $message),
             static fn (\Throwable $e): Msg => $e instanceof AuthError
                 ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
@@ -274,8 +275,8 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
     {
         if ($msg->type === KeyType::Char && $msg->rune === 'y') {
             return $action === self::ACTION_DELETE
-                ? [$this->working(), $this->actionCmd($this->admin->deleteProfile($profile->id), 'Profile deleted')]
-                : [$this->working(), $this->actionCmd($this->admin->clearProfilePin($profile->id), 'PIN cleared')];
+                ? [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->deleteProfile($profile->id), 'Profile deleted')]
+                : [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->clearProfilePin($profile->id), 'PIN cleared')];
         }
         if ($msg->type === KeyType::Escape || ($msg->type === KeyType::Char && $msg->rune === 'n')) {
             return [$this->cancelPending(), null];
@@ -330,7 +331,7 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
         }
 
         return [$this->closeForm()->working(), $this->actionCmd(
-            $this->admin->createProfile($this->userId, $name, $rating),
+            fn (): PromiseInterface => $this->admin->createProfile($this->userId, $name, $rating),
             'Profile created',
         )];
     }
@@ -357,7 +358,7 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
         }
 
         return [$this->closeForm()->working(), $this->actionCmd(
-            $this->admin->updateProfile($profile->id, $newName, $newRating),
+            fn (): PromiseInterface => $this->admin->updateProfile($profile->id, $newName, $newRating),
             'Profile updated',
         )];
     }
@@ -461,7 +462,7 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
         }
 
         return [$this->closePin()->working(), $this->actionCmd(
-            $this->admin->setProfilePin($profile->id, $pin),
+            fn (): PromiseInterface => $this->admin->setProfilePin($profile->id, $pin),
             'PIN updated',
         )];
     }

@@ -208,16 +208,17 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
     }
 
     /**
-     * Build the command for a fired action: the promise mapped to a done/failed
-     * Msg. [review phlix-console-admin-030] the server's own prose rides first —
+     * Build the command for a fired action: the mutation fires only when the
+     * command is dispatched, then maps to a done/failed Msg. [review
+     * phlix-console-admin-030] the server's own prose rides first —
      * $fallback (a curated verb+object sentence) is admitted ONLY when the
      * action resolves no text of its own (silent or a non-string DTO).
      *
-     * @param PromiseInterface<mixed> $promise
+     * @param \Closure(): PromiseInterface<mixed> $mutation
      */
-    private function actionCmd(PromiseInterface $promise, string $fallback): \Closure
+    private function actionCmd(\Closure $mutation, string $fallback): \Closure
     {
-        return Cmd::promise(static fn (): PromiseInterface => $promise->then(
+        return Cmd::promise(static fn (): PromiseInterface => $mutation()->then(
             static fn (mixed $resolved): Msg => new AdminLiveTvActionDoneMsg(
                 is_string($resolved) && $resolved !== '' ? $resolved : $fallback,
             ),
@@ -377,14 +378,14 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
     private function tunerAction(string $rune): array
     {
         if ($rune === 's') {
-            return [$this->working(), $this->actionCmd($this->admin->scanTuners(), 'Tuners rescanned')];
+            return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->scanTuners(), 'Tuners rescanned')];
         }
         $tuner = $this->selectedTuner();
         if ($tuner === null) {
             return [$this, null];
         }
         if ($rune === 'e') {
-            return [$this->working(), $this->actionCmd($this->admin->setTunerEnabled($tuner->id, !$tuner->enabled), $tuner->enabled ? 'Tuner disabled' : 'Tuner enabled')];
+            return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->setTunerEnabled($tuner->id, !$tuner->enabled), $tuner->enabled ? 'Tuner disabled' : 'Tuner enabled')];
         }
         if ($rune === 'E') {
             return [$this->openRename(self::EDIT_TUNER, $tuner->id, $tuner->name), null];
@@ -404,7 +405,7 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
             return [$this, null];
         }
         if ($rune === 'e') {
-            return [$this->working(), $this->actionCmd($this->admin->setChannelEnabled($channel->id, !$channel->enabled), $channel->enabled ? 'Channel disabled' : 'Channel enabled')];
+            return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->setChannelEnabled($channel->id, !$channel->enabled), $channel->enabled ? 'Channel disabled' : 'Channel enabled')];
         }
         if ($rune === 'E') {
             return [$this->openRename(self::EDIT_CHANNEL, $channel->id, $channel->name), null];
@@ -492,7 +493,7 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
                 default => 'Series rule deleted',
             };
 
-            return [$this->working(), $this->actionCmd($this->deletePromise($id), $sentence)];
+            return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->deletePromise($id), $sentence)];
         }
         if ($msg->type === KeyType::Escape || ($msg->type === KeyType::Char && $msg->rune === 'n')) {
             return [$this->cancelPending(), null];
@@ -515,7 +516,7 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
     private function handleCreateConfirmKey(KeyMsg $msg, LiveTvPendingCreate $pending): array
     {
         if ($msg->type === KeyType::Char && $msg->rune === 'y') {
-            return [$this->working(), $this->actionCmd($this->createPromise($pending), $pending->kind === LiveTvPendingCreate::SERIES ? 'Series rule created' : 'Recording scheduled')];
+            return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->createPromise($pending), $pending->kind === LiveTvPendingCreate::SERIES ? 'Series rule created' : 'Recording scheduled')];
         }
         if ($msg->type === KeyType::Escape || ($msg->type === KeyType::Char && $msg->rune === 'n')) {
             return [$this->cancelPending(), null];
@@ -584,7 +585,7 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
         $id = $edit->targetId;
 
         if ($edit->kind === self::EDIT_RULE) {
-            return [$this->closeForm()->working(), $this->actionCmd($this->admin->updateSeriesRule(
+            return [$this->closeForm()->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->updateSeriesRule(
                 $id,
                 self::nonBlank($form->getString('title')),
                 self::optionalInt($form->getString('priority')),
@@ -596,9 +597,10 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
         }
 
         $name = trim($form->getString('name'));
-        $promise = $edit->kind === self::EDIT_TUNER ? $this->admin->renameTuner($id, $name) : $this->admin->renameChannel($id, $name);
 
-        return [$this->closeForm()->working(), $this->actionCmd($promise, $edit->kind === self::EDIT_TUNER ? 'Tuner renamed' : 'Channel renamed')];
+        return [$this->closeForm()->working(), $this->actionCmd(fn (): PromiseInterface => $edit->kind === self::EDIT_TUNER
+            ? $this->admin->renameTuner($id, $name)
+            : $this->admin->renameChannel($id, $name), $edit->kind === self::EDIT_TUNER ? 'Tuner renamed' : 'Channel renamed')];
     }
 
     private function buildRenameForm(string $name): Form

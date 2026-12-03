@@ -230,16 +230,17 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
     }
 
     /**
-     * Build the command for a fired action: the action's promise mapped to a
-     * done/failed Msg with the given success message. On success, the browse
+     * Build the command for a fired action: the mutation fires only when the
+     * command is dispatched, then maps to a done/failed Msg with the given
+     * success message. On success, the browse
      * caches (LibrariesStore + MediaStore) are invalidated so the user sees
      * fresh data when they navigate back.
      *
-     * @param PromiseInterface<string> $promise
+     * @param \Closure(): PromiseInterface<string> $mutation
      */
-    private function actionCmd(PromiseInterface $promise): \Closure
+    private function actionCmd(\Closure $mutation): \Closure
     {
-        return Cmd::promise(fn () => $promise->then(
+        return Cmd::promise(fn () => $mutation()->then(
             function (string $message): Msg {
                 // Invalidate browse caches so navigating back shows fresh data.
                 $this->librariesStore->invalidate();
@@ -381,8 +382,8 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
             'A' => [$this->armLibraryAction('clear-artwork', $library), null],
             'D' => [$this->armLibraryAction('delete-all', $library), null],
             // Existing scan actions
-            's' => [$this->working(), $this->actionCmd($this->admin->scanLibrary($library->id))],
-            'm' => [$this->working(), $this->actionCmd($this->admin->matchLibraryMetadata($library->id))],
+            's' => [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->scanLibrary($library->id))],
+            'm' => [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->matchLibraryMetadata($library->id))],
             'R' => [$this->arm($library), null],
             default => [$this, null],
         };
@@ -392,7 +393,7 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
     private function handleRescanConfirmKey(KeyMsg $msg, Library $library): array
     {
         if ($msg->type === KeyType::Char && $msg->rune === 'y') {
-            return [$this->working(), $this->actionCmd($this->admin->rescanLibrary($library->id))];
+            return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->rescanLibrary($library->id))];
         }
         if ($msg->type === KeyType::Escape || ($msg->type === KeyType::Char && $msg->rune === 'n')) {
             return [$this->cancelPending(), null];
@@ -423,7 +424,7 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
                 $next = $action->withTyped($msg->rune);
                 if ($next->typed === 'delete') {
                     // Confirmed! Execute delete-all
-                    return [$this->working(), $this->actionCmd($this->admin->deleteAllLibraryItems($action->library->id))];
+                    return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->deleteAllLibraryItems($action->library->id))];
                 }
 
                 return [$this->withPendingLibraryAction($next), null];
@@ -437,15 +438,13 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
 
         // y/n confirmation for other destructive actions
         if ($msg->type === KeyType::Char && $msg->rune === 'y') {
-            $promise = match ($action->action) {
+            return [$this->working(), $this->actionCmd(fn (): PromiseInterface => match ($action->action) {
                 'delete' => $this->admin->deleteLibrary($action->library->id),
                 'prune' => $this->admin->pruneLibrary($action->library->id),
                 'clear-metadata' => $this->admin->clearMetadata($action->library->id),
                 'clear-artwork' => $this->admin->clearArtwork($action->library->id),
                 default => throw new \LogicException('Unknown action: ' . $action->action),
-            };
-
-            return [$this->working(), $this->actionCmd($promise)];
+            })];
         }
         if ($msg->type === KeyType::Escape || ($msg->type === KeyType::Char && $msg->rune === 'n')) {
             return [$this->cancelPendingLibraryAction(), null];
@@ -934,9 +933,7 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
 
         // Create or update
         if ($this->formMode === 'create') {
-            $promise = $this->admin->createLibrary($name, $type, [$path]);
-
-            return [$this->closeForm(), $this->actionCmd($promise)];
+            return [$this->closeForm(), $this->actionCmd(fn (): PromiseInterface => $this->admin->createLibrary($name, $type, [$path]))];
         }
 
         // Update mode
@@ -944,13 +941,11 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
             return [$this->closeForm(), Cmd::send(ShowToastMsg::error('No library selected for update.'))];
         }
 
-        $promise = $this->admin->updateLibrary($this->formLibrary->id, [
+        return [$this->closeForm(), $this->actionCmd(fn (): PromiseInterface => $this->admin->updateLibrary($this->formLibrary->id, [
             'name' => $name,
             'type' => $type,
             'paths' => [$path],
-        ]);
-
-        return [$this->closeForm(), $this->actionCmd($promise)];
+        ]))];
     }
 
     /** Bump the poll epoch so any in-flight tick / late status is stranded on exit. */

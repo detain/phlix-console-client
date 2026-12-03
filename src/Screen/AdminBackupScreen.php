@@ -136,14 +136,15 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
     }
 
     /**
-     * Build the command for a fired action: the action's promise mapped to a
-     * done/failed Msg with the given success message (the server's own message).
+     * Build the command for a fired action: the mutation fires only when the
+     * command is dispatched, then maps to a done/failed Msg with the given
+     * success message (the server's own message).
      *
-     * @param PromiseInterface<string> $promise
+     * @param \Closure(): PromiseInterface<string> $mutation
      */
-    private function actionCmd(PromiseInterface $promise, string $fallback): \Closure
+    private function actionCmd(\Closure $mutation, string $fallback): \Closure
     {
-        return Cmd::promise(static fn () => $promise->then(
+        return Cmd::promise(static fn () => $mutation()->then(
             static fn (string $message): Msg => new AdminBackupActionDoneMsg($message === '' ? $fallback : $message),
             static fn (\Throwable $e): Msg => $e instanceof AuthError
                 ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
@@ -324,7 +325,7 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
             $label = trim($next->getString('label'));
 
             return [$this->closeLabel()->working(), $this->actionCmd(
-                $this->admin->createBackup($label === '' ? null : $label),
+                fn (): PromiseInterface => $this->admin->createBackup($label === '' ? null : $label),
                 'Backup created',
             )];
         }
@@ -412,13 +413,13 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
     private function fire(BackupPendingAction $pending): array
     {
         $id = $pending->backup->id;
-        [$promise, $fallback] = match ($pending->action) {
-            self::ACTION_DELETE => [$this->admin->deleteBackup($id), 'Backup deleted'],
-            self::ACTION_RESTORE => [$this->admin->restoreBackup($id), 'Backup restored'],
-            default => [$this->admin->uploadBackupToS3($id), 'Backup uploaded to S3'],
+        [$mutation, $fallback] = match ($pending->action) {
+            self::ACTION_DELETE => [fn (): PromiseInterface => $this->admin->deleteBackup($id), 'Backup deleted'],
+            self::ACTION_RESTORE => [fn (): PromiseInterface => $this->admin->restoreBackup($id), 'Backup restored'],
+            default => [fn (): PromiseInterface => $this->admin->uploadBackupToS3($id), 'Backup uploaded to S3'],
         };
 
-        return [$this->working(), $this->actionCmd($promise, $fallback)];
+        return [$this->working(), $this->actionCmd($mutation, $fallback)];
     }
 
     /** @return array{self, ?\Closure} */

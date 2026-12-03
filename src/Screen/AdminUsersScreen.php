@@ -175,19 +175,19 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
     }
 
     /**
-     * Build the command for a fired action: the action's promise mapped to a
-     * done/failed Msg. A reset-password resolves the new password (revealed); the
-     * others resolve the server message.
+     * Build the command for a fired action: the action's mutation fires only
+     * when the command is dispatched, then maps to a done/failed Msg. A
+     * reset-password resolves the new password (revealed); the others resolve
+     * the server message.
      */
     private function actionCmd(string $action, AdminUser $user): \Closure
     {
-        $promise = $this->actionPromise($action, $user);
         $name = $user->label();
         $isReset = $action === 'reset-password';
 
         // [review phlix-console-admin-030] the server's own prose rides first;
         // the curated verb+object sentence is admitted ONLY on a silent reply.
-        return Cmd::promise(fn () => $promise->then(
+        return Cmd::promise(fn () => $this->actionPromise($action, $user)->then(
             function (string $result) use ($isReset, $name, $action): Msg {
                 if ($isReset) {
                     // [review phlix-console-admin-035] an empty success payload

@@ -173,15 +173,16 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     }
 
     /**
-     * Build the command for a fired action: the action's promise mapped to a
-     * done/failed Msg. On rejection the friendly server `message` (re-surfaced by
-     * the client) is toasted; an auth failure becomes a session expiry.
+     * Build the command for a fired action: the mutation fires only when the
+     * command is dispatched, then maps to a done/failed Msg. On rejection the
+     * friendly server `message` (re-surfaced by the client) is toasted; an auth
+     * failure becomes a session expiry.
      *
-     * @param PromiseInterface<string> $promise
+     * @param \Closure(): PromiseInterface<string> $mutation
      */
-    private function actionCmd(PromiseInterface $promise): \Closure
+    private function actionCmd(\Closure $mutation): \Closure
     {
-        return Cmd::promise(static fn () => $promise->then(
+        return Cmd::promise(static fn () => $mutation()->then(
             static fn (string $message): Msg => new AdminRemoteActionDoneMsg($message),
             static fn (\Throwable $e): Msg => $e instanceof AuthError
                 ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
@@ -363,7 +364,7 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     private function subdomainAction(string $rune, RemoteAccessStatus $status): array
     {
         if ($rune === 'c' && !$status->subdomain->claimed) {
-            return [$this->working(), $this->actionCmd($this->admin->subdomainClaim())];
+            return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->subdomainClaim())];
         }
         if ($rune === 'x' && $status->subdomain->claimed) {
             return [$this->armConfirm('release'), null];
@@ -376,13 +377,13 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     private function relayAction(string $rune): array
     {
         if ($rune === 'e') {
-            return [$this->working(), $this->actionCmd($this->admin->relayEnable())];
+            return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->relayEnable())];
         }
         if ($rune === 'd') {
-            return [$this->working(), $this->actionCmd($this->admin->relayDisable())];
+            return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->relayDisable())];
         }
         if ($rune === 'p') {
-            return [$this->working(), $this->actionCmd($this->admin->relayPing())];
+            return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->relayPing())];
         }
 
         return [$this, null];
@@ -392,10 +393,10 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     private function portForwardAction(string $rune): array
     {
         if ($rune === 'e') {
-            return [$this->working(), $this->actionCmd($this->admin->portForwardEnable())];
+            return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->portForwardEnable())];
         }
         if ($rune === 'd') {
-            return [$this->working(), $this->actionCmd($this->admin->portForwardDisable())];
+            return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->portForwardDisable())];
         }
         // `c` opens the read-only candidates sub-view (panel-scoped: `c` only means
         // "claim" on the Subdomain panel, never here).
@@ -414,11 +415,11 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     private function handleConfirmKey(KeyMsg $msg, string $confirm): array
     {
         if ($msg->type === KeyType::Char && $msg->rune === 'y') {
-            $promise = $confirm === 'unenroll'
-                ? $this->admin->hubUnenroll()
-                : $this->admin->subdomainRelease();
+            $mutation = $confirm === 'unenroll'
+                ? fn (): PromiseInterface => $this->admin->hubUnenroll()
+                : fn (): PromiseInterface => $this->admin->subdomainRelease();
 
-            return [$this->disarmAndWork(), $this->actionCmd($promise)];
+            return [$this->disarmAndWork(), $this->actionCmd($mutation)];
         }
 
         // n / Esc / anything else cancels — no request issued.

@@ -123,14 +123,15 @@ final class AdminPluginCatalogScreen implements Breadcrumbed, Themed, HostsTextI
     }
 
     /**
-     * Build the command for a fired action: the action's promise mapped to a
-     * done/failed Msg with the given success message.
+     * Build the command for a fired action: the mutation fires only when the
+     * command is dispatched, then maps to a done/failed Msg with the given
+     * success message.
      *
-     * @param PromiseInterface<mixed> $promise
+     * @param \Closure(): PromiseInterface<mixed> $mutation
      */
-    private function actionCmd(PromiseInterface $promise, string $success): \Closure
+    private function actionCmd(\Closure $mutation, string $success): \Closure
     {
-        return Cmd::promise(static fn () => $promise->then(
+        return Cmd::promise(static fn () => $mutation()->then(
             static fn (mixed $_): Msg => new AdminPluginCatalogActionDoneMsg($success),
             static fn (\Throwable $e): Msg => $e instanceof AuthError
                 ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
@@ -285,7 +286,7 @@ final class AdminPluginCatalogScreen implements Breadcrumbed, Themed, HostsTextI
     {
         if ($msg->type === KeyType::Char && $msg->rune === 'y') {
             return [$this->working(), $this->actionCmd(
-                $this->admin->installPlugin($entry->repo),
+                fn (): PromiseInterface => $this->admin->installPlugin($entry->repo),
                 "Installing '{$entry->displayTitle()}'",
             )];
         }
@@ -301,7 +302,7 @@ final class AdminPluginCatalogScreen implements Breadcrumbed, Themed, HostsTextI
     {
         if ($msg->type === KeyType::Char && $msg->rune === 'y') {
             return [$this->working(), $this->actionCmd(
-                $this->admin->removeCatalogSource($source),
+                fn (): PromiseInterface => $this->admin->removeCatalogSource($source),
                 "Removed source {$source}",
             )];
         }
@@ -341,7 +342,7 @@ final class AdminPluginCatalogScreen implements Breadcrumbed, Themed, HostsTextI
             }
 
             return [$this->closeAddSource()->working(), $this->actionCmd(
-                $this->admin->addCatalogSource($url),
+                fn (): PromiseInterface => $this->admin->addCatalogSource($url),
                 "Added source {$url}",
             )];
         }
