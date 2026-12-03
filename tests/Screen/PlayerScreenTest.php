@@ -10,6 +10,8 @@ use Phlix\Console\Api\Dto\MediaItem;
 use Phlix\Console\Api\Dto\MediaPage;
 use Phlix\Console\Api\Dto\TranscodeJob;
 use Phlix\Console\Api\MediaQuery;
+use Phlix\Console\Api\SyncPlay\Framing;
+use Phlix\Console\Api\SyncPlay\Messages;
 use Phlix\Console\Api\SyncPlay\SyncPlayService;
 use Phlix\Console\Api\Transport;
 use Phlix\Console\Msg\NavigateBackMsg;
@@ -27,7 +29,9 @@ use Phlix\Console\Msg\TranscodeStartedMsg;
 use Phlix\Console\Msg\TranscodeStatusMsg;
 use Phlix\Console\Msg\UpNextTickMsg;
 use Phlix\Console\Screen\PlayerScreen;
+use Phlix\Console\Tests\Api\FakeClockLoop;
 use Phlix\Console\Tests\Api\FakeTransport;
+use Phlix\Console\Tests\Api\RecordingConnection;
 use Phlix\Console\Tests\Support\FakeDecoder;
 use Phlix\Console\Ui\DisplayCells;
 use PHPUnit\Framework\TestCase;
@@ -46,6 +50,7 @@ use SugarCraft\Video\Decode\RgbFrame;
 use SugarCraft\Video\Msg\ResizeRebuildMsg;
 use SugarCraft\Video\Msg\TickMsg as VideoTickMsg;
 use SugarCraft\Video\Player;
+use Workerman\Connection\AsyncTcpConnection;
 
 use function React\Promise\resolve;
 
@@ -3222,5 +3227,220 @@ final class PlayerScreenTest extends TestCase
         }
 
         self::assertStringEndsWith('/subtitles/0', $transport->requestAt(5)['url'], 'absent prefs keep the default-row choice');
+    }
+
+    // ---- syncplay transport broadcast [S-console-once-30] ----------------
+
+    /**
+     * The console was receive-only in watch groups: PlayerScreen never called
+     * the service's sendPlay/sendPause/sendSeek, so the host's own Space and
+     * seek presses moved only the local player (finding phlix-console-once-037).
+     *
+     * These pins drive the REAL transport through a joined service over a
+     * RecordingConnection (identity law carried from once-29: host status
+     * arrives only via your_id adoption) and pin the wire frames the host
+     * must emit — followers and solo playback must never emit.
+     */
+    private const SYNCPLAY_ROOM = 'sp_cca927fbf4ba11f9';
+
+    /**
+     * Golden-shape join envelope (same bytes the SyncPlay wire tests pin):
+     * host_id 'member_host'; the console's fabricated placeholder never
+     * matches, so isHost() stays false until your_id adoption.
+     *
+     * @return array<string, mixed>
+     */
+    private static function syncPlayJoinEnvelope(): array
+    {
+        return json_decode(<<<'JSON'
+        {
+            "success": true,
+            "group": {
+                "group_id": "sp_cca927fbf4ba11f9",
+                "group_name": "Movie Night",
+                "member_count": 1,
+                "members": {
+                    "member_host": {
+                        "id": "member_host",
+                        "name": "Host One",
+                        "is_host": true,
+                        "joined_at": 1788300111
+                    }
+                },
+                "host_id": "member_host",
+                "current_media_id": null,
+                "current_media_duration": 0,
+                "playback_position": 0,
+                "playback_state": "stopped",
+                "queue": [],
+                "created_at": 1788300111,
+                "last_activity_at": 1788300111
+            }
+        }
+        JSON, true, 512, JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * Joined (+ optionally host-elected) service over a recording socket,
+     * driven exactly like SyncPlayHostGateRefusalTest's connected harness.
+     *
+     * @return array{service: SyncPlayService, connection: RecordingConnection}
+     */
+    private function syncPlayRoomService(bool $asHost): array
+    {
+        $transport = new FakeTransport();
+        $connection = new RecordingConnection();
+        $service = new SyncPlayService(
+            new ApiClient('https://srv', $transport),
+            new FakeClockLoop(),
+            static fn (string $url): AsyncTcpConnection => $connection,
+        );
+
+        $transport->json(200, self::syncPlayJoinEnvelope());
+        $service->joinRoom(self::SYNCPLAY_ROOM)->then(null, static fn (): null => null);
+
+        $onConnect = $connection->onConnect;
+        self::assertIsCallable($onConnect, 'joining must install the connect handler');
+        $onConnect($connection);
+
+        if ($asHost) {
+            $onMessage = $connection->onMessage;
+            self::assertIsCallable($onMessage);
+            $onMessage($connection, Framing::frame(Messages::TYPE_GROUP_STATE, [
+                'group' => [
+                    'host_id' => 'member_host',
+                    'members' => [
+                        'member_host' => ['id' => 'member_host', 'name' => 'Host One', 'is_host' => true],
+                    ],
+                ],
+                'your_id' => 'member_host',
+            ]));
+        }
+
+        return ['service' => $service, 'connection' => $connection];
+    }
+
+    /**
+     * A ready (auto-playing) player screen sharing the joined service above.
+     *
+     * @return array{PlayerScreen, RecordingConnection, SyncPlayService}
+     */
+    private function readyInSyncPlayRoom(bool $asHost): array
+    {
+        $room = $this->syncPlayRoomService($asHost);
+        $service = $room['service'];
+        $connection = $room['connection'];
+
+        $decoder = new FakeDecoder($this->frames());
+        $factory = static function (string $url, int $c, int $r) use ($decoder): Player {
+            return Player::fromDecoder($decoder, fps: 24.0, totalFrames: 2400, cellsW: $c, cellsH: $r, videoPath: '/fake', paused: true);
+        };
+        $api = new ApiClient('https://srv', (new FakeTransport())->json(200, $this->markersResponse()));
+
+        $screen = new PlayerScreen($this->item(), 'https://srv', $api, $factory, $service, cols: 80, rows: 24);
+
+        return [$this->ready($screen), $connection, $service];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function lastSentFrame(RecordingConnection $connection): array
+    {
+        self::assertNotEmpty($connection->sent, 'expected at least one frame on the wire');
+        $frame = json_decode((string) $connection->sent[count($connection->sent) - 1], true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($frame);
+
+        return $frame;
+    }
+
+    public function testHostSpacePauseBroadcastsPlaybackPauseWithStampedTime(): void
+    {
+        [$ready, $connection] = $this->readyInSyncPlayRoom(asHost: true);
+        self::assertTrue($ready->isPlaying());
+        $before = count($connection->sent);
+
+        [$paused] = $ready->update(new KeyMsg(KeyType::Space));
+
+        self::assertFalse($paused->isPlaying(), 'the local toggle still happens');
+        self::assertCount($before + 1, $connection->sent, 'the host pause emits exactly one frame');
+        $frame = $this->lastSentFrame($connection);
+        self::assertSame(Messages::TYPE_PLAYBACK_PAUSE, $frame['type']);
+        self::assertSame(self::SYNCPLAY_ROOM, $frame['group_id']);
+        self::assertSame('member_host', $frame['member_id'], 'frames carry the adopted your_id');
+        self::assertSame(0, $frame['position'], 'paused at the start: 0 ms');
+        self::assertIsInt($frame['server_time']);
+        self::assertGreaterThan(0, $frame['server_time'], 'server-synchronized stamp, never a bare null');
+    }
+
+    public function testHostSpaceResumeBroadcastsPlaybackPlay(): void
+    {
+        [$ready, $connection] = $this->readyInSyncPlayRoom(asHost: true);
+        [$paused] = $ready->update(new KeyMsg(KeyType::Space));
+
+        [$playing] = $paused->update(new KeyMsg(KeyType::Space));
+
+        self::assertTrue($playing->isPlaying());
+        $frame = $this->lastSentFrame($connection);
+        self::assertSame(Messages::TYPE_PLAYBACK_PLAY, $frame['type']);
+        self::assertSame(0, $frame['position']);
+        self::assertGreaterThan(0, $frame['server_time']);
+    }
+
+    public function testFollowerSpaceStaysLocalAndNeverEmits(): void
+    {
+        [$ready, $connection] = $this->readyInSyncPlayRoom(asHost: false);
+        $before = count($connection->sent);
+
+        [$paused] = $ready->update(new KeyMsg(KeyType::Space));
+
+        self::assertFalse($paused->isPlaying(), 'the follower still controls its own screen');
+        self::assertCount($before, $connection->sent, 'a non-host press must not touch the wire');
+    }
+
+    public function testNonRoomSpaceBehaviorUnchanged(): void
+    {
+        // Solo playback (the default screen() service, never joined): the
+        // wiring is invisible — toggling behaves exactly as before.
+        $ready = $this->ready($this->screen()[0]);
+        self::assertTrue($ready->isPlaying());
+
+        [$paused] = $ready->update(new KeyMsg(KeyType::Space));
+
+        self::assertFalse($paused->isPlaying());
+        [$playing] = $paused->update(new KeyMsg(KeyType::Space));
+        self::assertTrue($playing->isPlaying());
+    }
+
+    public function testHostArrowSeekBroadcastsPlaybackSeek(): void
+    {
+        [$ready, $connection] = $this->readyInSyncPlayRoom(asHost: true);
+        $before = count($connection->sent);
+
+        [$seeked] = $ready->update(new KeyMsg(KeyType::Right));
+
+        self::assertSame(10.0, $seeked->position());
+        self::assertCount($before + 1, $connection->sent, 'the host seek emits exactly one frame');
+        $frame = $this->lastSentFrame($connection);
+        self::assertSame(Messages::TYPE_PLAYBACK_SEEK, $frame['type']);
+        self::assertSame(0, $frame['from_position']);
+        self::assertSame(10000, $frame['to_position']);
+        self::assertGreaterThan(0, $frame['server_time']);
+    }
+
+    public function testHostStartOverBroadcastsSeekToZero(): void
+    {
+        [$ready, $connection] = $this->readyInSyncPlayRoom(asHost: true);
+        [$seeked] = $ready->update(new KeyMsg(KeyType::Right));
+        $before = count($connection->sent);
+
+        [$over] = $seeked->update(new KeyMsg(KeyType::Char, 'o'));
+
+        self::assertSame(0.0, $over->position());
+        self::assertCount($before + 1, $connection->sent);
+        $frame = $this->lastSentFrame($connection);
+        self::assertSame(Messages::TYPE_PLAYBACK_SEEK, $frame['type']);
+        self::assertSame(10000, $frame['from_position']);
+        self::assertSame(0, $frame['to_position']);
     }
 }

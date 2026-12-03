@@ -905,6 +905,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
 
         $wasEnded = $inner->ended;
         $seeked = $inner->seekToSeconds($skip->end);
+        $this->broadcastTransportSeek($inner->position(), $seeked->position()); // [S-console-once-30]
 
         $next = clone $this;
         $next->inner = $seeked;
@@ -926,6 +927,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
 
         $wasEnded = $inner->ended;
         $seeked = $inner->seekToSeconds(0.0);
+        $this->broadcastTransportSeek($inner->position(), $seeked->position()); // [S-console-once-30]
 
         $next = clone $this;
         $next->inner = $seeked;
@@ -2063,6 +2065,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         $wasEnded = $inner->ended;
         $newPosition = $inner->position() + $delta;
         $seeked = $inner->seekToSeconds($newPosition);
+        $this->broadcastTransportSeek($inner->position(), $seeked->position()); // [S-console-once-30]
 
         $next = clone $this;
         $next->inner = $seeked;
@@ -2090,6 +2093,17 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
 
         [$updated, $cmd] = $inner->update($msg);
         $nextInner = $updated instanceof Player ? $updated : $inner;
+
+        // Space reached the inner player and flipped its pause flag → a real
+        // user transport toggle ([S-console-once-30]): the host broadcasts it
+        // to the group. Digits/seek keys handled inside the inner player do
+        // not flip the flag, so they fall through untouched here.
+        if (
+            $msg instanceof KeyMsg && $msg->type === KeyType::Space
+            && $nextInner->paused !== $inner->paused
+        ) {
+            $this->broadcastTransportToggle(!$nextInner->paused, $nextInner);
+        }
 
         $next = clone $this;
         $next->inner = $nextInner;
@@ -2571,6 +2585,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         $next = clone $this;
         $next->chapterMenu = null;
         $seeked = $this->inner->seekToSeconds($chapter->start);
+        $this->broadcastTransportSeek($this->inner->position(), $seeked->position()); // [S-console-once-30]
         $next->inner = $seeked;
 
         return [$next, $this->tickCmd($seeked)];
@@ -2796,6 +2811,68 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
                 ),
             ),
         )];
+    }
+
+    /**
+     * Whether THIS console may broadcast a transport command to the
+     * watch group ([S-console-once-30] / finding phlix-console-once-037):
+     * only an in-room host. The player was receive-only before this
+     * wiring — the service's senders existed but no control path called
+     * them, so the host's Space/seek presses moved only the local player
+     * while followers drifted. Followers deliberately never emit (the
+     * host is the single authority for the group clock); solo playback
+     * never emits either.
+     */
+    private function syncPlayMayBroadcast(): bool
+    {
+        return $this->syncPlayService->isInRoom() && $this->syncPlayService->isHost();
+    }
+
+    /**
+     * Broadcast a host-side play/pause toggle ([S-console-once-30]). The
+     * position is read from the post-toggle inner player so the group
+     * state matches what the host sees. The service's senders apply
+     * their own NOT_HOST gate as a second line of defense.
+     */
+    private function broadcastTransportToggle(bool $playing, Player $inner): void
+    {
+        if (!$this->syncPlayMayBroadcast()) {
+            return;
+        }
+
+        $positionMs = self::syncPlayPositionMs($inner->position());
+        if ($playing) {
+            $this->syncPlayService->sendPlay($positionMs);
+
+            return;
+        }
+
+        $this->syncPlayService->sendPause($positionMs);
+    }
+
+    /**
+     * Broadcast a host-side seek ([S-console-once-30]) from the pre-seek
+     * to the post-seek position, mirroring the service's sendSeek()
+     * contract. Automated mutations (resume prompt, quality re-apply,
+     * sleep timer, the auto-play dispatch on ready) stay local by
+     * design — this is called only from user-driven transport paths.
+     */
+    private function broadcastTransportSeek(float $fromSeconds, float $toSeconds): void
+    {
+        if (!$this->syncPlayMayBroadcast()) {
+            return;
+        }
+
+        $this->syncPlayService->sendSeek(
+            self::syncPlayPositionMs($fromSeconds),
+            self::syncPlayPositionMs($toSeconds),
+        );
+    }
+
+    /** Seconds (float) to the wire's integer milliseconds ([S-console-once-30]). */
+    private static function syncPlayPositionMs(float $seconds): int
+    {
+        return (int) round($seconds * 1000.0);
     }
 
     /**
