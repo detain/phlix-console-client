@@ -563,14 +563,25 @@ final class App implements Model
      * quit path. Concrete teardowns self-guard against double fire
      * ({@see PlayerScreen::teardown()} / the session twins), so any quit path
      * may call this freely — frames that already tore down on pop accept the
-     * repeat as a no-op.
+     * repeat as a no-op. [review console__shell 046/S-shell-13] teardown is
+     * failure-COLLECTING, never failure-propagating: one broken Teardownable
+     * must not skip the frames behind it in the walk nor the terminal restore
+     * ahead of it, so {@see releaseTeardownables()} gathers each throw and
+     * {@see reportTeardownFailures()} reports the batch once through the
+     * sanctioned error_log sink. The exit arms stay byte-safe because of this
+     * method's total function (see armExitSignals()'s finally-kill belt).
      */
     public function teardownForExit(): void
     {
-        $this->drainExitReports();
-        $this->tearDownFrames($this->stack);
-        // The App owns the music audio now, so leaving stops ffplay/mpv too.
-        $this->nowPlaying?->teardown();
+        $failures = [];
+        try {
+            $this->drainExitReports();
+        } catch (\Throwable $e) {
+            $failures[] = 'exit-report drain: ' . $e::class . ': ' . $e->getMessage();
+        }
+
+        $this->releaseTeardownables($failures);
+        self::reportTeardownFailures('exit', $failures);
     }
 
     /**
@@ -616,7 +627,15 @@ final class App implements Model
      * reads {@see Program::model()} LIVE (copy-on-write keeps screens shared,
      * App frames swapped) and stops via the public {@see Program::kill()},
      * whose body is the same two assignments as the vendor's stopProgram, so
-     * run()'s finally still performs the full terminal teardown.
+     * run()'s finally still performs the full terminal teardown. Deleting the
+     * re-arm outright [review console__shell 007] is NOT viable on this
+     * vendor: sugar-core owns no stop-path cleanup hook (its stopProgram and
+     * QuitMsg arms are just running=false + loop->stop(), and run()'s finally
+     * restores only the TERMINAL), so the model-side subprocess teardown and
+     * the SIGQUIT arm would both simply disappear. The 007 residue — no error
+     * handling before kill() — is cured per 046: the teardown runs inside a
+     * try and kill() rides the finally, so an unexpected throw can never
+     * short-circuit the stop and orphan children on a stranded raw terminal.
      */
     private function armExitSignals(): void
     {
@@ -631,11 +650,20 @@ final class App implements Model
         }
 
         $handler = static function () use ($program): void {
-            $model = $program->model();
-            if ($model instanceof App) {
-                $model->teardownForExit();
+            // [review console__shell 046] teardownForExit() is total by design
+            // (it collects and reports), so this catch is the outer belt for
+            // anything unforeseen around it; the finally is the law — kill()
+            // runs no matter what the teardown did or failed to do.
+            try {
+                $model = $program->model();
+                if ($model instanceof App) {
+                    $model->teardownForExit();
+                }
+            } catch (\Throwable $e) {
+                error_log('phlix-console: exit teardown aborted with ' . $e::class . ': ' . $e->getMessage());
+            } finally {
+                $program->kill();
             }
-            $program->kill();
         };
 
         pcntl_signal(SIGINT, $handler);
@@ -3392,8 +3420,11 @@ final class App implements Model
         // mid-playback can't leak an ffplay/mpv subprocess or strand the
         // now-playing bar on the login screen. (Audio is App-owned since it became
         // persistent across navigation, so tearing down the frames is not enough.)
-        $this->tearDownFrames($this->stack);
-        $this->nowPlaying?->teardown();
+        // [review console__shell 054] same single delegation the exit arms share;
+        // a throw here is collected and reported, it never aborts the transition.
+        $failures = [];
+        $this->releaseTeardownables($failures);
+        self::reportTeardownFailures('stack replace', $failures);
 
         // Build the replacement App directly with the given config, bypassing the
         // chain of $this->method()->... which would always use $this->config.
@@ -3432,18 +3463,65 @@ final class App implements Model
     }
 
     /**
-     * Tear down every {@see Teardownable} screen in a set of frames being
-     * discarded, so external resources (ffmpeg/ffplay) are released, not leaked.
+     * [review console__shell 054/S-shell-13] THE one Teardownable walk every
+     * exit-shaped path shares: the quit arms reach it through
+     * {@see teardownForExit()} and {@see replace()} calls it directly, so the
+     * app keeps a single shutdown order for screen-held resources instead of
+     * duplicated per-caller traversals. sugar-core's stop lifecycle owns only
+     * the terminal (run()'s finally), and its stop path exposes no cleanup
+     * hook to host this registry in, so the walk — with the interface,
+     * {@see Teardownable}, unchanged — stays App-side by necessity.
+     * Failures are COLLECTED into $failures rather than thrown (finding 046):
+     * one broken teardown must not strand the resources behind it in the
+     * walk, and a buried frame is just as load-bearing as the top one
+     * (console__qa C2).
      *
-     * @param list<array{route: Route, screen: Model}> $frames
+     * @param list<string> $failures
      */
-    private function tearDownFrames(array $frames): void
+    private function releaseTeardownables(array &$failures): void
     {
-        foreach ($frames as $frame) {
-            if ($frame['screen'] instanceof Teardownable) {
-                $frame['screen']->teardown();
+        foreach ($this->stack as $frame) {
+            $screen = $frame['screen'];
+            if (!$screen instanceof Teardownable) {
+                continue;
+            }
+
+            try {
+                $screen->teardown();
+            } catch (\Throwable $e) {
+                $failures[] = $screen::class . '::teardown(): ' . $e->getMessage();
             }
         }
+
+        // The App owns the music audio now, so leaving stops ffplay/mpv too.
+        $nowPlaying = $this->nowPlaying;
+        if ($nowPlaying !== null) {
+            try {
+                $nowPlaying->teardown();
+            } catch (\Throwable $e) {
+                $failures[] = $nowPlaying::class . '::teardown(): ' . $e->getMessage();
+            }
+        }
+    }
+
+    /**
+     * Report a collected teardown batch once, after every resource had its
+     * turn. error_log() is the sanctioned diagnostics surface — boot points it
+     * at the app's own log file ({@see redirectErrorLogOffTty()}), so the
+     * report never splices text onto the TUI canvas [phlix-console-playback-030].
+     *
+     * @param list<string> $failures
+     */
+    private static function reportTeardownFailures(string $path, array $failures): void
+    {
+        if ($failures === []) {
+            return;
+        }
+
+        error_log(
+            'phlix-console: ' . $path . ' teardown reported ' . count($failures)
+            . ' failure(s): ' . implode('; ', $failures)
+        );
     }
 
     private function withTopScreen(Model $screen): self
