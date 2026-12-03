@@ -26,7 +26,7 @@
  * alone proved not enough — the README Status blockquote and the
  * docs/clients/console.md Overview feature list narrated Phases 0-8 and
  * casting while never naming the SHIPPED feature areas behind those keys
- * (SyncPlay watch parties, the in-player sleep timer, the track pickers).
+ * (SyncPlay watch groups, the in-player sleep timer, the track pickers).
  * Prose cannot be token-parsed like a table, so each feature area is
  * pinned per surface by required phrases; a rewritten narrative that drops
  * an area reddens its row here and the message says exactly which surface
@@ -68,7 +68,7 @@ final class PlayerKeyDocsTest extends TestCase
      * @var array<string, list<string>>
      */
     private const NARRATIVE_FEATURE_AREAS = [
-        'SyncPlay watch parties' => ['SyncPlay', 'room'],
+        'SyncPlay watch groups' => ['SyncPlay', 'group'],
         'sleep timer' => ['sleep timer'],
         'track pickers' => ['audio', 'subtitle', 'chapter', 'picker'],
     ];
@@ -80,7 +80,7 @@ final class PlayerKeyDocsTest extends TestCase
      * change. The six missing from every table (a, S, C, w, y, z) are
      * exactly what review console__a11y found (M-CONSOLE-02).
      */
-    private const DOCUMENTED_KEYS = ['q', 'f', 'v', 'a', 'S', 'C', 's', 'o', 'c', 'n', 'p', 'w', 'y', 'z'];
+    private const DOCUMENTED_KEYS = ['q', 'l', 'f', 'v', 'a', 'S', 'C', 's', 'o', 'c', 'n', 'p', 'w', 'y', 'z'];
 
     public function testTheExtractedPlayerKeyCensusMatchesThePinnedList(): void
     {
@@ -124,7 +124,7 @@ final class PlayerKeyDocsTest extends TestCase
      * The narrative surfaces must describe the shipped feature areas the
      * keys belong to, not just list the keys (M-CONSOLE-16): a rewritten
      * Status blockquote or Overview list that silently drops SyncPlay
-     * watch parties, the sleep timer, or the track pickers reddens its row.
+     * watch groups, the sleep timer, or the track pickers reddens its row.
      */
     #[DataProvider('narrativeCoverageProvider')]
     public function testTheNarrativeSurfaceNamesEachFeatureArea(string $surface, string $area, array $phrases): void

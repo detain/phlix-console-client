@@ -21,7 +21,7 @@ terminal via Unicode/ANSI cell rendering.
 - In-terminal video player with subtitle support and chapter markers
 - In-player track pickers for the audio, subtitle, and chapter tracks an item
   exposes, plus a quality selector during transcoded playback
-- SyncPlay watch parties: create or join a room from the player — the room's
+- SyncPlay watch groups: create or join a group from the player — the group's
   play / pause / seek commands drive your playback, with a live sync overlay
 - In-player sleep timer (15 / 30 / 45 / 60 / 90 / 120 min presets; playback
   pauses when the countdown expires)
@@ -51,7 +51,7 @@ Phlix deployments have two kinds of backends and one channel between them:
   watch` runs on a server, listens on the relay, and prints the play request
   the TUI would open (see [Hub relay consumer (`watch`)](#hub-relay-consumer-watch)).
 
-The player's **SyncPlay watch parties** are unrelated to all of this: they
+The player's **SyncPlay watch groups** are unrelated to all of this: they
 talk to your server's own sync endpoint, not to a hub.
 
 ## Installation
@@ -196,7 +196,7 @@ permanent for device-class clients, not a stopgap awaiting cookie custody.
 | `label` | `Server` | Name shown in the server switcher |
 | `url` | — | API base URL (e.g. `https://host:8096` or, on a LAN, `http://192.168.1.20:8096` — the HTTP worker) |
 | `hub_id` | unset | Hub this server belongs to (relay/remote features) |
-| `ws_port` | `8097` | Dedicated SyncPlay WebSocket port: the client dials `ws(s)://{host}:{ws_port}/syncplay/{room}` and carries the JWT in the `Sec-WebSocket-Protocol: bearer, <jwt>` handshake header (never in the URL). Keep the stock `8097` — the `:8096` HTTP worker never upgrades WebSockets. The `:8097` worker may serve plaintext only; if a `wss://` dial (https server URL) fails at the TLS layer, set the top-level `syncplay_ws_scheme` knob to `ws` — or `PHLIX_SYNCPLAY_WS_SCHEME=ws` — to force the scheme. |
+| `ws_port` | `8097` | Dedicated SyncPlay WebSocket port: the client dials `ws(s)://{host}:{ws_port}/api/v1/syncplay/ws` — the group is addressed inside the join frames, never in the dial URL — and carries the JWT in the `Sec-WebSocket-Protocol: bearer, <jwt>` handshake header (never in the URL). Keep the stock `8097` — the `:8096` HTTP worker never upgrades WebSockets. The `:8097` worker may serve plaintext only; if a `wss://` dial (https server URL) fails at the TLS layer, set the top-level `syncplay_ws_scheme` knob to `ws` — or `PHLIX_SYNCPLAY_WS_SCHEME=ws` — to force the scheme. |
 
 #### Insecure (`http://`) servers
 
@@ -550,7 +550,8 @@ and will never press Enter for you.
 | `v` | Quality selector (only shown during transcoded playback) |
 | `n` / `p` | Next / previous episode |
 | `w` | "For You" recommendations (opens the recommendations screen) |
-| `y` | SyncPlay modal (create or join a room; while naming a new room, `p` toggles public/private) |
+| `y` | SyncPlay modal (create or join a group; while naming a new group, `p` toggles the public/private label) |
+| `l` | Leave the SyncPlay watch group (transport-independent: works while the stream is still loading or after it died; outside a group it is a no-op) |
 | `z` | Sleep-timer picker (presets 15/30/45/60/90/120 min; playback pauses when the countdown expires) |
 | `f` | Toggle player chrome |
 | `q` or `Esc` | Back / close player |
@@ -558,7 +559,7 @@ and will never press Enter for you.
 Transport keys are inert until the stream is up — `q`/`Esc` always close the
 player. While a picker or modal is open it captures every keystroke:
 `↑`/`↓` move, `Enter` picks (or confirms), `q`/`Esc` dismisses (the SyncPlay
-modal steps back to the room list before closing when you are mid-creation).
+modal steps back to the group list before closing when you are mid-creation).
 
 #### Media detail
 

@@ -48,7 +48,7 @@ final class ReadmeFeatureIntroDocsTest extends TestCase
     /**
      * Subsystems the review proved shipped-but-invisible; case-insensitive
      * substrings the feature intro must name. Each has a handler behind it:
-     * SyncPlay/watch party -> src/Api/SyncPlay/SyncPlayService.php +
+     * SyncPlay/watch group -> src/Api/SyncPlay/SyncPlayService.php +
      * src/Ui/SyncPlayModal.php (`y`); trickplay -> PlayerScreen's lazy
      * sprite-preview fetch; download -> src/Download/DownloadService.php
      * (DetailScreen `d`); Cast -> src/Screen/CastScreen.php; Admin -> the
@@ -61,7 +61,7 @@ final class ReadmeFeatureIntroDocsTest extends TestCase
         'command palette',
         'direct-play',
         'syncplay',
-        'watch party',
+        'watch group',
         'trickplay',
         'download',
         'cast',

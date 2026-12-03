@@ -19,7 +19,7 @@ What it does once connected:
 - **Browse** — libraries as poster rails and virtualized grids; media detail
   and series → season → episode drill-down; music, book, audiobook, and photo
   libraries open in browsers built for each; global search.
-- **Watch together** — **SyncPlay watch party** rooms, casting to
+- **Watch together** — **SyncPlay watch groups**, casting to
   **Chromecast / Roku / AirPlay / DLNA**, and item **downloads**.
 - **Play in the terminal** — an in-terminal video player that **direct-plays**
   HEVC/AV1 the browser can't, with **trickplay** sprite thumbnails previewing
@@ -278,7 +278,7 @@ stays skip intro/outro) · `C` chapter picker (shift; when the item has
 chapters — `c` stays captions) · `v` quality (only shown when the active
 transcode advertises an ABR ladder — direct-play and legacy items skip it) ·
 `n` / `p` next / previous episode · `w` "For You" recommendations ·
-`y` SyncPlay room (create/join) · `z` sleep timer (pause playback after a
+`y` SyncPlay watch group (create/join) · `l` leave the group · `z` sleep timer (pause playback after a
 15–120 min preset) · `f` toggle chrome · `q`/`Esc` back. Transport keys are
 inert until the stream is up (`q`/`Esc` always close the player); while a
 picker or modal is open it captures every keystroke (`↑`/`↓` move, `Enter`
@@ -499,9 +499,9 @@ screen through every `--mode`; the stills below compare them side by side.
 > tracks the item exposes; picking a chapter jumps to it, and picking a subtitle
 > turns the caption overlay on. `v` selects the playback **quality** of a
 > transcoded item, and `w` opens **"For You"** recommendations without leaving
-> playback. `y` opens the **SyncPlay watch party** modal — create your own room
-> (public or private) or join one the server lists; while you are in a room an
-> overlay tracks the room, its member count and the sync status, and the room's
+> playback. `y` opens the **SyncPlay watch group** modal — create your own
+> group or join one the server lists; while you are in a group an
+> overlay tracks the group, its member count and the sync status, and the group's
 > play / pause / seek commands drive your player in step. `z` sets an in-player
 > **sleep timer** (presets 15 / 30 / 45 / 60 / 90 / 120 min; playback pauses
 > when the countdown expires, and the last preset you used is remembered).
@@ -537,7 +537,7 @@ opaque-frame graft made those fields read):
 
 | Site | Why it stays write-only |
 | --- | --- |
-| `SyncPlayService::$playbackPosition` | room-reported position ingested from group state; the player drives its own clock and never reads it back |
+| `SyncPlayService::$playbackPosition` | group-reported position ingested from group state; the player drives its own clock and never reads it back |
 | `SyncPlayService::$currentMediaId` | sanitized group-state mirror — the ingest boundary stores every hostile wire string uniformly, display reader or not |
 
 ```sh
