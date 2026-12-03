@@ -118,7 +118,10 @@ final class SyncPlayService
      * connection path produces — the first dial AND every reconnect rung —
      * replays it. The server gate treats each join as fresh, so a ladder
      * rejoin without the credential silently degrades a re-attached member
-     * to an refused stranger. Cleared on leave; never outlives the room.
+     * to an refused stranger. Cleared on leave; never outlives the room —
+     * and a REJECTED create/join attempt restores the previous hold, so a
+     * failed attempt can never mutate the live room's access data
+     * [S-console-once-07 r1].
      */
     private ?string $groupPassword = null;
     private bool $isHost = false;
@@ -461,6 +464,12 @@ final class SyncPlayService
      */
     public function createRoom(string $name, ?string $password = null, ?string $memberName = null): PromiseInterface
     {
+        // [S-console-once-07 r1] The hold switch is provisional until the REST
+        // leg settles: capture the live room's access data and restore it on
+        // rejection. The ladder replays whatever the hold says as the room's
+        // fresh-gate credential, so a rejected attempt that leaves its own
+        // password (or null) behind silently poisons the LIVE room's rejoin.
+        $previousPassword = $this->groupPassword;
         $this->groupPassword = $password;
 
         return $this->api->createSyncPlayGroup($name, $password, $memberName ?? $this->memberName)->then(function (SyncPlaySession $session) use ($name, $password) {
@@ -474,6 +483,10 @@ final class SyncPlayService
             $this->startFreshLadder();
 
             return $this->connectWebSocket($session);
+        }, function (Throwable $error) use ($previousPassword): never {
+            $this->groupPassword = $previousPassword;
+
+            throw $error;
         });
     }
 
@@ -505,6 +518,10 @@ final class SyncPlayService
      */
     public function joinRoom(string $roomId, ?SyncPlayGroup $knownRoom = null, ?string $password = null, ?string $memberName = null): PromiseInterface
     {
+        // [S-console-once-07 r1] Provisional hold switch, restored on REST
+        // rejection: a failed join of another room must never overwrite the
+        // live room's access data (see createRoom for the replay law).
+        $previousPassword = $this->groupPassword;
         $this->groupPassword = $password;
 
         return $this->api->joinSyncPlayGroup($roomId, $password, $memberName ?? $this->memberName)->then(function (SyncPlaySession $session) use ($knownRoom) {
@@ -520,6 +537,10 @@ final class SyncPlayService
             $this->startFreshLadder();
 
             return $this->connectWebSocket($session);
+        }, function (Throwable $error) use ($previousPassword): never {
+            $this->groupPassword = $previousPassword;
+
+            throw $error;
         });
     }
 

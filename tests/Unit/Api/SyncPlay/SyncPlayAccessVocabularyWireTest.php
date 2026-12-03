@@ -299,4 +299,134 @@ final class SyncPlayAccessVocabularyWireTest extends TestCase
         self::assertSame(Messages::TYPE_GROUP_JOIN, $rejoin['type'] ?? null);
         self::assertArrayNotHasKey('password', $rejoin, 'the hold is room-scoped: leaving clears it, a later open join carries no credential');
     }
+
+    /**
+     * [S-console-once-07 r1] A FAILED join attempt must not overwrite the hold
+     * of the LIVE room. The hold is replayed on every ladder rung, so a
+     * rejected attempt that leaves its credential (or null) behind silently
+     * poisons the live room's next rejoin — the server gate treats that frame
+     * as a fresh gated join and refuses the stranger, dropping the member.
+     */
+    public function testFailedJoinAttemptLeavesTheLiveRoomsHoldIntact(): void
+    {
+        $transport = new FakeTransport();
+        $clock = new FakeClockLoop();
+
+        /** @var list<RecordingConnection> $connections */
+        $connections = [];
+        $service = new SyncPlayService(
+            new ApiClient('https://srv', $transport),
+            $clock,
+            static function (string $url) use (&$connections): AsyncTcpConnection {
+                $connection = new RecordingConnection();
+                $connections[] = $connection;
+
+                return $connection;
+            },
+        );
+
+        // Live protected room A: join with pwA, connect.
+        $transport->json(200, self::groupEnvelope());
+        $service->joinRoom(self::GROUP_ID, null, 'pwA')->then(static fn (): mixed => null);
+        $first = $connections[0];
+        $onConnect = $first->onConnect;
+        self::assertIsCallable($onConnect);
+        $onConnect($first);
+
+        // Attempt room B with the wrong password: the REST leg rejects (400).
+        $transport->json(400, ['error' => 'Invalid password']);
+        $rejection = null;
+        $service->joinRoom('sp_beefbeefbeefbeef', null, 'pwB')->then(
+            static fn (): never => throw new \LogicException('the rejected join must not fulfil'),
+            static function (\Throwable $error) use (&$rejection): void {
+                $rejection = $error;
+            },
+        );
+        self::assertInstanceOf(\Throwable::class, $rejection, 'sanity: the attempt actually rejected');
+
+        // Drop the live socket and run one ladder rung: the rejoin frame on A
+        // must still present pwA — the failed attempt's pwB must not have
+        // survived into the hold.
+        $onClose = $first->onClose;
+        self::assertIsCallable($onClose);
+        $onClose($first);
+        $clock->fireNextOneShot();
+
+        self::assertCount(2, $connections, 'the ladder dialed exactly one new socket');
+        $second = $connections[1];
+        $onConnect = $second->onConnect;
+        self::assertIsCallable($onConnect);
+        $onConnect($second);
+
+        $rejoin = Framing::decode((string) ($second->sent[0] ?? ''));
+        self::assertSame(Messages::TYPE_GROUP_JOIN, $rejoin['type'] ?? null);
+        self::assertSame(
+            'pwA',
+            $rejoin['password'] ?? null,
+            'a rejected join attempt must not mutate the live room\'s access hold — the ladder replay presents the hold as the room\'s credential',
+        );
+    }
+
+    /**
+     * [S-console-once-07 r1] Same law on the create rail: a rejected group
+     * create (while already seated in a protected room) restores the previous
+     * hold, so the live room's reconnect rejoin keeps its credential.
+     */
+    public function testFailedCreateAttemptLeavesTheLiveRoomsHoldIntact(): void
+    {
+        $transport = new FakeTransport();
+        $clock = new FakeClockLoop();
+
+        /** @var list<RecordingConnection> $connections */
+        $connections = [];
+        $service = new SyncPlayService(
+            new ApiClient('https://srv', $transport),
+            $clock,
+            static function (string $url) use (&$connections): AsyncTcpConnection {
+                $connection = new RecordingConnection();
+                $connections[] = $connection;
+
+                return $connection;
+            },
+        );
+
+        // Live protected room A: join with pwA, connect.
+        $transport->json(200, self::groupEnvelope());
+        $service->joinRoom(self::GROUP_ID, null, 'pwA')->then(static fn (): mixed => null);
+        $first = $connections[0];
+        $onConnect = $first->onConnect;
+        self::assertIsCallable($onConnect);
+        $onConnect($first);
+
+        // Attempt to CREATE a protected room: the REST leg rejects (400).
+        $transport->json(400, ['error' => 'Invalid password']);
+        $rejection = null;
+        $service->createRoom('Other Night', 'pwB')->then(
+            static fn (): never => throw new \LogicException('the rejected create must not fulfil'),
+            static function (\Throwable $error) use (&$rejection): void {
+                $rejection = $error;
+            },
+        );
+        self::assertInstanceOf(\Throwable::class, $rejection, 'sanity: the attempt actually rejected');
+
+        // Drop the live socket and run one ladder rung: the rejoin still carries pwA.
+        $onClose = $first->onClose;
+        self::assertIsCallable($onClose);
+        $onClose($first);
+        $clock->fireNextOneShot();
+
+        self::assertCount(2, $connections, 'the ladder dialed exactly one new socket');
+        $second = $connections[1];
+        $onConnect = $second->onConnect;
+        self::assertIsCallable($onConnect);
+        $onConnect($second);
+
+        $rejoin = Framing::decode((string) ($second->sent[0] ?? ''));
+        self::assertSame(Messages::TYPE_GROUP_JOIN, $rejoin['type'] ?? null);
+        self::assertSame(
+            'pwA',
+            $rejoin['password'] ?? null,
+            'a rejected create attempt must not mutate the live room\'s access hold',
+        );
+    }
 }
