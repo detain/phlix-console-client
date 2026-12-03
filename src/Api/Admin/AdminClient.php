@@ -2368,27 +2368,31 @@ final class AdminClient
     private const AUTH_PROVIDERS = '/api/v1/admin/auth-providers';
 
     /**
-     * List all registered auth providers with their enabled state.
-     * The AuthProviderController reply is a BARE `{providers: [{name, enabled,
-     * configured}]}` object with no success key, so {@see
+     * List all registered auth providers with their enabled and live state.
+     * The AuthProviderController reply is a BARE `{providers: [...]}` object
+     * with no success key, so {@see
      * \Phlix\Console\Api\ApiClient::decode()} passes it through untouched and the
      * list is read from top-level `$body['providers']`.
      *
-     * @return PromiseInterface<list<array{name:string,enabled:bool,configured:bool}>>
+     * Each row carries {name, enabled, supports_authentication, live} — there is
+     * NO 'configured' key on the wire. Rows are returned raw and unvalidated
+     * (guard every read; see AdminAuthProvidersScreen for the consuming shape).
+     *
+     * @return PromiseInterface<list<array<string,mixed>>>
      */
     public function listAuthProviders(): PromiseInterface
     {
         return $this->api->send('GET', self::AUTH_PROVIDERS)
             ->then(/**
              * @param array<string,mixed> $body
-             * @return list<array{name:string,enabled:bool,configured:bool}>
+             * @return list<array<string,mixed>>
              */
                 static function (array $body): array {
                     if (!isset($body['providers']) || !is_array($body['providers'])) {
                         return [];
                     }
 
-                    /** @var list<array{name:string,enabled:bool,configured:bool}> $providers */
+                    /** @var list<array<string,mixed>> $providers */
                     $providers = $body['providers'];
 
                     return $providers;

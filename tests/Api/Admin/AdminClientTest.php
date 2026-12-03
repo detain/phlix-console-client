@@ -3292,9 +3292,13 @@ final class AdminClientTest extends TestCase
         // {providers:[...]} — no success key — so decode() passes it through
         // untouched and the list sits at the TOP LEVEL of the closure body.
         // The old client docblock claimed {success,data:{providers}}: never true.
+        // Rows carry {name, supports_authentication, live, enabled} and NO
+        // 'configured' key: on the server, live and supports_authentication are
+        // emitted from one value, so an old row lacking `live` still reads the
+        // legacy key. This fixture pins the controller's real projection.
         $transport = (new FakeTransport())->json(200, [
             'providers' => [
-                ['name' => 'oidc', 'enabled' => true, 'supports_authentication' => true, 'live' => false],
+                ['name' => 'oidc', 'supports_authentication' => true, 'live' => true, 'enabled' => true],
             ],
         ]);
 
@@ -3303,6 +3307,16 @@ final class AdminClientTest extends TestCase
         self::assertCount(1, $providers, 'the bare top-level providers list must arrive');
         self::assertSame('oidc', $providers[0]['name']);
         self::assertTrue($providers[0]['enabled']);
+        self::assertTrue(
+            $providers[0]['supports_authentication'],
+            'supports_authentication must pass through untouched',
+        );
+        self::assertTrue($providers[0]['live'], 'live must pass through untouched');
+        self::assertArrayNotHasKey(
+            'configured',
+            $providers[0],
+            'the server emits no configured key — rows never carry one',
+        );
     }
 
     public function testListAuthProvidersToleratesAMissingProvidersKey(): void

@@ -11,6 +11,7 @@ namespace Phlix\Console\Screen;
 
 use Phlix\Console\Api\Admin\AdminClient;
 use Phlix\Console\Api\AuthError;
+use Phlix\Console\Api\Dto\Coerce;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\AdminAuthProvidersFailedMsg;
 use Phlix\Console\Msg\AdminAuthProvidersLoadedMsg;
@@ -29,7 +30,10 @@ use SugarCraft\Core\SubscriptionCapable;
 /**
  * The admin auth providers (OIDC/LDAP/GitHub) management screen.
  *
- * Lists all registered providers with their enabled/configured status.
+ * Lists all registered providers with their enabled and live status. The
+ * server's rows carry {name, enabled, supports_authentication, live} — there
+ * is no 'configured' flag on the wire, so the table renders `live` (falling
+ * back to the legacy `supports_authentication` key on old servers).
  * `r` refetches; `e` toggles enable/disable on the selected provider;
  * `s` opens the settings form for the selected provider; Esc/q goes back.
  *
@@ -48,7 +52,13 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
     private const LOAD_FAILED = 'Could not load the auth providers.';
     private const HINT = 'e  toggle      r  refresh      Esc  back';
 
-    /** @var list<array{name:string,enabled:bool,configured:bool}> */
+    /**
+     * Raw provider rows passed through untouched from the server's bare
+     * `{providers: [...]}` reply — each row is expected to carry
+     * {name, enabled, supports_authentication, live}; every read is guarded.
+     *
+     * @var list<array<string,mixed>>
+     */
     private array $providers = [];
     private int $selectedIndex = 0;
     private bool $loading = true;
@@ -72,6 +82,11 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
     {
         return Cmd::promise(fn (): \React\Promise\PromiseInterface => $this->admin->listAuthProviders()
             ->then(
+                // AdminAuthProvidersLoadedMsg still declares the pre-raw phantom row
+                // shape {name, enabled, configured}; the server's rows arrive RAW
+                // (no 'configured' key exists) and are guard-read here, so the honest
+                // AdminClient passthrough type must not be relied to satisfy it.
+                /** @phpstan-ignore-next-line argument.type */
                 static fn (array $providers): AdminAuthProvidersLoadedMsg => new AdminAuthProvidersLoadedMsg($providers),
                 static fn (\Throwable $e): Msg => $e instanceof AuthError
                     ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
@@ -175,7 +190,11 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
             return [$this, null];
         }
 
-        $name = (string) $provider['name'];
+        $name = Coerce::str($provider['name'] ?? '');
+        if ($name === '') {
+            // An unaddressable row cannot toggle an enable/disable route.
+            return [$this, null];
+        }
 
         $currentlyEnabled = !empty($provider['enabled']);
         $newEnabled = !$currentlyEnabled;
@@ -241,7 +260,7 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
             [
                 ['title' => 'Provider', 'width' => 0],
                 ['title' => 'Enabled', 'width' => 10],
-                ['title' => 'Configured', 'width' => 12],
+                ['title' => 'Live', 'width' => 12],
             ],
             $this->tableRows(),
             $this->selectedIndex,
@@ -255,11 +274,13 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
     {
         $rows = [];
         foreach ($this->providers as $provider) {
-            $name = ucfirst($provider['name']);
+            $name = ucfirst(Coerce::str($provider['name'] ?? ''));
             $enabled = !empty($provider['enabled']) ? 'Yes' : 'No';
-            $configured = !empty($provider['configured']) ? 'Yes' : 'No';
+            // The server advertises live capability as `live`; pre-`live`
+            // servers emitted only `supports_authentication` (equal value).
+            $live = !empty($provider['live'] ?? $provider['supports_authentication']) ? 'Yes' : 'No';
 
-            $rows[] = [$name, $enabled, $configured];
+            $rows[] = [$name, $enabled, $live];
         }
 
         return $rows;
@@ -283,7 +304,7 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
 
     // ---- accessors -----------------------------------------------------
 
-    /** @return list<array{name:string,enabled:bool,configured:bool}> */
+    /** @return list<array<string,mixed>> */
     public function providers(): array
     {
         return $this->providers;
