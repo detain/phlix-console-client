@@ -330,4 +330,42 @@ final class AdminDuplicatesScreenTest extends TestCase
         self::assertSame('POST', $transport->requestAt(1)['method']);
         self::assertStringContainsString('No duplicate groups found.', Ansi::strip($final->view()));
     }
+
+    /**
+     * [phlix-console-admin-004 (a) coverage] The Esc arm of the merge state
+     * machine is destructive-adjacent: cancelling must return NO Cmd, clear
+     * the gate, and stay in the group sub-view — never fire the merge.
+     */
+    public function testEscapeCancelsTheArmedGateWithoutFiringTheMerge(): void
+    {
+        $transport = new FakeTransport();
+        $screen = $this->loadedScreen($transport, $this->wireGroups([[
+            'primary' => ['id' => 'm1', 'name' => 'Film A'],
+            'duplicates' => [['id' => 'm2', 'name' => 'Dup Two']],
+        ]]));
+
+        [$opened] = $screen->update(new KeyMsg(KeyType::Enter));
+        [$armed, $armClosure] = $opened->update($this->key('m'));
+        self::assertNotNull($this->pending($armed), 'the gate is armed');
+        self::assertNull($armClosure);
+
+        // Mid-typing, one cell short of the word — the state Esc must disarm.
+        [$typing] = $armed->update($this->key('m'));
+        [$typing] = $typing->update($this->key('e'));
+        [$typing] = $typing->update($this->key('r'));
+        [$typing] = $typing->update($this->key('g'));
+        self::assertSame('merg', $this->pending($typing)?->typed);
+
+        [$cancelled, $closure] = $typing->update(new KeyMsg(KeyType::Escape));
+
+        self::assertNull($closure, 'cancelling a destructive gate must fire no Cmd');
+        self::assertNull($this->pending($cancelled), 'Esc clears the armed gate');
+        self::assertTrue(
+            (function (): bool {
+                return $this->groupOpen;
+            })->call($cancelled),
+            'cancel returns to the group sub-view, not the main list',
+        );
+        self::assertSame(0, $transport->requestCount(), 'the merge rail is never touched');
+    }
 }
