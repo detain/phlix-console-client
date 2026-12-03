@@ -59,6 +59,7 @@ return [
     'detail.play_notice' => '▶  Questo titolo non ha una sorgente riproducibile.',
     'detail.actions_hint' => '▶  p  Riproduci      Esc  Indietro',
     'detail.hint' => '↑↓  scorri sinossi      p  riproduci      s  casuale      C  cast      r  valuta      F  preferito      w  visto      l  mi piace      j  non mi piace      d  scarica      u  sottotitoli      Esc  indietro',
+    'detail.download_busy' => '⬇  Download in corso…',
     'detail.container_hint' => '↑↓←→  sposta      ⏎  apri      s  casuale      Esc  indietro',
     'detail.error_hint' => 'r  riprova      Esc  indietro',
     'detail.loading_hint' => 'Esc  indietro',

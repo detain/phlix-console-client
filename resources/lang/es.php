@@ -59,6 +59,7 @@ return [
     'detail.play_notice' => '▶  Este título no tiene una fuente reproducible.',
     'detail.actions_hint' => '▶  p  Reproducir      Esc  Atrás',
     'detail.hint' => '↑↓  mover sinopsis      p  reproducir      s  aleatorio      C  reparto      r  valorar      F  favorito      w  visto      l  me gusta      j  no me gusta      d  descargar      u  subtítulos      Esc  atrás',
+    'detail.download_busy' => '⬇  Descarga en curso…',
     'detail.container_hint' => '↑↓←→  mover      ⏎  abrir      s  aleatorio      Esc  atrás',
     'detail.error_hint' => 'r  reintentar      Esc  atrás',
     'detail.loading_hint' => 'Esc  atrás',

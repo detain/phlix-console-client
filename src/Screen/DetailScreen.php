@@ -120,6 +120,7 @@ final class DetailScreen implements Breadcrumbed, Themed
     private const OVERSCAN = 1;
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const PLAY_NOTICE_KEY = 'detail.play_notice';
+    private const DOWNLOAD_BUSY_KEY = 'detail.download_busy';
     private const HINT_KEY = 'detail.hint';
     private const CONTAINER_HINT_KEY = 'detail.container_hint';
     private const LOADING_HINT_KEY = 'detail.loading_hint';
@@ -174,8 +175,20 @@ final class DetailScreen implements Breadcrumbed, Themed
     // Container mode (series/season): missing episodes report.
     private ?MissingEpisodesLoadedMsg $missingEpisodes = null;
 
-    // Download service for media downloads.
-    private ?DownloadService $downloadService = null;
+    // Download service for media downloads: built ONCE in the constructor.
+    // The lazy getter that used to memoize it mutated $this from outside the
+    // update() path, breaking the file's immutability-in-getters posture —
+    // the service is a cheap value holder (browser + dir + limits), so the
+    // screen simply owns it from construction [review console-screens-023].
+    private readonly DownloadService $downloadService;
+
+    /**
+     * Whether a download chain is in flight for this item. Set by the 'd'
+     * press, cleared by this item's own terminal message. Without it every
+     * press queued another downloadMedia → download pair, stacking duplicate
+     * chains and duplicate terminal toasts [review console-screens-023].
+     */
+    private bool $downloadBusy = false;
 
     public function __construct(
         private readonly string $id,
@@ -187,18 +200,7 @@ final class DetailScreen implements Breadcrumbed, Themed
         private int $cols = 80,
         private int $rows = 24,
     ) {
-    }
-
-    /**
-     * Get the download service, creating it lazily.
-     */
-    private function downloadService(): DownloadService
-    {
-        if ($this->downloadService === null) {
-            $this->downloadService = new DownloadService(serverBase: $this->baseUrl);
-        }
-
-        return $this->downloadService;
+        $this->downloadService = new DownloadService(serverBase: $this->baseUrl);
     }
 
     public function init(): \Closure
@@ -424,8 +426,13 @@ final class DetailScreen implements Breadcrumbed, Themed
                 return [$this, null];
             }
 
+            // The terminal result releases the busy marker so 'd' works
+            // again [review console-screens-023].
+            $next = clone $this;
+            $next->downloadBusy = false;
+
             // Show download completed successfully.
-            return [$this, Cmd::send(ShowToastMsg::success("Download complete: {$msg->filename} ({$msg->sizeFormatted()}) saved to {$msg->filepath}"))];
+            return [$next, Cmd::send(ShowToastMsg::success("Download complete: {$msg->filename} ({$msg->sizeFormatted()}) saved to {$msg->filepath}"))];
         }
         if ($msg instanceof DownloadFailedMsg) {
             // Ignore a download failure for a different stacked DetailScreen [review console__screens-001].
@@ -433,7 +440,12 @@ final class DetailScreen implements Breadcrumbed, Themed
                 return [$this, null];
             }
 
-            return [$this, Cmd::send(ShowToastMsg::error("Download failed: {$msg->reason}"))];
+            // A failure releases the marker too — the next press must not be
+            // locked out by the dead chain [review console-screens-023].
+            $next = clone $this;
+            $next->downloadBusy = false;
+
+            return [$next, Cmd::send(ShowToastMsg::error("Download failed: {$msg->reason}"))];
         }
         if ($msg instanceof SubtitleSearchResultMsg) {
             // Ignore if this result is for a different DetailScreen (user navigated away).
@@ -565,12 +577,19 @@ final class DetailScreen implements Breadcrumbed, Themed
             ))];
         }
         // Leaf: Cast → send the signed stream to a discovered device (mirrors `p`).
+        // A press with no stream URL now shows the SAME no-source notice 'p'
+        // does [review console-screens-030]: the hint bar always advertises
+        // cast, so a bare return made it a silent dead keypress.
         if ($msg->type === KeyType::Char && $msg->rune === 'C') {
             if ($this->item !== null && $this->item->streamUrl !== null) {
                 return [$this, Cmd::send(new CastRequestedMsg($this->item))];
             }
 
-            return [$this, null];
+            // No signed stream on this item → nothing to cast; notice, not silence.
+            $next = clone $this;
+            $next->playNotice = true;
+
+            return [$next, null];
         }
         // Leaf: r → open the user rating picker. [review m47] The picker
         // needs an item to rate: over a FAILED load r/R is the retry the
@@ -611,11 +630,22 @@ final class DetailScreen implements Breadcrumbed, Themed
                 return [$this, null];
             }
 
-            $mediaId = $this->id;
-            $downloadService = $this->downloadService();
+            // One chain at a time [review console-screens-023]: while a
+            // download is in flight further presses are ignored, so repeated
+            // 'd' taps cannot stack duplicate chains (and duplicate toasts).
+            if ($this->downloadBusy) {
+                return [$this, null];
+            }
 
-            // Get signed URL, then download the file with progress.
-            return [$this, Cmd::promise(fn () => $this->media->api()->downloadMedia($mediaId)
+            $mediaId = $this->id;
+            $downloadService = $this->downloadService;
+            $next = clone $this;
+            $next->downloadBusy = true;
+
+            // Get signed URL, then download the file. The UX is terminal-
+            // toast-only: one visible state change at start (the busy marker
+            // below) and one toast at the end.
+            return [$next, Cmd::promise(fn () => $this->media->api()->downloadMedia($mediaId)
                 ->then(function (string $url) use ($mediaId, $downloadService): \React\Promise\PromiseInterface {
                     // Start the actual download. The DownloadService handles filename
                     // extraction, progress callbacks, and cleanup on failure.
@@ -1468,7 +1498,12 @@ final class DetailScreen implements Breadcrumbed, Themed
         $lines = $this->appendCastLines($lines, $item, $width);
 
         $header = $lines;
-        $actions = $this->playNotice ? Lang::t(self::PLAY_NOTICE_KEY) : Lang::t('detail.actions_hint');
+        // The actions row carries one live state notice at a time: a refused
+        // play/cast first, otherwise the in-flight download marker so the
+        // silent waiting period after 'd' says so out loud [review console-screens-023].
+        $actions = $this->playNotice
+            ? Lang::t(self::PLAY_NOTICE_KEY)
+            : ($this->downloadBusy ? Lang::t(self::DOWNLOAD_BUSY_KEY) : Lang::t('detail.actions_hint'));
 
         // Check if similar items should be rendered (non-empty).
         $hasSimilar = $this->similar !== null && $this->similar !== [];
@@ -1897,6 +1932,12 @@ final class DetailScreen implements Breadcrumbed, Themed
     public function showsPlayNotice(): bool
     {
         return $this->playNotice;
+    }
+
+    /** Whether a download chain for this item is currently in flight. */
+    public function isDownloadBusy(): bool
+    {
+        return $this->downloadBusy;
     }
 
     /** Whether this detail rendered as a container (series/season) grid. */

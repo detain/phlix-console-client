@@ -19,6 +19,7 @@ use Phlix\Console\Msg\ChildrenLoadedMsg;
 use Phlix\Console\Msg\DetailFailedMsg;
 use Phlix\Console\Msg\DetailLoadedMsg;
 use Phlix\Console\Msg\DetailPosterLoadedMsg;
+use Phlix\Console\Msg\DownloadCompleteMsg;
 use Phlix\Console\Msg\DownloadFailedMsg;
 use Phlix\Console\Msg\FavoriteToggleFailedMsg;
 use Phlix\Console\Msg\FavoriteToggledMsg;
@@ -267,14 +268,82 @@ final class DetailScreenTest extends TestCase
         self::assertFalse($same->showsPlayNotice(), 'casting shows no play notice');
     }
 
-    public function testCastKeyWithoutAStreamIsANoOp(): void
+    public function testCastKeyWithoutAStreamShowsNoSourceNotice(): void
     {
+        // [review console-screens-030] `C` without a signed stream behaves
+        // like `p`: the hint bar always advertises cast, so a silent return
+        // was a dead keypress — show the no-playable-source notice instead.
         $loaded = $this->loaded(['stream_url' => null]);
 
         [$next, $cmd] = $loaded->update(new KeyMsg(KeyType::Char, 'C'));
 
         self::assertNull($cmd, 'nothing to cast');
-        self::assertSame($loaded, $next, 'no state change without a stream');
+        self::assertTrue($next->showsPlayNotice());
+        self::assertStringContainsString('no playable source', $next->view());
+    }
+
+    // ---- console-screens-023: the download press is a visible state -----
+
+    /** A loaded screen with a download chain already in flight. */
+    private function busyScreen(): DetailScreen
+    {
+        [$busy] = $this->loaded()->update(new KeyMsg(KeyType::Char, 'd'));
+
+        return $busy;
+    }
+
+    public function testDownloadPressShowsBusyAndIgnoresDoublePress(): void
+    {
+        $screen = $this->loaded();
+
+        [$busy, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'd'));
+
+        self::assertInstanceOf(\Closure::class, $cmd, 'the first press dispatches the chain');
+        self::assertNotSame($screen, $busy, 'the press changes state, not just the screen');
+        self::assertTrue($busy->isDownloadBusy());
+        self::assertStringContainsString('Download in progress', $busy->view(), 'the waiting period says so out loud');
+
+        [$again, $secondCmd] = $busy->update(new KeyMsg(KeyType::Char, 'd'));
+        self::assertSame($busy, $again, 'a second press cannot stack a second chain');
+        self::assertNull($secondCmd);
+
+        [, $upperCmd] = $busy->update(new KeyMsg(KeyType::Char, 'D'));
+        self::assertNull($upperCmd, 'the uppercase binding is guarded too');
+    }
+
+    public function testDownloadPressWhileLoadingIsInert(): void
+    {
+        $screen = $this->screenWith(new FakeTransport());
+
+        [$next, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'd'));
+
+        self::assertNull($cmd, 'no item yet means no chain');
+        self::assertSame($screen, $next);
+        self::assertFalse($next->isDownloadBusy());
+    }
+
+    public function testTerminalDownloadMessagesClearTheBusyMarker(): void
+    {
+        $busy = $this->busyScreen();
+
+        [$done, $doneCmd] = $busy->update(new DownloadCompleteMsg('m1', '/tmp/m1.mkv', 'm1.mkv', 2048));
+        self::assertFalse($done->isDownloadBusy(), 'success releases the marker so the next press works');
+        self::assertInstanceOf(\Closure::class, $doneCmd, 'the completion toast still fires');
+
+        [$failed, $failedCmd] = $busy->update(new DownloadFailedMsg('m1', 'server said no'));
+        self::assertFalse($failed->isDownloadBusy(), 'failure releases the marker too');
+        self::assertInstanceOf(\Closure::class, $failedCmd, 'the failure toast still fires');
+    }
+
+    public function testForeignTerminalDownloadMessageKeepsTheBusyMarker(): void
+    {
+        $busy = $this->busyScreen();
+
+        [$same, $cmd] = $busy->update(new DownloadCompleteMsg('z9', '/tmp/z9.mkv', 'z9.mkv', 1));
+
+        self::assertSame($busy, $same, 'a sibling screen download must not release our marker');
+        self::assertNull($cmd);
+        self::assertTrue($same->isDownloadBusy());
     }
 
     public function testHintMentionsCast(): void
@@ -333,6 +402,26 @@ final class DetailScreenTest extends TestCase
             self::assertIsArray($catalog);
             self::assertArrayHasKey('detail.loading_hint', $catalog, basename($file) . ' misses the loading hint');
             $value = $catalog['detail.loading_hint'];
+            self::assertIsString($value);
+            self::assertNotSame('', $value);
+            self::assertStringNotContainsString('.', $value, basename($file) . ' stores a key-shaped value');
+        }
+    }
+
+    public function testDownloadBusyKeyIsPresentInEveryLocaleCatalog(): void
+    {
+        // [review console-screens-023] the busy marker needs a localized line
+        // in all seven catalogs; LocaleCatalogsTest pins parity/order, this
+        // pins THIS key's presence.
+        $files = glob(__DIR__ . '/../../resources/lang/*.php');
+        self::assertIsArray($files);
+        self::assertCount(7, $files, 'seven locale catalogs expected');
+
+        foreach ($files as $file) {
+            $catalog = require $file;
+            self::assertIsArray($catalog);
+            self::assertArrayHasKey('detail.download_busy', $catalog, basename($file) . ' misses the download busy marker');
+            $value = $catalog['detail.download_busy'];
             self::assertIsString($value);
             self::assertNotSame('', $value);
             self::assertStringNotContainsString('.', $value, basename($file) . ' stores a key-shaped value');
