@@ -1091,7 +1091,15 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
     private function statusLine(): string
     {
         if ($this->pendingDeleteLabel !== null) {
-            return "  Delete '{$this->pendingDeleteLabel}'? (y/n)";
+            // Per-section verb+object+consequence [review phlix-console-admin-020]:
+            // the same sentence used to cover a tuner, a recording and a rule.
+            $target = match ($this->section) {
+                LiveTvSection::Tuners => "Delete tuner '{$this->pendingDeleteLabel}'? The tuner is removed; re-add it to tune with it again.",
+                LiveTvSection::Recordings => "Delete recording '{$this->pendingDeleteLabel}'? The recorded file is deleted too.",
+                LiveTvSection::Rules => "Delete series rule '{$this->pendingDeleteLabel}'? Future auto-recordings stop; existing recordings stay.",
+            };
+
+            return "  {$target} (y/n)";
         }
         if ($this->pendingCreate !== null) {
             return '  ' . $this->pendingCreate->prompt();

@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Screen;
 
 use Phlix\Console\Ui\DisplayCells;
+use SugarCraft\Style\Style;
 
 /**
  * A destructive duplicate-merge action that has been armed and is awaiting a
@@ -62,12 +63,15 @@ final readonly class DuplicatePendingAction
         $item = $this->primaryName === '' ? 'this item' : "'{$this->primaryName}'";
         $label = $count === 1 ? '1 item' : "{$count} items";
 
-        // The word is written inline as the family's single-quoted literal so
-        // the CU-030 source scanner sees an honest quoted token — it matches
-        // only `Type 'word' to confirm` adjacency and accepts no quoting via
-        // concatenation. The const is the runtime value; the literal here must
-        // equal it, pinned by PendingActionTest.
-        return "Merge {$label} into {$item}? The duplicates will be deleted. Type 'merge' to confirm: {$this->typed}";
+        // The word is a single-quoted literal wrapped in the family's bold
+        // style [review phlix-console-admin-054]; the CU-030 quoting law is
+        // enforced at runtime — the tests strip the ANSI and re-check the
+        // `Type 'word' to confirm` adjacency, so the bold wrap never lets the
+        // token drift out of the family shape. The const is the runtime value;
+        // the literal here must equal it, pinned by PendingActionTest.
+        $word = Style::new()->bold()->render("'merge'");
+
+        return "Merge {$label} into {$item}? The duplicates will be deleted. Type {$word} to confirm: {$this->typed}";
     }
 
     /**

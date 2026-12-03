@@ -497,7 +497,9 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
     {
         $pending = $this->pendingUninstall;
         if ($pending !== null) {
-            return "  Uninstall plugin '{$pending->name}'? (y/n)";
+            // Names what is lost [review phlix-console-admin-020]: uninstall
+            // removes the plugin's files and its database row server-side.
+            return "  Uninstall plugin '{$pending->name}'? The plugin files and its database entry are removed. (y/n)";
         }
         if ($this->busy) {
             return '  Working…';

@@ -11,6 +11,7 @@ namespace Phlix\Console\Screen;
 
 use Phlix\Console\Api\Dto\Library;
 use Phlix\Console\Ui\DisplayCells;
+use SugarCraft\Style\Style;
 
 /**
  * A destructive library action that has been armed and is awaiting an inline
@@ -43,8 +44,13 @@ final readonly class LibraryPendingAction
             'prune' => "Prune library '{$name}'? This removes items whose files are gone.",
             'clear-metadata' => "Clear metadata for library '{$name}'? Metadata will be re-fetched on next scan.",
             'clear-artwork' => "Clear artwork cache for library '{$name}'? Artwork will be re-downloaded on next match.",
-            'delete-all' => "DELETE ALL ITEMS from library '{$name}'? Type 'delete' to confirm: " . $this->typed,
-            default => "Confirm action on library '{$name}'?",
+            'delete-all' => "DELETE ALL ITEMS in library '{$name}'? Every item is deleted. Type "
+                . Style::new()->bold()->render("'delete'")
+                . " to confirm: " . $this->typed,
+            // A prompt for an unknown action would arm a gate with no real
+            // verb — fail loud instead of showing a vague confirm
+            // [review phlix-console-admin-020].
+            default => throw new \LogicException("LibraryPendingAction: no prompt for action '{$this->action}'"),
         };
 
         if ($this->action !== 'delete-all') {

@@ -28,6 +28,7 @@ use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Core\SubscriptionCapable;
+use SugarCraft\Style\Style;
 
 /**
  * The admin Plugin Updates surface: shows available plugin updates, lets the
@@ -64,6 +65,9 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const LOAD_FAILED = 'Could not load the plugin updates.';
     private const HINT = 'a  toggle auto-update   c  set channel   u  apply updates   r  refresh   Esc  back';
+    // A rejected word names the expected token, not the instruction repeated
+    // back as an error [review phlix-console-admin-029].
+    private const UPDATE_MISMATCH = "That didn't match 'update'. Nothing was done.";
 
     /** The two channels the server's channel endpoint accepts. */
     private const CHANNEL_STABLE = 'stable';
@@ -254,7 +258,7 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
                 return $this->doApplyUpdates();
             }
 
-            return [$this->withError("Type 'update' and press Enter to confirm")->withPendingApply(null)->withTyped(''), null];
+            return [$this->withError(self::UPDATE_MISMATCH)->withPendingApply(null)->withTyped(''), null];
         }
         if ($msg->type === KeyType::Escape) {
             return [$this->withPendingApply(null)->withTyped(''), null];
@@ -496,7 +500,11 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
 
         if ($this->pendingApply !== null) {
             $out .= "  ⚠ Plugin updates can destroy settings including OAuth tokens (Trakt, Last.fm, etc.)\n\n";
-            $out .= "  Type 'update' and press Enter to confirm: " . $this->typed . "\n";
+            // Bold the confirm word at render time [review phlix-console-admin-054];
+            // the instruction keeps its source literal (str_replace over the same
+            // sentence) so the family template stays greppable.
+            $instruction = str_replace("'update'", Style::new()->bold()->render("'update'"), "Type 'update' and press Enter to confirm");
+            $out .= "  {$instruction}: " . $this->typed . "\n";
         }
 
         return $out;

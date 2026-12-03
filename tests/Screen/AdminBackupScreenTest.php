@@ -29,6 +29,7 @@ use SugarCraft\Core\Model;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
+use SugarCraft\Core\Util\Ansi;
 use SugarCraft\Toast\ToastType;
 
 final class AdminBackupScreenTest extends TestCase
@@ -363,7 +364,10 @@ final class AdminBackupScreenTest extends TestCase
         self::assertStringContainsString("Restore 'nightly'?", $view);
         self::assertStringContainsString('OVERWRITES current data', $view);
         // [phlix-console-admin-009] the gate is a typed word, not (y/n).
-        self::assertStringContainsString("Type 'restore' to confirm", $view);
+        // [review phlix-console-admin-054] 'restore' carries a bold span, so the
+        // instruction adjacency is checked on the stripped view; the raw view
+        // still must not offer the reflex gate.
+        self::assertStringContainsString("Type 'restore' to confirm", Ansi::strip($view));
         self::assertStringNotContainsString('(y/n)', $view, 'a destructive restore must not offer the reflex y/n gate');
     }
 

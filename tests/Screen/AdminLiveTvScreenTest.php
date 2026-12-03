@@ -400,7 +400,7 @@ final class AdminLiveTvScreenTest extends TestCase
         [$armed, $armCmd] = $screen->update(new KeyMsg(KeyType::Char, 'x'));
         self::assertNull($armCmd);
         self::assertSame('t-1', $armed->pendingDeleteId());
-        self::assertStringContainsString("Delete 'Living Room'? (y/n)", $armed->view());
+        self::assertStringContainsString("Delete tuner 'Living Room'? The tuner is removed", $armed->view());
         self::assertSame(1, $transport->requestCount(), 'arming fires no request');
 
         // y performs the delete.

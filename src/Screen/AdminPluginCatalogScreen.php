@@ -557,7 +557,9 @@ final class AdminPluginCatalogScreen implements Breadcrumbed, Themed, HostsTextI
         }
         $remove = $this->pendingRemoveSource;
         if ($remove !== null) {
-            return "  Remove catalog source {$remove}? (y/n)";
+            // Removing a source keeps installed plugins [review
+            // phlix-console-admin-020]: the sentence says so.
+            return "  Remove catalog source {$remove}? Installed plugins stay; updates stop. (y/n)";
         }
         if ($this->busy) {
             return '  Working…';

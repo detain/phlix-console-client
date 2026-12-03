@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Phlix\Console\Tests\Screen;
 
 use Phlix\Console\Api\Dto\Admin\AdminUser;
+use Phlix\Console\Api\Dto\Admin\Backup;
 use Phlix\Console\Api\Dto\Library;
 use Phlix\Console\Api\Dto\MediaItem;
+use Phlix\Console\Screen\BackupPendingAction;
 use Phlix\Console\Screen\CollectionPendingAction;
 use Phlix\Console\Screen\DuplicatePendingAction;
 use Phlix\Console\Screen\LibraryPendingAction;
@@ -14,6 +16,7 @@ use Phlix\Console\Screen\PendingAction;
 use Phlix\Console\Screen\PlaylistPendingAction;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
+use SugarCraft\Core\Util\Ansi;
 
 final class PendingActionTest extends TestCase
 {
@@ -24,19 +27,39 @@ final class PendingActionTest extends TestCase
 
     public function testPromptForEachKnownAction(): void
     {
-        self::assertSame("Delete user 'bob'? (y/n)", (new PendingAction('delete', $this->user()))->prompt());
-        self::assertSame("Reject (delete) pending user 'bob'? (y/n)", (new PendingAction('reject', $this->user()))->prompt());
-        self::assertSame("Disable user 'bob'? (y/n)", (new PendingAction('disable', $this->user()))->prompt());
-        self::assertSame("Make 'bob' an admin? (y/n)", (new PendingAction('set-admin', $this->user(false)))->prompt());
-        self::assertSame("Remove admin from 'bob'? (y/n)", (new PendingAction('set-admin', $this->user(true)))->prompt());
+        // Each arm names verb + object + consequence [review phlix-console-admin-020].
+        self::assertSame(
+            "Delete user 'bob'? All its data is deleted and every device is signed out. (y/n)",
+            (new PendingAction('delete', $this->user()))->prompt()
+        );
+        self::assertSame(
+            "Reject (delete) pending user 'bob'? The request is deleted and cannot be restored. (y/n)",
+            (new PendingAction('reject', $this->user()))->prompt()
+        );
+        self::assertSame(
+            "Disable user 'bob'? They cannot sign in until an admin re-enables them. (y/n)",
+            (new PendingAction('disable', $this->user()))->prompt()
+        );
+        self::assertSame(
+            "Make 'bob' an admin? They gain full control of every admin screen. (y/n)",
+            (new PendingAction('set-admin', $this->user(false)))->prompt()
+        );
+        self::assertSame(
+            "Remove admin from 'bob'? They lose access to every admin screen. (y/n)",
+            (new PendingAction('set-admin', $this->user(true)))->prompt()
+        );
     }
 
-    public function testPromptFallsBackForAnUnknownAction(): void
+    public function testPromptFailsLoudForAnUnknownAction(): void
     {
+        // The old catch-all "Confirm action on ..." asked permission for an
+        // unnamed action; an unknown verb is a programming error now.
         $action = new PendingAction('mystery', $this->user());
 
-        self::assertSame("Confirm action on 'bob'? (y/n)", $action->prompt());
-        self::assertSame('mystery', $action->action);
+        self::expectException(\LogicException::class);
+        self::expectExceptionMessage("PendingAction: no prompt for action 'mystery'");
+
+        $action->prompt();
     }
 
     // [review console__screens CONSOLIDATED 067] CollectionPendingAction now
@@ -155,21 +178,65 @@ final class PendingActionTest extends TestCase
         );
     }
 
-    // [phlix-console-admin-004] The gate word is a fixed app token; the CU-030
-    // source scanner only recognises the inline single-quoted literal, so the
-    // const (runtime value) and the literal (scanner-visible value) must not
-    // drift apart — this pin reddens if either moves alone.
+    // [phlix-console-admin-004] The gate word is a fixed app token, carried as
+    // an inline single-quoted literal inside the bold render [review
+    // phlix-console-admin-054]. The CU-030 quoting law is runtime-enforced:
+    // strip the ANSI and the `Type 'merge' to confirm` adjacency must hold,
+    // and the source literal must equal the const — this pin reddens if any
+    // one of the three drifts.
     public function testTheFixedWordConstAndPromptLiteralAgree(): void
     {
         self::assertSame('merge', DuplicatePendingAction::CONFIRM_WORD);
+        $prompt = (new DuplicatePendingAction('m1', 'Film A', ['m2']))->prompt();
+        self::assertStringContainsString("\e[1m'merge'\e[0m", $prompt, 'the confirm word renders bold');
         self::assertStringContainsString(
             "Type 'merge' to confirm",
-            (new DuplicatePendingAction('m1', 'Film A', ['m2']))->prompt()
+            Ansi::strip($prompt)
         );
         self::assertMatchesRegularExpression(
             "/Type '[^'\\n]{0,24}' to confirm/u",
-            (new DuplicatePendingAction('m1', '', ['m2']))->prompt(),
+            Ansi::strip((new DuplicatePendingAction('m1', '', ['m2']))->prompt()),
             'the empty-name prompt still quotes the fixed word'
+        );
+        $source = file_get_contents(dirname(__DIR__, 2) . '/src/Screen/DuplicatePendingAction.php');
+        self::assertIsString($source);
+        self::assertStringContainsString("render(\"'merge'\")", $source, 'the source still carries the inline quoted literal');
+        self::assertStringContainsString("CONFIRM_WORD = 'merge'", $source, 'const and literal share one word');
+    }
+
+    // [review phlix-console-admin-020] A VO asked to prompt for an action it
+    // does not know must fail loud, not invent a generic confirm.
+    public function testLibraryPromptFailsLoudForAnUnknownAction(): void
+    {
+        $pending = new LibraryPendingAction('mystery', Library::fromArray(['id' => 'l1', 'name' => 'Films']));
+
+        self::expectException(\LogicException::class);
+
+        $pending->prompt();
+    }
+
+    public function testBackupPromptFailsLoudForAnUnknownAction(): void
+    {
+        $pending = new BackupPendingAction('mystery', new Backup('b-1', 'nightly', '2026-06-26 12:00:00', 1048576, false));
+
+        self::expectException(\LogicException::class);
+
+        $pending->prompt();
+    }
+
+    // [review phlix-console-admin-020] The previously catch-all backup arms
+    // are explicit now: delete/upload-s3 each name their consequence.
+    public function testBackupArmsNameTheirConsequences(): void
+    {
+        $backup = new Backup('b-1', 'nightly', '2026-06-26 12:00:00', 1048576, false);
+
+        self::assertStringContainsString(
+            "The backup file is deleted for good",
+            (new BackupPendingAction('delete', $backup))->prompt()
+        );
+        self::assertStringContainsString(
+            "A copy goes to the configured bucket",
+            (new BackupPendingAction('upload-s3', $backup))->prompt()
         );
     }
 

@@ -1073,9 +1073,10 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     private function statusLine(): string
     {
         if ($this->pendingConfirm !== null) {
+            // Each arm names what stops [review phlix-console-admin-020].
             return $this->pendingConfirm === 'unenroll'
-                ? 'Unenroll from the hub? (y/n)'
-                : 'Release the subdomain? (y/n)';
+                ? 'Unenroll from the hub? Hub remote access stops until you pair again. (y/n)'
+                : 'Release the subdomain? The subdomain stops serving this server. (y/n)';
         }
         if ($this->wizard->isWaitingForUrl()) {
             $prompt = 'Hub URL: ' . $this->wizard->inputBuffer() . '_';

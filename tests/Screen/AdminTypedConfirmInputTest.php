@@ -21,10 +21,14 @@ use Phlix\Console\Api\Admin\AdminClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\Admin\Backup;
 use Phlix\Console\Api\Dto\Admin\BackupSchedule;
+use Phlix\Console\Api\Dto\Library;
 use Phlix\Console\Msg\AdminBackupsLoadedMsg;
 use Phlix\Console\Screen\AdminBackupScreen;
 use Phlix\Console\Screen\AdminPluginUpdateScreen;
 use Phlix\Console\Screen\AdminServerRestartScreen;
+use Phlix\Console\Screen\BackupPendingAction;
+use Phlix\Console\Screen\DuplicatePendingAction;
+use Phlix\Console\Screen\LibraryPendingAction;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
 use React\EventLoop\StreamSelectLoop;
@@ -115,29 +119,81 @@ final class AdminTypedConfirmInputTest extends TestCase
 
     public function testTheTypedConfirmPromptsQuoteTheMagicWordWithSingleQuotes(): void
     {
-        $offenders = [];
-        $found = 0;
-        $paths = glob(dirname(__DIR__, 2) . '/src/Screen/*.php');
-        self::assertIsArray($paths);
+        // [review phlix-console-admin-054] The confirm word now carries a bold
+        // Style span, so the old source-adjacency scanner cannot see the quoted
+        // token inline any more — it would scan escape bytes, not grammar. The
+        // law itself is unchanged and now pinned where it actually lives: the
+        // runtime prompt. ANSI strips, the quoted adjacency restores, and every
+        // family member is checked explicitly instead of globbed.
+        $restart = new AdminServerRestartScreen($this->adminClient());
+        [$restart] = $restart->update(new KeyMsg(KeyType::Char, 'r'));
 
-        foreach ($paths as $path) {
-            $code = (string) file_get_contents($path);
-            if (preg_match_all('/Type (.{0,30}?)to confirm/u', $code, $hits) < 1) {
-                continue;
-            }
+        // The update body stacks the list above the armed block; at the 80x24
+        // default the vertical budget clips the instruction line out of the
+        // frame (pre-existing render posture), so the grammar is pinned where
+        // the block is fully on screen.
+        $update = new AdminPluginUpdateScreen($this->adminClient(), cols: 120, rows: 40);
+        [$update] = $update->update(new KeyMsg(KeyType::Char, 'u'));
 
-            foreach ($hits[1] as $word) {
-                $found++;
+        $prompts = [
+            'merge' => (new DuplicatePendingAction('m1', 'Film A', ['m2']))->prompt(),
+            'delete' => (new LibraryPendingAction('delete-all', Library::fromArray(['id' => 'l1', 'name' => 'Films'])))->prompt(),
+            'restore' => (new BackupPendingAction('restore', new Backup('b-1', 'nightly', '2026-06-26 12:00:00', 1048576, false)))->prompt(),
+            'restart' => $restart->view(),
+            'update' => $update->view(),
+        ];
 
-                if (preg_match("/^'[^'\\n]{0,24}'( and press Enter)?$/u", trim($word)) !== 1) {
-                    $offenders[] = basename($path) . ': Type ' . $word . 'to confirm';
-                }
-            }
+        foreach ($prompts as $word => $raw) {
+            self::assertMatchesRegularExpression(
+                "/Type '{$word}'( and press Enter)? to confirm/u",
+                Ansi::strip($raw),
+                "typed-confirm prompts must quote the magic word with single quotes [CU-030]"
+            );
+            self::assertStringContainsString(
+                "\e[1m'{$word}'\e[0m",
+                $raw,
+                "the confirm word must be bolded [review phlix-console-admin-054]"
+            );
         }
+    }
 
-        // Anti-vacuous floor: the eight shipped prompt literals must stay found.
-        self::assertGreaterThanOrEqual(8, $found, 'the typed-confirm scan stopped seeing the family it guards [CU-030]');
-        self::assertSame([], $offenders, 'typed-confirm prompts must quote the magic word with single quotes [CU-030]');
+    public function testTheConsequenceSentencePrecedesTheConfirmInstruction(): void
+    {
+        // [review phlix-console-admin-020] Canonical typed-confirm grammar:
+        // consequence first, then the instruction, then the live echo — an
+        // operator reads WHY before they are asked to type. Positions are taken
+        // on the stripped prompt so the bold spans cannot shift the order.
+        $cases = [
+            ['The duplicates will be deleted', "Type 'merge'"],
+            ['Every item is deleted', "Type 'delete'"],
+            ['This OVERWRITES current data', "Type 'restore'"],
+            ['This will interrupt all active streams', "Type 'restart'"],
+            ['Plugin updates can destroy settings', "Type 'update'"],
+        ];
+
+        $restart = new AdminServerRestartScreen($this->adminClient());
+        [$restart] = $restart->update(new KeyMsg(KeyType::Char, 'r'));
+
+        $update = new AdminPluginUpdateScreen($this->adminClient(), cols: 120, rows: 40);
+        [$update] = $update->update(new KeyMsg(KeyType::Char, 'u'));
+
+        $texts = [
+            Ansi::strip((new DuplicatePendingAction('m1', 'Film A', ['m2']))->prompt()),
+            Ansi::strip((new LibraryPendingAction('delete-all', Library::fromArray(['id' => 'l1', 'name' => 'Films'])))->prompt()),
+            Ansi::strip((new BackupPendingAction('restore', new Backup('b-1', 'nightly', '2026-06-26 12:00:00', 1048576, false)))->prompt()),
+            Ansi::strip($restart->view()),
+            Ansi::strip($update->view()),
+        ];
+
+        foreach ($cases as $i => [$consequence, $instruction]) {
+            $text = $texts[$i];
+            $why = strpos($text, $consequence);
+            $how = strpos($text, $instruction);
+
+            self::assertNotFalse($why, "the prompt must state the consequence '{$consequence}' [phlix-console-admin-020]");
+            self::assertNotFalse($how, "the prompt must carry the instruction '{$instruction}'");
+            self::assertLessThan($how, $why, 'the consequence sentence must precede the confirm instruction [phlix-console-admin-020]');
+        }
     }
 
     public function testTheConfirmTemplateIsActuallyLiveInTheAdminScreens(): void
@@ -150,7 +206,33 @@ final class AdminTypedConfirmInputTest extends TestCase
 
         // [review console__writer #5] The restart screen serves both its render
         // and its wrong-word toast from the single const — no duplicated literal.
-        self::assertStringContainsString('ShowToastMsg::error(self::RESTART_CONFIRM', $restart);
+        // [review phlix-console-admin-029] The wrong-word arm no longer echoes
+        // the instruction: it names the word that didn't match. Both screens
+        // serve their mistype feedback from a const, never an inline repeat of
+        // the prompt sentence.
+        self::assertStringContainsString('ShowToastMsg::error(self::RESTART_MISMATCH', $restart);
+        self::assertStringContainsString("RESTART_MISMATCH = \"That didn't match 'restart'. Nothing was done.\"", $restart);
+        self::assertStringContainsString('withError(self::UPDATE_MISMATCH)', $update);
+        self::assertStringContainsString("UPDATE_MISMATCH = \"That didn't match 'update'. Nothing was done.\"", $update);
+    }
+
+    public function testMistypingTheUpdateWordSurfacesTheMismatchSentence(): void
+    {
+        // [review phlix-console-admin-029] Behavioral proof for the update
+        // screen: a rejected word must surface "That didn't match 'update'" —
+        // naming the expected token and stating nothing was done — instead of
+        // re-rendering the instruction as an error.
+        $screen = new AdminPluginUpdateScreen($this->adminClient());
+        [$screen] = $screen->update(new KeyMsg(KeyType::Char, 'u'));
+
+        foreach (str_split('wrong') as $rune) {
+            [$screen] = $screen->update(new KeyMsg(KeyType::Char, $rune));
+        }
+        [$screen] = $screen->update(new KeyMsg(KeyType::Enter));
+
+        $view = Ansi::strip($screen->view());
+        self::assertStringContainsString("That didn't match 'update'. Nothing was done.", $view);
+        self::assertSame('', $this->typed($screen), 'the rejected word must not linger in the buffer');
     }
 
     // [CONSOLIDATED M16] The InputReader decodes Ctrl+letter as a Char carrying
@@ -291,7 +373,9 @@ final class AdminTypedConfirmInputTest extends TestCase
         [$screen] = $screen->update(new KeyMsg(KeyType::Char, '猫'));
 
         self::assertSame('上海猫空茶水品', $screen->pendingAction()?->typed);
-        self::assertStringContainsString("Type 'restore' to confirm: 上海猫空茶水品", $screen->view());
+        // [review phlix-console-admin-054] 'restore' carries a bold span, so the
+        // adjacency is checked on the stripped view.
+        self::assertStringContainsString("Type 'restore' to confirm: 上海猫空茶水品", Ansi::strip($screen->view()));
     }
 
     public function testChordsNeverTypeIntoTheRestoreConfirmation(): void

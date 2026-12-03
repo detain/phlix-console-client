@@ -6,20 +6,32 @@ namespace Phlix\Console\Tests\Screen;
 
 use Phlix\Console\Api\Admin\AdminClient;
 use Phlix\Console\Api\ApiClient;
+use Phlix\Console\Api\Dto\Admin\AdminUser;
+use Phlix\Console\Api\Dto\Admin\Backup;
+use Phlix\Console\Api\Dto\Admin\BackupSchedule;
 use Phlix\Console\Api\Dto\Admin\DuplicateGroup;
 use Phlix\Console\Api\Dto\Admin\DuplicateItem;
 use Phlix\Console\Api\Dto\Admin\WatchHistoryEntry;
 use Phlix\Console\Api\Dto\Admin\WebhookSubscription;
+use Phlix\Console\Api\Dto\Library;
 use Phlix\Console\Config\TokenBundle;
+use Phlix\Console\Msg\AdminBackupsLoadedMsg;
 use Phlix\Console\Msg\AdminDuplicatesLoadedMsg;
 use Phlix\Console\Msg\AdminWatchHistoryLoadedMsg;
 use Phlix\Console\Msg\AdminWebhooksLoadedMsg;
+use Phlix\Console\Screen\AdminBackupScreen;
 use Phlix\Console\Screen\AdminDuplicatesScreen;
 use Phlix\Console\Screen\AdminWatchHistoryScreen;
 use Phlix\Console\Screen\AdminWebhooksScreen;
+use Phlix\Console\Screen\BackupPendingAction;
+use Phlix\Console\Screen\DuplicatePendingAction;
+use Phlix\Console\Screen\LibraryPendingAction;
+use Phlix\Console\Screen\PendingAction;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
 use ReflectionMethod;
+use SugarCraft\Core\KeyType;
+use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Util\Width;
 
 /**
@@ -174,5 +186,57 @@ final class AdminTruncationWidthTest extends TestCase
         [$screen] = $screen->update(new AdminWebhooksLoadedMsg($webhooks));
 
         self::assertStringContainsString(' · 1/2', $screen->view(), 'the hint ends with the window position tail (phlix-console-admin-017)');
+    }
+
+    public function testDestructiveConfirmPromptsFitTheHundredColumnFrame(): void
+    {
+        // [review phlix-console-admin-020] consequence copy must not break the
+        // render budget: at cols:100 a one-line prompt head-clips at cols-4,
+        // so verb + object + consequence + (y/n) — or the typed word's full
+        // echo — must fit for realistic names. Bold spans bill zero cells
+        // (Width is ANSI-aware), so raw and stripped bill identically.
+        $user = AdminUser::fromArray(['username' => 'bob', 'is_admin' => false]);
+        $admin = AdminUser::fromArray(['username' => 'bob', 'is_admin' => true]);
+        $library = Library::fromArray(['id' => 'l1', 'name' => 'Films']);
+        $backup = new Backup('b-1', 'nightly', '2026-06-26 12:00:00', 1048576, false);
+
+        $prompts = [
+            (new PendingAction('delete', $user))->prompt(),
+            (new PendingAction('reject', $user))->prompt(),
+            (new PendingAction('disable', $user))->prompt(),
+            (new PendingAction('set-admin', $user))->prompt(),
+            (new PendingAction('set-admin', $admin))->prompt(),
+            (new LibraryPendingAction('delete-all', $library))->prompt(),
+            (new LibraryPendingAction('delete-all', $library, 'delete'))->prompt(),
+            (new BackupPendingAction('delete', $backup))->prompt(),
+            (new BackupPendingAction('upload-s3', $backup))->prompt(),
+            (new BackupPendingAction('restore', $backup))->prompt(),
+            (new BackupPendingAction('restore', $backup, 'restore'))->prompt(),
+            (new DuplicatePendingAction('m1', 'Film A', ['m2', 'm3']))->prompt(),
+            (new DuplicatePendingAction('m1', 'Film A', ['m2', 'm3'], 'merge'))->prompt(),
+        ];
+
+        foreach ($prompts as $prompt) {
+            self::assertLessThanOrEqual(
+                96,
+                Width::string('  ' . $prompt),
+                'a guttered confirm prompt must fit the 100-col content budget',
+            );
+        }
+
+        // Frame discipline end-to-end: the widest offender (CJK name + bold
+        // confirm word + typed echo) still renders inside the 100-col frame —
+        // Chrome head-clips the long name, the escape bytes bill nothing.
+        $screen = new AdminBackupScreen($this->adminClient(), cols: 100, rows: 40);
+        [$screen] = $screen->update(new AdminBackupsLoadedMsg(
+            [new Backup('b-1', self::CJK_40, '2026-06-26 12:00:00', 1048576, false)],
+            new BackupSchedule(7, 5, null),
+        ));
+        [$screen] = $screen->update(new KeyMsg(KeyType::Char, 'R'));
+        [$screen] = $screen->update(new KeyMsg(KeyType::Char, 'r'));
+
+        foreach (explode("\n", $screen->view()) as $line) {
+            self::assertLessThanOrEqual(100, Width::string($line), 'view line must fit the frame: ' . $line);
+        }
     }
 }

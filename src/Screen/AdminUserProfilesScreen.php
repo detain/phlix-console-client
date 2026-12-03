@@ -739,9 +739,13 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
     {
         $name = $profile->name === '' ? 'this profile' : "'{$profile->name}'";
 
-        return $action === self::ACTION_DELETE
-            ? "Delete {$name}? (y/n)"
-            : "Clear the PIN for {$name}? (y/n)";
+        // Each arm names verb + object + consequence [review phlix-console-admin-020];
+        // an unknown action fails loud instead of borrowing the PIN sentence.
+        return match ($action) {
+            self::ACTION_DELETE => "Delete {$name}? Its watch history and restrictions are deleted too. (y/n)",
+            self::ACTION_CLEAR_PIN => "Clear the PIN for {$name}? The profile opens without a PIN until a new one is set. (y/n)",
+            default => throw new \LogicException("AdminUserProfilesScreen: no prompt for action '{$action}'"),
+        };
     }
 
     private function formBody(Form $form): string

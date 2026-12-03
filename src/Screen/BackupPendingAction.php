@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Screen;
 
 use Phlix\Console\Api\Dto\Admin\Backup;
+use SugarCraft\Style\Style;
 
 /**
  * A backup action that has been armed and is awaiting an inline confirmation on
@@ -42,10 +43,17 @@ final readonly class BackupPendingAction
     {
         $name = $this->backup->displayLabel();
 
+        // Each arm names verb + object + consequence [review phlix-console-admin-020];
+        // the typed confirm word is a single-quoted literal carried in the
+        // prompt (rendered bold [review phlix-console-admin-054]) and must
+        // equal RESTORE_WORD, pinned by PendingActionTest at runtime.
         return match ($this->action) {
-            'restore' => "Restore '{$name}'? This OVERWRITES current data. Type 'restore' to confirm: " . $this->typed,
-            'upload-s3' => "Upload '{$name}' to S3? (y/n)",
-            default => "Delete '{$name}'? (y/n)",
+            'restore' => "Restore '{$name}'? This OVERWRITES current data. Type "
+                . Style::new()->bold()->render("'restore'")
+                . " to confirm: " . $this->typed,
+            'upload-s3' => "Upload '{$name}' to S3? A copy goes to the configured bucket. (y/n)",
+            'delete' => "Delete '{$name}'? The backup file is deleted for good. (y/n)",
+            default => throw new \LogicException("BackupPendingAction: no prompt for action '{$this->action}'"),
         };
     }
 

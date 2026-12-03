@@ -58,6 +58,9 @@ final class AdminServerRestartScreen implements Breadcrumbed, Themed
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const RESTART_FAILED = 'Server restart failed.';
     private const RESTART_CONFIRM = "Type 'restart' and press Enter to confirm";
+    // A rejected word names the expected token, not the instruction repeated
+    // back as an error [review phlix-console-admin-029].
+    private const RESTART_MISMATCH = "That didn't match 'restart'. Nothing was done.";
     private const HINT = 'r  restart server      Esc  back';
 
     /** The server's ack message once the restart resolves ('' never; null = no ack yet). */
@@ -182,7 +185,7 @@ final class AdminServerRestartScreen implements Breadcrumbed, Themed
                 return [$next, $this->restartCmd()];
             }
 
-            return [$this->withTyped(''), Cmd::send(ShowToastMsg::error(self::RESTART_CONFIRM . '.'))];
+            return [$this->withTyped(''), Cmd::send(ShowToastMsg::error(self::RESTART_MISMATCH))];
         }
 
         // Accumulate character input (up to 10 codepoints — M-CONSOLE-67).
@@ -200,7 +203,12 @@ final class AdminServerRestartScreen implements Breadcrumbed, Themed
     private function body(): string
     {
         if ($this->confirming) {
-            return "\n  " . self::RESTART_CONFIRM . " {$this->typed}\n\n  This will interrupt all active streams.";
+            // Canonical confirm grammar: consequence -> instruction -> live
+            // echo [review phlix-console-admin-029]; the word is bolded at
+            // render time, the const keeps its source literal.
+            $instruction = str_replace("'restart'", Style::new()->bold()->render("'restart'"), self::RESTART_CONFIRM);
+
+            return "\n  This will interrupt all active streams.\n\n  {$instruction} {$this->typed}";
         }
         if ($this->restarting || $this->ack !== null) {
             $ack = $this->ack ?? 'Restart signal sent.';
