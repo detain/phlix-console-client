@@ -182,6 +182,69 @@ final class AdminPluginUpdateScreenTest extends TestCase
         self::assertStringContainsString('r  refresh', $screen->view(), 'the key is useless unless it is advertised');
     }
 
+    public function testApplyFailureCarriesItsOwnVerbObjectContext(): void
+    {
+        // [review phlix-console-admin-030] the three actions must not share a
+        // bare 'Failed' — each names itself in the toast.
+        $transport = (new FakeTransport())->json(500, ['error' => 'disk full']);
+        $screen = $this->loadedScreen($transport);
+
+        [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'u'));
+        foreach (str_split('update') as $rune) {
+            [$armed] = $armed->update(new KeyMsg(KeyType::Char, $rune));
+        }
+        [, $applyCmd] = $armed->update(new KeyMsg(KeyType::Enter));
+
+        $msg = $this->dispatch($applyCmd);
+        self::assertInstanceOf(AdminPluginUpdateActionFailedMsg::class, $msg);
+        self::assertStringStartsWith('Plugin updates apply failed', $msg->message);
+    }
+
+    public function testAutoUpdateToggleFailureCarriesItsOwnVerbObjectContext(): void
+    {
+        $transport = (new FakeTransport())->json(500, ['error' => 'disk full']);
+        $screen = $this->loadedScreen($transport);
+
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'a'));
+        self::assertNotNull($cmd);
+
+        $msg = $this->dispatch($cmd);
+        self::assertInstanceOf(AdminPluginUpdateActionFailedMsg::class, $msg);
+        self::assertStringStartsWith('Auto-update toggle failed', $msg->message);
+    }
+
+    public function testChannelSwitchFailureCarriesItsOwnVerbObjectContext(): void
+    {
+        $transport = (new FakeTransport())->json(500, ['error' => 'disk full']);
+        $screen = $this->loadedScreen($transport);
+
+        [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'c'));
+        [, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'd'));
+        self::assertNotNull($cmd);
+
+        $msg = $this->dispatch($cmd);
+        self::assertInstanceOf(AdminPluginUpdateActionFailedMsg::class, $msg);
+        self::assertStringStartsWith('Update channel set failed', $msg->message);
+    }
+
+    public function testTheServerApplyMessageSurvivesIntoTheDoneMessage(): void
+    {
+        // [review phlix-console-admin-030] curated prose is the silent-server
+        // fallback only — the server's own sentence rides to the toast.
+        $transport = (new FakeTransport())->json(200, ['message' => 'Applied 3 updates']);
+        $screen = $this->loadedScreen($transport);
+
+        [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'u'));
+        foreach (str_split('update') as $rune) {
+            [$armed] = $armed->update(new KeyMsg(KeyType::Char, $rune));
+        }
+        [, $applyCmd] = $armed->update(new KeyMsg(KeyType::Enter));
+
+        $msg = $this->dispatch($applyCmd);
+        self::assertInstanceOf(AdminPluginUpdateActionDoneMsg::class, $msg);
+        self::assertSame('Applied 3 updates', $msg->message);
+    }
+
     public function testTheSettingsLoadingBodyShimmersToo(): void
     {
         $screen = new AdminSettingsScreen(new AdminClient(new ApiClient('https://srv', new FakeTransport())));

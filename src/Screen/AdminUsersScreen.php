@@ -95,6 +95,21 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
     private const ACTION_REJECT = 'reject';
     private const ACTION_SET_ADMIN = 'set-admin';
 
+    /**
+     * [review phlix-console-admin-030] Curated verb+object sentences admitted
+     * ONLY when the server reply is silent ({@see actionCmd()}); wire prose
+     * always rides first. Same voice as the {@see mutationCmd()} fallbacks.
+     *
+     * @var array<string, string>
+     */
+    private const ACTION_SENTENCES = [
+        'approve' => 'User approved',
+        self::ACTION_DISABLE => 'User disabled',
+        self::ACTION_DELETE => 'User deleted',
+        self::ACTION_REJECT => 'User rejected',
+        self::ACTION_SET_ADMIN => 'Admin privileges updated',
+    ];
+
     /** @var list<AdminUser> */
     private array $users = [];
     private bool $loaded = false;
@@ -162,10 +177,12 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
         $name = $user->label();
         $isReset = $action === 'reset-password';
 
-        return Cmd::promise(static fn () => $promise->then(
-            static fn (string $result): Msg => $isReset
+        // [review phlix-console-admin-030] the server's own prose rides first;
+        // the curated verb+object sentence is admitted ONLY on a silent reply.
+        return Cmd::promise(fn () => $promise->then(
+            fn (string $result): Msg => $isReset
                 ? new AdminUserActionDoneMsg("New password for {$name}: {$result}", $result)
-                : new AdminUserActionDoneMsg($result),
+                : new AdminUserActionDoneMsg($result !== '' ? $result : (self::ACTION_SENTENCES[$action] ?? 'User updated')),
             static fn (\Throwable $e): Msg => $e instanceof AuthError
                 ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
                 : new AdminUserActionFailedMsg(ExceptionSentences::sentence($e, 'admin-users-screen')),
@@ -501,9 +518,10 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
         $next = $this->working();
         $next->note = $msg->revealedPassword !== null ? $msg->message : null;
 
-        $toast = $msg->revealedPassword !== null
-            ? ShowToastMsg::success($msg->message)
-            : ShowToastMsg::success($msg->message === '' ? 'Done' : $msg->message);
+        // [review phlix-console-admin-030] every producer of this Msg now
+        // guarantees substance (server prose or a curated verb+object), so the
+        // content-free 'Done' toast literal is gone.
+        $toast = ShowToastMsg::success($msg->message);
 
         return [$next, Cmd::batch(Cmd::send($toast), $this->fetchCmd())];
     }
@@ -683,7 +701,12 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
             return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  Press r to retry.";
         }
         if ($this->users === []) {
-            return "\n  No " . strtolower(self::FILTER_LABELS[$this->filter]) . " users.\n\n" . $this->statusLine();
+            // [review phlix-console-admin-031] the All filter has no adjective
+            // to qualify the noun, so 'No all users.' becomes plain 'No users.';
+            // the status filters already read as adjectives.
+            $scope = self::FILTER_LABELS[$this->filter] === 'All' ? '' : ' ' . strtolower(self::FILTER_LABELS[$this->filter]);
+
+            return "\n  No{$scope} users.\n\n" . $this->statusLine();
         }
 
         $rows = [];

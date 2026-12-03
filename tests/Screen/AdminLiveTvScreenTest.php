@@ -408,6 +408,9 @@ final class AdminLiveTvScreenTest extends TestCase
         self::assertTrue($busy->isBusy());
         $done = $this->runCmd($cmd);
         self::assertInstanceOf(AdminLiveTvActionDoneMsg::class, $done);
+        // [review phlix-console-admin-030] the silent-server fallback names the
+        // section's object — not the content-free bare 'Deleted'.
+        self::assertSame('Tuner deleted', $done->message);
         $req = $transport->requestAt(1);
         self::assertSame('DELETE', $req['method']);
         self::assertStringContainsString('/tuners/t-1', $req['url']);
@@ -561,6 +564,40 @@ final class AdminLiveTvScreenTest extends TestCase
         self::assertTrue($this->hasLoaded($this->collectCmd($busy->update($done)[1]), AdminLiveTvGuideLoadedMsg::class));
     }
 
+    public function testGuideRefreshSingularAtOneProgram(): void
+    {
+        // [review phlix-console-admin-032] count-aware grammar: 1 program, not 1 programs.
+        $transport = (new FakeTransport())
+            ->json(200, $this->tunersBody())
+            ->json(200, $this->channelsBody())
+            ->json(200, $this->guideBody())
+            ->json(200, ['success' => true, 'programs' => 1])
+            ->json(200, $this->guideBody());
+        $screen = $this->onGuide($transport);
+
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'g'));
+        $done = $this->runCmd($cmd);
+        self::assertInstanceOf(AdminLiveTvActionDoneMsg::class, $done);
+        self::assertSame('Imported 1 program', $done->message);
+    }
+
+    public function testGuideRefreshPluralAtZeroPrograms(): void
+    {
+        // [review phlix-console-admin-032] zero rides the plural.
+        $transport = (new FakeTransport())
+            ->json(200, $this->tunersBody())
+            ->json(200, $this->channelsBody())
+            ->json(200, $this->guideBody())
+            ->json(200, ['success' => true, 'programs' => 0])
+            ->json(200, $this->guideBody());
+        $screen = $this->onGuide($transport);
+
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'g'));
+        $done = $this->runCmd($cmd);
+        self::assertInstanceOf(AdminLiveTvActionDoneMsg::class, $done);
+        self::assertSame('Imported 0 programs', $done->message);
+    }
+
     public function testGuideEmptyPlaceholder(): void
     {
         $screen = $this->onGuide((new FakeTransport())
@@ -655,6 +692,8 @@ final class AdminLiveTvScreenTest extends TestCase
         [$busy, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'y'));
         $done = $this->runCmd($cmd);
         self::assertInstanceOf(AdminLiveTvActionDoneMsg::class, $done);
+        // [review phlix-console-admin-030] section-aware fallback.
+        self::assertSame('Recording deleted', $done->message);
         $req = $transport->requestAt(4);
         self::assertSame('DELETE', $req['method']);
         self::assertStringContainsString('/recordings/r-1', $req['url']);
@@ -771,6 +810,8 @@ final class AdminLiveTvScreenTest extends TestCase
         [$busy, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'y'));
         $done = $this->runCmd($cmd);
         self::assertInstanceOf(AdminLiveTvActionDoneMsg::class, $done);
+        // [review phlix-console-admin-030] section-aware fallback.
+        self::assertSame('Series rule deleted', $done->message);
         $req = $transport->requestAt(5);
         self::assertSame('DELETE', $req['method']);
         self::assertStringContainsString('/series-rules/sr-1', $req['url']);

@@ -115,7 +115,10 @@ final class AdminUsersScreenTest extends TestCase
         $screen = $this->loaded((new FakeTransport())->json(200, $this->emptyUsers()));
 
         self::assertSame([], $screen->userList());
-        self::assertStringContainsString('No all users', $screen->view());
+        // [review phlix-console-admin-031] the default All view must not read
+        // "No all users." — the scope word rides only on filtered views.
+        self::assertStringContainsString('No users.', $screen->view());
+        self::assertStringNotContainsString('No all users', $screen->view());
     }
 
     public function testFetchFailureShowsTheErrorAndRetry(): void
@@ -195,6 +198,21 @@ final class AdminUsersScreenTest extends TestCase
         self::assertSame('All', $all->filterLabel(), 'the cycle wraps back to All');
     }
 
+    public function testEmptyFilteredListShowsAScopedPlaceholder(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->usersPayload())  // init: All
+            ->json(200, $this->emptyUsers());   // Pending refetch
+        $screen = $this->loaded($transport);
+
+        [$pending, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'f'));
+        $msg = $this->runCmd($cmd);
+        self::assertInstanceOf(AdminUsersLoadedMsg::class, $msg);
+        [$emptyPending] = $pending->update($msg);
+        // [review phlix-console-admin-031] filtered views keep the adjective scope.
+        self::assertStringContainsString('No pending users.', $emptyPending->view());
+    }
+
     // ---- approve (non-destructive, immediate) --------------------------
 
     public function testApproveFiresImmediatelyTheToastsAndRefetches(): void
@@ -224,6 +242,42 @@ final class AdminUsersScreenTest extends TestCase
         self::assertStringContainsString('approved', $toast->message);
         self::assertContainsOnlyInstancesOf(Msg::class, $msgs);
         self::assertTrue($this->containsLoaded($msgs), 'the list is refetched after a success');
+    }
+
+    public function testApproveFallsBackToAPerActionSentenceWhenTheServerIsSilent(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->usersPayload())   // init
+            ->json(200, ['success' => true])     // approve — no message: silent
+            ->json(200, $this->usersPayload());  // refetch
+        $screen = $this->loaded($transport);
+        [$onAmy] = $screen->update(new KeyMsg(KeyType::Down));
+
+        [$busy, $cmd] = $onAmy->update(new KeyMsg(KeyType::Char, 'a'));
+        $done = $this->runCmd($cmd);
+        self::assertInstanceOf(AdminUserActionDoneMsg::class, $done);
+        // [review phlix-console-admin-030] a silent server gets a verb+object
+        // fallback naming the action — never the content-free 'Done'.
+        self::assertSame('User approved', $done->message);
+
+        $msgs = $this->collectCmd($busy->update($done)[1]);
+        $toast = $this->firstToast($msgs);
+        self::assertSame('User approved', $toast->message);
+    }
+
+    public function testDeleteFallsBackToTheDeleteSentenceWhenTheServerIsSilent(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->usersPayload())   // init
+            ->json(200, ['success' => true])     // delete — no message: silent
+            ->json(200, $this->emptyUsers());    // refetch
+        $screen = $this->loaded($transport);
+
+        [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'x'));
+        [, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'y'));
+        $done = $this->runCmd($cmd);
+        // [review phlix-console-admin-030] each action keeps its own substance.
+        self::assertSame('User deleted', $done->message);
     }
 
     // ---- destructive confirm flow --------------------------------------

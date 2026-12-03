@@ -3649,6 +3649,50 @@ final class AdminClientTest extends TestCase
         self::assertSame(1 << 30, $rows[0]['total_bytes']);
     }
 
+    // ---- success prose transport seam (R-011) --------------------------
+
+    public function testSuccessProsePrefersTheServerMessageAndCuratesOnlyOnSilence(): void
+    {
+        // [review phlix-console-admin-034] server prose rides first even when it
+        // words the event differently than the curated sentence; the curated one
+        // appears only when the body is silent.
+        $spoken = $this->await($this->clientWith(
+            (new FakeTransport())->json(200, ['message' => 'Trakt tokens cleared for user bob']),
+        )->disconnectTrakt());
+        self::assertSame('Trakt tokens cleared for user bob', $spoken);
+
+        $silent = $this->await($this->clientWith(
+            (new FakeTransport())->json(200, ['success' => true]),
+        )->disconnectTrakt());
+        self::assertSame('Trakt disconnected', $silent);
+
+        $blank = $this->await($this->clientWith(
+            (new FakeTransport())->json(200, ['message' => '']),
+        )->disconnectTrakt());
+        self::assertSame('Trakt disconnected', $blank, 'an empty message is silence, not prose');
+    }
+
+    public function testSubdomainClaimPrefersTheServerMessageThenDerives(): void
+    {
+        // [review phlix-console-admin-034] this site used to discard the server
+        // prose entirely; the derivation ('Claimed {fqdn}' / 'Subdomain claimed')
+        // stays only as the on-silence fallback.
+        $spoken = $this->await($this->clientWith(
+            (new FakeTransport())->json(200, ['message' => 'Your subdomain is live', 'fqdn' => 'my.phlix.is']),
+        )->subdomainClaim());
+        self::assertSame('Your subdomain is live', $spoken);
+
+        $derived = $this->await($this->clientWith(
+            (new FakeTransport())->json(200, ['fqdn' => 'my.phlix.is']),
+        )->subdomainClaim());
+        self::assertSame('Claimed my.phlix.is', $derived);
+
+        $bare = $this->await($this->clientWith(
+            (new FakeTransport())->json(200, []),
+        )->subdomainClaim());
+        self::assertSame('Subdomain claimed', $bare);
+    }
+
     // ---- helpers -------------------------------------------------------
 
     private function await(PromiseInterface $promise, float $timeout = 2.0): mixed

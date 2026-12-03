@@ -287,10 +287,15 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
     {
         return Cmd::promise(function (): \React\Promise\PromiseInterface {
             return $this->admin->applyPluginUpdates()->then(
-                static fn (): Msg => new AdminPluginUpdateActionDoneMsg('Plugin updates applied'),
+                // [review phlix-console-admin-030] server prose rides first; the
+                // curated sentence carries the action only when it is silent.
+                fn (string $server): Msg => new AdminPluginUpdateActionDoneMsg($server !== '' ? $server : 'Plugin updates applied'),
                 static fn (\Throwable $e): Msg => $e instanceof AuthError
                     ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                    : new AdminPluginUpdateActionFailedMsg(ExceptionSentences::composed('Failed', $e, 'admin-plugin-update')),
+                    // [review phlix-console-admin-030] verb+object context: the
+                    // shared bare 'Failed' could not tell this action from the
+                    // auto-update toggle or the channel switch.
+                    : new AdminPluginUpdateActionFailedMsg(ExceptionSentences::composed('Plugin updates apply failed', $e, 'admin-plugin-update')),
             );
         });
     }
@@ -301,12 +306,14 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
 
         return Cmd::promise(function () use ($autoUpdate): \React\Promise\PromiseInterface {
             return $this->admin->setPluginAutoUpdate(!$autoUpdate)->then(
-                static fn (): Msg => new AdminPluginUpdateActionDoneMsg(
-                    'Auto-update ' . (!$autoUpdate ? 'enabled' : 'disabled'),
+                // [review phlix-console-admin-030] server prose first, curated state on silence.
+                fn (string $server): Msg => new AdminPluginUpdateActionDoneMsg(
+                    $server !== '' ? $server : 'Auto-update ' . (!$autoUpdate ? 'enabled' : 'disabled'),
                 ),
                 static fn (\Throwable $e): Msg => $e instanceof AuthError
                     ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                    : new AdminPluginUpdateActionFailedMsg(ExceptionSentences::composed('Failed', $e, 'admin-plugin-update')),
+                    // [review phlix-console-admin-030] verb+object context (was bare 'Failed').
+                    : new AdminPluginUpdateActionFailedMsg(ExceptionSentences::composed('Auto-update toggle failed', $e, 'admin-plugin-update')),
             );
         });
     }
@@ -315,10 +322,13 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
     {
         return Cmd::promise(function () use ($channel): \React\Promise\PromiseInterface {
             return $this->admin->setPluginCatalogChannel($channel)->then(
-                static fn (): Msg => new AdminPluginUpdateActionDoneMsg('Channel set to ' . $channel),
+                // [review phlix-console-admin-030] server prose first, curated derivation on silence.
+                fn (string $server): Msg => new AdminPluginUpdateActionDoneMsg($server !== '' ? $server : 'Channel set to ' . $channel),
                 static fn (\Throwable $e): Msg => $e instanceof AuthError
                     ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                    : new AdminPluginUpdateActionFailedMsg(ExceptionSentences::composed('Failed', $e, 'admin-plugin-update')),
+                    // [review phlix-console-admin-030] per-action verb+object context, like the
+                    // estate's 'Delete failed'/'Merge failed' voice — not a bare 'Failed'.
+                    : new AdminPluginUpdateActionFailedMsg(ExceptionSentences::composed('Update channel set failed', $e, 'admin-plugin-update')),
             );
         });
     }

@@ -1289,14 +1289,21 @@ final class AdminClient
     }
 
     /**
-     * Claim a managed subdomain. Resolves "Claimed {fqdn}" derived from the 200
-     * body; a 409 (already claimed) surfaces the friendly `message`.
+     * Claim a managed subdomain. Server prose rides first ([review
+     * phlix-console-admin-034]); when the 200 body is silent, the resolved string
+     * falls back to "Claimed {fqdn}" derived from the body, then the curated
+     * 'Subdomain claimed'. A 409 (already claimed) surfaces the friendly `message`.
      *
      * @return PromiseInterface<string>
      */
     public function subdomainClaim(): PromiseInterface
     {
         return $this->remoteAction('/subdomain/claim', static function (array $resp): string {
+            $server = Coerce::nstr($resp['message'] ?? null);
+            if ($server !== null) {
+                return $server;
+            }
+
             $fqdn = Coerce::nstr($resp['fqdn'] ?? null) ?? Coerce::nstr($resp['subdomain'] ?? null);
 
             return $fqdn === null ? 'Subdomain claimed' : 'Claimed ' . $fqdn;
@@ -2309,7 +2316,7 @@ final class AdminClient
         return $this->api->send('POST', self::WEBHOOKS . '/subscriptions', [], [
             'url' => $url,
             'events' => $events,
-        ])->then(static fn (array $resp): string => Coerce::str($resp['message'] ?? 'Webhook created'));
+        ])->then(static fn (array $resp): string => self::messageOr($resp, 'Webhook created'));
     }
 
     /**
@@ -2423,7 +2430,7 @@ final class AdminClient
     public function saveOidcConfig(array $config): PromiseInterface
     {
         return $this->api->send('POST', self::AUTH_PROVIDERS . '/oidc/config', [], $config)
-            ->then(static fn (array $resp): string => Coerce::str($resp['message'] ?? 'OIDC settings saved'));
+            ->then(static fn (array $resp): string => self::messageOr($resp, 'OIDC settings saved'));
     }
 
     /**
@@ -2448,7 +2455,7 @@ final class AdminClient
     public function saveLdapConfig(array $config): PromiseInterface
     {
         return $this->api->send('POST', self::AUTH_PROVIDERS . '/ldap/config', [], $config)
-            ->then(static fn (array $resp): string => Coerce::str($resp['message'] ?? 'LDAP settings saved'));
+            ->then(static fn (array $resp): string => self::messageOr($resp, 'LDAP settings saved'));
     }
 
     /**
@@ -2461,7 +2468,7 @@ final class AdminClient
     public function testLdapConnection(array $config): PromiseInterface
     {
         return $this->api->send('POST', self::AUTH_PROVIDERS . '/ldap/test', [], $config)
-            ->then(static fn (array $resp): string => Coerce::str($resp['message'] ?? 'Connection test complete'));
+            ->then(static fn (array $resp): string => self::messageOr($resp, 'Connection test complete'));
     }
 
     /**
@@ -2486,7 +2493,7 @@ final class AdminClient
     public function saveGithubConfig(array $config): PromiseInterface
     {
         return $this->api->send('POST', self::AUTH_PROVIDERS . '/github/config', [], $config)
-            ->then(static fn (array $resp): string => Coerce::str($resp['message'] ?? 'GitHub settings saved'));
+            ->then(static fn (array $resp): string => self::messageOr($resp, 'GitHub settings saved'));
     }
 
     // ---- transcoding ----------------------------------------------------
@@ -2701,6 +2708,22 @@ final class AdminClient
     }
 
     /**
+     * R-011 transport seam ([review phlix-console-admin-034]): server wire prose
+     * rides FIRST — a non-empty `message` in the response is passed through as the
+     * user-visible status. The curated `$curated` sentence is the EMPTY-MESSAGE
+     * fallback only, never a replacement for what the server chose to say. Full
+     * structured status+data arrives with the S-admin-21 sub-client split; until
+     * then every success-prose site in this class that carries a curated fallback
+     * sentence resolves through here.
+     *
+     * @param array<string, mixed> $resp
+     */
+    private static function messageOr(array $resp, string $curated): string
+    {
+        return Coerce::nstr($resp['message'] ?? null) ?? $curated;
+    }
+
+    /**
      * Disconnect the Trakt OAuth session (clear stored tokens). ⚠️ Tokens are
      * precious and were wiped on a previous plugin update — this action is
      * irreversible for the user. The server returns `{message}` on success.
@@ -2711,7 +2734,7 @@ final class AdminClient
     public function disconnectTrakt(): PromiseInterface
     {
         return $this->api->send('POST', self::SERVICES . '/trakt/disconnect')
-            ->then(static fn (array $body): string => Coerce::str($body['message'] ?? 'Trakt disconnected'));
+            ->then(static fn (array $body): string => self::messageOr($body, 'Trakt disconnected'));
     }
 
     /**
@@ -2723,7 +2746,7 @@ final class AdminClient
     public function disconnectLastfm(): PromiseInterface
     {
         return $this->api->send('POST', self::SERVICES . '/lastfm/disconnect')
-            ->then(static fn (array $body): string => Coerce::str($body['message'] ?? 'Last.fm disconnected'));
+            ->then(static fn (array $body): string => self::messageOr($body, 'Last.fm disconnected'));
     }
 
     // ---- media metadata match --------------------------------------------

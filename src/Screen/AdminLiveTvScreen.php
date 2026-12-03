@@ -209,19 +209,32 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
 
     /**
      * Build the command for a fired action: the promise mapped to a done/failed
-     * Msg, the done message defaulting to $fallback when the action resolves no
-     * text of its own.
+     * Msg. [review phlix-console-admin-030] the server's own prose rides first —
+     * $fallback (a curated verb+object sentence) is admitted ONLY when the
+     * action resolves no text of its own (silent or a non-string DTO).
      *
      * @param PromiseInterface<mixed> $promise
      */
     private function actionCmd(PromiseInterface $promise, string $fallback): \Closure
     {
         return Cmd::promise(static fn (): PromiseInterface => $promise->then(
-            static fn (mixed $_): Msg => new AdminLiveTvActionDoneMsg($fallback),
+            static fn (mixed $resolved): Msg => new AdminLiveTvActionDoneMsg(
+                is_string($resolved) && $resolved !== '' ? $resolved : $fallback,
+            ),
             static fn (\Throwable $e): Msg => $e instanceof AuthError
                 ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
                 : new AdminLiveTvActionFailedMsg(ExceptionSentences::sentence($e, 'admin-live-tv-screen')),
         ));
+    }
+
+    /**
+     * [review phlix-console-admin-032] count-aware guide-refresh sentence:
+     * exactly one program reads singular, every other count (including 0)
+     * plural. Single source for the phrase.
+     */
+    private static function programsImportedLine(int $count): string
+    {
+        return $count === 1 ? 'Imported 1 program' : "Imported {$count} programs";
     }
 
     // ---- update --------------------------------------------------------
@@ -405,7 +418,7 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
     {
         if ($rune === 'g') {
             return [$this->working(), Cmd::promise(fn (): PromiseInterface => $this->admin->refreshGuide()->then(
-                static fn (int $count): Msg => new AdminLiveTvActionDoneMsg("Imported {$count} programs"),
+                static fn (int $count): Msg => new AdminLiveTvActionDoneMsg(self::programsImportedLine($count)),
                 static fn (\Throwable $e): Msg => $e instanceof AuthError
                     ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
                     : new AdminLiveTvActionFailedMsg(ExceptionSentences::sentence($e, 'admin-live-tv-screen')),
@@ -470,7 +483,16 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
     private function handleConfirmKey(KeyMsg $msg, string $id): array
     {
         if ($msg->type === KeyType::Char && $msg->rune === 'y') {
-            return [$this->working(), $this->actionCmd($this->deletePromise($id), 'Deleted')];
+            // [review phlix-console-admin-030] one bare 'Deleted' covered tuner,
+            // recording, and series-rule removals; each section now names its
+            // object (the delete promise resolves null, so this is the ride).
+            $sentence = match ($this->section) {
+                LiveTvSection::Tuners => 'Tuner deleted',
+                LiveTvSection::Recordings => 'Recording deleted',
+                default => 'Series rule deleted',
+            };
+
+            return [$this->working(), $this->actionCmd($this->deletePromise($id), $sentence)];
         }
         if ($msg->type === KeyType::Escape || ($msg->type === KeyType::Char && $msg->rune === 'n')) {
             return [$this->cancelPending(), null];
