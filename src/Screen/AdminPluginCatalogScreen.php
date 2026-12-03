@@ -185,7 +185,7 @@ final class AdminPluginCatalogScreen implements Breadcrumbed, Themed, HostsTextI
             return Chrome::frame('Admin · Plugins · Catalog · Add source', $this->addBody($this->sourceForm), self::ADD_HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
-        return Chrome::frame('Admin · Plugins · Catalog', $this->body(), self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame('Admin · Plugins · Catalog', $this->body(), self::HINT . Table::positionIndicator(count($this->result->flatPlugins()), $this->selected), $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     // ---- input ---------------------------------------------------------

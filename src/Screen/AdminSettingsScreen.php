@@ -187,7 +187,7 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput,
             return Chrome::frame('Admin · Server Settings · Edit', $this->editBody($this->editForm, $this->editing), self::EDIT_HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
-        return Chrome::frame('Admin · Server Settings', $this->body(), self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame('Admin · Server Settings', $this->body(), self::HINT . Table::positionIndicator(count($this->settings), $this->selected), $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     // ---- input ---------------------------------------------------------

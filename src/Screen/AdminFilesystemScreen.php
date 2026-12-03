@@ -17,6 +17,7 @@ use Phlix\Console\Msg\AdminFilesystemLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\Table;
 use SugarCraft\Core\Cmd;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
@@ -175,7 +176,7 @@ final class AdminFilesystemScreen implements Breadcrumbed, Themed
 
     public function view(): string
     {
-        return Chrome::frame('Admin · Filesystem', $this->body(), self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame('Admin · Filesystem', $this->body(), self::HINT . Table::positionIndicator(count($this->entries), $this->selected), $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     // ---- input ---------------------------------------------------------

@@ -207,7 +207,7 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
             return Chrome::frame('Admin · Backup · Schedule', $this->scheduleBody($this->scheduleForm), self::SCHEDULE_HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
-        return Chrome::frame('Admin · Backup', $this->body(), self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame('Admin · Backup', $this->body(), self::HINT . Table::positionIndicator(count($this->backups), $this->selected), $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     // ---- input ---------------------------------------------------------

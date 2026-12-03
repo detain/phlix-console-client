@@ -167,4 +167,16 @@ final class AdminTruncationWidthTest extends TestCase
         self::assertSame(rtrim(Width::truncate($url, 39)) . '…', $urlCell);
         self::assertTrue(str_ends_with($urlCell, '…'));
     }
+
+    public function testWebhooksHintCarriesTheWindowPositionTail(): void
+    {
+        $screen = new AdminWebhooksScreen($this->adminClient(), cols: 80, rows: 20);
+        $webhooks = [
+            ['id' => 'w1', 'url' => 'https://one.test/hook', 'events' => ['media.play'], 'enabled' => true],
+            ['id' => 'w2', 'url' => 'https://two.test/hook', 'events' => ['media.play'], 'enabled' => false],
+        ];
+        [$screen] = $screen->update(new AdminWebhooksLoadedMsg($webhooks));
+
+        self::assertStringContainsString(' · 1/2', $screen->view(), 'the hint ends with the window position tail (phlix-console-admin-017)');
+    }
 }

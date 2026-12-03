@@ -209,7 +209,7 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
             return Chrome::frame('Admin · Profiles · PIN', $this->pinBody($this->pinForm, $this->pinProfile), self::PIN_HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
-        return Chrome::frame('Admin · Profiles', $this->body(), self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame('Admin · Profiles', $this->body(), self::HINT . Table::positionIndicator(count($this->profiles), $this->selected), $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     // ---- input ---------------------------------------------------------

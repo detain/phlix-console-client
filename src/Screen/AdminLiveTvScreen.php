@@ -299,7 +299,7 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
             return Chrome::frame('Admin · Live TV · ' . self::editTitle($edit->kind), self::formBody($edit), self::FORM_HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
-        return Chrome::frame('Admin · Live TV', $this->body(), self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame('Admin · Live TV', $this->body(), self::HINT . Table::positionIndicator($this->currentSectionRows(), $this->selected[$this->section->value] ?? 0), $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     // ---- input ---------------------------------------------------------
@@ -1118,6 +1118,18 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
         // (header + rule = 2), then a blank + the two-line status. Window the data
         // rows to the body height less those chrome rows.
         return max(1, Chrome::bodyHeight($this->rows) - 8);
+    }
+
+    /** The number of data rows in the active section's table (0 while loading). */
+    private function currentSectionRows(): int
+    {
+        return match ($this->section) {
+            LiveTvSection::Tuners => count($this->tuners ?? []),
+            LiveTvSection::Channels => count($this->channels ?? []),
+            LiveTvSection::Guide => count($this->programs ?? []),
+            LiveTvSection::Recordings => count($this->recordings ?? []),
+            LiveTvSection::Rules => count($this->rules ?? []),
+        };
     }
 
     /**

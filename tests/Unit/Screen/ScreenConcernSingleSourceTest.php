@@ -75,6 +75,17 @@ use RuntimeException;
  * withError:5a4c9bf589c3 family. The downward rotation 5 -> 4 is the measured
  * red re-pinned here; the other copies are unchanged.
  *
+ * S-admin-12 admin viewport wave (measured rotation, this lane): Duplicates,
+ * Watch History and Webhooks switched their Table::render data window from the
+ * raw body height to the repo-canonical `- 3` chrome subtraction (blank lead +
+ * table header + rule), joining the shape CastScreen already carries. The four
+ * definitions are the standard window body, so they hash into one new cohort:
+ * viewportRows:28e3db0f1f7e x4, pinned here from the measured red. Hand-varying
+ * the three new copies to dodge the ratchet would recreate the drift this guard
+ * exists to stop. Named follow-up debt: the four -3 admin/cast copies plus the
+ * RemoteAccess candidatesViewportRows sibling want one admin-table viewport
+ * concern; owned by the next consolidation lane, not this fix.
+ *
  * Red-on-parent law: on the pre-M37 tree, guard 1 fails (37 copies, no trait
  * files) and guard 2 fails (pinned map post-dates the extraction).
  */
@@ -176,6 +187,7 @@ final class ScreenConcernSingleSourceTest extends TestCase
         'update:b40497285a79' => 2,
         'updateForm:4d71c619238d' => 2,
         'viewportCols:af50dbe7fc01' => 5,
+        'viewportRows:28e3db0f1f7e' => 4,
         'viewportRows:6c964e2db665' => 3,
         'viewportRows:7619a6bc8349' => 2,
         'viewportRows:7d2dd319cbef' => 4,

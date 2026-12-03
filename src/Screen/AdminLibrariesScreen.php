@@ -304,7 +304,7 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
             return Chrome::frame('Admin · Scan history', $this->historyBody(), self::HISTORY_HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
-        return Chrome::frame('Admin · Libraries', $this->body(), self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame('Admin · Libraries', $this->body(), self::HINT . Table::positionIndicator(count($this->libraries), $this->selected), $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     // ---- input ---------------------------------------------------------

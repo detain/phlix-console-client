@@ -173,7 +173,7 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
             return Chrome::frame('Admin · Plugins · Install', $this->installBody($this->installForm), self::INSTALL_HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
-        return Chrome::frame('Admin · Plugins', $this->body(), self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame('Admin · Plugins', $this->body(), self::HINT . Table::positionIndicator(count($this->plugins), $this->selected), $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     // ---- input ---------------------------------------------------------

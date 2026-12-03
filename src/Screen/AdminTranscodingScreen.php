@@ -156,7 +156,7 @@ final class AdminTranscodingScreen implements Breadcrumbed, Themed
         return Chrome::frame(
             'Admin · Transcoding',
             $this->body(),
-            self::HINT,
+            self::HINT . Table::positionIndicator($this->loaded ? 2 : 0, $this->selected),
             $this->cols,
             $this->rows,
             $this->crumbs,

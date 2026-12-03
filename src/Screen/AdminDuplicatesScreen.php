@@ -143,7 +143,7 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
         return Chrome::frame(
             'Admin · Duplicates',
             $this->body(),
-            self::HINT,
+            self::HINT . Table::positionIndicator(count($this->groups), $this->selectedIndex),
             $this->cols,
             $this->rows,
             $this->crumbs,
@@ -390,8 +390,16 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
             $this->tableRows(),
             $this->selectedIndex,
             $this->cols - 4,
-            Chrome::bodyHeight($this->rows),
+            $this->viewportRows(),
         );
+    }
+
+    private function viewportRows(): int
+    {
+        // The body holds a blank line, then the table (header + rule = 2 extra
+        // rows). Window the data rows to the body height less that chrome so the
+        // selected row is never clipped.
+        return max(1, Chrome::bodyHeight($this->rows) - 3);
     }
 
     /** @return list<array{string}> */

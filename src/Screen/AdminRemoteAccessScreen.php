@@ -278,7 +278,7 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     public function view(): string
     {
         if ($this->candidatesOpen) {
-            return Chrome::frame('Admin · Port-forward candidates', $this->candidatesBody(), self::CANDIDATES_HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+            return Chrome::frame('Admin · Port-forward candidates', $this->candidatesBody(), self::CANDIDATES_HINT . Table::positionIndicator(count($this->candidates), $this->candidatesSelected), $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
         return Chrome::frame('Admin · Remote Access', $this->body(), $this->hint(), $this->cols, $this->rows, $this->crumbs, $this->theme());

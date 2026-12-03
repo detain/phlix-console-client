@@ -185,7 +185,7 @@ final class AdminPluginDetailScreen implements Breadcrumbed, Themed, HostsTextIn
             return Chrome::frame('Admin · Plugin · Edit', $this->editBody($this->editForm, $this->editing), self::EDIT_HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
-        return Chrome::frame('Admin · Plugin', $this->body(), self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame('Admin · Plugin', $this->body(), self::HINT . Table::positionIndicator(count($this->fields()), $this->selected), $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     // ---- input ---------------------------------------------------------

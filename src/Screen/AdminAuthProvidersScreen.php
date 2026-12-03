@@ -139,7 +139,7 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
         return Chrome::frame(
             'Admin · Auth Providers',
             $this->body(),
-            self::HINT,
+            self::HINT . Table::positionIndicator(count($this->providers), $this->selectedIndex),
             $this->cols,
             $this->rows,
             $this->crumbs,
@@ -351,10 +351,19 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
             $this->tableRows(),
             $this->selectedIndex,
             $this->cols - 4,
-            Chrome::bodyHeight($this->rows) - ($status === '' ? 0 : 2),
+            $this->viewportRows($status !== ''),
         );
 
         return $status === '' ? $table : $table . "\n\n" . $status;
+    }
+
+    private function viewportRows(bool $hasStatus): int
+    {
+        // The body holds a blank line, then the table (header + rule = 2 extra
+        // rows); when a status note is present it adds a blank line + the note
+        // (2 more). Window the data rows to the body height less that chrome so
+        // the selected row is never clipped.
+        return max(1, Chrome::bodyHeight($this->rows) - ($hasStatus ? 5 : 3));
     }
 
     /**
