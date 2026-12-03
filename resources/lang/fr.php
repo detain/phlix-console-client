@@ -84,7 +84,21 @@ return [
     'detail.playlist_load_failed' => 'Impossible de charger les playlists.',
     'detail.added_to_playlist' => 'Ajouté à la playlist « {name} ».',
     'detail.add_to_playlist_failed' => 'Ajout impossible à la playlist.',
-    'detail.no_playlists_notice' => 'Vous n’avez pas encore de playlist — créez-en une sur le portail web.',
+    'detail.no_playlists_notice' => 'Vous n’avez pas encore de playlist — appuyez sur n dans l’écran Playlists pour en créer une.',
+
+    // ---- Playlist creation ------------------------------------------------
+    // The `n` flow on the Playlists/Collections list screens [S-console-once-14b].
+    'playlist.create_libraries_loading' => 'Chargement des bibliothèques…',
+    'playlist.create_libraries_failed' => 'Impossible de charger les bibliothèques.',
+    'playlist.create_picker_title' => 'Nouvelle playlist — choisissez une bibliothèque :',
+    'playlist.create_picker_hint' => '↑↓  choisir      ⏎  nom      Esc  annuler',
+    'playlist.create_empty_notice' => "Aucune bibliothèque trouvée — une playlist a besoin d'une bibliothèque.",
+    'playlist.create_name_prompt' => 'Nom de la playlist : ',
+    'playlist.create_name_hint' => '⏎  créer      Esc  retour',
+    'playlist.create_submitting' => 'Création de « {name} »…',
+    'playlist.create_cancelled' => 'Création annulée.',
+    'playlist.create_failed' => 'Impossible de créer la playlist.',
+    'playlist.created' => 'Playlist « {name} » créée.',
 
     // ---- Player -------------------------------------------------------
     'player.hint_main' => 'Space ⏯  ←→ ±10s  [ ] vitesse  m mode',

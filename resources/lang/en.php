@@ -81,7 +81,21 @@ return [
     'detail.playlist_load_failed' => 'Could not load the playlists.',
     'detail.added_to_playlist' => 'Added to playlist "{name}".',
     'detail.add_to_playlist_failed' => 'Could not add to the playlist.',
-    'detail.no_playlists_notice' => 'You have no playlists yet — create one on the web portal.',
+    'detail.no_playlists_notice' => 'You have no playlists yet — press n on the Playlists screen to create one.',
+
+    // ---- Playlist creation ------------------------------------------------
+    // The `n` flow on the Playlists/Collections list screens [S-console-once-14b].
+    'playlist.create_libraries_loading' => 'Loading libraries…',
+    'playlist.create_libraries_failed' => 'Could not load the libraries.',
+    'playlist.create_picker_title' => 'New playlist — choose a library:',
+    'playlist.create_picker_hint' => '↑↓  choose      ⏎  name      Esc  cancel',
+    'playlist.create_empty_notice' => 'No libraries found — a playlist needs a library to attach to.',
+    'playlist.create_name_prompt' => 'Playlist name: ',
+    'playlist.create_name_hint' => '⏎  create      Esc  back',
+    'playlist.create_submitting' => 'Creating "{name}"…',
+    'playlist.create_cancelled' => 'Create cancelled.',
+    'playlist.create_failed' => 'Could not create the playlist.',
+    'playlist.created' => 'Playlist "{name}" created.',
 
     // ---- Player -------------------------------------------------------
     // Fragments compose PlayerScreen's status-line hints: leading double

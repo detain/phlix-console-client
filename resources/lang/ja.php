@@ -84,7 +84,21 @@ return [
     'detail.playlist_load_failed' => 'プレイリストを読み込めませんでした。',
     'detail.added_to_playlist' => 'プレイリスト「{name}」に追加しました。',
     'detail.add_to_playlist_failed' => 'プレイリストに追加できませんでした。',
-    'detail.no_playlists_notice' => 'プレイリストがまだありません — Web ポータルで作成してください。',
+    'detail.no_playlists_notice' => 'プレイリストがまだありません — Playlists 画面で n を押して作成してください。',
+
+    // ---- Playlist creation ------------------------------------------------
+    // The `n` flow on the Playlists/Collections list screens [S-console-once-14b].
+    'playlist.create_libraries_loading' => 'ライブラリを読み込み中…',
+    'playlist.create_libraries_failed' => 'ライブラリを読み込めませんでした。',
+    'playlist.create_picker_title' => '新しいプレイリスト — ライブラリを選択:',
+    'playlist.create_picker_hint' => '↑↓  選択      ⏎  名前      Esc  キャンセル',
+    'playlist.create_empty_notice' => 'ライブラリが見つかりません — プレイリストにはライブラリが必要です。',
+    'playlist.create_name_prompt' => 'プレイリスト名: ',
+    'playlist.create_name_hint' => '⏎  作成      Esc  戻る',
+    'playlist.create_submitting' => 'プレイリスト「{name}」を作成中…',
+    'playlist.create_cancelled' => '作成をキャンセルしました。',
+    'playlist.create_failed' => 'プレイリストを作成できませんでした。',
+    'playlist.created' => 'プレイリスト「{name}」を作成しました。',
 
     // ---- Player -------------------------------------------------------
     'player.hint_main' => 'Space ⏯  ←→ ±10s  [ ] 再生速度  m モード',

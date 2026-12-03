@@ -10,7 +10,9 @@
  * (GET /api/v1/collections/{id}), where `r` removes with the real DELETE and
  * the list re-reads [S-console-once-14]; ApiClient's getPlaylist /
  * addPlaylistItem / removePlaylistItem all have console callers now —
- * createPlaylist still has none (parts 2-4 of the split).
+ * createPlaylist ships too: `n` on the list screens arms the library picker
+ * + name prompt and POSTs /api/v1/playlists, re-reading the list from the
+ * server [S-console-once-14b].
  *
  * The same manual pass swept every Screens-table row's action claims against
  * its handler and corrected two more attribution phantoms: the **Series** row
@@ -53,10 +55,11 @@ final class CollectionsClaimsDocsTest extends TestCase
      */
     private const PINNED_ROWS = [
         'Collections' => 'Your collections; `Enter` opens the membership screen — its titles, with'
-            . ' add/remove wired to the server — `d` deletes one (typed `delete` confirms)',
+            . ' add/remove wired to the server — `d` deletes one (typed `delete` confirms), `n` creates a'
+            . ' new playlist (pick a library, type a name)',
         'Playlists' => 'Your playlists — the same server-side list as Collections'
             . ' (`GET /api/v1/collections`), with the same keys: `Enter` opens the membership screen,'
-            . ' `d` deletes (typed `delete` confirms)',
+            . ' `d` deletes (typed `delete` confirms), `n` creates a new playlist (pick a library, type a name)',
         'Series' => 'Not a screen of its own — `Enter` on a series opens nested **Detail** screens'
             . ' in container mode: a seasons grid, then each season\'s episodes grid,'
             . ' with breadcrumbs tracking the drill-down',
@@ -191,6 +194,13 @@ final class CollectionsClaimsDocsTest extends TestCase
                 preg_match("/private const HINT = '[^']*d  delete[^']*'/", $source),
                 $class . "'s HINT dropped 'd  delete' — delete is implemented and stays advertised."
             );
+
+            self::assertSame(
+                1,
+                preg_match("/private const HINT = '[^']*n  new[^']*'/", $source),
+                $class . "'s HINT dropped 'n  new' — playlist creation is implemented and stays"
+                . ' advertised [S-console-once-14b].'
+            );
         }
     }
 
@@ -218,7 +228,7 @@ final class CollectionsClaimsDocsTest extends TestCase
         $definer = 'src/Api/ApiClient.php';
         $wired = ['getPlaylist', 'addPlaylistItem', 'removePlaylistItem'];
         $found = array_fill_keys($wired, []);
-        $stray = [];
+        $created = [];
 
         foreach (self::srcPhpFiles() as [ $relative, $source ]) {
             if ($relative === $definer) {
@@ -232,7 +242,7 @@ final class CollectionsClaimsDocsTest extends TestCase
             }
 
             if (preg_match('/\bcreatePlaylist\s*\(/', $source) === 1) {
-                $stray[] = $relative;
+                $created[] = $relative;
             }
         }
 
@@ -240,12 +250,12 @@ final class CollectionsClaimsDocsTest extends TestCase
         self::assertNotSame([], $found['addPlaylistItem'], 'addPlaylistItem has no console caller — the DetailScreen add-to-playlist picker ships it [S-console-once-14].');
         self::assertNotSame([], $found['removePlaylistItem'], 'removePlaylistItem has no console caller — the membership screen removes with it [S-console-once-14].');
 
+        sort($created);
         self::assertSame(
-            [],
-            $stray,
-            'createPlaylist gained a caller outside this lane plan — playlist CREATION belongs'
-            . ' to parts 2-4 of the S-console-once-14 split; fold its rows and pins together'
-            . ' when it ships.'
+            ['src/Screen/CollectionsScreen.php', 'src/Screen/PlaylistsScreen.php'],
+            $created,
+            'createPlaylist callers drifted — the `n` create flow on the two list screens is'
+            . ' the only sanctioned caller set [S-console-once-14b].'
         );
     }
 

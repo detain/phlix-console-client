@@ -620,7 +620,7 @@ keys each individual screen adds, consolidated from the handlers (the
 | Cast — device list | `↑`/`↓` select, `Enter` start casting, `r` rescan for devices, `q`/`Esc` leave |
 | Cast — transport (session live) | `Space` play/pause, `r` refresh status, `x` stop the session (when the device allows stopping), `←`/`→` seek ∓10 s (`Shift`+arrow: ∓60 s, when the device allows seeking), `Esc` back to the device list |
 | Music / Audiobooks | `↑`/`↓` select, `Enter` play; on the album track table `Space` pauses/resumes and `n`/`p` skip to the next/previous track; in Audiobooks `Space` pauses/resumes and `r` resumes the last chapter from your saved spot; from anywhere else, pause/resume and stop are palette actions (the palette carries no next/previous) |
-| Collections / Playlists | `↑`/`↓` (or `j`/`k`) select, `Enter` opens the membership screen, `d` delete (type the word `delete` to confirm); on the membership screen `⏎` opens a title and `r` removes it from the list |
+| Collections / Playlists | `↑`/`↓` (or `j`/`k`) select, `Enter` opens the membership screen, `d` delete (type the word `delete` to confirm), `n` creates a playlist (pick a library, type a name); on the membership screen `⏎` opens a title and `r` removes it from the list |
 | Playlist membership | `↑`/`↓` (or `j`/`k`) select, `⏎` opens the title's detail, `r` removes it from the list (the server list is re-read after), `q`/`Esc` back |
 | Servers | `↑`/`↓` select, `Enter` switch to it, `a` add one manually, `h` reload the list from the saved config, `r` remove |
 | Settings | Move between the fields per the on-screen hints; `s` opens **Servers**, `l` signs out (both letter cases accepted) |
@@ -747,8 +747,8 @@ without moving it, and a screen's own keys are consolidated under
 | **Server Setup** | The first-run server-URL form — `Enter` connects, `Esc` quits |
 | **Login** | Sign-in form — `Tab` moves fields, `Enter` signs in, `s` opens **Register**, `Esc` quits |
 | **Register** | Sign-up form (username, email, password); on success you are signed straight in |
-| **Collections** | Your collections; `Enter` opens the membership screen — its titles, with add/remove wired to the server — `d` deletes one (typed `delete` confirms) |
-| **Playlists** | Your playlists — the same server-side list as Collections (`GET /api/v1/collections`), with the same keys: `Enter` opens the membership screen, `d` deletes (typed `delete` confirms) |
+| **Collections** | Your collections; `Enter` opens the membership screen — its titles, with add/remove wired to the server — `d` deletes one (typed `delete` confirms), `n` creates a new playlist (pick a library, type a name) |
+| **Playlists** | Your playlists — the same server-side list as Collections (`GET /api/v1/collections`), with the same keys: `Enter` opens the membership screen, `d` deletes (typed `delete` confirms), `n` creates a new playlist (pick a library, type a name) |
 | **Favorites** | Everything you favorited (`F` toggles on a detail screen); `Enter` opens |
 | **Recently Watched** | Your watch history — `H` on the home sidebar or the palette's Watch History action; `Enter` opens the recorded item's detail screen |
 | **Recommendations** | "For You" — personal suggestions built from your watching (`GET /api/v1/me/recommendations`); opened with `w` in the player. Navigate with `↑`/`↓` (or `j`/`k`), `Enter` opens, `x`/`X` dismisses a suggestion, `q`/`Q`/`Esc` goes back |

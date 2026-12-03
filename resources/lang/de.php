@@ -84,7 +84,21 @@ return [
     'detail.playlist_load_failed' => 'Die Playlists konnten nicht geladen werden.',
     'detail.added_to_playlist' => 'Zur Playlist "{name}" hinzugefügt.',
     'detail.add_to_playlist_failed' => 'Das Hinzufügen zur Playlist ist fehlgeschlagen.',
-    'detail.no_playlists_notice' => 'Du hast noch keine Playlists — erstelle eine im Webportal.',
+    'detail.no_playlists_notice' => 'Du hast noch keine Playlists — drücke n auf dem Playlists-Bildschirm, um eine zu erstellen.',
+
+    // ---- Playlist creation ------------------------------------------------
+    // The `n` flow on the Playlists/Collections list screens [S-console-once-14b].
+    'playlist.create_libraries_loading' => 'Bibliotheken werden geladen…',
+    'playlist.create_libraries_failed' => 'Die Bibliotheken konnten nicht geladen werden.',
+    'playlist.create_picker_title' => 'Neue Playlist — Bibliothek wählen:',
+    'playlist.create_picker_hint' => '↑↓  wählen      ⏎  Name      Esc  abbrechen',
+    'playlist.create_empty_notice' => 'Keine Bibliotheken gefunden — eine Playlist braucht eine Bibliothek.',
+    'playlist.create_name_prompt' => 'Name der Playlist: ',
+    'playlist.create_name_hint' => '⏎  erstellen      Esc  zurück',
+    'playlist.create_submitting' => 'Playlist "{name}" wird erstellt…',
+    'playlist.create_cancelled' => 'Erstellen abgebrochen.',
+    'playlist.create_failed' => 'Die Playlist konnte nicht erstellt werden.',
+    'playlist.created' => 'Playlist "{name}" erstellt.',
 
     // ---- Player -------------------------------------------------------
     'player.hint_main' => 'Space ⏯  ←→ ±10s  [ ] Tempo  m Modus',

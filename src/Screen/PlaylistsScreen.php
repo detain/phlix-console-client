@@ -13,8 +13,11 @@ use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\MediaItem;
 use Phlix\Console\I18n\ExceptionSentences;
 use Phlix\Console\I18n\Lang;
+use Phlix\Console\Msg\CreateLibrariesLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\OpenDetailMsg;
+use Phlix\Console\Msg\PlaylistCreateFailedMsg;
+use Phlix\Console\Msg\PlaylistCreatedMsg;
 use Phlix\Console\Msg\PlaylistsFailedMsg;
 use Phlix\Console\Msg\PlaylistsLoadedMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
@@ -47,7 +50,7 @@ final class PlaylistsScreen implements Model, Teardownable, Breadcrumbed, Themed
     use SelectsPrevious;
     use WindowedList;
 
-    private const HINT = 'q  back      ↑↓  navigate      ⏎  open      d  delete';
+    private const HINT = 'q  back      ↑↓  navigate      ⏎  open      d  delete      n  new';
     /** Failed-load hint: names only keys the error state arms [CON-44]. */
     private const ERROR_HINT = 'r  retry      q/Esc  back';
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
@@ -62,6 +65,8 @@ final class PlaylistsScreen implements Model, Teardownable, Breadcrumbed, Themed
     /** @var list<string> */
     private array $crumbs = [];
     private ?PlaylistPendingAction $pendingDelete = null;
+
+    private ?PlaylistCreateState $pendingCreate = null;
 
     public function __construct(
         private readonly ApiClient $api,
@@ -131,6 +136,52 @@ final class PlaylistsScreen implements Model, Teardownable, Breadcrumbed, Themed
             return [$this->withError($msg->message), null];
         }
 
+        if ($msg instanceof CreateLibrariesLoadedMsg) {
+            // Only the armed flow's loading phase consumes the fetch; a late
+            // response after a cancel is dropped [S-console-once-14b].
+            if ($this->pendingCreate !== null && $this->pendingCreate->phase === PlaylistCreateState::PHASE_LOADING) {
+                $next = clone $this;
+                $next->pendingCreate = $this->pendingCreate->withLibraries($msg->libraries);
+
+                return [$next, null];
+            }
+
+            return [$this, null];
+        }
+
+        if ($msg instanceof PlaylistCreatedMsg) {
+            $next = clone $this;
+            $next->loading = true;
+            $next->error = null;
+            $next->pendingCreate = null;
+
+            // The re-read rides the created arm — server truth, never a
+            // locally-appended row [phlix-console-screens-005].
+            return [
+                $next,
+                Cmd::batch(
+                    Cmd::send(ShowToastMsg::success(str_replace('{name}', $msg->name, Lang::t('playlist.created')))),
+                    $this->listCommand(),
+                ),
+            ];
+        }
+
+        if ($msg instanceof PlaylistCreateFailedMsg) {
+            if ($msg->stage === PlaylistCreateFailedMsg::STAGE_LIBRARIES) {
+                // The picker never materialised: the flow tears down.
+                return [$this->withPendingCreate(null), Cmd::send(ShowToastMsg::error($msg->message))];
+            }
+
+            if ($this->pendingCreate !== null && $this->pendingCreate->phase === PlaylistCreateState::PHASE_SUBMIT) {
+                $next = clone $this;
+                $next->pendingCreate = $this->pendingCreate->toNamePhase();
+
+                return [$next, Cmd::send(ShowToastMsg::error($msg->message))];
+            }
+
+            return [$this, Cmd::send(ShowToastMsg::error($msg->message))];
+        }
+
         return [$this, null];
     }
 
@@ -153,6 +204,11 @@ final class PlaylistsScreen implements Model, Teardownable, Breadcrumbed, Themed
         // Handle delete confirmation first if pending
         if ($this->pendingDelete !== null) {
             return $this->handleDeleteConfirmKey($msg);
+        }
+
+        // The create flow owns every key while it is on screen.
+        if ($this->pendingCreate !== null) {
+            return $this->handleCreateKey($msg);
         }
 
         if (
@@ -186,6 +242,19 @@ final class PlaylistsScreen implements Model, Teardownable, Breadcrumbed, Themed
         // 'd' or 'D' - Arm delete confirmation
         if ($msg->type === KeyType::Char && ($msg->rune === 'd' || $msg->rune === 'D')) {
             return $this->armDelete();
+        }
+
+        // 'n' or 'N' - create a playlist: library picker, typed name, then
+        // the real POST [S-console-once-14b]. Only from a settled list.
+        if (
+            $msg->type === KeyType::Char
+            && ($msg->rune === 'n' || $msg->rune === 'N')
+            && !$msg->ctrl
+            && !$msg->alt
+            && !$this->loading
+            && $this->error === null
+        ) {
+            return $this->armCreate();
         }
 
         return [$this, null];
@@ -265,6 +334,7 @@ final class PlaylistsScreen implements Model, Teardownable, Breadcrumbed, Themed
         $next = clone $this;
         $next->loading = true;
         $next->pendingDelete = null;
+        $next->pendingCreate = null;
 
         return $next;
     }
@@ -275,6 +345,164 @@ final class PlaylistsScreen implements Model, Teardownable, Breadcrumbed, Themed
         $next->pendingDelete = $pending;
 
         return $next;
+    }
+
+    private function withPendingCreate(?PlaylistCreateState $pending): self
+    {
+        $next = clone $this;
+        $next->pendingCreate = $pending;
+
+        return $next;
+    }
+
+    /** @return array{self, ?\Closure} */
+    private function armCreate(): array
+    {
+        return [
+            $this->withPendingCreate(PlaylistCreateState::loading()),
+            Cmd::promise(fn (): \React\Promise\PromiseInterface => $this->api->libraries()->then(
+                static function (array $libraries): CreateLibrariesLoadedMsg {
+                    $rows = [];
+                    foreach ($libraries as $library) {
+                        $rows[] = ['id' => $library->id, 'name' => $library->name];
+                    }
+
+                    return new CreateLibrariesLoadedMsg($rows);
+                },
+                static function (\Throwable $e): PlaylistCreateFailedMsg|SessionExpiredMsg {
+                    return $e instanceof AuthError
+                        ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
+                        : new PlaylistCreateFailedMsg(Lang::t('playlist.create_libraries_failed'), PlaylistCreateFailedMsg::STAGE_LIBRARIES);
+                },
+            )),
+        ];
+    }
+
+    /** @return array{self, ?\Closure} */
+    private function handleCreateKey(KeyMsg $msg): array
+    {
+        $state = $this->pendingCreate;
+        if ($state === null) {
+            return [$this, null];
+        }
+
+        if ($msg->type === KeyType::Escape) {
+            if ($state->phase === PlaylistCreateState::PHASE_NAME) {
+                return [$this->withPendingCreate($state->toLibraryPhase()), null];
+            }
+
+            if ($state->phase === PlaylistCreateState::PHASE_SUBMIT) {
+                // The POST is in flight; keys wait for its verdict.
+                return [$this, null];
+            }
+
+            return [$this->withPendingCreate(null), Cmd::send(ShowToastMsg::info(Lang::t('playlist.create_cancelled')))];
+        }
+
+        if ($state->phase === PlaylistCreateState::PHASE_LOADING) {
+            return [$this, null];
+        }
+
+        if ($state->phase === PlaylistCreateState::PHASE_LIBRARY) {
+            if ($msg->type === KeyType::Up || ($msg->type === KeyType::Char && $msg->rune === 'k')) {
+                return [$this->withPendingCreate($state->prevLibrary()), null];
+            }
+
+            if ($msg->type === KeyType::Down || ($msg->type === KeyType::Char && $msg->rune === 'j')) {
+                return [$this->withPendingCreate($state->nextLibrary()), null];
+            }
+
+            if ($msg->type === KeyType::Enter) {
+                if ($state->libraries === []) {
+                    return [$this, null];
+                }
+
+                return [$this->withPendingCreate($state->toNamePhase()), null];
+            }
+
+            return [$this, null];
+        }
+
+        if ($state->phase === PlaylistCreateState::PHASE_SUBMIT) {
+            return [$this, null];
+        }
+
+        // PHASE_NAME: modifier-free typing only, same law as the typed
+        // delete-confirm accumulation [M-CONSOLE-65]; space rides its own
+        // key type with a ' ' rune [SearchScreen/FilterBar shape].
+        if (
+            ($msg->type === KeyType::Char || $msg->type === KeyType::Space)
+            && $msg->rune !== ''
+            && !$msg->ctrl
+            && !$msg->alt
+        ) {
+            return [$this->withPendingCreate($state->withNameTyped($msg->rune)), null];
+        }
+
+        if ($msg->type === KeyType::Backspace) {
+            return [$this->withPendingCreate($state->backspace()), null];
+        }
+
+        if ($msg->type === KeyType::Enter) {
+            if ($state->name === '' || $state->libraryId() === '') {
+                return [$this, null];
+            }
+
+            return $this->executeCreate($state->name, $state->libraryId());
+        }
+
+        return [$this, null];
+    }
+
+    /** @return array{self, ?\Closure} */
+    private function executeCreate(string $name, string $libraryId): array
+    {
+        $next = clone $this;
+        $next->pendingCreate = $next->pendingCreate?->toSubmitPhase();
+        $next->error = null;
+
+        return [
+            $next,
+            Cmd::promise(function () use ($name, $libraryId): \React\Promise\PromiseInterface {
+                return $this->api->createPlaylist($name, $libraryId)->then(
+                    fn (): PlaylistCreatedMsg => new PlaylistCreatedMsg($name),
+                    static function (\Throwable $e): PlaylistCreateFailedMsg|SessionExpiredMsg {
+                        return $e instanceof AuthError
+                            ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
+                            : new PlaylistCreateFailedMsg(Lang::t('playlist.create_failed'), PlaylistCreateFailedMsg::STAGE_CREATE);
+                    },
+                );
+            }),
+        ];
+    }
+
+    private function createOverlay(): string
+    {
+        $state = $this->pendingCreate;
+        if ($state === null) {
+            return '';
+        }
+
+        if ($state->phase === PlaylistCreateState::PHASE_LOADING) {
+            return '  ' . Lang::t('playlist.create_libraries_loading') . "\n\n";
+        }
+
+        if ($state->phase === PlaylistCreateState::PHASE_SUBMIT) {
+            return '  ' . str_replace('{name}', $state->name, Lang::t('playlist.create_submitting')) . "\n\n";
+        }
+
+        if ($state->phase === PlaylistCreateState::PHASE_LIBRARY) {
+            if ($state->libraries === []) {
+                return '  ' . Lang::t('playlist.create_empty_notice') . "\n\n";
+            }
+
+            return '  ' . Lang::t('playlist.create_picker_title') . "\n"
+                . '  ▶ ' . Width::truncate($state->libraryName(), max(8, $this->cols - 6)) . "\n"
+                . '  ' . Lang::t('playlist.create_picker_hint') . "\n\n";
+        }
+
+        return '  ' . Lang::t('playlist.create_name_prompt') . $state->name . "\n"
+            . '  ' . Lang::t('playlist.create_name_hint') . "\n\n";
     }
 
     /** @return array{self, ?\Closure} */
@@ -297,6 +525,21 @@ final class PlaylistsScreen implements Model, Teardownable, Breadcrumbed, Themed
         if ($this->error !== null) {
             return "\n\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme());
         }
+        // The create overlay takes the screen over the list — including the
+        // empty-list case: n-from-empty is the first-run creation path
+        // [S-console-once-14b].
+        if ($this->pendingCreate !== null) {
+            [$visible, $offset] = $this->listWindow($this->items, hiddenRows: 4);
+
+            $lines = [];
+            foreach ($visible as $relative => $item) {
+                $prefix = $offset + $relative === $this->selectedIndex ? '▶ ' : '  ';
+                $lines[] = $prefix . $this->renderItem($item);
+            }
+
+            return "\n\n" . $this->createOverlay() . implode("\n", $lines);
+        }
+
         if ($this->items === []) {
             return "\n\n  No playlists yet.";
         }

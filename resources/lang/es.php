@@ -84,7 +84,21 @@ return [
     'detail.playlist_load_failed' => 'No se pudieron cargar las listas.',
     'detail.added_to_playlist' => 'Añadido a la lista "{name}".',
     'detail.add_to_playlist_failed' => 'No se pudo añadir a la lista.',
-    'detail.no_playlists_notice' => 'Todavía no tienes listas — crea una en el portal web.',
+    'detail.no_playlists_notice' => 'Todavía no tienes listas — pulsa n en la pantalla de listas para crear una.',
+
+    // ---- Playlist creation ------------------------------------------------
+    // The `n` flow on the Playlists/Collections list screens [S-console-once-14b].
+    'playlist.create_libraries_loading' => 'Cargando bibliotecas…',
+    'playlist.create_libraries_failed' => 'No se pudieron cargar las bibliotecas.',
+    'playlist.create_picker_title' => 'Nueva lista de reproducción — elige una biblioteca:',
+    'playlist.create_picker_hint' => '↑↓  elegir      ⏎  nombre      Esc  cancelar',
+    'playlist.create_empty_notice' => 'No se encontraron bibliotecas — una lista necesita una biblioteca.',
+    'playlist.create_name_prompt' => 'Nombre de la lista: ',
+    'playlist.create_name_hint' => '⏎  crear      Esc  volver',
+    'playlist.create_submitting' => 'Creando "{name}"…',
+    'playlist.create_cancelled' => 'Creación cancelada.',
+    'playlist.create_failed' => 'No se pudo crear la lista.',
+    'playlist.created' => 'Lista "{name}" creada.',
 
     // ---- Player -------------------------------------------------------
     'player.hint_main' => 'Space ⏯  ←→ ±10s  [ ] velocidad  m modo',
