@@ -12,12 +12,12 @@ namespace Phlix\Console\Msg;
 use SugarCraft\Core\Msg;
 
 /**
- * Failed to load the most-watched list from the API.
+ * Carries the error when the concurrent transcoding GET fails.
  */
-final readonly class MostWatchedFailedMsg implements Msg
+final readonly class TranscodingFailedMsg implements Msg
 {
     public function __construct(
-        public string $reason,
+        public string $message,
     ) {
     }
 }

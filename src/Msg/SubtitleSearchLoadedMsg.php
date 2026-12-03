@@ -17,7 +17,7 @@ use SugarCraft\Core\Msg;
  *
  * @param list<SubtitleSearchCandidate> $candidates
  */
-final readonly class SubtitleSearchResultMsg implements Msg
+final readonly class SubtitleSearchLoadedMsg implements Msg
 {
     /**
      * @param list<SubtitleSearchCandidate> $candidates

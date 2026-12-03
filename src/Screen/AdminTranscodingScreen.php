@@ -19,7 +19,7 @@ use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Msg\TranscodingLoadedMsg;
-use Phlix\Console\Msg\TranscodingLoadFailedMsg;
+use Phlix\Console\Msg\TranscodingFailedMsg;
 use Phlix\Console\Msg\TranscodingActionDoneMsg;
 use Phlix\Console\Msg\TranscodingActionFailedMsg;
 use Phlix\Console\Ui\Chrome;
@@ -104,7 +104,7 @@ final class AdminTranscodingScreen implements Breadcrumbed, Themed
                 },
                 static fn (\Throwable $e): Msg => $e instanceof AuthError
                     ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                    : new TranscodingLoadFailedMsg(self::LOAD_FAILED),
+                    : new TranscodingFailedMsg(self::LOAD_FAILED),
             );
         });
     }
@@ -126,7 +126,7 @@ final class AdminTranscodingScreen implements Breadcrumbed, Themed
         if ($msg instanceof TranscodingLoadedMsg) {
             return [$this->withData($msg->accelerators, $msg->toneMapping), null];
         }
-        if ($msg instanceof TranscodingLoadFailedMsg) {
+        if ($msg instanceof TranscodingFailedMsg) {
             return [$this->withError($msg->message), null];
         }
         if ($msg instanceof TranscodingActionDoneMsg) {

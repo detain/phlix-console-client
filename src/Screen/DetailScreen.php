@@ -52,7 +52,7 @@ use Phlix\Console\Msg\SimilarFailedMsg;
 use Phlix\Console\Msg\SimilarLoadedMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Msg\SubtitleSearchFailedMsg;
-use Phlix\Console\Msg\SubtitleSearchResultMsg;
+use Phlix\Console\Msg\SubtitleSearchLoadedMsg;
 use Phlix\Console\Msg\WatchedToggleFailedMsg;
 use Phlix\Console\Msg\WatchedToggledMsg;
 use Phlix\Console\Store\FavoritesStore;
@@ -448,7 +448,7 @@ final class DetailScreen implements Breadcrumbed, Themed
 
             return [$next, Cmd::send(ShowToastMsg::error("Download failed: {$msg->reason}"))];
         }
-        if ($msg instanceof SubtitleSearchResultMsg) {
+        if ($msg instanceof SubtitleSearchLoadedMsg) {
             // Ignore if this result is for a different DetailScreen (user navigated away).
             if ($msg->mediaId !== $this->id) {
                 return [$this, null];
@@ -697,7 +697,7 @@ final class DetailScreen implements Breadcrumbed, Themed
 
             return [$this, Cmd::promise(fn () => $this->media->api()->searchSubtitles($mediaId)->then(
                 static function (array $candidates) use ($mediaId): Msg {
-                    return new SubtitleSearchResultMsg($mediaId, $candidates);
+                    return new SubtitleSearchLoadedMsg($mediaId, $candidates);
                 },
                 static fn (\Throwable $e): Msg => $e instanceof AuthError
                     ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))

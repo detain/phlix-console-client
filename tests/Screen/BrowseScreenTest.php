@@ -11,13 +11,13 @@ use Phlix\Console\Api\Dto\Library;
 use Phlix\Console\Api\Dto\MediaItem;
 use Phlix\Console\Api\Dto\MediaPage;
 use Phlix\Console\Media\PosterLoader;
+use Phlix\Console\Msg\BrowseMostWatchedFailedMsg;
 use Phlix\Console\Msg\BrowseMostWatchedLoadedMsg;
 use Phlix\Console\Msg\ContinueWatchingLoadedMsg;
 use Phlix\Console\Msg\FavoritesFailedMsg;
 use Phlix\Console\Msg\LibrariesFailedMsg;
 use Phlix\Console\Msg\LibrariesLoadedMsg;
 use Phlix\Console\Msg\LibraryMediaLoadedMsg;
-use Phlix\Console\Msg\MostWatchedFailedMsg;
 use Phlix\Console\Msg\OpenDetailMsg;
 use Phlix\Console\Msg\OpenLibraryMsg;
 use Phlix\Console\Msg\OpenPlaylistsMsg;
@@ -1162,7 +1162,7 @@ final class BrowseScreenTest extends TestCase
         self::assertNotNull($screen->rail('most-watched'));
 
         // Failure clears it.
-        [$cleared] = $screen->update(new MostWatchedFailedMsg('Could not load the most watched.'));
+        [$cleared] = $screen->update(new BrowseMostWatchedFailedMsg('Could not load the most watched.'));
 
         self::assertNull($cleared->rail('most-watched'));
     }
@@ -1170,7 +1170,7 @@ final class BrowseScreenTest extends TestCase
     public function testMostWatchedFailedIsIgnoredWhenNoRailPresent(): void
     {
         // A failure with no rail already must not crash or add a rail.
-        [$next] = $this->screen()->update(new MostWatchedFailedMsg('Could not load the most watched.'));
+        [$next] = $this->screen()->update(new BrowseMostWatchedFailedMsg('Could not load the most watched.'));
 
         self::assertNull($next->rail('most-watched'));
         self::assertSame([], $next->railIds());

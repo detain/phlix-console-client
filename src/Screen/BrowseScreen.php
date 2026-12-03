@@ -21,6 +21,7 @@ use Phlix\Console\I18n\Lang;
 use Phlix\Console\Media\PosterCardFactory;
 use Phlix\Console\Media\PosterLoader;
 use Phlix\Console\Msg\BrowseFavoritesLoadedMsg;
+use Phlix\Console\Msg\BrowseMostWatchedFailedMsg;
 use Phlix\Console\Msg\BrowseMostWatchedLoadedMsg;
 use Phlix\Console\Msg\ContinueWatchingLoadedMsg;
 use Phlix\Console\Msg\FavoritesFailedMsg;
@@ -29,7 +30,6 @@ use Phlix\Console\Msg\NextUpLoadedMsg;
 use Phlix\Console\Msg\LibrariesFailedMsg;
 use Phlix\Console\Msg\LibrariesLoadedMsg;
 use Phlix\Console\Msg\LibraryMediaLoadedMsg;
-use Phlix\Console\Msg\MostWatchedFailedMsg;
 use Phlix\Console\Msg\OpenDetailMsg;
 use Phlix\Console\Msg\OpenLibraryMsg;
 use Phlix\Console\Msg\OpenPlaylistsMsg;
@@ -190,7 +190,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
         if ($msg instanceof BrowseMostWatchedLoadedMsg) {
             return $this->onMostWatched($msg->items);
         }
-        if ($msg instanceof MostWatchedFailedMsg) {
+        if ($msg instanceof BrowseMostWatchedFailedMsg) {
             return [$this->withMostWatchedRail(null), null];
         }
         if ($msg instanceof NextUpLoadedMsg) {
@@ -320,7 +320,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
             static fn (array $items): BrowseMostWatchedLoadedMsg => new BrowseMostWatchedLoadedMsg($items),
             static fn (\Throwable $e): Msg => $e instanceof AuthError
                 ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new MostWatchedFailedMsg('Could not load the most watched.'),
+                : new BrowseMostWatchedFailedMsg('Could not load the most watched.'),
         ));
     }
 
