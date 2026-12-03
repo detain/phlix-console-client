@@ -52,7 +52,7 @@ final class SyncPlayLeaveRoomTest extends TestCase
         $socket = $harness['connections'][0];
         $harness['connect']($socket);
 
-        self::assertSame([30.0], $harness['clock']->periodicDelays, 'a live room carries the 30s time-sync ping');
+        self::assertSame([30.0, 5.0], $harness['clock']->periodicDelays, 'a live room carries the 30s time-sync ping and the 5s position report [S-console-once-32]');
 
         $harness['service']->leaveRoom();
 
@@ -60,7 +60,7 @@ final class SyncPlayLeaveRoomTest extends TestCase
         $leave = json_decode((string) ($socket->sent[1] ?? ''), true);
         self::assertSame(Messages::TYPE_GROUP_LEAVE, $leave['type'] ?? null, 'the goodbye frame rides the live socket');
         self::assertSame(self::GROUP_ID, $leave['group_id'] ?? null);
-        self::assertSame([30.0], $harness['clock']->cancelledDelays, 'leave cancels the ping');
+        self::assertSame([30.0, 5.0], $harness['clock']->cancelledDelays, 'leave cancels the ping and the position report [S-console-once-32]');
         self::assertSame(0, $harness['clock']->pendingOneShotCount());
         self::assertSame([], $harness['clock']->pendingPeriodics, 'the timer count returns to baseline');
         self::assertSame(1, $socket->closeCalls);

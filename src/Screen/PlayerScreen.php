@@ -57,6 +57,7 @@ use Phlix\Console\Msg\SyncPlayHostChangedMsg;
 use Phlix\Console\Msg\SyncPlayJoinedMsg;
 use Phlix\Console\Msg\SyncPlayMemberJoinedMsg;
 use Phlix\Console\Msg\SyncPlayMemberLeftMsg;
+use Phlix\Console\Msg\SyncPlayNudgeMsg;
 use Phlix\Console\Msg\SyncPlayPlaybackCommandMsg;
 use Phlix\Console\Msg\SyncPlayGroupsLoadedMsg;
 use Phlix\Console\Msg\SyncPlayGroupStateMsg;
@@ -306,6 +307,29 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     /** The current SyncPlay sync status for overlay display. */
     private string $syncPlayStatus = '';
     /**
+     * The last applied SyncPlay nudge rate ([S-console-once-32], finding
+     * phlix-console-once-039). The SPEC's correction policy is a rate-limited
+     * nudge — never a seek (GroupState.php:39) — but the vendored sugar-video
+     * Player exposes no public speed seam (its own '['/']' keys mutate a
+     * private State at 0.25 steps), so the terminal client is a member of the
+     * SPEC R-SP-W2-04 "cannot set playbackRate" consumer class (the Roku
+     * client is the named one). The service stores and clamps the rate; this
+     * surface holds it for display and drift math, and it is honest: the
+     * local video is NOT re-timed by it.
+     */
+    private float $syncPlayRate = 1.0;
+    /**
+     * A single-slot handle onto the CURRENT inner player, shared by reference
+     * across every clone of this screen (the {@see $pendingSyncPlayEvents}
+     * \ArrayObject idiom): the service's position-report closure captures the
+     * construction-time instance while the Elm loop keeps only the latest
+     * `clone $this` — a per-instance slot would freeze the reported position
+     * at the first model. {@see self::update()} mirrors the live inner in.
+     *
+     * @var \ArrayObject<int, ?Player>
+     */
+    private \ArrayObject $syncPlaySurface;
+    /**
      * Whether the group anchor has been adopted for the current join (SPEC
      * §10.2 joiner clause; finding phlix-console-once-044, step
      * S-console-once-36). The FIRST group_state after a join seeks the local
@@ -379,6 +403,9 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     ) {
         $this->syncPlayService = $syncPlayService;
         $this->pendingSyncPlayEvents = new \ArrayObject();
+        /** @var \ArrayObject<int, ?Player> $syncPlaySurface */
+        $syncPlaySurface = new \ArrayObject([null]);
+        $this->syncPlaySurface = $syncPlaySurface;
         /** @var \ArrayObject<string, ?string> $watchState */
         $watchState = new \ArrayObject(['sessionId' => null]);
         $this->watchState = $watchState;
@@ -470,6 +497,38 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
                 $this->queueSyncPlayEvent(new \Phlix\Console\Msg\SyncPlayGroupStateMsg());
             },
         );
+
+        // Nudge consumption ([S-console-once-32], finding phlix-console-once-039):
+        // the service has already clamped the rate into the honest domain
+        // [0.9, 1.1]; route it through the queue (same shared-handle law as the
+        // sibling registrations — queueSyncPlayEvent writes the ArrayObject the
+        // live model drains, not a per-instance slot).
+        $this->syncPlayService->onNudge(
+            function (float $rate): void {
+                $this->queueSyncPlayEvent(new SyncPlayNudgeMsg($rate));
+            },
+        );
+
+        // The position-report seam ([S-console-once-32]): SPEC §5 wants the
+        // REPORTER'S true playhead, integer ms, and the group stamp the service
+        // holds is only as fresh as the last group_state. The shared surface
+        // slot ({@see $syncPlaySurface}) carries the current inner player even
+        // though this closure captures the construction-time instance; null
+        // (still preparing / stopped) makes the tick skip — reporting a stale
+        // anchor as a live position would be invented precision.
+        $this->syncPlayService->setLocalPositionProvider(
+            function (): ?array {
+                $player = $this->syncPlaySurface[0];
+                if (!$player instanceof Player) {
+                    return null;
+                }
+
+                return [
+                    self::syncPlayPositionMs($player->position()),
+                    !$player->paused && !$player->isStopped(),
+                ];
+            },
+        );
     }
 
     public function init(): \Closure
@@ -506,6 +565,12 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     /** @return array{self, ?\Closure} */
     public function update(Msg $msg): array
     {
+        // Keep the shared player handle current for the service's position
+        // provider before anything else runs ([S-console-once-32]): every
+        // mutation here clones the model, and the service closure captured the
+        // construction-time instance — the ArrayObject slot is the one place
+        // the two views of the model meet.
+        $this->syncPlaySurface[0] = $this->inner;
         // Drain SyncPlay events queued by service callbacks first, threading the
         // resulting model (and any Cmds) into the handling of $msg itself.
         $screen = $this;
@@ -643,6 +708,9 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         if ($msg instanceof SyncPlayGroupStateMsg) {
             return $this->onSyncPlayGroupState();
         }
+        if ($msg instanceof SyncPlayNudgeMsg) {
+            return $this->onSyncPlayNudge($msg->rate);
+        }
         if ($msg instanceof SyncPlayDisconnectedMsg) {
             return $this->onSyncPlayDisconnected($msg->wasIntentional);
         }
@@ -732,7 +800,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
                 $base,
                 $this->syncPlayRoomName,
                 $this->syncPlayMemberCount,
-                $this->syncPlayStatus,
+                $this->syncPlayStatusLabel(),
                 $this->cols,
                 $this->rows,
                 $this->theme(),
@@ -748,7 +816,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
                 $base,
                 $this->syncPlayRoomName,
                 $this->syncPlayMemberCount,
-                $this->syncPlayStatus,
+                $this->syncPlayStatusLabel(),
                 $this->cols,
                 $this->rows,
                 $this->theme(),
@@ -2810,6 +2878,9 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         // New room, new adoption: the first group_state of THIS join re-runs
         // the §10.2 anchor seek (previous room's flag must not carry over).
         $next->syncPlayAnchorAdopted = false;
+        // New room, new correction state: nudges of the previous room do not
+        // carry over ([S-console-once-32]).
+        $next->syncPlayRate = 1.0;
 
         // The socket join is async and its rejection used to be discarded —
         // every failed join vanished silently. Route it through the Cmd
@@ -2916,6 +2987,8 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         $next->syncPlayStatus = Lang::t('syncplay.status_not_in_group');
         // No room, no adoption debt — the next join's first group_state owns it.
         $next->syncPlayAnchorAdopted = false;
+        // No room, no correction either ([S-console-once-32]).
+        $next->syncPlayRate = 1.0;
 
         return [$next, null];
     }
@@ -3030,6 +3103,32 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     }
 
     /**
+     * Handle a directed nudge ([S-console-once-32], finding
+     * phlix-console-once-039): store and surface the clamped rate the service
+     * accepted. The SPEC policy is rate-limited correction — never a seek —
+     * and the service is the clamp SSOT ([0.9, 1.1], honest-domain law: a
+     * non-numeric or out-of-band rate never lands). This console cannot
+     * re-time the video itself: the vendored sugar-video Player has no public
+     * speed seam (only its own key handler mutates speed, at 0.25 steps), so
+     * the terminal client joins the Roku client in the SPEC R-SP-W2-04
+     * "consumer that cannot set playbackRate" class. The rate is honestly
+     * surfaced (overlay suffix) and recorded; closing the seam is the vendor
+     * decision R-SP-W2-04 stays open for. A group echo never reaches here —
+     * echoes carry no nudge, and absence of a nudge is deliberately NOT a
+     * reset (open decision: holding the last rate until the room identity
+     * changes is the console's documented stance).
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function onSyncPlayNudge(float $rate): array
+    {
+        $next = clone $this;
+        $next->syncPlayRate = $rate;
+
+        return [$next, null];
+    }
+
+    /**
      * Handle host changed - update overlay.
      *
      * @return array{self, ?\Closure}
@@ -3080,6 +3179,9 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         // the anchor under SPEC §10.1/§10.2 — the pre-drop flag must not
         // swallow that seek.
         $next->syncPlayAnchorAdopted = false;
+        // A dropped link also drops the correction authority: the next room's
+        // nudges start from honest 1.0 ([S-console-once-32]).
+        $next->syncPlayRate = 1.0;
 
         return [$next, null];
     }
@@ -3553,6 +3655,31 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     public function syncPlayStatus(): string
     {
         return $this->syncPlayStatus;
+    }
+
+    /**
+     * The last accepted SyncPlay nudge rate ([S-console-once-32]) — 1.0 until
+     * a directed nudge lands, clamped by the service to [0.9, 1.1].
+     */
+    public function syncPlayRate(): float
+    {
+        return $this->syncPlayRate;
+    }
+
+    /**
+     * The status row as rendered: the raw localized status, decorated with a
+     * locale-neutral ' ×1.10'-style suffix while a nudge rate is in effect.
+     * Decoration happens only here — the stored status stays a pure catalog
+     * string (asserted by existing pins), so no new i18n keys are minted.
+     */
+    private function syncPlayStatusLabel(): string
+    {
+        if ($this->syncPlayRate === 1.0) {
+            return $this->syncPlayStatus;
+        }
+
+        // '×' U+00D7: locale-neutral, renders in every terminal the app targets.
+        return $this->syncPlayStatus . ' ×' . number_format($this->syncPlayRate, 2, '.', '');
     }
 
     public function sleepTimer(): SleepTimer

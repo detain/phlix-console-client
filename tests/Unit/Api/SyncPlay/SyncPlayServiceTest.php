@@ -271,11 +271,11 @@ final class SyncPlayServiceTest extends TestCase
         self::assertIsCallable($onConnect);
         $onConnect($socket);
 
-        self::assertSame([30.0], $harness['clock']->periodicDelays, 'connecting arms the 30s time-sync ping');
+        self::assertSame([30.0, 5.0], $harness['clock']->periodicDelays, 'connecting arms the 30s time-sync ping and the 5s position report [S-console-once-32]');
 
         $harness['service']->leaveRoom();
 
-        self::assertSame([30.0], $harness['clock']->cancelledDelays, 'leave cancels the ping; no rung exists to cancel');
+        self::assertSame([30.0, 5.0], $harness['clock']->cancelledDelays, 'leave cancels the ping and the position report; no rung exists to cancel [S-console-once-32]');
         self::assertSame(0, $harness['clock']->pendingOneShotCount());
         self::assertSame([], $harness['clock']->pendingPeriodics);
         self::assertNull($socket->onClose, 'the departing socket is silenced — its echoes must not resurrect the ladder');
@@ -312,7 +312,7 @@ final class SyncPlayServiceTest extends TestCase
 
         $harness['service']->leaveRoom();
 
-        self::assertSame([1.0, 30.0], $harness['clock']->cancelledDelays, 'leave cancels BOTH the armed ladder rung and the ping timer');
+        self::assertSame([1.0, 30.0, 5.0], $harness['clock']->cancelledDelays, 'leave cancels the armed ladder rung, the ping timer, and the position report [S-console-once-32]');
         self::assertSame(0, $harness['clock']->pendingOneShotCount());
         self::assertSame([], $harness['clock']->pendingPeriodics);
         self::assertFalse($harness['service']->isInRoom());
@@ -376,7 +376,7 @@ final class SyncPlayServiceTest extends TestCase
         $onConnect = $socket->onConnect;
         self::assertIsCallable($onConnect);
         $onConnect($socket);
-        self::assertSame([30.0], $harness['clock']->periodicDelays, 'a live connection arms the 30s time-sync ping');
+        self::assertSame([30.0, 5.0], $harness['clock']->periodicDelays, 'a live connection arms the 30s time-sync ping and the 5s position report [S-console-once-32]');
 
         $harness['closeLive']();
         for ($rung = 1; $rung <= 5; $rung++) {
@@ -386,9 +386,9 @@ final class SyncPlayServiceTest extends TestCase
 
         self::assertSame(['reconnect_exhausted'], $harness['errorCodes']);
         self::assertSame(
-            [30.0],
+            [30.0, 5.0],
             $harness['clock']->cancelledDelays,
-            'exhaustion tears the client down — the ping timer is cancelled, never left armed forever [S-playback-06]',
+            'exhaustion tears the client down — the ping and position report timers are cancelled, never left armed forever [S-playback-06][S-console-once-32]',
         );
         self::assertSame([], $harness['clock']->pendingPeriodics, 'no timer survives a dead ladder');
         self::assertSame(0, $harness['clock']->pendingOneShotCount(), 'exhaustion arms no sixth rung');
@@ -587,8 +587,8 @@ final class SyncPlayServiceTest extends TestCase
         self::assertIsCallable($onConnect);
         $onConnect($second);
 
-        self::assertSame([30.0], $harness['clock']->periodicDelays, 'two successful connects must share ONE ping timer — no stacking');
-        self::assertCount(1, $harness['clock']->pendingPeriodics);
+        self::assertSame([30.0, 5.0], $harness['clock']->periodicDelays, 'two successful connects must share ONE ping timer and ONE position report timer — no stacking [S-console-once-32]');
+        self::assertCount(2, $harness['clock']->pendingPeriodics, 'ONE ping + ONE position report survive the reconnect — no stacking per timer kind [S-console-once-32]');
         self::assertSame([], $harness['clock']->cancelledDelays, 'the ping survives reconnects untouched');
 
         // Drive the periodic once: it self-guards on connected/session, so a

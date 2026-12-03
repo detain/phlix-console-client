@@ -62,7 +62,7 @@ final class PlayerScreenSyncPlayTeardownTest extends TestCase
         $socket = $harness['connections'][0];
         $harness['connect']($socket);
 
-        self::assertSame(1, count($harness['clock']->pendingPeriodics), 'precondition: the 30s ping is live');
+        self::assertSame(2, count($harness['clock']->pendingPeriodics), 'precondition: the 30s ping and the 5s position report are live');
 
         $harness['screen']->teardown();
 

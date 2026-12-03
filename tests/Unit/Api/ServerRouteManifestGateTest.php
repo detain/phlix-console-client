@@ -351,7 +351,7 @@ final class ServerRouteManifestGateTest extends TestCase
         $ws = $scan['ws'][0];
         self::assertSame('/api/v1/syncplay/ws', $ws['path'], 'the ws dial must use the SPEC §8.4 estate convention path (phlix-console-once-046: group id rides frames, never the URL)');
         self::assertSame(1, $ws['occurrences'], "the ws dial literal must occur exactly once ({$ws['file']})");
-        self::assertSame(6, $ws['frames'], 'ws frame sends (terminal, no HTTP literal) must stay 6');
+        self::assertSame(7, $ws['frames'], 'ws frame sends (terminal, no HTTP literal) must stay 7 — S-console-once-32 added the playing-only 5s position report');
 
         $shadow = self::matchRoutes(null, $ws['path']);
         $shadowKeys = array_map(static fn (array $r): string => "{$r[0]} {$r[1]}", $shadow);

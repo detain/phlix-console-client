@@ -103,6 +103,32 @@ final class SyncPlayService
     private const TIME_SYNC_INTERVAL_SECONDS = 30.0;
 
     /**
+     * Position-report cadence while PLAYING, in seconds (SPEC §9 item 2,
+     * finding phlix-console-once-039, step S-console-once-32). The wire
+     * never polices report pacing (SPEC §9.1: "Send pacing is likewise
+     * client behavior") — the interval is this client's quality choice,
+     * mirroring the @phlix/ui consumer's POSITION_REPORT_INTERVAL_MS=5000
+     * rationale: every report makes the server re-broadcast group state to
+     * the whole room, so the cost is quadratic in group size; 5s sits
+     * inside the server's 2000 ms drift tolerance (GroupState default) with
+     * room to spare. Reports are skipped while not playing: the group
+     * position does not advance for a paused member, so a paused report is
+     * pure fan-out with no consumer (same skip law the ui store grew).
+     */
+    private const POSITION_REPORT_INTERVAL_SECONDS = 5.0;
+
+    /**
+     * Inclusive band a `suggested_rate` may be trusted at (finding
+     * phlix-console-once-039). The producers mint rates as 1 ± k *
+     * NUDGE_RATE_STEP (phlix-server GroupState NUDGE_RATE_STEP = 0.1), so
+     * [0.9, 1.1] is the whole honest domain; anything beyond it is treated
+     * as fabricated and refused. See {@see self::normalizeNudge()} for the
+     * clamp-vs-drop posture note.
+     */
+    private const NUDGE_RATE_MIN = 0.9;
+    private const NUDGE_RATE_MAX = 1.1;
+
+    /**
      * LW-050 consumer-bound trust window (§4 delivery policy): the :8097
      * `server_time` advisory leg arrives as UNIX SECONDS — §4's named unit
      * exception (the hub's same leg is ms, and the hub has no producer) —
@@ -158,6 +184,7 @@ final class SyncPlayService
     private bool $reconnectExhausted = false;
     private ?TimerInterface $reconnectTimer = null;
     private ?TimerInterface $pingTimer = null;
+    private ?TimerInterface $positionTimer = null;
 
     /** @var \Closure(SyncPlayPlaybackCommand): void */
     private \Closure $onPlaybackCommand;
@@ -180,8 +207,41 @@ final class SyncPlayService
     /** @var \Closure(): void */
     private \Closure $onGroupState;
 
+    /** @var \Closure(float): void */
+    private \Closure $onNudge;
+
     private ?LoopInterface $loop = null;
     private int $lastPingSendTime = 0;
+
+    /**
+     * The locally applied nudge rate (SPEC §4.2, finding
+     * phlix-console-once-039): 1.0 until a directed nudge frame carries a
+     * usable `suggested_rate`. The server's policy is explicitly "a
+     * rate-limited NUDGE — never a seek", so this is a play-RATE, not a
+     * position, and the terminal Player cannot be externally re-timed (no
+     * public speed seam, R-SP-W2-04 consumer class) — the value is stored,
+     * surfaced via {@see self::getPlaybackRate()}, handed to the screen via
+     * {@see self::onNudge()} for drift math and display, and held across
+     * echoes: SPEC declares NO reset frame exists (`suggested_rate` exactly
+     * 1.0 has no producer), and whether absence-of-nudge must reset is the
+     * still-open R-SP-W2-04 — this client deliberately does NOT silently
+     * reset on echoes, and instead resets only with room identity
+     * (create/join/leave), which is the observable end of the regime the
+     * nudge governed.
+     */
+    private float $playbackRate = 1.0;
+
+    /**
+     * Read seam for the player's true playhead (finding
+     * phlix-console-once-039): `fn(): ?array{0:int,1:bool}` returning
+     * [position_ms, is_playing] from the actual video surface, or null when
+     * the surface is not live — in which case the report loop falls back to
+     * the group-stamped anchor + state. Registered by PlayerScreen so the
+     * service never reaches into the screen's internals.
+     *
+     * @var (callable(): ?array{0:int,1:bool})|null
+     */
+    private $localPositionProvider = null;
 
     /** Time sync engine. */
     private TimeSync $timeSync;
@@ -366,6 +426,18 @@ final class SyncPlayService
     }
 
     /**
+     * The room's folded playback state ('playing'|'paused'|'stopped').
+     *
+     * Same read-only seam as getPlaybackPosition(): group_state AND
+     * playback_sync frames fold it; the report leg's playing gate reads it
+     * when no player provider is wired.
+     */
+    public function getPlaybackState(): string
+    {
+        return $this->playbackState;
+    }
+
+    /**
      * Advance a trusted playhead stamp by the synchronized elapsed time
      * since it was taken (SPEC §5 adjusted-position law, delegated to
      * TimeSync).
@@ -413,6 +485,92 @@ final class SyncPlayService
         }
 
         return 'Ready';
+    }
+
+    /**
+     * The locally applied nudge rate (1.0 when no nudge has been consumed
+     * this room). SPEC §4.2: the server's correction policy is "a
+     * rate-limited NUDGE — never a seek", so consumers consult this before
+     * any drift math. {@see self::onNudge()} is the live-signal form; this
+     * is the synchronous read seam.
+     */
+    public function getPlaybackRate(): float
+    {
+        return $this->playbackRate;
+    }
+
+    /**
+     * Register the player's true-playhead read seam for position reporting
+     * (finding phlix-console-once-039). The closure returns
+     * [position_ms, is_playing] or null when the video surface is not live;
+     * with no provider registered the periodic reporter falls back to the
+     * group-stamped anchor and playback state.
+     *
+     * @param (callable(): ?array{0:int,1:bool})|null $provider
+     */
+    public function setLocalPositionProvider(?callable $provider): void
+    {
+        $this->localPositionProvider = $provider;
+    }
+
+    /**
+     * Report this member's playback state to the group (SPEC §9 item 2,
+     * finding phlix-console-once-039 — the periodic reporter calls it, and
+     * tests pin it directly).
+     *
+     * Member-permitted state report: unlike the host-gated play/pause/seek
+     * senders, ANY in-room member may report (both server producers guard
+     * only NOT_AUTHENTICATED / NOT_IN_GROUP). Shape law:
+     *  - `position` is exact milliseconds, `is_playing` the honest local
+     *    transport truth;
+     *  - `server_time` is stamped ONLY when the TimeSync has at least one
+     *    accepted TIME_PONG sample and is OMITTED ENTIRELY otherwise (MUST
+     *    law, M-SYNCPLAY-12: the absence is legal — the server owns the
+     *    missing stamp — while an unsynchronized value would poison the
+     *    drift gate);
+     *  - no NOT_HOST gate is applied here (that law belongs to the command
+     *    senders only).
+     *
+     * @return bool true when the frame was dispatched over the socket.
+     */
+    public function reportPosition(int $positionMs, bool $isPlaying): bool
+    {
+        if (!$this->connected || $this->session === null || $this->memberId === null || $this->memberId === '') {
+            return false;
+        }
+
+        $fields = [
+            'group_id' => $this->session->roomId ?? '',
+            'member_id' => $this->memberId,
+            'position' => $positionMs,
+            'is_playing' => $isPlaying,
+        ];
+
+        // M-SYNCPLAY-12: stamp server_time only while sync-ready — the key
+        // is ABSENT, not null, while zero TIME_PONG samples are accepted.
+        if ($this->timeSync->getSampleCount() > 0) {
+            $fields['server_time'] = $this->timeSync->getSynchronizedTime();
+        }
+
+        $message = Framing::frame(Messages::TYPE_PLAYBACK_SYNC, $fields);
+
+        return $this->wsConnection?->send($message) === true;
+    }
+
+    /**
+     * Register callback for directed nudge frames (finding
+     * phlix-console-once-039). Fired ONLY when an inbound
+     * syncplay_playback_sync carries a usable suggested_rate — group echoes
+     * never fire it (they carry no nudge), and SPEC declares no reset
+     * signal exists, so the absence of a nudge means "hold the regime",
+     * not "return to 1.0" (open decision R-SP-W2-04; this client resets
+     * only with room identity — see the `$playbackRate` property docblock).
+     *
+     * @param \Closure(float): void $callback receives the clamped rate
+     */
+    public function onNudge(\Closure $callback): void
+    {
+        $this->onNudge = $callback;
     }
 
     /**
@@ -523,6 +681,7 @@ final class SyncPlayService
                 new SyncPlayUser($this->memberId ?? '', $this->memberName ?? 'You', true),
             ];
             $this->playbackState = 'stopped';
+            $this->playbackRate = 1.0;
             $this->startFreshLadder();
 
             return $this->connectWebSocket($session);
@@ -577,6 +736,7 @@ final class SyncPlayService
             );
             $this->isHost = false;
             $this->playbackState = 'stopped';
+            $this->playbackRate = 1.0;
             $this->startFreshLadder();
 
             return $this->connectWebSocket($session);
@@ -637,6 +797,7 @@ final class SyncPlayService
         $this->isHost = false;
         $this->playbackState = 'stopped';
         $this->playbackPosition = 0;
+        $this->playbackRate = 1.0;
         $this->currentMediaId = '';
 
         if (!$leftOverSocket) {
@@ -832,6 +993,11 @@ final class SyncPlayService
             // Start time sync ping loop
             $this->startTimeSyncPing();
 
+            // ...and the position-report loop (SPEC §9 item 2, finding
+            // phlix-console-once-039): same onConnect site, same guard
+            // posture, the 5s cadence is client-side policy the wire owns.
+            $this->startPeriodicPositionReport();
+
             // Join the group. [S-console-once-07] The held room password rides
             // every join frame this path produces — first dial or reconnect
             // rung — because the server gate treats each one as a fresh join;
@@ -970,6 +1136,7 @@ final class SyncPlayService
         $this->reconnecting = false;
         $this->cancelReconnectTimer();
         $this->cancelPingTimer();
+        $this->cancelPositionTimer();
 
         $conn = $this->wsConnection;
         $this->wsConnection = null;
@@ -1265,13 +1432,17 @@ final class SyncPlayService
                 $this->handleHostElect($message);
                 break;
 
+            case Messages::TYPE_PLAYBACK_SYNC:
+                $this->handlePlaybackSync($message);
+                break;
+
             default:
                 // The envelope gate (SPEC §2, S-console-once-31) guarantees
                 // a string type but deliberately owns no vocabulary — that is
                 // the dispatcher's domain. Any type reaching no arm above
                 // (a future server feature, or a declared-in-Messages type
                 // this client never grew a handler for: queue/chat/typing/
-                // host_transfer/playback_sync/group_list...) is dropped,
+                // host_transfer/group_list...) is dropped,
                 // never silently (S-playback-02): one line per frame names
                 // the type on the off-tty sink so server-side contract
                 // drift is observable instead of dark. The is_string guard is
@@ -1629,6 +1800,179 @@ final class SyncPlayService
             $this->isHost = ($electedId === $this->memberId);
             ($this->onHostChanged ?? fn () => null)($electedId);
         }
+    }
+
+    /**
+     * Consume an inbound syncplay_playback_sync frame (SPEC §4.2, finding
+     * phlix-console-once-039). Two shapes share this type:
+     *
+     *  - the GROUP ECHO the server broadcasts to every member (including
+     *    the sender) after ingesting a report, stamped with the HOST id and
+     *    carrying no nudge — consumed even by the host and even when the
+     *    frame carries this connection's own id: the §9.1 self-echo
+     *    suppression law is COMMANDS-only (S294: in a one-member group the
+     *    echo is the only re-anchor source);
+     *  - the DIRECTED NUDGE the server unicasts to a member reported
+     *    outside tolerance, carrying the recipient's own member_id plus a
+     *    nudge object; the policy is "a rate-limited NUDGE — never a seek",
+     *    so the frame lands as a play-rate, never a position command.
+     *
+     * Group legs fold into service state exactly like handleGroupState's
+     * partial arms (absent/non-typed legs leave the stored value alone);
+     * the position band law is the command path's: an is_int leg only.
+     *
+     * @param array<string, mixed> $message
+     */
+    private function handlePlaybackSync(array $message): void
+    {
+        $position = $message['position'] ?? null;
+        if (is_int($position)) {
+            $this->playbackPosition = $position;
+        }
+
+        $isPlaying = $message['is_playing'] ?? null;
+        if (is_bool($isPlaying)) {
+            $this->playbackState = $isPlaying ? 'playing' : 'paused';
+        }
+
+        $nudge = self::normalizeNudge($message);
+        if ($nudge === null) {
+            // Group echo (or an nudge whose rate leg was absent/refused).
+            // SPEC: there is NO reset frame — suggested_rate exactly 1.0
+            // has no producer — and MUST-reset-on-absence is the open
+            // decision R-SP-W2-04; this client holds the last applied rate
+            // until room identity changes. Absence fires nothing.
+            return;
+        }
+
+        $rate = $nudge['suggested_rate'];
+        if ($rate === null) {
+            return;
+        }
+
+        $this->playbackRate = $rate;
+        ($this->onNudge ?? static function (): void {})($rate);
+    }
+
+    /**
+     * Parse the nudge leg of a playback_sync frame (the SSOT both the
+     * service and the tests read). A frame with no object-shaped nudge is
+     * not a nudge at all — `null`. Field filters mirror the library
+     * normalizer (client.ts nudgeRateOrUndefined lineage): non-finite or
+     * wrong-typed legs read as ABSENT, never fabricated (a missing rate is
+     * never silently zero, a missing count is never silently -1).
+     *
+     * Rate posture note: the library DROPS a rate outside [0.9, 1.1]; this
+     * client CLAMPS to the band instead. Both refusals share the same
+     * rationale (values beyond 1 ± NUDGE_RATE_STEP have no honest
+     * producer), the clamp realizes the acceptance law "adjusts local rate
+     * by suggested_rate clamped [0.9, 1.1]", and the divergence is bounded:
+     * it only ever fires on wire garbage the server cannot mint.
+     *
+     * @param array<string, mixed> $message
+     *
+     * @return array{suggested_rate: float|null, drift_ms: int|null, direction: string|null, tolerance_ms: int|null, cooldown_ms: int|null}|null
+     */
+    private static function normalizeNudge(array $message): ?array
+    {
+        $nudge = $message['nudge'] ?? null;
+        if (!is_array($nudge)) {
+            return null;
+        }
+
+        $rate = $nudge['suggested_rate'] ?? null;
+        $suggestedRate = null;
+        if (is_numeric($rate)) {
+            $rateFloat = (float) $rate;
+            if (is_finite($rateFloat)) {
+                $suggestedRate = min(max($rateFloat, self::NUDGE_RATE_MIN), self::NUDGE_RATE_MAX);
+            }
+        }
+
+        $direction = $nudge['direction'] ?? null;
+
+        return [
+            'suggested_rate' => $suggestedRate,
+            'drift_ms' => self::finiteIntOrNull($nudge['drift_ms'] ?? null),
+            'direction' => is_string($direction) ? $direction : null,
+            'tolerance_ms' => self::nonnegIntOrNull($nudge['tolerance_ms'] ?? null),
+            'cooldown_ms' => self::nonnegIntOrNull($nudge['cooldown_ms'] ?? null),
+        ];
+    }
+
+    /**
+     * An int-or-numeric-string leg as int; junk/float-truncation stays in
+     * the honest-absent lane (a signed drift count is meaningful — behind
+     * is negative — so no clamping here).
+     */
+    private static function finiteIntOrNull(mixed $value): ?int
+    {
+        if (is_int($value)) {
+            return $value;
+        }
+
+        return is_numeric($value) && (string) (int) $value === (string) $value
+            ? (int) $value
+            : null;
+    }
+
+    /** A duration/count leg: finite int and >= 0, else honest absent. */
+    private static function nonnegIntOrNull(mixed $value): ?int
+    {
+        $int = self::finiteIntOrNull($value);
+
+        return $int !== null && $int >= 0 ? $int : null;
+    }
+
+    /**
+     * Arm the periodic position reporter (finding phlix-console-once-039).
+     * Same single-arm lifecycle as {@see self::startTimeSyncPing()}: the
+     * timer rides reconnects and self-guards; a ladder never stacks copies.
+     */
+    private function startPeriodicPositionReport(): void
+    {
+        if ($this->loop === null || $this->positionTimer !== null) {
+            return;
+        }
+
+        $this->positionTimer = $this->loop->addPeriodicTimer(self::POSITION_REPORT_INTERVAL_SECONDS, function (): void {
+            if (!$this->connected || $this->session === null) {
+                return;
+            }
+
+            // Playing-only (the step's emission law, same skip as the ui
+            // store): a paused report is fan-out with no consumer. The
+            // player surface answers when live; with no surface the group
+            // legs are the honest proxy.
+            if ($this->localPositionProvider !== null) {
+                $local = ($this->localPositionProvider)();
+                if (!is_array($local) || !isset($local[0], $local[1]) || !is_int($local[0]) || !is_bool($local[1])) {
+                    return;
+                }
+
+                $positionMs = $local[0];
+                $isPlaying = $local[1];
+            } else {
+                $positionMs = $this->playbackPosition;
+                $isPlaying = $this->playbackState === 'playing';
+            }
+
+            if (!$isPlaying) {
+                return;
+            }
+
+            $this->reportPosition($positionMs, $isPlaying);
+        });
+    }
+
+    /** Disarm the periodic position reporter (teardown symmetric leg). */
+    private function cancelPositionTimer(): void
+    {
+        if ($this->loop !== null && $this->positionTimer !== null) {
+            $this->loop->cancelTimer($this->positionTimer);
+        }
+
+        $this->positionTimer = null;
     }
 
     /**
