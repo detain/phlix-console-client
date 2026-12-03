@@ -332,6 +332,13 @@ final class AdminClient
      * the `new_password` string (NOT the message — the caller reveals it); rejects
      * with the server `error` on 404.
      *
+     * The "ONCE" contract is ENFORCED by the caller-side reveal
+     * ({@see \Phlix\Console\Screen\AdminUsersScreen}): the new password is
+     * painted on the status line with a copy-it-now instruction and the next
+     * keypress retires it, never duplicated into the toast channel
+     * [review phlix-console-admin-035]. A resolve that carries no password (an
+     * empty string) is surfaced as a distinct failure, never a dangling reveal.
+     *
      * @return PromiseInterface<string>
      */
     public function resetUserPassword(string $id): PromiseInterface

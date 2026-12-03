@@ -411,7 +411,7 @@ final class AdminUsersScreenTest extends TestCase
 
     // ---- reset password reveal -----------------------------------------
 
-    public function testResetPasswordRevealsTheNewPassword(): void
+    public function testResetPasswordRevealsTheNewPasswordOnceOnTheStatusLine(): void
     {
         $transport = (new FakeTransport())
             ->json(200, $this->usersPayload())  // init
@@ -429,14 +429,87 @@ final class AdminUsersScreenTest extends TestCase
         self::assertSame('Hunter2!xyz', $done->revealedPassword);
         self::assertStringContainsString('New password for bob: Hunter2!xyz', $done->message);
 
-        // Applying it reveals the password on the status line and toasts it.
+        // [review phlix-console-admin-035] the copy carries the operational
+        // instruction, and the reveal rides ONLY the status line.
+        self::assertStringContainsString('copy it now', $done->message);
+
         [$revealed, $batch] = $busy->update($done);
-        self::assertSame('New password for bob: Hunter2!xyz', $revealed->note());
-        self::assertStringContainsString('New password for bob: Hunter2!xyz', $revealed->view());
+        $revealNote = 'New password for bob: Hunter2!xyz — copy it now; press any key to hide it.';
+
+        self::assertSame($revealNote, $revealed->note());
+        $view = $revealed->view();
+        self::assertStringContainsString('Hunter2!xyz', $view);
+        self::assertStringContainsString('copy it now', $view);
+
+        // The secret is never duplicated into the toast channel; the command is
+        // the refetch alone.
+        $msgs = $this->collectCmd($batch);
+        foreach ($msgs as $msg) {
+            self::assertNotInstanceOf(ShowToastMsg::class, $msg, 'a reveal must not toast the password');
+        }
+
+        self::assertTrue($this->containsLoaded($msgs), 'the list is refetched after a reset');
+    }
+
+    public function testRevealedPasswordExpiresOnTheNextKeystroke(): void
+    {
+        $reset = ['message' => 'Password reset successfully', 'new_password' => 'Hunter2!xyz'];
+        $transport = (new FakeTransport())
+            ->json(200, $this->usersPayload())  // init
+            ->json(200, $reset)                  // reset #1
+            ->json(200, $this->usersPayload())   // refetch #1
+            ->json(200, $reset)                  // reset #2
+            ->json(200, $this->usersPayload());  // refetch #2
+        $screen = $this->loaded($transport);
+        [$busy, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
+        $done = $this->runCmd($cmd);
+        [$revealed, $batch] = $busy->update($done);
+        $this->collectCmd($batch); // drain refetch #1
+        self::assertStringContainsString('Hunter2!xyz', (string) $revealed->note());
+
+        // [review phlix-console-admin-035] ANY keystroke retires the reveal;
+        // the dismissing key is consumed and fires nothing — Down motion.
+        [$hidden, $dismissCmd] = $revealed->update(new KeyMsg(KeyType::Down));
+        self::assertNull($dismissCmd, 'the expiring keypress issues no command');
+        self::assertNull($hidden->note());
+        self::assertStringNotContainsString('Hunter2!xyz', $hidden->view());
+        self::assertNull($hidden->pendingAction(), 'a dismissing key never arms an action');
+
+        // An action letter behaves the same: it expires the reveal, it does not
+        // arm a delete confirm on this keypress.
+        [$busy2, $cmd2] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
+        $done2 = $this->runCmd($cmd2);
+        [$revealed2, $batch2] = $busy2->update($done2);
+        $this->collectCmd($batch2); // drain refetch #2
+        [$afterX, $xCmd] = $revealed2->update(new KeyMsg(KeyType::Char, 'x'));
+        self::assertNull($xCmd, 'x on a live reveal is consumed by the expiry, not the shortcut');
+        self::assertNull($afterX->note());
+        self::assertNull($afterX->pendingAction());
+    }
+
+    public function testResetWithEmptyNewPasswordPayloadFailsDistinctly(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->usersPayload())  // init
+            ->json(200, ['message' => 'Password reset successfully']); // reset — NO new_password key
+        $screen = $this->loaded($transport);
+
+        [$busy, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
+        $failed = $this->runCmd($cmd);
+
+        // [review phlix-console-admin-035] a payload with no secret is a
+        // distinct failure sentence — never the dangling "New password for bob: ".
+        self::assertInstanceOf(AdminUserActionFailedMsg::class, $failed);
+        self::assertSame('The server did not return a new password for bob.', $failed->message);
+
+        [$idle, $batch] = $busy->update($failed);
+        self::assertFalse($idle->isBusy());
+        self::assertNull($idle->note());
 
         $toast = $this->firstToast($this->collectCmd($batch));
-        self::assertSame(ToastType::Success, $toast->type);
-        self::assertStringContainsString('Hunter2!xyz', $toast->message);
+        self::assertSame(ToastType::Error, $toast->type);
+        self::assertStringContainsString('did not return a new password', $toast->message);
+        self::assertStringNotContainsString('New password for bob: ', $idle->view());
     }
 
     // ---- action failure ------------------------------------------------
@@ -703,6 +776,55 @@ final class AdminUsersScreenTest extends TestCase
         self::assertSame(1, $transport->requestCount());
     }
 
+    public function testCreateSubmitWithBytePaddingMultibytePasswordIsRejected(): void
+    {
+        $transport = (new FakeTransport())->json(200, $this->usersPayload());
+        $screen = $this->loaded($transport);
+
+        $creating = $screen->update(new KeyMsg(KeyType::Char, 'c'))[0];
+        $creating = $this->typeRunes($creating, 'alice_99');
+        $creating = $this->tab($creating);
+        $creating = $this->typeRunes($creating, 'alice@example.com');
+        $creating = $this->tab($creating);
+        // [review phlix-console-admin-065] 4 codepoints but 8 UTF-8 BYTES —
+        // a byte-counting policy would wave this through.
+        self::assertSame(8, strlen('äöüé'));
+        self::assertSame(4, mb_strlen('äöüé'));
+        $creating = $this->typeRunes($creating, 'äöüé');
+        $creating = $this->tab($creating);
+
+        [$still, $cmd] = $creating->update(new KeyMsg(KeyType::Enter));
+        self::assertNull($cmd, 'the policy counts codepoints, not bytes');
+        self::assertTrue($still->isCreating());
+        self::assertStringContainsString('Password', (string) $still->formError());
+        self::assertSame(1, $transport->requestCount());
+    }
+
+    public function testCreateSubmitWithEightCodepointMultibytePasswordSubmits(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->usersPayload())  // init
+            ->json(201, ['user_id' => 'u-9', 'message' => 'User created successfully'])  // create
+            ->json(200, $this->usersPayload()); // refetch
+        $screen = $this->loaded($transport);
+
+        $creating = $screen->update(new KeyMsg(KeyType::Char, 'c'))[0];
+        $creating = $this->typeRunes($creating, 'alice_99');
+        $creating = $this->tab($creating);
+        $creating = $this->typeRunes($creating, 'alice@example.com');
+        $creating = $this->tab($creating);
+        // 8 codepoints (16 bytes) satisfies the 8-CHARACTER policy.
+        $creating = $this->typeRunes($creating, 'äöüéàèìò');
+        $creating = $this->tab($creating);
+
+        [$busy, $cmd] = $creating->update(new KeyMsg(KeyType::Enter));
+        self::assertTrue($busy->isBusy(), 'an 8-codepoint multibyte password is valid');
+
+        /** @var array<string,mixed> $body */
+        $body = json_decode($transport->requestAt(1)['body'], true);
+        self::assertSame('äöüéàèìò', $body['password']);
+    }
+
     public function testCreateFailureToastsTheServerError(): void
     {
         $transport = (new FakeTransport())
@@ -948,6 +1070,16 @@ final class AdminUsersScreenTest extends TestCase
     {
         foreach (str_split($text) as $char) {
             $screen = $screen->update(new KeyMsg(KeyType::Char, $char))[0];
+        }
+
+        return $screen;
+    }
+
+    /** Type $text as whole CODEPOINTS (how real UTF-8 input arrives: one rune per key). */
+    private function typeRunes(AdminUsersScreen $screen, string $text): AdminUsersScreen
+    {
+        foreach (mb_str_split($text) as $rune) {
+            $screen = $screen->update(new KeyMsg(KeyType::Char, $rune))[0];
         }
 
         return $screen;

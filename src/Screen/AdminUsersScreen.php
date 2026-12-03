@@ -47,8 +47,12 @@ use SugarCraft\Forms\Form;
  * `j` reject, `m` toggle admin, `p` reset password, `r` refresh. Destructive
  * actions (delete / reject / disable / toggle-admin) arm an inline confirm shown
  * on the status line ("Delete user 'bob'? (y/n)") — `y` performs it, `n`/Esc
- * cancel. A password reset reveals the once-shown new password prominently (a
- * toast plus the status line). `c` opens an embedded sugar-forms create form
+ * cancel. A password reset reveals the new password ONCE on the status line
+ * with a copy-it-now instruction — the reveal lives for exactly one
+ * interaction: the NEXT keypress of any kind hides it (and that key is
+ * consumed, so the dismissing keystroke never fires an action), and the secret
+ * is deliberately never duplicated into the toast channel
+ * [review phlix-console-admin-035]. `c` opens an embedded sugar-forms create form
  * (username · email · password · is-admin); `E` opens a pre-filled edit form for
  * the selected user (a blank password leaves it unchanged, and only changed
  * fields are sent). Both forms client-validate before any request (so a
@@ -124,7 +128,11 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
     /** An armed destructive confirmation, or null when none is pending. */
     private ?PendingAction $pending = null;
 
-    /** A transient status-line note (e.g. the revealed password), or null. */
+    /**
+     * A transient status-line note, or null. A revealed reset password lives
+     * here for exactly one interaction: the next keystroke clears it
+     * [review phlix-console-admin-035].
+     */
     private ?string $note = null;
 
     /** The embedded create / edit form while open, else null. */
@@ -180,9 +188,24 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
         // [review phlix-console-admin-030] the server's own prose rides first;
         // the curated verb+object sentence is admitted ONLY on a silent reply.
         return Cmd::promise(fn () => $promise->then(
-            fn (string $result): Msg => $isReset
-                ? new AdminUserActionDoneMsg("New password for {$name}: {$result}", $result)
-                : new AdminUserActionDoneMsg($result !== '' ? $result : (self::ACTION_SENTENCES[$action] ?? 'User updated')),
+            function (string $result) use ($isReset, $name, $action): Msg {
+                if ($isReset) {
+                    // [review phlix-console-admin-035] an empty success payload
+                    // has no secret to reveal — a distinct sentence beats the
+                    // dangling colon of "New password for bob: ".
+                    if ($result === '') {
+                        return new AdminUserActionFailedMsg("The server did not return a new password for {$name}.");
+                    }
+
+                    $reveal = "New password for {$name}: {$result} — copy it now; press any key to hide it.";
+
+                    return new AdminUserActionDoneMsg($reveal, $result);
+                }
+
+                $sentence = $result !== '' ? $result : (self::ACTION_SENTENCES[$action] ?? 'User updated');
+
+                return new AdminUserActionDoneMsg($sentence);
+            },
             static fn (\Throwable $e): Msg => $e instanceof AuthError
                 ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
                 : new AdminUserActionFailedMsg(ExceptionSentences::sentence($e, 'admin-users-screen')),
@@ -366,10 +389,14 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
             : 'Enter a valid email address.';
     }
 
-    /** Validate a password (≥ 8 chars); null when valid. */
+    /**
+     * Validate a password (≥ {@see MIN_PASSWORD} characters). Counted in
+     * CODEPOINTS, not bytes — a multibyte passphrase must not pass the policy
+     * on its UTF-8 length [review phlix-console-admin-065].
+     */
     private static function validatePassword(string $password): ?string
     {
-        return strlen($password) >= self::MIN_PASSWORD
+        return mb_strlen($password) >= self::MIN_PASSWORD
             ? null
             : 'Password must be at least ' . self::MIN_PASSWORD . ' characters.';
     }
@@ -431,6 +458,16 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
     /** @return array{self, ?\Closure} */
     private function handleKey(KeyMsg $msg): array
     {
+        // A revealed password expires on the NEXT keystroke of any kind; the
+        // dismissing key is consumed and fires nothing, so the reveal lives for
+        // exactly one interaction [review phlix-console-admin-035].
+        if ($this->note !== null) {
+            $next = clone $this;
+            $next->note = null;
+
+            return [$next, null];
+        }
+
         // An armed confirm captures y/n/Esc before anything else.
         if ($this->pending !== null) {
             return $this->handleConfirmKey($msg, $this->pending);
@@ -521,6 +558,15 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
         // [review phlix-console-admin-030] every producer of this Msg now
         // guarantees substance (server prose or a curated verb+object), so the
         // content-free 'Done' toast literal is gone.
+        //
+        // [review phlix-console-admin-035] a reveal is deliberately NOT
+        // duplicated into the toast channel: a transient overlay resurrecting a
+        // one-time secret is the opposite of once-shown. The status line holds
+        // it until the next keystroke retires it.
+        if ($msg->revealedPassword !== null) {
+            return [$next, $this->fetchCmd()];
+        }
+
         $toast = ShowToastMsg::success($msg->message);
 
         return [$next, Cmd::batch(Cmd::send($toast), $this->fetchCmd())];
