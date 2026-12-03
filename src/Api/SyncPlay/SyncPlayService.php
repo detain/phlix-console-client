@@ -102,6 +102,17 @@ final class SyncPlayService
     /** Protocol ping cadence while connected, in seconds. */
     private const TIME_SYNC_INTERVAL_SECONDS = 30.0;
 
+    /**
+     * LW-050 consumer-bound trust window (§4 delivery policy): the :8097
+     * `server_time` advisory leg arrives as UNIX SECONDS — §4's named unit
+     * exception (the hub's same leg is ms, and the hub has no producer) —
+     * so a plausible epoch-seconds stamp sits in [1e9, 4e9) (2001–2096)
+     * before any arithmetic may touch it. A malformed or ms-scale stamp is
+     * refused whole, never scale-divided into the clock.
+     */
+    private const ADVISORY_SERVER_TIME_MIN_SEC = 1_000_000_000;
+    private const ADVISORY_SERVER_TIME_MAX_SEC = 4_000_000_000;
+
     private ?SyncPlaySession $session = null;
     private ?SyncPlayGroup $currentRoom = null;
     private ?\Workerman\Connection\AsyncTcpConnection $wsConnection = null;
@@ -1350,25 +1361,82 @@ final class SyncPlayService
     }
 
     /**
-     * Handle TIME_SYNC message - server-initiated drift correction.
+     * Handle TIME_SYNC message — the server-initiated sync advisory (§4.5).
+     *
      * @param array<string, mixed> $message
      */
     private function handleTimeSync(array $message): void
     {
-        // Same wire-boundary law as {@see self::handleTimePong()}
-        // (S-playback-02, playback-014): guard the keys before the type
-        // tests so a missing leg cannot emit an "Undefined array key"
-        // Warning onto the TUI surface, and refuse the frame outright
-        // instead of feeding applyDriftCorrection() zeros — a zero leg on
-        // a server-initiated correction drags the offset toward the epoch.
-        $serverTime = $message['server_time'] ?? null;
-        $clientTime = $message['client_time'] ?? null;
+        // Wire-boundary law (S-playback-02, playback-014): `?? null` BEFORE
+        // the type tests. This frame carries NO client_time leg at all (SPEC
+        // §4.5 field audit) — finding phlix-console-once-042 convicted
+        // exactly that expectation: the old handler read `client_time ?? 0`
+        // and fed the resulting zero, plus the SECONDS-scale server_time,
+        // into ms-scale arithmetic, shoving the offset by tens of millions
+        // of seconds while the legs that actually carry the correction
+        // (offset_ms, drift_rate, is_stable) went unconsumed.
+        $serverTimeSec = $message['server_time'] ?? null;
+        $offsetMs = $message['offset_ms'] ?? null;
+        $driftRate = $message['drift_rate'] ?? null;
+        $isStable = $message['is_stable'] ?? null;
 
-        if (!is_int($serverTime) || !is_int($clientTime)) {
+        // §4.5 shape: offset_ms is integer ms, is_stable is a bool, and the
+        // seconds leg must sit inside the LW-050 trust window.
+        if (
+            !is_int($serverTimeSec)
+            || !is_int($offsetMs)
+            || !is_bool($isStable)
+            || $serverTimeSec < self::ADVISORY_SERVER_TIME_MIN_SEC
+            || $serverTimeSec >= self::ADVISORY_SERVER_TIME_MAX_SEC
+        ) {
             return;
         }
 
-        $this->timeSync->applyDriftCorrection($serverTime, $clientTime);
+        // A drift leg must at least be NUMERIC when present — and only that:
+        // §4.5's drift_rate describes the SERVER's clock, while the ported
+        // estimator (§5) keeps this client's drift as its own window slope.
+        // An advisory never overwrites that measurement; a foreign-shaped
+        // leg marks the whole frame untrustworthy.
+        if ($driftRate !== null && !is_numeric($driftRate)) {
+            return;
+        }
+
+        // Advisory honesty (SPEC §4.5, S-syncplay-09): the shipped server's
+        // estimator feed is dead — offset_ms 0, latency_ms 0, drift_rate 1.0,
+        // is_stable false — and those bytes are not sync knowledge. This
+        // client only moves its clock on an advisory the server ATTESTES
+        // stable; unattested frames are ignored and ping/pong stays the sole
+        // measurement path. That is the consumer-side leg of "MUST NOT read
+        // those four bytes as server sync knowledge".
+        if (!$isStable) {
+            return;
+        }
+
+        // The boundary conversion the finding names (§4's named exception
+        // delivers seconds; every TimeSync contract is ms): multiply once,
+        // explicitly, HERE — never inside the estimator, never implicitly.
+        $serverTimeMs = $serverTimeSec * 1000;
+
+        // Land the advisory on the ported §5 arithmetic (S-console-once-33),
+        // NOT the retired jam-half mutation, in the same synthesized-quad
+        // shape processPong() builds: t2 = t3 = the attested instant (§5's
+        // single-handler same-instant reply law), t1 = the client instant the
+        // offset implies at that attestation (add the offset to local to get
+        // server time), t4 = arrival on this client's clock (the service's
+        // own ms idiom, cf. the ping stamp at lastPingSendTime). The
+        // estimator then owns validity: its rtt ∈ [0, MAX_ACCEPTABLE_RTT]
+        // admission denies stale or bogus advisories outright — the seconds
+        // truncation rides inside that round trip as at most 999 ms of
+        // quantization slack — and accepted advisories enter the weighted
+        // mean weighted down like every other sample. latency_ms is
+        // deliberately NOT consumed: its round-trip component is already
+        // part of the measured arrival gap.
+        $this->timeSync->addSample(
+            $serverTimeMs - $offsetMs,
+            $serverTimeMs,
+            $serverTimeMs,
+            (int) (microtime(true) * 1000),
+        );
     }
 
     /**

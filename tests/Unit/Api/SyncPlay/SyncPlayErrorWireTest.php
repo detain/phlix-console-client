@@ -452,11 +452,13 @@ final class SyncPlayErrorWireTest extends TestCase
         // S-console-once-33 (SPEC §5): the ported TimeSync retired the
         // jam-half residual this test used to pin (offset += drift * 0.5
         // dragged the clock by 300.0 — finding phlix-console-once-040).
-        // The advisory lane must leave the ping-fed estimator untouched;
-        // handleTimeSync's consumption of the offset_ms/drift_rate/is_stable
-        // legs lands on this arithmetic in S-once-34, and until then the
-        // service discards the projection's return value.
-        self::assertSame(0.0, $this->offsetOf($service), 'an accepted advisory must never jam the offset');
+        // S-console-once-34 landed the advisory lane: handleTimeSync now
+        // consumes the offset_ms/drift_rate/is_stable legs, and THIS frame —
+        // no advisory legs, seconds leg far below the LW-050 trust window —
+        // is refused whole, leaving the ping-fed estimator untouched. (The
+        // client_time leg it carries is inert: a live time_sync frame never
+        // has one — SPEC §4.5, finding phlix-console-once-042.)
+        self::assertSame(0.0, $this->offsetOf($service), 'a refused advisory must never move the offset');
 
         // Lane-flow complement (convicts a dead method without re-arming
         // the condemned mutation): the projection exists in the server
@@ -466,6 +468,151 @@ final class SyncPlayErrorWireTest extends TestCase
         self::assertInstanceOf(\Phlix\Console\Api\SyncPlay\TimeSync::class, $timeSync);
         self::assertSame(1000, $timeSync->applyDriftCorrection(1000, 400), 'driftRate 1.0 projects the server time unchanged');
         self::assertSame(0.0, $this->offsetOf($service), 'the projection is pure — it never mutates the estimator');
+    }
+
+    public function testTimeSyncStableAdvisoryMovesTheClockByOffsetMs(): void
+    {
+        $service = $this->service();
+        $offsetMs = 5000;
+
+        // Live-shaped advisory, :8097 carrier: server_time is UNIX SECONDS
+        // (SPEC §4's named unit exception). Built so the synthesized quad's
+        // round trip stays inside the estimator's admission bound — the
+        // seconds truncation leaves at most 999 ms of quantization slack and
+        // the build-to-handler lag is the only remaining margin.
+        $serverTimeSec = intdiv((int) (microtime(true) * 1000) + $offsetMs, 1000);
+
+        $this->dispatch($service, [
+            'type' => Messages::TYPE_TIME_SYNC,
+            'server_time' => $serverTimeSec,
+            'offset_ms' => $offsetMs,
+            'latency_ms' => 20,
+            'drift_rate' => 1.0,
+            'is_stable' => true,
+        ]);
+
+        // The clock moved WITH the offset the advisory carried. Pre-fix this
+        // frame shoved the offset by tens of millions of seconds (seconds
+        // folded into ms-scale arithmetic — finding phlix-console-once-042),
+        // and at the once-33 tip the handler refused it outright (absent
+        // client_time leg) so the offset sat at 0.0. The bounds absorb the
+        // quantization slack — offset = 5000 − intdiv(rtt, 2) with rtt in
+        // [0, 1000] — mirroring the bounded style the pong complement uses
+        // above, without re-arming the condemned jam mutation.
+        $offset = $this->offsetOf($service);
+        self::assertGreaterThan(4000.0, $offset, 'a stable advisory must land its offset_ms on the ported arithmetic');
+        self::assertLessThanOrEqual(5000.0, $offset, 'the estimator must never apply more than the advisory claimed');
+    }
+
+    public function testTimeSyncMsScaleServerTimeIsRefusedNotFoldedIntoSeconds(): void
+    {
+        $service = $this->service();
+
+        // §4 delivery policy LW-050: epoch SECONDS are trusted only within
+        // [1e9, 4e9). A ms-scale stamp (the hub's unit — and any mislabelled
+        // producer) sits outside the window, and the advisory is refused
+        // whole rather than scale-divided into the estimator.
+        $diagnostics = $this->collectDiagnostics(function () use ($service): void {
+            $this->dispatch($service, [
+                'type' => Messages::TYPE_TIME_SYNC,
+                'server_time' => 1_700_000_000_000,
+                'offset_ms' => 5000,
+                'is_stable' => true,
+            ]);
+        });
+
+        self::assertSame([], $diagnostics, 'an out-of-window stamp must never surface warnings');
+        self::assertSame(
+            0.0,
+            $this->offsetOf($service),
+            'a refused scale-invalid advisory must leave the clock untouched',
+        );
+    }
+
+    public function testTimeSyncUnstableAdvisoryLeavesTheClockUntouched(): void
+    {
+        $service = $this->service();
+        $offsetMs = 5000;
+        $serverTimeSec = intdiv((int) (microtime(true) * 1000) + $offsetMs, 1000);
+
+        // Advisory honesty (SPEC §4.5, S-syncplay-09): the shipped server's
+        // estimator feed is dead — offset_ms 0, latency_ms 0, drift_rate 1.0,
+        // is_stable false — and those bytes are NOT sync knowledge. Even a
+        // frame carrying a real offset must be refused while it cannot attest
+        // stability: only this client's ping/pong measures its own clock.
+        $this->dispatch($service, [
+            'type' => Messages::TYPE_TIME_SYNC,
+            'server_time' => $serverTimeSec,
+            'offset_ms' => $offsetMs,
+            'latency_ms' => 0,
+            'drift_rate' => 1.0,
+            'is_stable' => false,
+        ]);
+
+        self::assertSame(0.0, $this->offsetOf($service), 'an unattested advisory must never touch the estimator');
+    }
+
+    public function testTimeSyncStaleAdvisoryIsRejectedByTheEstimator(): void
+    {
+        $service = $this->service();
+
+        // Attested a full 30 s ago: the synthesized quad's round trip is
+        // ~35,000 ms, far beyond TimeSync::MAX_ACCEPTABLE_RTT, so addSample()
+        // itself denies the sample — the advisory path inherits the
+        // estimator's admission law instead of growing a new staleness knob.
+        $this->dispatch($service, [
+            'type' => Messages::TYPE_TIME_SYNC,
+            'server_time' => time() - 30,
+            'offset_ms' => 5000,
+            'drift_rate' => 1.0,
+            'is_stable' => true,
+        ]);
+
+        self::assertSame(0.0, $this->offsetOf($service), 'a stale advisory must not jam the clock either');
+    }
+
+    public function testTimeSyncNonIntegerAdvisoryLegsAreRefusedWithoutWarnings(): void
+    {
+        $service = $this->service();
+
+        // The wire-boundary law on the NEW reads: a float offset_ms, a string
+        // offset_ms, an int 1 standing in for is_stable (the old handler's
+        // truthiness class), and a non-numeric drift leg each refuse the
+        // frame whole — silently (no stderr onto the TUI) and immutably (no
+        // clock movement). The seconds legs are LIVE-shaped on purpose: a
+        // stale stamp would let a guard-stripped build hide behind the
+        // estimator's rtt admission instead of convicting the shape check.
+        $liveSec = intdiv((int) (microtime(true) * 1000) + 5000, 1000);
+        $diagnostics = $this->collectDiagnostics(function () use ($service, $liveSec): void {
+            $this->dispatch($service, [
+                'type' => Messages::TYPE_TIME_SYNC,
+                'server_time' => $liveSec,
+                'offset_ms' => 5000.5,
+                'is_stable' => true,
+            ]);
+            $this->dispatch($service, [
+                'type' => Messages::TYPE_TIME_SYNC,
+                'server_time' => $liveSec,
+                'offset_ms' => '5000',
+                'is_stable' => true,
+            ]);
+            $this->dispatch($service, [
+                'type' => Messages::TYPE_TIME_SYNC,
+                'server_time' => $liveSec,
+                'offset_ms' => 5000,
+                'is_stable' => 1,
+            ]);
+            $this->dispatch($service, [
+                'type' => Messages::TYPE_TIME_SYNC,
+                'server_time' => $liveSec,
+                'offset_ms' => 5000,
+                'drift_rate' => 'fast',
+                'is_stable' => true,
+            ]);
+        });
+
+        self::assertSame([], $diagnostics, 'malformed advisory legs must never surface warnings');
+        self::assertSame(0.0, $this->offsetOf($service), 'malformed advisory legs must leave the clock untouched');
     }
 
     public function testFrameWithNoMatchingHandlerIsDroppedButNamedOnceInTheLog(): void
