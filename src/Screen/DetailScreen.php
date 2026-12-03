@@ -114,12 +114,7 @@ final class DetailScreen implements Breadcrumbed, Themed
     private const COL_GAP = 3;
     /** Below this many columns the hero poster is dropped and the metadata column takes the full panel width. */
     private const NARROW_COLS = 55;
-    private const CARD_WIDTH = 14;
-    private const POSTER_HEIGHT = 9;
-    private const H_SPACING = 2;
-    private const V_SPACING = 1;
     private const PAGE_LIMIT = 50;
-    private const OVERSCAN = 1;
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const PLAY_NOTICE_KEY = 'detail.play_notice';
     private const DOWNLOAD_BUSY_KEY = 'detail.download_busy';
@@ -159,10 +154,8 @@ final class DetailScreen implements Breadcrumbed, Themed
     private ?PosterGrid $childGrid = null;
     private ?MediaQuery $childQuery = null;
     private bool $childLoaded = false;
-    /** @var array{0:int,1:int} the last child window requested (dedups fetches) */
-    private array $childRequested = [0, -1];
-    /** @var array<int, string> digest by child index, for releaseAllExcept */
-    private array $childDigestByIndex = [];
+    /** The child grid's sweep/ownership protocol state [phlix-console-screens-012]. */
+    private GridSweep $childSweep;
 
     // Rendered synopsis markdown, and the [wrap width, overview] it was produced from.
     private ?string $synopsisCache = null;
@@ -203,6 +196,7 @@ final class DetailScreen implements Breadcrumbed, Themed
         private int $rows = 24,
     ) {
         $this->downloadService = new DownloadService(serverBase: $this->baseUrl);
+        $this->childSweep = GridSweep::start();
     }
 
     public function init(): \Closure
@@ -547,7 +541,7 @@ final class DetailScreen implements Breadcrumbed, Themed
             if ($this->heroDigest !== null) {
                 $this->posters->release($this->heroDigest);
             }
-            foreach ($this->childDigestByIndex as $digest) {
+            foreach ($this->childSweep->allDigests() as $digest) {
                 $this->posters->release($digest);
             }
 
@@ -1137,7 +1131,7 @@ final class DetailScreen implements Breadcrumbed, Themed
         }
 
         if ($this->childGrid !== null) {
-            $grid = $this->childGrid->withViewport($this->containerViewportCols($cols), $this->containerViewportRows($rows));
+            $grid = $this->childGrid->withViewport(GridSweep::fitCols($cols), GridSweep::fitRows($rows));
 
             return $next->afterChildGridChange($grid);
         }
@@ -1180,13 +1174,13 @@ final class DetailScreen implements Breadcrumbed, Themed
         $next->ratingPicker = null;
 
         if ($item->isContainer()) {
-            $grid = PosterGrid::new(self::CARD_WIDTH, self::POSTER_HEIGHT, self::H_SPACING, self::V_SPACING)
-                ->withViewport($this->containerViewportCols($this->cols), $this->containerViewportRows($this->rows));
-            $end = $this->windowEnd($grid);
+            $grid = GridSweep::newGrid()
+                ->withViewport(GridSweep::fitCols($this->cols), GridSweep::fitRows($this->rows));
+            $end = GridSweep::windowEnd($grid);
 
             $next->childGrid = $grid;
             $next->childQuery = new MediaQuery(parentId: $this->id, limit: self::PAGE_LIMIT);
-            $next->childRequested = [0, $end];
+            $next->childSweep = $this->childSweep->withFreshWindow($grid);
 
             $childCmd = $next->fetchChildren(0, $end);
             $missingCmd = $next->fetchMissingEpisodes();
@@ -1324,11 +1318,7 @@ final class DetailScreen implements Breadcrumbed, Themed
 
         $next = clone $this;
         $next->childGrid = $this->childGrid->withItem($index, $newCard);
-        $map = $this->childDigestByIndex;
-        if ($digest !== null) {
-            $map[$index] = $digest;
-        }
-        $next->childDigestByIndex = $map;
+        $next->childSweep = $this->childSweep->recordDigest($index, $digest);
 
         return $next;
     }
@@ -1362,34 +1352,25 @@ final class DetailScreen implements Breadcrumbed, Themed
     {
         // Release child-grid image entries that left the visible window. The hero
         // is on screen for the whole container visit, so its digest (when set)
-        // always joins the keep-set; child digests come from childDigestByIndex,
-        // populated by onChildPoster as loads land.
-        $digestsToKeep = $this->heroDigest !== null ? [$this->heroDigest] : [];
-        foreach (array_keys($grid->visibleCards(self::OVERSCAN)) as $index) {
-            if (isset($this->childDigestByIndex[$index])) {
-                $digestsToKeep[] = $this->childDigestByIndex[$index];
-            }
-        }
+        // always joins the keep-set; child digests come from the sweep, populated
+        // by onChildPoster as loads land.
+        $childKeep = $this->childSweep->keepSet($grid);
+        $digestsToKeep = $this->heroDigest !== null
+            ? array_merge([$this->heroDigest], $childKeep)
+            : $childKeep;
         $this->posters->releaseAllExcept($digestsToKeep);
 
-        [$start, $end] = $grid->visibleRange(self::OVERSCAN);
-
-        $cmds = [];
-        $requested = $this->childRequested;
-        if ($grid->needsFetch($requested, self::OVERSCAN)) {
-            $cmds[] = $this->fetchChildren($start, $end);
-            $requested = [$start, $end];
-        }
-        $posterCmd = $this->loadVisibleChildPosters($grid);
-        if ($posterCmd !== null) {
-            $cmds[] = $posterCmd;
-        }
+        [$childSweep, $cmd] = $this->childSweep->sweepVisible(
+            $grid,
+            fn (int $start, int $end): \Closure => $this->fetchChildren($start, $end),
+            fn (): ?\Closure => $this->loadVisibleChildPosters($grid),
+        );
 
         $next = clone $this;
         $next->childGrid = $grid;
-        $next->childRequested = $requested;
+        $next->childSweep = $childSweep;
 
-        return [$next, $cmds === [] ? null : Cmd::batch(...$cmds)];
+        return [$next, $cmd];
     }
 
     /**
@@ -1402,22 +1383,25 @@ final class DetailScreen implements Breadcrumbed, Themed
     private function loadVisibleChildPosters(PosterGrid $grid): ?\Closure
     {
         $parentId = $this->id;
-        $cmds = [];
-        foreach ($grid->indicesNeedingPoster(self::OVERSCAN, $this->isFillablePoster(...)) as $index) {
-            $card = $grid->item($index);
-            $url = $card !== null ? $this->fetchablePosterUrl($card) : null;
-            if ($url === null) {
-                continue; // unreachable: the seam already applied the predicate
-            }
-            $cmds[] = Cmd::promise(fn () => $this->posters->load($url, self::CARD_WIDTH, self::POSTER_HEIGHT)->then(
-                function (\Phlix\Console\Media\PosterLoadResult $result) use ($parentId, $index): Msg {
-                    return new ChildPosterLoadedMsg($parentId, $index, $result->marker, $result->imageId);
-                },
-                static fn (\Throwable $e): ?Msg => null, // a broken poster keeps its skeleton
-            ));
-        }
 
-        return $cmds === [] ? null : Cmd::batch(...$cmds);
+        return GridSweep::fillBatch(
+            $grid,
+            $this->isFillablePoster(...),
+            function (int $index) use ($grid, $parentId): ?\Closure {
+                $card = $grid->item($index);
+                $url = $card !== null ? $this->fetchablePosterUrl($card) : null;
+                if ($url === null) {
+                    return null; // unreachable: the seam already applied the predicate
+                }
+
+                return Cmd::promise(fn () => $this->posters->load($url, GridSweep::CARD_WIDTH, GridSweep::POSTER_HEIGHT)->then(
+                    function (\Phlix\Console\Media\PosterLoadResult $result) use ($parentId, $index): Msg {
+                        return new ChildPosterLoadedMsg($parentId, $index, $result->marker, $result->imageId);
+                    },
+                    static fn (\Throwable $e): ?Msg => null, // a broken poster keeps its skeleton
+                ));
+            },
+        );
     }
 
     /**
@@ -1432,11 +1416,6 @@ final class DetailScreen implements Breadcrumbed, Themed
         }
 
         return $cards;
-    }
-
-    private function windowEnd(PosterGrid $grid): int
-    {
-        return max(0, $grid->columns() * ($grid->visibleRows() + self::OVERSCAN) - 1);
     }
 
     // ---- rendering: container ------------------------------------------
@@ -1484,19 +1463,6 @@ final class DetailScreen implements Breadcrumbed, Themed
         // The plural form comes from the catalog (not an appended 's') so each
         // locale inflects its own noun: de "2 Staffeln", ja "2 シーズン", it "3 stagioni".
         return $count . ' ' . Lang::t($count === 1 ? "detail.$kind" : "detail.{$kind}_plural");
-    }
-
-    private function containerViewportCols(int $cols): int
-    {
-        return max(self::CARD_WIDTH, $cols - 4);
-    }
-
-    private function containerViewportRows(int $rows): int
-    {
-        // The content panel fills the frame; window the children grid to that body
-        // height less the meta line + blank (2), matching LibraryScreen so a full
-        // grid of children renders without clipping.
-        return max(self::POSTER_HEIGHT + 2, Chrome::bodyHeight($rows) - 2);
     }
 
     // ---- rendering: leaf -----------------------------------------------

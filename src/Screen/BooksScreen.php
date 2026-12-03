@@ -65,12 +65,7 @@ final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
     use ResolvesUrls;
     use PosterFetchPolicy;
 
-    private const CARD_WIDTH = 14;
-    private const POSTER_HEIGHT = 9;
-    private const H_SPACING = 2;
-    private const V_SPACING = 1;
     private const PAGE_LIMIT = 50;
-    private const OVERSCAN = 1;
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const LOAD_MORE_FAILED = "Could not load more books.";
     private const HINT = '↑↓←→  move      ⏎  open      Esc  back';
@@ -79,11 +74,8 @@ final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
 
     private PosterGrid $grid;
     private bool $loaded = false;
-    private int $generation = 0;
-    /** @var array<int, string> digest by item index, for releaseAllExcept */
-    private array $digestByIndex = [];
-    /** @var array{0:int,1:int} the last absolute window requested (dedups fetches) */
-    private array $requestedRange;
+    /** The sweep/ownership protocol state: window dedup, digests [phlix-console-screens-012]. */
+    private GridSweep $sweep;
     private ?string $error = null;
     /** @var list<string> */
     private array $crumbs = [];
@@ -98,20 +90,15 @@ final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         private int $cols = 80,
         private int $rows = 24,
     ) {
-        $this->grid = PosterGrid::new(self::CARD_WIDTH, self::POSTER_HEIGHT, self::H_SPACING, self::V_SPACING)
-            ->withViewport(self::viewportCols($cols), self::viewportRows($rows))
+        $this->grid = GridSweep::newGrid()
+            ->withViewport(GridSweep::fitCols($cols), GridSweep::fitRows($rows))
             ->reset(max(0, $total));
-        $this->requestedRange = [0, $this->initialWindowEnd()];
+        $this->sweep = GridSweep::start()->withFreshWindow($this->grid);
     }
 
     public function init(): \Closure
     {
-        return $this->fetchRange(0, $this->initialWindowEnd());
-    }
-
-    private function initialWindowEnd(): int
-    {
-        return max(0, $this->grid->columns() * ($this->grid->visibleRows() + self::OVERSCAN) - 1);
+        return $this->fetchRange(0, GridSweep::windowEnd($this->grid));
     }
 
     /** @return array{self, ?\Closure} */
@@ -179,7 +166,7 @@ final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
             // Failed load: 'r' is the retry the error hint publishes [CON-44].
             $next = clone $this;
             $next->error = null;
-            $next->requestedRange = [0, $this->initialWindowEnd()];
+            $next->sweep = $this->sweep->withFreshWindow($this->grid);
 
             return [$next, $this->init()];
         }
@@ -213,7 +200,7 @@ final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
     /** @return array{self, ?\Closure} */
     private function onResize(int $cols, int $rows): array
     {
-        $grid = $this->grid->withViewport(self::viewportCols($cols), self::viewportRows($rows));
+        $grid = $this->grid->withViewport(GridSweep::fitCols($cols), GridSweep::fitRows($rows));
 
         $next = clone $this;
         $next->cols = $cols;
@@ -236,33 +223,20 @@ final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         // Release image layer entries that are no longer in the visible window.
         // The keep-set is the loaded cards inside the overscan window (the seam's
         // visibleCards — skeleton cells hold no art and pin nothing); their
-        // digests come from digestByIndex, populated by onPoster as loads land.
-        $digestsToKeep = [];
-        foreach (array_keys($grid->visibleCards(self::OVERSCAN)) as $index) {
-            if (isset($this->digestByIndex[$index])) {
-                $digestsToKeep[] = $this->digestByIndex[$index];
-            }
-        }
-        $this->posters->releaseAllExcept($digestsToKeep);
+        // digests come from the sweep, populated by onPoster as loads land.
+        $this->posters->releaseAllExcept($this->sweep->keepSet($grid));
 
-        [$start, $end] = $grid->visibleRange(self::OVERSCAN);
-
-        $cmds = [];
-        $requested = $this->requestedRange;
-        if ($grid->needsFetch($requested, self::OVERSCAN)) {
-            $cmds[] = $this->fetchRange($start, $end);
-            $requested = [$start, $end];
-        }
-        $coverCmd = $this->loadVisibleCovers($grid);
-        if ($coverCmd !== null) {
-            $cmds[] = $coverCmd;
-        }
+        [$sweep, $cmd] = $this->sweep->sweepVisible(
+            $grid,
+            fn (int $start, int $end): \Closure => $this->fetchRange($start, $end),
+            fn (): ?\Closure => $this->loadVisibleCovers($grid),
+        );
 
         $next = clone $this;
         $next->grid = $grid;
-        $next->requestedRange = $requested;
+        $next->sweep = $sweep;
 
-        return [$next, $cmds === [] ? null : Cmd::batch(...$cmds)];
+        return [$next, $cmd];
     }
 
     /**
@@ -272,7 +246,7 @@ final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
      */
     private function onRange(array $books, int $generation): array
     {
-        if ($generation !== $this->generation) {
+        if (!$this->sweep->isCurrent($generation)) {
             return [$this, null]; // a superseded window's result
         }
 
@@ -295,18 +269,14 @@ final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         $newCard = $this->acceptPoster($card, $ansi, $imageId);
 
         $next = clone $this;
-        $map = $this->digestByIndex;
-        if ($digest !== null) {
-            $map[$index] = $digest;
-        }
-        $next->digestByIndex = $map;
+        $next->sweep = $this->sweep->recordDigest($index, $digest);
 
         return $next->withGrid($this->grid->withItem($index, $newCard));
     }
 
     private function fetchRange(int $start, int $end): \Closure
     {
-        $generation = $this->generation;
+        $generation = $this->sweep->generation();
 
         return Cmd::promise(fn () => $this->books->ensureRange($this->libraryId, $this->total, $start, $end, self::PAGE_LIMIT)->then(
             static fn (array $books): Msg => new BooksRangeLoadedMsg($books, $generation),
@@ -331,17 +301,20 @@ final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
      */
     private function loadVisibleCovers(PosterGrid $grid): ?\Closure
     {
-        $cmds = [];
         $everyCardIsFillable = static fn (PosterCard $card): bool => true;
-        foreach ($grid->indicesNeedingPoster(self::OVERSCAN, $everyCardIsFillable) as $index) {
-            $card = $grid->item($index);
-            if ($card === null) {
-                continue; // unreachable: the seam only reports loaded cells
-            }
-            $cmds[] = $this->loadCover($index, $card->id);
-        }
 
-        return $cmds === [] ? null : Cmd::batch(...$cmds);
+        return GridSweep::fillBatch(
+            $grid,
+            $everyCardIsFillable,
+            function (int $index) use ($grid): ?\Closure {
+                $card = $grid->item($index);
+                if ($card === null) {
+                    return null; // unreachable: the seam only reports loaded cells
+                }
+
+                return $this->loadCover($index, $card->id);
+            },
+        );
     }
 
     private function loadCover(int $index, string $bookId): \Closure
@@ -359,7 +332,7 @@ final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
                     return resolve(null); // nothing fetchable → keep the placeholder
                 }
 
-                return $this->posters->load($url, self::CARD_WIDTH, self::POSTER_HEIGHT);
+                return $this->posters->load($url, GridSweep::CARD_WIDTH, GridSweep::POSTER_HEIGHT);
             },
         )->then(
             static fn (?PosterLoadResult $result): ?Msg => $result !== null
@@ -400,18 +373,6 @@ final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         $next->error = $error;
 
         return $next;
-    }
-
-    private static function viewportCols(int $cols): int
-    {
-        return max(self::CARD_WIDTH, $cols - 4);
-    }
-
-    private static function viewportRows(int $rows): int
-    {
-        // The content panel fills the frame; window the grid to that body height
-        // less the count line + blank above it (2), so the bottom rows never clip.
-        return max(self::POSTER_HEIGHT + 2, Chrome::bodyHeight($rows) - 2);
     }
 
     // ---- breadcrumb ----------------------------------------------------

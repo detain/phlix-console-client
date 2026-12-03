@@ -87,9 +87,6 @@ final class BrowseScreen implements Breadcrumbed, Themed
     private const RAILS = 'rails';
     private const SIDEBAR_WIDTH = 22;
     private const SIDEBAR_GAP = 2;
-    private const CARD_WIDTH = 14;
-    private const POSTER_WIDTH = 14;
-    private const POSTER_HEIGHT = 9;
     private const RAIL_HEIGHT = 12;        // estimate for vertical windowing
     private const PER_LIBRARY_LIMIT = 18;
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
@@ -129,8 +126,8 @@ final class BrowseScreen implements Breadcrumbed, Themed
     private Sidebar $sidebar;
     /** @var list<string> */
     private array $crumbs = [];
-    /** @var array<string, string> digest by card id (railId:cardId), for releaseAllExcept */
-    private array $digestByCardId = [];
+    /** The digest keep-set for rail art, keyed 'railId:cardId' [phlix-console-screens-012]. */
+    private GridSweep $digests;
 
     public function __construct(
         private readonly AuthUser $user,
@@ -146,6 +143,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
         // Tab moves focus to the sidebar.
         $this->focus = FocusRing::of(self::RAILS, self::SIDEBAR);
         $this->sidebar = Sidebar::new(self::SIDEBAR_WIDTH);
+        $this->digests = GridSweep::start();
     }
 
     public function init(): \Closure
@@ -270,7 +268,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
             $absolute = $this->railScroll + $offset;
             $rail = $this->railById($railId);
             if ($rail !== null) {
-                $blocks[] = $rail->render($railWidth, $railsFocused && $absolute === $this->railCursor, self::CARD_WIDTH, self::POSTER_HEIGHT);
+                $blocks[] = $rail->render($railWidth, $railsFocused && $absolute === $this->railCursor, GridSweep::CARD_WIDTH, GridSweep::POSTER_HEIGHT);
             }
         }
 
@@ -370,7 +368,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
                 continue;
             }
             $cardId = $card->id;
-            $cmds[] = Cmd::promise(fn () => $this->posters->load($url, self::POSTER_WIDTH, self::POSTER_HEIGHT)->then(
+            $cmds[] = Cmd::promise(fn () => $this->posters->load($url, GridSweep::CARD_WIDTH, GridSweep::POSTER_HEIGHT)->then(
                 static fn (\Phlix\Console\Media\PosterLoadResult $result): Msg => new PosterLoadedMsg($railId, $cardId, $result->marker, $result->imageId, $result->digest),
                 static fn (\Throwable $e): ?Msg => null, // a broken poster keeps its placeholder
             ));
@@ -595,9 +593,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
         }
 
         $next = clone $this;
-        if ($digest !== null) {
-            $next->digestByCardId[$railId . ':' . $cardId] = $digest;
-        }
+        $next->digests = $this->digests->recordDigest($railId . ':' . $cardId, $digest);
 
         foreach ($rail->cards as $card) {
             if ($card->id === $cardId) {
@@ -665,7 +661,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
             // railId:cardId keeps pinning its superseded placement until a
             // fresh load happens to overwrite the same key
             // [phlix-console-screens-026].
-            $next->digestByCardId = [];
+            $next->digests = $this->digests->withoutAllDigests();
             // [review console-screens-018] The filter badge and the paging
             // offset are per-fetch state: kept across 'R' they advertise
             // "♥ Favorites" over freshly-fetched UNFILTERED rails (the batch
@@ -800,7 +796,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
             if ($railId === null || $rail === null) {
                 return [$this, null];
             }
-            $perRow = Rail::perRow($this->railWidth(), self::CARD_WIDTH);
+            $perRow = Rail::perRow($this->railWidth(), GridSweep::CARD_WIDTH);
             $delta = $msg->type === KeyType::Right ? 1 : -1;
 
             return [$this->replaceRail($railId, $rail->moveCursor($delta, $perRow)), null];
@@ -917,8 +913,9 @@ final class BrowseScreen implements Breadcrumbed, Themed
             return $next;
         }
 
-        // Collect digests for cards in the visible rail window.
-        $digestsToKeep = [];
+        // Collect the keys of cards in the visible rail window; the sweep holds
+        // their digests.
+        $keys = [];
         for ($i = $start; $i <= $end; $i++) {
             $railId = $ids[$i] ?? null;
             if ($railId === null) {
@@ -929,14 +926,11 @@ final class BrowseScreen implements Breadcrumbed, Themed
                 continue;
             }
             foreach ($rail->cards as $card) {
-                $key = $railId . ':' . $card->id;
-                if (isset($next->digestByCardId[$key])) {
-                    $digestsToKeep[] = $next->digestByCardId[$key];
-                }
+                $keys[] = $railId . ':' . $card->id;
             }
         }
 
-        $this->posters->releaseAllExcept($digestsToKeep);
+        $this->posters->releaseAllExcept($next->digests->keepSetFor($keys));
 
         return $next;
     }
@@ -1084,7 +1078,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
     private function railWidth(): int
     {
         // The sidebar takes a fixed left column; the rails get the rest.
-        return max(self::CARD_WIDTH, $this->cols - 4 - self::SIDEBAR_WIDTH - self::SIDEBAR_GAP);
+        return GridSweep::fitCols($this->cols - self::SIDEBAR_WIDTH - self::SIDEBAR_GAP);
     }
 
     /**
@@ -1092,7 +1086,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
      * the join gap, and ONE rail column ({@see railWidth()}'s floor) plus the
      * 4-cell Chrome border: 22 + 2 + 14 + 4 = 42 columns.
      */
-    private const RAILS_MIN_COLS = self::SIDEBAR_WIDTH + self::SIDEBAR_GAP + self::CARD_WIDTH + 4;
+    private const RAILS_MIN_COLS = self::SIDEBAR_WIDTH + self::SIDEBAR_GAP + GridSweep::CARD_WIDTH + 4;
 
     /**
      * Do the rails fit beside the sidebar [review console__uxdesign, M-CONSOLE-71]?
@@ -1113,7 +1107,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
     /** The vertical room for the content region (the sidebar fills this). */
     private function contentHeight(): int
     {
-        return max(self::POSTER_HEIGHT, Chrome::bodyHeight($this->rows));
+        return max(GridSweep::POSTER_HEIGHT, Chrome::bodyHeight($this->rows));
     }
 
     private function displayName(): string
