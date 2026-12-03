@@ -17,10 +17,13 @@ use Phlix\Console\Api\Dto\Admin\AdminUser;
 use Phlix\Console\Api\Dto\Admin\Backup;
 use Phlix\Console\Api\Dto\Admin\BackupSchedule;
 use Phlix\Console\Api\Dto\Admin\Channel;
+use Phlix\Console\Api\Dto\Admin\ConnectionStat;
 use Phlix\Console\Api\Dto\Admin\DlnaServerStatus;
 use Phlix\Console\Api\Dto\Admin\GuideProgram;
 use Phlix\Console\Api\Dto\Admin\LogFile;
 use Phlix\Console\Api\Dto\Admin\LogTail;
+use Phlix\Console\Api\Dto\Admin\MetricBucket;
+use Phlix\Console\Api\Dto\Admin\MetricsSnapshot;
 use Phlix\Console\Api\Dto\Admin\HubStatus;
 use Phlix\Console\Api\Dto\Admin\Plugin;
 use Phlix\Console\Api\Dto\Admin\PluginCatalogResult;
@@ -34,6 +37,7 @@ use Phlix\Console\Api\Dto\Admin\PortForwardStatus;
 use Phlix\Console\Api\Dto\Admin\Recording;
 use Phlix\Console\Api\Dto\Admin\RelayStatus;
 use Phlix\Console\Api\Dto\Admin\RemoteAccessStatus;
+use Phlix\Console\Api\Dto\Admin\RouteStat;
 use Phlix\Console\Api\Dto\Admin\ScanJob;
 use Phlix\Console\Api\Dto\Admin\SubdomainStatus;
 use Phlix\Console\Api\Dto\Admin\SeriesRule;
@@ -2027,77 +2031,58 @@ final class AdminClient
      * requests per sec, error rate, latency percentiles). The
      * {@see \Phlix\Server\Http\Controllers\Stats\MetricsController} replies with the
      * `{success: true, data: {...}}` envelope; {@see \Phlix\Console\Api\ApiClient::decode()}
-     * strips it, so the closure receives the snapshot object itself as `$body`.
+     * strips it, so the closure receives the snapshot object itself as `$body` —
+     * parsed across the {@see MetricsSnapshot} boundary (every field arrives typed,
+     * absent/non-numeric shapes land on zero).
      *
-     * @return PromiseInterface<array<string,mixed>>
+     * @return PromiseInterface<MetricsSnapshot>
      */
     public function metricsSnapshot(int $window = 60): PromiseInterface
     {
         return $this->api->send('GET', self::METRICS . '/snapshot', ['window' => $window])
-            ->then(static fn (array $body): array => Coerce::map($body));
+            ->then(static fn (array $body): MetricsSnapshot => MetricsSnapshot::fromArray($body));
     }
 
     /**
      * Fetch historical metrics time-series. MetricsController envelopes the reply as
      * `{success: true, data: [...]}`; decode() strips it, so the closure receives the
-     * list of bucket objects directly as `$body`.
+     * list of bucket objects directly as `$body`, decoded through
+     * {@see MetricBucket::listFromArray()} (non-array rows are skipped).
      *
-     * @return PromiseInterface<list<array<string,mixed>>>
+     * @return PromiseInterface<list<MetricBucket>>
      */
     public function metricsHistory(int $minutes = 60, int $resolution = 60): PromiseInterface
     {
         return $this->api->send('GET', self::METRICS . '/history', ['minutes' => $minutes, 'resolution' => $resolution])
-            ->then(static function (array $body): array {
-                /** @var list<array<string,mixed>> $result */
-                $result = self::mapList(
-                    $body,
-                    static fn (array $row): array => $row,
-                );
-
-                return $result;
-            });
+            ->then(static fn (array $body): array => MetricBucket::listFromArray($body));
     }
 
     /**
      * Fetch live WebSocket connections. MetricsController envelopes the reply as
      * `{success: true, data: [...]}`; decode() strips it, so the closure receives the
-     * list of connection descriptor objects directly as `$body`.
+     * list of connection descriptor objects directly as `$body`, decoded through
+     * {@see ConnectionStat::listFromArray()} — every string arrives terminal-safe.
      *
-     * @return PromiseInterface<list<array<string,mixed>>>
+     * @return PromiseInterface<list<ConnectionStat>>
      */
     public function metricsConnections(int $ttl = 15): PromiseInterface
     {
         return $this->api->send('GET', self::METRICS . '/connections', ['ttl' => $ttl])
-            ->then(static function (array $body): array {
-                /** @var list<array<string,mixed>> $result */
-                $result = self::mapList(
-                    $body,
-                    static fn (array $row): array => $row,
-                );
-
-                return $result;
-            });
+            ->then(static fn (array $body): array => ConnectionStat::listFromArray($body));
     }
 
     /**
      * Fetch top routes by request count. MetricsController envelopes the reply as
      * `{success: true, data: [...]}`; decode() strips it, so the closure receives the
-     * list of route descriptor objects directly as `$body`.
+     * list of route descriptor objects directly as `$body`, decoded through
+     * {@see RouteStat::listFromArray()} (non-array rows are skipped).
      *
-     * @return PromiseInterface<list<array<string,mixed>>>
+     * @return PromiseInterface<list<RouteStat>>
      */
     public function metricsRoutes(int $minutes = 15, int $limit = 20): PromiseInterface
     {
         return $this->api->send('GET', self::METRICS . '/routes', ['minutes' => $minutes, 'limit' => $limit])
-            ->then(static function (array $body): array {
-                /** @var list<array<string,mixed>> $result */
-                $result = self::mapList(
-                    $body,
-                    static fn (array $row): array => $row,
-                );
-
-                return $result;
-            });
+            ->then(static fn (array $body): array => RouteStat::listFromArray($body));
     }
 
     // ---- stats ----------------------------------------------------------
@@ -2308,7 +2293,7 @@ final class AdminClient
                     $subscriptions = $body['subscriptions'];
 
                     return array_map(
-                        static fn (array $row): array => self::maskSecret($row),
+                        static fn (array $row): array => self::maskKey($row, 'secret'),
                         $subscriptions,
                     );
                 }
@@ -2345,18 +2330,27 @@ final class AdminClient
             ->then(static fn (): null => null);
     }
 
+    /** The fixed display stand-in for a write-only secret. */
+    private const SECRET_MASK = '********';
+
     /**
-     * Replace any `secret` value in a webhook row with a masked placeholder.
-     * The server never returns secrets on GET, but this provides defense-in-depth
-     * for any future API change and makes the intent explicit.
+     * The single display-mask primitive: replace every present, non-empty
+     * value under $keys in a row with the {@see self::SECRET_MASK}
+     * placeholder. Webhook `secret`, OIDC/GitHub `client_secret` and LDAP
+     * `bind_pw` all ran byte-identical guards apart from the key name — one
+     * mask, keyed by the field, replaces the four helpers (S-admin-22). The
+     * server never returns real secrets on GET, but this keeps the intent
+     * explicit at the client boundary for any future API change.
      *
      * @param array<string, mixed> $row
      * @return array<string, mixed>
      */
-    private static function maskSecret(array $row): array
+    private static function maskKey(array $row, string ...$keys): array
     {
-        if (array_key_exists('secret', $row) && $row['secret'] !== null && $row['secret'] !== '') {
-            $row['secret'] = '********';
+        foreach ($keys as $key) {
+            if (array_key_exists($key, $row) && $row[$key] !== null && $row[$key] !== '') {
+                $row[$key] = self::SECRET_MASK;
+            }
         }
 
         return $row;
@@ -2431,7 +2425,7 @@ final class AdminClient
     public function getOidcConfig(): PromiseInterface
     {
         return $this->api->send('GET', self::AUTH_PROVIDERS . '/oidc/config')
-            ->then(static fn (array $body): array => self::maskOidcSecret($body));
+            ->then(static fn (array $body): array => self::maskKey($body, 'client_secret'));
     }
 
     /**
@@ -2456,7 +2450,7 @@ final class AdminClient
     public function getLdapConfig(): PromiseInterface
     {
         return $this->api->send('GET', self::AUTH_PROVIDERS . '/ldap/config')
-            ->then(static fn (array $body): array => self::maskLdapSecret($body));
+            ->then(static fn (array $body): array => self::maskKey($body, 'bind_pw'));
     }
 
     /**
@@ -2494,7 +2488,7 @@ final class AdminClient
     public function getGithubConfig(): PromiseInterface
     {
         return $this->api->send('GET', self::AUTH_PROVIDERS . '/github/config')
-            ->then(static fn (array $body): array => self::maskGithubSecret($body));
+            ->then(static fn (array $body): array => self::maskKey($body, 'client_secret'));
     }
 
     /**
@@ -2508,51 +2502,6 @@ final class AdminClient
     {
         return $this->api->send('POST', self::AUTH_PROVIDERS . '/github/config', [], $config)
             ->then(static fn (array $resp): string => Coerce::str($resp['message'] ?? 'GitHub settings saved'));
-    }
-
-    /**
-     * Replace OIDC `client_secret` with a masked placeholder for display.
-     *
-     * @param array<string, mixed> $row
-     * @return array<string, mixed>
-     */
-    private static function maskOidcSecret(array $row): array
-    {
-        if (array_key_exists('client_secret', $row) && $row['client_secret'] !== null && $row['client_secret'] !== '') {
-            $row['client_secret'] = '********';
-        }
-
-        return $row;
-    }
-
-    /**
-     * Replace LDAP `bind_pw` with a masked placeholder for display.
-     *
-     * @param array<string, mixed> $row
-     * @return array<string, mixed>
-     */
-    private static function maskLdapSecret(array $row): array
-    {
-        if (array_key_exists('bind_pw', $row) && $row['bind_pw'] !== null && $row['bind_pw'] !== '') {
-            $row['bind_pw'] = '********';
-        }
-
-        return $row;
-    }
-
-    /**
-     * Replace GitHub `client_secret` with a masked placeholder for display.
-     *
-     * @param array<string, mixed> $row
-     * @return array<string, mixed>
-     */
-    private static function maskGithubSecret(array $row): array
-    {
-        if (array_key_exists('client_secret', $row) && $row['client_secret'] !== null && $row['client_secret'] !== '') {
-            $row['client_secret'] = '********';
-        }
-
-        return $row;
     }
 
     // ---- transcoding ----------------------------------------------------

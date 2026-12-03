@@ -11,6 +11,10 @@ namespace Phlix\Console\Screen;
 
 use Phlix\Console\Api\Admin\AdminClient;
 use Phlix\Console\Api\AuthError;
+use Phlix\Console\Api\Dto\Admin\ConnectionStat;
+use Phlix\Console\Api\Dto\Admin\MetricBucket;
+use Phlix\Console\Api\Dto\Admin\MetricsSnapshot;
+use Phlix\Console\Api\Dto\Admin\RouteStat;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\AdminMetricsFailedMsg;
 use Phlix\Console\Msg\AdminMetricsLoadedMsg;
@@ -32,6 +36,14 @@ use SugarCraft\Core\Util\Width;
  * routes). `r` refetches; Esc/q go back. A fetch failure shows a line plus a
  * retry hint; an auth failure surfaces a session expiry.
  *
+ * Every row arrives as a parsed DTO (S-admin-22): the snapshot is a typed
+ * {@see MetricsSnapshot}, the series rows {@see MetricBucket}s carrying a
+ * timezone-honest {@see MetricBucket::clockLabel()}, the live connections
+ * {@see ConnectionStat}s with terminal-control-neutralised strings, and the
+ * route table {@see RouteStat}s. The panels therefore render values without
+ * per-key guards, and every composed line is clamped to the frame's content
+ * budget so no server-authored string can push a row past the border.
+ *
  * The client is injected (built locally by the App from its shared ApiClient, so
  * the App holds no AdminClient field). Stable collaborators are readonly; the
  * loaded data + flags are private mutable view state set via clone-mutate (the
@@ -47,13 +59,12 @@ final class AdminMetricsScreen implements Breadcrumbed, Themed
     private const LOAD_FAILED = 'Could not load the metrics.';
     private const HINT = 'r  refresh      Esc  back';
 
-    /** @var array<string,mixed>|null */
-    private ?array $snapshot = null;
-    /** @var list<array<string,mixed>> */
+    private ?MetricsSnapshot $snapshot = null;
+    /** @var list<MetricBucket> */
     private array $history = [];
-    /** @var list<array<string,mixed>> */
+    /** @var list<ConnectionStat> */
     private array $connections = [];
-    /** @var list<array<string,mixed>> */
+    /** @var list<RouteStat> */
     private array $routes = [];
     private bool $loaded = false;
     private ?string $error = null;
@@ -75,7 +86,7 @@ final class AdminMetricsScreen implements Breadcrumbed, Themed
     private function fetchCmd(): \Closure
     {
         return Cmd::promise(fn () => $this->admin->metricsSnapshot()->then(
-            static fn (array $snapshot): Msg => new AdminMetricsLoadedMsg($snapshot, [], [], []),
+            static fn (MetricsSnapshot $snapshot): Msg => new AdminMetricsLoadedMsg($snapshot, [], [], []),
             static fn (\Throwable $e): Msg => $e instanceof AuthError
                 ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
                 : new AdminMetricsFailedMsg(self::LOAD_FAILED),
@@ -149,32 +160,15 @@ final class AdminMetricsScreen implements Breadcrumbed, Themed
             return '';
         }
 
-        /** @var float $bytesIn */
-        $bytesIn = $snapshot['bytes_in_per_sec'] ?? 0.0;
-        /** @var float $bytesOut */
-        $bytesOut = $snapshot['bytes_out_per_sec'] ?? 0.0;
-        /** @var int $connections */
-        $connections = $snapshot['active_connections'] ?? 0;
-        /** @var float $requestsPerSec */
-        $requestsPerSec = $snapshot['requests_per_sec'] ?? 0.0;
-        /** @var float $errorRate */
-        $errorRate = $snapshot['error_rate'] ?? 0.0;
-        /** @var float $p50 */
-        $p50 = $snapshot['p50_ms'] ?? 0.0;
-        /** @var float $p95 */
-        $p95 = $snapshot['p95_ms'] ?? 0.0;
-        /** @var float $p99 */
-        $p99 = $snapshot['p99_ms'] ?? 0.0;
-
         $lines = [
-            'Bytes in/sec    ' . $this->formatFloat($bytesIn),
-            'Bytes out/sec   ' . $this->formatFloat($bytesOut),
-            'Active conns    ' . $connections,
-            'Requests/sec    ' . $this->formatFloat($requestsPerSec),
-            'Error rate      ' . $this->formatFloat($errorRate) . '%',
-            'Latency p50     ' . $this->formatMs($p50),
-            'Latency p95     ' . $this->formatMs($p95),
-            'Latency p99     ' . $this->formatMs($p99),
+            $this->clampLine('Bytes in/sec    ' . $this->formatFloat($snapshot->bytesInPerSec)),
+            $this->clampLine('Bytes out/sec   ' . $this->formatFloat($snapshot->bytesOutPerSec)),
+            $this->clampLine('Active conns    ' . $snapshot->activeConnections),
+            $this->clampLine('Requests/sec    ' . $this->formatFloat($snapshot->requestsPerSec)),
+            $this->clampLine('Error rate      ' . $this->formatFloat($snapshot->errorRate) . '%'),
+            $this->clampLine('Latency p50     ' . $this->formatMs($snapshot->p50Ms)),
+            $this->clampLine('Latency p95     ' . $this->formatMs($snapshot->p95Ms)),
+            $this->clampLine('Latency p99     ' . $this->formatMs($snapshot->p99Ms)),
         ];
 
         return Panel::titled('Snapshot', $lines);
@@ -188,20 +182,13 @@ final class AdminMetricsScreen implements Breadcrumbed, Themed
 
         $lines = [];
         foreach (array_slice($this->history, 0, 8) as $bucket) {
-            $bucketVal = $bucket['bucket'] ?? null;
-            $requestsVal = $bucket['requests'] ?? null;
-            $errorsVal = $bucket['errors'] ?? null;
-            $p95Val = $bucket['p95_ms'] ?? null;
-            /** @var int $timestamp */
-            $timestamp = is_numeric($bucketVal) ? (int) $bucketVal : 0;
-            /** @var int $req */
-            $req = is_numeric($requestsVal) ? (int) $requestsVal : 0;
-            /** @var int $err */
-            $err = is_numeric($errorsVal) ? (int) $errorsVal : 0;
-            /** @var float $p95 */
-            $p95 = is_numeric($p95Val) ? (float) $p95Val : 0.0;
-            $time = date('H:i', $timestamp);
-            $lines[] = "{$time}  req:{$req}  err:{$err}  p95:" . $this->formatMs($p95);
+            // The bucket label is the SERVER's clock minute rendered by the DTO
+            // (datetime strings verbatim, legacy epochs on a documented UTC basis
+            // via gmdate) — never date(), which would rebase it into host-local.
+            $time = $bucket->clockLabel();
+            $req = $bucket->requests;
+            $err = $bucket->errors;
+            $lines[] = $this->clampLine("{$time}  req:{$req}  err:{$err}  p95:" . $this->formatMs($bucket->p95Ms));
         }
 
         return Panel::titled('History (recent)', $lines);
@@ -215,16 +202,12 @@ final class AdminMetricsScreen implements Breadcrumbed, Themed
 
         $lines = [];
         foreach (array_slice($this->connections, 0, 10) as $conn) {
-            $kindVal = $conn['kind'] ?? null;
-            $userVal = $conn['user_id'] ?? null;
-            $ipVal = $conn['remote_ip'] ?? null;
-            /** @var string $kind */
-            $kind = is_string($kindVal) ? $kindVal : '?';
-            /** @var string $user */
-            $user = is_string($userVal) ? $userVal : 'anon';
-            /** @var string $ip */
-            $ip = is_string($ipVal) ? $ipVal : '?';
-            $lines[] = "{$kind}  user:{$user}  ip:{$ip}";
+            // Strings arrive sanitized (Coerce::str law in ConnectionStat); an
+            // empty field renders the same placeholder the old is_string guards used.
+            $kind = $conn->kind !== '' ? $conn->kind : '?';
+            $user = $conn->userId !== '' ? $conn->userId : 'anon';
+            $ip = $conn->remoteIp !== '' ? $conn->remoteIp : '?';
+            $lines[] = $this->clampLine("{$kind}  user:{$user}  ip:{$ip}");
         }
 
         return Panel::titled('Live Connections', $lines);
@@ -238,18 +221,9 @@ final class AdminMetricsScreen implements Breadcrumbed, Themed
 
         $lines = [];
         foreach (array_slice($this->routes, 0, 10) as $route) {
-            $methodVal = $route['method'] ?? null;
-            $pathVal = $route['route'] ?? null;
-            $countVal = $route['request_count'] ?? null;
-            $p95Val = $route['p95_ms'] ?? null;
-            /** @var string $method */
-            $method = is_string($methodVal) ? $methodVal : '?';
-            /** @var string $path */
-            $path = is_string($pathVal) ? $pathVal : '/?';
-            /** @var int $count */
-            $count = is_numeric($countVal) ? (int) $countVal : 0;
-            /** @var float $p95 */
-            $p95 = is_numeric($p95Val) ? (float) $p95Val : 0.0;
+            $method = $route->method !== '' ? $route->method : '?';
+            $path = $route->route !== '' ? $route->route : '/?';
+            $count = $route->requestCount;
             // One clipping convention estate-wide (M-CONSOLE-74): cell-aware
             // middle truncation keeps BOTH ends of the route grapheme-safe —
             // the old byte cut ('...' . substr(-27)) corrupted non-ASCII
@@ -257,7 +231,7 @@ final class AdminMetricsScreen implements Breadcrumbed, Themed
             if (Width::string($path) > 30) {
                 $path = Width::truncateMiddle($path, 30);
             }
-            $lines[] = "{$method} {$path}  {$count}  p95:" . $this->formatMs($p95);
+            $lines[] = $this->clampLine("{$method} {$path}  {$count}  p95:" . $this->formatMs($route->p95Ms));
         }
 
         return Panel::titled('Top Routes', $lines);
@@ -284,15 +258,25 @@ final class AdminMetricsScreen implements Breadcrumbed, Themed
         return number_format($value, 0) . 'ms';
     }
 
+    /**
+     * Fit one composed panel line to the frame budget: Chrome gives the body
+     * cols-4 cells, and Panel::titled bills four spaces of indent per line —
+     * the line itself gets cols-8. Width::truncate strips any residual control
+     * sequences and ends a cut line with the house '…'.
+     */
+    private function clampLine(string $line): string
+    {
+        return Width::truncate($line, max(1, $this->cols - 8));
+    }
+
     // ---- immutable copies (clone-mutate) -------------------------------
 
     /**
-     * @param array<string,mixed>       $snapshot
-     * @param list<array<string,mixed>>  $history
-     * @param list<array<string,mixed>>  $connections
-     * @param list<array<string,mixed>>  $routes
+     * @param list<MetricBucket>   $history
+     * @param list<ConnectionStat> $connections
+     * @param list<RouteStat>      $routes
      */
-    private function withMetrics(array $snapshot, array $history, array $connections, array $routes): self
+    private function withMetrics(MetricsSnapshot $snapshot, array $history, array $connections, array $routes): self
     {
         $next = clone $this;
         $next->snapshot = $snapshot;
@@ -351,8 +335,7 @@ final class AdminMetricsScreen implements Breadcrumbed, Themed
         return $this->error;
     }
 
-    /** @return array<string,mixed>|null */
-    public function snapshot(): ?array
+    public function snapshot(): ?MetricsSnapshot
     {
         return $this->snapshot;
     }

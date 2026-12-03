@@ -12,6 +12,7 @@ use Phlix\Console\Api\Dto\Admin\AdminUser;
 use Phlix\Console\Api\Dto\Admin\Backup;
 use Phlix\Console\Api\Dto\Admin\BackupSchedule;
 use Phlix\Console\Api\Dto\Admin\Channel;
+use Phlix\Console\Api\Dto\Admin\ConnectionStat;
 use Phlix\Console\Api\Dto\Admin\Parental\AccessSchedule;
 use Phlix\Console\Api\Dto\Admin\Parental\ProfileStreamLimit;
 use Phlix\Console\Api\Dto\Admin\Parental\ProfileTag;
@@ -19,6 +20,8 @@ use Phlix\Console\Api\Dto\Admin\DlnaServerStatus;
 use Phlix\Console\Api\Dto\Admin\GuideProgram;
 use Phlix\Console\Api\Dto\Admin\LogFile;
 use Phlix\Console\Api\Dto\Admin\LogTail;
+use Phlix\Console\Api\Dto\Admin\MetricBucket;
+use Phlix\Console\Api\Dto\Admin\MetricsSnapshot;
 use Phlix\Console\Api\Dto\Admin\Plugin;
 use Phlix\Console\Api\Dto\Admin\PluginCatalogResult;
 use Phlix\Console\Api\Dto\Admin\PluginDetail;
@@ -26,6 +29,7 @@ use Phlix\Console\Api\Dto\Admin\PortForwardCandidate;
 use Phlix\Console\Api\Dto\Admin\Profile;
 use Phlix\Console\Api\Dto\Admin\Recording;
 use Phlix\Console\Api\Dto\Admin\RemoteAccessStatus;
+use Phlix\Console\Api\Dto\Admin\RouteStat;
 use Phlix\Console\Api\Dto\Admin\SeriesRule;
 use Phlix\Console\Api\Dto\Admin\ServerSettings;
 use Phlix\Console\Api\Dto\Admin\Tuner;
@@ -3184,9 +3188,9 @@ final class AdminClientTest extends TestCase
 
         $snapshot = $this->await($this->clientWith($transport)->metricsSnapshot(60));
 
-        self::assertNotEmpty($snapshot, 'the stripped object must arrive, not an empty map');
-        self::assertSame(1234.5, $snapshot['bytes_in_per_sec']);
-        self::assertSame(3, $snapshot['active_connections']);
+        self::assertInstanceOf(MetricsSnapshot::class, $snapshot, 'the rail resolves across the DTO boundary');
+        self::assertSame(1234.5, $snapshot->bytesInPerSec);
+        self::assertSame(3, $snapshot->activeConnections);
         self::assertStringContainsString('/api/v1/admin/metrics/snapshot', $transport->requestAt(0)['url']);
         self::assertStringContainsString('window=60', $transport->requestAt(0)['url']);
     }
@@ -3195,7 +3199,9 @@ final class AdminClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['success' => true, 'data' => []]);
 
-        self::assertSame([], $this->await($this->clientWith($transport)->metricsSnapshot()));
+        $snapshot = $this->await($this->clientWith($transport)->metricsSnapshot());
+
+        self::assertEquals(MetricsSnapshot::zero(), $snapshot, 'an empty snapshot decodes to the typed zeros, not an empty map');
     }
 
     public function testMetricsHistoryResolvesFromTheControllersVerbatimEnvelope(): void
@@ -3212,8 +3218,9 @@ final class AdminClientTest extends TestCase
         $history = $this->await($this->clientWith($transport)->metricsHistory(60, 60));
 
         self::assertCount(2, $history, 'the stripped list must arrive, not an empty list');
-        self::assertSame('2026-12-01 10:00:00', $history[0]['bucket']);
-        self::assertSame(6, $history[1]['requests']);
+        self::assertContainsOnlyInstancesOf(MetricBucket::class, $history);
+        self::assertSame('2026-12-01 10:00:00', $history[0]->bucket);
+        self::assertSame(6, $history[1]->requests);
     }
 
     public function testMetricsConnectionsResolvesFromTheControllersVerbatimEnvelope(): void
@@ -3232,8 +3239,11 @@ final class AdminClientTest extends TestCase
         $connections = $this->await($this->clientWith($transport)->metricsConnections(15));
 
         self::assertCount(1, $connections, 'the stripped list must arrive, not an empty list');
-        self::assertSame('websocket', $connections[0]['kind']);
-        self::assertSame('10.0.0.5', $connections[0]['remote_ip']);
+        self::assertContainsOnlyInstancesOf(ConnectionStat::class, $connections);
+        self::assertSame('websocket', $connections[0]->kind);
+        self::assertSame('joe', $connections[0]->userId);
+        self::assertSame('10.0.0.5', $connections[0]->remoteIp);
+        self::assertSame(1764576000, $connections[0]->openedAt);
     }
 
     public function testMetricsRoutesResolvesFromTheControllersVerbatimEnvelope(): void
@@ -3249,8 +3259,9 @@ final class AdminClientTest extends TestCase
         $routes = $this->await($this->clientWith($transport)->metricsRoutes(15, 20));
 
         self::assertCount(1, $routes, 'the stripped list must arrive, not an empty list');
-        self::assertSame('/api/v1/media', $routes[0]['route']);
-        self::assertSame(90, $routes[0]['request_count']);
+        self::assertContainsOnlyInstancesOf(RouteStat::class, $routes);
+        self::assertSame('/api/v1/media', $routes[0]->route);
+        self::assertSame(90, $routes[0]->requestCount);
     }
 
     public function testWebhooksResolvesFromTheControllersVerbatimEnvelope(): void

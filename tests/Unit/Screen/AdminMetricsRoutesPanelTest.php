@@ -9,9 +9,12 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\Unit\Screen;
 
+use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\ApiClient;
+use Phlix\Console\Api\Dto\Admin\RouteStat;
 use Phlix\Console\Screen\AdminMetricsScreen;
+use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use ReflectionClass;
 use ReflectionMethod;
 use ReflectionProperty;
 use SugarCraft\Core\Util\Ansi;
@@ -67,16 +70,24 @@ final class AdminMetricsRoutesPanelTest extends TestCase
 
     /**
      * Drive the screen's private Top Routes panel directly: the row budget
-     * is the law under test, and the panel is pure over the routes array.
+     * is the law under test, and the panel is pure over the routes list.
+     * Rows arrive as the raw wire maps and cross the RouteStat boundary —
+     * the panel consumes DTOs since S-admin-22.
      *
      * @param list<array<string, mixed>> $routes
      */
     private static function panelWith(array $routes): string
     {
-        $screen = (new ReflectionClass(AdminMetricsScreen::class))->newInstanceWithoutConstructor();
+        // A real-ctor screen: the width clamp reads $cols, and
+        // newInstanceWithoutConstructor would leave it uninitialized.
+        $screen = new AdminMetricsScreen(
+            new AdminClient(new ApiClient('https://srv', new FakeTransport())),
+            80,
+            24,
+        );
 
         $property = new ReflectionProperty(AdminMetricsScreen::class, 'routes');
-        $property->setValue($screen, $routes);
+        $property->setValue($screen, RouteStat::listFromArray($routes));
 
         $method = new ReflectionMethod(AdminMetricsScreen::class, 'routesPanel');
 
