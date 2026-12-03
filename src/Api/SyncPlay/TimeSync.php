@@ -375,10 +375,11 @@ final class TimeSync
      * This replaces the pre-port "jam-half residual", which mutated the
      * estimator offset by `drift * 0.5` on every TIME_SYNC advisory
      * (finding phlix-console-once-040). The ported law keeps the estimator a
-     * pure function of ping/pong quads: this method mutates NOTHING. The
-     * service's handleTimeSync lane consumes the §4 offset_ms/drift_rate/
-     * is_stable advisory legs onto this arithmetic in S-once-34; until that
-     * row lands its return value is discarded by the caller.
+     * pure function of ping/pong quads: this method mutates NOTHING. Since
+     * S-console-once-34 the service's handleTimeSync lane rides the §4
+     * offset_ms/drift_rate/is_stable advisory legs onto addSample()'s
+     * estimator quad; this method is kept only as the server twin's pure
+     * projection, its purity pinned by the wire test.
      *
      * @param int $serverTime Server's current time (ms) — the projection target
      * @param int $clientTime Client's last known time (ms) — the projection origin
