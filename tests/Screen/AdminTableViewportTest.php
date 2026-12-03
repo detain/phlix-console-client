@@ -7,6 +7,8 @@ namespace Phlix\Console\Tests\Screen;
 use Phlix\Console\Api\Admin\AdminClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\Admin\AuthProviderState;
+use Phlix\Console\Api\Dto\Admin\DuplicateGroup;
+use Phlix\Console\Api\Dto\Admin\DuplicateItem;
 use Phlix\Console\Api\Dto\Admin\WatchHistoryEntry;
 use Phlix\Console\Api\Dto\Admin\WebhookSubscription;
 use Phlix\Console\Config\TokenBundle;
@@ -63,13 +65,13 @@ final class AdminTableViewportTest extends TestCase
     {
         $groups = [];
         for ($i = 0; $i < self::COUNT; $i++) {
-            $groups[] = [
-                'canonical_key' => "k{$i}",
-                'type' => 'movie',
-                'library_id' => 'l1',
-                'primary' => ['id' => "dup-id-{$i}", 'name' => "Dup-{$i}"],
-                'duplicates' => [['id' => "d{$i}", 'name' => "Kid-{$i}"]],
-            ];
+            $groups[] = new DuplicateGroup(
+                "k{$i}",
+                'movie',
+                'l1',
+                new DuplicateItem("dup-id-{$i}", "Dup-{$i}"),
+                [new DuplicateItem("d{$i}", "Kid-{$i}")],
+            );
         }
 
         $screen = new AdminDuplicatesScreen($this->adminClient(), libraryId: 'l1', cols: self::COLS, rows: self::ROWS);

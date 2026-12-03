@@ -6,6 +6,8 @@ namespace Phlix\Console\Tests\Screen;
 
 use Phlix\Console\Api\Admin\AdminClient;
 use Phlix\Console\Api\ApiClient;
+use Phlix\Console\Api\Dto\Admin\DuplicateGroup;
+use Phlix\Console\Api\Dto\Admin\DuplicateItem;
 use Phlix\Console\Api\Dto\Admin\WatchHistoryEntry;
 use Phlix\Console\Api\Dto\Admin\WebhookSubscription;
 use Phlix\Console\Config\TokenBundle;
@@ -111,13 +113,7 @@ final class AdminTruncationWidthTest extends TestCase
     public function testDuplicatesPrimaryCellRespectsItsColumnBudget(): void
     {
         $screen = new AdminDuplicatesScreen($this->adminClient(), libraryId: 'l1', cols: 60, rows: 20);
-        $groups = [[
-            'canonical_key' => 'k1',
-            'type' => 'movie',
-            'library_id' => 'l1',
-            'primary' => ['id' => 'p1', 'name' => self::CJK_40],
-            'duplicates' => [['id' => 'd1', 'name' => self::CJK_40]],
-        ]];
+        $groups = [new DuplicateGroup('k1', 'movie', 'l1', new DuplicateItem('p1', self::CJK_40), [new DuplicateItem('d1', self::CJK_40)])];
         [$screen] = $screen->update(new AdminDuplicatesLoadedMsg('l1', $groups));
 
         $primaryCell = $this->rowsOf($screen)[0][0];
@@ -129,13 +125,7 @@ final class AdminTruncationWidthTest extends TestCase
     public function testDuplicatesGroupBodyKeepsCjkWithinTheViewport(): void
     {
         $screen = new AdminDuplicatesScreen($this->adminClient(), libraryId: 'l1', cols: 40, rows: 20);
-        $groups = [[
-            'canonical_key' => 'k1',
-            'type' => 'movie',
-            'library_id' => 'l1',
-            'primary' => ['id' => 'p1', 'name' => 'short'],
-            'duplicates' => [['id' => 'd1', 'name' => self::CJK_40]],
-        ]];
+        $groups = [new DuplicateGroup('k1', 'movie', 'l1', new DuplicateItem('p1', 'short'), [new DuplicateItem('d1', self::CJK_40)])];
         [$screen] = $screen->update(new AdminDuplicatesLoadedMsg('l1', $groups));
 
         $body = (new ReflectionMethod($screen, 'groupBody'))->invoke($screen);

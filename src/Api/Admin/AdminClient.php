@@ -20,6 +20,7 @@ use Phlix\Console\Api\Dto\Admin\BackupSchedule;
 use Phlix\Console\Api\Dto\Admin\Channel;
 use Phlix\Console\Api\Dto\Admin\ConnectionStat;
 use Phlix\Console\Api\Dto\Admin\DlnaServerStatus;
+use Phlix\Console\Api\Dto\Admin\DuplicateGroup;
 use Phlix\Console\Api\Dto\Admin\GuideProgram;
 use Phlix\Console\Api\Dto\Admin\LogFile;
 use Phlix\Console\Api\Dto\Admin\LogTail;
@@ -1616,31 +1617,19 @@ final class AdminClient
      * two members are excluded. An empty library yields `{groups: []}` (200,
      * not 404). The controller returns data at the TOP LEVEL with NO
      * `{success, data}` envelope (admin envelopes are per-controller), so
-     * the list is read straight from `$body['groups']`. The groups have no
-     * DTO (their nested item shape is consumed structurally, not per-field);
-     * the S-admin-22 boundary law is satisfied by running each group through
-     * {@see Coerce::sanitizedTree()} at ingest, so every string leaf and key
-     * in primary/duplicate rows arrives terminal-neutralised, and non-array
-     * rows are dropped.
+     * the list is read straight from `$body['groups']`. S-admin-22c closes
+     * the family's typed-consumption swap: the rows arrive as
+     * {@see DuplicateGroup} DTOs, so every scalar (and the nested
+     * primary/duplicate item fields) is sanitized at the {@see Coerce}
+     * boundary and the screens read typed fields with no per-key
+     * archaeology; non-array group rows are dropped whole.
      *
-     * @return PromiseInterface<list<array{canonical_key:string,type:string,library_id:string,primary:array<string,mixed>,duplicates:list<array<string,mixed>>}>>
+     * @return PromiseInterface<list<DuplicateGroup>>
      */
     public function duplicates(string $libraryId): PromiseInterface
     {
         return $this->api->send('GET', self::ADMIN_LIBRARIES . '/' . rawurlencode($libraryId) . '/duplicates')
-            ->then(static function (array $body): array {
-                /** @var list<array{canonical_key:string,type:string,library_id:string,primary:array<string,mixed>,duplicates:list<array<string,mixed>>}> $groups */
-                $groups = self::mapList(
-                    $body['groups'] ?? null,
-                    static function (array $group): array {
-                        $tree = Coerce::sanitizedTree($group);
-
-                        return is_array($tree) ? $tree : [];
-                    },
-                );
-
-                return $groups;
-            });
+            ->then(static fn (array $body): array => DuplicateGroup::listFromArray($body['groups'] ?? null));
     }
 
     /**

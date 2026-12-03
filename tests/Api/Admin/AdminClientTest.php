@@ -18,6 +18,7 @@ use Phlix\Console\Api\Dto\Admin\Parental\AccessSchedule;
 use Phlix\Console\Api\Dto\Admin\Parental\ProfileStreamLimit;
 use Phlix\Console\Api\Dto\Admin\Parental\ProfileTag;
 use Phlix\Console\Api\Dto\Admin\DlnaServerStatus;
+use Phlix\Console\Api\Dto\Admin\DuplicateGroup;
 use Phlix\Console\Api\Dto\Admin\GuideProgram;
 use Phlix\Console\Api\Dto\Admin\LogFile;
 use Phlix\Console\Api\Dto\Admin\LogTail;
@@ -3383,10 +3384,10 @@ final class AdminClientTest extends TestCase
 
     public function testDuplicatesRailSanitizesNestedRowsAndDropsNonArrayGroups(): void
     {
-        // The duplicate groups have no DTO (nested item shape is consumed
-        // structurally); the boundary law is Coerce::sanitizedTree per group,
-        // so ANSI-bearing strings inside primary/duplicate rows arrive
-        // neutralised and hostile non-array group entries are dropped.
+        // S-admin-22c: the duplicate rows arrive as typed DTOs, so the rail
+        // test pins the boundary result — hostile non-array group entries are
+        // dropped, every typed string field is neutralised, and the nested
+        // item shape is no longer reachable as raw arrays.
         $transport = (new FakeTransport())->json(200, [
             'groups' => [
                 'not-a-group',
@@ -3404,11 +3405,13 @@ final class AdminClientTest extends TestCase
 
         $groups = $this->await($this->clientWith($transport)->duplicates('lib-1'));
 
+        self::assertContainsOnlyInstancesOf(DuplicateGroup::class, $groups);
         self::assertCount(1, $groups, 'non-array group entries are dropped');
-        self::assertStringNotContainsString("\e[", $groups[0]['primary']['name']);
-        self::assertStringNotContainsString("\e", $groups[0]['primary']['url']);
-        self::assertStringNotContainsString("\e[", $groups[0]['duplicates'][0]['name']);
-        self::assertSame('imdb:tt0000001', $groups[0]['canonical_key'], 'non-string scalars pass through');
+        self::assertSame('imdb:tt0000001', $groups[0]->canonicalKey);
+        self::assertStringNotContainsString("\e", $groups[0]->primary->name, 'escape bytes never reach a typed field');
+        self::assertSame('Hellsing', $groups[0]->primary->name);
+        self::assertStringNotContainsString("\e", $groups[0]->duplicates[0]->name);
+        self::assertSame(['m-2'], $groups[0]->duplicateIds(), 'the merge arm reads typed ids');
     }
 
     public function testDuplicatesRailToleratesAMissingGroupsKey(): void
@@ -3416,6 +3419,115 @@ final class AdminClientTest extends TestCase
         $transport = (new FakeTransport())->json(200, []);
 
         self::assertSame([], $this->await($this->clientWith($transport)->duplicates('lib-1')));
+    }
+
+    public function testGetOidcConfigMasksThePresentClientSecret(): void
+    {
+        // phlix-server AdminAuthProviderController: 'A blank client_secret
+        // keeps the stored one' — the GET belt replaces a present secret with
+        // the literal mask, leaves every other setting intact, and passes a
+        // blank/absent value through untouched.
+        $transport = (new FakeTransport())->json(200, [
+            'enabled' => true,
+            'issuer' => 'https://idp.example/',
+            'client_id' => 'console',
+            'client_secret' => 'live-secret-material',
+        ]);
+
+        $config = $this->await($this->clientWith($transport)->getOidcConfig());
+
+        self::assertSame('********', $config['client_secret'], 'the mask is byte-ident to the providers rail');
+        self::assertSame('console', $config['client_id'], 'non-secret keys survive verbatim');
+        self::assertTrue($config['enabled']);
+    }
+
+    public function testGetOidcConfigPassesABlankClientSecretThrough(): void
+    {
+        $transport = (new FakeTransport())->json(200, ['client_id' => 'console', 'client_secret' => '']);
+
+        $config = $this->await($this->clientWith($transport)->getOidcConfig());
+
+        self::assertSame('', $config['client_secret'], 'an empty value is the server\'s keep-stored signal, never a mask');
+    }
+
+    public function testSaveOidcConfigPostsTheBodyVerbatimWithoutAFabricatedMask(): void
+    {
+        // The blank-keeps-stored merge is a SERVER law; the client's half is
+        // to forward the form untouched — substituting the display mask into
+        // the write would overwrite the stored secret with '********'.
+        $transport = (new FakeTransport())->json(200, ['message' => 'OIDC settings saved']);
+
+        $message = $this->await($this->clientWith($transport)->saveOidcConfig([
+            'enabled' => true,
+            'client_id' => 'console',
+            'client_secret' => '',
+        ]));
+
+        self::assertSame('OIDC settings saved', $message);
+        $request = $transport->requestAt(0);
+        self::assertStringEndsWith('/api/v1/admin/auth-providers/oidc/config', $request['url']);
+        self::assertStringNotContainsString('********', (string) $request['body'], 'the mask never leaks into the write');
+
+        $posted = json_decode((string) $request['body'], true);
+        self::assertSame('', $posted['client_secret'], 'a blank secret is forwarded verbatim (keep-stored)');
+        self::assertSame('console', $posted['client_id']);
+    }
+
+    public function testGetLdapConfigMasksTheBindPassword(): void
+    {
+        $transport = (new FakeTransport())->json(200, [
+            'enabled' => false,
+            'server' => 'ldap://dir.example',
+            'bind_pw' => 'hunter2',
+        ]);
+
+        $config = $this->await($this->clientWith($transport)->getLdapConfig());
+
+        self::assertSame('********', $config['bind_pw']);
+        self::assertSame('ldap://dir.example', $config['server']);
+    }
+
+    public function testSaveLdapConfigForwardsABlankBindPasswordVerbatim(): void
+    {
+        $transport = (new FakeTransport())->json(200, ['message' => 'LDAP settings saved']);
+
+        $this->await($this->clientWith($transport)->saveLdapConfig(['bind_pw' => '', 'server' => 'ldap://dir.example']));
+
+        $request = $transport->requestAt(0);
+        self::assertStringEndsWith('/api/v1/admin/auth-providers/ldap/config', $request['url']);
+        self::assertStringNotContainsString('********', (string) $request['body']);
+        $posted = json_decode((string) $request['body'], true);
+        self::assertSame('', $posted['bind_pw']);
+    }
+
+    public function testGetGithubConfigMasksTheClientSecret(): void
+    {
+        $transport = (new FakeTransport())->json(200, [
+            'enabled' => true,
+            'client_id' => 'gh-app',
+            'client_secret' => 'ghp_secret',
+        ]);
+
+        $config = $this->await($this->clientWith($transport)->getGithubConfig());
+
+        self::assertSame('********', $config['client_secret']);
+        self::assertSame('gh-app', $config['client_id']);
+        self::assertArrayNotHasKey('bind_pw', $config, 'only the config\'s own keys pass through');
+    }
+
+    public function testSaveGithubConfigForwardsAPresentSecretOnlyAsTyped(): void
+    {
+        // A present value the operator re-typed is forwarded as-is (that IS
+        // the new secret); the client's law is verbatim passthrough both ways.
+        $transport = (new FakeTransport())->json(200, ['message' => 'GitHub settings saved']);
+
+        $this->await($this->clientWith($transport)->saveGithubConfig(['client_secret' => 'ghp_new', 'client_id' => 'gh-app']));
+
+        $request = $transport->requestAt(0);
+        self::assertStringEndsWith('/api/v1/admin/auth-providers/github/config', $request['url']);
+        self::assertStringNotContainsString('********', (string) $request['body']);
+        $posted = json_decode((string) $request['body'], true);
+        self::assertSame('ghp_new', $posted['client_secret']);
     }
 
     public function testWatchHistoryResolvesFromTheControllersVerbatimEnvelope(): void

@@ -11,6 +11,7 @@ namespace Phlix\Console\Screen;
 
 use Phlix\Console\Api\Admin\AdminClient;
 use Phlix\Console\Api\AuthError;
+use Phlix\Console\Api\Dto\Admin\DuplicateGroup;
 use Phlix\Console\I18n\ExceptionSentences;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\AdminDuplicatesFailedMsg;
@@ -56,7 +57,7 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
     private const HINT = 'Enter  view      r  refresh      Esc  back';
     private const GROUP_HINT = 'm  arm-merge      Esc  close';
 
-    /** @var list<array{canonical_key:string,type:string,library_id:string,primary:array<string,mixed>,duplicates:list<array<string,mixed>>}> */
+    /** @var list<DuplicateGroup> */
     private array $groups = [];
     private bool $loading = true;
     private ?string $error = null;
@@ -286,8 +287,7 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
         return $next;
     }
 
-    /** @return array{canonical_key:string,type:string,library_id:string,primary:array<string,mixed>,duplicates:list<array<string,mixed>>}|null */
-    private function selectedGroup(): ?array
+    private function selectedGroup(): ?DuplicateGroup
     {
         return $this->groups[$this->groupIndex] ?? null;
     }
@@ -301,11 +301,12 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
         if ($group === null) {
             return [$this, null];
         }
-        $primary = $group['primary'];
-        $primaryId = \Phlix\Console\Api\Dto\Coerce::str($primary['id'] ?? null);
-        $primaryName = \Phlix\Console\Api\Dto\Coerce::str($primary['name'] ?? null, $primaryId);
-        /** @var list<string> $duplicateIds */
-        $duplicateIds = \Phlix\Console\Api\Dto\Coerce::stringList(array_column($group['duplicates'], 'id'));
+        // Typed at the boundary (S-admin-22c): the DTO guarantees sanitized
+        // strings and a name that already fell back to its id, so the armed
+        // action needs no per-key archaeology here.
+        $primaryId = $group->primary->id;
+        $primaryName = $group->primary->name;
+        $duplicateIds = $group->duplicateIds();
 
         $library = new \Phlix\Console\Api\Dto\Library(
             id: $this->libraryId,
@@ -407,14 +408,12 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
     {
         $rows = [];
         foreach ($this->groups as $group) {
-            $primary = $group['primary'];
-            $primaryId = \Phlix\Console\Api\Dto\Coerce::str($primary['id'] ?? null);
-            $primaryName = \Phlix\Console\Api\Dto\Coerce::str($primary['name'] ?? null, $primaryId);
+            $primaryName = $group->primary->name;
             if ($primaryName === '') {
                 $primaryName = '(unknown)';
             }
-            $type = $group['type'] ?: '—';
-            $dupCount = count($group['duplicates']);
+            $type = $group->type !== '' ? $group->type : '—';
+            $dupCount = count($group->duplicates);
             $dupLabel = $dupCount === 1 ? '1 item' : "{$dupCount} items";
 
             $rows[] = [
@@ -434,16 +433,14 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
             return "\n\n  Group not found.";
         }
 
-        $primary = $group['primary'];
-        $primaryId = \Phlix\Console\Api\Dto\Coerce::str($primary['id'] ?? null);
-        $primaryName = \Phlix\Console\Api\Dto\Coerce::str($primary['name'] ?? null, $primaryId);
+        $primaryName = $group->primary->name;
         if ($primaryName === '') {
             $primaryName = '(unknown)';
         }
-        $duplicates = $group['duplicates'];
+        $duplicates = $group->duplicates;
         $dupCount = count($duplicates);
         $dupLabel = $dupCount === 1 ? '1 duplicate' : "{$dupCount} duplicates";
-        $type = $group['type'] ?: '—';
+        $type = $group->type !== '' ? $group->type : '—';
 
         $lines = [];
         $lines[] = "  Canonical: {$primaryName}";
@@ -454,8 +451,7 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
         if ($duplicates !== []) {
             $rows = [];
             foreach ($duplicates as $dup) {
-                $dupId = \Phlix\Console\Api\Dto\Coerce::str($dup['id'] ?? null);
-                $dupName = \Phlix\Console\Api\Dto\Coerce::str($dup['name'] ?? null, $dupId);
+                $dupName = $dup->name;
                 if ($dupName === '') {
                     $dupName = '(unknown)';
                 }
@@ -502,7 +498,7 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
 
     // ---- accessors -----------------------------------------------------
 
-    /** @return list<array{canonical_key:string,type:string,library_id:string,primary:array<string,mixed>,duplicates:list<array<string,mixed>>}> */
+    /** @return list<DuplicateGroup> */
     public function groups(): array
     {
         return $this->groups;

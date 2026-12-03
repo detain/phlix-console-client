@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Msg;
 
+use Phlix\Console\Api\Dto\Admin\DuplicateGroup;
 use SugarCraft\Core\Msg;
 
 /** The duplicate groups for a library arrived — the AdminDuplicatesScreen builds its list. */
@@ -16,7 +17,7 @@ final readonly class AdminDuplicatesLoadedMsg implements Msg
 {
     /**
      * @param string $libraryId The library the groups belong to
-     * @param list<array{canonical_key:string,type:string,library_id:string,primary:array<string,mixed>,duplicates:list<array<string,mixed>>}> $groups
+     * @param list<DuplicateGroup> $groups Typed rows parsed at the Coerce boundary (S-admin-22c)
      */
     public function __construct(
         public string $libraryId,
