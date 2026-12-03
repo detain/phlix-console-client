@@ -19,18 +19,19 @@ use RuntimeException;
  * initial-window helper) must exist once, in src/Screen/GridSweep.php — and the
  * converged screens must route through it instead of re-spelling it.
  *
- * The PENDING roster is the honest shrink list: Search (part 17c) still carries
- * its hand-copied protocol; each part deletes its rows from the list, so the day
- * the last one leaves, this file is the estate-wide proof that CARD_WIDTH lives
- * in exactly one place.
+ * The PENDING roster is the honest shrink list: each part deletes its rows from
+ * the list as the screen converges. With part 17c (Search) landed the list is
+ * empty — this file is the estate-wide proof that CARD_WIDTH lives in exactly
+ * one place. A screen returns to PENDING only if it regrows hand-copied
+ * protocol, and the geometry-confined test will not let it hide.
  */
 final class GridSweepParityTest extends TestCase
 {
     /** @var list<string> screens whose protocol now lives in GridSweep */
-    private const CONVERGED = ['BooksScreen', 'BrowseScreen', 'DetailScreen', 'LibraryScreen', 'PhotoAlbumScreen', 'PhotosScreen'];
+    private const CONVERGED = ['BooksScreen', 'BrowseScreen', 'DetailScreen', 'LibraryScreen', 'PhotoAlbumScreen', 'PhotosScreen', 'SearchScreen'];
 
-    /** @var list<string> still-copied protocol, deleted as 17b/17c land */
-    private const PENDING = ['SearchScreen'];
+    /** @var list<string> still-copied protocol — emptied as 17c landed */
+    private const PENDING = [];
 
     /** @return array<string, string> */
     private function sources(): array

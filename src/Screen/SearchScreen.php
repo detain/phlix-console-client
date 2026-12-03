@@ -59,12 +59,9 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
     use PosterFetchPolicy;
     use ResolvesUrls;
 
-    private const CARD_WIDTH = 14;
-    private const POSTER_HEIGHT = 9;
-    private const H_SPACING = 2;
-    private const V_SPACING = 1;
+    // The card geometry (CARD_WIDTH & friends) is the planner's alone
+    // [phlix-console-screens-012] — see GridSweep.
     private const PAGE_LIMIT = 50;
-    private const OVERSCAN = 1;
     private const SEARCH_DEBOUNCE = 0.3;
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const HINT = 'type to search      ↑↓←→  move      ⏎  open      Esc  back';
@@ -74,24 +71,19 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
     private PosterGrid $grid;
     private bool $loaded = false;
     private bool $hasSearched = false;
-    private int $generation = 0;
-    private int $searchSeq = 0;
-    /** @var array{0:int,1:int} the last absolute window requested (dedups fetches) */
-    private array $requestedRange = [0, 0];
     /**
-     * @var array{0:int,1:int} the window requested before the current one —
-     * the rewind target when a scroll page fails [review console__screens-019]
+     * The whole poster-grid ownership protocol — query generation, the dedup
+     * window, its rewind target, the failed-window retry park, and the poster
+     * digest keep-set — lives in one planner value per screen state
+     * [phlix-console-screens-012]; {@see GridSweep}.
      */
-    private array $rewindTarget = [0, 0];
-    /** @var array{0:int,1:int}|null the failed scroll window awaiting an 'r' retry (null: nothing queued) */
-    private ?array $retryWindow = null;
+    private GridSweep $sweep;
+    private int $searchSeq = 0;
     /** @var ?string reason of a scroll-page failure shown over the loaded grid (the partial-error state) */
     private ?string $partialError = null;
     private ?string $error = null;
     /** @var list<string> */
     private array $crumbs = [];
-    /** @var array<int, string> digest by item index, for releaseAllExcept */
-    private array $digestByIndex = [];
 
     public function __construct(
         private readonly MediaStore $media,
@@ -101,8 +93,8 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
         private int $rows = 24,
     ) {
         $this->query = new MediaQuery(topLevel: true, limit: self::PAGE_LIMIT);
-        $this->grid = PosterGrid::new(self::CARD_WIDTH, self::POSTER_HEIGHT, self::H_SPACING, self::V_SPACING)
-            ->withViewport(self::viewportCols($cols), self::viewportRows($rows));
+        $this->grid = GridSweep::newGrid()->withViewport(GridSweep::fitCols($cols), GridSweep::fitRows($rows));
+        $this->sweep = GridSweep::start();
     }
 
     public function init(): ?\Closure
@@ -130,7 +122,7 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
             // new query's cards — wrong art, and its digest would poison the
             // keep-set released below. Untagged producers (null generation)
             // are always treated as current [phlix-console-screens-025].
-            if ($msg->generation !== null && $msg->generation !== $this->generation) {
+            if (!$this->sweep->isCurrent($msg->generation)) {
                 return [$this, null];
             }
 
@@ -140,7 +132,7 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
             // A failure tagged to a superseded query must never paint over the
             // current one [review console__screens-019]; untagged producers
             // (null generation) are always treated as current.
-            if ($msg->generation !== null && $msg->generation !== $this->generation) {
+            if (!$this->sweep->isCurrent($msg->generation)) {
                 return [$this, null];
             }
 
@@ -205,7 +197,7 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
         // steals a viewport row from the grid; the 'r' hint only rides along when
         // a retry window is actually queued.
         if ($this->partialError !== null) {
-            $note = $this->partialError . ($this->retryWindow !== null ? ' — press r to retry' : '');
+            $note = $this->partialError . ($this->sweep->retryWindow() !== null ? ' — press r to retry' : '');
             $count = Truncate::withEllipsis($count . '   ·   ' . $note, $this->cols - 4);
         }
 
@@ -308,42 +300,37 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
             topLevel: true,
             limit: self::PAGE_LIMIT,
         );
-        $next->generation = $this->generation + 1;
         $next->grid = $this->grid->reset(0);
         $next->loaded = false;
         $next->error = null;
-        // The reset grid holds none of the old cards' art, so the digest map
-        // goes with it — a surviving entry pins superseded placements into
-        // the keep-set and starves the release [phlix-console-screens-026].
-        $next->digestByIndex = [];
+        // Bump the generation so in-flight replies to the old query are refused
+        // [review console__screens-019], and drop the digest map with the grid
+        // it described — a surviving entry pins superseded placements into the
+        // keep-set and starves the release [phlix-console-screens-026].
+        $next->sweep = $this->sweep->nextGeneration()->withoutAllDigests()->withRetryDispatched();
 
         if ($this->searchText === '') {
-            // Cleared the box → back to the prompt, no fetch.
+            // Cleared the box → back to the prompt, no fetch. The dedup window
+            // rides superseded with the query it belonged to: the empty grid
+            // cannot move and the next search reseeds it through the planner's
+            // fresh-window law before anything reads it again.
             $next->hasSearched = false;
-            $next->requestedRange = [0, 0];
-            $next->rewindTarget = [0, 0];
-            $next->retryWindow = null;
             $next->partialError = null;
 
             return [$next, null];
         }
 
         $next->hasSearched = true;
-        $next->requestedRange = [0, $next->initialWindowEnd()];
-        $next->rewindTarget = $next->requestedRange;
-        $next->retryWindow = null;
+        // The planner seeds [0, first-window], its rewind target, and clears
+        // any parked retry exactly as the hand-rolled protocol did.
+        $next->sweep = $next->sweep->withFreshWindow($next->grid);
         $next->partialError = null;
 
         // IMPORTANT: fetchRange must be called on $next (not $this) so the
-        // closure captures $next->generation (the incremented value), not
-        // $this->generation which is still 0. When the fetch completes and
-        // onRange runs, it receives the correct generation to match $next.
-        return [$next, $next->fetchRange(0, $next->initialWindowEnd())];
-    }
-
-    private function initialWindowEnd(): int
-    {
-        return max(0, $this->grid->columns() * ($this->grid->visibleRows() + self::OVERSCAN) - 1);
+        // closure captures $next's generation (the incremented value), not
+        // $this->sweep's which is still the old one. When the fetch completes
+        // and onRange runs, it receives the correct generation to match $next.
+        return [$next, $next->fetchRange(0, GridSweep::windowEnd($next->grid))];
     }
 
     // ---- data ----------------------------------------------------------
@@ -351,44 +338,32 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
     /** @return array{self, ?\Closure} */
     private function afterGridChange(PosterGrid $grid): array
     {
-        [$start, $overScanEnd] = $grid->visibleRange(self::OVERSCAN);
-
         // Release image layer entries that are no longer in the visible window.
-        // The keep-set is the loaded cards inside the overscan window (the seam's
-        // visibleCards — skeleton cells hold no art and pin nothing).
-        $digestsToKeep = [];
-        foreach (array_keys($grid->visibleCards(self::OVERSCAN)) as $index) {
-            if (isset($this->digestByIndex[$index])) {
-                $digestsToKeep[] = $this->digestByIndex[$index];
-            }
-        }
-        $this->posters->releaseAllExcept($digestsToKeep);
+        // The keep-set is the loaded cards inside the overscan window (the
+        // planner's keepSet — skeleton cells hold no art and pin nothing).
+        $this->posters->releaseAllExcept($this->sweep->keepSet($grid));
 
-        $cmds = [];
-        $requested = $this->requestedRange;
-        if ($grid->needsFetch($requested, self::OVERSCAN)) {
-            $cmds[] = $this->fetchRange($start, $overScanEnd);
-            $requested = [$start, $overScanEnd];
-        }
-        $posterCmd = $this->loadVisiblePosters($grid);
-        if ($posterCmd !== null) {
-            $cmds[] = $posterCmd;
-        }
+        // The dedup fetch, the poster fill, and the batch live in the planner.
+        // Its window law remembers where to rewind if THIS dispatch fails: the
+        // window requested immediately before the advance [review
+        // console__screens-019].
+        [$sweep, $cmd] = $this->sweep->sweepVisible(
+            $grid,
+            fn (int $start, int $end): \Closure => $this->fetchRange($start, $end),
+            fn (): ?\Closure => $this->loadVisiblePosters($grid),
+        );
 
         $next = clone $this;
         $next->grid = $grid;
-        $next->requestedRange = $requested;
-        // Remember where to rewind if THIS dispatch fails: the window that was
-        // requested immediately before the advance [review console__screens-019].
-        $next->rewindTarget = $requested === $this->requestedRange ? $this->rewindTarget : $this->requestedRange;
+        $next->sweep = $sweep;
 
-        return [$next, $cmds === [] ? null : Cmd::batch(...$cmds)];
+        return [$next, $cmd];
     }
 
     /** @return array{self, ?\Closure} */
     private function onRange(MediaRange $range, int $generation): array
     {
-        if ($generation !== $this->generation) {
+        if (!$this->sweep->isCurrent($generation)) {
             return [$this, null]; // a superseded query's result
         }
 
@@ -399,18 +374,17 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
         $next = clone $this;
         // A spliced index carries a fresh poster-less skeleton; the digest it
         // wore before the splice is stale the moment the replacement lands —
-        // drop it so it cannot join the keep-set ahead of the new load
-        // [phlix-console-screens-026].
-        foreach (array_keys($cards) as $spliced) {
-            unset($next->digestByIndex[$spliced]);
-        }
+        // the planner drops it so it cannot join the keep-set ahead of the new
+        // load [phlix-console-screens-026]. And data that lands cancels the
+        // retry park: the window is on screen, nothing awaits 'r'
+        // [review console__screens-019].
+        $next->sweep = $this->sweep->withoutDigests(array_keys($cards))->withRetryDispatched();
         $next->grid = $grid;
         $next->loaded = true;
         // [CONSOLIDATED M18] data arriving is the definition of "the error is
         // no longer current" — search/filter refetches escape the frame too.
         $next->error = null;
         $next->partialError = null;
-        $next->retryWindow = null;
 
         return [$next, $next->loadVisiblePosters($grid)];
     }
@@ -433,9 +407,13 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
         $next = clone $this;
         $next->partialError = $msg->reason;
 
-        if ($msg->window !== null && $msg->window === $this->requestedRange) {
-            $next->retryWindow = $this->requestedRange;
-            $next->requestedRange = $this->rewindTarget;
+        // Only a failure that names the window this screen actually requested
+        // may park it: the planner's rewind law falls the dedup window back to
+        // what was on screen and remembers the hole for 'r' — a stale or
+        // foreign window must leave the dedup state untouched [review
+        // console__screens-019].
+        if ($msg->window !== null && $msg->window === $this->sweep->requestedRange()) {
+            $next->sweep = $this->sweep->rewoundAfterFailure();
         }
 
         return [$next, null];
@@ -452,7 +430,7 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
             && !$msg->ctrl
             && !$msg->alt
             && ($msg->rune === 'r' || $msg->rune === 'R')
-            && ($this->error !== null || ($this->partialError !== null && $this->retryWindow !== null));
+            && ($this->error !== null || ($this->partialError !== null && $this->sweep->retryWindow() !== null));
     }
 
     /**
@@ -470,9 +448,12 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
             return [$next, null];
         }
 
-        $next->requestedRange = [0, $next->initialWindowEnd()];
+        // Re-seed the first window through the planner — in the whole-frame
+        // error state the rewind target already names this same window, so the
+        // fresh-window law parks nothing new; the retry rides the plain dedup.
+        $next->sweep = $this->sweep->withFreshWindow($next->grid);
 
-        return [$next, $next->fetchRange(0, $next->initialWindowEnd())];
+        return [$next, $next->fetchRange(0, GridSweep::windowEnd($next->grid))];
     }
 
     /**
@@ -484,15 +465,18 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
      */
     private function retryHole(): array
     {
-        if ($this->retryWindow === null) {
+        $retry = $this->sweep->retryWindow();
+        if ($retry === null) {
             return [$this, null];
         }
 
-        [$start, $end] = $this->retryWindow;
+        [$start, $end] = $retry;
         $next = clone $this;
         $next->partialError = null;
-        $next->retryWindow = null;
-        $next->requestedRange = [$start, $end];
+        // Re-dispatching the parked window advances the dedup range back over
+        // it and retires the park while the retry is in flight [review
+        // console__screens-019].
+        $next->sweep = $this->sweep->withWindow($start, $end)->withRetryDispatched();
 
         return [$next, $next->fetchRange($start, $end)];
     }
@@ -507,13 +491,12 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
         $newCard = $this->acceptPoster($card, $ansi, $imageId);
 
         $next = clone $this;
-        if ($digest !== null) {
-            // Keyed write, never a spread rebuild: the spread renumbered the
-            // integer keys, so a sparse card index (e.g. 20) landed at the
-            // wrong position and its live art was dropped from the keep-set
-            // on the next scroll [phlix-console-screens-027].
-            $next->digestByIndex[$index] = $digest;
-        }
+        // Keyed write through the planner, never a spread rebuild: the spread
+        // renumbered the integer keys, so a sparse card index (e.g. 20) landed
+        // at the wrong position and its live art was dropped from the keep-set
+        // on the next scroll [phlix-console-screens-027]. A null digest is
+        // the planner's skip.
+        $next->sweep = $this->sweep->recordDigest($index, $digest);
         $next->grid = $this->grid->withItem($index, $newCard);
 
         return $next;
@@ -521,7 +504,7 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
 
     private function fetchRange(int $start, int $end): \Closure
     {
-        $generation = $this->generation;
+        $generation = $this->sweep->generation();
 
         return Cmd::promise(fn () => $this->media->ensureRange($this->query, $start, $end)->then(
             static fn (MediaRange $range): Msg => new MediaRangeLoadedMsg($range, $generation),
@@ -543,30 +526,35 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
      */
     private function loadVisiblePosters(PosterGrid $grid): ?\Closure
     {
-        $cmds = [];
         // Tag every dispatch with the generation this screen holds at send
         // time, so the consumer can refuse posters that raced a superseded
         // query [phlix-console-screens-025].
-        $generation = $this->generation;
-        foreach ($grid->indicesNeedingPoster(self::OVERSCAN, $this->isFillablePoster(...)) as $index) {
-            $card = $grid->item($index);
-            $url = $card !== null ? $this->fetchablePosterUrl($card) : null;
-            if ($url === null) {
-                continue; // unreachable: the seam already applied the predicate
-            }
-            $cmds[] = Cmd::promise(fn () => $this->posters->load($url, self::CARD_WIDTH, self::POSTER_HEIGHT)->then(
-                static fn (\Phlix\Console\Media\PosterLoadResult $result): Msg => new GridPosterLoadedMsg(
-                    $index,
-                    $result->marker,
-                    $result->imageId,
-                    $result->digest,
-                    $generation,
-                ),
-                static fn (\Throwable $e): ?Msg => null,
-            ));
-        }
+        $generation = $this->sweep->generation();
 
-        return $cmds === [] ? null : Cmd::batch(...$cmds);
+        // The seam's fill loop and the batching live in the planner; a cell
+        // whose URL demurs keeps its skeleton (null -> skipped).
+        return GridSweep::fillBatch(
+            $grid,
+            $this->isFillablePoster(...),
+            function (int $index) use ($grid, $generation): ?\Closure {
+                $card = $grid->item($index);
+                $url = $card !== null ? $this->fetchablePosterUrl($card) : null;
+                if ($url === null) {
+                    return null; // unreachable: the seam already applied the predicate
+                }
+
+                return Cmd::promise(fn () => $this->posters->load($url, GridSweep::CARD_WIDTH, GridSweep::POSTER_HEIGHT)->then(
+                    static fn (\Phlix\Console\Media\PosterLoadResult $result): Msg => new GridPosterLoadedMsg(
+                        $index,
+                        $result->marker,
+                        $result->imageId,
+                        $result->digest,
+                        $generation,
+                    ),
+                    static fn (\Throwable $e): ?Msg => null,
+                ));
+            },
+        );
     }
 
     /**
@@ -604,7 +592,7 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
     /** @return array{self, ?\Closure} */
     private function onResize(int $cols, int $rows): array
     {
-        $grid = $this->grid->withViewport(self::viewportCols($cols), self::viewportRows($rows));
+        $grid = $this->grid->withViewport(GridSweep::fitCols($cols), GridSweep::fitRows($rows));
 
         $next = clone $this;
         $next->cols = $cols;
@@ -620,18 +608,6 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
         $next->error = $error;
 
         return $next;
-    }
-
-    private static function viewportCols(int $cols): int
-    {
-        return max(self::CARD_WIDTH, $cols - 4);
-    }
-
-    private static function viewportRows(int $rows): int
-    {
-        // The content panel fills the frame; window the grid to that body height
-        // less the search input line + the result-count line (2).
-        return max(self::POSTER_HEIGHT + 2, Chrome::bodyHeight($rows) - 2);
     }
 
     // ---- breadcrumb ----------------------------------------------------
@@ -700,7 +676,7 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
      */
     public function retryWindow(): ?array
     {
-        return $this->retryWindow;
+        return $this->sweep->retryWindow();
     }
 
     /**
@@ -711,6 +687,6 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
      */
     public function requestedRange(): array
     {
-        return $this->requestedRange;
+        return $this->sweep->requestedRange();
     }
 }
