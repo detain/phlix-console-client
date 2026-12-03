@@ -32,6 +32,11 @@ final readonly class AuthProviderState
     }
 
     /**
+     * The wire name `live` takes precedence when present; pre-`live` servers
+     * emitted only `supports_authentication` (equal value), so the fallback
+     * chain is resolved here, at the boundary — the screen reads the one
+     * honest state and never re-implements the key-presence archaeology.
+     *
      * @param array<array-key,mixed> $data
      */
     public static function fromArray(array $data): self
@@ -40,7 +45,7 @@ final readonly class AuthProviderState
             name: Coerce::str($data['name'] ?? ''),
             enabled: Coerce::bool($data['enabled'] ?? false),
             supportsAuthentication: Coerce::bool($data['supports_authentication'] ?? false),
-            live: Coerce::bool($data['live'] ?? false),
+            live: Coerce::bool($data['live'] ?? $data['supports_authentication'] ?? false),
         );
     }
 

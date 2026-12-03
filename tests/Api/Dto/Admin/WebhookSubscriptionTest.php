@@ -68,6 +68,19 @@ final class WebhookSubscriptionTest extends TestCase
         self::assertSame(['ok', 'event', '7'], $row->events);
     }
 
+    public function testActiveResolvesTheWireIsActiveFlag(): void
+    {
+        // The server row's ONLY liveness key is is_active (no 'enabled');
+        // Coerce::bool absorbs the loose shapes, an absent key fails closed.
+        self::assertTrue(WebhookSubscription::fromArray(['is_active' => true])->active);
+        self::assertTrue(WebhookSubscription::fromArray(['is_active' => 1])->active);
+        self::assertTrue(WebhookSubscription::fromArray(['is_active' => 'yes'])->active);
+        self::assertFalse(WebhookSubscription::fromArray(['is_active' => false])->active);
+        self::assertFalse(WebhookSubscription::fromArray(['is_active' => 0])->active);
+        self::assertFalse(WebhookSubscription::fromArray([])->active, 'an absent flag fails closed');
+        self::assertFalse(WebhookSubscription::fromArray(['is_active' => ['nested']])->active);
+    }
+
     public function testListFromArraySkipsNonArrayRows(): void
     {
         $rows = WebhookSubscription::listFromArray([

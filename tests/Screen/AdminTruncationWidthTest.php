@@ -7,6 +7,7 @@ namespace Phlix\Console\Tests\Screen;
 use Phlix\Console\Api\Admin\AdminClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\Admin\WatchHistoryEntry;
+use Phlix\Console\Api\Dto\Admin\WebhookSubscription;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Msg\AdminDuplicatesLoadedMsg;
 use Phlix\Console\Msg\AdminWatchHistoryLoadedMsg;
@@ -153,12 +154,17 @@ final class AdminTruncationWidthTest extends TestCase
     {
         $screen = new AdminWebhooksScreen($this->adminClient(), cols: 80, rows: 20);
         $url = 'https://example.jp/webhook/' . self::CJK_40;
-        $webhooks = [[
-            'id' => 'w1',
-            'url' => $url,
-            'events' => ['media.play', 'library.update'],
-            'enabled' => true,
-        ]];
+        // S-admin-22b: rows arrive parsed — the width law applies to a typed
+        // subscription row exactly as it did to the raw array.
+        $webhooks = [
+            new WebhookSubscription(
+                id: 'w1',
+                url: $url,
+                events: ['media.play', 'library.update'],
+                secret: null,
+                active: true,
+            ),
+        ];
         [$screen] = $screen->update(new AdminWebhooksLoadedMsg($webhooks));
 
         $urlCell = $this->rowsOf($screen)[0][0];
@@ -172,8 +178,8 @@ final class AdminTruncationWidthTest extends TestCase
     {
         $screen = new AdminWebhooksScreen($this->adminClient(), cols: 80, rows: 20);
         $webhooks = [
-            ['id' => 'w1', 'url' => 'https://one.test/hook', 'events' => ['media.play'], 'enabled' => true],
-            ['id' => 'w2', 'url' => 'https://two.test/hook', 'events' => ['media.play'], 'enabled' => false],
+            new WebhookSubscription(id: 'w1', url: 'https://one.test/hook', events: ['media.play'], secret: null, active: true),
+            new WebhookSubscription(id: 'w2', url: 'https://two.test/hook', events: ['media.play'], secret: null, active: false),
         ];
         [$screen] = $screen->update(new AdminWebhooksLoadedMsg($webhooks));
 

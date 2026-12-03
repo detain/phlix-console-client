@@ -63,6 +63,21 @@ final class AuthProviderStateTest extends TestCase
         self::assertFalse($row->supportsAuthentication);
     }
 
+    public function testLiveFallsBackToTheLegacySupportsAuthenticationKey(): void
+    {
+        // Pre-`live` servers emitted only supports_authentication (equal value);
+        // the DTO boundary resolves the screen's old ?? chain. An explicit
+        // live key — even false — keeps precedence over the legacy one.
+        $legacy = AuthProviderState::fromArray(['name' => 'oidc', 'supports_authentication' => true]);
+        self::assertTrue($legacy->live, 'a row lacking live reads the legacy key');
+
+        $explicit = AuthProviderState::fromArray(['name' => 'github', 'live' => false, 'supports_authentication' => true]);
+        self::assertFalse($explicit->live, 'an explicit live is never resurrected by the legacy key');
+
+        $neither = AuthProviderState::fromArray(['name' => 'ldap']);
+        self::assertFalse($neither->live, 'no indicator at all reads false');
+    }
+
     public function testListFromArraySkipsNonArrayRows(): void
     {
         $rows = AuthProviderState::listFromArray([

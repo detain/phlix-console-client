@@ -168,7 +168,6 @@ final class MsgCatalogCrossReferenceTest extends TestCase
         'AdminDuplicatesFailedMsg',
         'AdminMetricsFailedMsg',
         'AdminWatchHistoryFailedMsg',
-        'AdminWebhooksFailedMsg',
         'LikeToggleFailedMsg',
         'MissingEpisodesFailedMsg',
         'NextUpFailedMsg',

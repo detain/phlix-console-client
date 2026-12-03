@@ -11,6 +11,7 @@ namespace Phlix\Console\Screen;
 
 use Phlix\Console\Api\Admin\AdminClient;
 use Phlix\Console\Api\AuthError;
+use Phlix\Console\Api\Dto\Admin\WebhookSubscription;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\AdminWebhooksFailedMsg;
 use Phlix\Console\Msg\AdminWebhooksLoadedMsg;
@@ -29,7 +30,8 @@ use SugarCraft\Core\SubscriptionCapable;
 
 /**
  * The admin webhooks management screen: a scrollable list of webhook
- * subscriptions with their URL, events, and enabled status.
+ * subscriptions with their URL, events, and enabled status, each row a
+ * parsed {@see WebhookSubscription}.
  *
  * `r` refetches; Esc/q go back. A fetch failure shows a line plus a retry hint; an auth
  * failure surfaces a session expiry.
@@ -51,7 +53,14 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, Loadable, Shimm
     private const LOAD_FAILED = 'Could not load the webhooks.';
     private const HINT = 'r  refresh      Esc  back';
 
-    /** @var list<array<string,mixed>> */
+    /**
+     * Subscription rows arrive parsed: the {@see WebhookSubscription} boundary
+     * has already applied the terminal-sanitize law, masked any secret, and
+     * resolved the wire's `is_active` flag, so every read here is a typed
+     * property access with no per-key guards.
+     *
+     * @var list<WebhookSubscription>
+     */
     private array $webhooks = [];
     private int $selectedIndex = 0;
     private bool $loading = true;
@@ -221,9 +230,11 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, Loadable, Shimm
     {
         $rows = [];
         foreach ($this->webhooks as $webhook) {
-            $url = is_string($webhook['url'] ?? null) ? $webhook['url'] : '—';
-            $events = $this->formatEvents($webhook['events'] ?? null);
-            $enabled = !empty($webhook['enabled']) ? 'Yes' : 'No';
+            $url = $webhook->url !== '' ? $webhook->url : '—';
+            $events = $this->formatEvents($webhook->events);
+            // The wire flag is `is_active` (resolved by the DTO): the old raw
+            // read looked for a non-existent 'enabled' key and always said No.
+            $enabled = $webhook->active ? 'Yes' : 'No';
 
             $rows[] = [
                 Truncate::withEllipsis($url, $this->cols - 40),
@@ -235,20 +246,14 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, Loadable, Shimm
         return $rows;
     }
 
-    /** @param mixed $events */
-    private function formatEvents($events): string
+    /** @param list<string> $events */
+    private function formatEvents(array $events): string
     {
-        if (!is_array($events) || $events === []) {
+        if ($events === []) {
             return '—';
         }
 
-        /** @var list<scalar|null> $eventValues */
-        $eventValues = $events;
-        $labels = array_slice(
-            array_map(static fn ($v): string => is_scalar($v) ? (string) $v : '?', $eventValues),
-            0,
-            3,
-        );
+        $labels = array_slice($events, 0, 3);
         $suffix = count($events) > 3 ? ' …' : '';
 
         return implode(', ', $labels) . $suffix;
@@ -272,7 +277,7 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, Loadable, Shimm
 
     // ---- accessors -----------------------------------------------------
 
-    /** @return list<array<string,mixed>> */
+    /** @return list<WebhookSubscription> */
     public function webhooks(): array
     {
         return $this->webhooks;

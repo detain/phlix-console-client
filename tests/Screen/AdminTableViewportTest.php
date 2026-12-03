@@ -6,7 +6,9 @@ namespace Phlix\Console\Tests\Screen;
 
 use Phlix\Console\Api\Admin\AdminClient;
 use Phlix\Console\Api\ApiClient;
+use Phlix\Console\Api\Dto\Admin\AuthProviderState;
 use Phlix\Console\Api\Dto\Admin\WatchHistoryEntry;
+use Phlix\Console\Api\Dto\Admin\WebhookSubscription;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Msg\AdminAuthProvidersLoadedMsg;
 use Phlix\Console\Msg\AdminDuplicatesLoadedMsg;
@@ -117,12 +119,13 @@ final class AdminTableViewportTest extends TestCase
     {
         $webhooks = [];
         for ($i = 0; $i < self::COUNT; $i++) {
-            $webhooks[] = [
-                'id' => "w{$i}",
-                'url' => "https://example.test/hook/{$i}",
-                'events' => ['media.play'],
-                'enabled' => true,
-            ];
+            $webhooks[] = new WebhookSubscription(
+                id: "w{$i}",
+                url: "https://example.test/hook/{$i}",
+                events: ['media.play'],
+                secret: null,
+                active: true,
+            );
         }
 
         $screen = new AdminWebhooksScreen($this->adminClient(), cols: self::COLS, rows: self::ROWS);
@@ -144,7 +147,7 @@ final class AdminTableViewportTest extends TestCase
         }
 
         $screen = new AdminAuthProvidersScreen($this->adminClient(), cols: self::COLS, rows: self::ROWS);
-        [$screen] = $screen->update(new AdminAuthProvidersLoadedMsg($providers));
+        [$screen] = $screen->update(new AdminAuthProvidersLoadedMsg(AuthProviderState::listFromArray($providers)));
         $this->select($screen, 'selectedIndex', self::COUNT - 1);
 
         $view = $screen->view();
@@ -163,7 +166,7 @@ final class AdminTableViewportTest extends TestCase
         }
 
         $screen = new AdminAuthProvidersScreen($this->adminClient(), cols: self::COLS, rows: self::ROWS);
-        [$screen] = $screen->update(new AdminAuthProvidersLoadedMsg($providers));
+        [$screen] = $screen->update(new AdminAuthProvidersLoadedMsg(AuthProviderState::listFromArray($providers)));
         $this->select($screen, 'selectedIndex', self::COUNT - 1);
         (new ReflectionProperty($screen, 'pendingDisable'))->setValue($screen, 'Prov199');
 

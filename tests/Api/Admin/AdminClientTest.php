@@ -7,6 +7,7 @@ namespace Phlix\Console\Tests\Api\Admin;
 use Phlix\Console\Api\Admin\AdminClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\ApiError;
+use Phlix\Console\Api\Dto\Admin\AuthProviderState;
 use Phlix\Console\Api\Dto\Admin\AdminDashboard;
 use Phlix\Console\Api\Dto\Admin\AdminUser;
 use Phlix\Console\Api\Dto\Admin\Backup;
@@ -34,6 +35,7 @@ use Phlix\Console\Api\Dto\Admin\SeriesRule;
 use Phlix\Console\Api\Dto\Admin\ServerSettings;
 use Phlix\Console\Api\Dto\Admin\Tuner;
 use Phlix\Console\Api\Dto\Admin\WatchHistoryEntry;
+use Phlix\Console\Api\Dto\Admin\WebhookSubscription;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Msg\AdminFilesystemLoadedMsg;
 use Phlix\Console\Tests\Api\FakeTransport;
@@ -3268,7 +3270,9 @@ final class AdminClientTest extends TestCase
     {
         // phlix-server AdminWebhooksController::listSubscriptions (:85-92):
         // {success:true,data:{subscriptions:[...],total:N}} — after the central
-        // strip the closure body IS {subscriptions,total}.
+        // strip the closure body IS {subscriptions,total}. The wire row is
+        // {id,url,events,is_active,created_at,updated_at} — there is no
+        // 'enabled' key, and the DTO resolves `is_active` into ->active.
         $transport = (new FakeTransport())->json(200, [
             'success' => true,
             'data' => [
@@ -3276,6 +3280,7 @@ final class AdminClientTest extends TestCase
                     [
                         'id' => 'w-1', 'url' => 'https://hook.example/ep',
                         'events' => ['item.added'], 'secret' => 'plain-secret',
+                        'is_active' => true,
                     ],
                 ],
                 'total' => 1,
@@ -3285,9 +3290,35 @@ final class AdminClientTest extends TestCase
         $rows = $this->await($this->clientWith($transport)->webhooks());
 
         self::assertCount(1, $rows, 'the stripped subscriptions list must arrive');
-        self::assertSame('https://hook.example/ep', $rows[0]['url']);
-        self::assertSame('********', $rows[0]['secret'], 'masking still applies on the fixed path');
+        self::assertContainsOnlyInstancesOf(WebhookSubscription::class, $rows);
+        self::assertSame('https://hook.example/ep', $rows[0]->url);
+        self::assertSame('********', $rows[0]->secret, 'masking still applies on the fixed path');
+        self::assertTrue($rows[0]->active, 'the wire is_active flag resolves at the DTO boundary');
         self::assertStringContainsString('/api/v1/admin/webhooks/subscriptions', $transport->requestAt(0)['url']);
+    }
+
+    public function testWebhooksRailMasksPassThroughSecretsAndDropsNonArrayRows(): void
+    {
+        // The mask belt runs BEFORE the DTO: a raw secret value never reaches
+        // a parsed row, and hostile non-array entries are dropped whole.
+        $transport = (new FakeTransport())->json(200, [
+            'success' => true,
+            'data' => [
+                'subscriptions' => [
+                    'garbage',
+                    ['id' => 'w-2', 'url' => "https://hook.example/\e[31mred", 'events' => [], 'secret' => 'live-value'],
+                ],
+                'total' => 1,
+            ],
+        ]);
+
+        $rows = $this->await($this->clientWith($transport)->webhooks());
+
+        self::assertCount(1, $rows, 'non-array rows are dropped');
+        self::assertSame('********', $rows[0]->secret, 'a present secret arrives masked, never raw');
+        self::assertStringNotContainsString('live-value', $rows[0]->secret);
+        self::assertStringNotContainsString("\e[", $rows[0]->url, 'terminal bytes are neutralised at the DTO boundary');
+        self::assertFalse($rows[0]->active, 'an absent is_active fails closed to false');
     }
 
     public function testWebhooksToleratesAMissingSubscriptionsKey(): void
@@ -3304,9 +3335,7 @@ final class AdminClientTest extends TestCase
         // untouched and the list sits at the TOP LEVEL of the closure body.
         // The old client docblock claimed {success,data:{providers}}: never true.
         // Rows carry {name, supports_authentication, live, enabled} and NO
-        // 'configured' key: on the server, live and supports_authentication are
-        // emitted from one value, so an old row lacking `live` still reads the
-        // legacy key. This fixture pins the controller's real projection.
+        // 'configured' key: the DTO parses each row into an AuthProviderState.
         $transport = (new FakeTransport())->json(200, [
             'providers' => [
                 ['name' => 'oidc', 'supports_authentication' => true, 'live' => true, 'enabled' => true],
@@ -3316,18 +3345,33 @@ final class AdminClientTest extends TestCase
         $providers = $this->await($this->clientWith($transport)->listAuthProviders());
 
         self::assertCount(1, $providers, 'the bare top-level providers list must arrive');
-        self::assertSame('oidc', $providers[0]['name']);
-        self::assertTrue($providers[0]['enabled']);
-        self::assertTrue(
-            $providers[0]['supports_authentication'],
-            'supports_authentication must pass through untouched',
-        );
-        self::assertTrue($providers[0]['live'], 'live must pass through untouched');
+        self::assertContainsOnlyInstancesOf(AuthProviderState::class, $providers);
+        self::assertSame('oidc', $providers[0]->name);
+        self::assertTrue($providers[0]->enabled);
+        self::assertTrue($providers[0]->live, 'live parses at the boundary');
         self::assertArrayNotHasKey(
             'configured',
-            $providers[0],
-            'the server emits no configured key — rows never carry one',
+            get_object_vars($providers[0]),
+            'the server emits no configured key — parsed rows never carry one',
         );
+    }
+
+    public function testListAuthProvidersRailResolvesTheLegacyLiveFallback(): void
+    {
+        // On the server, live and supports_authentication are emitted from one
+        // value, so an old row lacking `live` must still read the legacy key;
+        // an explicit live=false is NOT resurrected by the legacy key.
+        $transport = (new FakeTransport())->json(200, [
+            'providers' => [
+                ['name' => 'ldap', 'supports_authentication' => true],
+                ['name' => 'github', 'supports_authentication' => true, 'live' => false],
+            ],
+        ]);
+
+        $providers = $this->await($this->clientWith($transport)->listAuthProviders());
+
+        self::assertTrue($providers[0]->live, 'a legacy row without live reads supports_authentication');
+        self::assertFalse($providers[1]->live, 'an explicit live keeps precedence');
     }
 
     public function testListAuthProvidersToleratesAMissingProvidersKey(): void
@@ -3335,6 +3379,43 @@ final class AdminClientTest extends TestCase
         $transport = (new FakeTransport())->json(200, []);
 
         self::assertSame([], $this->await($this->clientWith($transport)->listAuthProviders()));
+    }
+
+    public function testDuplicatesRailSanitizesNestedRowsAndDropsNonArrayGroups(): void
+    {
+        // The duplicate groups have no DTO (nested item shape is consumed
+        // structurally); the boundary law is Coerce::sanitizedTree per group,
+        // so ANSI-bearing strings inside primary/duplicate rows arrive
+        // neutralised and hostile non-array group entries are dropped.
+        $transport = (new FakeTransport())->json(200, [
+            'groups' => [
+                'not-a-group',
+                [
+                    'canonical_key' => 'imdb:tt0000001',
+                    'type' => 'movie',
+                    'library_id' => 'lib-1',
+                    'primary' => ['id' => 'm-1', 'name' => "\e[31mHellsing", 'url' => 'https://a/\e]8;;x'],
+                    'duplicates' => [
+                        ['id' => 'm-2', 'name' => 'Hell["escaping"]\e[0m'],
+                    ],
+                ],
+            ],
+        ]);
+
+        $groups = $this->await($this->clientWith($transport)->duplicates('lib-1'));
+
+        self::assertCount(1, $groups, 'non-array group entries are dropped');
+        self::assertStringNotContainsString("\e[", $groups[0]['primary']['name']);
+        self::assertStringNotContainsString("\e", $groups[0]['primary']['url']);
+        self::assertStringNotContainsString("\e[", $groups[0]['duplicates'][0]['name']);
+        self::assertSame('imdb:tt0000001', $groups[0]['canonical_key'], 'non-string scalars pass through');
+    }
+
+    public function testDuplicatesRailToleratesAMissingGroupsKey(): void
+    {
+        $transport = (new FakeTransport())->json(200, []);
+
+        self::assertSame([], $this->await($this->clientWith($transport)->duplicates('lib-1')));
     }
 
     public function testWatchHistoryResolvesFromTheControllersVerbatimEnvelope(): void

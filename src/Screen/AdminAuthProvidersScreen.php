@@ -11,7 +11,7 @@ namespace Phlix\Console\Screen;
 
 use Phlix\Console\Api\Admin\AdminClient;
 use Phlix\Console\Api\AuthError;
-use Phlix\Console\Api\Dto\Coerce;
+use Phlix\Console\Api\Dto\Admin\AuthProviderState;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\AdminAuthProvidersFailedMsg;
 use Phlix\Console\Msg\AdminAuthProvidersLoadedMsg;
@@ -33,8 +33,9 @@ use SugarCraft\Core\SubscriptionCapable;
  *
  * Lists all registered providers with their enabled and live status. The
  * server's rows carry {name, enabled, supports_authentication, live} — there
- * is no 'configured' flag on the wire, so the table renders `live` (falling
- * back to the legacy `supports_authentication` key on old servers).
+ * is no 'configured' flag on the wire — and arrive parsed as
+ * {@see AuthProviderState}, whose boundary resolves `live` (falling back to
+ * the legacy `supports_authentication` key on old servers).
  * `r` refetches; `e` toggles enable/disable on the selected provider — an
  * enable fires immediately, a disable arms an inline (y/n) confirm on the
  * status line first (a wrong disable is lockout-adjacent; only the server's
@@ -44,7 +45,7 @@ use SugarCraft\Core\SubscriptionCapable;
  * provider; Esc/q goes back.
  *
  * Secrets (client_secret, bind_pw) are masked at the API client level and
- * never logged — see AdminClient::maskOidcSecret() / maskLdapSecret().
+ * never logged — see AdminClient::maskKey().
  */
 final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, Shimmering
 {
@@ -59,11 +60,12 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
     private const HINT = 'e  toggle      r  refresh      Esc  back';
 
     /**
-     * Raw provider rows passed through untouched from the server's bare
-     * `{providers: [...]}` reply — each row is expected to carry
-     * {name, enabled, supports_authentication, live}; every read is guarded.
+     * Provider rows arrive parsed: the {@see AuthProviderState} boundary has
+     * already applied the terminal-sanitize law and resolved the legacy
+     * `supports_authentication` fallback into `live`, so every read here is a
+     * typed property access with no per-key guards.
      *
-     * @var list<array<string,mixed>>
+     * @var list<AuthProviderState>
      */
     private array $providers = [];
     private int $selectedIndex = 0;
@@ -92,9 +94,9 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
     {
         return Cmd::promise(fn (): \React\Promise\PromiseInterface => $this->admin->listAuthProviders()
             ->then(
-                // The msg carries the raw server rows ({name, enabled,
-                // supports_authentication, live}) at its honest passthrough
-                // type; every read downstream is guarded (see tableRows()).
+                // The msg carries the parsed AuthProviderState rows; the legacy
+                // live/supports_authentication fallback resolved at the DTO
+                // boundary (see AuthProviderState::fromArray).
                 static fn (array $providers): AdminAuthProvidersLoadedMsg => new AdminAuthProvidersLoadedMsg($providers),
                 static fn (\Throwable $e): Msg => $e instanceof AuthError
                     ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
@@ -216,13 +218,13 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
             return [$this, null];
         }
 
-        $name = Coerce::str($provider['name'] ?? '');
+        $name = $provider->name;
         if ($name === '') {
             // An unaddressable row cannot toggle an enable/disable route.
             return [$this, null];
         }
 
-        if (empty($provider['enabled'])) {
+        if (!$provider->enabled) {
             // Enabling unlocks nothing destructive — fire it directly.
             return $this->fireToggle($name, true);
         }
@@ -387,13 +389,13 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
     {
         $rows = [];
         foreach ($this->providers as $provider) {
-            $name = ucfirst(Coerce::str($provider['name'] ?? ''));
-            $enabled = !empty($provider['enabled']) ? 'Yes' : 'No';
+            $name = ucfirst($provider->name);
+            $enabled = $provider->enabled ? 'Yes' : 'No';
             // The server advertises live capability as `live`; pre-`live`
             // servers emitted only `supports_authentication` (equal value).
-            // A row carrying NEITHER indicator falls through the chain to
-            // false — every key read stays guarded, no undefined-key warning.
-            $live = !empty($provider['live'] ?? $provider['supports_authentication'] ?? false) ? 'Yes' : 'No';
+            // The fallback chain resolved at the DTO boundary
+            // (AuthProviderState::fromArray) — a row carrying neither reads No.
+            $live = $provider->live ? 'Yes' : 'No';
 
             $rows[] = [$name, $enabled, $live];
         }
@@ -419,7 +421,7 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
 
     // ---- accessors -----------------------------------------------------
 
-    /** @return list<array<string,mixed>> */
+    /** @return list<AuthProviderState> */
     public function providers(): array
     {
         return $this->providers;

@@ -9,22 +9,22 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Msg;
 
+use Phlix\Console\Api\Dto\Admin\AuthProviderState;
 use SugarCraft\Core\Msg;
 
 /**
  * The auth providers data arrived — the AdminAuthProvidersScreen renders the list.
  *
- * Rows arrive RAW from the server's bare `{providers: [...]}` reply (each is
- * {name, enabled, supports_authentication, live} — there is no 'configured'
- * key on the wire) and are guard-read at every consumption site, so the type
- * is the honest unvalidated passthrough, not a phantom validated shape.
+ * Rows arrive parsed: each is an {@see AuthProviderState} (terminal-sanitize
+ * law applied; the legacy `supports_authentication` fallback for `live`
+ * resolved) at the rail — there is no 'configured' key on the wire.
  *
- * @param list<array<string,mixed>> $providers
+ * @param list<AuthProviderState> $providers
  */
 final readonly class AdminAuthProvidersLoadedMsg implements Msg
 {
     /**
-     * @param list<array<string,mixed>> $providers
+     * @param list<AuthProviderState> $providers
      */
     public function __construct(
         public array $providers,

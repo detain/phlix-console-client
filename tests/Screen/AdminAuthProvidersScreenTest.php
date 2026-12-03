@@ -6,6 +6,7 @@ namespace Phlix\Console\Tests\Screen;
 
 use Phlix\Console\Api\Admin\AdminClient;
 use Phlix\Console\Api\ApiClient;
+use Phlix\Console\Api\Dto\Admin\AuthProviderState;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Msg\AdminAuthProvidersFailedMsg;
 use Phlix\Console\Msg\AdminAuthProvidersLoadedMsg;
@@ -157,25 +158,26 @@ final class AdminAuthProvidersScreenTest extends TestCase
 
     public function testLiveCellReadsLiveAndFallsBackToTheLegacySupportsAuthenticationKey(): void
     {
-        // Rows arrive as raw server data: pin each row's projection on its own.
+        // The rail now hands typed rows; construct them the way the rail
+        // parses server data so each row's projection is pinned on its own.
         $screen = $this->loaded((new FakeTransport())->json(200, $this->providersPayload()));
 
-        $oidc = $screen->update(new AdminAuthProvidersLoadedMsg([
+        $oidc = $screen->update(new AdminAuthProvidersLoadedMsg(AuthProviderState::listFromArray([
             ['name' => 'oidc', 'supports_authentication' => true, 'live' => true, 'enabled' => true],
-        ]))[0];
+        ])))[0];
         self::assertStringContainsString('Yes', $oidc->view());
 
-        $ldap = $screen->update(new AdminAuthProvidersLoadedMsg([
+        $ldap = $screen->update(new AdminAuthProvidersLoadedMsg(AuthProviderState::listFromArray([
             ['name' => 'ldap', 'supports_authentication' => false, 'live' => false, 'enabled' => true],
-        ]))[0];
+        ])))[0];
         // Enabled Yes but Live No — the configured-but-unusable case the old
         // column could never show.
         self::assertSame('No', $this->liveCell($ldap->view()));
 
         // Pre-`live` server row: only the legacy key exists and must be read.
-        $github = $screen->update(new AdminAuthProvidersLoadedMsg([
+        $github = $screen->update(new AdminAuthProvidersLoadedMsg(AuthProviderState::listFromArray([
             ['name' => 'github', 'supports_authentication' => true, 'enabled' => false],
-        ]))[0];
+        ])))[0];
         self::assertSame('Yes', $this->liveCell($github->view()));
     }
 
@@ -185,8 +187,10 @@ final class AdminAuthProvidersScreenTest extends TestCase
     {
         $screen = $this->loaded((new FakeTransport())->json(200, $this->providersPayload()));
 
-        // A raw row carrying neither name nor either live key: the fallback
-        // chain must short-circuit to false and never read an undefined key.
+        // A hostile-ish server row carrying neither name nor either live key:
+        // the DTO fallback chain short-circuits to false and the typed screen
+        // read never warns. Rows are parsed through listFromArray (the rail's
+        // exact path) so the boundary itself is under test here.
         $warnings = [];
         set_error_handler(static function (int $severity, string $message) use (&$warnings): bool {
             $warnings[] = $message;
@@ -194,7 +198,9 @@ final class AdminAuthProvidersScreenTest extends TestCase
             return true;
         });
         try {
-            [$bare] = $screen->update(new AdminAuthProvidersLoadedMsg([['enabled' => true]]));
+            [$bare] = $screen->update(new AdminAuthProvidersLoadedMsg(
+                AuthProviderState::listFromArray([['enabled' => true]]),
+            ));
             $view = $bare->view();
         } finally {
             restore_error_handler();
@@ -208,8 +214,11 @@ final class AdminAuthProvidersScreenTest extends TestCase
     {
         $screen = $this->loaded((new FakeTransport())->json(200, $this->providersPayload()));
 
-        // Raw server row missing 'name': rendering must not dereference it hard.
-        [$named] = $screen->update(new AdminAuthProvidersLoadedMsg([['enabled' => true, 'live' => true]]));
+        // A server row missing 'name': the boundary coerces it to '', the
+        // screen renders the empty label without dereferencing anything hard.
+        [$named] = $screen->update(new AdminAuthProvidersLoadedMsg(
+            AuthProviderState::listFromArray([['enabled' => true, 'live' => true]]),
+        ));
         $view = $named->view();
         self::assertStringContainsString('Yes', $view);
         self::assertCount(1, $named->providers());
@@ -219,10 +228,12 @@ final class AdminAuthProvidersScreenTest extends TestCase
         self::assertSame($named, $next);
         self::assertNull($cmd);
 
-        // A non-scalar name is likewise coerced, never cast hard.
-        [$hostile, $hostileCmd] = $screen->update(new AdminAuthProvidersLoadedMsg([
-            ['name' => ['nested'], 'enabled' => true, 'live' => true],
-        ]));
+        // A non-scalar name is likewise coerced at the boundary, never cast hard.
+        [$hostile, $hostileCmd] = $screen->update(new AdminAuthProvidersLoadedMsg(
+            AuthProviderState::listFromArray([
+                ['name' => ['nested'], 'enabled' => true, 'live' => true],
+            ]),
+        ));
         self::assertIsString($hostile->view());
         self::assertNull($hostileCmd);
     }

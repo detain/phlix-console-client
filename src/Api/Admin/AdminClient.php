@@ -14,6 +14,7 @@ use Phlix\Console\Api\ApiError;
 use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\Admin\AdminDashboard;
 use Phlix\Console\Api\Dto\Admin\AdminUser;
+use Phlix\Console\Api\Dto\Admin\AuthProviderState;
 use Phlix\Console\Api\Dto\Admin\Backup;
 use Phlix\Console\Api\Dto\Admin\BackupSchedule;
 use Phlix\Console\Api\Dto\Admin\Channel;
@@ -46,6 +47,7 @@ use Phlix\Console\Api\Dto\Admin\ToneMappingSettings;
 use Phlix\Console\Api\Dto\Admin\TranscodingAccelerators;
 use Phlix\Console\Api\Dto\Admin\Tuner;
 use Phlix\Console\Api\Dto\Admin\WatchHistoryEntry;
+use Phlix\Console\Api\Dto\Admin\WebhookSubscription;
 use Phlix\Console\Api\Dto\Coerce;
 use Phlix\Console\Api\Dto\Library;
 use React\Promise\PromiseInterface;
@@ -1614,7 +1616,12 @@ final class AdminClient
      * two members are excluded. An empty library yields `{groups: []}` (200,
      * not 404). The controller returns data at the TOP LEVEL with NO
      * `{success, data}` envelope (admin envelopes are per-controller), so
-     * the list is read straight from `$body['groups']`.
+     * the list is read straight from `$body['groups']`. The groups have no
+     * DTO (their nested item shape is consumed structurally, not per-field);
+     * the S-admin-22 boundary law is satisfied by running each group through
+     * {@see Coerce::sanitizedTree()} at ingest, so every string leaf and key
+     * in primary/duplicate rows arrives terminal-neutralised, and non-array
+     * rows are dropped.
      *
      * @return PromiseInterface<list<array{canonical_key:string,type:string,library_id:string,primary:array<string,mixed>,duplicates:list<array<string,mixed>>}>>
      */
@@ -1622,8 +1629,15 @@ final class AdminClient
     {
         return $this->api->send('GET', self::ADMIN_LIBRARIES . '/' . rawurlencode($libraryId) . '/duplicates')
             ->then(static function (array $body): array {
-                /** @var list<array{canonical_key:string,type:string,library_id:string,primary:array<string,mixed>,duplicates:list<array<string,mixed>>}> */
-                $groups = $body['groups'] ?? [];
+                /** @var list<array{canonical_key:string,type:string,library_id:string,primary:array<string,mixed>,duplicates:list<array<string,mixed>>}> $groups */
+                $groups = self::mapList(
+                    $body['groups'] ?? null,
+                    static function (array $group): array {
+                        $tree = Coerce::sanitizedTree($group);
+
+                        return is_array($tree) ? $tree : [];
+                    },
+                );
 
                 return $groups;
             });
@@ -2271,33 +2285,24 @@ final class AdminClient
      * `{success: true, data: {subscriptions: [...], total: N}}` shape; {@see
      * \Phlix\Console\Api\ApiClient::decode()} strips it, so the closure receives
      * `{subscriptions, total}` as `$body` and the list is read from
-     * `$body['subscriptions']`. Secrets are write-only and never returned
-     * by the server — any `secret` key in a row is masked to `********` in the
-     * returned rows. A non-list yields an empty list.
+     * `$body['subscriptions']`. Each row arrives as a parsed
+     * {@see WebhookSubscription}: the rail masks any `secret` value to
+     * `********` (secrets are write-only and the server never returns one —
+     * the belt exists for bypassed shapes), and the DTO's {@see Coerce}
+     * boundary neutralises terminal control bytes in every string. A
+     * non-list yields an empty list.
      *
-     * @return PromiseInterface<list<array<string,mixed>>>
+     * @return PromiseInterface<list<WebhookSubscription>>
      */
     public function webhooks(): PromiseInterface
     {
         return $this->api->send('GET', self::WEBHOOKS . '/subscriptions')
-            ->then(/**
-             * @param array<string,mixed> $body
-             * @return list<array<string, mixed>>
-             */
-                static function (array $body): array {
-                    if (!isset($body['subscriptions']) || !is_array($body['subscriptions'])) {
-                        return [];
-                    }
-
-                    /** @var list<array<string, mixed>> $subscriptions */
-                    $subscriptions = $body['subscriptions'];
-
-                    return array_map(
-                        static fn (array $row): array => self::maskKey($row, 'secret'),
-                        $subscriptions,
-                    );
-                }
-            );
+            ->then(static fn (array $body): array => WebhookSubscription::listFromArray(
+                self::mapList(
+                    $body['subscriptions'] ?? null,
+                    static fn (array $row): array => self::maskKey($row, 'secret'),
+                ),
+            ));
     }
 
     /**
@@ -2369,29 +2374,20 @@ final class AdminClient
      * list is read from top-level `$body['providers']`.
      *
      * Each row carries {name, enabled, supports_authentication, live} — there is
-     * NO 'configured' key on the wire. Rows are returned raw and unvalidated
-     * (guard every read; see AdminAuthProvidersScreen for the consuming shape).
+     * NO 'configured' key on the wire. Each row arrives as a parsed
+     * {@see AuthProviderState}: the legacy `live` fallback to
+     * `supports_authentication` resolves at the DTO boundary, and every string
+     * passes the {@see Coerce} terminal-sanitize law. A non-list yields an
+     * empty list.
      *
-     * @return PromiseInterface<list<array<string,mixed>>>
+     * @return PromiseInterface<list<AuthProviderState>>
      */
     public function listAuthProviders(): PromiseInterface
     {
         return $this->api->send('GET', self::AUTH_PROVIDERS)
-            ->then(/**
-             * @param array<string,mixed> $body
-             * @return list<array<string,mixed>>
-             */
-                static function (array $body): array {
-                    if (!isset($body['providers']) || !is_array($body['providers'])) {
-                        return [];
-                    }
-
-                    /** @var list<array<string,mixed>> $providers */
-                    $providers = $body['providers'];
-
-                    return $providers;
-                }
-            );
+            ->then(static fn (array $body): array => AuthProviderState::listFromArray(
+                $body['providers'] ?? null,
+            ));
     }
 
     /**
