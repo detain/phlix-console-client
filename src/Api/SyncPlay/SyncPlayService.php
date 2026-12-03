@@ -112,6 +112,15 @@ final class SyncPlayService
      */
     private ?string $memberId = null;
     private ?string $memberName = null;
+    /**
+     * Room-scoped group access data (S-console-once-07): the plaintext
+     * password the user entered for THIS room, held so every join frame the
+     * connection path produces — the first dial AND every reconnect rung —
+     * replays it. The server gate treats each join as fresh, so a ladder
+     * rejoin without the credential silently degrades a re-attached member
+     * to an refused stranger. Cleared on leave; never outlives the room.
+     */
+    private ?string $groupPassword = null;
     private bool $isHost = false;
 
     /** @var list<SyncPlayUser> */
@@ -435,13 +444,28 @@ final class SyncPlayService
     /**
      * Create a new SyncPlay room.
      *
+     * S-console-once-07: the create legs speaks the server's vocabulary —
+     * {name, password?, memberName?}. The old `is_public` request key never
+     * existed server-side, so a group created through the public/private
+     * toggle was silently created under the server's own rules instead. The
+     * local isPublic LABEL (a view, not a wire field — SyncPlayGroup derives
+     * it from has_password) is now honest: a room created with a password is
+     * the room that is not public.
+     *
+     * @param string|null $password   Plaintext group password; held for the
+     *                                socket join and every reconnect replay
+     * @param string|null $memberName Display name override for the creator
+     *                                (defaults to the service identity)
+     *
      * @return PromiseInterface<SyncPlaySession>
      */
-    public function createRoom(string $name, bool $isPublic = true): PromiseInterface
+    public function createRoom(string $name, ?string $password = null, ?string $memberName = null): PromiseInterface
     {
-        return $this->api->createSyncPlayGroup($name, $isPublic)->then(function (SyncPlaySession $session) use ($name, $isPublic) {
+        $this->groupPassword = $password;
+
+        return $this->api->createSyncPlayGroup($name, $password, $memberName ?? $this->memberName)->then(function (SyncPlaySession $session) use ($name, $password) {
             $this->session = $session;
-            $this->currentRoom = new SyncPlayGroup($session->roomId, $name, $isPublic, 1);
+            $this->currentRoom = new SyncPlayGroup($session->roomId, $name, $password === null || $password === '', 1);
             $this->isHost = true;
             $this->members = [
                 new SyncPlayUser($this->memberId ?? '', $this->memberName ?? 'You', true),
@@ -467,15 +491,23 @@ final class SyncPlayService
      * permanent no-op for joiners, and getCurrentRoom() null after an
      * otherwise successful join. Identity stays session-authoritative
      * (S414: the join ack's group_id); only the label fields borrow the
-     * caller-known row, exactly as createRoom borrows its name/isPublic args.
+     * caller-known row, exactly as createRoom borrows its name and derives its
+     * publicness from the password it actually sent.
      *
      * @param SyncPlayGroup|null $knownRoom the list row the user picked, when the caller has it
+     * @param string|null        $password  Plaintext group password; held for
+     *                                      the socket join and replayed on
+     *                                      every reconnect rung [S-console-once-07]
+     * @param string|null        $memberName Display name override for the
+     *                                      joiner (defaults to the service identity)
      *
      * @return PromiseInterface<SyncPlaySession>
      */
-    public function joinRoom(string $roomId, ?SyncPlayGroup $knownRoom = null): PromiseInterface
+    public function joinRoom(string $roomId, ?SyncPlayGroup $knownRoom = null, ?string $password = null, ?string $memberName = null): PromiseInterface
     {
-        return $this->api->joinSyncPlayGroup($roomId)->then(function (SyncPlaySession $session) use ($knownRoom) {
+        $this->groupPassword = $password;
+
+        return $this->api->joinSyncPlayGroup($roomId, $password, $memberName ?? $this->memberName)->then(function (SyncPlaySession $session) use ($knownRoom) {
             $this->session = $session;
             $this->currentRoom = new SyncPlayGroup(
                 $session->roomId,
@@ -533,6 +565,9 @@ final class SyncPlayService
 
         $this->disconnectWebSocket();
         $this->session = null;
+        // [S-console-once-07] The access hold is room-scoped: a later join of
+        // a different (open) group must never replay this room's password.
+        $this->groupPassword = null;
         $this->currentRoom = null;
         $this->members = [];
         $this->isHost = false;
@@ -733,12 +768,21 @@ final class SyncPlayService
             // Start time sync ping loop
             $this->startTimeSyncPing();
 
-            // Join the group
-            $joinMessage = Framing::frame(Messages::TYPE_GROUP_JOIN, [
+            // Join the group. [S-console-once-07] The held room password rides
+            // every join frame this path produces — first dial or reconnect
+            // rung — because the server gate treats each one as a fresh join;
+            // omitted (not emptied) for open groups, which is the shape the
+            // gate's malformed-digest refusal is written around.
+            $joinPayload = [
                 'group_id' => $session->roomId,
                 'member_id' => $this->memberId ?? '',
                 'member_name' => $this->memberName ?? 'Anonymous',
-            ]);
+            ];
+            if ($this->groupPassword !== null && $this->groupPassword !== '') {
+                $joinPayload['password'] = $this->groupPassword;
+            }
+
+            $joinMessage = Framing::frame(Messages::TYPE_GROUP_JOIN, $joinPayload);
 
             $this->wsConnection?->send($joinMessage);
             $deferred->resolve($session);

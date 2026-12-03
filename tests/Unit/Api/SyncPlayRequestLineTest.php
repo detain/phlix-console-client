@@ -63,9 +63,11 @@ final class SyncPlayRequestLineTest extends TestCase
     {
         $source = file_get_contents(__DIR__ . '/../../../src/Api/ApiClient.php');
 
-        // POST /api/v1/syncplay/groups
+        // POST /api/v1/syncplay/groups — re-anchored at S-console-once-07: the
+        // inline literal body became a built $body (server vocabulary carries
+        // optional password/memberName keys); the ROUTE pin's intent is intact.
         $this->assertStringContainsString(
-            "'POST', '/api/v1/syncplay/groups', [], [",
+            "'POST', '/api/v1/syncplay/groups', [], \$body",
             $source,
             'createSyncPlayGroup() must POST to /api/v1/syncplay/groups'
         );

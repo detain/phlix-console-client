@@ -1313,14 +1313,33 @@ final class ApiClient
     /**
      * Create a new SyncPlay room.
      *
+     * Server vocabulary (SyncPlayController createGroup, re-verified at
+     * dispatch): the body is {name, password?, memberName?}. There is NO
+     * `is_public` key in the create vocabulary — the pre-cure console POSTed
+     * exactly that phantom and zero real access keys, so a group the user
+     * believed private was created wide open (finding phlix-console-once-024).
+     * Absent-or-null access data is OMITTED, not sent empty: the server type-
+     * checks each value and its gate reads a present-but-empty digest as a
+     * refusal, while an omitted key takes the honest default (open group,
+     * memberName 'Host').
+     *
+     * @param string|null $password   Plaintext group password (the server's
+     *                                admitted legacy shape; it hashes it)
+     * @param string|null $memberName Display name for the creating member
+     *
      * @return PromiseInterface<SyncPlaySession>
      */
-    public function createSyncPlayGroup(string $name, bool $isPublic = true): PromiseInterface
+    public function createSyncPlayGroup(string $name, ?string $password = null, ?string $memberName = null): PromiseInterface
     {
-        return $this->authed('POST', '/api/v1/syncplay/groups', [], [
-            'name' => $name,
-            'is_public' => $isPublic,
-        ])->then(fn (array $data): SyncPlaySession => SyncPlaySession::fromArray($data, $this->baseUrl()));
+        $body = ['name' => $name];
+        if ($password !== null && $password !== '') {
+            $body['password'] = $password;
+        }
+        if ($memberName !== null && $memberName !== '') {
+            $body['memberName'] = $memberName;
+        }
+
+        return $this->authed('POST', '/api/v1/syncplay/groups', [], $body)->then(fn (array $data): SyncPlaySession => SyncPlaySession::fromArray($data, $this->baseUrl()));
     }
 
     /**
@@ -1348,11 +1367,31 @@ final class ApiClient
     /**
      * Join an existing SyncPlay room.
      *
+     * Server vocabulary (SyncPlayController joinGroup, re-verified at
+     * dispatch): the body is {password?, memberName?}. The pre-cure console
+     * POSTed this route with NO body at all, so a password-protected group
+     * could never be entered over REST (finding phlix-console-once-024).
+     * With no access data the request keeps its original byte shape: body
+     * null (empty payload, no content-type), which the server reads as the
+     * open-group join.
+     *
+     * @param string|null $password   Plaintext group password (server-admitted
+     *                                legacy shape)
+     * @param string|null $memberName Display name (server default 'Guest')
+     *
      * @return PromiseInterface<SyncPlaySession>
      */
-    public function joinSyncPlayGroup(string $roomId): PromiseInterface
+    public function joinSyncPlayGroup(string $roomId, ?string $password = null, ?string $memberName = null): PromiseInterface
     {
-        return $this->authed('POST', '/api/v1/syncplay/groups/' . rawurlencode($roomId) . '/join')
+        $body = [];
+        if ($password !== null && $password !== '') {
+            $body['password'] = $password;
+        }
+        if ($memberName !== null && $memberName !== '') {
+            $body['memberName'] = $memberName;
+        }
+
+        return $this->authed('POST', '/api/v1/syncplay/groups/' . rawurlencode($roomId) . '/join', [], $body === [] ? null : $body)
             ->then(fn (array $data): SyncPlaySession => SyncPlaySession::fromArray($data, $this->baseUrl()));
     }
 

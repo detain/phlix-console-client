@@ -2524,9 +2524,13 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
                 $isPublic = $modalAfterSelect->isPublic();
                 $next->syncPlayModal = $modalAfterSelect->joining();
 
-                // Return a Cmd::promise that resolves to SyncPlayJoinedMsg or SyncPlayFailedMsg
+                // [S-console-once-07] The wire carries no is_public — the
+                // server's create vocabulary is {name, password?, memberName?}
+                // and the modal collects no password yet, so this creates the
+                // (open) group the server actually gets asked for; the local
+                // isPublic label below stays a view, not a wire field.
                 $createCmd = Cmd::promise(
-                    fn (): PromiseInterface => $this->api->createSyncPlayGroup($roomName, $isPublic)->then(
+                    fn (): PromiseInterface => $this->api->createSyncPlayGroup($roomName)->then(
                         static function ($session) use ($roomName, $isPublic): Msg {
                             return new SyncPlayJoinedMsg(new SyncPlayGroup(
                                 $session->roomId,
