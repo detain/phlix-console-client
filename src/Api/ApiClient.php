@@ -1419,6 +1419,30 @@ final class ApiClient
     }
 
     /**
+     * Read the playback-relevant subset of the user's persisted settings:
+     * `subtitle_mode` (server vocabulary: 'always' / 'only_foreign' / 'none')
+     * plus the preferred audio and subtitle language tags. The server answers
+     * `GET /api/v1/users/me/settings` with the settings map wrapped in a
+     * `settings` envelope; a shape without the envelope degrades to the bare
+     * body, and absent keys land as nulls — the caller's nothing-to-honor
+     * arm. [phlix-console-once-031, S-console-once-24]
+     *
+     * @return PromiseInterface<array<string,string|null>>
+     */
+    public function getPlaybackPreferences(): PromiseInterface
+    {
+        return $this->getUserSettings()->then(static function (array $body): array {
+            $settings = Coerce::map($body['settings'] ?? $body);
+
+            return [
+                'subtitle_mode' => Coerce::nstr($settings['subtitle_mode'] ?? null),
+                'preferred_audio_language' => Coerce::nstr($settings['preferred_audio_language'] ?? null),
+                'preferred_subtitle_language' => Coerce::nstr($settings['preferred_subtitle_language'] ?? null),
+            ];
+        });
+    }
+
+    /**
      * Persist a full or partial settings map to the server.
      *
      * @param array<string, mixed> $settings

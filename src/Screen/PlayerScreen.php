@@ -38,6 +38,7 @@ use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\OpenRecommendationsMsg;
 use Phlix\Console\Msg\PlayNextMsg;
 use Phlix\Console\Msg\PlaybackMarkersLoadedMsg;
+use Phlix\Console\Msg\PlaybackPrefsLoadedMsg;
 use Phlix\Console\Msg\PlayerPrepareFailedMsg;
 use Phlix\Console\Msg\PlayerReadyMsg;
 use Phlix\Console\Msg\ProgressTickMsg;
@@ -271,6 +272,15 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
      * pre-highlight — never write-only (finding phlix-console-playback-005).
      */
     private ?string $selectedSubtitleTrack = null;
+    /**
+     * The server playback preferences (subtitle_mode + preferred languages),
+     * or null until the settings round-trip settles [S-console-once-24].
+     *
+     * @var array<string,string|null>|null
+     */
+    private ?array $playbackPrefs = null;
+    /** True once the start-of-playback caption policy has been evaluated. */
+    private bool $captionPolicyDecided = false;
     /** The open audio track picker overlay, or null when closed. */
     private ?AudioTrackList $audioTrackMenu = null;
     /** The open subtitle track picker overlay, or null when closed. */
@@ -463,7 +473,6 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         if ($siblings !== null) {
             $cmds[] = $siblings;
         }
-
         return Cmd::batch(...$cmds);
     }
 
@@ -540,7 +549,17 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
             $next->audioTracks = $msg->audioTracks;
             $next->subtitleTracks = $msg->subtitleTracks;
 
-            return [$next, null];
+            // Trigger the server-policy fetch once subtitle tracks are known;
+            // with none advertised the policy is a guaranteed no-op, so never
+            // spend a request on it — absent preferences keep today's
+            // behavior [phlix-console-once-031, S-console-once-24].
+            return [$next, $msg->subtitleTracks === [] ? null : $this->fetchPlaybackPrefsCmd()];
+        }
+        if ($msg instanceof PlaybackPrefsLoadedMsg) {
+            $next = clone $this;
+            $next->playbackPrefs = $msg->prefs;
+
+            return $this->armCaptionsFromPrefs($next);
         }
         if ($msg instanceof TrickplayLoadedMsg) {
             $next = clone $this;
@@ -1212,7 +1231,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
             function (array $tracks) use ($id, $selected): PromiseInterface {
                 $track = $selected !== null
                     ? $this->joinRailTrack($this->menuTrackById($selected), $tracks)
-                    : $this->pickDefaultTrack($tracks);
+                    : $this->pickPreferredTrack($tracks);
                 if ($track === null) {
                     return resolve(new SubtitleVttLoadedMsg(null));
                 }
@@ -1310,6 +1329,131 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         }
 
         return $tracks[0] ?? null;
+    }
+
+    /**
+     * Fetch the server playback preferences (subtitle_mode + preferred
+     * audio/subtitle languages) from the user settings [S-console-once-24].
+     * Non-fatal like the markers fetch: a failure (other than an auth
+     * expiry) settles as a null Msg, leaving the player on its legacy
+     * captions-off start and default-track pick [phlix-console-once-031].
+     */
+    private function fetchPlaybackPrefsCmd(): \Closure
+    {
+        return Cmd::promise(fn (): PromiseInterface => $this->api->getPlaybackPreferences()->then(
+            static fn (array $prefs): Msg => new PlaybackPrefsLoadedMsg($prefs),
+            static fn (\Throwable $e): ?Msg => $e instanceof AuthError
+                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
+                : null,
+        ));
+    }
+
+    /**
+     * One-shot start-of-playback caption policy [S-console-once-24]: once BOTH
+     * the server preferences and the menu subtitle list are known, arm captions
+     * when `subtitle_mode` says so. Server-side the settings vocabulary
+     * defaults to 'only_foreign' (WebPortalRouter); the console arms on 'on'
+     * and the tolerant synonym 'always', arms conditionally on 'only_foreign'
+     * (see below), and starts disabled on 'off' / 'none' / unknown / absent —
+     * exactly like absent preferences.
+     *
+     * Guards: a user who already toggled `c` before the preferences settled
+     * owns the decision (the shared captionsFetched latch keeps the policy
+     * from overriding or double-fetching), and with no advertised subtitle
+     * tracks there is nothing to arm — the honest no-op, never a guess.
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function armCaptionsFromPrefs(self $s): array
+    {
+        if ($s->captionPolicyDecided || $s->captionsFetched || $s->playbackPrefs === null || $s->subtitleTracks === []) {
+            return [$s, null];
+        }
+        $s->captionPolicyDecided = true;
+
+        $mode = $s->playbackPrefs['subtitle_mode'] ?? null;
+        $enable = $mode === 'on' || $mode === 'always'
+            || ($mode === 'only_foreign' && $s->primaryAudioLooksForeign());
+        if (!$enable) {
+            return [$s, null];
+        }
+
+        $s->captionsFetched = true;
+        $s->captionsOn = true;
+
+        return [$s, $s->fetchCaptionsCmd()];
+    }
+
+    /**
+     * 'only_foreign' read: no advertised audio track matches the preferred
+     * audio language ({@see languageMatches()} owns the tag rules). A blank
+     * preference or an empty track list → honest false: content is never
+     * classified as foreign on a guess.
+     */
+    private function primaryAudioLooksForeign(): bool
+    {
+        $preferred = strtolower(trim((string) ($this->playbackPrefs['preferred_audio_language'] ?? '')));
+        if ($preferred === '' || $this->audioTracks === []) {
+            return false;
+        }
+        foreach ($this->audioTracks as $track) {
+            if (self::languageMatches($preferred, $track->language)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * BCP-47 language match: primary-subtag compare after case/whitespace
+     * folding ('pt-BR' folds to 'pt'), plus the 2-/3-letter ISO bridge the
+     * rails mix ('en' ~ 'eng', 'ja' ~ 'jpn'). The unknown sentinels
+     * 'und'/'mis' never match either side — an unspecified language is never
+     * guessed to be the preferred one [phlix-console-once-031].
+     */
+    private static function languageMatches(string $preferred, ?string $language): bool
+    {
+        $base = static function (string $tag): string {
+            $tag = strtolower(trim($tag));
+            $dash = strpos($tag, '-');
+
+            return $dash === false ? $tag : substr($tag, 0, $dash);
+        };
+        $a = $base($preferred);
+        $b = $base((string) $language);
+        if ($a === '' || $b === '' || $a === 'und' || $b === 'und' || $a === 'mis' || $b === 'mis') {
+            return false;
+        }
+        if ($a === $b) {
+            return true;
+        }
+
+        return (strlen($a) === 2 && str_starts_with($b, $a))
+            || (strlen($b) === 2 && str_starts_with($a, $b));
+    }
+
+    /**
+     * Default-track pick with the server's preferred subtitle language honored
+     * [phlix-console-once-031, S-console-once-24]: a {@see languageMatches()}
+     * hit on the preference wins, then the rail's own default flag, then the
+     * first row. With no preference stored the pick is exactly the legacy
+     * {@see pickDefaultTrack()} behavior.
+     *
+     * @param list<SubtitleTrack> $tracks
+     */
+    private function pickPreferredTrack(array $tracks): ?SubtitleTrack
+    {
+        $preferred = strtolower(trim((string) ($this->playbackPrefs['preferred_subtitle_language'] ?? '')));
+        if ($preferred !== '') {
+            foreach ($tracks as $track) {
+                if (self::languageMatches($preferred, $track->language)) {
+                    return $track;
+                }
+            }
+        }
+
+        return $this->pickDefaultTrack($tracks);
     }
 
     // ---- progress reporting --------------------------------------------

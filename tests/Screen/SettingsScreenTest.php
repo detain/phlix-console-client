@@ -4,19 +4,25 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\Screen;
 
+use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\AuthUser;
 use Phlix\Console\Config\Config;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\OpenServersMsg;
+use Phlix\Console\Msg\PlaybackPrefsLoadedMsg;
 use Phlix\Console\Msg\RequestLogoutMsg;
 use Phlix\Console\Msg\SettingsSavedMsg;
 use Phlix\Console\Screen\SettingsScreen;
 use Phlix\Console\Screen\Themed;
 use Phlix\Console\Store\AuthStore;
+use Phlix\Console\Tests\Api\FakeTransport;
 use Phlix\Console\Ui\Theme;
 use PHPUnit\Framework\TestCase;
+use SugarCraft\Core\AsyncCmd;
+use SugarCraft\Core\BatchMsg;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Model;
+use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\QuitMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
@@ -382,5 +388,107 @@ final class SettingsScreenTest extends TestCase
         [, $cmd] = $rested->update(new KeyMsg(KeyType::Char, 'L'));
         self::assertInstanceOf(\Closure::class, $cmd);
         self::assertInstanceOf(RequestLogoutMsg::class, $cmd(), 'at rest the advertised uppercase shortcut stays live');
+    }
+
+    /**
+     * Resolve an init Cmd the way the App driver does: a BatchMsg explodes
+     * into its children, an AsyncCmd's promise is drained. FakeTransport
+     * resolves synchronously, so no Loop::run is needed to settle it.
+     */
+    private function settleInit(?\Closure $cmd): ?Msg
+    {
+        if ($cmd === null) {
+            return null;
+        }
+
+        $result = $cmd();
+
+        if ($result instanceof BatchMsg) {
+            foreach ($result->cmds as $child) {
+                $msg = $this->settleInit($child instanceof \Closure ? $child : null);
+
+                if ($msg !== null) {
+                    return $msg;
+                }
+            }
+
+            return null;
+        }
+
+        if ($result instanceof AsyncCmd) {
+            $settled = null;
+            $result->promise->then(static function (mixed $value) use (&$settled): void {
+                $settled = $value instanceof Msg ? $value : null;
+            });
+
+            return $settled;
+        }
+
+        return $result instanceof Msg ? $result : null;
+    }
+
+    public function testServerPlaybackPrefsRenderAsReadOnlyRowsWhenPresent(): void
+    {
+        // The Settings screen DISCLOSES the server's playback rows the same
+        // way it discloses the server line — read-only text, never editors
+        // [phlix-console-once-031, S-console-once-24].
+        $plain = SettingsScreen::create($this->makeAuthStore(), $this->makeConfig('Daylight', 8));
+        self::assertStringNotContainsString(
+            'Server playback preferences',
+            $plain->view(),
+            'an unwired screen with no prefs discloses nothing it does not have'
+        );
+
+        $shown = new SettingsScreen(
+            $plain->form,
+            'Daylight',
+            8,
+            $this->makeAuthStore(),
+            $this->makeConfig('Daylight', 8),
+            null,
+            80,
+            24,
+            ['subtitle_mode' => 'only_foreign', 'preferred_audio_language' => 'en', 'preferred_subtitle_language' => 'es']
+        );
+        $view = $shown->view();
+
+        self::assertStringContainsString('Server playback preferences', $view, 'the heading names the block');
+        self::assertStringContainsString('Subtitle mode: only_foreign', $view);
+        self::assertStringContainsString('Preferred audio: en', $view);
+        self::assertStringContainsString('Preferred subtitles: es', $view);
+    }
+
+    public function testWiredApiClientFetchesPlaybackPreferencesOnInit(): void
+    {
+        // With the App-wired api, opening Settings performs ONE prefs read
+        // and the resolved values feed the disclosure rows [S-console-once-24].
+        $transport = (new FakeTransport())->json(200, $this->playbackPrefsBody('on', 'en', 'ja'));
+        $screen = SettingsScreen::create(
+            $this->makeAuthStore(),
+            $this->makeConfig('Daylight', 8),
+            api: new ApiClient('https://srv', $transport)
+        );
+
+        $msg = $this->settleInit($screen->init());
+        self::assertInstanceOf(PlaybackPrefsLoadedMsg::class, $msg, 'the init Cmd resolves to the prefs Msg');
+
+        [$settled] = $screen->update($msg);
+        $view = $settled->view();
+
+        self::assertStringContainsString('Subtitle mode: on', $view);
+        self::assertStringContainsString('Preferred subtitles: ja', $view);
+        self::assertSame(1, $transport->requestCount(), 'opening Settings reads the prefs exactly once');
+    }
+
+    /**
+     * @return array<string,mixed>
+     */
+    private function playbackPrefsBody(string $mode, string $audio, string $subtitle): array
+    {
+        return ['settings' => [
+            'subtitle_mode' => $mode,
+            'preferred_audio_language' => $audio,
+            'preferred_subtitle_language' => $subtitle,
+        ]];
     }
 }

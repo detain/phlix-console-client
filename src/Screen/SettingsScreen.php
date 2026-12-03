@@ -9,15 +9,18 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
+use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Config\Config;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\OpenServersMsg;
+use Phlix\Console\Msg\PlaybackPrefsLoadedMsg;
 use Phlix\Console\Msg\RequestLogoutMsg;
 use Phlix\Console\Msg\SettingsSavedMsg;
 use Phlix\Console\Store\AuthStore;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\Theme;
+use React\Promise\PromiseInterface;
 use SugarCraft\Core\Cmd;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Model;
@@ -41,6 +44,9 @@ use SugarCraft\Forms\Form;
  * and substitutes its own navigation intent so the app doesn't exit. A blank /
  * unknown theme falls back to the current one; a non-numeric or out-of-range
  * interval re-prompts with an inline error (the form is rebuilt, keeping editing).
+ * When the App wires an {@see ApiClient}, init() additionally fetches the
+ * server's playback preferences and the frame surfaces them read-only
+ * [phlix-console-once-031, S-console-once-24].
  */
 final class SettingsScreen implements Model, Themed, HostsTextInput
 {
@@ -60,10 +66,13 @@ final class SettingsScreen implements Model, Themed, HostsTextInput
         public readonly ?string $error = null,
         public readonly int $cols = 80,
         public readonly int $rows = 24,
+        /** @var array<string,string|null>|null */
+        public readonly ?array $playbackPrefs = null,
+        public readonly ?ApiClient $api = null,
     ) {
     }
 
-    public static function create(?AuthStore $authStore, Config $config, int $cols = 80, int $rows = 24): self
+    public static function create(?AuthStore $authStore, Config $config, int $cols = 80, int $rows = 24, ?ApiClient $api = null): self
     {
         // The Select offers DISPLAY names, but config->theme may hold a canonical
         // wire id ('midnight' — server-synced), a legacy display name, or a fossil
@@ -81,6 +90,8 @@ final class SettingsScreen implements Model, Themed, HostsTextInput
             null,
             $cols,
             $rows,
+            null,
+            $api,
         );
     }
 
@@ -99,11 +110,43 @@ final class SettingsScreen implements Model, Themed, HostsTextInput
 
     public function init(): ?\Closure
     {
-        return $this->form->init();
+        $cmds = [];
+        $formCmd = $this->form->init();
+        if ($formCmd !== null) {
+            $cmds[] = $formCmd;
+        }
+        // The App-wired client lets the frame disclose the server's playback
+        // preferences read-only; a failing fetch settles to nothing [S-console-once-24].
+        if ($this->api !== null) {
+            $cmds[] = Cmd::promise(fn (): PromiseInterface => $this->api->getPlaybackPreferences()->then(
+                static fn (array $prefs): Msg => new PlaybackPrefsLoadedMsg($prefs),
+                static fn (\Throwable $failure): ?Msg => null,
+            ));
+        }
+        if ($cmds === []) {
+            return null;
+        }
+
+        return count($cmds) === 1 ? $cmds[0] : Cmd::batch(...$cmds);
     }
 
     public function update(Msg $msg): array
     {
+        if ($msg instanceof PlaybackPrefsLoadedMsg) {
+            return [new self(
+                $this->form,
+                $this->currentTheme,
+                $this->currentInterval,
+                $this->authStore,
+                $this->config,
+                $this->error,
+                $this->cols,
+                $this->rows,
+                $msg->prefs,
+                $this->api,
+            ), null];
+        }
+
         if ($msg instanceof WindowSizeMsg) {
             return [new self(
                 $this->form,
@@ -114,6 +157,8 @@ final class SettingsScreen implements Model, Themed, HostsTextInput
                 $this->error,
                 $msg->cols,
                 $msg->rows,
+                $this->playbackPrefs,
+                $this->api,
             ), null];
         }
 
@@ -160,18 +205,18 @@ final class SettingsScreen implements Model, Themed, HostsTextInput
                 $fresh = self::buildForm($themeName, $this->currentInterval);
 
                 return [
-                    new self($fresh, $themeName, $this->currentInterval, $this->authStore, $this->config, 'Enter a slideshow interval between 1 and 300 seconds.', $this->cols, $this->rows),
+                    new self($fresh, $themeName, $this->currentInterval, $this->authStore, $this->config, 'Enter a slideshow interval between 1 and 300 seconds.', $this->cols, $this->rows, $this->playbackPrefs, $this->api),
                     $fresh->init(),
                 ];
             }
 
             return [
-                new self($form, $themeName, $interval, $this->authStore, $this->config, null, $this->cols, $this->rows),
+                new self($form, $themeName, $interval, $this->authStore, $this->config, null, $this->cols, $this->rows, $this->playbackPrefs, $this->api),
                 Cmd::send(new SettingsSavedMsg($themeName, $interval)),
             ];
         }
 
-        return [new self($form, $this->currentTheme, $this->currentInterval, $this->authStore, $this->config, $this->error, $this->cols, $this->rows), $cmd];
+        return [new self($form, $this->currentTheme, $this->currentInterval, $this->authStore, $this->config, $this->error, $this->cols, $this->rows, $this->playbackPrefs, $this->api), $cmd];
     }
 
     /**
@@ -202,6 +247,30 @@ final class SettingsScreen implements Model, Themed, HostsTextInput
             $lines[] = '  ' . Lang::t('settings.server_line', ['url' => $activeServer->url]);
         }
         $lines[] = '';
+
+        // Server playback preferences (S-console-once-24) — read-only rows;
+        // the editable form below stays the local one. Absent/empty prefs
+        // render nothing, exactly the historic frame.
+        if ($this->playbackPrefs !== null) {
+            $prefRows = [];
+            foreach ([
+                ['settings.playback_mode', 'subtitle_mode', 'mode'],
+                ['settings.playback_audio', 'preferred_audio_language', 'audio'],
+                ['settings.playback_subtitle', 'preferred_subtitle_language', 'subtitle'],
+            ] as [$key, $pref, $param]) {
+                $value = $this->playbackPrefs[$pref] ?? null;
+                if ($value !== null && $value !== '') {
+                    $prefRows[] = '  ' . Lang::t($key, [$param => $value]);
+                }
+            }
+            if ($prefRows !== []) {
+                $lines[] = Lang::t('settings.playback_heading');
+                foreach ($prefRows as $row) {
+                    $lines[] = $row;
+                }
+                $lines[] = '';
+            }
+        }
 
         if ($this->error !== null) {
             $lines[] = '  ' . Chrome::errorLine($this->error, $this->cols, $this->theme());

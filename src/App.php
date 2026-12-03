@@ -2322,6 +2322,7 @@ final class App implements Model
             $this->config,
             $this->cols,
             $this->rows,
+            api: $this->api,
         );
 
         return [$this->push(Route::Settings, $screen), $screen->init()];

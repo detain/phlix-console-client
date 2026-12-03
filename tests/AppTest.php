@@ -2562,9 +2562,11 @@ final class AppTest extends TestCase
         self::assertSame('Daylight', $screen->currentTheme);
         self::assertSame(9, $screen->currentInterval);
         self::assertSame('9', $screen->form->getString('slideshow'), 'the interval pre-fills the form');
-        // The App returns the form's focus Cmd on push; a Select-focused form has
-        // no cursor-blink Cmd, so it is null here (the push still happened).
-        self::assertSame($screen->init(), $cmd, 'the App threads the settings form init Cmd');
+        // With the App-wired playback-prefs fetch (S-console-once-24) the
+        // settings init is now a real Cmd, not the Select-focus null — a
+        // fresh closure per call, so identity compare is out; the threaded
+        // Cmd presence is what stays pinned here.
+        self::assertInstanceOf(\Closure::class, $cmd, 'the App threads the settings init Cmd');
     }
 
     public function testSettingsSavedAppliesTheThemeLivePersistsAndPopsBack(): void

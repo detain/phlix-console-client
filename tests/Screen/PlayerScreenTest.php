@@ -220,6 +220,61 @@ final class PlayerScreenTest extends TestCase
         ];
     }
 
+    /**
+     * The server's /api/v1/users/me/settings payload for the playback rows
+     * (users/me/settings shape as served; Coerce drops a non-array settings
+     * to the empty map, which is what the (object)[] dataset probes)
+     * [phlix-console-once-031, S-console-once-24].
+     *
+     * @param array<string,mixed> $overrides
+     *
+     * @return array<string,mixed>
+     */
+    private function playbackPrefs(array $overrides = []): array
+    {
+        return ['settings' => array_merge([
+            'subtitle_mode' => 'off',
+            'preferred_audio_language' => 'en',
+            'preferred_subtitle_language' => 'en',
+        ], $overrides)];
+    }
+
+    /**
+     * The ready() walk, except update()-armed Cmds are EXECUTED (PlayerReadyMsg's
+     * resume-prompt Cmd stays skipped): the playback preferences ride that path,
+     * armed off the AudioTracksLoadedMsg after the playback response
+     * [phlix-console-once-031, S-console-once-24].
+     */
+    private function readyWithPrefsDrill(FakeTransport $transport): PlayerScreen
+    {
+        [$screen] = $this->screen(transport: $transport);
+        $armed = [];
+        $cur = $screen;
+
+        foreach ($this->runBatch($screen->init()) as $msg) {
+            [$cur, $cmd] = $cur->update($msg);
+
+            if ($cmd !== null && !$msg instanceof PlayerReadyMsg) {
+                $armed[] = $cmd;
+            }
+        }
+
+        // Chained arms (prefs → auto-fetched captions) grow the queue as they run.
+        for ($i = 0; $i < count($armed); ++$i) {
+            foreach ($this->runBatch($armed[$i]) as $msg) {
+                [$cur, $cmd] = $cur->update($msg);
+
+                if ($cmd !== null) {
+                    $armed[] = $cmd;
+                }
+            }
+        }
+
+        self::assertTrue($cur->isReady(), 'the prefs drill reaches the ready player');
+
+        return $cur;
+    }
+
     /** A single continue-watching row for $id at $positionTicks / $durationTicks. */
     private function watchedRow(string $id, int $positionTicks, int $durationTicks): array
     {
@@ -3013,5 +3068,159 @@ final class PlayerScreenTest extends TestCase
 
         [$tls] = $this->screen(streamUrl: 'https://cdn.srv/media/m1/stream?sig=1');
         self::assertSame('https://cdn.srv/media/m1/stream?sig=1', $this->streamUrlOf($tls), 'https is an allow-listed media scheme');
+    }
+
+    // ------------------------------------------------------------------
+    // Server playback preferences in the player [phlix-console-once-031,
+    // S-console-once-24]: subtitle_mode auto-arms captions off the rails;
+    // preferred_subtitle_language biases the default pick.
+    // ------------------------------------------------------------------
+
+    public function testPlaybackPrefsSubtitleModeOnAutoStartsCaptions(): void
+    {
+        // subtitle_mode=on: the player turns captions on itself, and the
+        // preferred es language beats the rail's default en row.
+        $transport = (new FakeTransport())
+            ->json(200, $this->markersResponse())
+            ->json(200, $this->continueWatching())
+            ->json(200, $this->playbackResponse(subtitleTracks: $this->subtitleTracksPayload()))
+            ->json(200, $this->playbackPrefs(['subtitle_mode' => 'on', 'preferred_subtitle_language' => 'es']))
+            ->json(200, ['tracks' => [
+                ['index' => 0, 'language' => 'en', 'label' => 'English', 'default' => true, 'codec' => 'subrip'],
+                ['index' => 1, 'language' => 'es', 'label' => 'Español', 'default' => false, 'codec' => 'webvtt'],
+            ]])
+            ->raw(200, "WEBVTT\n\n00:00:00.000 --> 00:00:20.000\nPreferred cue text\n");
+        $ready = $this->readyWithPrefsDrill($transport);
+
+        self::assertTrue($ready->captionsOn(), 'subtitle_mode=on starts captions without a manual c');
+        self::assertStringContainsString('Preferred cue text', $ready->view(), 'the cues of the preferred row render');
+        self::assertStringEndsWith('/subtitles/1', $transport->requestAt(5)['url'], 'the preferred es row wins over the default en row');
+        self::assertSame(6, $transport->requestCount(), 'markers + resume + playback + prefs + rail + vtt');
+    }
+
+    public function testPlaybackPrefsSubtitleModeOffNeverAutoStartsCaptions(): void
+    {
+        // subtitle_mode=off: captions stay off until the user presses c; the
+        // preferred-language bias still guides the manual default pick.
+        $transport = (new FakeTransport())
+            ->json(200, $this->markersResponse())
+            ->json(200, $this->continueWatching())
+            ->json(200, $this->playbackResponse(subtitleTracks: $this->subtitleTracksPayload()))
+            ->json(200, $this->playbackPrefs(['subtitle_mode' => 'off', 'preferred_subtitle_language' => 'es']));
+        $ready = $this->readyWithPrefsDrill($transport);
+
+        self::assertFalse($ready->captionsOn(), 'subtitle_mode=off starts captions disabled');
+        self::assertSame(4, $transport->requestCount(), 'the prefs ride in but arm nothing further');
+
+        $transport
+            ->json(200, ['tracks' => [
+                ['index' => 0, 'language' => 'en', 'label' => 'English', 'default' => true, 'codec' => 'subrip'],
+                ['index' => 1, 'language' => 'es', 'label' => 'Español', 'default' => false, 'codec' => 'webvtt'],
+            ]])
+            ->raw(200, "WEBVTT\n\n00:00:00.000 --> 00:00:20.000\nManual cue text\n");
+        [$on, $cmd] = $ready->update(new KeyMsg(KeyType::Char, 'c'));
+        self::assertNotNull($cmd, 'the manual toggle still dispatches the caption fetch');
+
+        foreach ($this->runBatch($cmd) as $msg) {
+            [$on] = $on->update($msg);
+        }
+
+        self::assertTrue($on->captionsOn(), 'a manual c turns captions on');
+        self::assertStringContainsString('Manual cue text', $on->view());
+        self::assertStringEndsWith('/subtitles/1', $transport->requestAt(5)['url'], 'the preferred language guides the manual default pick too');
+    }
+
+    public function testPlaybackPrefsOnlyForeignStartsCaptionsWhenAudioIsNotThePreferredLanguage(): void
+    {
+        // subtitle_mode=only_foreign: the audio row is Japanese while the
+        // preferred audio language is English — the captions are "foreign"
+        // (needed), so captions auto-start.
+        $foreignAudio = [
+            ['id' => 'as1', 'index' => 0, 'stream_index' => 1, 'codec' => 'eac3', 'language' => 'ja', 'channels' => 6, 'bitrate' => 640000, 'title' => null, 'default' => true],
+        ];
+        $transport = (new FakeTransport())
+            ->json(200, $this->markersResponse())
+            ->json(200, $this->continueWatching())
+            ->json(200, $this->playbackResponse(audioTracks: $foreignAudio, subtitleTracks: $this->subtitleTracksPayload()))
+            ->json(200, $this->playbackPrefs(['subtitle_mode' => 'only_foreign', 'preferred_audio_language' => 'en']))
+            ->json(200, ['tracks' => [
+                ['index' => 0, 'language' => 'en', 'label' => 'English', 'default' => true, 'codec' => 'subrip'],
+            ]])
+            ->raw(200, "WEBVTT\n\n00:00:00.000 --> 00:00:20.000\nForeign cue text\n");
+        $ready = $this->readyWithPrefsDrill($transport);
+
+        self::assertTrue($ready->captionsOn(), 'foreign-language audio auto-starts captions under only_foreign');
+        self::assertStringContainsString('Foreign cue text', $ready->view());
+    }
+
+    public function testPlaybackPrefsOnlyForeignStaysQuietWhenAudioMatchesThePreferredLanguage(): void
+    {
+        // subtitle_mode=only_foreign + English audio (the default row) for an
+        // English listener: nothing to caption over, so captions stay off.
+        $transport = (new FakeTransport())
+            ->json(200, $this->markersResponse())
+            ->json(200, $this->continueWatching())
+            ->json(200, $this->playbackResponse(audioTracks: $this->audioTracksPayload(), subtitleTracks: $this->subtitleTracksPayload()))
+            ->json(200, $this->playbackPrefs(['subtitle_mode' => 'only_foreign', 'preferred_audio_language' => 'en']));
+        $ready = $this->readyWithPrefsDrill($transport);
+
+        self::assertFalse($ready->captionsOn(), 'same-language audio never auto-starts captions under only_foreign');
+        self::assertSame(4, $transport->requestCount(), 'no rail or vtt was armed');
+    }
+
+    public function testPlaybackPrefsFailedFetchKeepsTodayFallback(): void
+    {
+        // A failed prefs round-trip must be INDISTINGUISHABLE from no prefs at
+        // all: no auto-arm, no bias, the historic default rail row is picked.
+        $transport = (new FakeTransport())
+            ->json(200, $this->markersResponse())
+            ->json(200, $this->continueWatching())
+            ->json(200, $this->playbackResponse(subtitleTracks: $this->subtitleTracksPayload()))
+            ->fail(new \RuntimeException('boom'));
+        $ready = $this->readyWithPrefsDrill($transport);
+
+        self::assertFalse($ready->captionsOn(), 'a failed prefs fetch auto-starts nothing');
+
+        $transport
+            ->json(200, ['tracks' => [
+                ['index' => 0, 'language' => 'en', 'label' => 'English', 'default' => true, 'codec' => 'subrip'],
+                ['index' => 1, 'language' => 'es', 'label' => 'Español', 'default' => false, 'codec' => 'webvtt'],
+            ]])
+            ->raw(200, "WEBVTT\n\n00:00:00.000 --> 00:00:20.000\nLegacy cue text\n");
+        [$on, $cmd] = $ready->update(new KeyMsg(KeyType::Char, 'c'));
+
+        foreach ($this->runBatch($cmd) as $msg) {
+            [$on] = $on->update($msg);
+        }
+
+        self::assertStringEndsWith('/subtitles/0', $transport->requestAt(5)['url'], 'absent prefs keep the default-row choice');
+    }
+
+    public function testPlaybackPrefsEmptySettingsMapKeepsTodayFallback(): void
+    {
+        // An empty settings map (nothing stored yet) is the honest
+        // nothing-to-honor case: today's fallback must stand unchanged.
+        $transport = (new FakeTransport())
+            ->json(200, $this->markersResponse())
+            ->json(200, $this->continueWatching())
+            ->json(200, $this->playbackResponse(subtitleTracks: $this->subtitleTracksPayload()))
+            ->json(200, ['settings' => (object) []]);
+        $ready = $this->readyWithPrefsDrill($transport);
+
+        self::assertFalse($ready->captionsOn(), 'an empty settings map auto-starts nothing');
+
+        $transport
+            ->json(200, ['tracks' => [
+                ['index' => 0, 'language' => 'en', 'label' => 'English', 'default' => true, 'codec' => 'subrip'],
+                ['index' => 1, 'language' => 'es', 'label' => 'Español', 'default' => false, 'codec' => 'webvtt'],
+            ]])
+            ->raw(200, "WEBVTT\n\n00:00:00.000 --> 00:00:20.000\nLegacy cue text\n");
+        [$on, $cmd] = $ready->update(new KeyMsg(KeyType::Char, 'c'));
+
+        foreach ($this->runBatch($cmd) as $msg) {
+            [$on] = $on->update($msg);
+        }
+
+        self::assertStringEndsWith('/subtitles/0', $transport->requestAt(5)['url'], 'absent prefs keep the default-row choice');
     }
 }
