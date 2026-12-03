@@ -82,11 +82,9 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
     {
         return Cmd::promise(fn (): \React\Promise\PromiseInterface => $this->admin->listAuthProviders()
             ->then(
-                // AdminAuthProvidersLoadedMsg still declares the pre-raw phantom row
-                // shape {name, enabled, configured}; the server's rows arrive RAW
-                // (no 'configured' key exists) and are guard-read here, so the honest
-                // AdminClient passthrough type must not be relied to satisfy it.
-                /** @phpstan-ignore-next-line argument.type */
+                // The msg carries the raw server rows ({name, enabled,
+                // supports_authentication, live}) at its honest passthrough
+                // type; every read downstream is guarded (see tableRows()).
                 static fn (array $providers): AdminAuthProvidersLoadedMsg => new AdminAuthProvidersLoadedMsg($providers),
                 static fn (\Throwable $e): Msg => $e instanceof AuthError
                     ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
@@ -278,7 +276,9 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
             $enabled = !empty($provider['enabled']) ? 'Yes' : 'No';
             // The server advertises live capability as `live`; pre-`live`
             // servers emitted only `supports_authentication` (equal value).
-            $live = !empty($provider['live'] ?? $provider['supports_authentication']) ? 'Yes' : 'No';
+            // A row carrying NEITHER indicator falls through the chain to
+            // false — every key read stays guarded, no undefined-key warning.
+            $live = !empty($provider['live'] ?? $provider['supports_authentication'] ?? false) ? 'Yes' : 'No';
 
             $rows[] = [$name, $enabled, $live];
         }

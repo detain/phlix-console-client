@@ -173,6 +173,29 @@ final class AdminAuthProvidersScreenTest extends TestCase
 
     // ---- guarded row reads -------------------------------------------
 
+    public function testARowWithoutEitherLiveIndicatorRendersNoWithoutAWarning(): void
+    {
+        $screen = $this->loaded((new FakeTransport())->json(200, $this->providersPayload()));
+
+        // A raw row carrying neither name nor either live key: the fallback
+        // chain must short-circuit to false and never read an undefined key.
+        $warnings = [];
+        set_error_handler(static function (int $severity, string $message) use (&$warnings): bool {
+            $warnings[] = $message;
+
+            return true;
+        });
+        try {
+            [$bare] = $screen->update(new AdminAuthProvidersLoadedMsg([['enabled' => true]]));
+            $view = $bare->view();
+        } finally {
+            restore_error_handler();
+        }
+
+        self::assertSame([], $warnings, 'the live fallback chain stays warning-free on bare rows');
+        self::assertSame('No', $this->liveCell($view));
+    }
+
     public function testARowWithoutANameRendersAndTogglesWithoutATypeError(): void
     {
         $screen = $this->loaded((new FakeTransport())->json(200, $this->providersPayload()));
