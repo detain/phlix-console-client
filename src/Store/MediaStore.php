@@ -375,6 +375,62 @@ final class MediaStore
         $this->flights->clear();
     }
 
+    /**
+     * Flip one item's watched flag inside the caches in place of the
+     * whole-store {@see invalidate()} — the watched checkmark on a single
+     * title never justified dropping every cached page, letter index,
+     * rating and chapter list and refetching them all
+     * [review console__screens-063].
+     *
+     * Touches only entries that actually hold the item: cached pages, the
+     * item's detail slot, and the continue-watching list. The epoch is NOT
+     * bumped; it guards server-swap drops, not per-item patches. Known
+     * window (accepted): a page fetch that started before the server saw the
+     * toggle may settle after this patch and re-cache the old flag for that
+     * one query — it self-heals at TTL or the next invalidate(), which is the
+     * same staleness any cache-on-read carries, at a fraction of the cost.
+     */
+    public function patchWatched(string $id, bool $watched): void
+    {
+        foreach ($this->pages->keys() as $key) {
+            $entry = $this->pages->peek($key);
+            /** @var array{page: MediaPage, at: float}|null $entry */
+            if ($entry === null) {
+                continue;
+            }
+            $patched = $entry['page']->patchedWatched($id, $watched);
+            if ($patched !== null) {
+                $this->pages->put($key, ['page' => $patched, 'at' => $entry['at']]);
+            }
+        }
+
+        $detail = $this->items->peek($id);
+        /** @var array{item: MediaItem, at: float}|null $detail */
+        if ($detail !== null && $detail['item']->id === $id && $detail['item']->watched !== $watched) {
+            $this->items->put($id, ['item' => $detail['item']->withWatched($watched), 'at' => $detail['at']]);
+        }
+
+        if ($this->continue === null) {
+            return;
+        }
+        $rows = $this->continue['items'];
+        $changed = false;
+        foreach ($rows as $index => $row) {
+            if ($row->item->id === $id && $row->item->watched !== $watched) {
+                $rows[$index] = new ContinueWatchingItem(
+                    $row->item->withWatched($watched),
+                    $row->positionTicks,
+                    $row->durationTicks,
+                    $row->playbackStatus,
+                );
+                $changed = true;
+            }
+        }
+        if ($changed) {
+            $this->continue = ['items' => $rows, 'at' => $this->continue['at']];
+        }
+    }
+
     private function pageKey(MediaQuery $query): string
     {
         return $query->cacheKey() . ':' . $query->offset . ':' . $query->limit;

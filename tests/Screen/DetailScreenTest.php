@@ -6,9 +6,12 @@ namespace Phlix\Console\Tests\Screen;
 
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\MediaItem;
+use Phlix\Console\Api\Dto\MediaPage;
 use Phlix\Console\Api\Dto\MediaRatings;
 use Phlix\Console\Api\Dto\Rating;
 use Phlix\Console\Api\Dto\ShuffleResult;
+use Phlix\Console\Api\MediaQuery;
+use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Media\PosterLoader;
 use Phlix\Console\Msg\ChildPosterLoadedMsg;
 use Phlix\Console\Msg\ChildrenFailedMsg;
@@ -27,6 +30,7 @@ use Phlix\Console\Msg\RatingsLoadedMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShufflePlayMsg;
 use Phlix\Console\Msg\SimilarLoadedMsg;
+use Phlix\Console\Msg\WatchedToggledMsg;
 use Phlix\Console\Screen\DetailScreen;
 use Phlix\Console\Store\FavoritesStore;
 use Phlix\Console\Store\MediaRange;
@@ -1435,6 +1439,79 @@ final class DetailScreenTest extends TestCase
         self::assertInstanceOf(\Closure::class, $ownCmd, 'our own failure still toasts');
         self::assertFalse(self::privatePropOf($reverted, 'isFavorited'), 'our own failure reverts the flip');
         self::assertNull(self::privatePropOf($reverted, 'previousItem'), 'the revert clears the snapshot');
+    }
+
+    /**
+     * [review console__screens-063] A confirmed watched toggle used to call
+     * invalidate() on BOTH stores — every cached page/rail then refetched for
+     * one checkmark. The arm now patches just the toggled item: the caches
+     * stay resident (the requestCount pins below have teeth against the old
+     * whole-store drop) and the flipped flag is readable from them.
+     */
+    public function testAConfirmedWatchedTogglePatchesTheStoresInsteadOfNukingThem(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->detailResponse())
+            ->json(200, [
+                'items' => [
+                    ['id' => 'm1', 'name' => 'The Matrix', 'type' => 'movie'],
+                    ['id' => 'm2', 'name' => 'Other Movie', 'type' => 'movie'],
+                ],
+                'total' => 2,
+                'limit' => 18,
+                'offset' => 0,
+            ])
+            ->json(200, [
+                'items' => [['id' => 'm1', 'name' => 'The Matrix', 'type' => 'movie']],
+                'total' => 1,
+                'limit' => 100,
+                'offset' => 0,
+            ])
+            ->json(200, ['message' => 'watched']);
+
+        $api = new ApiClient('https://srv', $transport);
+        $api->setToken(new TokenBundle('t', 'r'));
+        $mediaStore = new MediaStore($api);
+        $favoritesStore = new FavoritesStore($api);
+        $screen = new DetailScreen(
+            'm1',
+            'The Matrix',
+            $mediaStore,
+            $favoritesStore,
+            new PosterLoader(Mosaic::halfBlock()),
+            $api->baseUrl(),
+            cols: 120,
+            rows: 40,
+        );
+
+        $loadMsg = $this->runBatch($screen->init())[0];
+        self::assertInstanceOf(DetailLoadedMsg::class, $loadMsg);
+        [$loaded] = $screen->update($loadMsg);
+
+        $query = MediaQuery::forLibrary('lib-1', limit: 18);
+        $this->await($mediaStore->page($query));
+        $this->await($favoritesStore->page());
+        self::assertSame(3, $transport->requestCount());
+
+        [$toggled, $cmd] = $loaded->update(new KeyMsg(KeyType::Char, 'w'));
+        self::assertTrue(self::privatePropOf($toggled, 'isWatched'), 'the optimistic flip applied');
+
+        $msg = $this->runBatch($cmd)[0];
+        self::assertInstanceOf(WatchedToggledMsg::class, $msg);
+        self::assertSame(4, $transport->requestCount(), 'the markWatched POST is the only new request');
+
+        [$confirmed] = $toggled->update($msg);
+        self::assertNull(self::privatePropOf($confirmed, 'previousItem'), 'the revert snapshot clears');
+
+        $page = $this->await($mediaStore->page($query));
+        self::assertInstanceOf(MediaPage::class, $page);
+        self::assertSame(4, $transport->requestCount(), 'the cached media page survived the toggle');
+        self::assertTrue($page->items[0]->watched, 'the toggled item carries the new flag in cache');
+        self::assertFalse($page->items[1]->watched, 'its page sibling is untouched');
+
+        $favoritesPage = $this->await($favoritesStore->page());
+        self::assertSame(4, $transport->requestCount(), 'the cached favorites page survived the toggle');
+        self::assertTrue($favoritesPage->items[0]->watched);
     }
 
     /**

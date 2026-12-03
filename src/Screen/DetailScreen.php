@@ -286,9 +286,12 @@ final class DetailScreen implements Breadcrumbed, Themed
                 return [$this, null];
             }
 
-            // Invalidate caches so lists show fresh watched status.
-            $this->media->invalidate();
-            $this->favorites->invalidate();
+            // Targeted patch: flip just this item in the caches instead of
+            // nuking every stored page — the whole-store invalidate forced a
+            // refetch of every cached rail for one watched checkmark
+            // [review console__screens-063].
+            $this->media->patchWatched($msg->mediaId, $msg->isWatched);
+            $this->favorites->patchWatched($msg->mediaId, $msg->isWatched);
 
             // Optimistic update already applied; clear the revert snapshot.
             if ($this->previousItem !== null) {

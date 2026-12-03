@@ -54,4 +54,27 @@ final readonly class MediaPage
     {
         return PageEnvelope::hasMoreBeyond($this->offset, count($this->items), $this->total);
     }
+
+    /**
+     * Copy with the one item matching `$id` flipped to `$watched`, or null
+     * when this page holds no item that would change — the caller keeps its
+     * cached original then. [phlix-console-screens-063]
+     */
+    public function patchedWatched(string $id, bool $watched): ?self
+    {
+        $items = $this->items;
+        $changed = false;
+        foreach ($items as $index => $item) {
+            if ($item->id === $id && $item->watched !== $watched) {
+                $items[$index] = $item->withWatched($watched);
+                $changed = true;
+                break;
+            }
+        }
+        if (!$changed) {
+            return null;
+        }
+
+        return new self(items: $items, total: $this->total, offset: $this->offset, limit: $this->limit);
+    }
 }

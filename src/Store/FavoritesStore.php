@@ -104,4 +104,22 @@ final class FavoritesStore
         // and the identity gate keeps it out of the fresh generation's way).
         $this->flights->clear();
     }
+
+    /**
+     * Flip one item's watched flag inside the cached favorites page instead
+     * of the whole-store {@see invalidate()} [review console__screens-063];
+     * same targeted-patch law (and same accepted in-flight window) as
+     * {@see MediaStore::patchWatched()}.
+     */
+    public function patchWatched(string $id, bool $watched): void
+    {
+        if ($this->cache === null) {
+            return;
+        }
+
+        $patched = $this->cache['page']->patchedWatched($id, $watched);
+        if ($patched !== null) {
+            $this->cache = ['page' => $patched, 'at' => $this->cache['at']];
+        }
+    }
 }

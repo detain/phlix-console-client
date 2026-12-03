@@ -152,6 +152,56 @@ final class FavoritesStoreTest extends TestCase
         self::assertSame(2, $transport->requestCount());
     }
 
+    /**
+     * Pin [phlix-console-screens-063]: the watched toggle patches the single
+     * item inside the cached favorites page; the old invalidate() made the
+     * next page() refetch, so the requestCount pin has teeth.
+     */
+    public function testPatchWatchedUpdatesCachedPageWithoutRefetch(): void
+    {
+        $transport = (new FakeTransport())->json(200, $this->favoritesPageResponse([
+            ['id' => 'm1', 'name' => 'Movie One', 'type' => 'movie'],
+            ['id' => 'm2', 'name' => 'Movie Two', 'type' => 'movie'],
+        ], 2));
+        $store = new FavoritesStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
+
+        $this->await($store->page());
+        self::assertSame(1, $transport->requestCount());
+
+        $store->patchWatched('m1', true);
+
+        $page = $this->await($store->page());
+        self::assertSame(1, $transport->requestCount(), 'cached page stays resident through the patch');
+        self::assertTrue($page->items[0]->watched);
+        self::assertFalse($page->items[1]->watched, 'sibling untouched');
+    }
+
+    public function testPatchWatchedIsANoOpBeforeTheFirstFetch(): void
+    {
+        $transport = (new FakeTransport())->pending();
+        $store = new FavoritesStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
+
+        $store->patchWatched('m1', true);
+
+        self::assertSame(0, $transport->requestCount());
+    }
+
+    public function testPatchWatchedIsANoOpForAbsentIdsAndMatchingFlags(): void
+    {
+        $transport = (new FakeTransport())->json(200, $this->favoritesPageResponse([
+            ['id' => 'm1', 'name' => 'Movie One', 'type' => 'movie'],
+        ], 1));
+        $store = new FavoritesStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
+
+        $this->await($store->page());
+        $store->patchWatched('nope', true);
+        $store->patchWatched('m1', false); // already false — nothing changes
+
+        $page = $this->await($store->page());
+        self::assertSame(1, $transport->requestCount(), 'a no-change patch never evicts');
+        self::assertFalse($page->items[0]->watched);
+    }
+
     private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
     {
         $state = ['done' => false, 'value' => null, 'error' => null];

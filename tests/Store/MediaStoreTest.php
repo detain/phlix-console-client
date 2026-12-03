@@ -715,6 +715,109 @@ final class MediaStoreTest extends TestCase
         self::assertSame(2, $transport->requestCount(), 'invalidate forces a refetch');
     }
 
+    /**
+     * Pin [phlix-console-screens-063]: patchWatched flips the toggled item
+     * inside every cached page that holds it and evicts NOTHING — the old
+     * whole-store invalidate() made the next page() refetch (requestCount
+     * would rise), so this pin has teeth against the old behavior.
+     */
+    public function testPatchWatchedUpdatesCachedPageItemWithoutDroppingCache(): void
+    {
+        $pageRows = static fn (array $ids): array => [
+            'items' => array_map(
+                static fn (string $id): array => ['id' => $id, 'name' => 'Item ' . $id, 'type' => 'movie'],
+                $ids,
+            ),
+            'total' => 3,
+            'limit' => 18,
+            'offset' => 0,
+        ];
+        $transport = (new FakeTransport())
+            ->json(200, $pageRows(['m1', 'm2']))
+            ->json(200, $pageRows(['m3']));
+        $store = new MediaStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
+        $query = MediaQuery::forLibrary('lib-1', limit: 18);
+
+        $this->await($store->page($query));
+        $this->await($store->page($query->withOffset(18)));
+        self::assertSame(2, $transport->requestCount());
+
+        $store->patchWatched('m1', true);
+
+        $page = $this->await($store->page($query));
+        self::assertSame(2, $transport->requestCount(), 'patched page stays cached — no refetch');
+        self::assertTrue($page->items[0]->watched, 'the toggled item carries the new flag');
+        self::assertFalse($page->items[1]->watched, 'sibling items in the same page are untouched');
+
+        $otherPage = $this->await($store->page($query->withOffset(18)));
+        self::assertSame(2, $transport->requestCount(), 'a page without the item is never disturbed');
+        self::assertFalse($otherPage->items[0]->watched);
+    }
+
+    public function testPatchWatchedUpdatesCachedDetailItem(): void
+    {
+        $transport = (new FakeTransport())->json(200, $this->itemResponse('m1'));
+        $store = new MediaStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
+
+        $before = $this->await($store->item('m1'));
+        self::assertFalse($before->watched);
+
+        $store->patchWatched('m1', true);
+
+        $after = $this->await($store->item('m1'));
+        self::assertSame(1, $transport->requestCount(), 'detail slot is patched, not evicted');
+        self::assertTrue($after->watched);
+        self::assertSame('A synopsis.', $after->overview, 'every other field carried forward');
+    }
+
+    public function testPatchWatchedUpdatesContinueWatchingRow(): void
+    {
+        $store = new MediaStore(
+            new ApiClient('https://srv', (new FakeTransport())->pending()),
+            60.0,
+            static fn (): float => 1000.0,
+        );
+        $rows = [
+            ContinueWatchingItem::fromArray([
+                'media_item_id' => 'm1',
+                'name' => 'Show',
+                'position_ticks' => 5,
+                'duration_ticks' => 10,
+            ]),
+            ContinueWatchingItem::fromArray([
+                'media_item_id' => 'm2',
+                'name' => 'Other',
+                'position_ticks' => 7,
+                'duration_ticks' => 9,
+            ]),
+        ];
+        (new \ReflectionProperty(MediaStore::class, 'continue'))->setValue($store, ['items' => $rows, 'at' => 1000.0]);
+
+        $store->patchWatched('m1', true);
+
+        /** @var array{items: list<ContinueWatchingItem>, at: float} $slot */
+        $slot = (new \ReflectionProperty(MediaStore::class, 'continue'))->getValue($store);
+        self::assertTrue($slot['items'][0]->item->watched, 'the matching row is patched');
+        self::assertSame(5, $slot['items'][0]->positionTicks, 'ticks and status survive the rebuild');
+        self::assertSame(10, $slot['items'][0]->durationTicks);
+        self::assertFalse($slot['items'][1]->item->watched, 'non-matching rows are untouched');
+    }
+
+    public function testPatchWatchedIsANoOpForUncachedItems(): void
+    {
+        $transport = (new FakeTransport())->json(200, $this->mediaResponse('m1'));
+        $store = new MediaStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
+
+        $this->await($store->page(MediaQuery::forLibrary('lib-1', limit: 18)));
+
+        $store->patchWatched('nope', true);
+        $store->patchWatched('m1', false); // already watched=false — no change to apply
+
+        $page = $this->await($store->page(MediaQuery::forLibrary('lib-1', limit: 18)));
+        self::assertSame(1, $transport->requestCount(), 'a patch that matches nothing never invalidates');
+        self::assertFalse($page->items[0]->watched);
+    }
+
     private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
     {
         $state = ['done' => false, 'value' => null, 'error' => null];

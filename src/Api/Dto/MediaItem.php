@@ -184,6 +184,43 @@ final readonly class MediaItem
         );
     }
 
+    /**
+     * Copy with the watched flag replaced — every other field carried forward.
+     */
+    public function withWatched(bool $watched): self
+    {
+        return new self(
+            id: $this->id,
+            name: $this->name,
+            sortTitle: $this->sortTitle,
+            type: $this->type,
+            path: $this->path,
+            posterUrl: $this->posterUrl,
+            posterSrcset: $this->posterSrcset,
+            genres: $this->genres,
+            year: $this->year,
+            rating: $this->rating,
+            runtime: $this->runtime,
+            duration: $this->duration,
+            overview: $this->overview,
+            cast: $this->cast,
+            crew: $this->crew,
+            parentId: $this->parentId,
+            seasonNumber: $this->seasonNumber,
+            episodeNumber: $this->episodeNumber,
+            episodeTitle: $this->episodeTitle,
+            streamUrl: $this->streamUrl,
+            createdAt: $this->createdAt,
+            updatedAt: $this->updatedAt,
+            isFavorite: $this->isFavorite,
+            watched: $watched,
+            likeLevel: $this->likeLevel,
+            resumePositionTicks: $this->resumePositionTicks,
+            resumeDurationTicks: $this->resumeDurationTicks,
+            userRating: $this->userRating,
+        );
+    }
+
     /** Whether this item has a child hierarchy worth drilling into. */
     public function isContainer(): bool
     {
