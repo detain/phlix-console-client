@@ -685,12 +685,12 @@ are in flight the detail screen shows a busy marker and ignores further
 presses, exactly one toast reports the terminal result (completion or
 failure), and there is no progress stream and no cancel key — navigating away
 does not stop the transfer, which finishes into the download directory as if
-you had stayed. Downloads are
-private by construction — the directory is created `0700` and files land `0600`
-(a directory that already exists keeps its own permissions) — a hostile or
-broken response is bounded by a 64 GiB ceiling, and partial files are cleaned up
-when a transfer fails. The save location is `PHLIX_DOWNLOAD_DIR` (see the
-environment table above; defaults to `~/Downloads`).
+you had stayed. Downloads are private by construction — the directory is
+created `0700` and files land `0600` (a directory that already exists
+keeps its own permissions) — a hostile or broken response is bounded by
+a 64 GiB ceiling, and partial files are cleaned up when a transfer fails.
+The save location is `PHLIX_DOWNLOAD_DIR` (see the environment table
+above; defaults to `~/Downloads`).
 
 Books are not downloaded in-terminal: the book detail screen shows the signed
 download URL as copyable text with a hint to open it in a browser or e-reader.

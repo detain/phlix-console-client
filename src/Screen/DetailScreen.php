@@ -673,7 +673,7 @@ final class DetailScreen implements Breadcrumbed, Themed
             return [$next, Cmd::promise(fn () => $this->media->api()->downloadMedia($mediaId)
                 ->then(function (string $url) use ($mediaId, $downloadService): \React\Promise\PromiseInterface {
                     // Start the actual download. The DownloadService handles filename
-                    // extraction, progress callbacks, and cleanup on failure.
+                    // extraction, private-file modes, and cleanup on failure.
                     return $downloadService->download(
                         $url,
                         $mediaId,
