@@ -617,8 +617,12 @@ final class DetailScreen implements Breadcrumbed, Themed
             //
             // An in-flight download is NOT cancelled here: fire-and-forget is the
             // documented choice [step S-playback-37] — the transfer completes
-            // without an observer and its terminal message still releases the
-            // busy marker on delivery.
+            // with its durability unchanged and its terminal message still
+            // releases the busy marker on delivery. Since step S-console-once-16
+            // the transfer carries a live progress observer and a ~4 Hz footer
+            // heartbeat while this screen is mounted; navigating away stops
+            // neither the transfer nor the byte counting — it only unmounts
+            // the footer that renders them.
             if ($this->heroDigest !== null) {
                 $this->posters->release($this->heroDigest);
             }
@@ -749,9 +753,13 @@ final class DetailScreen implements Breadcrumbed, Themed
             // and a batched heartbeat samples that counter into the view at
             // ~4 Hz [step S-console-once-16]. What stays terminal-toast-only
             // is the start/end notice model [step S-playback-37]: navigation
-            // away still issues no cancel and the transfer completes
-            // unwatched — the docs' Downloads section records that shape,
-            // and DetailScreenTest pins both halves.
+            // away still issues no cancel — the transfer completes with its
+            // durability unchanged and its terminal message still lands.
+            // The observer watches throughout; the unwatched part is only
+            // the footer heartbeat, which loses its mounted screen on
+            // navigate-away. The docs' Downloads section records that
+            // shape [review S-console-once-16 r1], and DetailScreenTest
+            // pins both halves.
             //
             // Both legs of the chain carry rejection handlers [review
             // console-screens-023 r1: issue 1a]. The r1 commit handled only

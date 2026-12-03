@@ -683,11 +683,16 @@ server's web portal.
 On the media detail screen, `d` downloads the focused item to disk: the client
 requests a signed URL from the server and saves the file into the download
 directory. The download is fire-and-forget by documented choice: while bytes
-are in flight the detail screen shows a busy marker and ignores further
-presses, exactly one toast reports the terminal result (completion or
-failure), and there is no progress stream and no cancel key — navigating away
-does not stop the transfer, which finishes into the download directory as if
-you had stayed. Downloads are private by construction — the directory is
+are in flight the footer shows a live byte-count heartbeat — an in-progress
+marker until the first sample lands, then the downloaded bytes against the
+declared total with a percentage, refreshed roughly four times a second (an
+open-ended byte count when the server declares no total) — and further
+presses are ignored. Exactly one toast reports the terminal result
+(completion or failure). There is no cancel key: navigating away does not
+stop the transfer, which finishes into the download directory as if you had
+stayed; the progress observer keeps counting after you leave, only the
+footer heartbeat loses its screen. Downloads are private by construction
+— the directory is
 created `0700` and files land `0600` (a directory that already exists
 keeps its own permissions) — a hostile or broken response is bounded by
 a 64 GiB ceiling, and partial files are cleaned up when a transfer fails.
