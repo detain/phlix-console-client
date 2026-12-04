@@ -108,6 +108,44 @@ final class PlayerScreenSyncPlayTest extends TestCase
         $this->assertSame('Alice', $msg->member->displayName);
     }
 
+    /**
+     * [S-msg-17b] msg-014 emission pin: the screen's onMemberLeft registration
+     * (PlayerScreen::initSyncPlay) turns the service callback into a queued
+     * SyncPlayMemberLeftMsg carrying the raw member id. Handling of the fed
+     * carrier is pinned separately (the feed test reads the rebuilt count).
+     */
+    public function testOnMemberLeftCallbackProducesSyncPlayMemberLeftMsg(): void
+    {
+        $screen = $this->createScreen();
+
+        // Get the SyncPlayService from the screen via reflection
+        $screenReflection = new \ReflectionClass($screen);
+        $serviceProperty = $screenReflection->getProperty('syncPlayService');
+        $serviceProperty->setAccessible(true);
+        /** @var SyncPlayService $syncPlayService */
+        $syncPlayService = $serviceProperty->getValue($screen);
+
+        // Trigger the onMemberLeft callback on the SyncPlayService
+        $serviceReflection = new \ReflectionClass($syncPlayService);
+        $onMemberLeft = $serviceReflection->getProperty('onMemberLeft');
+        $onMemberLeft->setAccessible(true);
+        /** @var \Closure $callback */
+        $callback = $onMemberLeft->getValue($syncPlayService);
+        $callback('member-c');
+
+        // Verify the message was queued in pendingSyncPlayEvents on the screen
+        $pendingProperty = $screenReflection->getProperty('pendingSyncPlayEvents');
+        $pendingProperty->setAccessible(true);
+        /** @var \ArrayObject<array-key, Msg> $pendingEvents */
+        $pendingEvents = $pendingProperty->getValue($screen);
+
+        $this->assertCount(1, $pendingEvents);
+        $this->assertInstanceOf(SyncPlayMemberLeftMsg::class, $pendingEvents[0]);
+        /** @var SyncPlayMemberLeftMsg $msg */
+        $msg = $pendingEvents[0];
+        $this->assertSame('member-c', $msg->memberId);
+    }
+
     public function testOnPlaybackCommandCallbackProducesSyncPlayPlaybackCommandMsg(): void
     {
         $screen = $this->createScreen();

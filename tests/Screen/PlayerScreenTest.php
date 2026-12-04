@@ -29,6 +29,7 @@ use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\SessionStartedMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Msg\SiblingsLoadedMsg;
+use Phlix\Console\Msg\SyncPlayGroupsLoadedMsg;
 use Phlix\Console\Msg\TranscodePollMsg;
 use Phlix\Console\Msg\TranscodeStartedMsg;
 use Phlix\Console\Msg\TranscodeStatusMsg;
@@ -653,6 +654,68 @@ final class PlayerScreenTest extends TestCase
 
         self::assertTrue($hidden->isChromeHidden());
         self::assertStringNotContainsString('±10s', $hidden->view(), 'transport hidden in fullscreen');
+    }
+
+    /**
+     * [S-msg-17b] msg-014 emission pin: 'y' on a ready player opens the SyncPlay
+     * modal and arms the rooms fetch whose Cmd resolves to SyncPlayGroupsLoadedMsg
+     * carrying the parsed wire rows (src/Screen/PlayerScreen.php openSyncPlayModal).
+     */
+    public function testYKeyOnReadyPlayerEmitsSyncPlayGroupsLoadedMsg(): void
+    {
+        // Positionally aligned: the ready flow fetches playback-info, the
+        // continue-watching hint and the playback source before 'y' arms the
+        // room list (4th request).
+        $transport = (new FakeTransport())
+            ->json(200, $this->markersResponse())
+            ->json(200, $this->continueWatching())
+            ->json(200, $this->playbackResponse())
+            ->json(200, ['groups' => [
+                ['id' => 'g1', 'name' => 'Movie Night', 'has_password' => false, 'member_count' => 3],
+                ['id' => 'g2', 'name' => 'Private', 'has_password' => true, 'member_count' => 1],
+            ]]);
+        $ready = $this->ready($this->screen(transport: $transport)[0]);
+
+        [$next, $cmd] = $ready->update(new KeyMsg(KeyType::Char, 'y'));
+
+        self::assertTrue($next->isSyncPlayModalOpen(), 'y opens the room modal on the keypress itself');
+        self::assertNotNull($cmd, 'y arms the room-list fetch');
+        $async = $cmd();
+        self::assertInstanceOf(AsyncCmd::class, $async);
+        $msg = $this->await($async->promise);
+
+        self::assertInstanceOf(SyncPlayGroupsLoadedMsg::class, $msg);
+        /** @var SyncPlayGroupsLoadedMsg $msg */
+        self::assertCount(2, $msg->rooms);
+        self::assertSame('g1', $msg->rooms[0]->id);
+        self::assertSame('Movie Night', $msg->rooms[0]->name);
+        self::assertTrue($msg->rooms[0]->isPublic, 'has_password=false reads as public');
+        self::assertSame(3, $msg->rooms[0]->memberCount);
+        self::assertFalse($msg->rooms[1]->isPublic, 'has_password=true reads as non-public');
+
+        $groupRequests = array_values(array_filter(
+            $transport->requests,
+            static fn (array $r): bool => str_contains($r['url'], '/api/v1/syncplay/groups'),
+        ));
+        self::assertCount(1, $groupRequests, 'the fetch is the room list, exactly once');
+        self::assertSame('GET', $groupRequests[0]['method']);
+    }
+
+    /**
+     * [S-msg-17b] Companion gate pin: the same key on a not-yet-ready screen is
+     * swallowed by the ready gate (:2064) — no modal, no fetch armed. The modal
+     * emission above only proves the arm fires; this proves it fires *behind*
+     * the gate (the Escape/L arms above it are the documented exceptions).
+     */
+    public function testYKeyBeforeReadyOpensNothing(): void
+    {
+        $screen = $this->screen()[0];
+
+        [$next, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'y'));
+
+        self::assertSame($screen, $next, 'the gate returns the screen unchanged');
+        self::assertNull($cmd, 'no fetch armed before the player is ready');
+        self::assertFalse($next->isSyncPlayModalOpen());
     }
 
     public function testTransportLineShowsTitleAndClock(): void
