@@ -37,6 +37,13 @@ use SugarCraft\NavStack\Breadcrumb;
  * the app parks its safety key (`Esc  back`, `q  quit`). {@see fitHint()}
  * adapts the hint to the width before it is rendered, keeping whole words at
  * both ends and marking the elision with ` … ` (M-CONSOLE-45).
+ *
+ * The hint status line is also the single GLYPH-FALLBACK consumption point
+ * [phlix-console-screens-054, S-screens-20]: {@see Theme::glyphText()} maps
+ * the hint (and the elision marker) onto ASCII substitutes only when
+ * {@see Theme::glyphsSuppressed()} reports a non-Unicode locale, so legacy
+ * LANG/C terminals see `Enter  open` instead of mojibake while every screen
+ * keeps its Unicode HINT constant byte-ident for the docs census.
  */
 final class Chrome
 {
@@ -100,6 +107,14 @@ final class Chrome
         }
 
         $theme ??= Theme::nocturne();
+
+        // Glyph arm (S-screens-20/finding 054): map the hint BEFORE fitHint,
+        // never after — an ASCII substitute can be WIDER than the glyph it
+        // replaces, and the M-CONSOLE-45 budget law only holds if the final
+        // string is what got measured. Identity on UTF-8 terminals, so the
+        // existing golden surfaces are byte-untouched.
+        $hint = Theme::glyphText($hint);
+
         $b = SugarPanels::new();
 
         // header = 1 fixed line, content = FILLS (flex/grow), status = 1 fixed line.
@@ -182,7 +197,14 @@ final class Chrome
      */
     private const HINT_INSET = 2;
 
-    /** Padded marker left where middle words were elided — the omission signal. */
+    /**
+     * Padded marker left where middle words were elided — the omission
+     * signal. The ellipsis it carries is Chrome's OWN glyph, so fitHint
+     * routes it through {@see Theme::GLYPH_FALLBACKS} at composition time
+     * [S-screens-20]: an ASCII terminal gets the padding-preserving ' ... '
+     * form and the budget is measured from whatever string is actually
+     * joined.
+     */
     private const HINT_GAP = ' … ';
 
     /**
@@ -195,7 +217,9 @@ final class Chrome
      * a stuck user needs, with no signal. The fit keeps a run of whole words
      * from the front and a run of whole words from the back (the tail capped at
      * half the usable budget, so both ends keep a share) joined by
-     * {@see HINT_GAP}. A hint that already fits is returned BYTE-IDENTICAL, so
+     * {@see HINT_GAP} — composed through {@see Theme::glyphText()} so the
+     * marker itself survives an ASCII-only locale. A hint that already fits
+     * is returned BYTE-IDENTICAL, so
      * wide-terminal rendering — and the Docs pins that read the shipped hint
      * constants for their key tables — is untouched. Widths too degenerate for
      * two word-runs plus the marker fall back to the canonical display-width
@@ -210,7 +234,12 @@ final class Chrome
             return $hint;
         }
 
-        $gapWidth = Width::string(self::HINT_GAP);
+        // The elision marker rides the glyph map (see HINT_GAP's doc), and
+        // every width below is measured from the string the terminal will
+        // actually see — on ASCII terminals the join spells ' ... ' and the
+        // budget still holds (M-CONSOLE-45).
+        $gap = Theme::glyphText(self::HINT_GAP);
+        $gapWidth = Width::string($gap);
         if ($budget <= $gapWidth) {
             return Width::truncateMiddle($hint, $budget);
         }
@@ -252,7 +281,7 @@ final class Chrome
             $headWidth = $width;
         }
 
-        return $head . self::HINT_GAP . $tail;
+        return $head . $gap . $tail;
     }
 
     /**

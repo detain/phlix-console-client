@@ -58,6 +58,32 @@ use SugarCraft\Style\Style;
  * cached verdict, so they can never disagree), and {@see forceColor()} is
  * the in-process `--force-color` seam feeding chain step 1.
  *
+ * ## Glyph suppression — the ASCII fallback map (S-screens-20, finding 054)
+ *
+ * Colour degradation got a verdict in S-shell-09; glyph degradation had
+ * none. On a LANG/C terminal (no Unicode charset) the return-symbol /
+ * arrow / middle-dot / ellipsis / play-glyph vocabulary the hint bars
+ * carry renders as mojibake or replacement boxes. The sugar-shell side of
+ * the finding is out of this client's reach, so the map lives app-local
+ * here — one table ({@see GLYPH_FALLBACKS}) consulted by the hint
+ * composer ({@see Chrome::frame()} / {@see Chrome::fitHint()}) through
+ * {@see glyphText()}. Screens NEVER rewrite their own HINT constants for
+ * this (the docs census parses those literals from source); the fallback
+ * is a render-time substitution at the single composition choke point.
+ *
+ * The verdict reads the POSIX charset chain (LC_ALL, then LC_CTYPE, then
+ * LANG) and demands POSITIVE evidence of non-Unicode before suppressing:
+ * the exact 'C'/'POSIX' locale, or a locale that names an explicit
+ * non-UTF-8 codeset ('en_US.ISO-8859-1'). Unset/empty values and bare
+ * language tags keep the full glyphs — the exact symmetry of the 043
+ * colour law (absence of information is not a suppression signal; an
+ * ASCII-by-default verdict would rewrite the chrome of every UTF-8
+ * terminal whose login never exported a locale). PHX_GLYPHS is the
+ * owner knob mirroring PHX_TERMINAL: 'ascii' forces the fallbacks,
+ * 'unicode' pins the full glyphs; any other value is ignored. Like the
+ * colour arm, the verdict is read once per process and cached;
+ * {@see resetGlyphs()} is the test seam.
+ *
  * ## Content-widget roles (M-CONSOLE-48)
  *
  * Beyond the two chrome tokens, widgets (rating stars, badges, card titles,
@@ -264,6 +290,178 @@ final readonly class Theme
         }
 
         return 'env:TERM=unknown';
+    }
+
+    /**
+     * The glyph fallback SOURCE TABLE [phlix-console-screens-054]: every
+     * non-ASCII glyph in the app's hint/chrome vocabulary mapped to its
+     * pure-ASCII substitute, applied by {@see glyphText()} only when
+     * {@see glyphsSuppressed()} says the terminal cannot render Unicode.
+     * This constant is the single place these literals are spelled for the
+     * fallback path — hint composition rewrites through the table, never
+     * through scattered per-site pairs.
+     *
+     * The table covers the finding's full vocabulary: the four literals its
+     * acceptance names (return symbol U+23CE, light shade U+2591, black
+     * heart suit U+2665, black right-pointing triangle U+25B6) plus the
+     * restart arrow (U+21BA), the four navigation arrows (U+2190..2193),
+     * the middle dot (U+00B7), the ellipsis (U+2026) and the en dash
+     * (U+2013) the census found in shipped hint text. strtr consults the
+     * keys longest-match-first per position, so single-codepoint entries
+     * compose safely in any adjacency.
+     *
+     * @var array<string, string>
+     */
+    public const GLYPH_FALLBACKS = [
+        "\u{23CE}" => 'Enter', // the house Enter token in hint bars
+        "\u{21BA}" => 'Restart', // resume/start-over affordance mark
+        "\u{2665}" => '+', // favorite marker (the classic ASCII plus)
+        "\u{25B6}" => '>', // play / selection marker
+        "\u{2591}" => '-', // light-shade skeleton and empty-bar fill
+        "\u{2191}" => '^', // up arrow
+        "\u{2193}" => 'v', // down arrow
+        "\u{2190}" => '<', // left arrow
+        "\u{2192}" => '>', // right arrow
+        "\u{00B7}" => '-', // middle dot separator
+        "\u{2026}" => '...', // ellipsis (also Chrome's hint-elision gap)
+        "\u{2013}" => '-', // en dash separator
+    ];
+
+    /**
+     * The locale variables the glyph verdict consults, in POSIX charset
+     * precedence (LC_ALL overrides LC_CTYPE overrides LANG). Language
+     * alone says nothing about the codeset, so LC_MESSAGES (which the i18n
+     * catalog chain reads) is deliberately NOT here.
+     */
+    private const GLYPH_LOCALE_KEYS = ['LC_ALL', 'LC_CTYPE', 'LANG'];
+
+    /**
+     * The one glyph state: the cached suppression verdict. By-ref static
+     * local, the same idiom {@see detectionState()} uses (a readonly class
+     * forbids default-valued static properties outright).
+     *
+     * @return array{0: ?bool}
+     */
+    private static function &glyphState(): array
+    {
+        static $state = [null];
+
+        return $state;
+    }
+
+    /**
+     * Whether this terminal's locale vocabulary carries Unicode: the
+     * counterpart to {@see colorSuppressed()} on the GLYPH dimension. True
+     * only on POSITIVE evidence of a non-Unicode charset — the exact 'C'
+     * or 'POSIX' locale, or a locale naming an explicit non-UTF-8 codeset.
+     * Unset/empty values and bare language tags resolve to false (keep the
+     * glyphs), mirroring the 043 colour law that absence of information is
+     * never a suppression signal; the run gate already refuses the genuinely
+     * line-mode `dumb`/`unknown` terminals through {@see basicTerminal()}.
+     * `PHX_GLYPHS` is the owner override: 'ascii' forces the fallbacks,
+     * 'unicode' pins the full glyphs, anything else is ignored. The verdict
+     * is computed once per process and cached exactly like the colour chain.
+     */
+    public static function glyphsSuppressed(): bool
+    {
+        $state = &self::glyphState();
+
+        if ($state[0] !== null) {
+            return $state[0];
+        }
+
+        $verdict = self::detectGlyphSuppression();
+        $state[0] = $verdict;
+
+        return $verdict;
+    }
+
+    /**
+     * Drop the cached glyph verdict — the test seam mirroring
+     * {@see resetDetection()}, so a suite may re-arrange the locale
+     * environment between assertions without leaking either.
+     */
+    public static function resetGlyphs(): void
+    {
+        $state = &self::glyphState();
+        $state = [null];
+        unset($state);
+    }
+
+    /**
+     * Render $text with the ASCII {@see GLYPH_FALLBACKS} substitute for
+     * every mapped glyph when the terminal lacks Unicode, and BYTE-IDENTICAL
+     * to the input otherwise — including the whole-map substitution loop the
+     * fallback pins run, so a table entry can never sit inert. The hint
+     * composer in Chrome calls this at the single choke point; screens keep
+     * their Unicode HINT constants and the docs census keeps parsing them.
+     */
+    public static function glyphText(string $text): string
+    {
+        if ($text === '' || !self::glyphsSuppressed()) {
+            return $text;
+        }
+
+        return strtr($text, self::GLYPH_FALLBACKS);
+    }
+
+    /**
+     * The uncached ladder: owner knob first, then the first non-empty
+     * variable in {@see GLYPH_LOCALE_KEYS} decides — the chain does not
+     * union, exactly like POSIX itself. No evidence at all keeps Unicode.
+     */
+    private static function detectGlyphSuppression(): bool
+    {
+        $knob = getenv('PHX_GLYPHS');
+        if (is_string($knob) && $knob !== '') {
+            $mode = strtolower($knob);
+            if ($mode === 'ascii') {
+                return true;
+            }
+            if ($mode === 'unicode') {
+                return false;
+            }
+            // Any other value is not a verdict — fall through to the chain.
+        }
+
+        foreach (self::GLYPH_LOCALE_KEYS as $variable) {
+            $value = getenv($variable);
+            if (!is_string($value) || $value === '') {
+                continue;
+            }
+
+            return !self::localeCarriesUnicode($value);
+        }
+
+        return false;
+    }
+
+    /**
+     * Positive-evidence charset read: 'C'/'POSIX' is the canonical
+     * non-Unicode pair; a codeset suffix naming anything but UTF-8 (in any
+     * of its common spellings) suppresses; 'C.UTF-8' and every UTF-8 shape
+     * carry the glyphs; a bare language tag (no codeset claimed, '@modifier'
+     * alone) makes no non-Unicode claim, so it keeps them.
+     */
+    private static function localeCarriesUnicode(string $locale): bool
+    {
+        $lower = strtolower(trim($locale));
+
+        if ($lower === 'c' || $lower === 'posix') {
+            return false;
+        }
+
+        if (preg_match('/utf-?8/', $lower) === 1) {
+            return true;
+        }
+
+        // Strip the @modifier, then ask whether a codeset was named at all.
+        $base = (string) preg_replace('/@.*$/', '', $lower);
+        if (preg_match('/\.[^.]+$/', $base) === 1) {
+            return false; // an explicit non-UTF-8 codeset, e.g. iso-8859-1
+        }
+
+        return true; // bare language tag — no charset claim, no suppression
     }
 
     /**
