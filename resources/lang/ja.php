@@ -402,4 +402,16 @@ return [
     'theme.plugin_only' => 'テーマ {id} はプラグインテーマのため、コンソールでは利用できません。代わりに Nocturne を表示します。',
     // ---- Photo viewer decode-failure notice (S-screens-32, finding 056) ----
     'photo_viewer.decode_failed' => 'この画像は表示できません。',
+    // ---- Boot load-error machine sentences (S-shell-04, findings 015/021/037/047) ----
+    'config.load.unreadable' => '設定ファイル {path} は存在しますが読み込めなかったため、既定値を使用します（ファイルは変更されていません）。',
+    'config.load.empty' => '設定ファイル {path} は空です。既定値を使用します（ファイルは変更されていません — 途中で切れた書き込みの末尾の可能性があります）。',
+    'config.load.invalid_json' => '設定ファイル {path} は有効な JSON ではありません（{reason}）。既定値を使用します（ファイルは変更されていません）。',
+    'config.load.ignored_keys' => '設定ファイル {path} にこのクライアントが読み取れない値があります: {keys} — そのキーには既定値を使用します（ファイルは変更されていません）。',
+    'config.load.migration_write_failed' => '設定ファイル {path} はメモリ上で移行されましたが、書き戻せませんでした（{reason}）— 毎回同じ安定した id に再移行されます。',
+    'token.load.unreadable' => 'トークンファイル {path} は存在しましたが読み込めなかったため、サインアウトしました（ファイルは変更されていません）。',
+    'token.load.empty' => 'トークンファイル {path} は空のため、サインアウトしました（ファイルは変更されていません — 途中で切れた書き込みの末尾の可能性があります）。',
+    'token.load.invalid_json' => 'トークンファイル {path} は有効な JSON ではなく（{reason}）、サインアウトしました（ファイルは変更されていません）。',
+    'token.load.malformed_map' => 'トークンファイル {path} の by_server マップの形式が不正なため、サインアウトしました（ファイルは変更されていません）。',
+    'token.load.dropped_entries' => '保存されたトークンエントリ {count} 件が不正な形式のため使用できませんでした。それらのサーバーで再度サインインしてください（ファイルは変更されていません）。',
+    'boot.load_errors' => '起動時のローカルファイル読み込みで {count} 件の問題が見つかりました。最初の問題: {first} 完全な一覧は phlix doctor を実行してください。',
 ];

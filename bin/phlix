@@ -848,14 +848,17 @@ try {
             echo "Config path: " . Config::path() . "\n";
             if ($config->loadError !== null) {
                 // A broken config file is data-safe but never silent [review console__qa m-3].
-                echo "Config WARN: " . $config->loadError . "\n";
+                // [review console__shell #015] The stable machine code leads the
+                // line — it survives any terminal — and the doctor is the
+                // full-detail surface the joined boot toast points at (#047).
+                echo "Config WARN [" . $config->loadError->machineCode() . "]: " . $config->loadError->message() . "\n";
             }
             echo "Token path: " . $tokenPath . "\n";
             $tokenLoadError = $tokenStore->loadError();
             if ($tokenLoadError !== null) {
                 // A corrupted token file signs the user out; doctor says why
                 // instead of exiting 0 in silence [CON-36].
-                echo "Token WARN: " . $tokenLoadError . "\n";
+                echo "Token WARN [" . $tokenLoadError->machineCode() . "]: " . $tokenLoadError->message() . "\n";
             }
             echo "Server URL: " . ($serverUrl ?? '(none)') . "\n";
             echo "\n";

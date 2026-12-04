@@ -402,4 +402,16 @@ return [
     'theme.plugin_only' => 'Il tema {id} è un tema plugin; la console mostra solo temi integrati e usa Nocturne.',
     // ---- Photo viewer decode-failure notice (S-screens-32, finding 056) ----
     'photo_viewer.decode_failed' => 'Impossibile visualizzare questa immagine.',
+    // ---- Boot load-error machine sentences (S-shell-04, findings 015/021/037/047) ----
+    'config.load.unreadable' => 'Il file di configurazione in {path} esiste ma non è stato possibile leggerlo; vengono usati i valori predefiniti (il file è rimasto intatto).',
+    'config.load.empty' => 'Il file di configurazione in {path} è vuoto; vengono usati i valori predefiniti (il file è rimasto intatto — potrebbe essere la fine di una scrittura interrotta).',
+    'config.load.invalid_json' => 'Il file di configurazione in {path} non è un JSON valido ({reason}); vengono usati i valori predefiniti (il file è rimasto intatto).',
+    'config.load.ignored_keys' => 'Il file di configurazione in {path} contiene valori che questo client non può leggere: {keys} — vengono usati i valori predefiniti per quelle chiavi (il file è rimasto intatto).',
+    'config.load.migration_write_failed' => 'Il file di configurazione in {path} è stato migrato in memoria ma non è stato possibile riscriverlo ({reason}) — il fossile viene rimigrato allo stesso id stabile a ogni caricamento.',
+    'token.load.unreadable' => 'Il file dei token in {path} esiste ma non è stato possibile leggerlo; connessione interrotta (il file è rimasto intatto).',
+    'token.load.empty' => 'Il file dei token in {path} è vuoto; connessione interrotta (il file è rimasto intatto — potrebbe essere la fine di una scrittura interrotta).',
+    'token.load.invalid_json' => 'Il file dei token in {path} non è un JSON valido ({reason}); connessione interrotta (il file è rimasto intatto).',
+    'token.load.malformed_map' => 'Il file dei token in {path} contiene una mappa by_server malformata; connessione interrotta (il file è rimasto intatto).',
+    'token.load.dropped_entries' => '{count} voci di token salvate erano malformate e non utilizzabili; accedi di nuovo su quei server (il file è rimasto intatto).',
+    'boot.load_errors' => 'Il caricamento dei file locali all’avvio ha rilevato {count} problemi. Per primo: {first} Esegui phlix doctor per l’elenco completo.',
 ];

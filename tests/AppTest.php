@@ -19,6 +19,8 @@ use Phlix\Console\Audio\NowPlayingSession;
 use Phlix\Console\I18n\Lang;
 use SugarCraft\Video\AudioPlayer;
 use Phlix\Console\Config\Config;
+use Phlix\Console\Config\LoadErrorCode;
+use Phlix\Console\Config\LoadFailure;
 use Phlix\Console\Config\ServerEntry;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Config\TokenStore;
@@ -366,7 +368,7 @@ final class AppTest extends TestCase
         $config = new Config(
             servers: [new ServerEntry(id: 's1', label: 'Server', url: 'https://srv')],
             activeServerId: 's1',
-            loadError: 'Config file at /tmp/x/config.json is not valid JSON (Syntax error); using defaults (the file was left untouched).',
+            loadError: new LoadFailure(LoadErrorCode::ConfigInvalidJson, ['path' => '/tmp/x/config.json', 'reason' => 'Syntax error']),
         );
         $api = new ApiClient('https://srv', new FakeTransport());
         $app = App::boot($config, new AuthStore($api, TokenStore::default()), $api, new LibrariesStore($api), new MediaStore($api), new PosterLoader(Mosaic::halfBlock()));
@@ -424,6 +426,70 @@ final class AppTest extends TestCase
         self::assertStringContainsString('not valid JSON', (string) $toast->message);
     }
 
+    // [review console__shell #021] The setup-wizard boot path never emits
+    // BootResolvedMsg — a corrupt-but-present config would vanish silently on
+    // the way in. The wizard's own boot must surface it.
+
+    public function testBootSurfacesConfigLoadErrorOnTheWizardPath(): void
+    {
+        $config = new Config(loadError: new LoadFailure(LoadErrorCode::ConfigEmpty, ['path' => '/tmp/x/config.json']));
+        $api = new ApiClient('', new FakeTransport());
+        $app = App::boot($config, new AuthStore($api, TokenStore::default()), $api, new LibrariesStore($api), new MediaStore($api), new PosterLoader(Mosaic::halfBlock()));
+
+        $bootCmd = $app->init();
+        self::assertNotNull($bootCmd, 'the wizard boot carries its own command');
+        $result = $bootCmd();
+        self::assertInstanceOf(BatchMsg::class, $result, 'the wizard init and the warning travel together');
+
+        $toasts = [];
+        foreach ($result->cmds as $c) {
+            $child = $c();
+            if ($child instanceof ShowToastMsg) {
+                $toasts[] = $child;
+            }
+        }
+
+        self::assertCount(1, $toasts, 'exactly one warning toast rides the wizard boot');
+        self::assertStringContainsString('is empty', (string) $toasts[0]->message, 'the config sentence reaches the wizard user');
+    }
+
+    // [review console__shell #047] Two boot-time load failures join into ONE
+    // toast (count + the first sentence + the doctor pointer) — same-frame
+    // warnings used to overwrite each other in the band.
+
+    public function testBootJoinsConfigAndTokenWarningsIntoOneToast(): void
+    {
+        @mkdir($this->dir . '/phlix', 0o700, true);
+        file_put_contents(TokenStore::default()->path(), '{"by_server": {"s1": ');
+        $config = new Config(
+            servers: [new ServerEntry(id: 's1', label: 'Server', url: 'https://srv')],
+            activeServerId: 's1',
+            loadError: new LoadFailure(LoadErrorCode::ConfigInvalidJson, ['path' => '/tmp/x/config.json', 'reason' => 'Syntax error']),
+        );
+        $api = new ApiClient('https://srv', new FakeTransport());
+        $app = App::boot($config, new AuthStore($api, TokenStore::default()), $api, new LibrariesStore($api), new MediaStore($api), new PosterLoader(Mosaic::halfBlock()));
+
+        $resolved = $this->runCmd($app->init());
+        self::assertInstanceOf(BootResolvedMsg::class, $resolved);
+
+        [, $cmd] = $app->update($resolved);
+        $result = $cmd !== null ? $cmd() : null;
+        self::assertInstanceOf(BatchMsg::class, $result);
+
+        $toasts = [];
+        foreach ($result->cmds as $c) {
+            $child = $c();
+            if ($child instanceof ShowToastMsg) {
+                $toasts[] = $child;
+            }
+        }
+
+        self::assertCount(1, $toasts, 'config and token failures join into a single toast');
+        $message = (string) $toasts[0]->message;
+        self::assertStringContainsString('2 problems were found', $message, 'the join names the count');
+        self::assertStringContainsString('Config file at', $message, 'the config sentence leads as the first');
+        self::assertStringContainsString('phlix doctor', $message, 'and points at the full-detail surface');
+    }
     public function testBootWithValidTokenGoesToBrowse(): void
     {
         TokenStore::default()->save(new TokenBundle('stored', 'refresh', 'Bearer', null));

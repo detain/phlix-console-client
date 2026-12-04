@@ -407,4 +407,16 @@ return [
     'theme.plugin_only' => 'O tema {id} é um tema de plugin; a consola mostra apenas temas integrados e usa o Nocturne.',
     // ---- Photo viewer decode-failure notice (S-screens-32, finding 056) ----
     'photo_viewer.decode_failed' => 'Esta imagem não pode ser exibida.',
+    // ---- Boot load-error machine sentences (S-shell-04, findings 015/021/037/047) ----
+    'config.load.unreadable' => 'O arquivo de configuração em {path} existe, mas não pode ser lido; os valores padrão estão sendo usados (o arquivo ficou intacto).',
+    'config.load.empty' => 'O arquivo de configuração em {path} está vazio; os valores padrão estão sendo usados (o arquivo ficou intacto — pode ser o resto de uma escrita truncada).',
+    'config.load.invalid_json' => 'O arquivo de configuração em {path} não é um JSON válido ({reason}); os valores padrão estão sendo usados (o arquivo ficou intacto).',
+    'config.load.ignored_keys' => 'O arquivo de configuração em {path} contém valores que este cliente não pode ler: {keys} — os valores padrão serão usados para essas chaves (o arquivo ficou intacto).',
+    'config.load.migration_write_failed' => 'O arquivo de configuração em {path} foi migrado na memória, mas não pôde ser reescrito ({reason}) — o fóssil é remigrado para o mesmo id estável a cada carregamento.',
+    'token.load.unreadable' => 'O arquivo de tokens em {path} existe, mas não pode ser lido; você saiu da sessão (o arquivo ficou intacto).',
+    'token.load.empty' => 'O arquivo de tokens em {path} está vazio; você saiu da sessão (o arquivo ficou intacto — pode ser o resto de uma escrita truncada).',
+    'token.load.invalid_json' => 'O arquivo de tokens em {path} não é um JSON válido ({reason}); você saiu da sessão (o arquivo ficou intacto).',
+    'token.load.malformed_map' => 'O arquivo de tokens em {path} tem um mapa by_server malformado; você saiu da sessão (o arquivo ficou intacto).',
+    'token.load.dropped_entries' => '{count} entradas de tokens salvas estavam malformadas e não puderam ser usadas; entre novamente nesses servidores (o arquivo ficou intacto).',
+    'boot.load_errors' => '{count} problemas foram encontrados ao carregar os arquivos locais na inicialização. Primeiro: {first} Execute phlix doctor para ver a lista completa.',
 ];

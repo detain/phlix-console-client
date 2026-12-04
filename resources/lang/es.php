@@ -402,4 +402,16 @@ return [
     'theme.plugin_only' => 'El tema {id} es un tema de plugin; la consola solo muestra temas integrados y usa Nocturne.',
     // ---- Photo viewer decode-failure notice (S-screens-32, finding 056) ----
     'photo_viewer.decode_failed' => 'Esta imagen no se puede mostrar.',
+    // ---- Boot load-error machine sentences (S-shell-04, findings 015/021/037/047) ----
+    'config.load.unreadable' => 'El archivo de configuración en {path} existe pero no se pudo leer; se usan los valores predeterminados (el archivo quedó intacto).',
+    'config.load.empty' => 'El archivo de configuración en {path} está vacío; se usan los valores predeterminados (el archivo quedó intacto — puede ser el resto de una escritura truncada).',
+    'config.load.invalid_json' => 'El archivo de configuración en {path} no es un JSON válido ({reason}); se usan los valores predeterminados (el archivo quedó intacto).',
+    'config.load.ignored_keys' => 'El archivo de configuración en {path} contiene valores que este cliente no puede leer: {keys} — se usan valores predeterminados para esas claves (el archivo quedó intacto).',
+    'config.load.migration_write_failed' => 'El archivo de configuración en {path} se migró en memoria pero no se pudo reescribir ({reason}) — el fósil se remigra al mismo id estable en cada carga.',
+    'token.load.unreadable' => 'El archivo de tokens en {path} existe pero no se pudo leer; sesión cerrada (el archivo quedó intacto).',
+    'token.load.empty' => 'El archivo de tokens en {path} está vacío; sesión cerrada (el archivo quedó intacto — puede ser el resto de una escritura truncada).',
+    'token.load.invalid_json' => 'El archivo de tokens en {path} no es un JSON válido ({reason}); sesión cerrada (el archivo quedó intacto).',
+    'token.load.malformed_map' => 'El archivo de tokens en {path} tiene un mapa by_server malformado; sesión cerrada (el archivo quedó intacto).',
+    'token.load.dropped_entries' => '{count} entradas de tokens guardadas estaban malformadas y no se pudieron usar; vuelve a iniciar sesión en esos servidores (el archivo quedó intacto).',
+    'boot.load_errors' => 'Se detectaron {count} problemas al cargar los archivos locales al iniciar. Primero: {first} Ejecuta phlix doctor para ver la lista completa.',
 ];

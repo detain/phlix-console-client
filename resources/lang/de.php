@@ -402,4 +402,16 @@ return [
     'theme.plugin_only' => 'Das Theme {id} ist ein Plugin-Theme – die Konsole zeigt nur eingebaute Themes und nutzt daher Nocturne.',
     // ---- Photo viewer decode-failure notice (S-screens-32, finding 056) ----
     'photo_viewer.decode_failed' => 'Dieses Bild kann nicht angezeigt werden.',
+    // ---- Boot load-error machine sentences (S-shell-04, findings 015/021/037/047) ----
+    'config.load.unreadable' => 'Die Konfigurationsdatei unter {path} ist vorhanden, konnte aber nicht gelesen werden; Standardwerte werden verwendet (die Datei wurde nicht verändert).',
+    'config.load.empty' => 'Die Konfigurationsdatei unter {path} ist leer; Standardwerte werden verwendet (die Datei wurde nicht verändert — sie könnte der Rest eines abgeschnittenen Schreibvorgangs sein).',
+    'config.load.invalid_json' => 'Die Konfigurationsdatei unter {path} ist kein gültiges JSON ({reason}); Standardwerte werden verwendet (die Datei wurde nicht verändert).',
+    'config.load.ignored_keys' => 'Die Konfigurationsdatei unter {path} enthält Werte, die dieser Client nicht lesen kann: {keys} — für diese Schlüssel werden Standardwerte verwendet (die Datei wurde nicht verändert).',
+    'config.load.migration_write_failed' => 'Die Konfigurationsdatei unter {path} wurde im Speicher migriert, konnte aber nicht neu geschrieben werden ({reason}) — das Fossil wird bei jedem Laden auf dieselbe stabile id zurückmigriert.',
+    'token.load.unreadable' => 'Die Token-Datei unter {path} ist vorhanden, konnte aber nicht gelesen werden; abgemeldet (die Datei wurde nicht verändert).',
+    'token.load.empty' => 'Die Token-Datei unter {path} ist leer; abgemeldet (die Datei wurde nicht verändert — sie könnte der Rest eines abgeschnittenen Schreibvorgangs sein).',
+    'token.load.invalid_json' => 'Die Token-Datei unter {path} ist kein gültiges JSON ({reason}); abgemeldet (die Datei wurde nicht verändert).',
+    'token.load.malformed_map' => 'Die Token-Datei unter {path} enthält eine fehlerhafte by_server-Zuordnung; abgemeldet (die Datei wurde nicht verändert).',
+    'token.load.dropped_entries' => '{count} gespeicherte Token-Einträge waren fehlerhaft und nicht verwendbar; melde dich auf diesen Servern erneut an (die Datei wurde nicht verändert).',
+    'boot.load_errors' => 'Beim Laden lokaler Dateien wurden beim Start {count} Probleme festgestellt. Zuerst: {first} Führe phlix doctor für die vollständige Liste aus.',
 ];

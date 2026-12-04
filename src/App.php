@@ -30,6 +30,7 @@ use Phlix\Console\Audio\AudiobookSession;
 use Phlix\Console\Audio\MusicSession;
 use Phlix\Console\Audio\NowPlayingSession;
 use Phlix\Console\Config\Config;
+use Phlix\Console\Config\LoadFailure;
 use Phlix\Console\Config\ServerEntry;
 use Phlix\Console\Download\DownloadService;
 use Phlix\Console\I18n\ExceptionSentences;
@@ -501,7 +502,19 @@ final class App implements Model
         if (!$config->hasServer()) {
             $screen = ServerScreen::create();
 
-            return new self($config, $auth, $api, $libraries, $media, $posters, [['route' => Route::ServerSetup, 'screen' => $screen]], $screen->init(), theme: $theme, audioFactory: $audioFactory);
+            // [review console__shell #021] On the has-server path the local-file
+            // warnings ride BootResolvedMsg; this wizard path never emits that
+            // message, so a corrupt-but-present config used to vanish silently.
+            // Surface the config's load failure on the wizard's own boot
+            // command instead. The token store is deliberately not force-read
+            // here — the first restore routes through BootResolvedMsg, where the
+            // joined toast covers it.
+            $loadWarning = self::joinedLoadWarning($config->loadError);
+            $bootCmd = $loadWarning !== null
+                ? Cmd::batch($screen->init(), Cmd::send($loadWarning))
+                : $screen->init();
+
+            return new self($config, $auth, $api, $libraries, $media, $posters, [['route' => Route::ServerSetup, 'screen' => $screen]], $bootCmd, theme: $theme, audioFactory: $audioFactory);
         }
 
         return new self($config, $auth, $api, $libraries, $media, $posters, [], self::restoreCmd($auth, $api, $config), theme: $theme, audioFactory: $audioFactory);
@@ -821,25 +834,24 @@ final class App implements Model
                 $next = $msg->user !== null ? $this->goBrowse($msg->user) : $this->goLogin(null);
             }
 
+            // [review console__shell #047] A config file — or token file — that
+            // exists but could not be honoured warns at boot: once, and without
+            // ever clobbering it [review console__qa m-3; CON-36 for the token
+            // file]. Both failures JOIN into one toast: two warnings dispatched
+            // in the same frame land in the same toast slot and the second
+            // overwrites the first. Surfaced on EVERY resolved boot — a restore
+            // failure's own toast must not mute the local-file law
+            // [review console__shell #021].
+            $loadWarning = self::joinedLoadWarning($this->config->loadError, $this->auth->tokenLoadError());
+
             // Surface any toast accumulated during the boot sequence (e.g., a
             // merge or fetch failure that was silently degraded to local config).
             if ($msg->toast !== null) {
-                return [$next[0], Cmd::batch($next[1], Cmd::send($msg->toast))];
+                return [$next[0], Cmd::batch($next[1], Cmd::send($msg->toast), $loadWarning !== null ? Cmd::send($loadWarning) : null)];
             }
 
-            // A local config file — or token file — that exists but could not
-            // be honoured warns at boot: once, and without ever clobbering it
-            // [review console__qa m-3; CON-36 for the token file].
-            $warnings = [];
-            if ($this->config->loadError !== null) {
-                $warnings[] = Cmd::send(ShowToastMsg::warning($this->config->loadError));
-            }
-            $tokenLoadError = $this->auth->tokenLoadError();
-            if ($tokenLoadError !== null) {
-                $warnings[] = Cmd::send(ShowToastMsg::warning($tokenLoadError));
-            }
-            if ($warnings !== []) {
-                return [$next[0], Cmd::batch($next[1], ...$warnings)];
+            if ($loadWarning !== null) {
+                return [$next[0], Cmd::batch($next[1], Cmd::send($loadWarning))];
             }
 
             return $next;
@@ -3377,6 +3389,38 @@ final class App implements Model
     }
 
     // ---- helpers -------------------------------------------------------
+
+    /**
+     * [review console__shell #047] Join the boot-time load failures into ONE
+     * warning toast. Two warnings dispatched in one frame land in the same
+     * toast slot and the second overwrites the first, so a user with both a
+     * broken config AND a broken token file used to see exactly one message
+     * by luck of ordering. One failure renders its own sentence; several
+     * render the count, the first sentence and a pointer to `phlix doctor`,
+     * which prints the full list with machine codes.
+     */
+    private static function joinedLoadWarning(?LoadFailure ...$failures): ?ShowToastMsg
+    {
+        $messages = [];
+        foreach ($failures as $failure) {
+            if ($failure !== null) {
+                $messages[] = $failure->message();
+            }
+        }
+
+        if ($messages === []) {
+            return null;
+        }
+
+        if (count($messages) === 1) {
+            return ShowToastMsg::warning($messages[0]);
+        }
+
+        return ShowToastMsg::warning(Lang::t('boot.load_errors', [
+            'count' => count($messages),
+            'first' => $messages[0],
+        ]));
+    }
 
     /**
      * A Cmd that validates any stored token and, if restored, fetches and

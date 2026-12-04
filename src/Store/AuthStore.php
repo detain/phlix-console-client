@@ -13,6 +13,7 @@ use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\AuthResult;
 use Phlix\Console\Api\Dto\AuthUser;
+use Phlix\Console\Config\LoadFailure;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Config\TokenStore;
 use React\Promise\PromiseInterface;
@@ -82,10 +83,11 @@ final class AuthStore
     }
 
     /**
-     * Why the token file could not be honoured, or null when it is absent or
-     * loaded cleanly - surfaced once at boot as a toast [CON-36].
+     * Why the token file could not be honoured - a machine-coded failure
+     * rendered at the display seam - or null when it is absent or loaded
+     * cleanly; surfaced once at boot as a toast [CON-36, review console__shell #015].
      */
-    public function tokenLoadError(): ?string
+    public function tokenLoadError(): ?LoadFailure
     {
         return $this->tokens->loadError();
     }

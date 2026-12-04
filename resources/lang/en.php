@@ -111,7 +111,7 @@ return [
     'playlist.add_picker_title' => 'Add a title — choose from the library:',
     'playlist.add_picker_hint' => '↑↓  choose      ⏎  add      Esc  cancel',
     'playlist.add_empty_notice' => 'No titles found in this playlist library.',
-    'playlist.add_load_failed' => 'Could not load titles to add.',
+    'playlist.add_load_failed' => 'Could not load the titles to add.',
     'playlist.added' => 'Added "{name}" to the playlist.',
 
     // ---- Player -------------------------------------------------------
@@ -402,4 +402,16 @@ return [
     'theme.plugin_only' => 'Theme {id} is a plugin theme — the console shows built-in themes only, so it uses Nocturne.',
     // ---- Photo viewer decode-failure notice (S-screens-32, finding 056) ----
     'photo_viewer.decode_failed' => 'This image cannot be displayed.',
+    // ---- Boot load-error machine sentences (S-shell-04, findings 015/021/037/047) ----
+    'config.load.unreadable' => 'Config file at {path} exists but could not be read; using defaults (the file was left untouched).',
+    'config.load.empty' => 'Config file at {path} is empty; using defaults (the file was left untouched — it may be the tail of a truncated write).',
+    'config.load.invalid_json' => 'Config file at {path} is not valid JSON ({reason}); using defaults (the file was left untouched).',
+    'config.load.ignored_keys' => 'Config file at {path} carries values this client cannot read: {keys} — defaults used for those keys (the file was left untouched).',
+    'config.load.migration_write_failed' => 'Config file at {path} was migrated in memory but could not be rewritten ({reason}) — the fossil is re-migrated to the same stable id on every load.',
+    'token.load.unreadable' => 'Token file at {path} exists but could not be read; signed out (the file was left untouched).',
+    'token.load.empty' => 'Token file at {path} is empty; signed out (the file was left untouched — it may be the tail of a truncated write).',
+    'token.load.invalid_json' => 'Token file at {path} is not valid JSON ({reason}); signed out (the file was left untouched).',
+    'token.load.malformed_map' => 'Token file at {path} has a malformed by_server map; signed out (the file was left untouched).',
+    'token.load.dropped_entries' => '{count} saved token entries were malformed and could not be used; sign in again for those servers (the file was left untouched).',
+    'boot.load_errors' => '{count} problems were found loading local files at startup. First: {first} Run phlix doctor for the full list.',
 ];

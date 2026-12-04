@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Tests\Config;
 
 use Phlix\Console\Config\AtomicJsonPublisher;
+use Phlix\Console\Config\LoadErrorCode;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Config\TokenStore;
 use PHPUnit\Framework\TestCase;
@@ -169,8 +170,9 @@ final class TokenStoreTest extends TestCase
         self::assertNull($store->load());
         $error = $store->loadError();
         self::assertNotNull($error, 'a corrupted token file must surface a reason, never silence');
-        self::assertStringContainsString('not valid JSON', $error);
-        self::assertStringContainsString($this->path, $error);
+        self::assertSame(LoadErrorCode::TokenInvalidJson, $error->code, '#015: the failure carries its machine code');
+        self::assertStringContainsString('not valid JSON', $error->message());
+        self::assertStringContainsString($this->path, $error->message());
         self::assertSame(
             '{"by_server": {"s1": {"access_token": "a"',
             file_get_contents($this->path),
@@ -183,7 +185,9 @@ final class TokenStoreTest extends TestCase
         @mkdir($this->dir, 0o700, true);
         file_put_contents($this->path, '');
 
-        self::assertStringContainsString('empty', (string) (new TokenStore($this->path))->loadError());
+        $error = (new TokenStore($this->path))->loadError();
+        self::assertSame(LoadErrorCode::TokenEmpty, $error->code, '#015: an empty token file reports its machine code');
+        self::assertStringContainsString('empty', $error->message());
     }
 
     public function testNonObjectTokenFileCarriesALoadError(): void
@@ -191,7 +195,10 @@ final class TokenStoreTest extends TestCase
         @mkdir($this->dir, 0o700, true);
         file_put_contents($this->path, '42');
 
-        self::assertStringContainsString('not a JSON object', (string) (new TokenStore($this->path))->loadError());
+        $error = (new TokenStore($this->path))->loadError();
+        self::assertSame(LoadErrorCode::TokenInvalidJson, $error->code, '#015: a scalar document is an invalid JSON shape');
+        self::assertSame('not a JSON object', $error->params['reason'], '#015: the reason rides as a parameter, not baked prose');
+        self::assertStringContainsString('not a JSON object', $error->message());
     }
 
     public function testMalformedByServerMapCarriesALoadError(): void
@@ -199,7 +206,9 @@ final class TokenStoreTest extends TestCase
         @mkdir($this->dir, 0o700, true);
         file_put_contents($this->path, json_encode(['by_server' => 'junk']));
 
-        self::assertStringContainsString('by_server', (string) (new TokenStore($this->path))->loadError());
+        $error = (new TokenStore($this->path))->loadError();
+        self::assertSame(LoadErrorCode::TokenMalformedMap, $error->code, '#015: a non-map by_server reports its machine code');
+        self::assertStringContainsString('by_server', $error->message());
     }
 
     public function testUnreadableTokenFileCarriesALoadError(): void
@@ -211,7 +220,9 @@ final class TokenStoreTest extends TestCase
         file_put_contents($this->path, '{}');
         chmod($this->path, 0o000);
         try {
-            self::assertStringContainsString('could not be read', (string) (new TokenStore($this->path))->loadError());
+            $error = (new TokenStore($this->path))->loadError();
+            self::assertSame(LoadErrorCode::TokenUnreadable, $error->code, '#015: an unreadable token file reports its machine code');
+            self::assertStringContainsString('could not be read', $error->message());
         } finally {
             chmod($this->path, 0o600);
         }
@@ -228,6 +239,32 @@ final class TokenStoreTest extends TestCase
 
         self::assertNull($store->loadError(), 'the next sign-in replaced the broken file; nothing left to warn about');
         self::assertNull((new TokenStore($this->path))->loadError());
+    }
+
+    public function testMalformedPerServerEntriesAreCounted(): void
+    {
+        @mkdir($this->dir, 0o700, true);
+        file_put_contents($this->path, json_encode([
+            'by_server' => [
+                'good' => ['access_token' => 'good-token'],
+                'junk' => 'not-an-entry',
+                'empty' => [],
+            ],
+        ]));
+
+        $store = new TokenStore($this->path);
+        $error = $store->loadError();
+        self::assertNotNull($error, '#037: entries dropped as malformed must be counted, never silence');
+        self::assertSame(LoadErrorCode::TokenDroppedEntries, $error->code);
+        self::assertSame(2, $error->params['count']);
+        self::assertStringContainsString('2', $error->message());
+        $good = $store->getForServer('good');
+        self::assertNotNull($good, '#037: the honourable entry must still load');
+        self::assertSame('good-token', $good->accessToken);
+        self::assertNull($store->getForServer('junk'));
+
+        $store->setForServer('s9', new TokenBundle('a', 'r'));
+        self::assertNull($store->loadError(), 'the persist replaced the file; the drop note is spent');
     }
 
     // [CON-41] getForServer() returns expired bundles ON PURPOSE: expiry is

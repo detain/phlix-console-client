@@ -74,13 +74,17 @@ final class Config
 
     /**
      * @param array<int, ServerEntry>|list<ServerEntry> $servers
-     * @param string|null $loadError diagnostic sentence when a config file on disk
-     *                               could not be honoured (unreadable or not valid
-     *                               JSON); null means defaults come from absence or
-     *                               a clean read. The file is NEVER clobbered on
-     *                               this path — a rewrite needs save() (load()'s
-     *                               own legacy-migration write-back IS that save,
-     *                               and only on the honoured-file path [#008]).
+     * @param LoadFailure|null $loadError machine-coded failure when a config file
+     *                               on disk exists but could not be honoured
+     *                               (unreadable, empty, bad JSON, type-garbage
+     *                               keys); null means defaults come from absence
+     *                               or a clean read. The prose lives in the
+     *                               catalog and renders at the display seam
+     *                               [review console__shell #015]. The file is
+     *                               NEVER clobbered on this path — a rewrite needs
+     *                               save() (load()'s own legacy-migration
+     *                               write-back IS that save, and only on the
+     *                               honoured-file path [#008]).
      * @param AtomicJsonPublisher|null $publisher write-protocol seam (tests convict
      *                                            the abort paths); defaults to the
      *                                            real writer. The with* copy helpers
@@ -94,7 +98,7 @@ final class Config
         public readonly int $slideshowInterval = self::SLIDESHOW_DEFAULT,
         /** 'ws'|'wss' forcing the SyncPlay dial scheme; null → infer from https/http (S-playback-11). */
         public readonly ?string $syncPlayWsScheme = null,
-        public readonly ?string $loadError = null,
+        public readonly ?LoadFailure $loadError = null,
         ?AtomicJsonPublisher $publisher = null,
     ) {
         $this->publisher = $publisher ?? new AtomicJsonPublisher();
@@ -285,7 +289,7 @@ final class Config
         if ($raw === false) {
             if (file_exists($path)) {
                 // The file is there but we cannot read it — never silent.
-                return new self(loadError: "Config file at {$path} exists but could not be read; using defaults (the file was left untouched).");
+                return new self(loadError: new LoadFailure(LoadErrorCode::ConfigUnreadable, ['path' => $path]));
             }
 
             return new self();
@@ -294,12 +298,12 @@ final class Config
         $data = json_decode($raw, true);
         if (!is_array($data)) {
             if (trim($raw) === '') {
-                return new self(loadError: "Config file at {$path} is empty; using defaults (the file was left untouched — it may be the tail of a truncated write).");
+                return new self(loadError: new LoadFailure(LoadErrorCode::ConfigEmpty, ['path' => $path]));
             }
 
             $reason = json_last_error() === JSON_ERROR_NONE ? 'not a JSON object' : json_last_error_msg();
 
-            return new self(loadError: "Config file at {$path} is not valid JSON ({$reason}); using defaults (the file was left untouched).");
+            return new self(loadError: new LoadFailure(LoadErrorCode::ConfigInvalidJson, ['path' => $path, 'reason' => $reason]));
         }
 
         // Migrate legacy single-server format [review console__shell #008].
@@ -383,8 +387,12 @@ final class Config
                 $ignored[] = 'syncplay_ws_scheme';
             }
         }
-        $ignoredError = $ignored === [] ? null : 'Config file at ' . $path . ' carries values this client cannot read: '
-            . implode(', ', $ignored) . ' — defaults used for those keys (the file was left untouched).';
+        // [review console__shell #015] The ignored-key note is a code plus its
+        // parameters now; the sentence renders from the catalog at the seam.
+        $ignoredFailure = $ignored === [] ? null : new LoadFailure(
+            LoadErrorCode::ConfigIgnoredKeys,
+            ['path' => $path, 'keys' => implode(', ', $ignored)],
+        );
 
         $config = new self(
             servers: $servers,
@@ -392,7 +400,7 @@ final class Config
             theme: (is_string($theme) && $theme !== '') ? $theme : null,
             slideshowInterval: is_numeric($interval) ? self::clampInterval((int) $interval) : self::SLIDESHOW_DEFAULT,
             syncPlayWsScheme: $wsScheme,
-            loadError: $ignoredError,
+            loadError: $ignoredFailure,
         );
 
         // Persist the migration on the spot [review console__shell #008]: the
@@ -401,7 +409,7 @@ final class Config
         // migrated roster at all. Type-garbage in the same file suppresses the
         // write-back — the loud law leaves those files untouched — but the
         // derived stable id keeps the in-memory fossil harmless across loads.
-        if (!$migratedFromLegacy || $ignoredError !== null) {
+        if (!$migratedFromLegacy || $ignoredFailure !== null) {
             return $config;
         }
 
@@ -414,7 +422,10 @@ final class Config
                 theme: $config->theme,
                 slideshowInterval: $config->slideshowInterval,
                 syncPlayWsScheme: $config->syncPlayWsScheme,
-                loadError: "Config file at {$path} was migrated in memory but could not be rewritten ({$e->getMessage()}) — the fossil is re-migrated to the same stable id on every load.",
+                loadError: new LoadFailure(
+                    LoadErrorCode::ConfigMigrationWriteFailed,
+                    ['path' => $path, 'reason' => $e->getMessage()],
+                ),
             );
         }
 

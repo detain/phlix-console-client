@@ -6,6 +6,8 @@ namespace Phlix\Console\Tests\Config;
 
 use Phlix\Console\Config\AtomicJsonPublisher;
 use Phlix\Console\Config\Config;
+use Phlix\Console\Config\LoadErrorCode;
+use Phlix\Console\Config\LoadFailure;
 use Phlix\Console\Config\ServerEntry;
 use PHPUnit\Framework\TestCase;
 
@@ -54,27 +56,27 @@ final class ConfigTest extends TestCase
         $broken = new Config(
             servers: [new ServerEntry(id: 's1', label: 'First', url: 'https://a.example')],
             activeServerId: 's1',
-            loadError: 'Config file is not valid JSON.',
+            loadError: new LoadFailure(LoadErrorCode::ConfigInvalidJson),
         );
         self::assertNotNull($broken->loadError);
 
         $withTheme = $broken->withTheme('midnight');
-        self::assertSame('Config file is not valid JSON.', $withTheme->loadError, 'withTheme must forward loadError');
+        self::assertSame($broken->loadError, $withTheme->loadError, 'withTheme must forward loadError');
 
         $withInterval = $broken->withSlideshowInterval(120);
-        self::assertSame('Config file is not valid JSON.', $withInterval->loadError, 'withSlideshowInterval must forward loadError');
+        self::assertSame($broken->loadError, $withInterval->loadError, 'withSlideshowInterval must forward loadError');
 
         $withActive = $broken->withActiveServerId('s1');
-        self::assertSame('Config file is not valid JSON.', $withActive->loadError, 'withActiveServerId must forward loadError');
+        self::assertSame($broken->loadError, $withActive->loadError, 'withActiveServerId must forward loadError');
 
         $withServers = $broken->withServers([new ServerEntry(id: 's2', label: 'Second', url: 'https://b.example')]);
-        self::assertSame('Config file is not valid JSON.', $withServers->loadError, 'withServers must forward loadError');
+        self::assertSame($broken->loadError, $withServers->loadError, 'withServers must forward loadError');
 
         $withUrl = $broken->withServerUrl('https://c.example');
-        self::assertSame('Config file is not valid JSON.', $withUrl->loadError, 'withServerUrl must forward loadError');
+        self::assertSame($broken->loadError, $withUrl->loadError, 'withServerUrl must forward loadError');
 
         $withSettings = $broken->withServerSettings(['theme' => 'daylight']);
-        self::assertSame('Config file is not valid JSON.', $withSettings->loadError, 'withServerSettings must forward loadError');
+        self::assertSame($broken->loadError, $withSettings->loadError, 'withServerSettings must forward loadError');
     }
 
     public function testSaveThenLoadRoundTrips(): void
@@ -148,7 +150,11 @@ final class ConfigTest extends TestCase
         $config = Config::load($path);
 
         self::assertNotNull($config->loadError, 'a broken config file must surface a reason, never silence');
-        self::assertStringContainsString('not valid JSON', (string) $config->loadError);
+        self::assertSame(LoadErrorCode::ConfigInvalidJson, $config->loadError->code, 'a broken file must fail with the stable machine code [review console__shell #015]');
+        self::assertSame('config.load.invalid_json', $config->loadError->machineCode(), 'the doctor-facing code is the catalog key');
+        self::assertSame($path, $config->loadError->params['path'], 'the failing path rides as a param, never baked prose');
+        self::assertIsString($config->loadError->params['reason']);
+        self::assertStringContainsString('not valid JSON', $config->loadError->message(), 'the sentence is rendered at the display seam');
         self::assertSame('{{{not json', file_get_contents($path), 'loading must not clobber the broken file');
     }
 
@@ -161,7 +167,8 @@ final class ConfigTest extends TestCase
         $config = Config::load($path);
 
         self::assertNotNull($config->loadError);
-        self::assertStringContainsString('empty', (string) $config->loadError);
+        self::assertSame(LoadErrorCode::ConfigEmpty, $config->loadError->code);
+        self::assertStringContainsString('empty', $config->loadError->message());
     }
 
     public function testJsonScalarIsReportedNotAJsonObject(): void
@@ -173,7 +180,9 @@ final class ConfigTest extends TestCase
         $config = Config::load($path);
 
         self::assertNotNull($config->loadError);
-        self::assertStringContainsString('not a JSON object', (string) $config->loadError);
+        self::assertSame(LoadErrorCode::ConfigInvalidJson, $config->loadError->code);
+        self::assertSame('not a JSON object', $config->loadError->params['reason']);
+        self::assertStringContainsString('not a JSON object', $config->loadError->message());
     }
 
     public function testValidConfigLoadsWithoutALoadError(): void
@@ -301,7 +310,8 @@ final class ConfigTest extends TestCase
         // [review console m51] the reset is no longer silent: the ignored key
         // must be named through the LOUD surface boot/doctor already print.
         self::assertNotNull($loaded->loadError);
-        self::assertStringContainsString('slideshow_interval', $loaded->loadError);
+        self::assertSame(LoadErrorCode::ConfigIgnoredKeys, $loaded->loadError->code, '#015: an ignored key reports its machine code');
+        self::assertStringContainsString('slideshow_interval', $loaded->loadError->message());
     }
 
     // ---- legacy server_url migration [review console__shell #008] ------
@@ -401,8 +411,9 @@ final class ConfigTest extends TestCase
         $second = Config::load($path);
 
         self::assertNotNull($first->loadError, 'type-garbage is still named [m51]');
-        self::assertStringContainsString('theme', (string) $first->loadError);
-        self::assertStringContainsString('left untouched', (string) $first->loadError);
+        self::assertSame(LoadErrorCode::ConfigIgnoredKeys, $first->loadError->code, '#015: the code, never baked prose, leaves the data layer');
+        self::assertStringContainsString('theme', $first->loadError->message());
+        self::assertStringContainsString('left untouched', $first->loadError->message());
         self::assertSame($fossil, (string) file_get_contents($path), 'garbage suppresses the write-back — the file stays untouched');
         self::assertSame($first->activeServer()?->id ?? null, $second->activeServer()?->id ?? null, 'the stable id keeps the unwritten fossil harmless');
     }
@@ -423,9 +434,10 @@ final class ConfigTest extends TestCase
             $id = (string) ($loaded->activeServer()?->id ?? '');
 
             self::assertNotNull($loaded->loadError, 'a migration that cannot be persisted must not be silent');
-            self::assertStringContainsString($path, (string) $loaded->loadError);
-            self::assertStringContainsString('could not be rewritten', (string) $loaded->loadError);
-            self::assertStringContainsString('Cannot open lock file', (string) $loaded->loadError, 'the writer\'s own reason rides through');
+            self::assertSame(LoadErrorCode::ConfigMigrationWriteFailed, $loaded->loadError->code, '#015: the write-back failure keeps its own stable code');
+            self::assertStringContainsString($path, $loaded->loadError->message());
+            self::assertStringContainsString('could not be rewritten', $loaded->loadError->message());
+            self::assertStringContainsString('Cannot open lock file', $loaded->loadError->message(), 'the writer\'s own reason rides through the params');
             self::assertSame($fossil, (string) file_get_contents($path), 'a failed write-back never damages the file');
             self::assertSame(1, preg_match('/^[0-9a-f]{32}$/', $id), 'in memory the derived id is still the stable shape');
             self::assertSame($id, Config::load($path)->activeServer()?->id ?? null, 'even unwritten, the id re-derives identically');
@@ -469,10 +481,11 @@ final class ConfigTest extends TestCase
         $loaded = Config::load($path);
 
         self::assertNotNull($loaded->loadError, 'junk-typed fields must not load silently [m51]');
-        self::assertStringContainsString('servers', $loaded->loadError);
-        self::assertStringContainsString('theme', $loaded->loadError);
-        self::assertStringContainsString('slideshow_interval', $loaded->loadError);
-        self::assertStringContainsString('left untouched', $loaded->loadError);
+        self::assertSame(LoadErrorCode::ConfigIgnoredKeys, $loaded->loadError->code, '#015: every ignored key rides one machine-coded failure');
+        self::assertStringContainsString('servers', $loaded->loadError->message());
+        self::assertStringContainsString('theme', $loaded->loadError->message());
+        self::assertStringContainsString('slideshow_interval', $loaded->loadError->message());
+        self::assertStringContainsString('left untouched', $loaded->loadError->message());
     }
 
     public function testJsonNullsAreExplicitDefaultsNotIgnoredKeys(): void
@@ -525,7 +538,8 @@ final class ConfigTest extends TestCase
 
         self::assertNull($loaded->syncPlayWsScheme);
         self::assertNotNull($loaded->loadError, 'a scheme this client cannot honour must not load silently [m51]');
-        self::assertStringContainsString('syncplay_ws_scheme', $loaded->loadError);
+        self::assertSame(LoadErrorCode::ConfigIgnoredKeys, $loaded->loadError->code, '#015: the refused scheme reports its machine code');
+        self::assertStringContainsString('syncplay_ws_scheme', $loaded->loadError->message());
     }
 
     public function testWithCopiesPreserveSyncPlayWsScheme(): void

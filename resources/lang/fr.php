@@ -402,4 +402,16 @@ return [
     'theme.plugin_only' => 'Le thème {id} est un thème de plugin ; la console n’affiche que les thèmes intégrés et utilise Nocturne.',
     // ---- Photo viewer decode-failure notice (S-screens-32, finding 056) ----
     'photo_viewer.decode_failed' => 'Cette image ne peut pas être affichée.',
+    // ---- Boot load-error machine sentences (S-shell-04, findings 015/021/037/047) ----
+    'config.load.unreadable' => 'Le fichier de configuration {path} existe mais n’a pas pu être lu ; les valeurs par défaut sont utilisées (le fichier est resté intact).',
+    'config.load.empty' => 'Le fichier de configuration {path} est vide ; les valeurs par défaut sont utilisées (le fichier est resté intact — il s’agit peut-être de la fin d’une écriture tronquée).',
+    'config.load.invalid_json' => 'Le fichier de configuration {path} n’est pas un JSON valide ({reason}) ; les valeurs par défaut sont utilisées (le fichier est resté intact).',
+    'config.load.ignored_keys' => 'Le fichier de configuration {path} contient des valeurs que ce client ne peut pas lire : {keys} — les valeurs par défaut sont utilisées pour ces clés (le fichier est resté intact).',
+    'config.load.migration_write_failed' => 'Le fichier de configuration {path} a été migré en mémoire mais n’a pas pu être réécrit ({reason}) — le fossile est remigré vers le même id stable à chaque chargement.',
+    'token.load.unreadable' => 'Le fichier de tokens {path} existe mais n’a pas pu être lu ; déconnexion (le fichier est resté intact).',
+    'token.load.empty' => 'Le fichier de tokens {path} est vide ; déconnexion (le fichier est resté intact — il s’agit peut-être de la fin d’une écriture tronquée).',
+    'token.load.invalid_json' => 'Le fichier de tokens {path} n’est pas un JSON valide ({reason}) ; déconnexion (le fichier est resté intact).',
+    'token.load.malformed_map' => 'Le fichier de tokens {path} contient une carte by_server malformée ; déconnexion (le fichier est resté intact).',
+    'token.load.dropped_entries' => '{count} entrées de tokens enregistrées étaient malformées et inutilisables ; reconnectez-vous sur ces serveurs (le fichier est resté intact).',
+    'boot.load_errors' => '{count} problèmes ont été détectés au chargement des fichiers locaux au démarrage. D’abord : {first} Lancez phlix doctor pour la liste complète.',
 ];

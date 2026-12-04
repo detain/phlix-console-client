@@ -59,8 +59,10 @@ namespace Phlix\Console\Config;
  *
  * Absence is silence (fresh install); a token file that exists but cannot be
  * honoured is LOUD - the {@see Config::$loadError} idiom: the store still
- * reads as empty (the user is signed out), but {@see loadError()} names why
- * so boot toasts it and `phlix doctor` WARNs it [CON-36]. Loading never
+ * reads as empty (the user is signed out), but {@see loadError()} names the
+ * failure by machine code so boot toasts it and `phlix doctor` WARNs it
+ * [CON-36]; per-entry rot inside an otherwise honourable map is counted and
+ * surfaced the same way [review console__shell #015, #037]. Loading never
  * rewrites the broken file; the next successful persist (a sign-in) replaces
  * it and clears the error.
  *
@@ -80,7 +82,7 @@ final class TokenStore
     /** @var array<string, array{token: TokenBundle, migrated: bool}> */
     private array $cache = [];
     private bool $loaded = false;
-    private ?string $loadError = null;
+    private ?LoadFailure $loadError = null;
     private readonly AtomicJsonPublisher $publisher;
 
     /**
@@ -107,11 +109,12 @@ final class TokenStore
     }
 
     /**
-     * Diagnostic sentence when a token file on disk exists but could not be
-     * honoured (unreadable, empty, not JSON, wrong shape); null when the file
-     * is absent or loaded cleanly [CON-36].
+     * Machine-coded load failure when a token file on disk exists but could
+     * not be honoured (unreadable, empty, not JSON, wrong shape, or malformed
+     * per-server entries [review console__shell #015, #037]); null when the
+     * file is absent or loaded cleanly [CON-36].
      */
-    public function loadError(): ?string
+    public function loadError(): ?LoadFailure
     {
         $this->ensureLoaded();
 
@@ -285,13 +288,13 @@ final class TokenStore
     /**
      * Interpret the bytes on disk: the CON-36 loudness law plus the two
      * accepted shapes (legacy flat, per-server map). A broken read yields
-     * silence-or-error with an EMPTY base — loading never rewrites the broken
-     * file, and the next successful persist replaces it.
+     * silence-or-machine-coded-error with an EMPTY base — loading never
+     * rewrites the broken file, and the next successful persist replaces it.
      *
      * @return array{
      *     entries: array<string, array{token: TokenBundle, migrated: bool}>,
      *     map: array<string, array<string, mixed>>,
-     *     error: string|null,
+     *     error: LoadFailure|null,
      * }
      */
     private function interpret(string|false $raw): array
@@ -299,8 +302,7 @@ final class TokenStore
         if ($raw === false) {
             if (file_exists($this->path)) {
                 // The file is there but we cannot read it - never silent.
-                return self::broken("Token file at {$this->path} exists but could not be read; "
-                    . 'signed out (the file was left untouched).');
+                return self::broken(new LoadFailure(LoadErrorCode::TokenUnreadable, ['path' => $this->path]));
             }
 
             return self::blank();
@@ -309,14 +311,15 @@ final class TokenStore
         $data = json_decode($raw, true);
         if (!is_array($data)) {
             if (trim($raw) === '') {
-                return self::broken("Token file at {$this->path} is empty; signed out "
-                    . '(the file was left untouched - it may be the tail of a truncated write).');
+                return self::broken(new LoadFailure(LoadErrorCode::TokenEmpty, ['path' => $this->path]));
             }
 
             $reason = json_last_error() === JSON_ERROR_NONE ? 'not a JSON object' : json_last_error_msg();
 
-            return self::broken("Token file at {$this->path} is not valid JSON ({$reason}); "
-                . 'signed out (the file was left untouched).');
+            return self::broken(new LoadFailure(
+                LoadErrorCode::TokenInvalidJson,
+                ['path' => $this->path, 'reason' => $reason],
+            ));
         }
 
         // Legacy migration: flat TokenBundle format (no `by_server` wrapper)
@@ -335,20 +338,32 @@ final class TokenStore
 
         // New per-server format
         if (array_key_exists('by_server', $data) && !is_array($data['by_server'])) {
-            return self::broken("Token file at {$this->path} has a malformed by_server map; "
-                . 'signed out (the file was left untouched).');
+            return self::broken(new LoadFailure(LoadErrorCode::TokenMalformedMap, ['path' => $this->path]));
         }
 
-        $map = self::bundleMap($data);
+        $reduced = self::bundleMap($data);
 
-        return ['entries' => self::entriesFromMap($map), 'map' => $map, 'error' => null];
+        // [review console__shell #037] per-entry drops are loud too: a partial
+        // rot inside an otherwise honourable map used to vanish in silence
+        // while the whole-map case above screamed. The count rides the same
+        // machine-code channel; the file stays untouched and the next persist
+        // replaces it (clearing the note like every other broken-read law).
+        $error = $reduced['dropped'] > 0
+            ? new LoadFailure(LoadErrorCode::TokenDroppedEntries, ['count' => $reduced['dropped']])
+            : null;
+
+        return [
+            'entries' => self::entriesFromMap($reduced['map']),
+            'map' => $reduced['map'],
+            'error' => $error,
+        ];
     }
 
     /**
      * @return array{
      *     entries: array<string, array{token: TokenBundle, migrated: bool}>,
      *     map: array<string, array<string, mixed>>,
-     *     error: string|null,
+     *     error: LoadFailure|null,
      * }
      */
     private static function blank(): array
@@ -360,34 +375,42 @@ final class TokenStore
      * @return array{
      *     entries: array<string, array{token: TokenBundle, migrated: bool}>,
      *     map: array<string, array<string, mixed>>,
-     *     error: string|null,
+     *     error: LoadFailure|null,
      * }
      */
-    private static function broken(string $error): array
+    private static function broken(LoadFailure $error): array
     {
         return ['entries' => [], 'map' => [], 'error' => $error];
     }
 
     /**
-     * Reduce a stored `by_server` map to the bundles this client can honour.
+     * Reduce a stored `by_server` map to the bundles this client can honour,
+     * counting the entries it had to drop (not-an-array, or an array without
+     * an access token) [review console__shell #037]. An expired-but-complete
+     * bundle is honoured, never counted: expiry is refreshed, not garbage
+     * (CON-41).
      *
      * @param array<array-key, mixed> $data
-     * @return array<string, array<string, mixed>>
+     * @return array{map: array<string, array<string, mixed>>, dropped: int}
      */
     private static function bundleMap(array $data): array
     {
         $map = [];
+        $dropped = 0;
         foreach (self::array($data['by_server'] ?? null) as $serverId => $entry) {
             if (!is_array($entry)) {
+                $dropped++;
                 continue;
             }
             $bundle = TokenBundle::fromArray(self::array($entry));
-            if ($bundle->isValid()) {
-                $map[(string) $serverId] = $bundle->toArray();
+            if (!$bundle->isValid()) {
+                $dropped++;
+                continue;
             }
+            $map[(string) $serverId] = $bundle->toArray();
         }
 
-        return $map;
+        return ['map' => $map, 'dropped' => $dropped];
     }
 
     /**
