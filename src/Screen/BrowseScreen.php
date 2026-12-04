@@ -93,13 +93,6 @@ final class BrowseScreen implements Breadcrumbed, Themed
     private const FILTER_UNWATCHED = 2;
     private const FILTER_FAVORITES = 3;
 
-    private const FILTER_LABELS = [
-        self::FILTER_ALL => 'All',
-        self::FILTER_WATCHED => 'Watched',
-        self::FILTER_UNWATCHED => 'Unwatched',
-        self::FILTER_FAVORITES => '♥ Favorites',
-    ];
-
     private const SIDEBAR_HINT = '↑↓  library      ⏎  open      H  history      P  playlists      Tab  rails      q  quit';
 
     private int $watchFilter = self::FILTER_ALL;
@@ -200,7 +193,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
         if ($msg instanceof ShufflePlayDoneMsg) {
             $count = count($msg->result->shuffledIds);
 
-            return [$this, Cmd::send(ShowToastMsg::success("Shuffled {$count} items"))];
+            return [$this, Cmd::send(ShowToastMsg::success(Lang::t('browse.shuffled', ['count' => $count])))];
         }
         if ($msg instanceof ShufflePlayFailedMsg) {
             return [$this, Cmd::send(ShowToastMsg::error($msg->reason))];
@@ -222,15 +215,15 @@ final class BrowseScreen implements Breadcrumbed, Themed
                 $body = "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme());
                 $hint = Lang::t('browse.hint_refresh_quit');
             } elseif (!$this->librariesLoaded) {
-                $body = "\n  " . Truncate::withEllipsis("Welcome, {$name}.", $this->cols - 6)
+                $body = "\n  " . Truncate::withEllipsis(Lang::t('browse.welcome', ['name' => $name]), $this->cols - 6)
                     . "\n\n  " . Lang::t('browse.loading');
-                $hint = 'q  quit';
+                $hint = Lang::t('browse.hint_quit');
             } else {
                 // CU-049: the request was ANSWERED and the answer is "nothing" —
                 // that is a state, not a spinner. Name it, give the way forward
                 // (admins the palette path, members the admin ask), and keep the
                 // escape + refresh keys published on the hint row.
-                $body = "\n  " . Truncate::withEllipsis("Welcome, {$name}.", $this->cols - 6)
+                $body = "\n  " . Truncate::withEllipsis(Lang::t('browse.welcome', ['name' => $name]), $this->cols - 6)
                     . "\n\n  " . Truncate::withEllipsis(Lang::t('browse.no_libraries'), $this->cols - 6)
                     . "\n  " . Truncate::withEllipsis(
                         $this->user->isAdmin ? Lang::t('browse.no_libraries_admin', [
@@ -242,7 +235,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
                 $hint = Lang::t('browse.hint_refresh_quit');
             }
 
-            return Chrome::frame('Browse', $body, $hint, $this->cols, $this->rows, $this->crumbs, $this->theme());
+            return Chrome::frame(Lang::t('browse.title'), $body, $hint, $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
         // Collapse law (M-CONSOLE-71): below the threshold the join cannot pay
@@ -256,7 +249,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
             // Same hint minus every key that state no longer reaches.
             $hint = $this->sidebarHint();
 
-            return Chrome::frame('Browse', $body, $hint, $this->cols, $this->rows, $this->crumbs, $this->theme());
+            return Chrome::frame(Lang::t('browse.title'), $body, $hint, $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
         $railWidth = RailStack::railWidth($this->cols);
@@ -274,7 +267,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
         $railsBody = $blocks === [] ? '' : Layout::joinVerticalWithSpacing(0.0, 1, ...$blocks);
         $body = Layout::joinHorizontalWithSpacing(0.0, RailStack::SIDEBAR_GAP, $this->sidebar->render($this->contentHeight()), $railsBody);
 
-        return Chrome::frame('Browse', $body, $railsFocused ? $this->railsHint() : $this->sidebarHint(), $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame(Lang::t('browse.title'), $body, $railsFocused ? $this->railsHint() : $this->sidebarHint(), $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     // ---- data loading --------------------------------------------------
@@ -285,7 +278,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
             static fn (array $libs): Msg => new LibrariesLoadedMsg($libs),
             static fn (\Throwable $e): Msg => $e instanceof AuthError
                 ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new LibrariesFailedMsg('Could not load the libraries.'),
+                : new LibrariesFailedMsg(Lang::t('browse.load_failed_libraries')),
         ));
     }
 
@@ -298,7 +291,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
             // matching the sibling failure sentences in this file.
             static fn (\Throwable $e): Msg => $e instanceof AuthError
                 ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : ShowToastMsg::error('Could not load the continue watching.'),
+                : ShowToastMsg::error(Lang::t('browse.load_failed_continue_watching')),
         ));
     }
 
@@ -308,7 +301,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
             static fn (\Phlix\Console\Api\Dto\MediaPage $page): BrowseFavoritesLoadedMsg => new BrowseFavoritesLoadedMsg($page->items),
             static fn (\Throwable $e): Msg => $e instanceof AuthError
                 ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new FavoritesFailedMsg('Could not load the favorites.'),
+                : new FavoritesFailedMsg(Lang::t('browse.load_failed_favorites')),
         ));
     }
 
@@ -318,7 +311,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
             static fn (array $items): BrowseMostWatchedLoadedMsg => new BrowseMostWatchedLoadedMsg($items),
             static fn (\Throwable $e): Msg => $e instanceof AuthError
                 ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new BrowseMostWatchedFailedMsg('Could not load the most watched.'),
+                : new BrowseMostWatchedFailedMsg(Lang::t('browse.load_failed_most_watched')),
         ));
     }
 
@@ -328,7 +321,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
             static fn (array $items): NextUpLoadedMsg => new NextUpLoadedMsg($items),
             static fn (\Throwable $e): Msg => $e instanceof AuthError
                 ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new NextUpFailedMsg('Could not load the up next.'),
+                : new NextUpFailedMsg(Lang::t('browse.load_failed_up_next')),
         ));
     }
 
@@ -342,7 +335,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
             // leg: a non-auth rejection now toasts through the App consumer.
             static fn (\Throwable $e): Msg => $e instanceof AuthError
                 ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : ShowToastMsg::error('Could not load the library contents.'),
+                : ShowToastMsg::error(Lang::t('browse.load_failed_library_contents')),
         ));
     }
 
@@ -452,7 +445,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
             return [$this, null];
         }
 
-        $rail = new Rail('Continue Watching', $cards);
+        $rail = new Rail(Lang::t('browse.rail_continue_watching'), $cards);
 
         // Prepending the continue rail shifts every library +1; if the cursor
         // was already off rail 0, bump it so the user's focus stays put.
@@ -496,7 +489,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
             // The rail set collapses to ['favorites'] while the cursor and
             // scroll may still sit deep in the cleared shelves; clamp so the
             // box always lands inside the window.
-            $next = $this->withFavoritesRail(new Rail('♥ Favorites', []));
+            $next = $this->withFavoritesRail(new Rail(Lang::t('browse.rail_favorites'), []));
 
             return [$next->clampedRails(), null];
         }
@@ -513,7 +506,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
         foreach ($items as $item) {
             $cards[] = PosterCardFactory::fromMediaItem($item);
         }
-        $rail = new Rail('♥ Favorites', $cards);
+        $rail = new Rail(Lang::t('browse.rail_favorites'), $cards);
         $next = $this->withFavoritesRail($rail)->clampedRails();
 
         return [$next, $next->loadPostersFor('favorites', $rail)];
@@ -535,7 +528,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
         foreach ($items as $item) {
             $cards[] = PosterCardFactory::fromMediaItem($item);
         }
-        $rail = new Rail('Most Watched', $cards);
+        $rail = new Rail(Lang::t('browse.rail_most_watched'), $cards);
         $next = $this->withMostWatchedRail($rail);
 
         return [$next, $next->loadPostersFor(self::MOST_WATCHED_ID, $rail)];
@@ -557,7 +550,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
         foreach ($items as $item) {
             $cards[] = PosterCardFactory::fromMediaItem($item);
         }
-        $rail = new Rail('Up Next', $cards);
+        $rail = new Rail(Lang::t('browse.rail_up_next'), $cards);
         $next = $this->withNextUpRail($rail);
 
         return [$next, $next->loadPostersFor(self::NEXT_UP_ID, $rail)];
@@ -1190,6 +1183,20 @@ final class BrowseScreen implements Breadcrumbed, Themed
     }
 
     /**
+     * Human label for the active watch-filter. Spell the keys literally here so
+     * the i18n coverage guard sees them at the call site.
+     */
+    private function watchFilterLabel(): string
+    {
+        return match ($this->watchFilter) {
+            self::FILTER_WATCHED => Lang::t('browse.filter_watched'),
+            self::FILTER_UNWATCHED => Lang::t('browse.filter_unwatched'),
+            self::FILTER_FAVORITES => Lang::t('browse.filter_favorites'),
+            default => Lang::t('browse.filter_all'),
+        };
+    }
+
+    /**
      * Build the rails-region hint, including the current watch-filter label.
      * Round 5 [R5-4 — the root card] took the trim from binary to
      * per-segment: ANY-cards published EVERY key, so a populated single-rail
@@ -1207,7 +1214,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
      */
     private function railsHint(): string
     {
-        $filter = self::FILTER_LABELS[$this->watchFilter] ?? 'All';
+        $filter = $this->watchFilterLabel();
 
         $ids = $this->orderedRailIds();
         $focusedId = $ids[$this->railStack->cursor()] ?? null;
@@ -1365,7 +1372,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
 
     public function crumbLabel(): string
     {
-        return 'Home';
+        return Lang::t('palette.home');
     }
 
     public function withCrumbs(array $trail): static

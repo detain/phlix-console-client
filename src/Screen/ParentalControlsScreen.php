@@ -73,16 +73,6 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
     use ResizesTo;
 
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
-    private const LOAD_FAILED = 'Could not load the parental controls.';
-    private const HINT = '←→/Tab  section      ↑↓  select      c  create      E  edit      x  delete      u  update-limits      r  refresh      q/Esc  back';
-    private const FORM_HINT = '⏎  save      Esc  cancel';
-
-    /** @var array<string, string> per-section action hints */
-    private const SECTION_HINTS = [
-        'schedules' => 'c  create      E  edit      x  delete',
-        'tags' => 'c  create      x  delete',
-        'streamLimits' => 'u  update-limits',
-    ];
 
     /** Confirmable actions that arm an inline (y/n) prompt before firing. */
     private const ACTION_DELETE_SCHEDULE = 'delete-schedule';
@@ -90,11 +80,6 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
 
     /** The three parental control sections. */
     private const SECTIONS = ['schedules', 'tags', 'streamLimits'];
-    private const SECTION_LABELS = [
-        'schedules' => 'Schedules',
-        'tags' => 'Tags',
-        'streamLimits' => 'Stream Limits',
-    ];
 
     /** @var list<AccessSchedule>|null null = not yet fetched. */
     private ?array $schedules = null;
@@ -151,7 +136,7 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
     /** Build the fetch command for one section, mapped to a toast on failure. */
     private function fetchCmd(string $section): \Closure
     {
-        $loadFailed = self::LOAD_FAILED;
+        $loadFailed = Lang::t('parental.load_failed');
         $admin = $this->admin;
         $profileId = $this->profileId;
 
@@ -197,7 +182,7 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
             static fn (mixed $message): Msg => new ParentalActionDoneMsg(is_string($message) ? ($message === '' ? $fallback : $message) : $fallback),
             static fn (\Throwable $e): Msg => $e instanceof AuthError
                 ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : ShowToastMsg::error(ExceptionSentences::sentence($e, 'parental controls action', 'Could not update parental controls.')),
+                : ShowToastMsg::error(ExceptionSentences::sentence($e, 'parental controls action', Lang::t('parental.update_failed'))),
         ))];
     }
 
@@ -248,18 +233,18 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
     {
         if ($this->form !== null) {
             $title = $this->section === 'streamLimits'
-                ? 'Admin · Parental Controls · Stream Limits · Edit'
+                ? Lang::t('parental.crumb_edit', ['section' => $this->sectionLabel('streamLimits')])
                 : ($this->editing !== null
-                    ? 'Admin · Parental Controls · ' . self::SECTION_LABELS[$this->section] . ' · Edit'
-                    : 'Admin · Parental Controls · ' . self::SECTION_LABELS[$this->section] . ' · Create');
+                    ? Lang::t('parental.crumb_edit', ['section' => $this->sectionLabel($this->section)])
+                    : Lang::t('parental.crumb_create', ['section' => $this->sectionLabel($this->section)]));
 
-            return Chrome::frame($title, $this->formBody($this->form), self::FORM_HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+            return Chrome::frame($title, $this->formBody($this->form), Lang::t('parental.form_hint'), $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
         return Chrome::frame(
-            'Admin · Parental Controls · ' . $this->profileName,
+            Lang::t('parental.crumb_main', ['profile' => $this->profileName]),
             $this->body(),
-            self::HINT,
+            Lang::t('parental.hint'),
             $this->cols,
             $this->rows,
             $this->crumbs,
@@ -362,11 +347,11 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
             return match ($this->pendingAction) {
                 self::ACTION_DELETE_SCHEDULE => [$this->working(), $this->actionCmd(
                     $this->admin->deleteProfileSchedule($this->profileId, $this->pendingId ?? 0),
-                    'Schedule deleted',
+                    Lang::t('parental.toast_schedule_deleted'),
                 )[1]],
                 self::ACTION_DELETE_TAG => [$this->working(), $this->actionCmd(
                     $this->admin->deleteProfileTag($this->profileId, $this->pendingId ?? 0),
-                    'Tag removed',
+                    Lang::t('parental.toast_tag_removed'),
                 )[1]],
                 default => [$this, null],
             };
@@ -425,7 +410,7 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
 
         return [$this->closeForm()->working(), $this->actionCmd(
             $this->admin->createProfileSchedule($this->profileId, $name, $startTime, $endTime, $days, $isActive),
-            'Schedule created',
+            Lang::t('parental.toast_schedule_created'),
         )[1]];
     }
 
@@ -458,12 +443,12 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
                         static function (\Throwable $e): string {
                             error_log('parental schedule delete-after-create failed: ' . $e->getMessage());
 
-                            return 'Schedule saved, but the previous schedule could not be removed - delete the duplicate.';
+                            return Lang::t('parental.toast_saved_delete_failed');
                         },
                     ),
             );
 
-        return [$this->closeForm()->working(), $this->actionCmd($promise, 'Schedule updated')[1]];
+        return [$this->closeForm()->working(), $this->actionCmd($promise, Lang::t('parental.toast_schedule_updated'))[1]];
     }
 
     /** @return array{self, ?\Closure} */
@@ -473,15 +458,15 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
         $tagType = $form->getString('tagType');
 
         if ($tag === '' || strlen($tag) > 100) {
-            return [$this->reopenTagCreate($tag, $tagType, 'Tag must be 1–100 characters.'), null];
+            return [$this->reopenTagCreate($tag, $tagType, Lang::t('parental.err_tag_length')), null];
         }
         if ($tagType !== ProfileTag::TYPE_BLOCKED && $tagType !== ProfileTag::TYPE_ALLOWED) {
-            return [$this->reopenTagCreate($tag, $tagType, 'Type must be blocked or allowed.'), null];
+            return [$this->reopenTagCreate($tag, $tagType, Lang::t('parental.err_tag_type')), null];
         }
 
         return [$this->closeForm()->working(), $this->actionCmd(
             $this->admin->addProfileTag($this->profileId, $tag, $tagType),
-            'Tag added',
+            Lang::t('parental.toast_tag_added'),
         )[1]];
     }
 
@@ -494,7 +479,7 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
             $fresh = self::buildStreamLimitsForm($this->streamLimits);
 
             return [$this->withForm($fresh, null), Cmd::batch(
-                Cmd::send(ShowToastMsg::error('Max concurrent streams must be at least 1.')),
+                Cmd::send(ShowToastMsg::error(Lang::t('parental.err_min_streams'))),
                 $fresh->init(),
             )];
         }
@@ -510,7 +495,7 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
 
         return [$this->closeForm()->working(), $this->actionCmd(
             $this->admin->updateProfileStreamLimits($this->profileId, $maxStreams, $maxBandwidth),
-            'Stream limits updated',
+            Lang::t('parental.toast_limits_updated'),
         )[1]];
     }
 
@@ -524,21 +509,21 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
 
         return Form::new(
             Input::new('name')
-                ->withTitle('Name')
+                ->withTitle(Lang::t('parental.field_name'))
                 ->withValue($schedule->name ?? '')
-                ->withPlaceholder('e.g. Weekday Evenings'),
+                ->withPlaceholder(Lang::t('parental.ph_name')),
             Input::new('startTime')
-                ->withTitle('Start time (HH:MM:SS)')
+                ->withTitle(Lang::t('parental.field_start_time'))
                 ->withValue($startTime),
             Input::new('endTime')
-                ->withTitle('End time (HH:MM:SS)')
+                ->withTitle(Lang::t('parental.field_end_time'))
                 ->withValue($endTime),
             Input::new('daysOfWeek')
-                ->withTitle('Days (comma-separated: mon,tue,wed,thu,fri,sat,sun)')
+                ->withTitle(Lang::t('parental.field_days_full'))
                 ->withValue(implode(',', $daysOfWeek)),
             Select::new('isActive')
-                ->withTitle('Active')
-                ->withOptions('Yes', 'No')
+                ->withTitle(Lang::t('parental.field_active'))
+                ->withOptions(Lang::t('parental.yes'), Lang::t('parental.no'))
                 ->withSelectedIndex(($schedule->isActive ?? true) ? 0 : 1),
         );
     }
@@ -547,10 +532,10 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
     {
         return Form::new(
             Input::new('tag')
-                ->withTitle('Tag name')
-                ->withPlaceholder('e.g. kids, restricted, work'),
+                ->withTitle(Lang::t('parental.field_tag_name'))
+                ->withPlaceholder(Lang::t('parental.ph_tag_name')),
             Select::new('tagType')
-                ->withTitle('Tag type')
+                ->withTitle(Lang::t('parental.field_tag_type'))
                 ->withOptions('blocked', 'allowed')
                 ->withSelectedIndex(0),
         );
@@ -560,10 +545,10 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
     {
         return Form::new(
             Input::new('maxConcurrentStreams')
-                ->withTitle('Max concurrent streams')
+                ->withTitle(Lang::t('parental.field_max_streams'))
                 ->withValue((string) ($limit->maxConcurrentStreams ?? 1)),
             Input::new('maxTotalBandwidthKbps')
-                ->withTitle('Max total bandwidth (Kbps, optional)')
+                ->withTitle(Lang::t('parental.field_max_bandwidth'))
                 ->withValue($limit?->maxTotalBandwidthKbps !== null ? (string) $limit->maxTotalBandwidthKbps : ''),
         );
     }
@@ -604,24 +589,24 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
     private static function validateSchedule(string $name, string $startTime, string $endTime, array $days, array $unknownDays): ?string
     {
         if ($name === '') {
-            return 'Name is required.';
+            return Lang::t('parental.err_name_required');
         }
         if (mb_strlen($name) > 100) {
-            return 'Name must be 100 characters or less.';
+            return Lang::t('parental.err_name_length');
         }
-        $startError = self::validateTime($startTime, 'start');
+        $startError = self::validateTime($startTime, Lang::t('parental.label_start'));
         if ($startError !== null) {
             return $startError;
         }
-        $endError = self::validateTime($endTime, 'end');
+        $endError = self::validateTime($endTime, Lang::t('parental.label_end'));
         if ($endError !== null) {
             return $endError;
         }
         if ($unknownDays !== []) {
-            return 'Unknown day: ' . implode(', ', $unknownDays) . '. Use mon,tue,wed,thu,fri,sat,sun.';
+            return Lang::t('parental.err_unknown_day', ['days' => implode(', ', $unknownDays)]);
         }
         if ($days === []) {
-            return 'At least one day is required.';
+            return Lang::t('parental.err_days_required');
         }
 
         return null;
@@ -630,7 +615,7 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
     private static function validateTime(string $time, string $label): ?string
     {
         if (!preg_match('/^([0-9]{1,2}):([0-9]{2})(?::([0-9]{2}))?$/', $time, $matches)) {
-            return 'Invalid ' . $label . ' time format. Use HH:MM or HH:MM:SS.';
+            return Lang::t('parental.err_time_format', ['label' => $label]);
         }
 
         $hour = (int) $matches[1];
@@ -638,7 +623,7 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
         $second = ($matches[3] ?? '') === '' ? null : (int) $matches[3];
 
         if ($hour > 23 || $minute > 59 || ($second !== null && $second > 59)) {
-            return 'Invalid ' . $label . ' time. Use a time within a single day (HH:MM:SS).';
+            return Lang::t('parental.err_time_range', ['label' => $label]);
         }
 
         return null;
@@ -649,7 +634,7 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
     /** @return array{self, ?\Closure} */
     private function onActionDone(ParentalActionDoneMsg $msg): array
     {
-        $toast = ShowToastMsg::success($msg->reason === '' ? 'Done' : $msg->reason);
+        $toast = ShowToastMsg::success($msg->reason === '' ? Lang::t('parental.done') : $msg->reason);
 
         return [$this->working(), Cmd::batch(Cmd::send($toast), $this->fetchCmd($this->section))];
     }
@@ -789,11 +774,11 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
     private function reopenCreate(string $name, string $startTime, string $endTime, string $daysRaw, bool $isActive, string $error): self
     {
         $form = Form::new(
-            Input::new('name')->withTitle('Name')->withValue($name),
-            Input::new('startTime')->withTitle('Start time (HH:MM:SS)')->withValue($startTime),
-            Input::new('endTime')->withTitle('End time (HH:MM:SS)')->withValue($endTime),
-            Input::new('daysOfWeek')->withTitle('Days')->withValue($daysRaw),
-            Select::new('isActive')->withTitle('Active')->withOptions('Yes', 'No')->withSelectedIndex($isActive ? 0 : 1),
+            Input::new('name')->withTitle(Lang::t('parental.field_name'))->withValue($name),
+            Input::new('startTime')->withTitle(Lang::t('parental.field_start_time'))->withValue($startTime),
+            Input::new('endTime')->withTitle(Lang::t('parental.field_end_time'))->withValue($endTime),
+            Input::new('daysOfWeek')->withTitle(Lang::t('parental.field_days'))->withValue($daysRaw),
+            Select::new('isActive')->withTitle(Lang::t('parental.field_active'))->withOptions(Lang::t('parental.yes'), Lang::t('parental.no'))->withSelectedIndex($isActive ? 0 : 1),
         );
         $next = $this->withForm($form, null);
         $next->formError = $error;
@@ -804,11 +789,11 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
     private function reopenEdit(AccessSchedule $schedule, string $name, string $startTime, string $endTime, string $daysRaw, bool $isActive, string $error): self
     {
         $form = Form::new(
-            Input::new('name')->withTitle('Name')->withValue($name),
-            Input::new('startTime')->withTitle('Start time (HH:MM:SS)')->withValue($startTime),
-            Input::new('endTime')->withTitle('End time (HH:MM:SS)')->withValue($endTime),
-            Input::new('daysOfWeek')->withTitle('Days')->withValue($daysRaw),
-            Select::new('isActive')->withTitle('Active')->withOptions('Yes', 'No')->withSelectedIndex($isActive ? 0 : 1),
+            Input::new('name')->withTitle(Lang::t('parental.field_name'))->withValue($name),
+            Input::new('startTime')->withTitle(Lang::t('parental.field_start_time'))->withValue($startTime),
+            Input::new('endTime')->withTitle(Lang::t('parental.field_end_time'))->withValue($endTime),
+            Input::new('daysOfWeek')->withTitle(Lang::t('parental.field_days'))->withValue($daysRaw),
+            Select::new('isActive')->withTitle(Lang::t('parental.field_active'))->withOptions(Lang::t('parental.yes'), Lang::t('parental.no'))->withSelectedIndex($isActive ? 0 : 1),
         );
         $next = $this->withForm($form, $schedule);
         $next->formError = $error;
@@ -819,8 +804,8 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
     private function reopenTagCreate(string $tag, string $tagType, string $error): self
     {
         $form = Form::new(
-            Input::new('tag')->withTitle('Tag name')->withValue($tag),
-            Select::new('tagType')->withTitle('Tag type')->withOptions('blocked', 'allowed')
+            Input::new('tag')->withTitle(Lang::t('parental.field_tag_name'))->withValue($tag),
+            Select::new('tagType')->withTitle(Lang::t('parental.field_tag_type'))->withOptions('blocked', 'allowed')
                 ->withSelectedIndex($tagType === ProfileTag::TYPE_ALLOWED ? 1 : 0),
         );
         $next = $this->withForm($form, null);
@@ -909,8 +894,8 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
     {
         $tabs = [];
         foreach (self::SECTIONS as $section) {
-            $label = self::SECTION_LABELS[$section];
-            $hint = self::SECTION_HINTS[$section];
+            $label = $this->sectionLabel($section);
+            $hint = $this->sectionHint($section);
             $prefix = $section === $this->section ? '▶ ' : '  ';
 
             $tabs[] = $prefix . $label . '   [' . $hint . ']';
@@ -919,16 +904,39 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
         return '  ' . implode('   ', $tabs);
     }
 
+    /**
+     * Section display label. Keys spelled literally so the i18n coverage
+     * guard sees them at the call site.
+     */
+    private function sectionLabel(string $section): string
+    {
+        return match ($section) {
+            'tags' => Lang::t('parental.section_tags'),
+            'streamLimits' => Lang::t('parental.section_stream_limits'),
+            default => Lang::t('parental.section_schedules'),
+        };
+    }
+
+    /** Per-section action hint (same literal-key law as sectionLabel()). */
+    private function sectionHint(string $section): string
+    {
+        return match ($section) {
+            'tags' => Lang::t('parental.hint_tags'),
+            'streamLimits' => Lang::t('parental.hint_stream_limits'),
+            default => Lang::t('parental.hint_schedules'),
+        };
+    }
+
     private function schedulesBody(): string
     {
         if (!$this->schedulesLoaded && !isset($this->errors['schedules'])) {
-            return "  Loading schedules…";
+            return '  ' . Lang::t('parental.loading_schedules');
         }
         if (isset($this->errors['schedules']) && $this->errors['schedules'] !== '') {
-            return "\n  " . Chrome::errorLine($this->errors['schedules'], $this->cols, $this->theme()) . "\n\n  Press r to retry.";
+            return "\n  " . Chrome::errorLine($this->errors['schedules'], $this->cols, $this->theme()) . "\n\n  " . Lang::t('parental.press_r_retry');
         }
         if ($this->schedules === null || $this->schedules === []) {
-            return "\n  No access schedules yet.\n";
+            return "\n  " . Lang::t('parental.no_schedules') . "\n";
         }
 
         $rows = [];
@@ -942,10 +950,10 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
         }
 
         $table = Table::render([
-            ['title' => 'Name', 'width' => 0],
-            ['title' => 'Time', 'width' => 14],
-            ['title' => 'Days', 'width' => 14],
-            ['title' => 'Active', 'width' => 8],
+            ['title' => Lang::t('parental.field_name'), 'width' => 0],
+            ['title' => Lang::t('parental.table_time'), 'width' => 14],
+            ['title' => Lang::t('parental.field_days'), 'width' => 14],
+            ['title' => Lang::t('parental.field_active'), 'width' => 8],
         ], $rows, $this->selected['schedules'] ?? 0, $this->cols - 4, $this->viewportRows());
 
         return $table;
@@ -954,13 +962,13 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
     private function tagsBody(): string
     {
         if (!$this->tagsLoaded && !isset($this->errors['tags'])) {
-            return "  Loading tags…";
+            return '  ' . Lang::t('parental.loading_tags');
         }
         if (isset($this->errors['tags']) && $this->errors['tags'] !== '') {
-            return "\n  " . Chrome::errorLine($this->errors['tags'], $this->cols, $this->theme()) . "\n\n  Press r to retry.";
+            return "\n  " . Chrome::errorLine($this->errors['tags'], $this->cols, $this->theme()) . "\n\n  " . Lang::t('parental.press_r_retry');
         }
         if ($this->tags === null || $this->tags === []) {
-            return "\n  No tags yet.\n";
+            return "\n  " . Lang::t('parental.no_tags') . "\n";
         }
 
         $rows = [];
@@ -972,8 +980,8 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
         }
 
         $table = Table::render([
-            ['title' => 'Tag', 'width' => 0],
-            ['title' => 'Type', 'width' => 10],
+            ['title' => Lang::t('parental.col_tag'), 'width' => 0],
+            ['title' => Lang::t('parental.col_type'), 'width' => 10],
         ], $rows, $this->selected['tags'] ?? 0, $this->cols - 4, $this->viewportRows());
 
         return $table;
@@ -982,28 +990,28 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
     private function streamLimitsBody(): string
     {
         if (!$this->streamLimitsLoaded && !isset($this->errors['streamLimits'])) {
-            return "  Loading stream limits…";
+            return '  ' . Lang::t('parental.loading_stream_limits');
         }
         if (isset($this->errors['streamLimits']) && $this->errors['streamLimits'] !== '') {
-            return "\n  " . Chrome::errorLine($this->errors['streamLimits'], $this->cols, $this->theme()) . "\n\n  Press r to retry.";
+            return "\n  " . Chrome::errorLine($this->errors['streamLimits'], $this->cols, $this->theme()) . "\n\n  " . Lang::t('parental.press_r_retry');
         }
 
         $limit = $this->streamLimits;
-        $maxStreams = $limit->maxConcurrentStreams ?? 'Not set';
+        $maxStreams = $limit->maxConcurrentStreams ?? Lang::t('parental.not_set');
         $maxBandwidth = $limit?->maxTotalBandwidthKbps;
 
         $lines = [
-            "  Current stream limits:",
+            '  ' . Lang::t('parental.current_limits'),
             '',
-            "  Max concurrent streams: {$maxStreams}",
+            '  ' . Lang::t('parental.max_streams_value', ['value' => $maxStreams]),
         ];
         if ($maxBandwidth !== null) {
-            $lines[] = "  Max total bandwidth: {$maxBandwidth} Kbps";
+            $lines[] = '  ' . Lang::t('parental.max_bandwidth_value', ['value' => $maxBandwidth]);
         } else {
-            $lines[] = '  Max total bandwidth: Not set';
+            $lines[] = '  ' . Lang::t('parental.max_bandwidth_unset');
         }
         $lines[] = '';
-        $lines[] = '  Press u to update limits.';
+        $lines[] = '  ' . Lang::t('parental.press_u_update');
 
         return implode("\n", $lines);
     }
@@ -1015,33 +1023,33 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
             $label = $item !== null ? match (true) {
                 $item instanceof AccessSchedule => "'{$item->name}'",
                 default => "'{$item->tag}'",
-            } : 'this item';
+            } : Lang::t('parental.this_item');
 
             return $this->pendingAction === self::ACTION_DELETE_SCHEDULE
-                ? "  Delete schedule {$label}? (y/n)"
-                : "  Remove tag {$label}? (y/n)";
+                ? '  ' . Lang::t('parental.confirm_delete_schedule', ['label' => $label])
+                : '  ' . Lang::t('parental.confirm_remove_tag', ['label' => $label]);
         }
         if ($this->busy) {
-            return '  Working…';
+            return '  ' . Lang::t('parental.working');
         }
 
-        return '  ' . self::SECTION_HINTS[$this->section] . '      r  refresh';
+        return '  ' . $this->sectionHint($this->section) . '      ' . Lang::t('parental.hint_refresh');
     }
 
     private function formBody(Form $form): string
     {
             $intro = $this->section === 'streamLimits'
-                ? 'Update stream limits for this profile.'
+                ? Lang::t('parental.intro_limits_edit')
                 : ($this->editing !== null
                     ? match (true) {
-                        $this->editing instanceof AccessSchedule => "Edit schedule '{$this->editing->name}'.",
-                        default => "Edit tag '{$this->editing->tag}'.",
+                        $this->editing instanceof AccessSchedule => Lang::t('parental.intro_edit_schedule', ['label' => "'{$this->editing->name}'"]),
+                        default => Lang::t('parental.intro_edit_tag', ['label' => "'{$this->editing->tag}'"]),
                     }
-                    : 'Create a new ' . match ($this->section) {
-                        'schedules' => 'access schedule',
-                        'tags' => 'tag',
-                        default => 'item',
-                    } . ' for this profile.');
+                    : Lang::t('parental.intro_create', ['kind' => match ($this->section) {
+                        'schedules' => Lang::t('parental.kind_schedule'),
+                        'tags' => Lang::t('parental.kind_tag'),
+                        default => Lang::t('parental.kind_item'),
+                    }]));
 
         $lines = [$intro];
         if ($this->formError !== null) {
@@ -1085,7 +1093,7 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
 
     public function crumbLabel(): string
     {
-        return 'Parental Controls';
+        return Lang::t('adminmenu.parental');
     }
 
     public function withCrumbs(array $trail): static

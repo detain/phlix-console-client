@@ -127,7 +127,10 @@ final class ToastSentencePunctuationTest extends TestCase
             'src/Screen/AdminUsersScreen.php' => ['User created', 'User updated', 'Done'],
             'src/Screen/AdminLibrariesScreen.php' => ['Library job queued'],
             'src/Screen/AdminUserProfilesScreen.php' => ['Done'],
-            'src/Screen/ParentalControlsScreen.php' => ['Done'],
+            // [S-screens-23] the parental success fallback moved into the
+            // catalog ('parental.done'); pin the period-less word on its
+            // new carrier instead of the (now Lang::t-wrapped) screen.
+            'resources/lang/en.php' => ['Done'],
             'src/Screen/SharedWithMeScreen.php' => ['Share accepted', 'Share rejected', 'Done'],
             'src/Screen/FederationSharesScreen.php' => ['Share revoked', 'Done'],
         ];

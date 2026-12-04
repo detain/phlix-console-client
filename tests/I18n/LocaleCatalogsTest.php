@@ -62,6 +62,9 @@ final class LocaleCatalogsTest extends TestCase
         'es' => [
             'adminmenu.dlna', 'adminmenu.webhooks', 'filter.order_asc', 'filter.order_desc',
             'player.hint_sleep', 'syncplay.modal_error_title',
+            // 'No' — Spanish negation is spelled identically to English
+            // (S-screens-23 active-toggle option; same class as es 'Error').
+            'parental.no',
         ],
         'fr' => [
             'adminmenu.dlna', 'adminmenu.webhooks',
@@ -83,6 +86,9 @@ final class LocaleCatalogsTest extends TestCase
             'adminmenu.dashboard', 'adminmenu.backup', 'adminmenu.dlna',
             'detail.cast_label', 'filter.order_asc', 'filter.order_desc', 'player.hint_sleep',
             'settings.server_line',
+            // 'No' — Italian negation is spelled identically to English
+            // (S-screens-23 active-toggle option; same class as es 'Error').
+            'parental.no',
         ],
         'pt-br' => [
             'adminmenu.plugins', 'adminmenu.logs', 'adminmenu.backup', 'adminmenu.dlna', 'adminmenu.webhooks',

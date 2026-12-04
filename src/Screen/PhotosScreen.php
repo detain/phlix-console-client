@@ -60,10 +60,6 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
     use ResolvesUrls;
 
     private const PAGE_LIMIT = 100;
-    private const HINT = '↑↓←→  move      ⏎  open      Esc  back';
-    /** Failed-load hint: names only keys the error state arms [CON-44]. */
-    private const ERROR_HINT = 'r  retry      Esc  back';
-    private const LOAD_MORE_FAILED = "Could not load more albums.";
 
     private PosterGrid $grid;
     /**
@@ -130,9 +126,9 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
             // Whole-frame error: the hint names the armed keys and the body
             // publishes the retry arm right under the reason [review
             // console__screens-020, mirrors S-screens-10's SearchScreen].
-            $body = "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n  Press r to retry.";
+            $body = "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n  " . Lang::t('photos.press_r_retry');
 
-            return Chrome::frame($this->name, $body, self::ERROR_HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+            return Chrome::frame($this->name, $body, Lang::t('photos.error_hint'), $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
         if (!$this->loaded) {
@@ -141,14 +137,14 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
             // until the album list arrives.
             $body = Lang::t('detail.loading') . "\n\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 2), $this->shimmerPhase(), $this->theme());
 
-            return Chrome::frame($this->name, $body, self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+            return Chrome::frame($this->name, $body, Lang::t('photos.hint'), $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
         $total = $this->grid->total();
         if ($total === 0) {
-            $header = 'No photo albums';
+            $header = Lang::t('photos.no_albums');
         } else {
-            $header = $total . ' albums   ·   ' . ($this->grid->cursorIndex() + 1) . '/' . $total;
+            $header = Lang::t('photos.album_count_line', ['total' => $total, 'position' => $this->grid->cursorIndex() + 1]);
         }
 
         // Partial-error state [review console__screens-020]: a failed scroll
@@ -156,13 +152,13 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         // S-screens-10 disclosure law) instead of replacing the whole body;
         // the retry note only rides along when a window is actually queued.
         if ($this->partialError !== null) {
-            $note = $this->partialError . ($this->sweep->retryWindow() !== null ? ' — press r to retry' : '');
+            $note = $this->partialError . ($this->sweep->retryWindow() !== null ? Lang::t('photos.retry_note') : '');
             $header = Truncate::withEllipsis($header . '   ·   ' . $note, $this->cols - 4);
         }
 
         $body = $header . "\n\n" . $this->grid->render(true);
 
-        return Chrome::frame($this->name, $body, self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame($this->name, $body, Lang::t('photos.hint'), $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     // ---- input ---------------------------------------------------------
@@ -408,7 +404,7 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
             static fn (PhotoRange $range): Msg => new PhotoRangeLoadedMsg($range, $generation),
             static fn (\Throwable $e): Msg => $e instanceof AuthError
                 ? new SessionExpiredMsg(Lang::t('auth.session_expired'))
-                : new PhotosFailedMsg(self::LOAD_MORE_FAILED),
+                : new PhotosFailedMsg(Lang::t('photos.load_more_failed')),
         ));
     }
 
