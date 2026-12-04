@@ -63,7 +63,6 @@ final class SyncPlayOverlayTest extends TestCase
         $base = "line one\nline two\nline three\nline four";
         $rendered = SyncPlayOverlay::render($base, 'Night', 2, 'Synced', 40, 4, null, false, 'Queue: 9', 'Chat A: yo');
 
-        self::assertIsString($rendered);
         self::assertCount(
             4,
             explode("\n", $rendered),

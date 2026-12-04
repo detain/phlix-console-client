@@ -281,4 +281,61 @@ final class SyncPlayQueueChatDispatchTest extends TestCase
             'the carrier is a pure repaint signal — payload lives in the service getters'
         );
     }
+
+    public function testWireMemberNameIsPreferredOverTheRoster(): void
+    {
+        $service = $this->service();
+        $this->dispatch($service, $this->groupState($this->roster()));
+
+        // Both carriers stamp member_name (SPEC §4.3, server/hub chat
+        // broadcasts) — a pre-roster chat must show the wire name, not the id.
+        $this->dispatch($service, [
+            'type' => Messages::TYPE_CHAT_MESSAGE,
+            'member_id' => 'm1',
+            'member_name' => 'Mallory',
+            'message' => 'hi from the wire',
+        ]);
+
+        self::assertSame(
+            ['sender' => 'Mallory', 'message' => 'hi from the wire'],
+            $service->getLatestChat(),
+            'the on-wire member_name outranks the roster display name'
+        );
+    }
+
+    public function testEmptyMemberNameFallsBackToRosterThenSanitizedId(): void
+    {
+        $service = $this->service();
+        $this->dispatch($service, $this->groupState($this->roster()));
+
+        $this->dispatch($service, [
+            'type' => Messages::TYPE_CHAT_MESSAGE,
+            'member_id' => 'm1',
+            'member_name' => '',
+            'message' => 'empty name leg',
+        ]);
+        $emptyName = $service->getLatestChat();
+        self::assertNotNull($emptyName);
+        self::assertSame('Alice', $emptyName['sender'], 'an empty wire name must not mask the roster name');
+
+        $this->dispatch($service, [
+            'type' => Messages::TYPE_CHAT_MESSAGE,
+            'member_id' => 'm9',
+            'message' => 'no name leg at all',
+        ]);
+        $noName = $service->getLatestChat();
+        self::assertNotNull($noName);
+        self::assertSame('m9', $noName['sender'], 'roster-unknown sender falls back to the sanitized id');
+
+        $this->dispatch($service, [
+            'type' => Messages::TYPE_CHAT_MESSAGE,
+            'member_id' => 'm1',
+            'member_name' => "\x1b[31mGrim",
+            'message' => 'hostile name leg',
+        ]);
+        $hostile = $service->getLatestChat();
+        self::assertNotNull($hostile);
+        self::assertStringNotContainsString(chr(27), $hostile['sender'], 'ANSI must not reach the stored wire name');
+        self::assertStringContainsString('Grim', $hostile['sender']);
+    }
 }

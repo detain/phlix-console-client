@@ -1688,9 +1688,13 @@ final class SyncPlayService
 
     /**
      * Handle CHAT_MESSAGE broadcast - keep the latest sender and text,
-     * display-sanitized, for the overlay chat line. The server stamps
-     * member_id only (no member_name on the wire), so the sender is
-     * resolved through the roster and falls back to the sanitized id.
+     * display-sanitized, for the overlay chat line. Both carriers stamp
+     * member_name on the wire (SPEC §4.3; phlix-server
+     * SyncPlayManager.php:1437-1439, phlix-hub
+     * SyncPlayRelayWorker.php:2862-2866 canonicalFrame), so the on-wire
+     * name is preferred; the roster display name is the fallback and the
+     * sanitized member id the last resort (mirroring the handleInfo idiom
+     * already in this file).
      *
      * @param array<string, mixed> $message
      */
@@ -1701,8 +1705,20 @@ final class SyncPlayService
             return;
         }
 
-        $memberId = Coerce::nstr($message['member_id'] ?? null);
-        $this->lastChatSender = $memberId === null ? '' : $this->displayNameFor($memberId);
+        // Forward correction [S-console-once-27 fix1]: the carrier claimed
+        // the server stamps member_id only — falsified against SPEC §4.3 and
+        // both live producers, which carry member_name (server roster record,
+        // hub normalized leg, 'Unknown' fallback server-side). A chat
+        // arriving before this joiner's first GROUP_STATE/INFO used to
+        // surface the raw member id on the overlay while the wire already
+        // supplied the name; prefer it.
+        $wireName = Coerce::str($message['member_name'] ?? null, '');
+        if ($wireName !== '') {
+            $this->lastChatSender = $wireName;
+        } else {
+            $memberId = Coerce::nstr($message['member_id'] ?? null);
+            $this->lastChatSender = $memberId === null ? '' : $this->displayNameFor($memberId);
+        }
         $this->lastChatMessage = $text;
         $this->chatCount++;
 
