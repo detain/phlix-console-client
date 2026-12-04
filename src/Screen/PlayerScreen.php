@@ -48,6 +48,7 @@ use Phlix\Console\Msg\SessionStartedMsg;
 use Phlix\Console\Msg\StreamLimitExceededMsg;
 use Phlix\Console\Msg\SiblingsLoadedMsg;
 use Phlix\Console\Msg\ShowToastMsg;
+use Phlix\Console\Msg\SubtitleDownloadedMsg;
 use Phlix\Console\Msg\SubtitleVttLoadedMsg;
 use Phlix\Console\Msg\SyncPlayDisconnectedMsg;
 use Phlix\Console\Msg\SyncPlayFailedMsg;
@@ -749,6 +750,20 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
             // Without this arm the msg hits the fall-through below, the decoder/renderer
             // never rebuild, and playback keeps decoding at the pre-resize geometry.
             return $this->forwardToInner($msg);
+        }
+        if ($msg instanceof SubtitleDownloadedMsg) {
+            // A new external subtitle was downloaded — invalidate the cached track
+            // list so the next toggleCaptions() call re-fetches the fresh list.
+            if ($msg->mediaId === $this->item->id) {
+                $next = clone $this;
+                $next->captionsFetched = false;
+                // Clear the parsed captions so the new track will be picked fresh.
+                $next->captions = null;
+
+                return [$next, null];
+            }
+
+            return [$this, null];
         }
         return [$this, null];
     }

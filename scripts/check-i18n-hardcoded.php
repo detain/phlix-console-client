@@ -196,8 +196,6 @@ $ratchetKeeps = [
         'Download complete: ' => 'composed half of interpolated display sentence (download/subtitle/shuffle notifications, built around variables)',
         ') saved to ' => 'composed half of interpolated display sentence (download/subtitle/shuffle notifications, built around variables)',
         'Download failed: ' => 'composed half of interpolated display sentence (download/subtitle/shuffle notifications, built around variables)',
-        'Found ' => 'composed half of interpolated display sentence (download/subtitle/shuffle notifications, built around variables)',
-        ' subtitle candidate(s)' => 'composed half of interpolated display sentence (download/subtitle/shuffle notifications, built around variables)',
         'Subtitle search failed: ' => 'composed half of interpolated display sentence (download/subtitle/shuffle notifications, built around variables)',
         ' as ' => 'composed half of interpolated display sentence (download/subtitle/shuffle notifications, built around variables)',
     ],

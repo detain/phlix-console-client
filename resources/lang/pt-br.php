@@ -109,6 +109,11 @@ return [
     'detail.added_to_playlist' => 'Adicionado à playlist "{name}".',
     'detail.add_to_playlist_failed' => 'Não foi possível adicionar à playlist.',
     'detail.no_playlists_notice' => 'Você ainda não tem playlists — pressione n na tela Playlists para criar uma.',
+    'detail.subtitle_picker_title' => 'Legendas — escolha uma para baixar:',
+    'detail.subtitle_picker_hint' => '↑↓  escolher      ⏎  baixar      Esc  cancelar',
+    'detail.no_subtitles_notice' => 'Nenhum candidato de legenda foi encontrado para este título.',
+    'detail.subtitle_downloaded' => 'Legenda baixada — ela estará disponível no player',
+    'detail.subtitle_download_failed' => 'Não foi possível baixar a legenda.',
 
     // ---- Playlist creation ------------------------------------------------
     // The `n` flow on the Playlists/Collections list screens [S-console-once-14b].

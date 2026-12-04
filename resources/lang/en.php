@@ -101,6 +101,11 @@ return [
     'detail.added_to_playlist' => 'Added to playlist "{name}".',
     'detail.add_to_playlist_failed' => 'Could not add to the playlist.',
     'detail.no_playlists_notice' => 'You have no playlists yet — press n on the Playlists screen to create one.',
+    'detail.subtitle_picker_title' => 'Subtitles — choose one to download:',
+    'detail.subtitle_picker_hint' => '↑↓  choose      ⏎  download      Esc  cancel',
+    'detail.no_subtitles_notice' => 'No subtitle candidates were found for this title.',
+    'detail.subtitle_downloaded' => 'Subtitle downloaded — it will be available in the player',
+    'detail.subtitle_download_failed' => 'Could not download the subtitle.',
 
     // ---- Playlist creation ------------------------------------------------
     // The `n` flow on the Playlists/Collections list screens [S-console-once-14b].

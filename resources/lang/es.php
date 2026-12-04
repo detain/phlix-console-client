@@ -104,6 +104,11 @@ return [
     'detail.added_to_playlist' => 'Añadido a la lista "{name}".',
     'detail.add_to_playlist_failed' => 'No se pudo añadir a la lista.',
     'detail.no_playlists_notice' => 'Todavía no tienes listas — pulsa n en la pantalla de listas para crear una.',
+    'detail.subtitle_picker_title' => 'Subtítulos — elige uno para descargar:',
+    'detail.subtitle_picker_hint' => '↑↓  elegir      ⏎  descargar      Esc  cancelar',
+    'detail.no_subtitles_notice' => 'No se encontraron candidatos de subtítulos para este título.',
+    'detail.subtitle_downloaded' => 'Subtítulo descargado — estará disponible en el reproductor',
+    'detail.subtitle_download_failed' => 'No se pudo descargar el subtítulo.',
 
     // ---- Playlist creation ------------------------------------------------
     // The `n` flow on the Playlists/Collections list screens [S-console-once-14b].

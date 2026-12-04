@@ -16,6 +16,7 @@ use Phlix\Console\Api\Dto\MediaItem;
 use Phlix\Console\Api\Dto\MediaRatings;
 use Phlix\Console\Api\Dto\Rating;
 use Phlix\Console\Api\Dto\ShuffleResult;
+use Phlix\Console\Api\Dto\SubtitleSearchCandidate;
 use Phlix\Console\Api\MediaQuery;
 use Phlix\Console\Download\DownloadException;
 use Phlix\Console\Download\DownloadProgress;
@@ -55,6 +56,7 @@ use Phlix\Console\Msg\ShufflePlayMode;
 use Phlix\Console\Msg\SimilarFailedMsg;
 use Phlix\Console\Msg\SimilarLoadedMsg;
 use Phlix\Console\Msg\ShowToastMsg;
+use Phlix\Console\Msg\SubtitleDownloadedMsg;
 use Phlix\Console\Msg\SubtitleSearchFailedMsg;
 use Phlix\Console\Msg\SubtitleSearchLoadedMsg;
 use Phlix\Console\Msg\WatchedToggleFailedMsg;
@@ -150,6 +152,9 @@ final class DetailScreen implements Breadcrumbed, Themed
     /** @var ?list<array{id: string, name: string, library_id?: string}> Playlists offered by the 'a' add-to-playlist picker (null = closed). */
     private ?array $playlistChoices = null;
     private int $playlistChoice = 0;
+    /** @var ?list<SubtitleSearchCandidate> Candidates offered by the 'u' subtitle picker (null = closed). */
+    private ?array $subtitleCandidates = null;
+    private int $subtitleCandidate = 0;
     private ?bool $isFavorited = null;
     private ?bool $isWatched = null;
     private ?int $likeLevel = null;
@@ -596,9 +601,25 @@ final class DetailScreen implements Breadcrumbed, Themed
             if ($msg->mediaId !== $this->id) {
                 return [$this, null];
             }
-            $count = count($msg->candidates);
+            if ($msg->candidates === []) {
+                return [$this, Cmd::send(ShowToastMsg::info(Lang::t('detail.no_subtitles_notice')))];
+            }
 
-            return [$this, Cmd::send(ShowToastMsg::info("Found {$count} subtitle candidate(s)"))];
+            // The search found files: open the candidate picker so one can be
+            // downloaded (the old count-only toast was a dead end).
+            $next = clone $this;
+            $next->subtitleCandidates = $msg->candidates;
+            $next->subtitleCandidate = 0;
+
+            return [$next, null];
+        }
+        if ($msg instanceof SubtitleDownloadedMsg) {
+            // Ignore if this result is for a different DetailScreen (user navigated away).
+            if ($msg->mediaId !== $this->id) {
+                return [$this, null];
+            }
+
+            return [$this, Cmd::send(ShowToastMsg::success(Lang::t('detail.subtitle_downloaded')))];
         }
         if ($msg instanceof SubtitleSearchFailedMsg) {
             // Ignore if this result is for a different DetailScreen (user navigated away).
@@ -651,6 +672,9 @@ final class DetailScreen implements Breadcrumbed, Themed
         if ($this->playlistChoices !== null) {
             return $this->playlistPickerFrame();
         }
+        if ($this->subtitleCandidates !== null) {
+            return $this->subtitlePickerFrame();
+        }
         if ($this->childGrid !== null) {
             return $this->containerView($this->item, $this->childGrid);
         }
@@ -682,6 +706,11 @@ final class DetailScreen implements Breadcrumbed, Themed
         // While the add-to-playlist picker is open it captures every keystroke.
         if ($this->playlistChoices !== null) {
             return $this->handlePlaylistPickerKey($msg);
+        }
+
+        // While the subtitle candidate picker is open it captures every keystroke.
+        if ($this->subtitleCandidates !== null) {
+            return $this->handleSubtitlePickerKey($msg);
         }
 
         if ($msg->type === KeyType::Escape) {
@@ -953,6 +982,104 @@ final class DetailScreen implements Breadcrumbed, Themed
             ))];
         }
         return null;
+    }
+
+    /**
+     * Drive the open subtitle candidate picker: ↑/↓ (j/k) move, Enter
+     * downloads the highlighted candidate via POST /subtitles/download and,
+     * on success, resolves to SubtitleDownloadedMsg so the player can refresh
+     * its track list; Esc dismisses. Other keys are inert while it is open.
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function handleSubtitlePickerKey(KeyMsg $msg): array
+    {
+        $candidates = (array) $this->subtitleCandidates;
+
+        if ($msg->type === KeyType::Escape) {
+            $next = clone $this;
+            $next->subtitleCandidates = null;
+            $next->subtitleCandidate = 0;
+
+            return [$next, null];
+        }
+
+        if ($msg->type === KeyType::Up || ($msg->type === KeyType::Char && $msg->rune === 'k')) {
+            $next = clone $this;
+            $next->subtitleCandidate = max(0, $this->subtitleCandidate - 1);
+
+            return [$next, null];
+        }
+
+        if ($msg->type === KeyType::Down || ($msg->type === KeyType::Char && $msg->rune === 'j')) {
+            $next = clone $this;
+            $next->subtitleCandidate = min(max(0, count($candidates) - 1), $this->subtitleCandidate + 1);
+
+            return [$next, null];
+        }
+
+        if ($msg->type === KeyType::Enter) {
+            $choice = $candidates[$this->subtitleCandidate] ?? null;
+            $next = clone $this;
+            $next->subtitleCandidates = null;
+            $next->subtitleCandidate = 0;
+
+            if ($choice === null) {
+                return [$next, null];
+            }
+
+            $mediaId = $this->id;
+
+            return [
+                $next,
+                Cmd::promise(function () use ($choice, $mediaId): \React\Promise\PromiseInterface {
+                    return $this->media->api()->downloadSubtitle(
+                        $mediaId,
+                        $choice->provider,
+                        $choice->downloadId,
+                        $choice->language,
+                        $choice->format !== '' ? $choice->format : null,
+                    )->then(
+                        fn (string $_): Msg => new SubtitleDownloadedMsg($mediaId),
+                        static fn (\Throwable $e): Msg => ShowToastMsg::error(self::expiredSentenceOr($e, 'detail.subtitle_download_failed')),
+                    );
+                }),
+            ];
+        }
+
+        return [$this, null];
+    }
+
+    private function subtitlePickerFrame(): string
+    {
+        $lines = [Lang::t('detail.subtitle_picker_title'), ''];
+        foreach ($this->subtitleCandidates ?? [] as $index => $candidate) {
+            $prefix = $index === $this->subtitleCandidate ? '▶ ' : '  ';
+            $lines[] = $prefix . Width::truncate($this->subtitleCandidateLabel($candidate), $this->cols - 4);
+        }
+
+        return Chrome::frame(
+            $this->headerTitle(),
+            "\n\n  " . implode("\n  ", $lines),
+            Lang::t('detail.subtitle_picker_hint'),
+            $this->cols,
+            $this->rows,
+            $this->crumbs,
+            $this->theme(),
+        );
+    }
+
+    /**
+     * Human label for one search candidate: the provider's file name when it
+     * knows one, else the language (format in parentheses when declared).
+     */
+    private function subtitleCandidateLabel(SubtitleSearchCandidate $candidate): string
+    {
+        if ($candidate->name !== '') {
+            return $candidate->name;
+        }
+
+        return $candidate->format !== '' ? $candidate->language . ' (' . $candidate->format . ')' : $candidate->language;
     }
 
     /**

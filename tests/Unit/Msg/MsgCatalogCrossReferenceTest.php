@@ -176,8 +176,6 @@ final class MsgCatalogCrossReferenceTest extends TestCase
         'RecommendationsFailedMsg',
         'SiblingsLoadedMsg',
         'SimilarFailedMsg',
-        'SubtitleSearchFailedMsg',
-        'SubtitleSearchLoadedMsg',
         'TranscodingActionDoneMsg',
         'TranscodingActionFailedMsg',
         'TranscodingFailedMsg',
