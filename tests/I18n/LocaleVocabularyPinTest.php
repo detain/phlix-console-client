@@ -74,7 +74,7 @@ final class LocaleVocabularyPinTest extends TestCase
     {
         $c = $this->cat('de');
         foreach (['detail.season', 'detail.episode', 'detail.item'] as $k) {
-            self::assertNotSame($c[$k], $c[$k . '_plural'], $k);
+            self::assertNotSame($c[$k . '_one'], $c[$k . '_many'], $k);
         }
         self::assertNotSame($c['search.results_one'], $c['search.results_many']);
         self::assertNotSame($c['library.items_one'], $c['library.items_many']);

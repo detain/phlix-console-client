@@ -1821,7 +1821,13 @@ final class DetailScreen implements Breadcrumbed, Themed
 
         // The plural form comes from the catalog (not an appended 's') so each
         // locale inflects its own noun: de "2 Staffeln", ja "2 シーズン", it "3 stagioni".
-        return $count . ' ' . Lang::t($count === 1 ? "detail.$kind" : "detail.{$kind}_plural");
+        // Key names are spelled literally per catalog (COPY R-010) — the ternary
+        // picks the form, no "detail.$kind" interpolation reaches Lang::t.
+        return $count . ' ' . match ($kind) {
+            'season' => Lang::t($count === 1 ? 'detail.season_one' : 'detail.season_many'),
+            'episode' => Lang::t($count === 1 ? 'detail.episode_one' : 'detail.episode_many'),
+            default => Lang::t($count === 1 ? 'detail.item_one' : 'detail.item_many'),
+        };
     }
 
     // ---- rendering: leaf -----------------------------------------------

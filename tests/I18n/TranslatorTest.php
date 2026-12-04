@@ -143,9 +143,9 @@ final class TranslatorTest extends TestCase
         self::assertSame('Cast', Lang::t('detail.cast_label'));
         self::assertSame('Directed by ', Lang::t('detail.directed_by'));
         self::assertSame('  +{count} more', Lang::t('detail.more_cast'));
-        self::assertSame('season', Lang::t('detail.season'));
-        self::assertSame('episode', Lang::t('detail.episode'));
-        self::assertSame('item', Lang::t('detail.item'));
+        self::assertSame('season', Lang::t('detail.season_one'));
+        self::assertSame('episode', Lang::t('detail.episode_one'));
+        self::assertSame('item', Lang::t('detail.item_one'));
     }
 
     public function testFilterBarKeysExist(): void

@@ -106,7 +106,7 @@ final class PhotoAlbumScreen implements Breadcrumbed, Themed
         if ($total === 0) {
             $header = Lang::t('photo_album.no_photos');
         } else {
-            $header = Lang::t('photo_album.count_line', ['total' => $total, 'position' => $this->grid->cursorIndex() + 1]);
+            $header = Lang::t($total === 1 ? 'photo_album.count_line_one' : 'photo_album.count_line_many', ['count' => $total, 'position' => $this->grid->cursorIndex() + 1]);
         }
 
         $body = $header . "\n\n" . $this->grid->render(true);

@@ -178,7 +178,7 @@ final class AlbumScreen implements Breadcrumbed, Themed
         if ($this->album->year !== null) {
             $parts[] = (string) $this->album->year;
         }
-        $parts[] = $count . ' track' . ($count === 1 ? '' : 's');
+        $parts[] = Lang::t($count === 1 ? 'album.track_count_one' : 'album.track_count_many', ['count' => $count]);
 
         return implode('   ·   ', $parts);
     }

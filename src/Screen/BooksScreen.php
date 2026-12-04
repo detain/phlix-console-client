@@ -143,7 +143,7 @@ final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         if ($total === 0) {
             $header = Lang::t('books.none');
         } else {
-            $header = $total . ' books   ·   ' . ($this->grid->cursorIndex() + 1) . '/' . $total;
+            $header = Lang::t($total === 1 ? 'books.count_line_one' : 'books.count_line_many', ['count' => $total, 'position' => $this->grid->cursorIndex() + 1]);
         }
 
         $body = $header . "\n\n" . $this->grid->render(true);

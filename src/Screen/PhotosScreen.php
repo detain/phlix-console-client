@@ -144,7 +144,7 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         if ($total === 0) {
             $header = Lang::t('photos.no_albums');
         } else {
-            $header = Lang::t('photos.album_count_line', ['total' => $total, 'position' => $this->grid->cursorIndex() + 1]);
+            $header = Lang::t($total === 1 ? 'photos.album_count_line_one' : 'photos.album_count_line_many', ['count' => $total, 'position' => $this->grid->cursorIndex() + 1]);
         }
 
         // Partial-error state [review console__screens-020]: a failed scroll

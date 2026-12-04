@@ -38,12 +38,13 @@ final class LocaleCatalogsTest extends TestCase
      *   (Japanese inflects: 昇順/降順).
      * - detail.cast_label = 'Cast' in Italian — established loanword used
      *   verbatim by Italian film media.
-     * - detail.item = 'item' in Brazilian Portuguese — a registered loanword.
+     * - detail.item_one = 'item' in Brazilian Portuguese — a registered loanword
+     *   (the plural row inflects to 'itens'; key renamed by S-screens-25).
      * - filter.sort_genre = 'genre' in French — the French word is spelled
      *   identically (Le Trésor du langage français: genre, n.m., invariant
      *   spelling vs. English), not an untranslated value.
      * - library.items_one = '{count} item' in Brazilian Portuguese — the same
-     *   registered 'item' loanword as detail.item (singular; the plural row
+     *   registered 'item' loanword as detail.item_one (singular; the plural row
      *   is inflected to 'itens').
      * - palette.collections / palette.photos = 'Collections'/'Photos' in
      *   French — established spelling-identical loanwords used verbatim by
@@ -83,10 +84,11 @@ final class LocaleCatalogsTest extends TestCase
             // 'Navigation' — spelling-identical loanword in French software UI
             // (same class as palette.collections; S-shell-18 key reference).
             'keys.section.navigation',
-            // '{total} photos · ...' — the French noun is spelled identically
-            // to English (les photos, n.f.p.), so the whole count line mirrors
-            // en byte-for-byte (S-screens-23b; same class as palette.photos).
-            'photo_album.count_line',
+            // '{count} photos · ...' — the French noun is spelled identically
+            // to English (les photos, n.f.p.), so both count-line rows mirror
+            // en byte-for-byte (S-screens-23b rows, split into _one/_many by
+            // S-screens-25; same class as palette.photos).
+            'photo_album.count_line_one', 'photo_album.count_line_many',
             // 'EXIF' — international protocol acronym used verbatim by French
             // media software (S-screens-23b; same class as adminmenu.dlna).
             'photo_viewer.exif_header',
@@ -142,6 +144,10 @@ final class LocaleCatalogsTest extends TestCase
             // 'Album' — spelling-identical loanword in Italian (l'album); the
             // column header mirrors en byte-for-byte (S-screens-23c).
             'music.col_album',
+            // '{count} album · ...' — the same invariable loanword in the
+            // singular photo-album count row (S-screens-25; the plural row
+            // diverges from en's 'albums', so only _one is whitelisted).
+            'photos.album_count_line_one',
             // 'Password'/'Playlist'/'Server'/'Cache'/'hub' — the Italian UI
             // words are spelled identically (la password, la playlist, i
             // server, la cache, l'hub; S-screens-23d 2026-12).
@@ -152,13 +158,13 @@ final class LocaleCatalogsTest extends TestCase
         ],
         'pt-br' => [
             'adminmenu.plugins', 'adminmenu.logs', 'adminmenu.backup', 'adminmenu.dlna', 'adminmenu.webhooks',
-            'detail.item', 'filter.order_asc', 'filter.order_desc', 'library.items_one', 'player.hint_sleep',
+            'detail.item_one', 'filter.order_asc', 'filter.order_desc', 'library.items_one', 'player.hint_sleep',
             // 'EXIF' — international protocol acronym used verbatim in Brazilian
             // Portuguese software (S-screens-23b; same class as adminmenu.dlna).
             'photo_viewer.exif_header',
             // 'item'/'Playlist'/'hub'/'Cache' — registered loanwords keeping the
             // English spelling (o item, a playlist, o hub, o cache; the count
-            // row mirrors detail.item's class; S-screens-23d 2026-12).
+            // row mirrors detail.item_one's class; S-screens-23d 2026-12).
             'pending.item_one', 'playlist_detail.title', 'servers.badge_hub',
             'stats.cache_label',
             // 'SyncPlay:' — product brand prefix (S-screens-23d 2026-12).
