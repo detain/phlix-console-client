@@ -72,10 +72,13 @@ final class LocaleCatalogsTest extends TestCase
             'photo_viewer.exif_header',
             // 'SyncPlay:' — product brand prefix, mirrored byte-for-byte
             // (same class as player.hint_sleep; S-screens-23d 2026-12).
-            'player.syncplay_prefix',
+            'player.syncplay_error',
             // 'hub' — international federation term, spelled identically in
             // Spanish UI (misma clase que adminmenu.dlna; S-screens-23d 2026-12).
             'servers.badge_hub',
+            // '←→ ±10s' hint — key glyphs, arrows, and numbers carry no prose;
+            // mirrored byte-for-byte (S-playback-41 2026-12).
+            'cast.hint_seek',
         ],
         'fr' => [
             'adminmenu.dlna', 'adminmenu.webhooks',
@@ -107,6 +110,9 @@ final class LocaleCatalogsTest extends TestCase
             // 'hub' — international federation term, spelled identically in
             // French UI (S-screens-23d 2026-12).
             'servers.badge_hub',
+            // '←→ ±10s' hint — key glyphs, arrows, and numbers carry no prose;
+            // mirrored byte-for-byte (S-playback-41 2026-12).
+            'cast.hint_seek',
         ],
         'de' => [
             'adminmenu.dashboard', 'adminmenu.plugins', 'adminmenu.dlna', 'adminmenu.webhooks',
@@ -123,13 +129,16 @@ final class LocaleCatalogsTest extends TestCase
             'music.col_album',
             // 'SyncPlay:' — product brand prefix, mirrored byte-for-byte
             // (S-screens-23d 2026-12).
-            'player.syncplay_prefix',
+            'player.syncplay_error',
             // 'Server' — the German plural is spelled identically (die Server;
             // same class as settings.server_line; S-screens-23d 2026-12).
             'servers.row_title',
             // 'Cache' — established German technical loanword (der Cache;
             // S-screens-23d 2026-12).
             'stats.cache_label',
+            // '←→ ±10s' hint — key glyphs, arrows, and numbers carry no prose;
+            // mirrored byte-for-byte (S-playback-41 2026-12).
+            'cast.hint_seek',
         ],
         'it' => [
             'adminmenu.dashboard', 'adminmenu.backup', 'adminmenu.dlna',
@@ -154,7 +163,10 @@ final class LocaleCatalogsTest extends TestCase
             'auth.field_password', 'playlist_detail.title', 'servers.row_title',
             'stats.cache_label', 'servers.badge_hub',
             // 'SyncPlay:' — product brand prefix (S-screens-23d 2026-12).
-            'player.syncplay_prefix',
+            'player.syncplay_error',
+            // '←→ ±10s' hint — key glyphs, arrows, and numbers carry no prose;
+            // mirrored byte-for-byte (S-playback-41 2026-12).
+            'cast.hint_seek',
         ],
         'pt-br' => [
             'adminmenu.plugins', 'adminmenu.logs', 'adminmenu.backup', 'adminmenu.dlna', 'adminmenu.webhooks',
@@ -168,12 +180,18 @@ final class LocaleCatalogsTest extends TestCase
             'pending.item_one', 'playlist_detail.title', 'servers.badge_hub',
             'stats.cache_label',
             // 'SyncPlay:' — product brand prefix (S-screens-23d 2026-12).
-            'player.syncplay_prefix',
+            'player.syncplay_error',
+            // '←→ ±10s' hint — key glyphs, arrows, and numbers carry no prose;
+            // mirrored byte-for-byte (S-playback-41 2026-12).
+            'cast.hint_seek',
         ],
         'ja' => ['photo_viewer.exif_header', 'player.hint_sleep',
             // 'SyncPlay:' — product brand prefix carried verbatim into the
             // kana-heavy catalog (S-screens-23d 2026-12).
-            'player.syncplay_prefix',
+            'player.syncplay_error',
+            // '←→ ±10s' hint — key glyphs, arrows, and numbers carry no prose;
+            // mirrored byte-for-byte (S-playback-41 2026-12).
+            'cast.hint_seek',
         ],
     ];
 
@@ -389,7 +407,10 @@ final class LocaleCatalogsTest extends TestCase
     private const JA_GLYPH_ONLY_KEYS = ['photo_viewer.exif_header', 'player.hint_sleep',
         // 'SyncPlay: ' — brand prefix mirrored byte-for-byte into ja; the same
         // reasoning as player.hint_sleep (S-screens-23d 2026-12).
-        'player.syncplay_prefix',
+        'player.syncplay_error',
+        // '←→ ±10s' hint — pure arrows/digits carry no prose to translate
+        // (S-playback-41 2026-12).
+        'cast.hint_seek',
     ];
 
     public function testJapaneseCatalogContainsJapanese(): void

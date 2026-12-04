@@ -24,6 +24,7 @@ use Phlix\Console\Api\Dto\Trickplay;
 use Phlix\Console\Api\SyncPlay\HubRelayConsumer;
 use Phlix\Console\Api\SyncPlay\SyncPlayService;
 use Phlix\Console\Config\TokenBundle;
+use Phlix\Console\I18n\Lang;
 use Phlix\Console\I18n\SyncPlayErrors;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\SyncPlayOverlay;
@@ -315,10 +316,13 @@ final class ServerTextControlInjectionTest extends TestCase
 
     /**
      * r1 review issue 1: `syncplay_error` frame text bypassed the sanitize
-     * law. PlayerScreen queues `'SyncPlay: ' . SyncPlayErrors::localize(...)`
-     * as a toast, and the unknown-code fallback passes server text through
-     * verbatim — so the message must already be terminal-inert when the
-     * frame is PARSED.
+     * law. PlayerScreen queues the error through the parameterized
+     * Lang::t('player.syncplay_error') catalog line, and the unknown-code
+     * fallback (closed for S-playback-41, finding playback-012) maps the
+     * unknown code to the localized generic line — the raw server text is
+     * log-surface only now. The message must therefore still be
+     * terminal-inert at the PARSE boundary (the log line and the service
+     * channel carry it), while the toast itself can no longer surface it.
      */
     public function testSyncPlayErrorFrameMessageIsInertAtTheOnErrorBoundary(): void
     {
@@ -335,13 +339,13 @@ final class ServerTextControlInjectionTest extends TestCase
         self::assertStringContainsString('Red', $message);
         self::assertStringContainsString('Title', $message);
 
-        // The verbatim-passthrough fallback is where hostile text reaches
-        // the terminal; with the payload inert at the parse boundary the
-        // exact toast line PlayerScreen builds is inert too.
-        self::assertTerminalInert(
-            'SyncPlay: ' . SyncPlayErrors::localize($code, $message),
-            'localized unknown-code toast line',
-        );
+        // [S-playback-41, finding playback-012]: the unknown-code display
+        // passthrough is closed — the exact toast line PlayerScreen builds
+        // renders the catalog generic sentence and carries no server prose.
+        $display = Lang::t('player.syncplay_error', ['message' => SyncPlayErrors::localize($code, $message)]);
+        self::assertTerminalInert($display, 'localized unknown-code toast line');
+        self::assertStringNotContainsString('Red', $display);
+        self::assertStringNotContainsString('Title', $display);
     }
 
     /** The deprecated `{type:'error', data:{message}}` envelope shares the sink. */

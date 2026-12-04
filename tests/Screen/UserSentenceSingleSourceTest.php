@@ -55,7 +55,9 @@ final class UserSentenceSingleSourceTest extends TestCase
         '(r to rescan)' => 0,
         // CU-040: dev-voice download line reworded for users.
         'Unexpected response type' => 0,
-        'The server response cannot be streamed.' => 1,
+        // [S-playback-41] the sentence retired into the catalog
+        // (download.not_streamable); its single home is resources/lang now.
+        'The server response cannot be streamed.' => 0,
         // CU-041: the only user-facing 'colour' spelling retired.
         'Unknown widget colour' => 0,
         // [S-screens-26] the mint-it jargon and the raw empty-state sentence

@@ -14,8 +14,10 @@ namespace Phlix\Console\I18n;
  *
  * Doctrine: error-code-first. The stable `error_code` on a server
  * `syncplay_error` frame selects the catalog string; the server's English
- * `message` is only a debug fallback for codes we do not recognize, and a
- * generic localized line covers frames with neither.
+ * `message` is a log-surface detail only — an unrecognized code writes it
+ * to the log and still renders the generic localized line, so no raw
+ * server prose reaches the display [S-playback-41, finding
+ * phlix-console-playback-012].
  */
 final class SyncPlayErrors
 {
@@ -46,7 +48,8 @@ final class SyncPlayErrors
      * Client-generated terminal codes: 'reconnect_exhausted' is emitted by
      * SyncPlayService::attemptReconnect() when the dial ladder dies — it is
      * NOT a wire error code (contracts stays untouched) and must still map,
-     * or its English debug prose leaks into the toast [phlix-console-playback-017].
+     * or its precise reason would collapse into the generic unknown-error
+     * line [phlix-console-playback-017].
      */
     private const CODE_KEYS = [
         'NOT_AUTHENTICATED' => 'syncplay.not_authenticated',
@@ -75,9 +78,11 @@ final class SyncPlayErrors
     /**
      * Resolve user-facing text for a wire error.
      *
-     * Fallback chain: known code → localized catalog string;
-     * unknown code with server text → that text (debug fallback);
-     * otherwise → generic localized line.
+     * Fallback chain: known code → localized catalog string; anything
+     * else → the raw code/message pair is written to the log and the
+     * generic localized line is returned. The former unknown-code
+     * passthrough (server English straight to the screen) is closed
+     * [S-playback-41, finding phlix-console-playback-012].
      */
     public static function localize(string $code, string $message): string
     {
@@ -87,6 +92,8 @@ final class SyncPlayErrors
             return Lang::t($key);
         }
 
-        return $message !== '' ? $message : Lang::t('syncplay.unknown_error');
+        error_log('phlix-syncplay: unrecognized error code ' . $code . ' message: ' . $message);
+
+        return Lang::t('syncplay.unknown_error');
     }
 }

@@ -490,7 +490,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         $this->syncPlayService->onError(
             function (string $code, string $message): void {
                 $this->queueSyncPlayEvent(ShowToastMsg::error(
-                    Lang::t('player.syncplay_prefix') . SyncPlayErrors::localize($code, $message),
+                    Lang::t('player.syncplay_error', ['message' => SyncPlayErrors::localize($code, $message)]),
                 ));
             },
         );
@@ -850,9 +850,9 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
             return Chrome::frame($this->item->name, "\n  " . Truncate::withEllipsis($this->error, $this->cols - 6), Lang::t('player.esc_back'), $this->cols, $this->rows, theme: $this->theme());
         }
         if ($this->inner === null) {
-            $body = $this->transcoding
-                ? sprintf("\n  Preparing playback (transcoding… %d%%)", (int) round($this->transcodeProgress ?? 0.0))
-                : "\n  Preparing playback…";
+            $body = "\n  " . ($this->transcoding
+                ? Lang::t('player.transcode_progress', ['percent' => (int) round($this->transcodeProgress ?? 0.0)])
+                : Lang::t('player.preparing'));
             if ($this->prepareFailureReason !== null) {
                 // Keep the direct-play diagnostic on screen while the fallback runs
                 // [review phlix-console-playback-061]; budget it like the error line.
@@ -3026,7 +3026,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         // Modal closed (the join was kicked off from the accepted-room path):
         // a silent drop here hid every socket failure. Toast it — App::update
         // renders ShowToastMsg over the live player.
-        return [$this, Cmd::send(ShowToastMsg::error(Lang::t('player.syncplay_prefix') . $reason))];
+        return [$this, Cmd::send(ShowToastMsg::error(Lang::t('player.syncplay_error', ['message' => $reason])))];
     }
 
     /**

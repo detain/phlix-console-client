@@ -235,11 +235,17 @@ final class SyncPlayErrorsLocalizationTest extends TestCase
         }
     }
 
-    public function testUnknownCodeStillFallsBackToServerMessage(): void
+    public function testUnknownCodeFallsBackToGenericCatalogLine(): void
     {
         T::setLocale('en');
 
+        // [S-playback-41, finding phlix-console-playback-012] the unknown-code
+        // passthrough is closed: server English reaches the log, never the UI.
         self::assertSame(
+            'A sync error occurred.',
+            SyncPlayErrors::localize('syncplay.future_specialization', 'A code from a future server'),
+        );
+        self::assertStringNotContainsString(
             'A code from a future server',
             SyncPlayErrors::localize('syncplay.future_specialization', 'A code from a future server'),
         );

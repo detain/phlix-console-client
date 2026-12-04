@@ -22,7 +22,8 @@ use ReflectionClass;
  *    ERROR/INFO/WARNING literals that bypass it must end their sentence, and
  *    a colon-terminated literal is a prefix template whose tail is dynamic
  *    prose ('Failed to X: ') — such a prefix may carry trailing whitespace
- *    before the concatenation ('SyncPlay: ' . $detail).
+ *    around its slot, as the parameterized 'SyncPlay: {message}' toast
+ *    line does (player.syncplay_error since [S-playback-41]).
  * 2. CU-029 (review console__writer #3, wave w12 L1): SUCCESS toasts take NO
  *    trailing period — the period-less success sentences ('Profile created',
  *    'Tuners rescanned', 'Plugin installed') were the majority and this trip

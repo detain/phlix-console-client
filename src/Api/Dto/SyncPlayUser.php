@@ -9,6 +9,8 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Api\Dto;
 
+use Phlix\Console\I18n\Lang;
+
 /**
  * A member in a SyncPlay room.
  *
@@ -30,7 +32,7 @@ final readonly class SyncPlayUser
     {
         return new self(
             sessionId: Coerce::str($data['id'] ?? $data['session_id'] ?? ''),
-            displayName: Coerce::str($data['name'] ?? $data['display_name'] ?? 'Anonymous'),
+            displayName: Coerce::str($data['name'] ?? $data['display_name'] ?? Lang::t('syncplay.anonymous')),
             isHost: Coerce::bool($data['is_host'] ?? $data['isHost'] ?? false),
         );
     }

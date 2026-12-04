@@ -370,7 +370,7 @@ final class PlayerScreenSyncPlayTest extends TestCase
         $this->assertStringNotContainsString('raw internal db detail', $toast->message);
     }
 
-    public function testUnknownErrorCodeFallsBackToServerText(): void
+    public function testUnknownErrorCodeShowsGenericLocalizedLine(): void
     {
         Lang::t('syncplay.unknown_error');
         \SugarCraft\Core\I18n\T::setLocale('ja');
@@ -384,7 +384,11 @@ final class PlayerScreenSyncPlayTest extends TestCase
             'timestamp' => 1771000000,
         ]);
 
-        $this->assertSame('SyncPlay: brand new server diagnostic', $toast->message);
+        // [S-playback-41, finding phlix-console-playback-012] the raw server
+        // diagnostic no longer rides the toast — it goes to the log and the
+        // screen gets the localized catalog line behind the brand prefix.
+        $this->assertSame('SyncPlay: 同期エラーが発生しました。', $toast->message);
+        $this->assertStringNotContainsString('brand new server diagnostic', $toast->message);
     }
 
     public function testUnknownCodeWithoutMessageShowsGenericLocalizedLine(): void

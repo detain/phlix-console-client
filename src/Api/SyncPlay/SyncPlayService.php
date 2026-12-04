@@ -552,7 +552,7 @@ final class SyncPlayService
             return Lang::t('syncplay.status_paused');
         }
 
-        return 'Ready';
+        return Lang::t('syncplay.status_ready');
     }
 
     /**
@@ -799,7 +799,7 @@ final class SyncPlayService
             $this->currentRoom = new SyncPlayGroup($session->roomId, $name, $password === null || $password === '', 1);
             $this->isHost = true;
             $this->members = [
-                new SyncPlayUser($this->memberId ?? '', $this->memberName ?? 'You', true),
+                new SyncPlayUser($this->memberId ?? '', $this->memberName ?? Lang::t('syncplay.you'), true),
             ];
             $this->playbackState = 'stopped';
             $this->playbackRate = 1.0;
@@ -1471,7 +1471,7 @@ final class SyncPlayService
             } catch (\Throwable $throwable) {
                 ($this->onError ?? static fn (): null => null)(
                     'websocket_connect_failed',
-                    ExceptionSentences::composed('SyncPlay reconnect attempt failed', $throwable),
+                    ExceptionSentences::composed(Lang::t('syncplay.ctx_reconnect_failed'), $throwable),
                 );
                 $this->attemptReconnect();
             }

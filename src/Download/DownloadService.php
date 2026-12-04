@@ -11,6 +11,7 @@ namespace Phlix\Console\Download;
 
 use Phlix\Console\Api\BrowserTransport;
 use Phlix\Console\Api\ServerAuthority;
+use Phlix\Console\I18n\Lang;
 use React\EventLoop\Loop;
 use React\EventLoop\LoopInterface;
 use React\EventLoop\TimerInterface;
@@ -217,7 +218,7 @@ final class DownloadService
                     // would stream the stub HTML page into the download file.
                     $response->getBody()->close();
                     throw new DownloadException(
-                        'Download refused: the server returned a redirect without a location.',
+                        Lang::t('download.redirect_no_location'),
                         0,
                     );
                 }
@@ -227,12 +228,12 @@ final class DownloadService
                     || ($this->serverBase !== null && !ServerAuthority::trusted($this->serverBase, $next));
                 if ($next === null || $untrusted) {
                     throw new DownloadException(
-                        'Download refused: the server redirected outside the configured server.',
+                        Lang::t('download.redirect_untrusted'),
                         0,
                     );
                 }
                 if ($hop >= self::MAX_REDIRECTS) {
-                    throw new DownloadException('Download refused: too many redirects.', 0);
+                    throw new DownloadException(Lang::t('download.too_many_redirects'), 0);
                 }
 
                 return $this->fetch($next, $hop + 1);
@@ -275,7 +276,7 @@ final class DownloadService
         if ($this->serverBase !== null && !ServerAuthority::trusted($this->serverBase, $signedUrl)) {
             /** @var PromiseInterface<DownloadResult> */
             return reject(new DownloadException(
-                'Download refused: the signed URL points outside the configured server.',
+                Lang::t('download.signed_url_untrusted'),
                 0,
             ));
         }
@@ -288,7 +289,7 @@ final class DownloadService
             if (!$created && !is_dir($this->downloadDir)) {
                 /** @var PromiseInterface<DownloadResult> */
                 return reject(new DownloadException(
-                    "Cannot create download directory: {$this->downloadDir}",
+                    Lang::t('download.dir_create_failed', ['dir' => $this->downloadDir]),
                     0,
                 ));
             }
@@ -327,7 +328,7 @@ final class DownloadService
                     // before it opens a single file — no head start on the disk.
                     if ($totalBytes > $this->maxBytes) {
                         $deferred->reject(new DownloadException(
-                            "Download refused: it declared {$totalBytes} bytes, above the {$this->maxBytes} byte limit.",
+                            Lang::t('download.declared_too_large', ['declared' => $totalBytes, 'limit' => $this->maxBytes]),
                             0,
                         ));
                         // Stop the refused body streaming in behind the reject.
@@ -346,7 +347,7 @@ final class DownloadService
                     if (!method_exists($body, 'on')) {
                         // Not a React stream: refused before a file is opened.
                         $deferred->reject(new DownloadException(
-                            'The server response cannot be streamed.',
+                            Lang::t('download.not_streamable'),
                             0,
                         ));
                         // Stop the refused body behind the reject like every
@@ -361,7 +362,7 @@ final class DownloadService
 
                     if ($handle === false) {
                         $deferred->reject(new DownloadException(
-                            "Cannot open temporary file: {$finalTmpFilepath}",
+                            Lang::t('download.tmp_open_failed', ['file' => $finalTmpFilepath]),
                             0,
                         ));
                         // Nowhere to write: stop pulling the body too.
@@ -446,7 +447,7 @@ final class DownloadService
                         $remaining = $deadline - $nowFn();
                         if ($remaining <= 0.0) {
                             $idleTimer = null;
-                            $fail("Download stalled: no data arrived for {$idleTimeout} seconds.");
+                            $fail(Lang::t('download.stalled', ['seconds' => $idleTimeout]));
                             return;
                         }
                         $idleTimer = $loop->addTimer($remaining, $idleTick);
@@ -475,7 +476,7 @@ final class DownloadService
                         // an unbounded body and the disk never holds a byte
                         // past the ceiling.
                         if ($receivedBytes + $length > $maxBytes) {
-                            $fail("Download refused: it streamed past the {$maxBytes} byte limit.");
+                            $fail(Lang::t('download.past_limit', ['limit' => $maxBytes]));
                             return;
                         }
                         // Write guard [CON-9]: a failed (false) or short write —
@@ -483,7 +484,7 @@ final class DownloadService
                         // never a silently truncated file that later resolves.
                         $written = @fwrite($handle, $chunk);
                         if ($written === false || $written !== $length) {
-                            $fail('Download could not be written to disk (is the disk full?).');
+                            $fail(Lang::t('download.write_failed'));
                             return;
                         }
                         $receivedBytes += $written;
@@ -524,7 +525,7 @@ final class DownloadService
                         // Size law [CON-9]: a body that ends short of (or past)
                         // its declared Content-Length is truncated or corrupt.
                         if ($declared && $receivedBytes !== $totalBytes) {
-                            $fail("Download incomplete: received {$receivedBytes} of {$totalBytes} bytes.");
+                            $fail(Lang::t('download.incomplete', ['received' => $receivedBytes, 'total' => $totalBytes]));
                             return;
                         }
                         // Reserve the publish destination BEFORE moving: it must
@@ -535,14 +536,11 @@ final class DownloadService
                         // which closes the handle and unlinks our tmp.
                         $publishedFilepath = self::reservePublishPath($finalFilepath);
                         if ($publishedFilepath === null) {
-                            $fail(
-                                "Download refused: \"{$finalFilepath}\" already exists and every"
-                                . ' version of that name is taken.',
-                            );
+                            $fail(Lang::t('download.name_taken', ['file' => $finalFilepath]));
                             return;
                         }
                         if (!@fclose($handle)) {
-                            $fail('Download could not be written to disk (is the disk full?).');
+                            $fail(Lang::t('download.write_failed'));
                             return;
                         }
                         if (!@rename($finalTmpFilepath, $publishedFilepath)) {
@@ -551,7 +549,7 @@ final class DownloadService
                             // name in the race window or an I/O fault. Either
                             // way only OUR tmp is unlinked by $fail — nothing
                             // that already exists on disk is disturbed.
-                            $fail("Failed to move downloaded file to: {$publishedFilepath}");
+                            $fail(Lang::t('download.move_failed', ['file' => $publishedFilepath]));
                             return;
                         }
                         $settled = true;
@@ -572,7 +570,7 @@ final class DownloadService
                     });
 
                     $body->on('error', static function (\Throwable $error) use ($fail): void {
-                        $fail('Download stream error: ' . $error->getMessage(), $error);
+                        $fail(Lang::t('download.stream_error', ['message' => $error->getMessage()]), $error);
                     });
 
                     // Dead-stream settle [CON-9]: a stream that closes without
@@ -580,14 +578,14 @@ final class DownloadService
                     // settle the Deferred — never leave the caller hanging. A
                     // close after end/error/failure is a no-op.
                     $body->on('close', static function () use ($fail): void {
-                        $fail('Download interrupted: the connection closed before the file finished.');
+                        $fail(Lang::t('download.interrupted'));
                     });
 
                     $idleTimer = $loop->addTimer($idleTimeout, $idleTick);
                 },
                 function (\Throwable $error) use ($deferred): void {
                     $deferred->reject(new DownloadException(
-                        "Download request failed: " . $error->getMessage(),
+                        Lang::t('download.request_failed', ['message' => $error->getMessage()]),
                         0,
                         $error,
                     ));

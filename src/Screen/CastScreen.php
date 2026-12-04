@@ -626,13 +626,13 @@ final class CastScreen implements Breadcrumbed, Themed
             return $this->transportBody($this->active);
         }
         if ($this->mode === self::MODE_DISCOVERING) {
-            return "\n  Searching for devices…";
+            return "\n  " . Lang::t('cast.searching');
         }
         if ($this->error !== null) {
             return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  " . Lang::t('cast.rescan_prompt');
         }
         if ($this->devices === []) {
-            return "\n  No cast devices found on the network.\n\n  " . Lang::t('cast.rescan_prompt');
+            return "\n  " . Lang::t('cast.no_devices') . "\n\n  " . Lang::t('cast.rescan_prompt');
         }
 
         return "\n" . $this->castingLine() . "\n" . $this->deviceTable();
@@ -649,7 +649,7 @@ final class CastScreen implements Breadcrumbed, Themed
         foreach ($this->devices as $device) {
             // Badge the row of a session left playing so it is never orphaned
             // silently, and Enter can re-enter it [phlix-console-playback-035].
-            $name = $device->name === '' ? '(unnamed)' : $device->name;
+            $name = $device->name === '' ? Lang::t('cast.unnamed') : $device->name;
             if ($this->isLive($device)) {
                 $name .= Lang::t('cast.badge_live');
             }
@@ -673,7 +673,17 @@ final class CastScreen implements Breadcrumbed, Themed
     private function transportBody(CastDevice $device): string
     {
         $glyph = $this->paused ? '⏸' : '▶';
-        $state = $this->state !== null && $this->state !== '' ? $this->state : ($this->paused ? 'paused' : 'playing');
+        // The device state word is a display value: map every internal wire
+        // token onto the catalog; an unrecognized one renders the localized
+        // 'unknown' rather than leaking the raw string [S-playback-41].
+        $normalized = strtolower((string) $this->state);
+        $state = match ($normalized !== '' ? $normalized : ($this->paused ? 'paused' : 'playing')) {
+            'playing' => Lang::t('cast.state_playing'),
+            'paused' => Lang::t('cast.state_paused'),
+            'buffering' => Lang::t('cast.state_buffering'),
+            'idle' => Lang::t('cast.state_idle'),
+            default => Lang::t('cast.state_unknown'),
+        };
         $header = Lang::t('cast.casting_to', ['device' => $device->label()]);
         $now = sprintf('  %s %s · %s', $glyph, $this->item->name, $state);
 
@@ -715,14 +725,14 @@ final class CastScreen implements Breadcrumbed, Themed
     {
         $device = $this->active;
         $space = ($device !== null && !$device->backend->canResume())
-            ? 'Space  pause'
-            : 'Space  pause/resume';
-        $stop = ($device !== null && $device->backend->canStop()) ? '      x  stop' : '';
+            ? Lang::t('cast.hint_space_pause')
+            : Lang::t('cast.hint_space_pause_resume');
+        $stop = ($device !== null && $device->backend->canStop()) ? Lang::t('cast.hint_stop') : '';
         $seek = ($device !== null && $device->backend->canSeek())
-            ? '      ←→  ±10s      Shift+←→  ±60s'
+            ? Lang::t('cast.hint_seek')
             : '';
 
-        return $space . $stop . $seek . '      r  refresh      q/Esc  back';
+        return $space . $stop . $seek . Lang::t('cast.hint_back');
     }
 
     private function viewportRows(): int
