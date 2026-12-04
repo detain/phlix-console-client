@@ -95,10 +95,15 @@ final class GridSweep
     /**
      * Grid rows for a terminal height: the content panel's body less the count
      * line + blank above it (2), floored so the bottom rows never clip.
+     *
+     * Screens that render extra conditional rows above the grid (DetailScreen's
+     * missing-episodes notice, phlix-console-screens-022) pass their line count
+     * in $extraLines so each rendered row is paid for out of the grid budget
+     * instead of stealing one from the panel.
      */
-    public static function fitRows(int $rows): int
+    public static function fitRows(int $rows, int $extraLines = 0): int
     {
-        return max(self::POSTER_HEIGHT + 2, Chrome::bodyHeight($rows) - 2);
+        return max(self::POSTER_HEIGHT + 2, Chrome::bodyHeight($rows) - 2 - $extraLines);
     }
 
     /** The inclusive last index the first fetch of a fresh viewport must cover. */

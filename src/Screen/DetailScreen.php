@@ -314,7 +314,7 @@ final class DetailScreen implements Breadcrumbed, Themed
                 return [$this, null];
             }
 
-            return [$this->withMissingEpisodes($msg), null];
+            return $this->withMissingEpisodes($msg);
         }
         if ($msg instanceof MissingEpisodesFailedMsg) {
             // Silently ignore missing-episodes failures — the row simply won't show.
@@ -1487,7 +1487,7 @@ final class DetailScreen implements Breadcrumbed, Themed
         }
 
         if ($this->childGrid !== null) {
-            $grid = $this->childGrid->withViewport(GridSweep::fitCols($cols), GridSweep::fitRows($rows));
+            $grid = $this->childGrid->withViewport(GridSweep::fitCols($cols), $next->containerGridRows());
 
             return $next->afterChildGridChange($grid);
         }
@@ -1531,7 +1531,7 @@ final class DetailScreen implements Breadcrumbed, Themed
 
         if ($item->isContainer()) {
             $grid = GridSweep::newGrid()
-                ->withViewport(GridSweep::fitCols($this->cols), GridSweep::fitRows($this->rows));
+                ->withViewport(GridSweep::fitCols($this->cols), $next->containerGridRows());
             $end = GridSweep::windowEnd($grid);
 
             $next->childGrid = $grid;
@@ -1794,8 +1794,11 @@ final class DetailScreen implements Breadcrumbed, Themed
         $lines = [$header];
 
         // "Missing Episodes" row — shown only when the report has loaded and is non-empty.
-        if ($this->missingEpisodes !== null && !$this->missingEpisodes->isEmpty()) {
-            $count = count($this->missingEpisodes->missingEpisodes);
+        // Same accessor the grid budget uses (containerGridRows), so the line the
+        // body renders is always the line the viewport reserved [phlix-console-screens-022].
+        $notice = $this->missingEpisodesNotice();
+        if ($notice !== null) {
+            $count = count($notice->missingEpisodes);
             // English counts get "1 episode" vs "N episodes"; the count is
             // interpolated so each locale can word this line naturally.
             $key = $count === 1 ? 'detail.missing_episodes_one' : 'detail.missing_episodes_many';
@@ -2206,12 +2209,50 @@ final class DetailScreen implements Breadcrumbed, Themed
         return $next;
     }
 
-    private function withMissingEpisodes(MissingEpisodesLoadedMsg $msg): self
+    /**
+     * Land the missing-episodes report: the notice row it may render has to be
+     * paid for out of the grid's viewport budget, so a container that already
+     * has its child grid re-derives the grid through the same resize law
+     * [phlix-console-screens-022]. An empty report renders no notice and thus
+     * reserves nothing; a leaf screen (no child grid) just stores the report.
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function withMissingEpisodes(MissingEpisodesLoadedMsg $msg): array
     {
         $next = clone $this;
         $next->missingEpisodes = $msg;
 
-        return $next;
+        if ($next->childGrid === null || !$next->hasMissingEpisodesNotice()) {
+            return [$next, null];
+        }
+
+        return $next->afterChildGridChange(
+            $next->childGrid->withViewport(GridSweep::fitCols($next->cols), $next->containerGridRows())
+        );
+    }
+
+    /** The report whose notice row renders above the child grid, if one renders. */
+    private function missingEpisodesNotice(): ?MissingEpisodesLoadedMsg
+    {
+        $msg = $this->missingEpisodes;
+
+        return ($msg !== null && !$msg->isEmpty()) ? $msg : null;
+    }
+
+    /** Whether the missing-episodes notice row renders above the child grid. */
+    private function hasMissingEpisodesNotice(): bool
+    {
+        return $this->missingEpisodesNotice() !== null;
+    }
+
+    /**
+     * Child-grid viewport rows: the shared grid budget minus every conditional
+     * line the container body renders above it (the notice, once reported).
+     */
+    private function containerGridRows(): int
+    {
+        return GridSweep::fitRows($this->rows, $this->hasMissingEpisodesNotice() ? 1 : 0);
     }
 
     /**

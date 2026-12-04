@@ -1467,6 +1467,81 @@ final class DetailScreenTest extends TestCase
         self::assertStringContainsString('1 episode missing', $screen->view());
     }
 
+    // ---- notice row viewport height law [phlix-console-screens-022] ----
+
+    /**
+     * Container on a $rows-row terminal that has fetched children and the
+     * missing-episodes report; returns the screen BEFORE and AFTER the report
+     * lands. The law pinned: the notice row, which renders only once the
+     * report arrives, must be paid for out of the grid's viewport row budget
+     * — otherwise it steals a row and the bottom of the last card row clips
+     * against the panel border. 33 rows sits exactly on the quantization
+     * boundary: bodyHeight(33) = 25, the unreserved budget of 23 yields two
+     * visible card rows (2 * 11 + 1 = 23 lines), and the notice pushes the
+     * body to 26 lines — one more than the panel shows.
+     *
+     * @param list<array<string,mixed>> $missingEpisodes
+     *
+     * @return array{DetailScreen, DetailScreen}
+     */
+    private function containerAroundMissingReport(int $rows, array $missingEpisodes): array
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->detailResponse(['type' => 'series', 'name' => 'My Show']))
+            ->json(200, ['items' => [
+                ['id' => 's1', 'name' => 'Season 1', 'type' => 'season'],
+                ['id' => 's2', 'name' => 'Season 2', 'type' => 'season'],
+            ], 'total' => 2, 'limit' => 50, 'offset' => 0])
+            ->json(200, ['missing_episodes' => $missingEpisodes]);
+        $screen = $this->screenWith($transport, rows: $rows);
+
+        $itemMsg = $this->runBatch($screen->init())[0];
+        self::assertInstanceOf(DetailLoadedMsg::class, $itemMsg);
+        [$screen, $batchCmd] = $screen->update($itemMsg);
+
+        $report = null;
+        foreach ($this->runBatch($batchCmd) as $msg) {
+            if ($msg instanceof MissingEpisodesLoadedMsg) {
+                $report = $msg;
+            }
+        }
+        self::assertInstanceOf(MissingEpisodesLoadedMsg::class, $report);
+
+        return [$screen, $screen->update($report)[0]];
+    }
+
+    public function testMissingEpisodesNoticeReservesItsViewportRow(): void
+    {
+        [$before, $after] = $this->containerAroundMissingReport(33, [['episode_number' => 3]]);
+
+        // While no notice is pending the grid gets the whole budget…
+        self::assertSame(2, $before->childGrid()?->visibleRows(), 'grid holds the full budget before any report lands');
+        // …and once a non-empty report renders, the notice row comes out of it.
+        self::assertSame(1, $after->childGrid()?->visibleRows(), 'the notice row is paid for by the grid');
+        self::assertStringContainsString('1 episode missing', $after->view());
+    }
+
+    public function testEmptyMissingEpisodesReportReservesNothing(): void
+    {
+        [$before, $after] = $this->containerAroundMissingReport(33, []);
+
+        self::assertSame(2, $before->childGrid()?->visibleRows());
+        // An empty report never renders the notice, so the grid keeps every row.
+        self::assertSame(2, $after->childGrid()?->visibleRows(), 'no notice, no reservation');
+        self::assertStringNotContainsString('missing', $after->view());
+    }
+
+    public function testResizeRecomputesNoticeRowIntoViewport(): void
+    {
+        [, $after] = $this->containerAroundMissingReport(33, [['episode_number' => 3]]);
+
+        // Resize with the notice still up: the re-derived budget stays notice-aware.
+        // fitRows(45, 1) = 34 -> intdiv(35, 12) = 2 visible rows; a notice-blind
+        // budget would grow to 3 and re-clip the bottom row.
+        [$resized] = $after->update(new WindowSizeMsg(120, 45));
+        self::assertSame(2, $resized->childGrid()?->visibleRows(), 'resized grid keeps paying for the notice row');
+    }
+
     /** @return list<array{method:string,url:string,headers:array<string,string>,body:string}> */
     private function requests(): array
     {
