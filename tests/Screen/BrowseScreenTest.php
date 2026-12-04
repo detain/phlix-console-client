@@ -26,6 +26,8 @@ use Phlix\Console\Msg\PosterLoadedMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Screen\BrowseScreen;
+use Phlix\Console\Screen\GridSweep;
+use Phlix\Console\Screen\RailStack;
 use Phlix\Console\Store\FavoritesStore;
 use Phlix\Console\Store\LibrariesStore;
 use Phlix\Console\Store\MediaStore;
@@ -694,6 +696,10 @@ final class BrowseScreenTest extends TestCase
 
         self::assertSame(['continue', 'lib-a', 'lib-b'], $next->railIds());
         self::assertSame('lib-b', $next->railIds()[$next->railCursor()], 'focus stays on the same rail, not shifted');
+        // The un-scrolled window does not bump (the `scroll > 0 ? +1 : 0` arm
+        // of RailStack::afterPrepend) even though the cursor did.
+        self::assertSame(2, $next->railCursor(), 'cursor rides the prepend +1');
+        self::assertSame(0, $next->railScroll(), 'a window at the top is not shifted');
     }
 
     public function testReloadingFewerLibrariesClampsTheCursor(): void
@@ -706,10 +712,14 @@ final class BrowseScreenTest extends TestCase
         [$screen] = $screen->update(new KeyMsg(KeyType::Down));
         [$screen] = $screen->update(new KeyMsg(KeyType::Down));
         self::assertSame(2, $screen->railCursor());
+        // The second Down walked off the two-rail window, so the scroll moved
+        // too — the stale pair the clamp must home.
+        self::assertSame(1, $screen->railScroll());
 
         [$reloaded] = $screen->update(new LibrariesLoadedMsg([$this->library('a', 'A')]));
 
         self::assertSame(0, $reloaded->railCursor(), 'cursor clamped into the smaller rail set');
+        self::assertSame(0, $reloaded->railScroll(), 'scroll clamped with it — a stale window slices past the set');
     }
 
     public function testPosterLoadedFillsTheCard(): void
@@ -1062,6 +1072,9 @@ final class BrowseScreenTest extends TestCase
             [$screen] = $screen->update(new KeyMsg(KeyType::Down));
         }
         self::assertSame(5, $screen->railCursor());
+        // rows=40 shows two rails per screen, so the window slid to [4,5] —
+        // the scroll side of the slide law (part 2 of S-screens-18).
+        self::assertSame(4, $screen->railScroll(), 'the window follows the cursor down');
         self::assertIsString($screen->view());
 
         // Back up to the top scrolls the other way.
@@ -1069,7 +1082,125 @@ final class BrowseScreenTest extends TestCase
             [$screen] = $screen->update(new KeyMsg(KeyType::Up));
         }
         self::assertSame(0, $screen->railCursor());
+        self::assertSame(0, $screen->railScroll(), 'the window slides back with the cursor');
         self::assertIsString($screen->view());
+    }
+
+    // ---- RailStack viewport component (part 2 of S-screens-18) ----------
+
+    public function testRailStackStartsAtTheTopOfTheStack(): void
+    {
+        $stack = RailStack::start();
+
+        self::assertSame(0, $stack->cursor());
+        self::assertSame(0, $stack->scroll());
+    }
+
+    public function testRailStackMoveHomesAgainstBothEndsOfTheSet(): void
+    {
+        $down = RailStack::start()->move(5, 3, 2);
+        self::assertSame(2, $down->cursor(), 'clamped at the last rail');
+
+        $up = RailStack::start()->move(-5, 3, 2);
+        self::assertSame(0, $up->cursor(), 'floored at the first rail');
+        self::assertSame(0, $up->scroll(), 'an un-scrolled window cannot go negative');
+    }
+
+    public function testRailStackMoveSlidesTheWindowOnlyAtTheEdges(): void
+    {
+        // Cursor 1 rides inside the two-rail window: no slide.
+        $inside = RailStack::start()->move(1, 6, 2);
+        self::assertSame([1, 0], [$inside->cursor(), $inside->scroll()], 'in-window moves leave the window alone');
+
+        // Cursor 2 walks off the bottom edge: the window follows by exactly one.
+        $bottom = $inside->move(1, 6, 2);
+        self::assertSame([2, 1], [$bottom->cursor(), $bottom->scroll()], 'the bottom edge slides the window');
+
+        // Back over the top edge: the window homes with the cursor.
+        $top = $bottom->move(-2, 6, 2);
+        self::assertSame([0, 0], [$top->cursor(), $top->scroll()], 'the top edge homes the window');
+    }
+
+    public function testRailStackTransitionsArePure(): void
+    {
+        $stack = RailStack::start()->move(1, 6, 2);
+        $moved = $stack->move(1, 6, 2);
+
+        self::assertNotSame($stack, $moved, 'a move returns a clone');
+        self::assertSame([1, 0], [$stack->cursor(), $stack->scroll()], 'the source stack is unchanged');
+        self::assertSame([2, 1], [$moved->cursor(), $moved->scroll()]);
+    }
+
+    public function testRailStackClampToHomesThePairIntoAShrunkSet(): void
+    {
+        // Two downs through a three-rail set walk the window to scroll 1.
+        $stale = RailStack::start()->move(2, 3, 2);
+        self::assertSame([2, 1], [$stale->cursor(), $stale->scroll()]);
+
+        $clamped = $stale->clampTo(1);
+        self::assertSame([0, 0], [$clamped->cursor(), $clamped->scroll()], 'both halves home into the one-rail set');
+    }
+
+    public function testRailStackClampToLeavesFittingAndEmptyStacksAlone(): void
+    {
+        $stack = RailStack::start()->move(1, 6, 2);
+
+        self::assertSame($stack, $stack->clampTo(6), 'a set that still fits is untouched');
+        self::assertSame($stack, $stack->clampTo(0), 'the zero-rail guard must not produce a negative index');
+    }
+
+    public function testRailStackAfterPrependShiftsAnOffZeroFocus(): void
+    {
+        $top = RailStack::start();
+        self::assertSame($top, $top->afterPrepend(), 'focus on rail 0 stays put');
+
+        $unscrolled = $top->move(1, 2, 2);
+        $shifted = $unscrolled->afterPrepend();
+        self::assertSame(
+            [2, 0],
+            [$shifted->cursor(), $shifted->scroll()],
+            'the cursor bumps; an un-scrolled window stays',
+        );
+
+        $scrolled = RailStack::start()->move(2, 3, 2);
+        $both = $scrolled->afterPrepend();
+        self::assertSame([3, 2], [$both->cursor(), $both->scroll()], 'a live window follows the cursor');
+    }
+
+    public function testRailStackFitThresholdPaysForSidebarAndOneColumn(): void
+    {
+        self::assertFalse(RailStack::railsFit(RailStack::RAILS_MIN_COLS - 1), 'one column short collapses the rails');
+        self::assertTrue(RailStack::railsFit(RailStack::RAILS_MIN_COLS), 'the threshold frame fits');
+    }
+
+    public function testRailStackGeometryFollowsThePanel(): void
+    {
+        self::assertSame(
+            GridSweep::CARD_WIDTH,
+            RailStack::railWidth(RailStack::RAILS_MIN_COLS),
+            'the rail column floors at one card',
+        );
+        self::assertGreaterThan(
+            RailStack::railWidth(60),
+            RailStack::railWidth(120),
+            'a wider panel buys a wider rails column',
+        );
+
+        self::assertSame(1, RailStack::visibleRailCount(8), 'the window is never shorter than one rail');
+        self::assertSame(2, RailStack::visibleRailCount(40));
+        self::assertSame(4, RailStack::visibleRailCount(64));
+    }
+
+    public function testRailStackKeepWindowHoldsVisiblePlusOneScreenOverscan(): void
+    {
+        // Window [2,3] of six with one screen of overscan above and below:
+        // every rail stays held.
+        self::assertSame([0, 5], RailStack::keepWindow(6, 2, 2));
+        // Window at the bottom of the set: the end is clamped to the last rail.
+        self::assertSame([2, 5], RailStack::keepWindow(6, 4, 2));
+
+        self::assertNull(RailStack::keepWindow(0, 0, 2), 'no rails, nothing held');
+        self::assertNull(RailStack::keepWindow(3, 5, 2), 'a window past the set holds nothing');
     }
 
     public function testQuitKeys(): void
@@ -1350,12 +1481,6 @@ final class BrowseScreenTest extends TestCase
         return $result instanceof BatchMsg ? count($result->cmds) : 1;
     }
 
-    /**
-     * Run a Cmd::batch (or single Cmd), resolving async children, and collect
-     * the non-null Msgs they produce.
-     *
-     * @return list<Msg>
-     */
     // ---- S-screens-09: failed rail/shuffle messages get real consumers ----
 
     public function testFavoritesFailureSurfacesTheErrorStateInsteadOfVanishing(): void
@@ -1424,6 +1549,12 @@ final class BrowseScreenTest extends TestCase
         self::assertSame('Could not load the library contents.', $toasts[0]->message);
     }
 
+    /**
+     * Run a Cmd::batch (or single Cmd), resolving async children, and collect
+     * the non-null Msgs they produce.
+     *
+     * @return list<Msg>
+     */
     private function runBatch(?\Closure $cmd): array
     {
         if ($cmd === null) {

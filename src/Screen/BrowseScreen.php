@@ -1394,6 +1394,12 @@ final class BrowseScreen implements Breadcrumbed, Themed
         return $this->railStack->cursor();
     }
 
+    /** Index of the first visible rail (the viewport window's scroll offset). */
+    public function railScroll(): int
+    {
+        return $this->railStack->scroll();
+    }
+
     /** The focused region id ('rails' or 'sidebar'). */
     public function focusedRegion(): ?string
     {
