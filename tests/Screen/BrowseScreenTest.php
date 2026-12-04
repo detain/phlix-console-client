@@ -18,6 +18,8 @@ use Phlix\Console\Msg\FavoritesFailedMsg;
 use Phlix\Console\Msg\LibrariesFailedMsg;
 use Phlix\Console\Msg\LibrariesLoadedMsg;
 use Phlix\Console\Msg\LibraryMediaLoadedMsg;
+use Phlix\Console\Msg\NextUpFailedMsg;
+use Phlix\Console\Msg\NextUpLoadedMsg;
 use Phlix\Console\Msg\OpenDetailMsg;
 use Phlix\Console\Msg\OpenLibraryMsg;
 use Phlix\Console\Msg\OpenPlaylistsMsg;
@@ -1679,5 +1681,85 @@ final class BrowseScreenTest extends TestCase
         self::assertInstanceOf(BrowseScreen::class, $result);
 
         return $result;
+    }
+
+    // ---- next-up rail: emission + handling [S-msg-17, phlix-console-msg-014] ----
+
+    /**
+     * The up-next fetch's green half: a populated page from /users/me/next-up
+     * surfaces as NextUpLoadedMsg carrying parsed MediaItems, and feeding it
+     * registers the rail that the failure half later clears.
+     */
+    public function testInitNextUpSuccessEmitsLoadedAndRegistersTheRail(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, ['items' => []])                                   // continue-watching
+            ->json(200, ['items' => []])                                   // most-watched
+            ->json(200, ['items' => [['id' => 'n1', 'name' => 'Up Next One', 'type' => 'movie']]]); // next-up
+
+        $msgs = $this->runBatch($this->screenWith($transport)->init());
+
+        $nextUp = null;
+        foreach ($msgs as $msg) {
+            if ($msg instanceof NextUpLoadedMsg) {
+                $nextUp = $msg;
+            }
+        }
+        self::assertInstanceOf(NextUpLoadedMsg::class, $nextUp, 'the next-up leg emits its loaded carrier');
+        self::assertCount(1, $nextUp->items);
+        self::assertSame('n1', $nextUp->items[0]->id, 'rows are parsed into MediaItems at the api boundary');
+
+        $screen = $this->screen();
+        foreach ($msgs as $msg) {
+            [$screen] = $screen->update($msg);
+        }
+
+        self::assertNotNull($screen->rail('up-next'), 'a populated next-up list registers the rail');
+        self::assertContains('up-next', $screen->railIds());
+        self::assertStringContainsString('Up Next', $screen->view());
+    }
+
+    /**
+     * The red half of the same leg: a transport failure (not an auth failure)
+     * maps to NextUpFailedMsg with the catalogue sentence, and feeding it
+     * clears a rail that was already on screen.
+     */
+    public function testInitNextUpFailureEmitsTheReasonMessage(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, ['items' => []])                                   // continue-watching
+            ->json(200, ['items' => []])                                   // most-watched
+            ->fail(new \RuntimeException('next-up backend exploded'));    // next-up
+
+        $msgs = $this->runBatch($this->screenWith($transport)->init());
+
+        $failed = null;
+        foreach ($msgs as $msg) {
+            if ($msg instanceof NextUpFailedMsg) {
+                $failed = $msg;
+            }
+        }
+        self::assertInstanceOf(NextUpFailedMsg::class, $failed, 'the failing leg emits its failure carrier');
+        self::assertSame('Could not load the up next.', $failed->reason, 'the reason is the catalogue sentence, not the raw throw');
+    }
+
+    public function testNextUpFailureClearsTheRailAndAnEmptyListRendersNothing(): void
+    {
+        // Start with a populated rail...
+        $items = [MediaItem::fromArray(['id' => 'n1', 'name' => 'N', 'type' => 'movie'])];
+        $screen = $this->screen()->update(new NextUpLoadedMsg($items))[0];
+        self::assertNotNull($screen->rail('up-next'));
+
+        // ...failure clears it.
+        [$cleared] = $screen->update(new NextUpFailedMsg('Could not load the up next.'));
+        self::assertNull($cleared->rail('up-next'));
+
+        // And a failure with no rail present must not fabricate one.
+        [$ignored] = $this->screen()->update(new NextUpFailedMsg('Could not load the up next.'));
+        self::assertNotContains('up-next', $ignored->railIds());
+
+        // An empty list is inert: identity-preserving, no rail.
+        [$empty] = $this->screen()->update(new NextUpLoadedMsg([]));
+        self::assertNull($empty->rail('up-next'));
     }
 }

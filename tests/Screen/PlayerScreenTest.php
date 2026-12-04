@@ -15,6 +15,8 @@ use Phlix\Console\Api\SyncPlay\Framing;
 use Phlix\Shared\Relay\SyncPlayDialect;
 use Phlix\Console\Api\SyncPlay\SyncPlayService;
 use Phlix\Console\Api\Transport;
+use Phlix\Console\I18n\Lang;
+use Phlix\Console\Media\TrickplayCache;
 use Phlix\Console\Msg\AudioTracksLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\PlaybackMarkersLoadedMsg;
@@ -26,9 +28,12 @@ use Phlix\Console\Msg\ResumeInfoMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\SessionStartedMsg;
 use Phlix\Console\Msg\ShowToastMsg;
+use Phlix\Console\Msg\SiblingsLoadedMsg;
 use Phlix\Console\Msg\TranscodePollMsg;
 use Phlix\Console\Msg\TranscodeStartedMsg;
 use Phlix\Console\Msg\TranscodeStatusMsg;
+use Phlix\Console\Msg\TrickplayFailedMsg;
+use Phlix\Console\Msg\TrickplayLoadedMsg;
 use Phlix\Console\Msg\UpNextTickMsg;
 use Phlix\Console\Screen\PlayerScreen;
 use Phlix\Console\Tests\Api\FakeClockLoop;
@@ -52,6 +57,7 @@ use SugarCraft\Video\Decode\RgbFrame;
 use SugarCraft\Video\Msg\ResizeRebuildMsg;
 use SugarCraft\Video\Msg\TickMsg as VideoTickMsg;
 use SugarCraft\Video\Player;
+use SugarCraft\Toast\ToastType;
 use Workerman\Connection\AsyncTcpConnection;
 
 use function React\Promise\resolve;
@@ -3924,5 +3930,132 @@ final class PlayerScreenTest extends TestCase
         $menu = (new \ReflectionProperty(PlayerScreen::class, 'qualityMenu'));
         $menu->setAccessible(true);
         self::assertNull($menu->getValue($closed), 'the menu closed');
+    }
+
+    // ---- siblings window + trickplay scrub: emission + handling [S-msg-17, phlix-console-msg-014] ----
+
+    /**
+     * The sibling hunt's answer is a Msg, not just internal state: a window
+     * containing the current episode must surface as SiblingsLoadedMsg with
+     * the index of the current item, and feeding it must light up both
+     * navigation edges.
+     */
+    public function testTheSiblingHuntEmitsSiblingsLoadedWithTheCurrentIndex(): void
+    {
+        $rows = [];
+        foreach (['ep1', 'ep2', 'ep3'] as $n => $id) {
+            $rows[] = ['id' => $id, 'name' => 'Ep ' . ($n + 1), 'type' => 'episode', 'season_number' => 1, 'episode_number' => $n + 1];
+        }
+        $transport = (new FakeTransport())
+            ->json(200, $this->markersResponse())                       // 1: markers
+            ->json(200, $this->continueWatching())                      // 2: resume (none)
+            ->json(200, $this->playbackResponse('ep2', 'episode'))      // 3: audio tracks
+            ->json(200, ['items' => $rows, 'total' => 3]);              // 4: the page holding ep2
+
+        $decoder = new FakeDecoder($this->frames());
+        $factory = static fn (string $u, int $c, int $r): Player => Player::fromDecoder($decoder, fps: 24.0, totalFrames: 2400, cellsW: $c, cellsH: $r, videoPath: '/fake', paused: true);
+        $api = new ApiClient('https://srv', $transport);
+        $screen = new PlayerScreen($this->episodeItem('ep2'), 'https://srv', $api, $factory, new SyncPlayService($api), cols: 80, rows: 24);
+
+        $msgs = $this->runBatch($screen->init());
+        $siblings = $this->firstOfType($msgs, SiblingsLoadedMsg::class);
+        self::assertInstanceOf(SiblingsLoadedMsg::class, $siblings, 'the hunt resolves through its message');
+        self::assertSame(1, $siblings->currentIndex, 'the index is the current item inside the window');
+        self::assertCount(3, $siblings->siblings);
+        self::assertSame('ep2', $siblings->siblings[1]->id);
+
+        $cur = $screen;
+        foreach ($msgs as $msg) {
+            [$cur] = $cur->update($msg);
+        }
+        self::assertTrue($cur->hasPrev(), 'the window predecessor is reachable');
+        self::assertTrue($cur->hasNext(), 'the window successor is reachable');
+    }
+
+    /**
+     * The "not found" resolution (-1 index) must warn the viewer instead of
+     * silently offering a dead prev/next.
+     */
+    public function testASiblingsNotFoundWindowToastsTheLocateFailure(): void
+    {
+        $ready = $this->ready($this->screen()[0]);
+
+        [$after, $cmd] = $ready->update(new SiblingsLoadedMsg([], -1));
+        self::assertInstanceOf(\Closure::class, $cmd, 'the -1 index arms a warning dispatch');
+
+        $toast = $this->runCmd($cmd);
+        self::assertInstanceOf(ShowToastMsg::class, $toast);
+        self::assertSame(ToastType::Error, $toast->type);
+        self::assertSame(Lang::t('player.episode_locate_failed'), $toast->message);
+        self::assertFalse($after->hasNext());
+        self::assertFalse($after->hasPrev());
+    }
+
+    /**
+     * Trickplay is fetched lazily on the FIRST scrub through the injected
+     * cache: the settled result surfaces as TrickplayLoadedMsg and lands on
+     * the screen's thumbnail surface.
+     */
+    public function testTheFirstScrubFetchesTrickplayThroughTheCacheAndLandsIt(): void
+    {
+        $transport = (new FakeTransport())->json(200, $this->markersResponse());
+        $cacheTransport = (new FakeTransport())->json(200, [
+            'sprite_url' => 'https://srv/trickplay/m1/sprite.jpg',
+            'timeline_url' => 'https://srv/trickplay/m1/timeline.json',
+        ]);
+        $cache = new TrickplayCache(new ApiClient('https://srv', $cacheTransport));
+
+        $decoder = new FakeDecoder($this->frames());
+        $factory = static fn (string $u, int $c, int $r): Player => Player::fromDecoder($decoder, fps: 24.0, totalFrames: 2400, cellsW: $c, cellsH: $r, videoPath: '/fake', paused: true);
+        $api = new ApiClient('https://srv', $transport);
+        $screen = new PlayerScreen($this->item(), 'https://srv', $api, $factory, new SyncPlayService($api), cols: 80, rows: 24, trickplayCache: $cache);
+
+        $ready = $this->ready($screen);
+        self::assertNull($ready->trickplay(), 'nothing is fetched before the first scrub');
+        self::assertSame(0, $cacheTransport->requestCount(), 'init alone never touches the trickplay endpoint');
+
+        [$scrubbed, $cmd] = $ready->update(new KeyMsg(KeyType::Right));
+        self::assertInstanceOf(\Closure::class, $cmd, 'the first scrub schedules the trickplay fetch');
+
+        $msg = $this->firstOfType($this->runBatch($cmd), TrickplayLoadedMsg::class);
+        self::assertInstanceOf(TrickplayLoadedMsg::class, $msg, 'the cache resolves through its loaded carrier');
+
+        [$after] = $scrubbed->update($msg);
+        self::assertNotNull($after->trickplay(), 'the thumbnail surface lands on the screen');
+        self::assertSame(0, $cacheTransport->requestCount() - 1, 'exactly one cache request served it');
+    }
+
+    /**
+     * The failed arm is silent (scrub UX must not toast over every thumbnail
+     * miss) and the attempt guard means it never refires.
+     */
+    public function testATrickplayFailureIsSilentlyAbsorbedAndNeverRefetched(): void
+    {
+        $transport = (new FakeTransport())->json(200, $this->markersResponse());
+        $cacheTransport = (new FakeTransport())->fail(new \RuntimeException('sprites backend exploded'));
+        $cache = new TrickplayCache(new ApiClient('https://srv', $cacheTransport));
+
+        $decoder = new FakeDecoder($this->frames());
+        $factory = static fn (string $u, int $c, int $r): Player => Player::fromDecoder($decoder, fps: 24.0, totalFrames: 2400, cellsW: $c, cellsH: $r, videoPath: '/fake', paused: true);
+        $api = new ApiClient('https://srv', $transport);
+        $screen = new PlayerScreen($this->item(), 'https://srv', $api, $factory, new SyncPlayService($api), cols: 80, rows: 24, trickplayCache: $cache);
+
+        $ready = $this->ready($screen);
+        [$scrubbed, $cmd] = $ready->update(new KeyMsg(KeyType::Left));
+        self::assertInstanceOf(\Closure::class, $cmd);
+
+        $msg = $this->firstOfType($this->runBatch($cmd), TrickplayFailedMsg::class);
+        self::assertInstanceOf(TrickplayFailedMsg::class, $msg, 'the rejected fetch lands on the silent failure arm');
+
+        [$after, $toast] = $scrubbed->update($msg);
+        self::assertNull($toast, 'a trickplay miss never toasts');
+        self::assertNull($after->trickplay());
+
+        [$again, $cmd2] = $after->update(new KeyMsg(KeyType::Left));
+        $second = $cmd2 === null ? [] : $this->runBatch($cmd2);
+        foreach ($second as $m) {
+            self::assertFalse($m instanceof TrickplayLoadedMsg || $m instanceof TrickplayFailedMsg, 'the attempt guard never refires');
+        }
+        self::assertSame(1, $cacheTransport->requestCount(), 'exactly one cache request was ever made');
     }
 }
