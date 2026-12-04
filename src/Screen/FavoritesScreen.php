@@ -39,6 +39,7 @@ use SugarCraft\Core\Util\Width;
 final class FavoritesScreen implements Model, Teardownable, Breadcrumbed, Themed, Loadable, Shimmering
 {
     use SubscriptionCapable;
+    use LoadState;
     use RetriesFailedLoad;
     use ThemedScreen;
     use ShimmeringScreen;
@@ -52,8 +53,6 @@ final class FavoritesScreen implements Model, Teardownable, Breadcrumbed, Themed
     /** @var list<MediaItem> */
     private array $items = [];
     private int $selectedIndex = 0;
-    private bool $loading = true;
-    private ?string $error = null;
     /** @var list<string> */
     private array $crumbs = [];
 
@@ -270,15 +269,6 @@ final class FavoritesScreen implements Model, Teardownable, Breadcrumbed, Themed
         return $next;
     }
 
-    public function withError(?string $error): self
-    {
-        $next = clone $this;
-        $next->error = $error;
-        $next->loading = false;
-
-        return $next;
-    }
-
     /** @param list<string> $trail */
     public function withCrumbs(array $trail): static
     {
@@ -297,15 +287,5 @@ final class FavoritesScreen implements Model, Teardownable, Breadcrumbed, Themed
     public function selectedIndex(): int
     {
         return $this->selectedIndex;
-    }
-
-    public function isLoading(): bool
-    {
-        return $this->loading;
-    }
-
-    public function error(): ?string
-    {
-        return $this->error;
     }
 }

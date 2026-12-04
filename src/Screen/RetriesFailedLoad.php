@@ -12,7 +12,8 @@ namespace Phlix\Console\Screen;
 /**
  * Shared 'r' retry arm for content screens whose failed-load hint publishes
  * "r  retry" [CON-44]: clears the error, flips the screen back to loading and
- * re-runs its init() fetch. The host declares `$error` and `$loading`.
+ * re-runs its init() fetch. The host declares `$error` and `$loading` -
+ * canonically by composing {@see LoadState}, which owns both.
  */
 trait RetriesFailedLoad
 {

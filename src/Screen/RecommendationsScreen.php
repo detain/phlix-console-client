@@ -37,6 +37,7 @@ use SugarCraft\Core\SubscriptionCapable;
 final class RecommendationsScreen implements Model, Teardownable, CapturesSlash, Themed, TakesModifierChords, Loadable, Shimmering
 {
     use SubscriptionCapable;
+    use LoadState;
     use RetriesFailedLoad;
     use ThemedScreen;
     use ShimmeringScreen;
@@ -51,8 +52,6 @@ final class RecommendationsScreen implements Model, Teardownable, CapturesSlash,
     /** @var list<RecommendationCard> */
     private array $items = [];
     private int $selectedIndex = 0;
-    private bool $loading = true;
-    private ?string $error = null;
     /** @var list<string> */
     private array $crumbs = [];
 
@@ -288,15 +287,6 @@ final class RecommendationsScreen implements Model, Teardownable, CapturesSlash,
         return $next;
     }
 
-    public function withError(?string $error): self
-    {
-        $next = clone $this;
-        $next->error = $error;
-        $next->loading = false;
-
-        return $next;
-    }
-
     public function withSelectedIndex(int $index): self
     {
         $next = clone $this;
@@ -327,16 +317,6 @@ final class RecommendationsScreen implements Model, Teardownable, CapturesSlash,
     public function selectedIndex(): int
     {
         return $this->selectedIndex;
-    }
-
-    public function isLoading(): bool
-    {
-        return $this->loading;
-    }
-
-    public function error(): ?string
-    {
-        return $this->error;
     }
 
     public function crumbLabel(): string

@@ -153,6 +153,7 @@ use RuntimeException;
  * quartet is a genuine byte-identical duplicate family (standing at tip)
  * begging a concern trait — owned by the next consolidation lane, not this
  * fix.
+ *
  * S-admin-18b r1 confirm-gate concern extraction (measured rotation, this
  * lane): the pendingAction()/withPending()/cancelPending()/refresh() copies the
  * 18b migration spread across the gate screens are single-sourced in
@@ -169,6 +170,23 @@ use RuntimeException;
  * walker, never hand-edited; the three NEW families that aborted this guard
  * (the gate-copy pendingAction/refresh/withPending cohorts) are gone through
  * extraction, not blessing.
+ *
+ * S-screens-45 LoadState extraction (measured rotation, part 1 of the
+ * S-screens-45 split, this lane): the six public list screens (Collections,
+ * Playlists, Favorites, PlaylistDetail, WatchHistory, Recommendations) dropped
+ * their byte-identical $error/$loading property pair and the
+ * withError/isLoading/error trio onto the new src/Screen/LoadState.php
+ * concern — one canonical state machine where a shown error is never also
+ * loading. The withError:639c23cc173c x6 family vanished (its sole survivor is
+ * the trait definition), error:3beed84b7ad0 rotated 41 -> 36 and
+ * isLoading:0b9adf92891c 13 -> 7, all re-pinned from this tree's measured red
+ * via the walker, never hand-edited. Named follow-up debt owned by
+ * S-screens-45b/45c: the 36 private withError clones (14 content
+ * $loaded-polarity hosts plus the 22 admin copies, including the special
+ * CastScreen mode-reset and AdminLiveTvScreen 2-arg shapes), the six static-
+ * Loading screens' motion-fallback busy pattern, the ERROR_HINT const trio and
+ * the baked-newline lang reflow. src/Screen/Concerns/ was already gone at
+ * dispatch (the Mutable deletion landed before this lane).
  */
 final class ScreenConcernSingleSourceTest extends TestCase
 {
@@ -213,7 +231,7 @@ final class ScreenConcernSingleSourceTest extends TestCase
         'crumbLabel:d5115694604e' => 3,
         'editingKey:c8c0a39d4bcf' => 2,
         'entries:3e32494a5a8d' => 2,
-        'error:3beed84b7ad0' => 41,
+        'error:3beed84b7ad0' => 36,
         'executeCreate:d7a7572c7106' => 2,
         'fetchAhead:fee10b3c9dfb' => 4,
         'formError:dec963054647' => 2,
@@ -244,7 +262,7 @@ final class ScreenConcernSingleSourceTest extends TestCase
         'isEditingText:cabd08374f49' => 2,
         'isFiltering:3cc4fdab72f6' => 2,
         'isLoaded:4f7293604f52' => 24,
-        'isLoading:0b9adf92891c' => 13,
+        'isLoading:0b9adf92891c' => 7,
         'isLoading:397ff32d7077' => 5,
         'isRetryKey:b35fb0a5e491' => 2,
         'items:149b6d301cf3' => 9,
@@ -284,7 +302,6 @@ final class ScreenConcernSingleSourceTest extends TestCase
         'withCrumbs:1c62c2ce3e24' => 50,
         'withError:41a7477e3aeb' => 9,
         'withError:5a4c9bf589c3' => 5,
-        'withError:639c23cc173c' => 6,
         'withError:8d3aaa6a1ae5' => 2,
         'withError:deec2cb39eeb' => 7,
         'withError:ea1ba9d4d04a' => 3,

@@ -42,6 +42,7 @@ use SugarCraft\Core\Util\Width;
 final class WatchHistoryScreen implements Model, Teardownable, Breadcrumbed, Themed, Loadable, Shimmering
 {
     use SubscriptionCapable;
+    use LoadState;
     use RetriesFailedLoad;
     use ThemedScreen;
     use ShimmeringScreen;
@@ -55,8 +56,6 @@ final class WatchHistoryScreen implements Model, Teardownable, Breadcrumbed, The
     /** @var list<RecentlyWatchedItem> */
     private array $items = [];
     private int $selectedIndex = 0;
-    private bool $loading = true;
-    private ?string $error = null;
     /** Typed clear-all gate [S-console-once-21]: non-null arms the word prompt. */
     private ?HistoryClearPendingAction $pendingClear = null;
     /** @var list<string> */
@@ -356,15 +355,6 @@ final class WatchHistoryScreen implements Model, Teardownable, Breadcrumbed, The
         return $next;
     }
 
-    public function withError(?string $error): self
-    {
-        $next = clone $this;
-        $next->error = $error;
-        $next->loading = false;
-
-        return $next;
-    }
-
     private function withPendingClear(?HistoryClearPendingAction $pending): self
     {
         $next = clone $this;
@@ -421,15 +411,5 @@ final class WatchHistoryScreen implements Model, Teardownable, Breadcrumbed, The
     public function selectedIndex(): int
     {
         return $this->selectedIndex;
-    }
-
-    public function isLoading(): bool
-    {
-        return $this->loading;
-    }
-
-    public function error(): ?string
-    {
-        return $this->error;
     }
 }

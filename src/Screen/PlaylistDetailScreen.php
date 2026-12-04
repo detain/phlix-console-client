@@ -51,6 +51,7 @@ use SugarCraft\Core\Util\Width;
 final class PlaylistDetailScreen implements Model, Teardownable, Breadcrumbed, Themed, Loadable, Shimmering
 {
     use SubscriptionCapable;
+    use LoadState;
     use ThemedScreen;
     use ShimmeringScreen;
     use ResizesTo;
@@ -64,8 +65,6 @@ final class PlaylistDetailScreen implements Model, Teardownable, Breadcrumbed, T
     /** @var list<MediaItem> */
     private array $items = [];
     private int $selectedIndex = 0;
-    private bool $loading = true;
-    private ?string $error = null;
     /** @var list<MediaItem>|null Open add picker: the library candidates. */
     private ?array $addChoices = null;
     private int $addChoice = 0;
@@ -420,15 +419,6 @@ final class PlaylistDetailScreen implements Model, Teardownable, Breadcrumbed, T
         return $next;
     }
 
-    public function withError(?string $error): self
-    {
-        $next = clone $this;
-        $next->error = $error;
-        $next->loading = false;
-
-        return $next;
-    }
-
     /** @param list<string> $trail */
     public function withCrumbs(array $trail): static
     {
@@ -457,15 +447,5 @@ final class PlaylistDetailScreen implements Model, Teardownable, Breadcrumbed, T
     public function selectedIndex(): int
     {
         return $this->selectedIndex;
-    }
-
-    public function isLoading(): bool
-    {
-        return $this->loading;
-    }
-
-    public function error(): ?string
-    {
-        return $this->error;
     }
 }
