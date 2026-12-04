@@ -673,7 +673,8 @@ final class DetailScreen implements Breadcrumbed, Themed
 
     /** @return array{self, ?\Closure} */
     private function handleKey(KeyMsg $msg): array
-    {        // While the rating picker is open it captures every keystroke.
+    {
+        // While the rating picker is open it captures every keystroke.
         if ($this->ratingPicker !== null) {
             return $this->handleRatingPickerKey($this->ratingPicker, $msg);
         }
@@ -709,26 +710,26 @@ final class DetailScreen implements Breadcrumbed, Themed
      */
     private function handleEscapeKey(): array
     {
-            // Leaving tears down the art this screen tracked: the hero plus the
-            // child-grid posters (targeted releases — other screens' placements
-            // are untouched; cached card bytes re-place on the parent's next draw).
-            //
-            // An in-flight download is NOT cancelled here: fire-and-forget is the
-            // documented choice [step S-playback-37] — the transfer completes
-            // with its durability unchanged and its terminal message still
-            // releases the busy marker on delivery. Since step S-console-once-16
-            // the transfer carries a live progress observer and a ~4 Hz footer
-            // heartbeat while this screen is mounted; navigating away stops
-            // neither the transfer nor the byte counting — it only unmounts
-            // the footer that renders them.
-            if ($this->heroDigest !== null) {
-                $this->posters->release($this->heroDigest);
-            }
-            foreach ($this->childSweep->allDigests() as $digest) {
-                $this->posters->release($digest);
-            }
+        // Leaving tears down the art this screen tracked: the hero plus the
+        // child-grid posters (targeted releases — other screens' placements
+        // are untouched; cached card bytes re-place on the parent's next draw).
+        //
+        // An in-flight download is NOT cancelled here: fire-and-forget is the
+        // documented choice [step S-playback-37] — the transfer completes
+        // with its durability unchanged and its terminal message still
+        // releases the busy marker on delivery. Since step S-console-once-16
+        // the transfer carries a live progress observer and a ~4 Hz footer
+        // heartbeat while this screen is mounted; navigating away stops
+        // neither the transfer nor the byte counting — it only unmounts
+        // the footer that renders them.
+        if ($this->heroDigest !== null) {
+            $this->posters->release($this->heroDigest);
+        }
+        foreach ($this->childSweep->allDigests() as $digest) {
+            $this->posters->release($digest);
+        }
 
-            return [$this, Cmd::send(new NavigateBackMsg())];
+        return [$this, Cmd::send(new NavigateBackMsg())];
     }
 
     /**
