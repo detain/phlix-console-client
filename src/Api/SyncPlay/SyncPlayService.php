@@ -860,6 +860,11 @@ final class SyncPlayService
      * is cleared. A REST failure means the membership was already gone
      * (kicked, expired) with no door left to knock, so its rejection is
      * swallowed rather than toasted from a sync call site.
+     *
+     * [S-console-once-39] Exhaustion now walks this same door itself — it
+     * clears the session and carries the REST goodbye at the moment the
+     * ladder dies ({@see self::attemptReconnect()}) — so a later leaveRoom()
+     * from the UI early-returns on the session guard and never double-leaves.
      */
     public function leaveRoom(): void
     {
@@ -887,9 +892,27 @@ final class SyncPlayService
         }
 
         $this->disconnectWebSocket();
+        $this->clearRoomState();
+
+        if (!$leftOverSocket) {
+            $this->api->leaveSyncPlayGroup($roomId)
+                ->then(null, static fn (\Throwable $e): ?bool => null);
+        }
+    }
+
+    /**
+     * Walk every room-scoped piece of service state down.
+     *
+     * Shared by the intentional leave ({@see self::leaveRoom()}) and the
+     * terminal reconnect-exhaustion door ([S-console-once-39], finding
+     * phlix-console-once-047): a dead ladder means the membership is over, so
+     * both paths must land on identical state — and the access hold stays
+     * room-scoped either way ([S-console-once-07]: a later join of a
+     * different, open group must never replay this room's password).
+     */
+    private function clearRoomState(): void
+    {
         $this->session = null;
-        // [S-console-once-07] The access hold is room-scoped: a later join of
-        // a different (open) group must never replay this room's password.
         $this->groupPassword = null;
         $this->currentRoom = null;
         $this->members = [];
@@ -899,11 +922,6 @@ final class SyncPlayService
         $this->playbackRate = 1.0;
         $this->currentMediaId = '';
         $this->clearRoomContext();
-
-        if (!$leftOverSocket) {
-            $this->api->leaveSyncPlayGroup($roomId)
-                ->then(null, static fn (\Throwable $e): ?bool => null);
-        }
     }
 
     /**
@@ -1319,7 +1337,9 @@ final class SyncPlayService
     /**
      * Attempt to reconnect after an unexpected disconnect — capped
      * exponential ladder (1s, 2s, 4s, …), same budget idiom as
-     * {@see HubRelayConsumer}. Exhaustion fails loud, not forever.
+     * {@see HubRelayConsumer}. Exhaustion fails loud, not forever — and
+     * since [S-console-once-39] (finding phlix-console-once-047) it also
+     * fails FINAL: the room comes down and a terminal disconnect echoes.
      */
     private function attemptReconnect(): void
     {
@@ -1328,6 +1348,12 @@ final class SyncPlayService
         }
 
         if ($this->reconnectAttempts >= self::MAX_RECONNECT_ATTEMPTS) {
+            // [S-console-once-39] Capture the room id while the guard above
+            // still narrows the session to non-null — every teardown step
+            // below (and PHPStan's call-site skepticism) can lose sight of it,
+            // and the REST goodbye needs the id after the state is cleared.
+            $roomId = $this->session->roomId;
+
             // Terminal: tear down the session's long-lived resources BEFORE
             // declaring the ladder dead [phlix-console-playback-016]. Without
             // this the 30s time-sync ping keeps ticking forever against a dead
@@ -1336,6 +1362,19 @@ final class SyncPlayService
             $this->disconnectWebSocket();
             $this->reconnectExhausted = true;
 
+            // [S-console-once-39] A dead ladder is a dead membership (finding
+            // phlix-console-once-047): the room comes down through the very
+            // door a manual leave uses, so isInRoom() stops claiming a live
+            // room and the Player's Reconnecting overlay — gated on the
+            // service still holding one — clears instead of lying forever.
+            $this->clearRoomState();
+
+            // State clean BEFORE subscribers see it (the S-console-once-35
+            // onClose doctrine). The terminal echo carries true: the screen
+            // takes its not-in-group arm, and nothing downstream can read
+            // this connection as "still reconnecting".
+            ($this->onDisconnect ?? fn () => null)(true);
+
             ($this->onError ?? fn () => null)(
                 'reconnect_exhausted',
                 sprintf('SyncPlay reconnect stopped after %d failed attempts', self::MAX_RECONNECT_ATTEMPTS)
@@ -1343,6 +1382,15 @@ final class SyncPlayService
                         ? ' — a plaintext-only :8097 worker can cause this; see ' . self::ENV_WS_SCHEME . '.'
                         : ''),
             );
+
+            // No-ghost-members duty [S-playback-16]: with the session already
+            // cleared, no later leaveRoom() will ever reach the REST door
+            // (its guard early-returns), so the goodbye must ride NOW or
+            // never. Fire-and-forget with the same swallowed-failure law as
+            // leaveRoom: a rejection here means the membership was already
+            // gone (kick/expiry), not a problem to surface twice.
+            $this->api->leaveSyncPlayGroup($roomId)
+                ->then(null, static fn (\Throwable $e): ?bool => null);
 
             return;
         }
@@ -1956,11 +2004,29 @@ final class SyncPlayService
      */
     private function handlePlaybackCommand(array $message): void
     {
-        $type = match ($message['type']) {
+        // [S-console-once-39] The old `default => 'play'` silently misrouted
+        // ANY frame that ever reached this handler without one of the three
+        // command types: the dispatcher guards the trio today, but a widened
+        // arm or a new call site would have turned junk into a play command.
+        // Unknown actions now drop, never silently — the S-playback-02
+        // doctrine, with the same is_string belt as the dispatcher's default
+        // arm (the envelope gate owns frame shape; this method still never
+        // casts blind mixed into a log line).
+        $rawType = $message['type'] ?? null;
+        $type = match ($rawType) {
+            Messages::TYPE_PLAYBACK_PLAY => 'play',
             Messages::TYPE_PLAYBACK_PAUSE => 'pause',
             Messages::TYPE_PLAYBACK_SEEK => 'seek',
-            default => 'play',
+            default => null,
         };
+
+        if ($type === null) {
+            if (is_string($rawType)) {
+                error_log('SyncPlay playback command carries no known action type: ' . $rawType);
+            }
+
+            return;
+        }
 
         // The DTO speaks the lowercase verb; the frame carries it in the
         // ENVELOPE type only. Without merging the mapped action in,

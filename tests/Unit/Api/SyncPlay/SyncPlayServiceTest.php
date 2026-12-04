@@ -397,16 +397,32 @@ final class SyncPlayServiceTest extends TestCase
             $harness['connections'][5]->closeCalls,
             'the final dropped socket was detached by its own onClose',
         );
-        self::assertTrue($harness['service']->isInRoom(), 'exhaustion does not leave the room');
+        self::assertFalse(
+            $harness['service']->isInRoom(),
+            'exhaustion is FINAL: the dead ladder walks the room down through the same door a manual leave uses, so the Player overlay gate (isInRoom) clears instead of lying forever [S-console-once-39 — was pinned as stays-in-room]',
+        );
         self::assertSame(
-            Lang::t('syncplay.status_reconnect_failed'),
+            Lang::t('syncplay.status_not_in_group'),
             $harness['service']->getSyncStatus(),
-            'a dead ladder renders the terminal localized state, not a silent lie',
+            'a dead ladder reads not-in-group once the session is gone — the terminal state, not a silent lie [S-console-once-39; previously pinned as status_reconnect_failed]',
         );
         self::assertNotSame(
             Lang::t('syncplay.status_connecting'),
             $harness['service']->getSyncStatus(),
             'a dead ladder must never render Connecting… forever [phlix-console-playback-017]',
+        );
+        self::assertSame(
+            [false, true, true, true, true, true, true],
+            $harness['disconnects'],
+            'six drop echoes plus the terminal exhaustion echo (true): the screen sees a FINAL disconnect, never a dangling Reconnecting badge [S-console-once-39 — the 7th echo did not exist pre-fix]',
+        );
+        $leave = $harness['transport']->lastRequest();
+        self::assertNotNull($leave, 'the ladder death must record a request at all');
+        self::assertSame('POST', $leave['method'], 'exhaustion carries the REST goodbye itself [S-console-once-39]');
+        self::assertStringEndsWith(
+            '/api/v1/syncplay/groups/sp_cca927fbf4ba11f9/leave',
+            $leave['url'],
+            'the no-ghost-members duty [S-playback-16] now rides the exhaustion door: no later leaveRoom() can reach it once the session is cleared',
         );
 
         // A rejoin owns a brand-new ladder: the terminal badge clears and the
@@ -800,6 +816,7 @@ final class SyncPlayServiceTest extends TestCase
      * @return array{
      *     service: SyncPlayService,
      *     clock: FakeClockLoop,
+     *     transport: FakeTransport,
      *     connections: list<RecordingConnection>,
      *     errorCodes: list<string>,
      *     errorMessages: list<string>,
@@ -872,6 +889,7 @@ final class SyncPlayServiceTest extends TestCase
         return [
             'service' => $service,
             'clock' => $clock,
+            'transport' => $transport,
             'connections' => &$connections,
             'errorCodes' => &$errorCodes,
             'errorMessages' => &$errorMessages,
