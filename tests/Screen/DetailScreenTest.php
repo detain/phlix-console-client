@@ -25,9 +25,11 @@ use Phlix\Console\Msg\DownloadFailedMsg;
 use Phlix\Console\Msg\DownloadTickMsg;
 use Phlix\Console\Msg\FavoriteToggleFailedMsg;
 use Phlix\Console\Msg\FavoriteToggledMsg;
+use Phlix\Console\Msg\LikeToggleFailedMsg;
 use Phlix\Console\Msg\LikeToggledMsg;
 use Phlix\Console\Msg\RatingSetFailedMsg;
 use Phlix\Console\Msg\WatchedToggleFailedMsg;
+use Phlix\Console\Msg\MissingEpisodesFailedMsg;
 use Phlix\Console\Msg\MissingEpisodesLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\CastRequestedMsg;
@@ -35,8 +37,10 @@ use Phlix\Console\Msg\OpenDetailMsg;
 use Phlix\Console\Msg\PlayRequestedMsg;
 use Phlix\Console\Msg\RatingsLoadedMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
+use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Msg\ShufflePlayDoneMsg;
 use Phlix\Console\Msg\ShufflePlayMode;
+use Phlix\Console\Msg\SimilarFailedMsg;
 use Phlix\Console\Msg\SimilarLoadedMsg;
 use Phlix\Console\Msg\WatchedToggledMsg;
 use Phlix\Console\Screen\DetailScreen;
@@ -61,6 +65,7 @@ use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Core\SequenceMsg;
 use SugarCraft\Core\TickRequest;
 use SugarCraft\Image\Mosaic;
+use SugarCraft\Toast\ToastType;
 
 final class DetailScreenTest extends TestCase
 {
@@ -2258,5 +2263,184 @@ final class DetailScreenTest extends TestCase
             self::assertStringContainsString('{total}', $catalog['detail.download_progress'], 'the declared-total form keeps its total slot');
             self::assertStringContainsString('{percent}', $catalog['detail.download_progress'], 'and the percent slot');
         }
+    }
+
+    // ---- like / similar / missing-episodes failure paths [S-msg-17, phlix-console-msg-014] ----
+
+    /**
+     * The like round-trip's red half: a rejected PUT must surface a
+     * LikeToggleFailedMsg carrying the media id and a non-empty reason —
+     * the arm the green-path pins never walk.
+     */
+    public function testAFailedLikeRequestEmitsTheToggleFailure(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->detailResponse())
+            ->fail(new \RuntimeException('like backend exploded'));
+        $screen = $this->screenWith($transport);
+
+        $loadMsg = $this->runBatch($screen->init())[0];
+        self::assertInstanceOf(DetailLoadedMsg::class, $loadMsg);
+        [$loaded] = $screen->update($loadMsg);
+
+        [, $cmd] = $loaded->update(new KeyMsg(KeyType::Char, 'l'));
+        self::assertInstanceOf(\Closure::class, $cmd, 'the optimistic press dispatches the like PUT');
+
+        $msg = $this->runBatch($cmd)[0];
+        self::assertInstanceOf(LikeToggleFailedMsg::class, $msg, 'the rejected PUT lands on the failure arm');
+        self::assertSame('m1', $msg->mediaId);
+        self::assertNotSame('', $msg->reason, 'the failure carries a sentence for the toast');
+    }
+
+    /**
+     * The failure reverts the optimistic flip onto the snapshot, releases the
+     * pending slot, and always toasts the reason (law: the revert and the
+     * toast are unconditional for the screen's own id).
+     */
+    public function testALikeFailureRevertsTheOptimisticLevelAndToasts(): void
+    {
+        $screen = $this->loaded();
+
+        [$pending, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'l'));
+        self::assertInstanceOf(\Closure::class, $cmd);
+        self::assertSame(2, self::privatePropOf($pending, 'likeLevel'), 'the optimistic flip is applied while in flight');
+        self::assertSame(0, self::privatePropOf($pending, 'likeRevert'), 'the pre-press level is snapshotted for the revert');
+
+        [$reverted, $toastCmd] = $pending->update(new LikeToggleFailedMsg('m1', 'the like call died'));
+        self::assertNull(self::privatePropOf($reverted, 'likeRevert'), 'the pending slot releases');
+        self::assertSame(0, self::privatePropOf($reverted, 'likeLevel'), 'the optimistic flip reverts to the snapshot');
+        self::assertInstanceOf(\Closure::class, $toastCmd, 'the own-id failure always toasts');
+
+        $toast = $this->runBatch($toastCmd)[0];
+        self::assertInstanceOf(ShowToastMsg::class, $toast);
+        self::assertSame(ToastType::Error, $toast->type, 'a failed like is an error toast');
+        self::assertSame('the like call died', $toast->message, 'the toast speaks the failure reason');
+    }
+
+    /**
+     * Law (shared with the favorite/watched family): a failure answering a
+     * DIFFERENT stacked detail screen is inert — no revert, no toast.
+     */
+    public function testALikeFailureForAnotherItemIsInert(): void
+    {
+        $screen = $this->loaded();
+
+        [$pending] = $screen->update(new KeyMsg(KeyType::Char, 'l'));
+        [$after, $cmd] = $pending->update(new LikeToggleFailedMsg('z9', 'a foreign failure'));
+
+        self::assertSame($pending, $after, 'the foreign failure never touches this screen');
+        self::assertNull($cmd, 'and produces no dispatch at all — not even a toast');
+    }
+
+    /**
+     * A late duplicate failure (slot already released by a first answer or a
+     * confirm) still toasts but reverts nothing: there is no snapshot to
+     * trust, so the displayed state stands.
+     */
+    public function testALateDuplicateLikeFailureToastsWithoutReverting(): void
+    {
+        $screen = $this->loaded();
+        $levelBefore = self::privatePropOf($screen, 'likeLevel');
+
+        [$after, $cmd] = $screen->update(new LikeToggleFailedMsg('m1', 'a duplicate late failure'));
+        self::assertNull(self::privatePropOf($after, 'likeRevert'));
+        self::assertSame($levelBefore, self::privatePropOf($after, 'likeLevel'), 'with no armed slot the displayed state is left alone');
+        self::assertInstanceOf(\Closure::class, $cmd, 'the toast is unconditional for the own id');
+        self::assertSame(ToastType::Error, $this->runBatch($cmd)[0]->type);
+    }
+
+    /**
+     * The pending slot doubles as the in-flight guard: a second press while
+     * the first like is unresolved dispatches nothing (no double PUT, no
+     * second snapshot to corrupt the revert).
+     */
+    public function testALikeDoublePressDuringFlightIsIgnored(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->detailResponse())
+            ->json(200, ['level' => 2]);
+        $screen = $this->screenWith($transport);
+
+        $loadMsg = $this->runBatch($screen->init())[0];
+        self::assertInstanceOf(DetailLoadedMsg::class, $loadMsg);
+        [$loaded] = $screen->update($loadMsg);
+
+        [$toggled, $cmd] = $loaded->update(new KeyMsg(KeyType::Char, 'l'));
+        self::assertInstanceOf(\Closure::class, $cmd, 'the first press dispatches');
+        $requestsAfterFirst = $transport->requestCount();
+
+        [$again, $secondCmd] = $toggled->update(new KeyMsg(KeyType::Char, 'l'));
+        self::assertSame($toggled, $again, 'a double press during flight is inert');
+        self::assertNull($secondCmd, 'no second dispatch');
+        self::assertSame($requestsAfterFirst, $transport->requestCount(), 'no second request fired');
+
+        $msg = $this->runBatch($cmd)[0];
+        self::assertInstanceOf(LikeToggledMsg::class, $msg, 'the single in-flight press still confirms');
+    }
+
+    /**
+     * Similar-content failures are SILENT by design (the rail just stays
+     * empty) — and the silent arm is still an arm: feed identity plus the
+     * emission that reaches it.
+     */
+    public function testASimilarFailureIsSilentlyDropped(): void
+    {
+        $screen = $this->loaded(['poster_url' => null]);
+
+        [$after, $cmd] = $screen->update(new SimilarFailedMsg('m1', 'the similar call died'));
+
+        self::assertSame($screen, $after, 'the arm returns the screen untouched');
+        self::assertNull($cmd, 'no toast, no batch — the failure is deliberately invisible');
+    }
+
+    public function testAFailedSimilarFetchEmitsTheSilentFailureMessage(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->detailResponse(['poster_url' => null]))
+            ->fail(new \RuntimeException('ratings backend exploded')) // ratings arm resolves to null anyway
+            ->fail(new \RuntimeException('similar backend exploded'));
+        $screen = $this->screenWith($transport);
+
+        $loadMsg = $this->runBatch($screen->init())[0];
+        self::assertInstanceOf(DetailLoadedMsg::class, $loadMsg);
+        [, $batchCmd] = $screen->update($loadMsg);
+        self::assertInstanceOf(\Closure::class, $batchCmd, 'the leaf batches ratings + similar (no poster, no hero leg)');
+
+        $classes = array_map('get_class', $this->runBatch($batchCmd));
+        self::assertContains(SimilarFailedMsg::class, $classes, 'the failing similar leg emits its failure carrier');
+    }
+
+    /**
+     * The missing-episodes report is advisory: its failure arm must be silent
+     * AND identity-preserving — an unrendered warning row must never steal
+     * focus or toast over the season grid.
+     */
+    public function testAMissingEpisodesFailureIsSilentlyDropped(): void
+    {
+        $screen = $this->loaded(['type' => 'series']);
+
+        [$after, $cmd] = $screen->update(new MissingEpisodesFailedMsg('m1', 'the report call died'));
+
+        self::assertSame($screen, $after, 'the silent arm holds identity');
+        self::assertNull($cmd);
+    }
+
+    public function testAFailedMissingEpisodesFetchEmitsTheSilentFailureMessage(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->detailResponse(['type' => 'series', 'name' => 'My Show']))
+            ->json(200, ['items' => [['id' => 's1', 'name' => 'Season 1', 'type' => 'season']], 'total' => 1, 'limit' => 50, 'offset' => 0])
+            ->fail(new \RuntimeException('missing-episodes backend exploded'));
+        $screen = $this->screenWith($transport);
+
+        $loadMsg = $this->runBatch($screen->init())[0];
+        self::assertInstanceOf(DetailLoadedMsg::class, $loadMsg);
+        [, $batchCmd] = $screen->update($loadMsg);
+        self::assertInstanceOf(\Closure::class, $batchCmd, 'the container batches children + missing-episodes');
+
+        $msgs = $this->runBatch($batchCmd);
+        $classes = array_map('get_class', $msgs);
+        self::assertContains(MissingEpisodesFailedMsg::class, $classes, 'the failing report leg emits its silent carrier');
+        self::assertSame('m1', $msgs[array_search(MissingEpisodesFailedMsg::class, $classes, true)]->mediaId);
     }
 }
