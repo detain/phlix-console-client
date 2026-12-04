@@ -314,6 +314,27 @@ final class AdminAuthErrorArmTest extends TestCase
         self::assertStringContainsString('/api/v1/admin/plugins/updates/apply', $transport->requestAt(0)['url']);
     }
 
+    public function testPluginChannelChoice401BecomesSessionExpiry(): void
+    {
+        $transport = (new FakeTransport())->json(401, []); // PUT /plugins/catalog/channel (reject)
+        $screen = new AdminPluginUpdateScreen($this->adminWithNoRefresh($transport), 120, 40);
+
+        // [S-admin-15b r1 carry] The channel picker's set-rail was the one arm
+        // the split census left without SessionExpired conviction: 'c' arms the
+        // two-option picker, a modifier-free rune dispatches the CHOSEN value,
+        // and that rejection must read as expiry, not the friendly failure.
+        [$armed] = $screen->update($this->key('c'));
+        [, $cmd] = $armed->update($this->key('d'));
+        self::assertNotNull($cmd, 'the dev choice dispatches the channel PUT');
+
+        $msg = $this->runCmd($cmd);
+
+        self::assertInstanceOf(SessionExpiredMsg::class, $msg);
+        self::assertSame(1, $transport->requestCount(), 'the accepted switch is exactly one PUT, no retry');
+        self::assertSame('PUT', $transport->requestAt(0)['method']);
+        self::assertStringContainsString('/api/v1/admin/plugins/catalog/channel', $transport->requestAt(0)['url']);
+    }
+
     // ---- command runners (AdminDestructiveGateTest idiom) ---------------
 
     private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
