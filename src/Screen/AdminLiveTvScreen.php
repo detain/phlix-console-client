@@ -28,6 +28,7 @@ use Phlix\Console\Msg\AdminLiveTvTunersLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\ConfirmGate;
 use Phlix\Console\Ui\Table;
 use Phlix\Console\Ui\Truncate;
 use React\Promise\PromiseInterface;
@@ -134,12 +135,8 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
     /** An action is in flight (input that mutates is ignored while busy). */
     private bool $busy = false;
 
-    /** The id armed for a y/n delete confirm in the active section, or null. */
-    private ?string $pendingDeleteId = null;
-    private ?string $pendingDeleteLabel = null;
-
-    /** An armed create-from-guide (R / S) confirm, or null when none is pending. */
-    private ?LiveTvPendingCreate $pendingCreate = null;
+    /** The armed y/n confirm (delete, or create-from-guide R / S), or null. */
+    private ?ConfirmGate $pending = null;
 
     /** The open edit/rename session (form + its target), else null. */
     private ?LiveTvEditSession $edit = null;
@@ -317,13 +314,17 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
     /** @return array{self, ?\Closure} */
     private function handleKey(KeyMsg $msg): array
     {
-        // An armed delete confirm captures y/n/Esc before anything else.
-        if ($this->pendingDeleteId !== null) {
-            return $this->handleConfirmKey($msg, $this->pendingDeleteId);
-        }
-        // An armed create-from-guide (R / S) confirm likewise.
-        if ($this->pendingCreate !== null) {
-            return $this->handleCreateConfirmKey($msg, $this->pendingCreate);
+        // An armed y/n confirm (delete, or create-from-guide R / S) captures
+        // y/n/Esc before anything else; stray keys stay put.
+        if ($this->pending !== null) {
+            $handled = $this->pending->handleKey(
+                $msg,
+                onFire: fn (ConfirmGate $gate): array => $this->fire($gate),
+                onCancel: fn (): array => [$this->cancelPending(), null],
+                onTyped: static fn (): never => throw new \LogicException('AdminLiveTvScreen: a y/n gate never types'),
+            );
+
+            return $handled ?? [$this, null];
         }
 
         if ($msg->type === KeyType::Escape || ($msg->type === KeyType::Char && $msg->rune === 'q')) {
@@ -476,26 +477,42 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
         return [$this, null];
     }
 
-    /** @return array{self, ?\Closure} */
-    private function handleConfirmKey(KeyMsg $msg, string $id): array
+    /**
+     * The confirmed arm: carry out the gate's action. The payload is the
+     * screen's operand (a delete id, or the create VO); the label names it.
+     *
+     * [review phlix-console-admin-024] this replaced per-confirm handler
+     * methods that re-implemented the y/n state machine screen by screen.
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function fire(ConfirmGate $gate): array
     {
-        if ($msg->type === KeyType::Char && $msg->rune === 'y') {
-            // [review phlix-console-admin-030] one bare 'Deleted' covered tuner,
-            // recording, and series-rule removals; each section now names its
-            // object (the delete promise resolves null, so this is the ride).
-            $sentence = match ($this->section) {
-                LiveTvSection::Tuners => 'Tuner deleted',
-                LiveTvSection::Recordings => 'Recording deleted',
-                default => 'Series rule deleted',
-            };
+        return match ($gate->label) {
+            'delete' => $this->fireDelete($gate),
+            LiveTvPendingCreate::RECORD, LiveTvPendingCreate::SERIES => $this->fireCreate($gate),
+            default => throw new \LogicException("AdminLiveTvScreen: no fire for gate label '{$gate->label}'."),
+        };
+    }
 
-            return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->deletePromise($id), $sentence)];
-        }
-        if ($msg->type === KeyType::Escape || ($msg->type === KeyType::Char && $msg->rune === 'n')) {
-            return [$this->cancelPending(), null];
+    /** @return array{self, ?\Closure} */
+    private function fireDelete(ConfirmGate $gate): array
+    {
+        $id = $gate->payload;
+        if (!is_string($id)) {
+            throw new \LogicException('AdminLiveTvScreen: a delete gate must carry a string id payload.');
         }
 
-        return [$this, null];
+        // [review phlix-console-admin-030] one bare 'Deleted' covered tuner,
+        // recording, and series-rule removals; each section now names its
+        // object (the delete promise resolves null, so this is the ride).
+        $sentence = match ($this->section) {
+            LiveTvSection::Tuners => 'Tuner deleted',
+            LiveTvSection::Recordings => 'Recording deleted',
+            default => 'Series rule deleted',
+        };
+
+        return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->deletePromise($id), $sentence)];
     }
 
     /** @return PromiseInterface<null> */
@@ -509,16 +526,14 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
     }
 
     /** @return array{self, ?\Closure} */
-    private function handleCreateConfirmKey(KeyMsg $msg, LiveTvPendingCreate $pending): array
+    private function fireCreate(ConfirmGate $gate): array
     {
-        if ($msg->type === KeyType::Char && $msg->rune === 'y') {
-            return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->createPromise($pending), $pending->kind === LiveTvPendingCreate::SERIES ? 'Series rule created' : 'Recording scheduled')];
-        }
-        if ($msg->type === KeyType::Escape || ($msg->type === KeyType::Char && $msg->rune === 'n')) {
-            return [$this->cancelPending(), null];
+        $pending = $gate->payload;
+        if (!$pending instanceof LiveTvPendingCreate) {
+            throw new \LogicException('AdminLiveTvScreen: a create gate must carry a LiveTvPendingCreate payload.');
         }
 
-        return [$this, null];
+        return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->createPromise($pending), $pending->kind === LiveTvPendingCreate::SERIES ? 'Series rule created' : 'Recording scheduled')];
     }
 
     /**
@@ -719,9 +734,7 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
 
         $next = clone $this;
         $next->section = $target;
-        $next->pendingDeleteId = null;
-        $next->pendingDeleteLabel = null;
-        $next->pendingCreate = null;
+        $next->pending = null;
 
         // Lazy-fetch the section the first time it is shown.
         if (!$next->isLoaded($target) && !($next->loading[$target->value] ?? false)) {
@@ -745,9 +758,7 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
         $next = clone $this;
         unset($next->loading[$section->value], $next->errors[$section->value]);
         $next->busy = false;
-        $next->pendingDeleteId = null;
-        $next->pendingDeleteLabel = null;
-        $next->pendingCreate = null;
+        $next->pending = null;
         $next->edit = null;
         $next->selected[$section->value] = $count === 0 ? 0 : min($next->selected[$section->value] ?? 0, $count - 1);
 
@@ -760,9 +771,7 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
         $next->errors[$section->value] = $error;
         unset($next->loading[$section->value]);
         $next->busy = false;
-        $next->pendingDeleteId = null;
-        $next->pendingDeleteLabel = null;
-        $next->pendingCreate = null;
+        $next->pending = null;
         $next->edit = null;
 
         return $next;
@@ -773,9 +782,7 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
     {
         $next = clone $this;
         $next->busy = true;
-        $next->pendingDeleteId = null;
-        $next->pendingDeleteLabel = null;
-        $next->pendingCreate = null;
+        $next->pending = null;
         $next->edit = null;
 
         return $next;
@@ -786,9 +793,7 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
     {
         $next = clone $this;
         $next->busy = false;
-        $next->pendingDeleteId = null;
-        $next->pendingDeleteLabel = null;
-        $next->pendingCreate = null;
+        $next->pending = null;
         $next->edit = null;
 
         return $next;
@@ -796,20 +801,29 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
 
     private function arm(string $id, string $label): self
     {
+        // Per-section verb+object+consequence [review phlix-console-admin-020]:
+        // the same sentence used to cover a tuner, a recording and a rule.
+        $question = match ($this->section) {
+            LiveTvSection::Tuners => "Delete tuner '{$label}'? The tuner is removed; re-add it to tune with it again.",
+            LiveTvSection::Recordings => "Delete recording '{$label}'? The recorded file is deleted too.",
+            default => "Delete series rule '{$label}'? Future auto-recordings stop; existing recordings stay.",
+        };
+
         $next = clone $this;
-        $next->pendingDeleteId = $id;
-        $next->pendingDeleteLabel = $label;
-        $next->pendingCreate = null;
+        $next->pending = ConfirmGate::yesNo('delete', $question, $id);
 
         return $next;
     }
 
     private function armCreate(string $kind, GuideProgram $program): self
     {
+        $title = $program->title === '' ? Lang::t('livetv.pending_this_program') : $program->title;
+        $question = $kind === LiveTvPendingCreate::SERIES
+            ? "Record the whole series for '{$title}'?"
+            : "Record '{$title}'?";
+
         $next = clone $this;
-        $next->pendingCreate = new LiveTvPendingCreate($kind, $program);
-        $next->pendingDeleteId = null;
-        $next->pendingDeleteLabel = null;
+        $next->pending = ConfirmGate::yesNo($kind, $question, new LiveTvPendingCreate($kind, $program));
 
         return $next;
     }
@@ -817,9 +831,7 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
     private function cancelPending(): self
     {
         $next = clone $this;
-        $next->pendingDeleteId = null;
-        $next->pendingDeleteLabel = null;
-        $next->pendingCreate = null;
+        $next->pending = null;
 
         return $next;
     }
@@ -838,9 +850,7 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
     {
         $next = clone $this;
         $next->edit = $edit;
-        $next->pendingDeleteId = null;
-        $next->pendingDeleteLabel = null;
-        $next->pendingCreate = null;
+        $next->pending = null;
 
         return $next;
     }
@@ -1086,19 +1096,8 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
      */
     private function statusLine(): string
     {
-        if ($this->pendingDeleteLabel !== null) {
-            // Per-section verb+object+consequence [review phlix-console-admin-020]:
-            // the same sentence used to cover a tuner, a recording and a rule.
-            $target = match ($this->section) {
-                LiveTvSection::Tuners => "Delete tuner '{$this->pendingDeleteLabel}'? The tuner is removed; re-add it to tune with it again.",
-                LiveTvSection::Recordings => "Delete recording '{$this->pendingDeleteLabel}'? The recorded file is deleted too.",
-                LiveTvSection::Rules => "Delete series rule '{$this->pendingDeleteLabel}'? Future auto-recordings stop; existing recordings stay.",
-            };
-
-            return "  {$target} (y/n)";
-        }
-        if ($this->pendingCreate !== null) {
-            return '  ' . $this->pendingCreate->prompt();
+        if ($this->pending !== null) {
+            return '  ' . $this->pending->prompt();
         }
         if ($this->busy) {
             return '  Working…';
@@ -1257,12 +1256,21 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
 
     public function pendingDeleteId(): ?string
     {
-        return $this->pendingDeleteId;
+        $gate = $this->pending;
+
+        return $gate !== null && $gate->label === 'delete' && is_string($gate->payload) ? $gate->payload : null;
     }
 
     public function pendingCreate(): ?LiveTvPendingCreate
     {
-        return $this->pendingCreate;
+        $gate = $this->pending;
+
+        return $gate !== null && $gate->payload instanceof LiveTvPendingCreate ? $gate->payload : null;
+    }
+
+    public function pendingAction(): ?ConfirmGate
+    {
+        return $this->pending;
     }
 
     public function isEditing(): bool

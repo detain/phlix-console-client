@@ -37,11 +37,11 @@ use Phlix\Console\Screen\AdminAuthProvidersScreen;
 use Phlix\Console\Screen\AdminDuplicatesScreen;
 use Phlix\Console\Screen\AdminLibrariesScreen;
 use Phlix\Console\Screen\AdminServerRestartScreen;
-use Phlix\Console\Screen\DuplicatePendingAction;
 use Phlix\Console\Screen\LibraryPendingAction;
 use Phlix\Console\Store\LibrariesStore;
 use Phlix\Console\Store\MediaStore;
 use Phlix\Console\Tests\Api\FakeTransport;
+use Phlix\Console\Ui\ConfirmGate;
 use PHPUnit\Framework\TestCase;
 use React\EventLoop\Loop;
 use React\Promise\PromiseInterface;
@@ -111,9 +111,9 @@ final class AdminDestructiveGateTest extends TestCase
         })->call($screen);
     }
 
-    private function pendingMerge(AdminDuplicatesScreen $screen): ?DuplicatePendingAction
+    private function pendingMerge(AdminDuplicatesScreen $screen): ?ConfirmGate
     {
-        return (function (): ?DuplicatePendingAction {
+        return (function (): ?ConfirmGate {
             return $this->pendingMerge;
         })->call($screen);
     }

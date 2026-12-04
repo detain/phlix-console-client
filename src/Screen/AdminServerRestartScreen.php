@@ -17,6 +17,7 @@ use Phlix\Console\Msg\AdminServerRestartFailedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\ConfirmGate;
 use SugarCraft\Core\Cmd;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
@@ -64,10 +65,9 @@ final class AdminServerRestartScreen implements Breadcrumbed, Themed
     /** The server's ack message once the restart resolves ('' never; null = no ack yet). */
     private ?string $ack = null;
     private ?string $error = null;
-    private bool $confirming = false;
+    /** The armed typed-confirm gate ("Type 'restart' and press Enter"), or null. */
+    private ?ConfirmGate $pending = null;
     private bool $restarting = false;
-    /** The characters typed during restart confirmation. */
-    private string $typed = '';
     /** @var list<string> */
     private array $crumbs = [];
 
@@ -140,9 +140,25 @@ final class AdminServerRestartScreen implements Breadcrumbed, Themed
             return [$this, Cmd::send(new NavigateBackMsg())];
         }
 
-        // During confirmation, handle all keys via typed-confirm handler
-        if ($this->confirming) {
-            return $this->handleConfirmKey($msg);
+        // During confirmation, the gate owns the keys. Escape/q were consumed by
+        // the back-nav above even while armed — that shipped posture is kept,
+        // so the gate's cancel arm is a belt, not a path. [review
+        // phlix-console-admin-024] the Enter/Char arms this screen hand-rolled
+        // (M-CONSOLE-65 modifier guard, the ten-codepoint M-CONSOLE-67 cap) now
+        // live in ConfirmGate; the screen keeps the toast disclosure.
+        if ($this->pending !== null) {
+            $handled = $this->pending->handleKey(
+                $msg,
+                onFire: fn (): array => $this->fireRestart(),
+                onCancel: fn (): array => [$this->withPending(null), null],
+                onTyped: fn (ConfirmGate $next): array => [$this->withPending($next), null],
+                onMismatch: fn (ConfirmGate $cleared): array => [
+                    $this->withPending($cleared),
+                    Cmd::send(ShowToastMsg::error(self::RESTART_MISMATCH)),
+                ],
+            );
+
+            return $handled ?? [$this, null];
         }
 
         if ($msg->type === KeyType::Char && $msg->rune === 'r') {
@@ -159,54 +175,40 @@ final class AdminServerRestartScreen implements Breadcrumbed, Themed
             return [$this, null];
         }
 
-        // First 'r' press - enter confirmation mode
-        return [$this->withConfirming(), null];
+        // First 'r' press - arm the typed-confirm gate (word 'restart' is fixed
+        // app text [review phlix-console-admin-004]; ten-codepoint cap [M-CONSOLE-67]).
+        return [$this->withPending(ConfirmGate::typedEnter(
+            'restart',
+            'This will interrupt all active streams.',
+            null,
+            'restart',
+            codepointBudget: 10,
+        )), null];
     }
 
     /** @return array{self, ?\Closure} */
-    private function handleConfirmKey(KeyMsg $msg): array
+    private function fireRestart(): array
     {
-        // Escape cancels confirmation
-        if ($msg->type === KeyType::Escape) {
-            return [$this->withConfirming(false)->withTyped(''), null];
-        }
+        $next = clone $this;
+        $next->pending = null;
+        $next->restarting = true;
+        $next->error = null;
+        $next->ack = null;
 
-        // Enter submits the typed confirmation
-        if ($msg->type === KeyType::Enter) {
-            if ($this->typed === 'restart') {
-                $next = clone $this;
-                $next->confirming = false;
-                $next->restarting = true;
-                $next->error = null;
-                $next->ack = null;
-
-                return [$next, $this->restartCmd()];
-            }
-
-            return [$this->withTyped(''), Cmd::send(ShowToastMsg::error(self::RESTART_MISMATCH))];
-        }
-
-        // Accumulate character input (up to 10 codepoints — M-CONSOLE-67).
-        // Modifier-free typing only [review console__tuispec, M-CONSOLE-65 / CONSOLIDATED M16]:
-        // ctrl/alt combos carry commands, not text.
-        if ($msg->type === KeyType::Char && mb_strlen($this->typed, 'UTF-8') < 10 && !$msg->ctrl && !$msg->alt) {
-            return [$this->withTyped($this->typed . $msg->rune), null];
-        }
-
-        return [$this, null];
+        return [$next, $this->restartCmd()];
     }
 
     // ---- rendering -----------------------------------------------------
 
     private function body(): string
     {
-        if ($this->confirming) {
+        if ($this->pending !== null) {
             // Canonical confirm grammar: consequence -> instruction -> live
             // echo [review phlix-console-admin-029]; the word is bolded at
             // render time, the const keeps its source literal.
             $instruction = str_replace("'restart'", Style::new()->bold()->render("'restart'"), self::RESTART_CONFIRM);
 
-            return "\n  This will interrupt all active streams.\n\n  {$instruction} {$this->typed}";
+            return "\n  This will interrupt all active streams.\n\n  {$instruction} {$this->pending->typed}";
         }
         if ($this->restarting || $this->ack !== null) {
             $ack = $this->ack ?? 'Restart signal sent.';
@@ -236,7 +238,7 @@ final class AdminServerRestartScreen implements Breadcrumbed, Themed
         $next->ack = $message;
         $next->error = null;
         $next->restarting = false;
-        $next->confirming = false;
+        $next->pending = null;
 
         return $next;
     }
@@ -250,18 +252,10 @@ final class AdminServerRestartScreen implements Breadcrumbed, Themed
         return $next;
     }
 
-    private function withConfirming(bool $confirming = true): self
+    private function withPending(?ConfirmGate $pending): self
     {
         $next = clone $this;
-        $next->confirming = $confirming;
-
-        return $next;
-    }
-
-    private function withTyped(string $typed): self
-    {
-        $next = clone $this;
-        $next->typed = $typed;
+        $next->pending = $pending;
 
         return $next;
     }
@@ -290,7 +284,12 @@ final class AdminServerRestartScreen implements Breadcrumbed, Themed
 
     public function isConfirming(): bool
     {
-        return $this->confirming;
+        return $this->pending !== null;
+    }
+
+    public function pendingAction(): ?ConfirmGate
+    {
+        return $this->pending;
     }
 
     public function isRestarting(): bool

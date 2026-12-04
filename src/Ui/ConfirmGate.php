@@ -18,7 +18,8 @@ use SugarCraft\Style\Style;
  *
  * One immutable VO plus one key-driven state machine replaces the three
  * hand-rolled screen dialects (y/n, type-and-autofire, type-and-Enter-submit)
- * and the near-identical {@see \Phlix\Console\Screen\PendingAction} VO family.
+ * and the near-identical per-screen confirm VOs (the PendingAction family)
+ * that this gate replaces.
  * A screen arms a gate (via the factories below), renders {@see self::prompt()}
  * (or the pieces), and funnels every key while armed through
  * {@see self::handleKey()} — the screens keep only their fire/cancel policies.

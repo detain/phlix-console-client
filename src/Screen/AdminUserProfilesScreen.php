@@ -21,6 +21,7 @@ use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\OpenAdminParentalControlsMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\ConfirmGate;
 use Phlix\Console\Ui\Table;
 use React\Promise\PromiseInterface;
 use SugarCraft\Core\Cmd;
@@ -87,8 +88,7 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
     private bool $busy = false;
 
     /** An armed confirmation (delete / clear-PIN), or null when none is pending. */
-    private ?string $pendingAction = null;
-    private ?Profile $pendingProfile = null;
+    private ?ConfirmGate $pending = null;
 
     /** The embedded create / edit form while open, else null. */
     private ?Form $form = null;
@@ -215,8 +215,15 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
     private function handleKey(KeyMsg $msg): array
     {
         // An armed confirm captures y/n/Esc before anything else.
-        if ($this->pendingAction !== null && $this->pendingProfile !== null) {
-            return $this->handleConfirmKey($msg, $this->pendingAction, $this->pendingProfile);
+        if ($this->pending !== null) {
+            $handled = $this->pending->handleKey(
+                $msg,
+                onFire: fn (ConfirmGate $gate): array => $this->fire($gate),
+                onCancel: fn (): array => [$this->cancelPending(), null],
+                onTyped: static fn (): never => throw new \LogicException('AdminUserProfilesScreen: a y/n gate never types'),
+            );
+
+            return $handled ?? [$this, null];
         }
 
         if ($msg->type === KeyType::Escape || ($msg->type === KeyType::Char && $msg->rune === 'q')) {
@@ -266,19 +273,26 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
         };
     }
 
-    /** @return array{self, ?\Closure} */
-    private function handleConfirmKey(KeyMsg $msg, string $action, Profile $profile): array
+    /**
+     * The confirmed arm: carry out the gate's action on its profile payload.
+     *
+     * [review phlix-console-admin-024] this replaced a per-confirm handler
+     * method that re-implemented the y/n state machine.
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function fire(ConfirmGate $gate): array
     {
-        if ($msg->type === KeyType::Char && $msg->rune === 'y') {
-            return $action === self::ACTION_DELETE
-                ? [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->deleteProfile($profile->id), 'Profile deleted')]
-                : [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->clearProfilePin($profile->id), 'PIN cleared')];
-        }
-        if ($msg->type === KeyType::Escape || ($msg->type === KeyType::Char && $msg->rune === 'n')) {
-            return [$this->cancelPending(), null];
+        $profile = $gate->payload;
+        if (!$profile instanceof Profile) {
+            throw new \LogicException('AdminUserProfilesScreen: a confirm gate must carry a Profile payload.');
         }
 
-        return [$this, null];
+        return match ($gate->label) {
+            self::ACTION_DELETE => [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->deleteProfile($profile->id), 'Profile deleted')],
+            self::ACTION_CLEAR_PIN => [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->clearProfilePin($profile->id), 'PIN cleared')],
+            default => throw new \LogicException("AdminUserProfilesScreen: no fire for gate label '{$gate->label}'."),
+        };
     }
 
     // ---- create / edit form (embedded sugar-forms) ---------------------
@@ -494,8 +508,7 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
         $next = clone $this;
         $next->loaded = false;
         $next->error = null;
-        $next->pendingAction = null;
-        $next->pendingProfile = null;
+        $next->pending = null;
 
         return [$next, $next->fetchCmd()];
     }
@@ -510,8 +523,7 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
         $next->loaded = true;
         $next->busy = false;
         $next->error = null;
-        $next->pendingAction = null;
-        $next->pendingProfile = null;
+        $next->pending = null;
         $next->selected = $profiles === [] ? 0 : min($this->selected, count($profiles) - 1);
 
         return $next;
@@ -523,8 +535,7 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
         $next->error = $error;
         $next->loaded = false;
         $next->busy = false;
-        $next->pendingAction = null;
-        $next->pendingProfile = null;
+        $next->pending = null;
 
         return $next;
     }
@@ -534,8 +545,7 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
     {
         $next = clone $this;
         $next->busy = true;
-        $next->pendingAction = null;
-        $next->pendingProfile = null;
+        $next->pending = null;
 
         return $next;
     }
@@ -545,8 +555,7 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
     {
         $next = clone $this;
         $next->busy = false;
-        $next->pendingAction = null;
-        $next->pendingProfile = null;
+        $next->pending = null;
 
         return $next;
     }
@@ -554,8 +563,7 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
     private function arm(string $action, Profile $profile): self
     {
         $next = clone $this;
-        $next->pendingAction = $action;
-        $next->pendingProfile = $profile;
+        $next->pending = ConfirmGate::yesNo($action, $this->confirmQuestion($action, $profile), $profile);
 
         return $next;
     }
@@ -563,8 +571,7 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
     private function cancelPending(): self
     {
         $next = clone $this;
-        $next->pendingAction = null;
-        $next->pendingProfile = null;
+        $next->pending = null;
 
         return $next;
     }
@@ -623,8 +630,7 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
         $next->form = $form;
         $next->editing = $form === null ? null : $editing;
         $next->formError = null;
-        $next->pendingAction = null;
-        $next->pendingProfile = null;
+        $next->pending = null;
         // Opening a create/edit form supersedes any PIN input.
         $next->pinForm = null;
         $next->pinProfile = null;
@@ -646,8 +652,7 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
         $next = clone $this;
         $next->pinForm = $form;
         $next->pinProfile = $profile;
-        $next->pendingAction = null;
-        $next->pendingProfile = null;
+        $next->pending = null;
 
         return $next;
     }
@@ -721,8 +726,8 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
      */
     private function statusLine(): string
     {
-        if ($this->pendingAction !== null && $this->pendingProfile !== null) {
-            return '  ' . $this->confirmPrompt($this->pendingAction, $this->pendingProfile);
+        if ($this->pending !== null) {
+            return '  ' . $this->pending->prompt();
         }
         if ($this->busy) {
             return '  Working…';
@@ -731,15 +736,19 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
         return '  select a profile and press an action key.';
     }
 
-    private function confirmPrompt(string $action, Profile $profile): string
+    /**
+     * The gate's consequence sentence (the (y/n) suffix is appended by
+     * ConfirmGate::prompt()).
+     */
+    private function confirmQuestion(string $action, Profile $profile): string
     {
         $name = $profile->name === '' ? 'this profile' : "'{$profile->name}'";
 
         // Each arm names verb + object + consequence [review phlix-console-admin-020];
         // an unknown action fails loud instead of borrowing the PIN sentence.
         return match ($action) {
-            self::ACTION_DELETE => "Delete {$name}? Its watch history and restrictions are deleted too. (y/n)",
-            self::ACTION_CLEAR_PIN => "Clear the PIN for {$name}? The profile opens without a PIN until a new one is set. (y/n)",
+            self::ACTION_DELETE => "Delete {$name}? Its watch history and restrictions are deleted too.",
+            self::ACTION_CLEAR_PIN => "Clear the PIN for {$name}? The profile opens without a PIN until a new one is set.",
             default => throw new \LogicException("AdminUserProfilesScreen: no prompt for action '{$action}'"),
         };
     }
@@ -828,7 +837,12 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
 
     public function pendingActionLabel(): ?string
     {
-        return $this->pendingAction;
+        return $this->pending?->label;
+    }
+
+    public function pendingAction(): ?ConfirmGate
+    {
+        return $this->pending;
     }
 
     public function isCreating(): bool

@@ -27,6 +27,7 @@ use Phlix\Console\Msg\HubPairingPollDoneMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\ConfirmGate;
 use Phlix\Console\Ui\Table;
 use React\Promise\PromiseInterface;
 use SugarCraft\Core\Cmd;
@@ -103,10 +104,11 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     private bool $busy = false;
 
     /**
-     * The armed confirm: 'unenroll' (hub) or 'release' (subdomain) when a y/n
-     * confirm is pending, else null.
+     * The armed confirm gate: 'unenroll' (hub) or 'release' (subdomain) when a
+     * y/n confirm is pending, else null. cancelOnStray mirrors the old posture:
+     * any non-y key disarms without issuing a request.
      */
-    private ?string $pendingConfirm = null;
+    private ?ConfirmGate $pending = null;
 
     /** Whether the read-only port-forward candidates sub-view is overlaid. */
     private bool $candidatesOpen = false;
@@ -295,8 +297,17 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
             return $this->handlePairingWizardKey($msg);
         }
         // A pending y/n confirm captures every key until it is answered.
-        if ($this->pendingConfirm !== null) {
-            return $this->handleConfirmKey($msg, $this->pendingConfirm);
+        // cancelOnStray means the gate resolves every key (y fires, all else
+        // disarms), so the fallback arm never runs.
+        if ($this->pending !== null) {
+            $handled = $this->pending->handleKey(
+                $msg,
+                onFire: fn (ConfirmGate $gate): array => $this->fire($gate),
+                onCancel: fn (): array => [$this->disarm(), null],
+                onTyped: static fn (): never => throw new \LogicException('AdminRemoteAccessScreen: a y/n gate never types'),
+            );
+
+            return $handled ?? [$this, null];
         }
         if ($msg->type === KeyType::Escape || ($msg->type === KeyType::Char && $msg->rune === 'q')) {
             return [$this, Cmd::send(new NavigateBackMsg())];
@@ -402,22 +413,20 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     }
 
     /**
-     * Resolve an armed y/n confirm: `y` performs the action, any other key cancels.
+     * The confirmed arm: `y` performs the gate's action.
+     *
+     * [review phlix-console-admin-024] the old handler cancelled on ANY other
+     * key — the gate carries that posture via cancelOnStray.
      *
      * @return array{self, ?\Closure}
      */
-    private function handleConfirmKey(KeyMsg $msg, string $confirm): array
+    private function fire(ConfirmGate $gate): array
     {
-        if ($msg->type === KeyType::Char && $msg->rune === 'y') {
-            $mutation = $confirm === 'unenroll'
-                ? fn (): PromiseInterface => $this->admin->hubUnenroll()
-                : fn (): PromiseInterface => $this->admin->subdomainRelease();
+        $mutation = $gate->label === 'unenroll'
+            ? fn (): PromiseInterface => $this->admin->hubUnenroll()
+            : fn (): PromiseInterface => $this->admin->subdomainRelease();
 
-            return [$this->disarmAndWork(), $this->actionCmd($mutation)];
-        }
-
-        // n / Esc / anything else cancels — no request issued.
-        return [$this->disarm(), null];
+        return [$this->disarmAndWork(), $this->actionCmd($mutation)];
     }
 
     /**
@@ -479,7 +488,7 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
         $next->loaded = false;
         $next->error = null;
         $next->busy = true;
-        $next->pendingConfirm = null;
+        $next->pending = null;
 
         return [$next, $next->fetchCmd()];
     }
@@ -533,8 +542,13 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     /** Arm a y/n confirm for the given action. */
     private function armConfirm(string $action): self
     {
+        // Each arm names what stops [review phlix-console-admin-020].
+        $question = $action === 'unenroll'
+            ? 'Unenroll from the hub? Hub remote access stops until you pair again.'
+            : 'Release the subdomain? The subdomain stops serving this server.';
+
         $next = clone $this;
-        $next->pendingConfirm = $action;
+        $next->pending = ConfirmGate::yesNo($action, $question, $action, cancelOnStray: true);
 
         return $next;
     }
@@ -543,7 +557,7 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     private function disarm(): self
     {
         $next = clone $this;
-        $next->pendingConfirm = null;
+        $next->pending = null;
 
         return $next;
     }
@@ -552,7 +566,7 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     private function disarmAndWork(): self
     {
         $next = clone $this;
-        $next->pendingConfirm = null;
+        $next->pending = null;
         $next->busy = true;
 
         return $next;
@@ -1066,11 +1080,8 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     /** A line under the panels: the busy note, the confirm prompt, or a hint. */
     private function statusLine(): string
     {
-        if ($this->pendingConfirm !== null) {
-            // Each arm names what stops [review phlix-console-admin-020].
-            return $this->pendingConfirm === 'unenroll'
-                ? 'Unenroll from the hub? Hub remote access stops until you pair again. (y/n)'
-                : 'Release the subdomain? The subdomain stops serving this server. (y/n)';
+        if ($this->pending !== null) {
+            return $this->pending->prompt();
         }
         if ($this->wizard->isWaitingForUrl()) {
             $prompt = 'Hub URL: ' . $this->wizard->inputBuffer() . '_';
@@ -1107,7 +1118,7 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
         if ($status === null || $this->error !== null) {
             return 'r  refresh      Esc  back';
         }
-        if ($this->pendingConfirm !== null) {
+        if ($this->pending !== null) {
             return 'y  confirm      n  cancel';
         }
 
@@ -1169,7 +1180,12 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
 
     public function pendingConfirm(): ?string
     {
-        return $this->pendingConfirm;
+        return $this->pending?->label;
+    }
+
+    public function pendingAction(): ?ConfirmGate
+    {
+        return $this->pending;
     }
 
     public function isCandidatesOpen(): bool

@@ -21,6 +21,7 @@ use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\OpenAdminUserProfilesMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\ConfirmGate;
 use Phlix\Console\Ui\Skeleton;
 use Phlix\Console\Ui\Table;
 use React\Promise\PromiseInterface;
@@ -124,7 +125,7 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
     private bool $busy = false;
 
     /** An armed destructive confirmation, or null when none is pending. */
-    private ?PendingAction $pending = null;
+    private ?ConfirmGate $pending = null;
 
     /**
      * A transient status-line note, or null. A revealed reset password lives
@@ -466,7 +467,14 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
 
         // An armed confirm captures y/n/Esc before anything else.
         if ($this->pending !== null) {
-            return $this->handleConfirmKey($msg, $this->pending);
+            $handled = $this->pending->handleKey(
+                $msg,
+                onFire: fn (ConfirmGate $gate): array => $this->fireGate($gate),
+                onCancel: fn (): array => [$this->cancelPending(), null],
+                onTyped: static fn (): never => throw new \LogicException('AdminUsersScreen: a y/n gate never types'),
+            );
+
+            return $handled ?? [$this, null];
         }
 
         if ($msg->type === KeyType::Escape) {
@@ -522,17 +530,22 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
         };
     }
 
-    /** @return array{self, ?\Closure} */
-    private function handleConfirmKey(KeyMsg $msg, PendingAction $pending): array
+    /**
+     * The confirmed gate arm: the payload belt resolves the armed user.
+     *
+     * [review phlix-console-admin-024] this replaced a per-confirm handler
+     * method that re-implemented the y/n state machine.
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function fireGate(ConfirmGate $gate): array
     {
-        if ($msg->type === KeyType::Char && $msg->rune === 'y') {
-            return $this->fire($pending->action, $pending->user);
-        }
-        if ($msg->type === KeyType::Escape || ($msg->type === KeyType::Char && $msg->rune === 'n')) {
-            return [$this->cancelPending(), null];
+        $user = $gate->payload;
+        if (!$user instanceof AdminUser) {
+            throw new \LogicException('AdminUsersScreen: a confirm gate must carry an AdminUser payload.');
         }
 
-        return [$this, null];
+        return $this->fire($gate->label, $user);
     }
 
     // ---- actions -------------------------------------------------------
@@ -643,10 +656,38 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
     private function arm(string $action, AdminUser $user): self
     {
         $next = clone $this;
-        $next->pending = new PendingAction($action, $user);
+        $next->pending = ConfirmGate::yesNo($action, $this->confirmQuestion($action, $user), $user);
         $next->note = null;
 
         return $next;
+    }
+
+    /**
+     * The consequence sentence for an armed action (the (y/n) suffix is
+     * appended by ConfirmGate::prompt()).
+     *
+     * [review phlix-console-admin-020] Every arm names its consequence in the
+     * question sentence — the house standard the library/backup prompts already
+     * set — so the operator sees what the keypress costs before pressing it.
+     * The sentences are kept short so a typical name still fits the status
+     * leaf's cols-4 budget head-first (the echo/(y/n) tail is what a long
+     * name clips first — the same posture the library delete set). The old
+     * catch-all "Confirm action on ..." arm asked permission for an unnamed
+     * action; an unknown verb now fails loud instead.
+     */
+    private function confirmQuestion(string $action, AdminUser $user): string
+    {
+        $name = $user->label();
+
+        return match ($action) {
+            'delete' => "Delete user '{$name}'? All its data is deleted and every device is signed out.",
+            'reject' => "Reject (delete) pending user '{$name}'? The request is deleted and cannot be restored.",
+            'disable' => "Disable user '{$name}'? They cannot sign in until an admin re-enables them.",
+            'set-admin' => $user->isAdmin
+                ? "Remove admin from '{$name}'? They lose access to every admin screen."
+                : "Make '{$name}' an admin? They gain full control of every admin screen.",
+            default => throw new \LogicException("AdminUsersScreen: no prompt for action '{$action}'"),
+        };
     }
 
     private function cancelPending(): self
@@ -895,7 +936,7 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
         return $this->busy;
     }
 
-    public function pendingAction(): ?PendingAction
+    public function pendingAction(): ?ConfirmGate
     {
         return $this->pending;
     }

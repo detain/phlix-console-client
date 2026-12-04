@@ -23,8 +23,8 @@ use Phlix\Console\Api\Dto\Admin\DuplicateGroup;
 use Phlix\Console\Api\Dto\Admin\DuplicateItem;
 use Phlix\Console\Msg\AdminDuplicatesLoadedMsg;
 use Phlix\Console\Screen\AdminDuplicatesScreen;
-use Phlix\Console\Screen\DuplicatePendingAction;
 use Phlix\Console\Tests\Api\FakeTransport;
+use Phlix\Console\Ui\ConfirmGate;
 use PHPUnit\Framework\TestCase;
 use React\EventLoop\StreamSelectLoop;
 use SugarCraft\Core\KeyType;
@@ -54,9 +54,9 @@ final class AdminDuplicatesScreenTest extends TestCase
         return $ready;
     }
 
-    private function pending(AdminDuplicatesScreen $screen): ?DuplicatePendingAction
+    private function pending(AdminDuplicatesScreen $screen): ?ConfirmGate
     {
-        return (function (): ?DuplicatePendingAction {
+        return (function (): ?ConfirmGate {
             return $this->pendingMerge;
         })->call($screen);
     }
@@ -146,17 +146,22 @@ final class AdminDuplicatesScreenTest extends TestCase
         self::assertNull($this->pending($after2), 'an empty duplicate list cannot arm a "merge" that deletes nothing');
     }
 
-    public function testTheArmedActionCarriesNoLibraryValueObject(): void
+    public function testTheArmedGateCarriesNoLibraryValueObject(): void
     {
-        // [admin-046] The fabricated 9-arg Library is gone: the constructor
-        // is id/name/ids/typed — nothing more.
-        $reflection = new \ReflectionClass(DuplicatePendingAction::class);
-        $params = array_map(
-            static fn (\ReflectionParameter $p): string => $p->getName(),
-            $reflection->getConstructor()->getParameters(),
-        );
+        // [admin-046] The fabricated 9-arg Library is gone; with it the VO —
+        // the armed gate now carries the merge target as a plain composite
+        // payload: exactly the primary id and the duplicate id list.
+        $groups = $this->wireGroups([['primary' => ['id' => 'm1', 'name' => 'Film A'], 'duplicates' => [['id' => 'm2', 'name' => 'd']]]]);
+        $screen = $this->loadedScreen(new FakeTransport(), $groups);
 
-        self::assertSame(['primaryId', 'primaryName', 'duplicateIds', 'typed'], $params);
+        [$opened] = $screen->update(new KeyMsg(KeyType::Enter));
+        [$armed] = $opened->update($this->key('m'));
+
+        $payload = $this->pending($armed)?->payload;
+        self::assertIsArray($payload, 'the merge gate arms with a composite payload');
+        self::assertSame(['primary_id', 'duplicate_ids'], array_keys($payload));
+        self::assertSame('m1', $payload['primary_id']);
+        self::assertSame(['m2'], $payload['duplicate_ids']);
     }
 
     // ---- [admin-050] backspace through the screen ------------------------

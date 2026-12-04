@@ -22,6 +22,7 @@ use Phlix\Console\Msg\OpenAdminPluginCatalogMsg;
 use Phlix\Console\Msg\OpenAdminPluginDetailMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\ConfirmGate;
 use Phlix\Console\Ui\Table;
 use React\Promise\PromiseInterface;
 use SugarCraft\Core\Cmd;
@@ -75,7 +76,7 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
     private bool $busy = false;
 
     /** An armed uninstall awaiting a y/n confirm, or null when none is pending. */
-    private ?Plugin $pendingUninstall = null;
+    private ?ConfirmGate $pending = null;
 
     /** The embedded install-URL form while the install input is open, else null. */
     private ?Form $installForm = null;
@@ -179,8 +180,15 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
     private function handleKey(KeyMsg $msg): array
     {
         // An armed uninstall captures y/n/Esc before anything else.
-        if ($this->pendingUninstall !== null) {
-            return $this->handleConfirmKey($msg, $this->pendingUninstall);
+        if ($this->pending !== null) {
+            $handled = $this->pending->handleKey(
+                $msg,
+                onFire: fn (ConfirmGate $gate): array => $this->fire($gate),
+                onCancel: fn (): array => [$this->cancelPending(), null],
+                onTyped: static fn (): never => throw new \LogicException('AdminPluginsScreen: a y/n gate never types'),
+            );
+
+            return $handled ?? [$this, null];
         }
 
         if ($msg->type === KeyType::Escape || ($msg->type === KeyType::Char && $msg->rune === 'q')) {
@@ -230,20 +238,25 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
         };
     }
 
-    /** @return array{self, ?\Closure} */
-    private function handleConfirmKey(KeyMsg $msg, Plugin $plugin): array
+    /**
+     * The confirmed arm: uninstall the gate's plugin.
+     *
+     * [review phlix-console-admin-024] this replaced a per-confirm handler
+     * method that re-implemented the y/n state machine.
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function fire(ConfirmGate $gate): array
     {
-        if ($msg->type === KeyType::Char && $msg->rune === 'y') {
-            return [$this->working(), $this->actionCmd(
-                fn (): PromiseInterface => $this->admin->uninstallPlugin($plugin->name),
-                "Plugin '{$plugin->name}' uninstalled",
-            )];
-        }
-        if ($msg->type === KeyType::Escape || ($msg->type === KeyType::Char && $msg->rune === 'n')) {
-            return [$this->cancelPending(), null];
+        $plugin = $gate->payload;
+        if (!$plugin instanceof Plugin) {
+            throw new \LogicException('AdminPluginsScreen: an uninstall gate must carry a Plugin payload.');
         }
 
-        return [$this, null];
+        return [$this->working(), $this->actionCmd(
+            fn (): PromiseInterface => $this->admin->uninstallPlugin($plugin->name),
+            "Plugin '{$plugin->name}' uninstalled",
+        )];
     }
 
     // ---- install input (embedded sugar-forms) --------------------------
@@ -333,7 +346,7 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
         $next = clone $this;
         $next->loaded = false;
         $next->error = null;
-        $next->pendingUninstall = null;
+        $next->pending = null;
 
         return [$next, $next->fetchCmd()];
     }
@@ -348,7 +361,7 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
         $next->loaded = true;
         $next->busy = false;
         $next->error = null;
-        $next->pendingUninstall = null;
+        $next->pending = null;
         $next->selected = $plugins === [] ? 0 : min($this->selected, count($plugins) - 1);
 
         return $next;
@@ -360,7 +373,7 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
         $next->error = $error;
         $next->loaded = false;
         $next->busy = false;
-        $next->pendingUninstall = null;
+        $next->pending = null;
 
         return $next;
     }
@@ -370,7 +383,7 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
     {
         $next = clone $this;
         $next->busy = true;
-        $next->pendingUninstall = null;
+        $next->pending = null;
 
         return $next;
     }
@@ -380,7 +393,7 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
     {
         $next = clone $this;
         $next->busy = false;
-        $next->pendingUninstall = null;
+        $next->pending = null;
 
         return $next;
     }
@@ -388,7 +401,13 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
     private function arm(Plugin $plugin): self
     {
         $next = clone $this;
-        $next->pendingUninstall = $plugin;
+        // Names what is lost [review phlix-console-admin-020]: uninstall
+        // removes the plugin's files and its database row server-side.
+        $next->pending = ConfirmGate::yesNo(
+            'uninstall',
+            "Uninstall plugin '{$plugin->name}'? The plugin files and its database entry are removed.",
+            $plugin,
+        );
 
         return $next;
     }
@@ -396,7 +415,7 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
     private function cancelPending(): self
     {
         $next = clone $this;
-        $next->pendingUninstall = null;
+        $next->pending = null;
 
         return $next;
     }
@@ -415,7 +434,7 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
     {
         $next = clone $this;
         $next->installForm = $form;
-        $next->pendingUninstall = null;
+        $next->pending = null;
 
         return $next;
     }
@@ -491,11 +510,8 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
      */
     private function statusLine(): string
     {
-        $pending = $this->pendingUninstall;
-        if ($pending !== null) {
-            // Names what is lost [review phlix-console-admin-020]: uninstall
-            // removes the plugin's files and its database row server-side.
-            return "  Uninstall plugin '{$pending->name}'? The plugin files and its database entry are removed. (y/n)";
+        if ($this->pending !== null) {
+            return '  ' . $this->pending->prompt();
         }
         if ($this->busy) {
             return '  Working…';
@@ -569,7 +585,14 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
 
     public function pendingUninstall(): ?Plugin
     {
-        return $this->pendingUninstall;
+        $gate = $this->pending;
+
+        return $gate !== null && $gate->payload instanceof Plugin ? $gate->payload : null;
+    }
+
+    public function pendingAction(): ?ConfirmGate
+    {
+        return $this->pending;
     }
 
     public function isInstalling(): bool

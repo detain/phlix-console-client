@@ -19,6 +19,7 @@ use Phlix\Console\Msg\AdminMergeDoneMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\ConfirmGate;
 use Phlix\Console\Ui\Skeleton;
 use Phlix\Console\Ui\Table;
 use Phlix\Console\Ui\Truncate;
@@ -71,7 +72,7 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
     private int $groupIndex = 0;
 
     /** An armed merge awaiting typed confirmation, or null. */
-    private ?DuplicatePendingAction $pendingMerge = null;
+    private ?ConfirmGate $pendingMerge = null;
 
     public function __construct(
         private readonly AdminClient $admin,
@@ -164,9 +165,17 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
     /** @return array{self, ?\Closure} */
     private function handleKey(KeyMsg $msg): array
     {
-        // Armed merge captures all input
+        // Armed merge captures all input through the shared gate; the
+        // auto-fire dialect fires the moment the buffer spells the word.
         if ($this->pendingMerge !== null) {
-            return $this->handleMergeKey($msg);
+            $handled = $this->pendingMerge->handleKey(
+                $msg,
+                onFire: fn (ConfirmGate $gate): array => [$this->working(), $this->mergeCmd($gate)],
+                onCancel: fn (): array => [$this->cancelMerge(), null],
+                onTyped: fn (ConfirmGate $next): array => [$this->withPendingMerge($next), null],
+            );
+
+            return $handled ?? [$this, null];
         }
         // Group sub-view captures input before main list
         if ($this->groupOpen) {
@@ -205,50 +214,36 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
         return [$this, null];
     }
 
-    /** @return array{self, ?\Closure} */
-    private function handleMergeKey(KeyMsg $msg): array
-    {
-        if ($msg->type === KeyType::Escape) {
-            return [$this->cancelMerge(), null];
-        }
-        // Backspace edits the buffer instead of freezing it [phlix-console-
-        // admin-050]: one mistype used to leave Esc-cancel as the only way
-        // out of an armed destructive gate. Modifier-free only — chords are
-        // commands, not text (M-CONSOLE-65).
-        if ($msg->type === KeyType::Backspace && !$msg->ctrl && !$msg->alt) {
-            $action = $this->pendingMerge;
-            if ($action === null) {
-                return [$this, null];
-            }
-
-            return [$this->withPendingMerge($action->withBackspace()), null];
-        }
-        // Modifier-free typing only [review console__tuispec, M-CONSOLE-65 / CONSOLIDATED M16]:
-        // ctrl/alt combos carry commands, not text.
-        if ($msg->type === KeyType::Char && $msg->rune !== '' && !$msg->ctrl && !$msg->alt) {
-            $action = $this->pendingMerge;
-            if ($action === null) {
-                return [$this, null];
-            }
-            $next = $action->withTyped($msg->rune);
-            if ($next->isConfirmed()) {
-                // isConfirmed compares against the fixed app word, so an empty
-                // or untypeable primary name can never arm a self-confirming
-                // gate [phlix-console-admin-004].
-                return [$this->working(), $this->mergeCmd($action)];
-            }
-
-            return [$this->withPendingMerge($next), null];
-        }
-
-        return [$this, null];
-    }
-
     // ---- merge command -------------------------------------------------
 
-    private function mergeCmd(DuplicatePendingAction $action): \Closure
+    /**
+     * @param ConfirmGate $gate the armed merge gate
+     */
+    private function mergeCmd(ConfirmGate $gate): \Closure
     {
-        return Cmd::promise(fn (): \React\Promise\PromiseInterface => $this->admin->merge($action->primaryId, $action->duplicateIds)
+        // Belt the payload back to its arm-time shape: the gate is generic,
+        // so the merge operands ride as a composite token and must arrive
+        // exactly as armMerge packed them. Anything else is a programmer
+        // error, caught loudly rather than merged wrongly.
+        $target = $gate->payload;
+        if (!is_array($target)) {
+            throw new \LogicException('AdminDuplicatesScreen: a merge gate must carry a merge-target payload.');
+        }
+        $primaryId = $target['primary_id'] ?? null;
+        $duplicateIds = $target['duplicate_ids'] ?? null;
+        if (!is_string($primaryId) || !is_array($duplicateIds)) {
+            throw new \LogicException('AdminDuplicatesScreen: a merge gate must carry a string id and an id list.');
+        }
+        /** @var list<string> $ids */
+        $ids = [];
+        foreach ($duplicateIds as $id) {
+            if (!is_string($id)) {
+                throw new \LogicException('AdminDuplicatesScreen: merge gate duplicate ids must be strings.');
+            }
+            $ids[] = $id;
+        }
+
+        return Cmd::promise(fn (): \React\Promise\PromiseInterface => $this->admin->merge($primaryId, $ids)
             ->then(
                 /** @param array{moved: int, deleted: int} $result */
                 static fn (array $result): Msg => new AdminMergeDoneMsg($result['moved'], $result['deleted']),
@@ -326,7 +321,7 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
         // Typed at the boundary (S-admin-22c): the DTO guarantees sanitized
         // strings and a name that already fell back to its id (Coerce::nstr
         // on the raw value, the exact law the pre-DTO armMerge adopted), so
-        // the armed action needs no per-key archaeology here.
+        // the armed gate needs no per-key archaeology here.
         $primaryId = $group->primary->id;
         $primaryName = $group->primary->name;
         $duplicateIds = $group->duplicateIds();
@@ -338,17 +333,35 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
         if ($primaryId === '' || $duplicateIds === []) {
             return [$this, null];
         }
+        // No fabricated Library [phlix-console-admin-046]: the gate is keyed
+        // by ids alone, so the value object the old arm invented purely to
+        // satisfy the constructor is gone with it. The prompt is composed
+        // once at arm time [phlix-console-admin-024]: the label/item halves
+        // (review phlix-console-admin-050 kept them language-resolved at
+        // render; the operands are immutable, so arm-time spelling is the
+        // same bytes) plus the fixed-word auto-fire (word 'merge', buffer
+        // capped by the gate at the display width of the word itself).
+        // isConfirmed compares against the fixed app word, so an empty or
+        // untypeable primary name can never arm a self-confirming gate
+        // [phlix-console-admin-004].
+        $count = count($duplicateIds);
+        $item = $primaryName === '' ? Lang::t('pending.this_item') : "'{$primaryName}'";
+        $label = $count === 1 ? Lang::t('pending.item_one') : Lang::t('library.items_many', ['count' => $count]);
+        $gate = ConfirmGate::typedAutoFire(
+            'merge',
+            "Merge {$label} into {$item}? The duplicates will be deleted.",
+            ['primary_id' => $primaryId, 'duplicate_ids' => $duplicateIds],
+            'merge',
+            allowsBackspace: true, // one mistype must not leave Esc as the only way out [phlix-console-admin-050]; modifier-free only — chords are commands, not text (M-CONSOLE-65)
+        );
 
-        // No fabricated Library [phlix-console-admin-046]: the action is
-        // keyed by ids alone, so the value object the old arm invented
-        // purely to satisfy the constructor is gone with it.
-        return [$this->withPendingMerge(new DuplicatePendingAction($primaryId, $primaryName, $duplicateIds)), null];
+        return [$this->withPendingMerge($gate), null];
     }
 
-    private function withPendingMerge(DuplicatePendingAction $action): self
+    private function withPendingMerge(ConfirmGate $gate): self
     {
         $next = clone $this;
-        $next->pendingMerge = $action;
+        $next->pendingMerge = $gate;
 
         return $next;
     }

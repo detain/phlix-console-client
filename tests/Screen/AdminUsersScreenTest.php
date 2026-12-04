@@ -294,7 +294,7 @@ final class AdminUsersScreenTest extends TestCase
         [$armed, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'x'));
         self::assertNull($cmd, 'arming a destructive action fires no command');
         self::assertNotNull($armed->pendingAction());
-        self::assertSame('delete', $armed->pendingAction()?->action);
+        self::assertSame('delete', $armed->pendingAction()?->label);
         $view = $armed->view();
         self::assertStringContainsString("Delete user 'bob'?", $view);
         self::assertStringContainsString('(y/n)', $view);
@@ -372,18 +372,18 @@ final class AdminUsersScreenTest extends TestCase
         $screen = $this->loaded((new FakeTransport())->json(200, $this->usersPayload()));
 
         [$disable] = $screen->update(new KeyMsg(KeyType::Char, 'd'));
-        self::assertSame('disable', $disable->pendingAction()?->action);
+        self::assertSame('disable', $disable->pendingAction()?->label);
         self::assertStringContainsString("Disable user 'bob'?", $disable->view());
 
         // Reject on amy (index 1).
         [$onAmy] = $screen->update(new KeyMsg(KeyType::Down));
         [$reject] = $onAmy->update(new KeyMsg(KeyType::Char, 'j'));
-        self::assertSame('reject', $reject->pendingAction()?->action);
+        self::assertSame('reject', $reject->pendingAction()?->label);
         self::assertStringContainsString("Reject (delete) pending user 'amy'?", $reject->view());
 
         // Toggle admin on bob (currently admin) → "Remove admin".
         [$setAdmin] = $screen->update(new KeyMsg(KeyType::Char, 'm'));
-        self::assertSame('set-admin', $setAdmin->pendingAction()?->action);
+        self::assertSame('set-admin', $setAdmin->pendingAction()?->label);
         self::assertStringContainsString("Remove admin from 'bob'?", $setAdmin->view());
 
         // Toggle admin on amy (not admin) → "Make … an admin".

@@ -17,6 +17,7 @@ use Phlix\Console\Msg\AdminAuthProvidersLoadedMsg;
 use Phlix\Console\Msg\AdminAuthProvidersToggledMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\ConfirmGate;
 use Phlix\Console\Ui\Skeleton;
 use Phlix\Console\Ui\Table;
 use SugarCraft\Core\Cmd;
@@ -70,8 +71,8 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
     private bool $loading = true;
     /** A toggle (or its authoritative refetch) is in flight — `e` is gated. */
     private bool $toggling = false;
-    /** The provider name whose disable is armed awaiting a y/n confirm, else null. */
-    private ?string $pendingDisable = null;
+    /** The armed y/n disable confirm, or null. */
+    private ?ConfirmGate $pending = null;
     private ?string $error = null;
     /** @var list<string> */
     private array $crumbs = [];
@@ -152,8 +153,15 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
     {
         // An armed disable confirm captures y/n/Esc before anything else —
         // the question is answered or dismissed, never bypassed by other keys.
-        if ($this->pendingDisable !== null) {
-            return $this->handleConfirmKey($msg);
+        if ($this->pending !== null) {
+            $handled = $this->pending->handleKey(
+                $msg,
+                onFire: fn (ConfirmGate $gate): array => $this->fireGate($gate),
+                onCancel: fn (): array => [$this->cancelPending(), null],
+                onTyped: static fn (): never => throw new \LogicException('AdminAuthProvidersScreen: a y/n gate never types'),
+            );
+
+            return $handled ?? [$this, null];
         }
         if ($msg->type === KeyType::Escape || ($msg->type === KeyType::Char && $msg->rune === 'q')) {
             return [$this, Cmd::send(new NavigateBackMsg())];
@@ -226,8 +234,16 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
         }
 
         // Disabling is lockout-adjacent: arm the inline (y/n) confirm first.
+        // [phlix-console-admin-020] the question states the blast radius — a
+        // wrong disable can lock out provider sign-in — and the gate holds
+        // the provider name as its payload, identical whether answered from
+        // the table row or the armed status line.
         $next = clone $this;
-        $next->pendingDisable = $name;
+        $next->pending = ConfirmGate::yesNo(
+            'disable',
+            sprintf("Disable '%s'? This can lock out provider sign-in.", $name),
+            $name,
+        );
 
         return [$next, null];
     }
@@ -238,23 +254,22 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
      *
      * @return array{self, ?\Closure}
      */
-    private function handleConfirmKey(KeyMsg $msg): array
+    private function fireGate(ConfirmGate $gate): array
     {
-        $name = $this->pendingDisable;
-        if ($name === null) {
-            return [$this, null];
-        }
-        if ($msg->type === KeyType::Char && $msg->rune === 'y') {
-            return $this->fireToggle($name, false);
-        }
-        if ($msg->type === KeyType::Escape || ($msg->type === KeyType::Char && $msg->rune === 'n')) {
-            $next = clone $this;
-            $next->pendingDisable = null;
-
-            return [$next, null];
+        $name = $gate->payload;
+        if (!is_string($name)) {
+            throw new \LogicException('AdminAuthProvidersScreen: a disable gate must carry a string name payload.');
         }
 
-        return [$this, null];
+        return $this->fireToggle($name, false);
+    }
+
+    private function cancelPending(): self
+    {
+        $next = clone $this;
+        $next->pending = null;
+
+        return $next;
     }
 
     /**
@@ -268,7 +283,7 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
     {
         $next = clone $this;
         $next->toggling = true;
-        $next->pendingDisable = null;
+        $next->pending = null;
         $next->selectedIndex = 0;
 
         return [$next, $this->toggleCmd($name, $enabled)];
@@ -298,7 +313,7 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
         $next->error = $reason;
         $next->loading = false;
         $next->toggling = false;
-        $next->pendingDisable = null;
+        $next->pending = null;
 
         return $next;
     }
@@ -308,7 +323,7 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
         $next = clone $this;
         $next->loading = true;
         $next->error = null;
-        $next->pendingDisable = null;
+        $next->pending = null;
 
         return $next;
     }
@@ -368,8 +383,8 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
      */
     private function statusLine(): string
     {
-        if ($this->pendingDisable !== null) {
-            return sprintf("  Disable '%s'? This can lock out provider sign-in. (y/n)", $this->pendingDisable);
+        if ($this->pending !== null) {
+            return '  ' . $this->pending->prompt();
         }
         if ($this->toggling) {
             return '  Toggling provider…';
@@ -438,7 +453,12 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
 
     public function pendingDisable(): ?string
     {
-        return $this->pendingDisable;
+        return $this->pending !== null && is_string($this->pending->payload) ? $this->pending->payload : null;
+    }
+
+    public function pendingAction(): ?ConfirmGate
+    {
+        return $this->pending;
     }
 
     public function error(): ?string

@@ -19,6 +19,7 @@ use Phlix\Console\Msg\AdminPluginUpdateLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\ConfirmGate;
 use Phlix\Console\Ui\Skeleton;
 use SugarCraft\Core\Cmd;
 use SugarCraft\Core\KeyType;
@@ -80,9 +81,9 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
     private bool $busy = false;
     private bool $autoUpdate = false;
     private string $channel = 'stable';
-    private ?string $pendingApply = null;
+    /** The armed typed-word apply confirm ("Type 'update' and press Enter"), or null. */
+    private ?ConfirmGate $pending = null;
     private ?string $pendingChannel = null;
-    private string $typed = '';
 
     /** @var list<string> */
     private array $crumbs = [];
@@ -177,8 +178,16 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
         // LOWERCASE, so every named key here was dead: after typing the
         // confirm word the screen dead-locked (Enter never applied, Escape
         // never cancelled, q was capped out of the buffer).
-        if ($this->pendingApply !== null) {
-            return $this->handleConfirmKey($msg);
+        if ($this->pending !== null) {
+            $handled = $this->pending->handleKey(
+                $msg,
+                onFire: fn (): array => $this->doApplyUpdates(),
+                onCancel: fn (): array => [$this->withPending(null), null],
+                onTyped: fn (ConfirmGate $next): array => [$this->withPending($next), null],
+                onMismatch: fn (): array => [$this->withError(self::UPDATE_MISMATCH)->withPending(null), null],
+            );
+
+            return $handled ?? [$this, null];
         }
 
         if ($msg->type === KeyType::Escape || $msg->string() === 'q') {
@@ -192,7 +201,7 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
         }
 
         // A fetch or action in flight ignores mutating input [review phlix-console-admin-010]:
-        // doApplyUpdates clears pendingApply synchronously, so a re-arm plus a second
+        // doApplyUpdates clears the confirm gate synchronously, so a re-arm plus a second
         // Enter could otherwise re-dispatch applyPluginUpdates, and 'a'/'c' would
         // PUT mid-apply.
         if ($this->busy) {
@@ -246,39 +255,23 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
         return [$this->withPendingChannel(null), $this->setChannelCmd($channel)];
     }
 
-    /** @return array{self, ?\Closure} */
-    private function handleConfirmKey(KeyMsg $msg): array
-    {
-        if ($msg->type === KeyType::Enter) {
-            if ($this->typed === 'update') {
-                return $this->doApplyUpdates();
-            }
-
-            return [$this->withError(self::UPDATE_MISMATCH)->withPendingApply(null)->withTyped(''), null];
-        }
-        if ($msg->type === KeyType::Escape) {
-            return [$this->withPendingApply(null)->withTyped(''), null];
-        }
-
-        // Modifier-free typing only [review console__tuispec, M-CONSOLE-65 / CONSOLIDATED M16]:
-        // ctrl/alt combos carry commands, not text — and the confirm word has
-        // no spaces, so a Space-type key falls through like any other command.
-        if ($msg->type !== KeyType::Char || $msg->ctrl || $msg->alt || $msg->rune === '') {
-            return [$this, null];
-        }
-
-        $newTyped = mb_strlen($this->typed, 'UTF-8') < 6 ? $this->typed . $msg->rune : $this->typed;
-
-        return [$this->withTyped($newTyped), null];
-    }
-
     // ---- actions ------------------------------------------------------
 
-    /** @return array{self, ?\Closure} */
+    /**
+     * Apply now: the gate has already verified the typed word.
+     *
+     * [review phlix-console-admin-024] the Enter/Escape/Char arms this screen
+     * hand-rolled (the CU-008 fold that taught it to see named keys at all, the
+     * M-CONSOLE-65 modifier guard, the six-codepoint cap) now live in the
+     * ConfirmGate state machine; the screen keeps only its fire policy and the
+     * UPDATE_MISMATCH disclosure.
+     *
+     * @return array{self, ?\Closure}
+     */
     private function doApplyUpdates(): array
     {
         return [
-            $this->withPendingApply(null)->withTyped('')->working(),
+            $this->withPending(null)->working(),
             $this->applyUpdatesCmd(),
         ];
     }
@@ -359,18 +352,10 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
         return $next;
     }
 
-    private function withPendingApply(?string $pending): self
+    private function withPending(?ConfirmGate $pending): self
     {
         $next = clone $this;
-        $next->pendingApply = $pending;
-
-        return $next;
-    }
-
-    private function withTyped(string $typed): self
-    {
-        $next = clone $this;
-        $next->typed = $typed;
+        $next->pending = $pending;
 
         return $next;
     }
@@ -385,7 +370,16 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
 
     private function armApply(): self
     {
-        return $this->withPendingApply('armed');
+        // The typed-confirm gate: word 'update' [review phlix-console-admin-004
+        // fixed app text], Enter-submit posture, six-codepoint cap
+        // [M-CONSOLE-67] — the old hand-rolled `mb_strlen(typed) < 6` budget.
+        return $this->withPending(ConfirmGate::typedEnter(
+            'update',
+            "Plugin updates can destroy settings including OAuth tokens (Trakt, Last.fm, etc.)",
+            null,
+            'update',
+            codepointBudget: 6,
+        ));
     }
 
     private function idle(): self
@@ -494,13 +488,13 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
             $out .= "\n  Channel — s  " . self::CHANNEL_STABLE . '   d  ' . self::CHANNEL_DEV . "   (current: {$this->channel})   Esc  cancel\n";
         }
 
-        if ($this->pendingApply !== null) {
+        if ($this->pending !== null) {
             $out .= "  ⚠ Plugin updates can destroy settings including OAuth tokens (Trakt, Last.fm, etc.)\n\n";
             // Bold the confirm word at render time [review phlix-console-admin-054];
             // the instruction keeps its source literal (str_replace over the same
             // sentence) so the family template stays greppable.
             $instruction = str_replace("'update'", Style::new()->bold()->render("'update'"), "Type 'update' and press Enter to confirm");
-            $out .= "  {$instruction}: " . $this->typed . "\n";
+            $out .= "  {$instruction}: " . $this->pending->typed . "\n";
         }
 
         return $out;

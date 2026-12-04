@@ -23,11 +23,9 @@ use Phlix\Console\Screen\AdminBackupScreen;
 use Phlix\Console\Screen\AdminDuplicatesScreen;
 use Phlix\Console\Screen\AdminWatchHistoryScreen;
 use Phlix\Console\Screen\AdminWebhooksScreen;
-use Phlix\Console\Screen\DuplicatePendingAction;
-use Phlix\Console\Ui\ConfirmGate;
 use Phlix\Console\Screen\LibraryPendingAction;
-use Phlix\Console\Screen\PendingAction;
 use Phlix\Console\Tests\Api\FakeTransport;
+use Phlix\Console\Ui\ConfirmGate;
 use PHPUnit\Framework\TestCase;
 use ReflectionMethod;
 use SugarCraft\Core\KeyType;
@@ -201,19 +199,19 @@ final class AdminTruncationWidthTest extends TestCase
         $backup = new Backup('b-1', 'nightly', '2026-06-26 12:00:00', 1048576, false);
 
         $prompts = [
-            (new PendingAction('delete', $user))->prompt(),
-            (new PendingAction('reject', $user))->prompt(),
-            (new PendingAction('disable', $user))->prompt(),
-            (new PendingAction('set-admin', $user))->prompt(),
-            (new PendingAction('set-admin', $admin))->prompt(),
+            ConfirmGate::yesNo('delete', "Delete user 'bob'? All its data is deleted and every device is signed out.", $user)->prompt(),
+            ConfirmGate::yesNo('reject', "Reject (delete) pending user 'bob'? The request is deleted and cannot be restored.", $user)->prompt(),
+            ConfirmGate::yesNo('disable', "Disable user 'bob'? They cannot sign in until an admin re-enables them.", $user)->prompt(),
+            ConfirmGate::yesNo('set-admin', "Make 'bob' an admin? They gain full control of every admin screen.", $user)->prompt(),
+            ConfirmGate::yesNo('set-admin', "Remove admin from 'bob'? They lose access to every admin screen.", $admin)->prompt(),
             (new LibraryPendingAction('delete-all', $library))->prompt(),
             (new LibraryPendingAction('delete-all', $library, 'delete'))->prompt(),
             ConfirmGate::yesNo('delete', "Delete 'nightly'? The backup file is deleted for good.", $backup)->prompt(),
             ConfirmGate::yesNo('upload-s3', "Upload 'nightly' to S3? A copy goes to the configured bucket.", $backup)->prompt(),
             ConfirmGate::typedAutoFire('restore', "Restore 'nightly'? This OVERWRITES current data.", $backup, 'restore', codepointBudget: 7)->prompt(),
             ConfirmGate::typedAutoFire('restore', "Restore 'nightly'? This OVERWRITES current data.", $backup, 'restore', codepointBudget: 7)->withTyped('restore')->prompt(),
-            (new DuplicatePendingAction('m1', 'Film A', ['m2', 'm3']))->prompt(),
-            (new DuplicatePendingAction('m1', 'Film A', ['m2', 'm3'], 'merge'))->prompt(),
+            ConfirmGate::typedAutoFire('merge', "Merge 2 items into 'Film A'? The duplicates will be deleted.", ['primary_id' => 'm1', 'duplicate_ids' => ['m2', 'm3']], 'merge', allowsBackspace: true)->prompt(),
+            ConfirmGate::typedAutoFire('merge', "Merge 2 items into 'Film A'? The duplicates will be deleted.", ['primary_id' => 'm1', 'duplicate_ids' => ['m2', 'm3']], 'merge', allowsBackspace: true)->withTyped('merge')->prompt(),
         ];
 
         foreach ($prompts as $prompt) {

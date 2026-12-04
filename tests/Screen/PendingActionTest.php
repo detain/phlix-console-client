@@ -9,63 +9,102 @@ use Phlix\Console\Api\Dto\Admin\Backup;
 use Phlix\Console\Api\Dto\Library;
 use Phlix\Console\Api\Dto\MediaItem;
 use Phlix\Console\Screen\AdminBackupScreen;
+use Phlix\Console\Screen\AdminDuplicatesScreen;
+use Phlix\Console\Screen\AdminUsersScreen;
 use Phlix\Console\Screen\CollectionPendingAction;
-use Phlix\Console\Screen\DuplicatePendingAction;
 use Phlix\Console\Screen\LibraryPendingAction;
-use Phlix\Console\Screen\PendingAction;
 use Phlix\Console\Screen\PlaylistPendingAction;
+use Phlix\Console\Ui\ConfirmGate;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
+use ReflectionMethod;
 use SugarCraft\Core\Util\Ansi;
 
+/**
+ * The surviving *PendingAction family (Playlist/Collection/Library — routed to
+ * their own lanes) plus the law the retired PendingAction + DuplicatePendingAction
+ * members used to carry, now pinned where that law actually lives:
+ * Ui/ConfirmGate and the screens that arm it [review phlix-console-admin-024].
+ */
 final class PendingActionTest extends TestCase
 {
-    private function user(bool $isAdmin = false): AdminUser
+    /** @param list<string> $duplicateIds */
+    private static function mergeGate(string $primaryName, array $duplicateIds): ConfirmGate
     {
-        return AdminUser::fromArray(['username' => 'bob', 'is_admin' => $isAdmin]);
+        // The gate exactly as AdminDuplicatesScreen arms it: the item label is
+        // composed at arm time from the same catalog rows the retired VO used.
+        $count = count($duplicateIds);
+        $item = $primaryName === '' ? 'this item' : "'{$primaryName}'";
+        $label = $count === 1 ? '1 item' : "{$count} items";
+
+        return ConfirmGate::typedAutoFire(
+            'merge',
+            "Merge {$label} into {$item}? The duplicates will be deleted.",
+            ['primary_id' => 'm1', 'duplicate_ids' => $duplicateIds],
+            'merge',
+            allowsBackspace: true,
+        );
     }
 
-    public function testPromptForEachKnownAction(): void
+    /** @return array{ConfirmGate, AdminUsersScreen} */
+    private function usersArm(string $action, bool $isAdmin = false): array
     {
-        // Each arm names verb + object + consequence [review phlix-console-admin-020].
+        $screen = (new ReflectionClass(AdminUsersScreen::class))->newInstanceWithoutConstructor();
+        $arm = new ReflectionMethod($screen, 'arm');
+
+        return [$arm->invoke($screen, $action, AdminUser::fromArray(['username' => 'bob', 'is_admin' => $isAdmin]))->pendingAction(), $screen];
+    }
+
+    public function testUserActionArmsNameTheirConsequences(): void
+    {
+        // Each arm names verb + object + consequence [review phlix-console-admin-020];
+        // these rows were PendingAction's prompt table before the VO retired.
+        [$gate] = $this->usersArm('delete');
         self::assertSame(
             "Delete user 'bob'? All its data is deleted and every device is signed out. (y/n)",
-            (new PendingAction('delete', $this->user()))->prompt()
+            $gate?->prompt()
         );
+
+        [$gate] = $this->usersArm('reject');
         self::assertSame(
             "Reject (delete) pending user 'bob'? The request is deleted and cannot be restored. (y/n)",
-            (new PendingAction('reject', $this->user()))->prompt()
+            $gate?->prompt()
         );
+
+        [$gate] = $this->usersArm('disable');
         self::assertSame(
             "Disable user 'bob'? They cannot sign in until an admin re-enables them. (y/n)",
-            (new PendingAction('disable', $this->user()))->prompt()
+            $gate?->prompt()
         );
+
+        [$gate] = $this->usersArm('set-admin');
         self::assertSame(
             "Make 'bob' an admin? They gain full control of every admin screen. (y/n)",
-            (new PendingAction('set-admin', $this->user(false)))->prompt()
+            $gate?->prompt()
         );
+
+        [$gate] = $this->usersArm('set-admin', true);
         self::assertSame(
             "Remove admin from 'bob'? They lose access to every admin screen. (y/n)",
-            (new PendingAction('set-admin', $this->user(true)))->prompt()
+            $gate?->prompt()
         );
     }
 
-    public function testPromptFailsLoudForAnUnknownAction(): void
+    public function testUserActionPromptFailsLoudForAnUnknownAction(): void
     {
         // The old catch-all "Confirm action on ..." asked permission for an
-        // unnamed action; an unknown verb is a programming error now.
-        $action = new PendingAction('mystery', $this->user());
-
+        // unnamed action; an unknown verb is a programming error now — and it
+        // fails at arm time, before any gate can exist.
         self::expectException(\LogicException::class);
-        self::expectExceptionMessage("PendingAction: no prompt for action 'mystery'");
+        self::expectExceptionMessage("AdminUsersScreen: no prompt for action 'mystery'");
 
-        $action->prompt();
+        $this->usersArm('mystery');
     }
 
     // [review console__screens CONSOLIDATED 067] CollectionPendingAction now
     // carries the family's immutability posture: `final readonly class` with
     // public promoted state and a clone-with withTyped(), like its Playlist
-    // and Library siblings (which never mutate after construction).
+    // sibling (and the Library member, routed to its own lane).
 
     public function testCollectionPendingActionIsAFinalReadonlyClassLikeItsSiblings(): void
     {
@@ -149,14 +188,12 @@ final class PendingActionTest extends TestCase
         );
     }
 
-    // [phlix-console-admin-004] The duplicate-merge gate no longer derives
-    // its word from server data: the cap budget is the FIXED app word
-    // 'merge' (5 cells), not the primary name. This pin used to bill the
-    // name 'ab' at 2 cells; rewriting it to the word budget keeps the
-    // console__screens-055 cell law honest about what it now guards.
-    public function testDuplicateTypedConfirmCapIsTheFixedWordCellWidth(): void
+    public function testMergeGateBudgetIsDisplayCellsNotCodepoints(): void
     {
-        $pending = (new DuplicatePendingAction('m1', 'ab', ['m2']))->withTyped("\u{1F44D}");
+        // [phlix-console-admin-004] The word is the FIXED app token 'merge'
+        // (5 cells); [console__screens-055] the budget bills cells. The gate
+        // default (no codepointBudget) is the display-cell law.
+        $pending = self::mergeGate('ab', ['m2'])->withTyped("\u{1F44D}");
         self::assertSame("\u{1F44D}", $pending->typed, 'one thumbs-up costs 2 cells of the 5-cell word budget');
 
         $overshoot = $pending->withTyped('上海'); // +4 cells: 2 codepoints, 6 total > 5 — refused
@@ -168,7 +205,7 @@ final class PendingActionTest extends TestCase
         );
         self::assertFalse($overshoot->isConfirmed());
 
-        $exact = new DuplicatePendingAction('m1', 'ab', ['m2']);
+        $exact = self::mergeGate('ab', ['m2']);
         foreach (str_split('merge') as $rune) {
             $exact = $exact->withTyped($rune);
         }
@@ -182,12 +219,11 @@ final class PendingActionTest extends TestCase
     // an inline single-quoted literal inside the bold render [review
     // phlix-console-admin-054]. The CU-030 quoting law is runtime-enforced:
     // strip the ANSI and the `Type 'merge' to confirm` adjacency must hold,
-    // and the source literal must equal the const — this pin reddens if any
+    // and the source literal must equal the word — this pin reddens if any
     // one of the three drifts.
-    public function testTheFixedWordConstAndPromptLiteralAgree(): void
+    public function testTheFixedWordLiteralIsCarriedByTheArms(): void
     {
-        self::assertSame('merge', DuplicatePendingAction::CONFIRM_WORD);
-        $prompt = (new DuplicatePendingAction('m1', 'Film A', ['m2']))->prompt();
+        $prompt = self::mergeGate('Film A', ['m2'])->prompt();
         self::assertStringContainsString("\e[1m'merge'\e[0m", $prompt, 'the confirm word renders bold');
         self::assertStringContainsString(
             "Type 'merge' to confirm",
@@ -195,16 +231,32 @@ final class PendingActionTest extends TestCase
         );
         self::assertMatchesRegularExpression(
             "/Type '[^'\\n]{0,24}' to confirm/u",
-            Ansi::strip((new DuplicatePendingAction('m1', '', ['m2']))->prompt()),
+            Ansi::strip(self::mergeGate('', ['m2'])->prompt()),
             'the empty-name prompt still quotes the fixed word'
         );
-        $source = file_get_contents(dirname(__DIR__, 2) . '/src/Screen/DuplicatePendingAction.php');
-        self::assertIsString($source);
-        self::assertStringContainsString("render(\"'merge'\")", $source, 'the source still carries the inline quoted literal');
-        self::assertStringContainsString("CONFIRM_WORD = 'merge'", $source, 'const and literal share one word');
+        $source = (string) file_get_contents(dirname(__DIR__, 2) . '/src/Screen/AdminDuplicatesScreen.php');
+        // The bold render moved into ConfirmGate::instruction() with the state
+        // machine [review phlix-console-admin-024]; what the screen source must
+        // still carry is the arm passing the fixed quoted token as both label
+        // and word — the runtime rows above prove they render as one word.
+        // Count standalone argument lines only: a prose mention of the word
+        // must not inflate the census (the arm passes it twice — label + word).
+        self::assertSame(
+            2,
+            count(array_filter(
+                explode("\n", $source),
+                static fn (string $line): bool => trim($line) === "'merge',"
+            )),
+            'the arm carries the fixed word twice: gate label and confirm word'
+        );
+        $gateSource = (string) file_get_contents(dirname(__DIR__, 2) . '/src/Ui/ConfirmGate.php');
+        $boldNeedle = <<<'PHP'
+Style::new()->bold()->render("'{$word}'")
+PHP;
+        self::assertStringContainsString($boldNeedle, $gateSource, 'the gate family renders the quoted word bold');
     }
 
-    // [review phlix-console-admin-020] A VO asked to prompt for an action it
+    // [review phlix-console-admin-020] A gate asked to arm for an action it
     // does not know must fail loud, not invent a generic confirm.
     public function testLibraryPromptFailsLoudForAnUnknownAction(): void
     {
@@ -220,11 +272,11 @@ final class PendingActionTest extends TestCase
         // [review phlix-console-admin-024] The backup gate moved into the screen
         // via Ui/ConfirmGate; the fail-loud moved earlier with it — an unknown
         // verb can never arm a gate at all.
-        $screen = (new \ReflectionClass(AdminBackupScreen::class))->newInstanceWithoutConstructor();
+        $screen = (new ReflectionClass(AdminBackupScreen::class))->newInstanceWithoutConstructor();
 
         self::expectException(\LogicException::class);
 
-        (new \ReflectionMethod($screen, 'arm'))->invoke($screen, 'mystery', new Backup('b-1', 'nightly', '2026-06-26 12:00:00', 1048576, false));
+        (new ReflectionMethod($screen, 'arm'))->invoke($screen, 'mystery', new Backup('b-1', 'nightly', '2026-06-26 12:00:00', 1048576, false));
     }
 
     // [review phlix-console-admin-020] The previously catch-all backup arms
@@ -234,8 +286,8 @@ final class PendingActionTest extends TestCase
         // [review phlix-console-admin-024] Pinned through the screen's arm(),
         // where the backup gates are now composed.
         $backup = new Backup('b-1', 'nightly', '2026-06-26 12:00:00', 1048576, false);
-        $screen = (new \ReflectionClass(AdminBackupScreen::class))->newInstanceWithoutConstructor();
-        $arm = new \ReflectionMethod($screen, 'arm');
+        $screen = (new ReflectionClass(AdminBackupScreen::class))->newInstanceWithoutConstructor();
+        $arm = new ReflectionMethod($screen, 'arm');
 
         self::assertStringContainsString(
             "The backup file is deleted for good",
@@ -254,7 +306,7 @@ final class PendingActionTest extends TestCase
     public function testAnEmptyPrimaryNameNeverArmsASelfConfirmingGate(): void
     {
         foreach (['', 'x', 'm', 'e', 'r'] as $char) {
-            $pending = (new DuplicatePendingAction('m1', '', ['m2']))->withTyped($char);
+            $pending = self::mergeGate('', ['m2'])->withTyped($char);
 
             self::assertFalse(
                 $pending->isConfirmed(),
@@ -262,8 +314,10 @@ final class PendingActionTest extends TestCase
             );
         }
 
-        $full = (new DuplicatePendingAction('m1', '', ['m2']))
-            ->withTyped('m')->withTyped('e')->withTyped('r')->withTyped('g')->withTyped('e');
+        $full = self::mergeGate('', ['m2']);
+        foreach (str_split('merge') as $rune) {
+            $full = $full->withTyped($rune);
+        }
         self::assertTrue($full->isConfirmed(), 'the full fixed word fires even when the name is empty');
     }
 
@@ -272,7 +326,7 @@ final class PendingActionTest extends TestCase
     // and re-opening the budget lets the corrected word land.
     public function testBackspaceEditsTheDuplicateConfirmBuffer(): void
     {
-        $typo = (new DuplicatePendingAction('m1', 'Film', ['m2']))
+        $typo = self::mergeGate('Film', ['m2'])
             ->withTyped('m')->withTyped('x')->withTyped('e');
         self::assertSame('mxe', $typo->typed);
         self::assertFalse($typo->isConfirmed());
@@ -296,11 +350,11 @@ final class PendingActionTest extends TestCase
         // The cap bills cells, so 'merge' (5) fills the budget exactly and any
         // wide tail is refused; 'mer'+花 (3+2) fits and backspace must remove
         // the whole wide rune in one press.
-        $full = (new DuplicatePendingAction('m1', 'Film', ['m2']))->withTyped('merge');
+        $full = self::mergeGate('Film', ['m2'])->withTyped('merge');
         self::assertSame('merge', $full->withTyped('花')->typed, 'wide rune past the 5-cell budget is refused');
         self::assertTrue($full->isConfirmed());
 
-        $wide = (new DuplicatePendingAction('m1', 'Film', ['m2']))->withTyped('mer')->withTyped('花');
+        $wide = self::mergeGate('Film', ['m2'])->withTyped('mer')->withTyped('花');
         self::assertSame('mer花', $wide->typed, '3 cells + 2 cells = 5 cells — the exact budget fits');
         self::assertFalse($wide->isConfirmed());
         self::assertSame('mer', $wide->withBackspace()->typed, 'one press removes the whole wide rune');

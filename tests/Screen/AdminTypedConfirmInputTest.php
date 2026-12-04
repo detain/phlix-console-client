@@ -3,8 +3,8 @@
 /**
  * M-CONSOLE-67 (review console__tuispec): the two typed-confirm input caps
  * must count CODEPOINTS, not bytes, so multibyte users get the same field
- * length Latin users get — the law the sibling *PendingAction helpers already
- * ship (`mb_strlen($next, 'UTF-8')`).
+ * length Latin users get — the law {@see ConfirmGate} now enforces for the
+ * whole family (`mb_strlen($next, 'UTF-8')` against a codepoint budget).
  *
  * CU-030 (review console__writer): all typed-confirm prompts quote the magic
  * word with single quotes; Enter-prose only appears where Enter is required.
@@ -22,11 +22,11 @@ use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\Admin\Backup;
 use Phlix\Console\Api\Dto\Admin\BackupSchedule;
 use Phlix\Console\Api\Dto\Library;
+use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\AdminBackupsLoadedMsg;
 use Phlix\Console\Screen\AdminBackupScreen;
 use Phlix\Console\Screen\AdminPluginUpdateScreen;
 use Phlix\Console\Screen\AdminServerRestartScreen;
-use Phlix\Console\Screen\DuplicatePendingAction;
 use Phlix\Console\Screen\LibraryPendingAction;
 use Phlix\Console\Tests\Api\FakeTransport;
 use Phlix\Console\Ui\ConfirmGate;
@@ -52,16 +52,22 @@ final class AdminTypedConfirmInputTest extends TestCase
         return ConfirmGate::typedAutoFire('restore', "Restore '" . $backup->displayLabel() . "'? This OVERWRITES current data.", $backup, 'restore', codepointBudget: 7);
     }
 
+    /** The duplicate-merge gate exactly as AdminDuplicatesScreen arms it [review phlix-console-admin-024]. */
+    private static function mergeGate(): ConfirmGate
+    {
+        return ConfirmGate::typedAutoFire('merge', "Merge " . Lang::t('pending.item_one') . " into 'Film A'? The duplicates will be deleted.", ['primary_id' => 'm1', 'duplicate_ids' => ['m2']], 'merge', allowsBackspace: true);
+    }
+
     private function adminClient(): AdminClient
     {
         return new AdminClient(new ApiClient('https://srv', new FakeTransport()));
     }
 
-    /** Read the private typed buffer of a screen (same reflection idiom as the metrics pin). */
+    /** Read the live confirm buffer off a screen's armed gate [review phlix-console-admin-024]. */
     private function typed(object $screen): string
     {
         return (function (): string {
-            return $this->typed;
+            return $this->pending?->typed ?? '';
         })->call($screen);
     }
 
@@ -115,8 +121,8 @@ final class AdminTypedConfirmInputTest extends TestCase
     // family law recorded below] Every typed-confirm prompt now quotes the
     // magic word with single quotes — the form the *PendingAction family always
     // used; the admin screens joined it. Enter-prose tracks the real gate: the
-    // two admin screens demand Enter (their handleConfirmKey submits on it) and
-    // say so; the pending actions fire the instant the buffer matches and say
+    // two admin screens demand Enter (their ConfirmGate submits on it) and
+    // say so; the auto-fire gates fire the instant the buffer matches and say
     // nothing about Enter.
     //
     // [original M-CONSOLE-14 law, historical] The double-quoted typed-confirm
@@ -144,7 +150,7 @@ final class AdminTypedConfirmInputTest extends TestCase
         [$update] = $update->update(new KeyMsg(KeyType::Char, 'u'));
 
         $prompts = [
-            'merge' => (new DuplicatePendingAction('m1', 'Film A', ['m2']))->prompt(),
+            'merge' => (self::mergeGate())->prompt(),
             'delete' => (new LibraryPendingAction('delete-all', Library::fromArray(['id' => 'l1', 'name' => 'Films'])))->prompt(),
             'restore' => (self::restoreGate())->prompt(),
             'restart' => $restart->view(),
@@ -186,7 +192,7 @@ final class AdminTypedConfirmInputTest extends TestCase
         [$update] = $update->update(new KeyMsg(KeyType::Char, 'u'));
 
         $texts = [
-            Ansi::strip((new DuplicatePendingAction('m1', 'Film A', ['m2']))->prompt()),
+            Ansi::strip((self::mergeGate())->prompt()),
             Ansi::strip((new LibraryPendingAction('delete-all', Library::fromArray(['id' => 'l1', 'name' => 'Films'])))->prompt()),
             Ansi::strip((self::restoreGate())->prompt()),
             Ansi::strip($restart->view()),

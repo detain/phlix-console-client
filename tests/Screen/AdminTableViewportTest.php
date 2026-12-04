@@ -21,6 +21,7 @@ use Phlix\Console\Screen\AdminDuplicatesScreen;
 use Phlix\Console\Screen\AdminMenuScreen;
 use Phlix\Console\Screen\AdminWatchHistoryScreen;
 use Phlix\Console\Screen\AdminWebhooksScreen;
+use Phlix\Console\Ui\ConfirmGate;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
 use ReflectionProperty;
@@ -170,7 +171,7 @@ final class AdminTableViewportTest extends TestCase
         $screen = new AdminAuthProvidersScreen($this->adminClient(), cols: self::COLS, rows: self::ROWS);
         [$screen] = $screen->update(new AdminAuthProvidersLoadedMsg(AuthProviderState::listFromArray($providers)));
         $this->select($screen, 'selectedIndex', self::COUNT - 1);
-        (new ReflectionProperty($screen, 'pendingDisable'))->setValue($screen, 'Prov199');
+        (new ReflectionProperty($screen, 'pending'))->setValue($screen, ConfirmGate::yesNo('disable', "Disable 'Prov199'? This can lock out provider sign-in.", 'Prov199'));
 
         $view = $screen->view();
 

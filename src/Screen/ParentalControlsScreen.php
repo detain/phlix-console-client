@@ -22,6 +22,7 @@ use Phlix\Console\Msg\ParentalStreamLimitsLoadedMsg;
 use Phlix\Console\Msg\ParentalTagsLoadedMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\ConfirmGate;
 use Phlix\Console\Ui\Table;
 use React\Promise\PromiseInterface;
 use SugarCraft\Core\Cmd;
@@ -100,8 +101,7 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
     private bool $busy = false;
 
     /** An armed confirmation (delete), or null when none is pending. */
-    private ?string $pendingAction = null;
-    private ?int $pendingId = null;
+    private ?ConfirmGate $pending = null;
 
     /** The embedded create/edit form while open, else null. */
     private ?Form $form = null;
@@ -256,8 +256,15 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
     private function handleKey(KeyMsg $msg): array
     {
         // An armed confirm captures y/n/Esc before anything else.
-        if ($this->pendingAction !== null && $this->pendingId !== null) {
-            return $this->handleConfirmKey($msg);
+        if ($this->pending !== null) {
+            $handled = $this->pending->handleKey(
+                $msg,
+                onFire: fn (ConfirmGate $gate): array => $this->fireGate($gate),
+                onCancel: fn (): array => [$this->cancelPending(), null],
+                onTyped: static fn (): never => throw new \LogicException('ParentalControlsScreen: a y/n gate never types'),
+            );
+
+            return $handled ?? [$this, null];
         }
 
         if ($msg->type === KeyType::Escape || ($msg->type === KeyType::Char && $msg->rune === 'q')) {
@@ -338,27 +345,30 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
         return [$this, null];
     }
 
-    /** @return array{self, ?\Closure} */
-    private function handleConfirmKey(KeyMsg $msg): array
+    /**
+     * Answer to the armed delete confirm: `y` issues the stored mutation with
+     * the id captured at arm time, `n`/Esc dismisses without a request.
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function fireGate(ConfirmGate $gate): array
     {
-        if ($msg->type === KeyType::Char && $msg->rune === 'y') {
-            return match ($this->pendingAction) {
-                self::ACTION_DELETE_SCHEDULE => [$this->working(), $this->actionCmd(
-                    $this->admin->deleteProfileSchedule($this->profileId, $this->pendingId ?? 0),
-                    Lang::t('parental.toast_schedule_deleted'),
-                )[1]],
-                self::ACTION_DELETE_TAG => [$this->working(), $this->actionCmd(
-                    $this->admin->deleteProfileTag($this->profileId, $this->pendingId ?? 0),
-                    Lang::t('parental.toast_tag_removed'),
-                )[1]],
-                default => [$this, null],
-            };
-        }
-        if ($msg->type === KeyType::Escape || ($msg->type === KeyType::Char && $msg->rune === 'n')) {
-            return [$this->cancelPending(), null];
+        $id = $gate->payload;
+        if (!is_int($id)) {
+            throw new \LogicException('ParentalControlsScreen: a delete gate must carry an int id payload.');
         }
 
-        return [$this, null];
+        return match ($gate->label) {
+            self::ACTION_DELETE_SCHEDULE => [$this->working(), $this->actionCmd(
+                $this->admin->deleteProfileSchedule($this->profileId, $id),
+                Lang::t('parental.toast_schedule_deleted'),
+            )[1]],
+            self::ACTION_DELETE_TAG => [$this->working(), $this->actionCmd(
+                $this->admin->deleteProfileTag($this->profileId, $id),
+                Lang::t('parental.toast_tag_removed'),
+            )[1]],
+            default => throw new \LogicException("ParentalControlsScreen: no gate for action '{$gate->label}'"),
+        };
     }
 
     // ---- form ----------------------------------------------------------
@@ -642,8 +652,7 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
     {
         $next = clone $this;
         $next->errors[$this->section] = '';
-        $next->pendingAction = null;
-        $next->pendingId = null;
+        $next->pending = null;
 
         return [$next, $next->fetchCmd($this->section)];
     }
@@ -660,8 +669,7 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
         $next->schedulesLoaded = true;
         $next->busy = false;
         $next->errors['schedules'] = '';
-        $next->pendingAction = null;
-        $next->pendingId = null;
+        $next->pending = null;
         $next->selected['schedules'] = $schedules === [] ? 0 : min($this->selected['schedules'] ?? 0, count($schedules) - 1);
 
         return $next;
@@ -677,8 +685,7 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
         $next->tagsLoaded = true;
         $next->busy = false;
         $next->errors['tags'] = '';
-        $next->pendingAction = null;
-        $next->pendingId = null;
+        $next->pending = null;
         $next->selected['tags'] = $tags === [] ? 0 : min($this->selected['tags'] ?? 0, count($tags) - 1);
 
         return $next;
@@ -691,8 +698,7 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
         $next->streamLimitsLoaded = true;
         $next->busy = false;
         $next->errors['streamLimits'] = '';
-        $next->pendingAction = null;
-        $next->pendingId = null;
+        $next->pending = null;
 
         return $next;
     }
@@ -723,17 +729,30 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
     {
         $next = clone $this;
         $next->busy = true;
-        $next->pendingAction = null;
-        $next->pendingId = null;
+        $next->pending = null;
 
         return $next;
     }
 
     private function arm(string $action, int $id): self
     {
+        // The question is composed once at arm time [phlix-console-admin-024]:
+        // the armed gate captures every key, so the selection cannot move
+        // before the answer — the label the old renderer resolved each frame
+        // is exactly the item that was selected here. The catalog sentences
+        // carry their own (y/n) suffix, so the status line renders the gate's
+        // stored question rather than prompt() (which would double the suffix).
+        $item = $this->selectedItem();
+        $label = $item !== null ? match (true) {
+            $item instanceof AccessSchedule => "'{$item->name}'",
+            default => "'{$item->tag}'",
+        } : Lang::t('parental.this_item');
+        $question = $action === self::ACTION_DELETE_SCHEDULE
+            ? Lang::t('parental.confirm_delete_schedule', ['label' => $label])
+            : Lang::t('parental.confirm_remove_tag', ['label' => $label]);
+
         $next = clone $this;
-        $next->pendingAction = $action;
-        $next->pendingId = $id;
+        $next->pending = ConfirmGate::yesNo($action, $question, $id);
 
         return $next;
     }
@@ -741,8 +760,7 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
     private function cancelPending(): self
     {
         $next = clone $this;
-        $next->pendingAction = null;
-        $next->pendingId = null;
+        $next->pending = null;
 
         return $next;
     }
@@ -823,8 +841,7 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
         $next->form = $form;
         $next->editing = $form === null ? null : $editing;
         $next->formError = null;
-        $next->pendingAction = null;
-        $next->pendingId = null;
+        $next->pending = null;
 
         return $next;
     }
@@ -1016,16 +1033,8 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
 
     private function statusLine(): string
     {
-        if ($this->pendingAction !== null && $this->pendingId !== null) {
-            $item = $this->selectedItem();
-            $label = $item !== null ? match (true) {
-                $item instanceof AccessSchedule => "'{$item->name}'",
-                default => "'{$item->tag}'",
-            } : Lang::t('parental.this_item');
-
-            return $this->pendingAction === self::ACTION_DELETE_SCHEDULE
-                ? '  ' . Lang::t('parental.confirm_delete_schedule', ['label' => $label])
-                : '  ' . Lang::t('parental.confirm_remove_tag', ['label' => $label]);
+        if ($this->pending !== null) {
+            return '  ' . $this->pending->question;
         }
         if ($this->busy) {
             return '  ' . Lang::t('parental.working');
