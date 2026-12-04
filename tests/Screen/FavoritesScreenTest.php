@@ -99,20 +99,20 @@ final class FavoritesScreenTest extends TestCase
         self::assertNotNull($cmd);
         $msg = $cmd();
         self::assertInstanceOf(OpenDetailMsg::class, $msg);
-        self::assertSame('fav-1', $msg->id, 'Enter on row 0 opens row 0');
+        self::assertSame('fav-1', $msg->mediaId, 'Enter on row 0 opens row 0');
         self::assertSame('Alien', $msg->name, 'the name rides along so the detail header reads during load');
 
         [$down] = $screen->update(new KeyMsg(KeyType::Down));
         [, $cmd2] = $down->update(new KeyMsg(KeyType::Enter));
         $msg2 = $cmd2();
         self::assertInstanceOf(OpenDetailMsg::class, $msg2);
-        self::assertSame('fav-2', $msg2->id, 'Enter carries the CURRENT cursor, not row 0');
+        self::assertSame('fav-2', $msg2->mediaId, 'Enter carries the CURRENT cursor, not row 0');
         self::assertSame('Blade', $msg2->name);
 
         [, $cmd3] = $screen->withSelectedIndex(2)->update(new KeyMsg(KeyType::Enter));
         $msg3 = $cmd3();
         self::assertInstanceOf(OpenDetailMsg::class, $msg3);
-        self::assertSame('fav-3', $msg3->id, 'the last row opens the last item');
+        self::assertSame('fav-3', $msg3->mediaId, 'the last row opens the last item');
         self::assertSame('Dune', $msg3->name);
     }
 

@@ -153,7 +153,7 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
                 return [$this, null];
             }
 
-            return [$this->onPoster($msg->index, $msg->ansi, $msg->imageId, $msg->digest), null];
+            return [$this->onPoster($msg->index, $msg->marker, $msg->imageId, $msg->digest), null];
         }
         if ($msg instanceof LibraryFailedMsg) {
             // A failure tagged to a superseded query must never paint over the

@@ -649,7 +649,7 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
     /** @return array{self, ?\Closure} */
     private function onActionDone(ParentalActionDoneMsg $msg): array
     {
-        $toast = ShowToastMsg::success($msg->message === '' ? 'Done' : $msg->message);
+        $toast = ShowToastMsg::success($msg->reason === '' ? 'Done' : $msg->reason);
 
         return [$this->working(), Cmd::batch(Cmd::send($toast), $this->fetchCmd($this->section))];
     }

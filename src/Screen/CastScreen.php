@@ -171,13 +171,13 @@ final class CastScreen implements Breadcrumbed, Themed
             return [$this->withDevices($msg->devices), null];
         }
         if ($msg instanceof CastDevicesFailedMsg) {
-            return [$this->withError($msg->message), null];
+            return [$this->withError($msg->reason), null];
         }
         if ($msg instanceof CastStartedMsg) {
             return $this->onCastStarted($msg->device);
         }
         if ($msg instanceof CastFailedMsg) {
-            return [$this->toPicker(), Cmd::send(ShowToastMsg::error($msg->message))];
+            return [$this->toPicker(), Cmd::send(ShowToastMsg::error($msg->reason))];
         }
         if ($msg instanceof CastStatusTickMsg) {
             return $this->onStatusTick($msg->epoch);
@@ -189,7 +189,7 @@ final class CastScreen implements Breadcrumbed, Themed
             return [$this->withState($msg->state), null];
         }
         if ($msg instanceof CastActionFailedMsg) {
-            return [$this, Cmd::send(ShowToastMsg::error($msg->message))];
+            return [$this, Cmd::send(ShowToastMsg::error($msg->reason))];
         }
 
         return [$this, null];

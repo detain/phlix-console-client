@@ -155,8 +155,8 @@ final class InviteLinksScreenTest extends TestCase
         // tail rode the NetworkError message into this display arm. Post-cure
         // the screen shows the curated network sentence; internals reach the
         // log surface only (ApiClientTest::testTransportFailureBecomesNetworkError).
-        self::assertStringContainsString('Could not reach the server', $msg->message);
-        self::assertStringNotContainsString('boom', $msg->message);
+        self::assertStringContainsString('Could not reach the server', $msg->reason);
+        self::assertStringNotContainsString('boom', $msg->reason);
     }
 
     // ---- frame rendering (CU-005: the blank-view cure) ---------------------
@@ -282,8 +282,8 @@ final class InviteLinksScreenTest extends TestCase
         $msg = $this->await($outcome->promise);
 
         self::assertInstanceOf(InviteLinksFailedMsg::class, $msg);
-        self::assertStringContainsString('2 servers', $msg->message);
-        self::assertStringContainsString('web portal', $msg->message);
+        self::assertStringContainsString('2 servers', $msg->reason);
+        self::assertStringContainsString('web portal', $msg->reason);
         self::assertSame(1, $transport->requestCount(), 'no POST may follow an ambiguous roster');
     }
 
@@ -298,7 +298,7 @@ final class InviteLinksScreenTest extends TestCase
         $msg = $this->await($outcome->promise);
 
         self::assertInstanceOf(InviteLinksFailedMsg::class, $msg);
-        self::assertStringContainsString('no servers registered', $msg->message);
+        self::assertStringContainsString('no servers registered', $msg->reason);
         self::assertSame(1, $transport->requestCount());
     }
 
@@ -314,7 +314,7 @@ final class InviteLinksScreenTest extends TestCase
         $msg = $this->await($outcome->promise);
 
         self::assertInstanceOf(InviteLinksFailedMsg::class, $msg);
-        self::assertStringContainsString('serverId', $msg->message);
+        self::assertStringContainsString('serverId', $msg->reason);
         self::assertSame(1, $transport->requestCount());
     }
 
@@ -372,8 +372,8 @@ final class InviteLinksScreenTest extends TestCase
         $failed = $this->runCmd($failCmd);
         self::assertInstanceOf(InviteLinksFailedMsg::class, $failed);
         // M11 cure flip: raw revoke-failure tail no longer crosses into display.
-        self::assertStringContainsString('Could not reach the server', $failed->message);
-        self::assertStringNotContainsString('gone', $failed->message);
+        self::assertStringContainsString('Could not reach the server', $failed->reason);
+        self::assertStringNotContainsString('gone', $failed->reason);
     }
 
     /**

@@ -114,7 +114,7 @@ final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
             return $this->onRange($msg->books, $msg->generation);
         }
         if ($msg instanceof GridPosterLoadedMsg) {
-            return [$this->onPoster($msg->index, $msg->ansi, $msg->imageId, $msg->digest), null];
+            return [$this->onPoster($msg->index, $msg->marker, $msg->imageId, $msg->digest), null];
         }
         if ($msg instanceof BooksFailedMsg) {
             // A failure that blocked the first load replaces the body; a transient

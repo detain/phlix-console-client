@@ -50,7 +50,7 @@ final class PlaylistDetailScreenTest extends TestCase
         $msg = $cmd();
         self::assertInstanceOf(OpenDetailMsg::class, $msg);
         self::assertSame('playlist', $msg->kind, 'a playlist row routes to the playlist membership screen, not media detail');
-        self::assertSame('p1', $msg->id);
+        self::assertSame('p1', $msg->mediaId);
     }
 
     public function test_enter_on_a_collection_row_carries_the_collection_kind(): void
@@ -66,7 +66,7 @@ final class PlaylistDetailScreenTest extends TestCase
         $msg = $cmd();
         self::assertInstanceOf(OpenDetailMsg::class, $msg);
         self::assertSame('collection', $msg->kind);
-        self::assertSame('c1', $msg->id);
+        self::assertSame('c1', $msg->mediaId);
     }
 
     public function test_the_membership_screen_is_fed_by_the_collection_detail_endpoint(): void

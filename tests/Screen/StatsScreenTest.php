@@ -173,8 +173,8 @@ final class StatsScreenTest extends TestCase
         // M11 cure flip retained: the transport failure is wrapped to NetworkError whose
         // message is now the curated sentence (source fix) — the raw
         // 'connection refused' tail reaches the log, not the screen.
-        self::assertStringContainsString('Could not reach the server', $msg->message);
-        self::assertStringNotContainsString('connection refused', $msg->message);
+        self::assertStringContainsString('Could not reach the server', $msg->reason);
+        self::assertStringNotContainsString('connection refused', $msg->reason);
 
         // [CU-021: reviews console__enduser #3, console__uxdesign #9] The failure law
         // rotated from "toast that vanishes over a spinner that never settles" to
@@ -341,7 +341,7 @@ final class StatsScreenTest extends TestCase
         $msg = $this->runCmd($screen->init());
 
         self::assertInstanceOf(StatsFailedMsg::class, $msg);
-        self::assertStringContainsString('need an admin account', $msg->message);
+        self::assertStringContainsString('need an admin account', $msg->reason);
 
         [$updated] = $screen->update($msg);
         self::assertStringContainsString('need an admin account', $updated->view());

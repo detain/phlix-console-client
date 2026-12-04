@@ -938,12 +938,12 @@ final class App implements Model
             OpenBookMsg::class => static function (App $app, Msg $msg): array {
                 assert($msg instanceof OpenBookMsg);
 
-                return $app->openBook($msg->id, $msg->title);
+                return $app->openBook($msg->mediaId, $msg->title);
             },
             OpenAudiobookMsg::class => static function (App $app, Msg $msg): array {
                 assert($msg instanceof OpenAudiobookMsg);
 
-                return $app->openAudiobook($msg->id, $msg->title);
+                return $app->openAudiobook($msg->mediaId, $msg->title);
             },
             OpenPhotoAlbumMsg::class => static function (App $app, Msg $msg): array {
                 assert($msg instanceof OpenPhotoAlbumMsg);
@@ -965,8 +965,8 @@ final class App implements Model
                 // the push to the membership screen fed by
                 // GET /api/v1/collections/{id} [S-console-once-14].
                 return match ($msg->kind) {
-                    'playlist', 'collection' => $app->openPlaylistDetail($msg->id, $msg->name),
-                    default => $app->openDetail($msg->id, $msg->name),
+                    'playlist', 'collection' => $app->openPlaylistDetail($msg->mediaId, $msg->name),
+                    default => $app->openDetail($msg->mediaId, $msg->name),
                 };
             },
             OpenSearchMsg::class => static fn (App $app, Msg $msg): array => $app->openSearch(),

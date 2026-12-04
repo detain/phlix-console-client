@@ -115,7 +115,7 @@ final class BookDetailScreen implements Breadcrumbed, Themed
             return $this->onLoaded($msg->book);
         }
         if ($msg instanceof BookDetailPosterLoadedMsg) {
-            return [$this->withHero($msg->ansi, $this->heroDigestFor($msg->ansi)), null];
+            return [$this->withHero($msg->marker, $this->heroDigestFor($msg->marker)), null];
         }
         if ($msg instanceof BookFailedMsg) {
             return [$this->withError($msg->reason), null];

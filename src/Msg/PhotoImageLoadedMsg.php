@@ -23,13 +23,13 @@ use SugarCraft\Core\Msg;
  * Also carries the overlay `imageId` + content `digest` the load resolved
  * (phlix-console-screens-014): on an overlay-placement terminal the id names the
  * layer image the body must embed, and the digest is kept for placement
- * bookkeeping. Inline modes leave both null and paint `$ansi` as before.
+ * bookkeeping. Inline modes leave both null and paint `$marker` as before.
  */
 final readonly class PhotoImageLoadedMsg implements Msg
 {
     public function __construct(
         public int $generation,
-        public string $ansi,
+        public string $marker,
         public ?int $imageId = null,
         public ?string $digest = null,
     ) {

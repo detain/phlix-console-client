@@ -24,7 +24,7 @@ use SugarCraft\Core\Msg;
 final readonly class OpenDetailMsg implements Msg
 {
     public function __construct(
-        public string $id,
+        public string $mediaId,
         public string $name,
         public string $kind = 'media',
     ) {

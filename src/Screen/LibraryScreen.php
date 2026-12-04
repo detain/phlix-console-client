@@ -150,7 +150,7 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
                 return [$this, null];
             }
 
-            return [$this->onPoster($msg->index, $msg->ansi, $msg->imageId, $msg->digest), null];
+            return [$this->onPoster($msg->index, $msg->marker, $msg->imageId, $msg->digest), null];
         }
         if ($msg instanceof LibraryFailedMsg) {
             // A failure that blocked the first load replaces the screen body; a

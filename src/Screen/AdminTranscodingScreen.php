@@ -127,13 +127,13 @@ final class AdminTranscodingScreen implements Breadcrumbed, Themed
             return [$this->withData($msg->accelerators, $msg->toneMapping), null];
         }
         if ($msg instanceof TranscodingFailedMsg) {
-            return [$this->withError($msg->message), null];
+            return [$this->withError($msg->reason), null];
         }
         if ($msg instanceof TranscodingActionDoneMsg) {
-            return [$this->idle(), Cmd::batch(Cmd::send(ShowToastMsg::success($msg->message)), $this->fetchCmd())];
+            return [$this->idle(), Cmd::batch(Cmd::send(ShowToastMsg::success($msg->reason)), $this->fetchCmd())];
         }
         if ($msg instanceof TranscodingActionFailedMsg) {
-            return [$this->idle(), Cmd::send(ShowToastMsg::error($msg->message))];
+            return [$this->idle(), Cmd::send(ShowToastMsg::error($msg->reason))];
         }
 
         return [$this, null];

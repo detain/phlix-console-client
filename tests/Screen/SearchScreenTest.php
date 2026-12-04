@@ -158,7 +158,7 @@ final class SearchScreenTest extends TestCase
 
         $msg = $this->runCmd($cmd);
         self::assertInstanceOf(OpenDetailMsg::class, $msg);
-        self::assertSame('0', $msg->id, 'the first result is focused');
+        self::assertSame('0', $msg->mediaId, 'the first result is focused');
     }
 
     public function testEscapeNavigatesBack(): void

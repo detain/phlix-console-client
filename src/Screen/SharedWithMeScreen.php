@@ -116,7 +116,7 @@ final class SharedWithMeScreen implements Model, Breadcrumbed, Themed, Loadable,
 
         if ($msg instanceof SharedWithMeFailedMsg) {
             $next = clone $this;
-            $next->error = $msg->message;
+            $next->error = $msg->reason;
             $next->loading = false;
 
             return [$next, null];
@@ -128,7 +128,7 @@ final class SharedWithMeScreen implements Model, Breadcrumbed, Themed, Loadable,
             return [
                 $this->pending(),
                 Cmd::batch(
-                    Cmd::send(ShowToastMsg::success($this->actionSentence($msg->message))),
+                    Cmd::send(ShowToastMsg::success($this->actionSentence($msg->reason))),
                     $this->fetchCmd(),
                 ),
             ];

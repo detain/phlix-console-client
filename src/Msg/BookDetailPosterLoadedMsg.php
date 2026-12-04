@@ -15,7 +15,7 @@ use SugarCraft\Core\Msg;
 final readonly class BookDetailPosterLoadedMsg implements Msg
 {
     public function __construct(
-        public string $ansi,
+        public string $marker,
     ) {
     }
 }

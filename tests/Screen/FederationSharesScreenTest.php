@@ -124,8 +124,8 @@ final class FederationSharesScreenTest extends TestCase
         $msg = $this->runCmd($screen->init());
 
         self::assertInstanceOf(FederationSharesFailedMsg::class, $msg);
-        self::assertStringContainsString('Could not reach the server', $msg->message);
-        self::assertStringNotContainsString('boom', $msg->message);
+        self::assertStringContainsString('Could not reach the server', $msg->reason);
+        self::assertStringNotContainsString('boom', $msg->reason);
     }
 
     public function testUpdateRoutesPayloadMsgsOntoClones(): void
@@ -242,7 +242,7 @@ final class FederationSharesScreenTest extends TestCase
 
         $msg = $this->await($outcome->promise);
         self::assertInstanceOf(FederationShareActionDoneMsg::class, $msg);
-        self::assertSame('revoked', $msg->message);
+        self::assertSame('revoked', $msg->reason);
         self::assertSame('DELETE', $transport->lastRequest()['method']);
         self::assertStringContainsString('/library-shares/outgoing/os-1', $transport->lastRequest()['url']);
         self::assertSame('', $transport->lastRequest()['body'], 'revoke carries no request body');

@@ -137,7 +137,7 @@ final class InviteLinksScreen implements Model, Breadcrumbed, Themed, Loadable, 
 
         if ($msg instanceof InviteLinksFailedMsg) {
             $next = clone $this;
-            $next->error = $msg->message;
+            $next->error = $msg->reason;
             $next->loading = false;
 
             return [$next, null];

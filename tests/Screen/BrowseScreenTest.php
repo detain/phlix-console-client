@@ -1095,7 +1095,7 @@ final class BrowseScreenTest extends TestCase
         // A poster opens the item's detail (the sidebar opens the whole library);
         // the cursor starts on the first card.
         self::assertInstanceOf(OpenDetailMsg::class, $msg);
-        self::assertSame('m1', $msg->id);
+        self::assertSame('m1', $msg->mediaId);
         self::assertSame('Item m1', $msg->name);
     }
 
@@ -1112,7 +1112,7 @@ final class BrowseScreenTest extends TestCase
         $msg = $cmd?->__invoke();
 
         self::assertInstanceOf(OpenDetailMsg::class, $msg, 'a continue-watching card opens its detail');
-        self::assertSame('cw', $msg->id);
+        self::assertSame('cw', $msg->mediaId);
     }
 
     public function testEmptyMostWatchedAddsNoRail(): void
@@ -1266,7 +1266,7 @@ final class BrowseScreenTest extends TestCase
         self::assertInstanceOf(PosterLoadedMsg::class, $msgs[0]);
         self::assertSame('lib-a', $msgs[0]->railId);
         self::assertSame('m1', $msgs[0]->cardId);
-        self::assertNotSame('', $msgs[0]->ansi);
+        self::assertNotSame('', $msgs[0]->marker);
     }
 
     public function testPosterCmdFailureIsSilentlyDropped(): void

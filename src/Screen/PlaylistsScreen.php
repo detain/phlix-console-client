@@ -133,7 +133,7 @@ final class PlaylistsScreen implements Model, Teardownable, Breadcrumbed, Themed
             return [$next, null];
         }
         if ($msg instanceof PlaylistsFailedMsg) {
-            return [$this->withError($msg->message), null];
+            return [$this->withError($msg->reason), null];
         }
 
         if ($msg instanceof CreateLibrariesLoadedMsg) {
@@ -169,17 +169,17 @@ final class PlaylistsScreen implements Model, Teardownable, Breadcrumbed, Themed
         if ($msg instanceof PlaylistCreateFailedMsg) {
             if ($msg->stage === PlaylistCreateFailedMsg::STAGE_LIBRARIES) {
                 // The picker never materialised: the flow tears down.
-                return [$this->withPendingCreate(null), Cmd::send(ShowToastMsg::error($msg->message))];
+                return [$this->withPendingCreate(null), Cmd::send(ShowToastMsg::error($msg->reason))];
             }
 
             if ($this->pendingCreate !== null && $this->pendingCreate->phase === PlaylistCreateState::PHASE_SUBMIT) {
                 $next = clone $this;
                 $next->pendingCreate = $this->pendingCreate->toNamePhase();
 
-                return [$next, Cmd::send(ShowToastMsg::error($msg->message))];
+                return [$next, Cmd::send(ShowToastMsg::error($msg->reason))];
             }
 
-            return [$this, Cmd::send(ShowToastMsg::error($msg->message))];
+            return [$this, Cmd::send(ShowToastMsg::error($msg->reason))];
         }
 
         return [$this, null];

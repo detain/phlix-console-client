@@ -17,7 +17,7 @@ use SugarCraft\Core\Msg;
 final readonly class PlaylistsFailedMsg implements Msg
 {
     public function __construct(
-        public string $message,
+        public string $reason,
     ) {
     }
 }

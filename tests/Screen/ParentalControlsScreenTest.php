@@ -458,7 +458,7 @@ final class ParentalControlsScreenTest extends TestCase
 
         $done = $this->runCmd($cmd);
         self::assertInstanceOf(\Phlix\Console\Msg\ParentalActionDoneMsg::class, $done);
-        self::assertSame('Schedule updated', $done->message);
+        self::assertSame('Schedule updated', $done->reason);
 
         // The flip under test: request 1 is the create, request 2 the delete.
         self::assertSame('POST', $transport->requestAt(1)['method']);
@@ -526,7 +526,7 @@ final class ParentalControlsScreenTest extends TestCase
         self::assertInstanceOf(\Phlix\Console\Msg\ParentalActionDoneMsg::class, $done);
         self::assertSame(
             'Schedule saved, but the previous schedule could not be removed - delete the duplicate.',
-            $done->message,
+            $done->reason,
         );
     }
 

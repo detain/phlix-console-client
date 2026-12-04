@@ -208,7 +208,7 @@ final class StatsScreen implements Model, Breadcrumbed, Themed
     private function onFailed(StatsFailedMsg $msg): array
     {
         $this->fetchState['loading'] = false;
-        $this->error = $msg->message;
+        $this->error = $msg->reason;
 
         return [$this, null];
     }

@@ -115,7 +115,7 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
             return $this->onRange($msg->range, $msg->generation);
         }
         if ($msg instanceof GridPosterLoadedMsg) {
-            return [$this->onPoster($msg->index, $msg->ansi, $msg->imageId, $msg->digest), null];
+            return [$this->onPoster($msg->index, $msg->marker, $msg->imageId, $msg->digest), null];
         }
         if ($msg instanceof PhotosFailedMsg) {
             return $this->onFailed($msg);

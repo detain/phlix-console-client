@@ -151,7 +151,7 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
         if ($msg instanceof PhotoImageLoadedMsg) {
             return [
                 $msg->generation === $this->gen
-                    ? $this->withImage($msg->ansi, $msg->imageId, $msg->digest)
+                    ? $this->withImage($msg->marker, $msg->imageId, $msg->digest)
                     : $this,
                 null,
             ];

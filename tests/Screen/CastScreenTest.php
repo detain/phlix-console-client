@@ -310,7 +310,7 @@ final class CastScreenTest extends TestCase
         [, $cmd] = $onHomePod->update(new KeyMsg(KeyType::Enter));
         $msg = $this->runCmd($cmd);
         self::assertInstanceOf(CastFailedMsg::class, $msg);
-        self::assertSame('That device does not support video playback.', $msg->message);
+        self::assertSame('That device does not support video playback.', $msg->reason);
         self::assertSame(4, $transport->requestCount(), 'a refused cast must never dispatch a POST');
 
         [$back] = $onHomePod->update($msg);

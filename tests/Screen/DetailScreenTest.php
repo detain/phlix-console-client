@@ -1154,7 +1154,7 @@ final class DetailScreenTest extends TestCase
         $msg = $cmd?->__invoke();
 
         self::assertInstanceOf(OpenDetailMsg::class, $msg, 'a season drills into its episodes');
-        self::assertSame('s1', $msg->id);
+        self::assertSame('s1', $msg->mediaId);
         self::assertSame('Season 1', $msg->name);
     }
 

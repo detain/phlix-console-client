@@ -48,7 +48,7 @@ final class RecommendationsScreenTest extends TestCase
         // The second command should send OpenDetailMsg for the selected item.
         $openDetailCmd = $batch->cmds[1]();
         self::assertInstanceOf(OpenDetailMsg::class, $openDetailCmd);
-        self::assertSame('rec-1', $openDetailCmd->id);
+        self::assertSame('rec-1', $openDetailCmd->mediaId);
         self::assertSame('Movie One', $openDetailCmd->name);
     }
 
@@ -75,7 +75,7 @@ final class RecommendationsScreenTest extends TestCase
 
         $openDetailCmd = $result->cmds[1]();
         self::assertInstanceOf(OpenDetailMsg::class, $openDetailCmd);
-        self::assertSame('rec-2', $openDetailCmd->id);
+        self::assertSame('rec-2', $openDetailCmd->mediaId);
         self::assertSame('Movie Two', $openDetailCmd->name);
     }
 

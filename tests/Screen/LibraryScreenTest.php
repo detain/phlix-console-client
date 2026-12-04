@@ -261,7 +261,7 @@ final class LibraryScreenTest extends TestCase
         $msg = $cmd?->__invoke();
 
         self::assertInstanceOf(OpenDetailMsg::class, $msg);
-        self::assertSame('0', $msg->id);
+        self::assertSame('0', $msg->mediaId);
         self::assertSame('Item 0', $msg->name);
     }
 
@@ -711,7 +711,7 @@ final class LibraryScreenTest extends TestCase
         $msg = array_values($posterMsgs)[0];
         self::assertInstanceOf(GridPosterLoadedMsg::class, $msg);
         self::assertSame(0, $msg->index);
-        self::assertNotSame('', $msg->ansi);
+        self::assertNotSame('', $msg->marker);
         // [phlix-console-screens-025 producer half, review S-screens-16-r1 M2]
         // The produced message carries the dispatch-time generation — a fresh
         // screen dispatches generation 0.

@@ -170,7 +170,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
             return $this->onLibraryMedia($msg->libraryId, $msg->page);
         }
         if ($msg instanceof PosterLoadedMsg) {
-            return [$this->onPoster($msg->railId, $msg->cardId, $msg->ansi, $msg->imageId, $msg->digest), null];
+            return [$this->onPoster($msg->railId, $msg->cardId, $msg->marker, $msg->imageId, $msg->digest), null];
         }
         if ($msg instanceof LibrariesFailedMsg) {
             return [$this->withError($msg->reason), null];

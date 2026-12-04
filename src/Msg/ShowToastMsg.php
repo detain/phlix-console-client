@@ -18,6 +18,12 @@ use SugarCraft\Toast\ToastType;
  * toast host so notifications float above whatever screen is on top.
  *
  * Use the named constructors so callers needn't import {@see ToastType}.
+ *
+ * Property-name convention exception [S-msg-14]: this is the ONE message in
+ * the non-admin set that keeps `$message` — it carries the toast text, not an
+ * error reason, so the repo-wide one-word-per-concept law (marker/mediaId/
+ * reason, see .claude/rules/msg-property-names.md) deliberately excludes it.
+ * Allowlisted in the S-msg-18 harness.
  */
 final readonly class ShowToastMsg implements Msg
 {

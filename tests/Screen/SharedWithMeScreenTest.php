@@ -125,8 +125,8 @@ final class SharedWithMeScreenTest extends TestCase
 
         self::assertInstanceOf(SharedWithMeFailedMsg::class, $msg);
         // M11 cure flip: raw transport tail replaced by the curated sentence.
-        self::assertStringContainsString('Could not reach the server', $msg->message);
-        self::assertStringNotContainsString('boom', $msg->message);
+        self::assertStringContainsString('Could not reach the server', $msg->reason);
+        self::assertStringNotContainsString('boom', $msg->reason);
     }
 
     // ---- frame rendering (CU-005: the blank-view cure) ---------------------
@@ -221,7 +221,7 @@ final class SharedWithMeScreenTest extends TestCase
 
         $msg = $this->await($outcome->promise);
         self::assertInstanceOf(SharedWithMeActionDoneMsg::class, $msg);
-        self::assertSame('accepted', $msg->message);
+        self::assertSame('accepted', $msg->reason);
         self::assertSame('POST', $transport->lastRequest()['method']);
         self::assertStringContainsString('/library-shares/incoming/share-1/accept', $transport->lastRequest()['url']);
     }
@@ -259,15 +259,15 @@ final class SharedWithMeScreenTest extends TestCase
         [, $acceptCmd] = $screen->update(new KeyMsg(KeyType::Char, 'r'));
         $accepted = $this->runCmd($acceptCmd);
         self::assertInstanceOf(SharedWithMeActionDoneMsg::class, $accepted);
-        self::assertSame('rejected', $accepted->message);
+        self::assertSame('rejected', $accepted->reason);
 
         $retryScreen = $this->loaded($transport);
         [, $failCmd] = $retryScreen->update(new KeyMsg(KeyType::Char, 'r'));
         $failed = $this->runCmd($failCmd);
         self::assertInstanceOf(SharedWithMeFailedMsg::class, $failed);
         // M11 cure flip: raw reject-failure tail no longer crosses into display.
-        self::assertStringContainsString('Could not reach the server', $failed->message);
-        self::assertStringNotContainsString('denied', $failed->message);
+        self::assertStringContainsString('Could not reach the server', $failed->reason);
+        self::assertStringNotContainsString('denied', $failed->reason);
     }
 
     public function testActionKeysWithoutLoadedSharesAreNoops(): void

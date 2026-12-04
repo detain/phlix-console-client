@@ -494,7 +494,7 @@ final class PhotosScreenTest extends TestCase
         $poster = array_values($posterMsgs)[0];
         self::assertInstanceOf(GridPosterLoadedMsg::class, $poster);
         self::assertSame(0, $poster->index);
-        self::assertNotSame('', $poster->ansi);
+        self::assertNotSame('', $poster->marker);
 
         [$withCover] = $loaded->update($poster);
         self::assertTrue($withCover->grid()->item(0)?->hasPoster());

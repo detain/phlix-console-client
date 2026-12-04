@@ -95,7 +95,7 @@ final class PhotoAlbumScreen implements Breadcrumbed, Themed
             return $this->handleKey($msg);
         }
         if ($msg instanceof GridPosterLoadedMsg) {
-            return [$this->onPoster($msg->index, $msg->ansi, $msg->imageId, $msg->digest), null];
+            return [$this->onPoster($msg->index, $msg->marker, $msg->imageId, $msg->digest), null];
         }
 
         return [$this, null];

@@ -212,7 +212,7 @@ final class BooksScreenTest extends TestCase
         $msg = $cmd?->__invoke();
 
         self::assertInstanceOf(OpenBookMsg::class, $msg);
-        self::assertSame('0', $msg->id);
+        self::assertSame('0', $msg->mediaId);
         self::assertSame('Book 0', $msg->title);
     }
 
@@ -348,7 +348,7 @@ final class BooksScreenTest extends TestCase
         $msg = array_values($posterMsgs)[0];
         self::assertInstanceOf(GridPosterLoadedMsg::class, $msg);
         self::assertSame(0, $msg->index);
-        self::assertNotSame('', $msg->ansi);
+        self::assertNotSame('', $msg->marker);
 
         [$withCover] = $loaded->update($msg);
         self::assertTrue($withCover->grid()->item(0)?->hasPoster());

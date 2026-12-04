@@ -22,7 +22,7 @@ final readonly class PlaylistCreateFailedMsg implements Msg
     public const STAGE_CREATE = 'create';
 
     public function __construct(
-        public string $message,
+        public string $reason,
         public string $stage,
     ) {
     }

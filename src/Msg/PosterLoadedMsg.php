@@ -20,7 +20,7 @@ final readonly class PosterLoadedMsg implements Msg
     public function __construct(
         public string $railId,
         public string $cardId,
-        public string $ansi,
+        public string $marker,
         public ?int $imageId = null,
         public ?string $digest = null,
     ) {

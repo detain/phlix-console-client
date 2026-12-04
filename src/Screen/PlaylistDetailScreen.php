@@ -126,7 +126,7 @@ final class PlaylistDetailScreen implements Model, Teardownable, Breadcrumbed, T
             return [$next, null];
         }
         if ($msg instanceof PlaylistDetailFailedMsg) {
-            return [$this->withError($msg->message), null];
+            return [$this->withError($msg->reason), null];
         }
         if ($msg instanceof PlaylistAddChoicesLoadedMsg) {
             // The picker state lands with the resolved load, never before

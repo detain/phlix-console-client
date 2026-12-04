@@ -298,7 +298,7 @@ final class AudiobooksScreenTest extends TestCase
 
         $msg = $cmd?->__invoke();
         self::assertInstanceOf(OpenAudiobookMsg::class, $msg);
-        self::assertSame('ab2', $msg->id);
+        self::assertSame('ab2', $msg->mediaId);
         self::assertSame('Untitled Listen', $msg->title);
         self::assertSame($down, $same, 'opening does not mutate the screen');
     }

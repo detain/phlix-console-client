@@ -140,7 +140,7 @@ final class FederationSharesScreen implements Model, Breadcrumbed, Themed, Loada
 
         if ($msg instanceof FederationSharesFailedMsg) {
             $next = clone $this;
-            $next->error = $msg->message;
+            $next->error = $msg->reason;
             $next->loading = false;
 
             return [$next, null];
@@ -152,7 +152,7 @@ final class FederationSharesScreen implements Model, Breadcrumbed, Themed, Loada
             return [
                 $this->pending(),
                 Cmd::batch(
-                    Cmd::send(ShowToastMsg::success($this->actionSentence($msg->message))),
+                    Cmd::send(ShowToastMsg::success($this->actionSentence($msg->reason))),
                     $this->fetchCmd(),
                 ),
             ];

@@ -15,7 +15,7 @@ use SugarCraft\Core\Msg;
 final readonly class OpenBookMsg implements Msg
 {
     public function __construct(
-        public string $id,
+        public string $mediaId,
         public string $title,
     ) {
     }
