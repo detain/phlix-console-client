@@ -6,7 +6,7 @@ declare(strict_types=1);
  * Hardcoded-string guard for the converted i18n surface [S-screens-27].
  *
  * Scope: the WHOLE non-admin src/Screen group plus src/Ui/FilterBar.php and
- * src/Ui/KeyReference.php (70 files). The file list below is pinned to the
+ * src/Ui/KeyReference.php (71 files today). The file list below is pinned to the
  * directory census by tests/Docs/I18nGuardScopeTest.php: a new non-admin
  * screen (or a rename/delete) reddens that test until the list follows, so
  * the guard can no longer lag the group it protects. Admin screens stay with
@@ -60,7 +60,6 @@ $files = [
     'src/Screen/HubListWindow.php',
     'src/Screen/InviteLinksScreen.php',
     'src/Screen/KeyHelpScreen.php',
-    'src/Screen/LibraryPendingAction.php',
     'src/Screen/LibraryScreen.php',
     'src/Screen/LineAligned.php',
     'src/Screen/LiveTvEditSession.php',
@@ -138,8 +137,10 @@ $knownTechnical = [
 /**
  * Disclosed ratchet baseline [S-screens-27]: file basename => flagged literal
  * (after quote-stripping/escape-processing) => keep reason. Measured on the
- * 70-file scope with the detectors above: 127 flagged instances, 119 unique
- * pairs, every row classified in docs/i18n.md ("Guard Keeps").
+ * 71-file scope with the detectors above: 115 flagged instances, 107 unique
+ * pairs, every row classified in docs/i18n.md ("Guard Keeps") — re-measured
+ * when the twelve library delete-all rows left the ledger with the retired
+ * LibraryPendingAction VO [S-admin-18c].
  *
  * @var array<string, array<string, string>>
  */
@@ -230,20 +231,6 @@ $ratchetKeeps = [
         "  This action cannot be undone.\n" => 'type-to-confirm prompt scaffold — multi-line confirm frames, catalog conversion is a follow-on wave [screens-032]',
         '  Type \'revoke\' to confirm: ' => 'type-to-confirm prompt scaffold — multi-line confirm frames, catalog conversion is a follow-on wave [screens-032]',
         ' used' => 'composed half of the usage-count line',
-    ],
-    'LibraryPendingAction.php' => [
-        'Delete library \'' => 'type-to-confirm prompt scaffold — multi-line confirm frames, catalog conversion is a follow-on wave [screens-032]',
-        '\'? This removes the library and ALL its items.' => 'type-to-confirm prompt scaffold — multi-line confirm frames, catalog conversion is a follow-on wave [screens-032]',
-        'Prune library \'' => 'type-to-confirm prompt scaffold — multi-line confirm frames, catalog conversion is a follow-on wave [screens-032]',
-        '\'? This removes items whose files are gone.' => 'type-to-confirm prompt scaffold — multi-line confirm frames, catalog conversion is a follow-on wave [screens-032]',
-        'Clear metadata for library \'' => 'type-to-confirm prompt scaffold — multi-line confirm frames, catalog conversion is a follow-on wave [screens-032]',
-        '\'? Metadata will be re-fetched on next scan.' => 'type-to-confirm prompt scaffold — multi-line confirm frames, catalog conversion is a follow-on wave [screens-032]',
-        'Clear artwork cache for library \'' => 'type-to-confirm prompt scaffold — multi-line confirm frames, catalog conversion is a follow-on wave [screens-032]',
-        '\'? Artwork will be re-downloaded on next match.' => 'type-to-confirm prompt scaffold — multi-line confirm frames, catalog conversion is a follow-on wave [screens-032]',
-        'DELETE ALL ITEMS in library \'' => 'type-to-confirm prompt scaffold — multi-line confirm frames, catalog conversion is a follow-on wave [screens-032]',
-        '\'? Every item is deleted. Type ' => 'type-to-confirm prompt scaffold — multi-line confirm frames, catalog conversion is a follow-on wave [screens-032]',
-        ' to confirm: ' => 'type-to-confirm prompt scaffold — multi-line confirm frames, catalog conversion is a follow-on wave [screens-032]',
-        'LibraryPendingAction: no prompt for action \'' => 'exception developer prose — never rendered as UI copy',
     ],
     'LibraryScreen.php' => [
         'Could not load more items.' => 'load-more failure toast — screen-local by design [S-screens-24 era]',

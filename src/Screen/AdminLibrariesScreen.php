@@ -28,6 +28,7 @@ use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Store\LibrariesStore;
 use Phlix\Console\Store\MediaStore;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\ConfirmGate;
 use Phlix\Console\Ui\Table;
 use React\Promise\PromiseInterface;
 use SugarCraft\Core\Cmd;
@@ -64,8 +65,9 @@ use SugarCraft\Core\Util\Width;
  * The client is injected (built locally by the App from its shared ApiClient, so
  * the App holds no AdminClient field). Stable collaborators are readonly; the
  * loaded data, selection, the selected library's status, the poll epoch, the busy
- * flag, and the armed rescan confirm are private mutable view state set via
- * clone-mutate (the established screen idiom).
+ * flag, and the armed confirm gate (rescan y/n or a destructive library action)
+ * are private mutable view state set via clone-mutate (the established screen
+ * idiom).
  *
  * SCOPE: list + scan/rescan/match + live status + a read-only scan-history
  * sub-view. Pressing `h` overlays a windowed {@see Table} of the selected
@@ -82,6 +84,8 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
     use ThemedScreen;
     use ResizesTo;
     use TranslatesAuthErrors;
+    use HostsConfirmGate;
+    use GateBusyStates;
 
     /** Seconds between scan-status polls while the selected job is active. */
     private const STATUS_INTERVAL = 2.0;
@@ -115,9 +119,6 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
     /** A fetch / action is in flight (input that mutates is ignored while busy). */
     private bool $busy = false;
 
-    /** An armed rescan awaiting a y/n confirm, or null when none is pending. */
-    private ?Library $pendingRescan = null;
-
     /** Whether the read-only scan-history sub-view is overlaid. */
     private bool $historyOpen = false;
 
@@ -146,12 +147,6 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
     }
 
     // ---- library administration state -------------------------------------
-
-    /**
-     * An armed destructive-action confirmation (delete / prune / clear-* / delete-all),
-     * or null when no destructive action is pending.
-     */
-    private ?LibraryPendingAction $pendingLibraryAction = null;
 
     /** Whether the create/edit form is open. */
     private bool $formOpen = false;
@@ -242,7 +237,8 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
             },
             static fn (\Throwable $e): Msg => self::expiredOr(
                 $e,
-                new AdminLibraryActionFailedMsg(ExceptionSentences::sentence($e, 'admin-libraries-screen'))),
+                new AdminLibraryActionFailedMsg(ExceptionSentences::sentence($e, 'admin-libraries-screen'))
+            ),
         ));
     }
 
@@ -314,12 +310,17 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
         if ($this->historyOpen) {
             return $this->handleHistoryKey($msg);
         }
-        // An armed rescan or library action captures y/n/Esc before anything else.
-        if ($this->pendingRescan !== null) {
-            return $this->handleRescanConfirmKey($msg, $this->pendingRescan);
-        }
-        if ($this->pendingLibraryAction !== null) {
-            return $this->handleLibraryActionKey($msg);
+        // An armed confirm (rescan y/n or a library action, typed or y/n) owns the
+        // whole key capture until it is answered.
+        if ($this->pending !== null) {
+            $handled = $this->pending->handleKey(
+                $msg,
+                onFire: fn (ConfirmGate $gate): array => $this->fireGate($gate),
+                onCancel: fn (): array => [$this->cancelPending(), null],
+                onTyped: fn (ConfirmGate $next): array => [$this->withPending($next), null],
+            );
+
+            return $handled ?? [$this, null];
         }
 
         if ($msg->type === KeyType::Escape || ($msg->type === KeyType::Char && $msg->rune === 'q')) {
@@ -381,68 +382,32 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
         };
     }
 
-    /** @return array{self, ?\Closure} */
-    private function handleRescanConfirmKey(KeyMsg $msg, Library $library): array
-    {
-        if ($msg->type === KeyType::Char && $msg->rune === 'y') {
-            return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->rescanLibrary($library->id))];
-        }
-        if ($msg->type === KeyType::Escape || ($msg->type === KeyType::Char && $msg->rune === 'n')) {
-            return [$this->cancelPending(), null];
-        }
-
-        return [$this, null];
-    }
-
     /**
-     * Handle a key while a library destructive action is armed for confirmation.
-     * For typed confirmation (delete-all), accumulates characters until 'delete' is typed.
-     * For y/n confirmations (delete, prune, clear-*), accepts y/n/escape.
+     * Execute the armed gate; the label routes to the rail it confirms. working()
+     * clears the shared slot, so a fire is one-shot [review phlix-console-admin-024]
+     * — the old library-action survived the fire armed, letting a stray second
+     * keypress re-issue the mutation.
      *
      * @return array{self, ?\Closure}
      */
-    private function handleLibraryActionKey(KeyMsg $msg): array
+    private function fireGate(ConfirmGate $gate): array
     {
-        $action = $this->pendingLibraryAction;
-        if ($action === null) {
-            return [$this->cancelPendingLibraryAction(), null];
+        $library = $gate->payload;
+        if (!$library instanceof Library) {
+            throw new \LogicException('AdminLibrariesScreen: a confirm gate must carry a Library payload.');
         }
 
-        // Typed confirmation for delete-all: accumulate characters.
-        // Modifier-free typing only [review console__tuispec, M-CONSOLE-65 / CONSOLIDATED M16]:
-        // ctrl/alt combos carry commands, not text.
-        if ($action->action === 'delete-all') {
-            if ($msg->type === KeyType::Char && $msg->rune !== '' && !$msg->ctrl && !$msg->alt) {
-                $next = $action->withTyped($msg->rune);
-                if ($next->typed === 'delete') {
-                    // Confirmed! Execute delete-all
-                    return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->deleteAllLibraryItems($action->library->id))];
-                }
+        $mutation = match ($gate->label) {
+            'rescan' => fn (): PromiseInterface => $this->admin->rescanLibrary($library->id),
+            'delete' => fn (): PromiseInterface => $this->admin->deleteLibrary($library->id),
+            'prune' => fn (): PromiseInterface => $this->admin->pruneLibrary($library->id),
+            'clear-metadata' => fn (): PromiseInterface => $this->admin->clearMetadata($library->id),
+            'clear-artwork' => fn (): PromiseInterface => $this->admin->clearArtwork($library->id),
+            'delete-all' => fn (): PromiseInterface => $this->admin->deleteAllLibraryItems($library->id),
+            default => throw new \LogicException("AdminLibrariesScreen: no rail for gate label '{$gate->label}'"),
+        };
 
-                return [$this->withPendingLibraryAction($next), null];
-            }
-            if ($msg->type === KeyType::Escape) {
-                return [$this->cancelPendingLibraryAction(), null];
-            }
-
-            return [$this, null];
-        }
-
-        // y/n confirmation for other destructive actions
-        if ($msg->type === KeyType::Char && $msg->rune === 'y') {
-            return [$this->working(), $this->actionCmd(fn (): PromiseInterface => match ($action->action) {
-                'delete' => $this->admin->deleteLibrary($action->library->id),
-                'prune' => $this->admin->pruneLibrary($action->library->id),
-                'clear-metadata' => $this->admin->clearMetadata($action->library->id),
-                'clear-artwork' => $this->admin->clearArtwork($action->library->id),
-                default => throw new \LogicException('Unknown action: ' . $action->action),
-            })];
-        }
-        if ($msg->type === KeyType::Escape || ($msg->type === KeyType::Char && $msg->rune === 'n')) {
-            return [$this->cancelPendingLibraryAction(), null];
-        }
-
-        return [$this, null];
+        return [$this->working(), $this->actionCmd($mutation)];
     }
 
     /** @return array{self, ?\Closure} */
@@ -667,7 +632,7 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
         $next->loaded = false;
         $next->error = null;
         $next->status = null;
-        $next->pendingRescan = null;
+        $next->pending = null;
         $next->pollEpoch = $this->pollEpoch + 1;
 
         return [$next, $next->fetchCmd()];
@@ -683,21 +648,10 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
         $next->loaded = true;
         $next->busy = false;
         $next->error = null;
-        $next->pendingRescan = null;
+        $next->pending = null;
         $next->selected = $libraries === [] ? 0 : min($this->selected, count($libraries) - 1);
         // A fresh list starts a fresh poll generation.
         $next->pollEpoch = $this->pollEpoch + 1;
-
-        return $next;
-    }
-
-    private function withError(string $error): self
-    {
-        $next = clone $this;
-        $next->error = $error;
-        $next->loaded = false;
-        $next->busy = false;
-        $next->pendingRescan = null;
 
         return $next;
     }
@@ -706,26 +660,6 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
     {
         $next = clone $this;
         $next->status = $status;
-
-        return $next;
-    }
-
-    /** Enter the busy (in-flight) state, clearing any armed confirm. */
-    private function working(): self
-    {
-        $next = clone $this;
-        $next->busy = true;
-        $next->pendingRescan = null;
-
-        return $next;
-    }
-
-    /** Leave the busy state (after a failed action) without touching the list. */
-    private function idle(): self
-    {
-        $next = clone $this;
-        $next->busy = false;
-        $next->pendingRescan = null;
 
         return $next;
     }
@@ -792,18 +726,13 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
 
     private function arm(Library $library): self
     {
-        $next = clone $this;
-        $next->pendingRescan = $library;
+        $name = $library->name === '' ? $library->id : $library->name;
 
-        return $next;
-    }
-
-    private function cancelPending(): self
-    {
-        $next = clone $this;
-        $next->pendingRescan = null;
-
-        return $next;
+        return $this->withPending(ConfirmGate::yesNo(
+            'rescan',
+            "Rescan '{$name}'? This purges then rescans the library.",
+            $library,
+        ));
     }
 
     // ---- library administration helpers ---------------------------------
@@ -814,26 +743,50 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
         if ($library === null) {
             return $this;
         }
-        $next = clone $this;
-        $next->pendingLibraryAction = new LibraryPendingAction($action, $library);
 
-        return $next;
+        return $this->withPending($this->libraryGate($action, $library));
     }
 
-    private function withPendingLibraryAction(LibraryPendingAction $action): self
+    /**
+     * The consequence gate for an armed library action [review
+     * phlix-console-admin-024]: every sentence byte-identical to the retired
+     * LibraryPendingAction copy; the (y/n) suffix and the typed-word frame come
+     * from ConfirmGate::prompt(). An unknown verb fails loud at arm time (the old
+     * VO threw at render time, inside the status panel).
+     */
+    private function libraryGate(string $action, Library $library): ConfirmGate
     {
-        $next = clone $this;
-        $next->pendingLibraryAction = $action;
+        $name = $library->name === '' ? $library->id : $library->name;
 
-        return $next;
-    }
-
-    private function cancelPendingLibraryAction(): self
-    {
-        $next = clone $this;
-        $next->pendingLibraryAction = null;
-
-        return $next;
+        return match ($action) {
+            'delete' => ConfirmGate::yesNo(
+                $action,
+                "Delete library '{$name}'? This removes the library and ALL its items.",
+                $library,
+            ),
+            'prune' => ConfirmGate::yesNo(
+                $action,
+                "Prune library '{$name}'? This removes items whose files are gone.",
+                $library,
+            ),
+            'clear-metadata' => ConfirmGate::yesNo(
+                $action,
+                "Clear metadata for library '{$name}'? Metadata will be re-fetched on next scan.",
+                $library,
+            ),
+            'clear-artwork' => ConfirmGate::yesNo(
+                $action,
+                "Clear artwork cache for library '{$name}'? Artwork will be re-downloaded on next match.",
+                $library,
+            ),
+            'delete-all' => ConfirmGate::typedAutoFire(
+                $action,
+                "DELETE ALL ITEMS in library '{$name}'? Every item is deleted.",
+                $library,
+                'delete',
+            ),
+            default => throw new \LogicException("AdminLibrariesScreen: no prompt for action '{$action}'"),
+        };
     }
 
     /** Open the create library form. */
@@ -945,7 +898,7 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
     {
         $next = clone $this;
         $next->pollEpoch = $this->pollEpoch + 1;
-        $next->pendingRescan = null;
+        $next->pending = null;
 
         return $next;
     }
@@ -991,21 +944,15 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
     }
 
     /**
-     * The status panel for the selected library: the armed rescan prompt when one
-     * is pending, the library action confirmation prompt, the busy note, or the
-     * selected library's scan-job readout.
+     * The status panel for the selected library: the armed confirm prompt (rescan
+     * y/n or a library action, typed or y/n) when one is pending, the busy note, or
+     * the selected library's scan-job readout.
      */
     private function statusPanel(): string
     {
-        // Library action confirmation takes priority (typed or y/n)
-        if ($this->pendingLibraryAction !== null) {
-            return '  ' . $this->pendingLibraryAction->prompt();
-        }
-        $pending = $this->pendingRescan;
-        if ($pending !== null) {
-            $name = $pending->name === '' ? $pending->id : $pending->name;
-
-            return "  Rescan '{$name}'? This purges then rescans the library. (y/n)";
+        // An armed confirm owns the status line until it is answered.
+        if ($this->pending !== null) {
+            return '  ' . $this->pending->prompt();
         }
         if ($this->busy) {
             return '  Working…';
@@ -1201,9 +1148,16 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
         return $this->busy;
     }
 
+    /** The armed rescan confirm's library, or null when no rescan is pending. */
     public function pendingRescan(): ?Library
     {
-        return $this->pendingRescan;
+        $pending = $this->pending;
+        if ($pending === null || $pending->label !== 'rescan') {
+            return null;
+        }
+        $library = $pending->payload;
+
+        return $library instanceof Library ? $library : null;
     }
 
     public function isHistoryOpen(): bool

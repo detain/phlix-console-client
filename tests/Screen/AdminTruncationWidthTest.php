@@ -23,7 +23,6 @@ use Phlix\Console\Screen\AdminBackupScreen;
 use Phlix\Console\Screen\AdminDuplicatesScreen;
 use Phlix\Console\Screen\AdminWatchHistoryScreen;
 use Phlix\Console\Screen\AdminWebhooksScreen;
-use Phlix\Console\Screen\LibraryPendingAction;
 use Phlix\Console\Tests\Api\FakeTransport;
 use Phlix\Console\Ui\ConfirmGate;
 use PHPUnit\Framework\TestCase;
@@ -204,8 +203,8 @@ final class AdminTruncationWidthTest extends TestCase
             ConfirmGate::yesNo('disable', "Disable user 'bob'? They cannot sign in until an admin re-enables them.", $user)->prompt(),
             ConfirmGate::yesNo('set-admin', "Make 'bob' an admin? They gain full control of every admin screen.", $user)->prompt(),
             ConfirmGate::yesNo('set-admin', "Remove admin from 'bob'? They lose access to every admin screen.", $admin)->prompt(),
-            (new LibraryPendingAction('delete-all', $library))->prompt(),
-            (new LibraryPendingAction('delete-all', $library, 'delete'))->prompt(),
+            ConfirmGate::typedAutoFire('delete-all', "DELETE ALL ITEMS in library 'Films'? Every item is deleted.", $library, 'delete')->prompt(),
+            ConfirmGate::typedAutoFire('delete-all', "DELETE ALL ITEMS in library 'Films'? Every item is deleted.", $library, 'delete')->withTyped('delete')->prompt(),
             ConfirmGate::yesNo('delete', "Delete 'nightly'? The backup file is deleted for good.", $backup)->prompt(),
             ConfirmGate::yesNo('upload-s3', "Upload 'nightly' to S3? A copy goes to the configured bucket.", $backup)->prompt(),
             ConfirmGate::typedAutoFire('restore', "Restore 'nightly'? This OVERWRITES current data.", $backup, 'restore', codepointBudget: 7)->prompt(),

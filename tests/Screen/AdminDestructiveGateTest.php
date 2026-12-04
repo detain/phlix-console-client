@@ -37,7 +37,6 @@ use Phlix\Console\Screen\AdminAuthProvidersScreen;
 use Phlix\Console\Screen\AdminDuplicatesScreen;
 use Phlix\Console\Screen\AdminLibrariesScreen;
 use Phlix\Console\Screen\AdminServerRestartScreen;
-use Phlix\Console\Screen\LibraryPendingAction;
 use Phlix\Console\Store\LibrariesStore;
 use Phlix\Console\Store\MediaStore;
 use Phlix\Console\Tests\Api\FakeTransport;
@@ -104,11 +103,10 @@ final class AdminDestructiveGateTest extends TestCase
         return $ready;
     }
 
-    private function pendingLibraryAction(AdminLibrariesScreen $screen): ?LibraryPendingAction
+    private function pendingLibraryAction(AdminLibrariesScreen $screen): ?ConfirmGate
     {
-        return (function (): ?LibraryPendingAction {
-            return $this->pendingLibraryAction;
-        })->call($screen);
+        // [S-admin-18c] the library arms share the screen's single gate slot.
+        return $screen->pendingAction();
     }
 
     private function pendingMerge(AdminDuplicatesScreen $screen): ?ConfirmGate
@@ -284,7 +282,7 @@ final class AdminDestructiveGateTest extends TestCase
 
         self::assertNull($cmd, 'arming the delete confirm dispatches no command');
         self::assertNotNull($this->pendingLibraryAction($armed));
-        self::assertSame('delete', $this->pendingLibraryAction($armed)?->action);
+        self::assertSame('delete', $this->pendingLibraryAction($armed)?->label);
         self::assertStringContainsString(
             "Delete library 'Movies'? This removes the library and ALL its items. (y/n)",
             Ansi::strip($armed->view()),

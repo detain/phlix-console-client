@@ -19,12 +19,15 @@ use PHPUnit\Framework\TestCase;
  *
  * [CONSOLIDATED M16] widens the census to the screens the follow-up review
  * caught still appending modifier-tainted runes: the word-confirmations
- * guarding destructive actions (playlist delete, collection delete, library
- * delete-all), the library create-form field, and the modifier-blind
+ * guarding destructive actions (playlist delete, collection delete) and the
+ * library create-form field, and the modifier-blind
  * plain-letter command arms on Admin Settings (q/r/e) and Settings (l/s).
  * A confirmation buffer that accepts Ctrl+d is a destructive action one
  * accidental chord away. [review phlix-console-admin-024] the duplicate-merge,
  * restart and update confirmations now share Ui/ConfirmGate, which carries
+ * the guard once for all typed-word arms; [S-admin-18c] folds the library
+ * delete-all arm into the same gate, leaving the create-form field below as
+ * the screen-local append it guards.
  * the guard and the M-CONSOLE-67 budget floor once for all typed-word arms.
  */
 final class ModifierTypingGuardTest extends TestCase
@@ -61,7 +64,7 @@ final class ModifierTypingGuardTest extends TestCase
             'room name (PlayerScreen)' => ['Screen/PlayerScreen.php', self::GUARDED_MODAL_APPEND],
             'playlist delete confirm' => ['Screen/PlaylistsScreen.php', self::GUARDED_CHAR_APPEND],
             'collection delete confirm' => ['Screen/CollectionsScreen.php', self::GUARDED_CHAR_APPEND],
-            'library delete-all confirm' => ['Screen/AdminLibrariesScreen.php', self::GUARDED_CHAR_APPEND],
+            'library create-form field' => ['Screen/AdminLibrariesScreen.php', self::GUARDED_CHAR_APPEND],
             // [review phlix-console-admin-024] the merge/restart/update word
             // confirmations folded into Ui/ConfirmGate; their modifier guard and
             // budget floor are now single-source there (behavioral proof:

@@ -27,7 +27,6 @@ use Phlix\Console\Msg\AdminBackupsLoadedMsg;
 use Phlix\Console\Screen\AdminBackupScreen;
 use Phlix\Console\Screen\AdminPluginUpdateScreen;
 use Phlix\Console\Screen\AdminServerRestartScreen;
-use Phlix\Console\Screen\LibraryPendingAction;
 use Phlix\Console\Tests\Api\FakeTransport;
 use Phlix\Console\Ui\ConfirmGate;
 use PHPUnit\Framework\TestCase;
@@ -151,7 +150,7 @@ final class AdminTypedConfirmInputTest extends TestCase
 
         $prompts = [
             'merge' => (self::mergeGate())->prompt(),
-            'delete' => (new LibraryPendingAction('delete-all', Library::fromArray(['id' => 'l1', 'name' => 'Films'])))->prompt(),
+            'delete' => (ConfirmGate::typedAutoFire('delete-all', "DELETE ALL ITEMS in library 'Films'? Every item is deleted.", Library::fromArray(['id' => 'l1', 'name' => 'Films']), 'delete'))->prompt(),
             'restore' => (self::restoreGate())->prompt(),
             'restart' => $restart->view(),
             'update' => $update->view(),
@@ -193,7 +192,7 @@ final class AdminTypedConfirmInputTest extends TestCase
 
         $texts = [
             Ansi::strip((self::mergeGate())->prompt()),
-            Ansi::strip((new LibraryPendingAction('delete-all', Library::fromArray(['id' => 'l1', 'name' => 'Films'])))->prompt()),
+            Ansi::strip((ConfirmGate::typedAutoFire('delete-all', "DELETE ALL ITEMS in library 'Films'? Every item is deleted.", Library::fromArray(['id' => 'l1', 'name' => 'Films']), 'delete'))->prompt()),
             Ansi::strip((self::restoreGate())->prompt()),
             Ansi::strip($restart->view()),
             Ansi::strip($update->view()),

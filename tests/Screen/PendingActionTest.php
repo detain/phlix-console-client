@@ -10,9 +10,9 @@ use Phlix\Console\Api\Dto\Library;
 use Phlix\Console\Api\Dto\MediaItem;
 use Phlix\Console\Screen\AdminBackupScreen;
 use Phlix\Console\Screen\AdminDuplicatesScreen;
+use Phlix\Console\Screen\AdminLibrariesScreen;
 use Phlix\Console\Screen\AdminUsersScreen;
 use Phlix\Console\Screen\CollectionPendingAction;
-use Phlix\Console\Screen\LibraryPendingAction;
 use Phlix\Console\Screen\PlaylistPendingAction;
 use Phlix\Console\Ui\ConfirmGate;
 use PHPUnit\Framework\TestCase;
@@ -21,8 +21,9 @@ use ReflectionMethod;
 use SugarCraft\Core\Util\Ansi;
 
 /**
- * The surviving *PendingAction family (Playlist/Collection/Library — routed to
- * their own lanes) plus the law the retired PendingAction + DuplicatePendingAction
+ * The surviving *PendingAction family (Playlist/Collection — routed to their
+ * own lanes; Library retired onto Ui/ConfirmGate [S-admin-18c]) plus the law
+ * the retired PendingAction + DuplicatePendingAction
  * members used to carry, now pinned where that law actually lives:
  * Ui/ConfirmGate and the screens that arm it [review phlix-console-admin-024].
  */
@@ -104,7 +105,7 @@ final class PendingActionTest extends TestCase
     // [review console__screens CONSOLIDATED 067] CollectionPendingAction now
     // carries the family's immutability posture: `final readonly class` with
     // public promoted state and a clone-with withTyped(), like its Playlist
-    // sibling (and the Library member, routed to its own lane).
+    // sibling (the Library member retired onto Ui/ConfirmGate [S-admin-18c]).
 
     public function testCollectionPendingActionIsAFinalReadonlyClassLikeItsSiblings(): void
     {
@@ -154,10 +155,13 @@ final class PendingActionTest extends TestCase
     public function testLibraryTypedConfirmBudgetIsDisplayCellsNotCodepoints(): void
     {
         $library = Library::fromArray(['id' => 'l1', 'name' => 'Films']);
-        $pending = (new LibraryPendingAction('delete-all', $library))->withTyped('delete');
+        // [S-admin-18c] the library delete-all arm moved onto the shared gate;
+        // the default budget bills the word's display cells (ConfirmGate).
+        $gate = ConfirmGate::typedAutoFire('delete-all', "DELETE ALL ITEMS in library 'Films'? Every item is deleted.", $library, 'delete');
+        $pending = $gate->withTyped('delete');
         self::assertTrue($pending->isConfirmed(), 'the exact word costs 6 cells and fits');
 
-        $thumb = (new LibraryPendingAction('delete-all', $library))->withTyped('del')->withTyped("\u{1F44D}");
+        $thumb = $gate->withTyped('del')->withTyped("\u{1F44D}");
         self::assertSame(
             "del\u{1F44D}",
             $thumb->typed,
@@ -260,11 +264,14 @@ PHP;
     // does not know must fail loud, not invent a generic confirm.
     public function testLibraryPromptFailsLoudForAnUnknownAction(): void
     {
-        $pending = new LibraryPendingAction('mystery', Library::fromArray(['id' => 'l1', 'name' => 'Films']));
+        // [review phlix-console-admin-024] The library gate moved into the screen
+        // via Ui/ConfirmGate; the fail-loud moved earlier with it — an unknown
+        // verb can never arm a gate at all.
+        $screen = (new ReflectionClass(AdminLibrariesScreen::class))->newInstanceWithoutConstructor();
 
         self::expectException(\LogicException::class);
 
-        $pending->prompt();
+        (new ReflectionMethod($screen, 'armLibraryAction'))->invoke($screen, 'mystery', Library::fromArray(['id' => 'l1', 'name' => 'Films']));
     }
 
     public function testBackupPromptFailsLoudForAnUnknownAction(): void

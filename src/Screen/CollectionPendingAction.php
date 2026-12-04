@@ -35,7 +35,7 @@ final readonly class CollectionPendingAction
     public function withTyped(string $rune): self
     {
         // Only accumulate up to 6 characters ("delete" = 6 chars) — the
-        // Playlist/LibraryPendingAction donor cap: overshooting keeps the
+        // PlaylistPendingAction donor cap (the Library sibling retired overshooting keeps the
         // frozen prefix instead of a string that can never confirm.
         $next = $this->typed . $rune;
 
