@@ -43,6 +43,8 @@ final class AdminDashboardScreen implements Breadcrumbed, Themed
     use ThemedScreen;
     use ResizesTo;
     use TranslatesAuthErrors;
+    use LoadState;
+    use RetriesFailedLoad;
 
     private const LOAD_FAILED = 'Could not load the dashboard.';
     private const HINT = 'r  refresh      q/Esc  back';
@@ -51,8 +53,6 @@ final class AdminDashboardScreen implements Breadcrumbed, Themed
     private const PANEL_ROWS = 5;
 
     private ?AdminDashboard $dashboard = null;
-    private bool $loaded = false;
-    private ?string $error = null;
     /** @var list<string> */
     private array $crumbs = [];
 
@@ -109,7 +109,7 @@ final class AdminDashboardScreen implements Breadcrumbed, Themed
             return [$this, Cmd::send(new NavigateBackMsg())];
         }
         if ($msg->type === KeyType::Char && $msg->rune === 'r') {
-            return [$this->reloading(), $this->fetchCmd()];
+            return $this->retryLoad();
         }
 
         return [$this, null];
@@ -126,7 +126,7 @@ final class AdminDashboardScreen implements Breadcrumbed, Themed
         // are set together); the null check keeps the "still loading" copy and the
         // initial state on the same branch.
         $dashboard = $this->dashboard;
-        if (!$this->loaded || $dashboard === null) {
+        if ($this->loading || $dashboard === null) {
             return "\n  Loading dashboard…";
         }
 
@@ -244,26 +244,7 @@ final class AdminDashboardScreen implements Breadcrumbed, Themed
     {
         $next = clone $this;
         $next->dashboard = $dashboard;
-        $next->loaded = true;
-        $next->error = null;
-
-        return $next;
-    }
-
-    private function withError(string $error): self
-    {
-        $next = clone $this;
-        $next->error = $error;
-        $next->loaded = true;
-
-        return $next;
-    }
-
-    /** A copy back in the loading state (a manual `r` refetch). */
-    private function reloading(): self
-    {
-        $next = clone $this;
-        $next->loaded = false;
+        $next->loading = false;
         $next->error = null;
 
         return $next;
@@ -288,12 +269,7 @@ final class AdminDashboardScreen implements Breadcrumbed, Themed
 
     public function isLoaded(): bool
     {
-        return $this->loaded;
-    }
-
-    public function error(): ?string
-    {
-        return $this->error;
+        return !$this->loading;
     }
 
     public function dashboard(): ?AdminDashboard

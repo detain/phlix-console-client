@@ -52,6 +52,8 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
     use ResizesTo;
     use SelectsPrevious;
     use TranslatesAuthErrors;
+    use LoadState;
+    use RetriesFailedLoad;
 
     private const LOAD_FAILED = 'Could not load the duplicate groups.';
     private const HINT = '⏎  view      r  refresh      q/Esc  back';
@@ -59,8 +61,6 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
 
     /** @var list<DuplicateGroup> */
     private array $groups = [];
-    private bool $loading = true;
-    private ?string $error = null;
     private int $selectedIndex = 0;
     /** @var list<string> */
     private array $crumbs = [];
@@ -186,7 +186,7 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
             return [$this, Cmd::send(new NavigateBackMsg())];
         }
         if ($msg->type === KeyType::Char && $msg->rune === 'r') {
-            return [$this->reloading(), $this->fetchCmd()];
+            return $this->retryLoad();
         }
         if ($msg->type === KeyType::Enter) {
             return $this->openGroup();
@@ -383,26 +383,6 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
         return $next;
     }
 
-    // ---- error ---------------------------------------------------------
-
-    private function withError(string $reason): self
-    {
-        $next = clone $this;
-        $next->error = $reason;
-        $next->loading = false;
-
-        return $next;
-    }
-
-    private function reloading(): self
-    {
-        $next = clone $this;
-        $next->loading = true;
-        $next->error = null;
-
-        return $next;
-    }
-
     // ---- rendering -----------------------------------------------------
 
     private function body(): string
@@ -537,15 +517,5 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
     public function selectedIndex(): int
     {
         return $this->selectedIndex;
-    }
-
-    public function isLoading(): bool
-    {
-        return $this->loading;
-    }
-
-    public function error(): ?string
-    {
-        return $this->error;
     }
 }

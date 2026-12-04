@@ -75,7 +75,7 @@ final class InviteLinksScreen implements Model, Breadcrumbed, Themed, Loadable, 
     private const HINT = Help::BACK_DUAL . Help::ENTRY_GAP . '↑↓  navigate'
         . Help::ENTRY_GAP . 'c  create' . Help::ENTRY_GAP . Help::REVOKE;
     /** Failed-load hint: names only keys the error state arms [CON-44]; both back keys are armed there [S-screens-21]. */
-    private const ERROR_HINT = 'r  retry      q/Esc  back';
+    private const ERROR_HINT = Help::RETRY . Help::ENTRY_GAP . Help::BACK_DUAL;
 
     /**
      * [phlix-console-screens-006] Confirm word for the revoke gate — exactly

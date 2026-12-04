@@ -53,6 +53,8 @@ final class AdminMetricsScreen implements Breadcrumbed, Themed
     use ThemedScreen;
     use ResizesTo;
     use TranslatesAuthErrors;
+    use LoadState;
+    use RetriesFailedLoad;
 
     private const LOAD_FAILED = 'Could not load the metrics.';
     private const HINT = 'r  refresh      q/Esc  back';
@@ -64,8 +66,6 @@ final class AdminMetricsScreen implements Breadcrumbed, Themed
     private array $connections = [];
     /** @var list<RouteStat> */
     private array $routes = [];
-    private bool $loaded = false;
-    private ?string $error = null;
     /** @var list<string> */
     private array $crumbs = [];
 
@@ -122,7 +122,7 @@ final class AdminMetricsScreen implements Breadcrumbed, Themed
             return [$this, Cmd::send(new NavigateBackMsg())];
         }
         if ($msg->type === KeyType::Char && $msg->rune === 'r') {
-            return [$this->reloading(), $this->fetchCmd()];
+            return $this->retryLoad();
         }
 
         return [$this, null];
@@ -135,7 +135,7 @@ final class AdminMetricsScreen implements Breadcrumbed, Themed
         if ($this->error !== null) {
             return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  Press r to retry.";
         }
-        if (!$this->loaded) {
+        if ($this->loading) {
             return "\n  Loading metrics…";
         }
 
@@ -279,26 +279,7 @@ final class AdminMetricsScreen implements Breadcrumbed, Themed
         $next->history = $history;
         $next->connections = $connections;
         $next->routes = $routes;
-        $next->loaded = true;
-        $next->error = null;
-
-        return $next;
-    }
-
-    private function withError(string $error): self
-    {
-        $next = clone $this;
-        $next->error = $error;
-        $next->loaded = true;
-
-        return $next;
-    }
-
-    /** A copy back in the loading state (a manual `r` refetch). */
-    private function reloading(): self
-    {
-        $next = clone $this;
-        $next->loaded = false;
+        $next->loading = false;
         $next->error = null;
 
         return $next;
@@ -323,12 +304,7 @@ final class AdminMetricsScreen implements Breadcrumbed, Themed
 
     public function isLoaded(): bool
     {
-        return $this->loaded;
-    }
-
-    public function error(): ?string
-    {
-        return $this->error;
+        return !$this->loading;
     }
 
     public function snapshot(): ?MetricsSnapshot

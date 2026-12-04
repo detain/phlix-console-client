@@ -47,6 +47,8 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, Loadable, Shimm
     use ResizesTo;
     use SelectsPrevious;
     use TranslatesAuthErrors;
+    use LoadState;
+    use RetriesFailedLoad;
 
     private const LOAD_FAILED = 'Could not load the webhooks.';
     private const HINT = 'r  refresh      q/Esc  back';
@@ -61,8 +63,6 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, Loadable, Shimm
      */
     private array $webhooks = [];
     private int $selectedIndex = 0;
-    private bool $loading = true;
-    private ?string $error = null;
     /** @var list<string> */
     private array $crumbs = [];
 
@@ -134,7 +134,7 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, Loadable, Shimm
             return [$this, Cmd::send(new NavigateBackMsg())];
         }
         if ($msg->type === KeyType::Char && $msg->rune === 'r') {
-            return [$this->reloading(), $this->fetchCmd()];
+            return $this->retryLoad();
         }
         if ($msg->type === KeyType::Up || ($msg->type === KeyType::Char && $msg->rune === 'k')) {
             return $this->selectPrev();
@@ -162,26 +162,6 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, Loadable, Shimm
     {
         $next = clone $this;
         $next->selectedIndex = $index;
-
-        return $next;
-    }
-
-    // ---- error ---------------------------------------------------------
-
-    private function withError(string $reason): self
-    {
-        $next = clone $this;
-        $next->error = $reason;
-        $next->loading = false;
-
-        return $next;
-    }
-
-    private function reloading(): self
-    {
-        $next = clone $this;
-        $next->loading = true;
-        $next->error = null;
 
         return $next;
     }
@@ -282,15 +262,5 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, Loadable, Shimm
     public function selectedIndex(): int
     {
         return $this->selectedIndex;
-    }
-
-    public function isLoading(): bool
-    {
-        return $this->loading;
-    }
-
-    public function error(): ?string
-    {
-        return $this->error;
     }
 }

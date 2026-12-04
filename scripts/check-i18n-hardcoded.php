@@ -183,8 +183,6 @@ $ratchetKeeps = [
     ],
     'CollectionsScreen.php' => [
         'q/Esc  back      ↑↓  navigate      ⏎  open      d  delete      n  new' => 'reflection-pinned HINT/ERROR_HINT constants',
-        'r  retry      q/Esc  back' => 'reflection-pinned HINT/ERROR_HINT constants',
-        "\n\n  No collections yet." => 'state scaffold: loading/empty frame — catalog conversion is a follow-on wave [screens-032]',
     ],
     'ComposesHintBars.php' => [
         '↑↓  navigate' => 'trait hint segment (ComposesHintBars) — reflection-bound composed hint bars',
@@ -215,7 +213,6 @@ $ratchetKeeps = [
     'InviteLinksScreen.php' => [
         '↑↓  navigate' => 'help/error constants composed into the header bar by design',
         'c  create' => 'help/error constants composed into the header bar by design',
-        'r  retry      q/Esc  back' => 'help/error constants composed into the header bar by design',
         "\n\n  Loading invite links…\n\n" => 'state scaffold: loading/empty frame — catalog conversion is a follow-on wave [screens-032]',
         "\n\n  No invite links yet.\n" => 'state scaffold: loading/empty frame — catalog conversion is a follow-on wave [screens-032]',
         "\n\n  ⚠ REVOKE invite link '" => 'type-to-confirm prompt scaffold — multi-line confirm frames, catalog conversion is a follow-on wave [screens-032]',
@@ -259,8 +256,6 @@ $ratchetKeeps = [
     ],
     'PlaylistsScreen.php' => [
         'q/Esc  back      ↑↓  navigate      ⏎  open      d  delete      n  new' => 'reflection-pinned HINT/ERROR_HINT constants',
-        'r  retry      q/Esc  back' => 'reflection-pinned HINT/ERROR_HINT constants',
-        "\n\n  No playlists yet." => 'state scaffold: loading/empty frame — catalog conversion is a follow-on wave [screens-032]',
     ],
     'ServerScreen.php' => [
         'Enter a server URL.' => 'single-source law: ServerScreen::EMPTY_URL_ERROR pinned against Lang keys by TranslatorTest',

@@ -50,6 +50,7 @@ final class AdminWatchHistoryScreen implements Breadcrumbed, Themed, Loadable, S
     use ResizesTo;
     use SelectsPrevious;
     use TranslatesAuthErrors;
+    use LoadState;
 
     private const LOAD_FAILED = 'Could not load the watch history.';
     private const HINT = 'u  filter-user      r  refresh      q/Esc  back';
@@ -60,8 +61,6 @@ final class AdminWatchHistoryScreen implements Breadcrumbed, Themed, Loadable, S
     /** @var list<WatchHistoryEntry> */
     private array $entries = [];
     private int $selectedIndex = 0;
-    private bool $loading = true;
-    private ?string $error = null;
     /** @var list<string> */
     private array $crumbs = [];
 
@@ -179,15 +178,6 @@ final class AdminWatchHistoryScreen implements Breadcrumbed, Themed, Loadable, S
     }
 
     // ---- error ---------------------------------------------------------
-
-    private function withError(string $reason): self
-    {
-        $next = clone $this;
-        $next->error = $reason;
-        $next->loading = false;
-
-        return $next;
-    }
 
     private function reloading(): self
     {
@@ -329,16 +319,6 @@ final class AdminWatchHistoryScreen implements Breadcrumbed, Themed, Loadable, S
     public function selectedIndex(): int
     {
         return $this->selectedIndex;
-    }
-
-    public function isLoading(): bool
-    {
-        return $this->loading;
-    }
-
-    public function error(): ?string
-    {
-        return $this->error;
     }
 
     public function pageSize(): int

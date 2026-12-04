@@ -72,6 +72,13 @@ final class Help
      */
     public const REVOKE = 'r  revoke';
 
+    /**
+     * Canonical retry affordance — spelled as a constant so the failed-load
+     * bars (S-screens-45c) compose their hint from it instead of repeating a
+     * whole-line 'r  retry' advert across three screen sources.
+     */
+    public const RETRY = 'r  retry';
+
     private function __construct()
     {
     }

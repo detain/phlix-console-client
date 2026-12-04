@@ -650,6 +650,7 @@ return [
     'collections.delete_failed' => 'コレクションを削除できませんでした',
     'collections.unnamed' => '無名',
     'collections.loading' => 'コレクションを読み込み中…',
+    'collections.empty' => 'コレクションはまだありません。',
     // ---- Pending actions (S-screens-23d, finding screens-003) ---------------------------------------------------------------
     'pending.this_item' => 'この項目',
     'pending.item_one' => '1 項目',
@@ -720,6 +721,7 @@ return [
     'playlists.delete_failed' => 'プレイリストを削除できませんでした',
     'playlists.unnamed' => '無名',
     'playlists.loading' => 'プレイリストを読み込み中…',
+    'playlists.empty' => 'プレイリストはまだありません。',
     // ---- Server screens (S-screens-23d, finding screens-003) ----------------------------------------------------------------
     'server.url_prompt' => 'サーバー URL を入力してください。',
     'servers.remove_active_refused' => 'アクティブなサーバーは削除できません。',

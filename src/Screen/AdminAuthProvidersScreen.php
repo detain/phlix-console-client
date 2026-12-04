@@ -54,6 +54,7 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
     use ResizesTo;
     use SelectsPrevious;
     use TranslatesAuthErrors;
+    use LoadState;
     use HostsConfirmGate;
 
     private const LOAD_FAILED = 'Could not load the auth providers.';
@@ -69,10 +70,8 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
      */
     private array $providers = [];
     private int $selectedIndex = 0;
-    private bool $loading = true;
     /** A toggle (or its authoritative refetch) is in flight — `e` is gated. */
     private bool $toggling = false;
-    private ?string $error = null;
     /** @var list<string> */
     private array $crumbs = [];
 
@@ -430,11 +429,6 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
     public function selectedIndex(): int
     {
         return $this->selectedIndex;
-    }
-
-    public function isLoading(): bool
-    {
-        return $this->loading;
     }
 
     public function isToggling(): bool

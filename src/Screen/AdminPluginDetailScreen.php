@@ -69,6 +69,7 @@ final class AdminPluginDetailScreen implements Breadcrumbed, Themed, HostsTextIn
     use ThemedScreen;
     use ResizesTo;
     use TranslatesAuthErrors;
+    use BusyRotationStates;
 
     private const LOAD_FAILED = 'Could not load the plugin.';
     private const HINT = '↑↓  select      e/⏎  edit      r  refresh      q/Esc  back';
@@ -76,13 +77,8 @@ final class AdminPluginDetailScreen implements Breadcrumbed, Themed, HostsTextIn
     private const SECRET_MASK = '••••••';
 
     private ?PluginDetail $detail = null;
-    private bool $loaded = false;
-    private ?string $error = null;
 
     private int $selected = 0;
-
-    /** A fetch / action is in flight (input that mutates is ignored while busy). */
-    private bool $busy = false;
 
     /** The embedded edit form while the value input is open, else null. */
     private ?Form $editForm = null;
@@ -384,16 +380,6 @@ final class AdminPluginDetailScreen implements Breadcrumbed, Themed, HostsTextIn
         return $next;
     }
 
-    private function withError(string $error): self
-    {
-        $next = clone $this;
-        $next->error = $error;
-        $next->loaded = false;
-        $next->busy = false;
-
-        return $next;
-    }
-
     /** Enter the busy (in-flight) state. */
     private function working(): self
     {
@@ -583,11 +569,6 @@ final class AdminPluginDetailScreen implements Breadcrumbed, Themed, HostsTextIn
 
     // ---- accessors (for tests) ----------------------------------------
 
-    public function isLoaded(): bool
-    {
-        return $this->loaded;
-    }
-
     public function detail(): ?PluginDetail
     {
         return $this->detail;
@@ -599,19 +580,9 @@ final class AdminPluginDetailScreen implements Breadcrumbed, Themed, HostsTextIn
         return $this->fields();
     }
 
-    public function error(): ?string
-    {
-        return $this->error;
-    }
-
     public function selectedIndex(): int
     {
         return $this->selected;
-    }
-
-    public function isBusy(): bool
-    {
-        return $this->busy;
     }
 
     public function isEditing(): bool

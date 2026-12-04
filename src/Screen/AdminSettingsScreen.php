@@ -73,6 +73,7 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput,
     use ResizesTo;
     use ShimmeringScreen;
     use TranslatesAuthErrors;
+    use BusyRotationStates;
 
     private const LOAD_FAILED = 'Could not load the settings.';
     private const HINT = '↑↓  select      e/⏎  edit      r  refresh      q/Esc  back';
@@ -80,13 +81,8 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput,
 
     /** @var list<ServerSetting> */
     private array $settings = [];
-    private bool $loaded = false;
-    private ?string $error = null;
 
     private int $selected = 0;
-
-    /** A fetch / action is in flight (input that mutates is ignored while busy). */
-    private bool $busy = false;
 
     /** The embedded edit form while the value input is open, else null. */
     private ?Form $editForm = null;
@@ -369,16 +365,6 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput,
         return $next;
     }
 
-    private function withError(string $error): self
-    {
-        $next = clone $this;
-        $next->error = $error;
-        $next->loaded = false;
-        $next->busy = false;
-
-        return $next;
-    }
-
     /** Enter the busy (in-flight) state. */
     private function working(): self
     {
@@ -549,30 +535,15 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput,
         return !$this->loaded && $this->error === null;
     }
 
-    public function isLoaded(): bool
-    {
-        return $this->loaded;
-    }
-
     /** @return list<ServerSetting> */
     public function settingList(): array
     {
         return $this->settings;
     }
 
-    public function error(): ?string
-    {
-        return $this->error;
-    }
-
     public function selectedIndex(): int
     {
         return $this->selected;
-    }
-
-    public function isBusy(): bool
-    {
-        return $this->busy;
     }
 
     public function isEditing(): bool

@@ -22,6 +22,7 @@ use Phlix\Console\Msg\PlaylistCreatedMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\Help;
 use Phlix\Console\Ui\Skeleton;
 use Phlix\Console\Api\ApiClient;
 use SugarCraft\Core\Cmd;
@@ -55,7 +56,7 @@ final class CollectionsScreen implements Model, Teardownable, Breadcrumbed, Them
 
     private const HINT = 'q/Esc  back      ↑↓  navigate      ⏎  open      d  delete      n  new';
     /** Failed-load hint: names only keys the error state arms [CON-44]; both back keys are armed there [S-screens-21]. */
-    private const ERROR_HINT = 'r  retry      q/Esc  back';
+    private const ERROR_HINT = Help::RETRY . Help::ENTRY_GAP . Help::BACK_DUAL;
 
     /** @var list<MediaItem> */
     private array $items = [];
@@ -541,7 +542,7 @@ final class CollectionsScreen implements Model, Teardownable, Breadcrumbed, Them
         }
 
         if ($this->items === []) {
-            return "\n\n  No collections yet.";
+            return "\n\n  " . Lang::t('collections.empty');
         }
 
         // Show delete confirmation prompt if pending

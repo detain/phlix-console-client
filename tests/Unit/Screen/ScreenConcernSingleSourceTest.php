@@ -210,6 +210,34 @@ use RuntimeException;
  * history.empty). Measured rotations via the walker: error:3beed84b7ad0
  * 36 -> 23, isLoaded:4f7293604f52 24 -> 19, isLoading:397ff32d7077 5 -> 2,
  * withError:deec2cb39eeb 7 -> 2.
+ *
+ * [S-screens-45c, this leg]: the admin sweep adopted the same concerns.
+ * AdminDuplicatesScreen and AdminWebhooksScreen compose LoadState +
+ * RetriesFailedLoad (init()==fetchCmd(), so their r-arms call retryLoad());
+ * AdminWatchHistoryScreen and AdminAuthProvidersScreen compose LoadState but
+ * keep their local reloading/withError — WatchHistory's arm refetches with
+ * currentUserId() where init() passes null, and AuthProviders' copies also
+ * clear the toggling and pending states; the trait supplies props, isLoading
+ * and error either way. AdminDashboardScreen and AdminMetricsScreen adopted
+ * both traits with the $loaded-polarity flip, joining isLoaded:b96095d5f5b3
+ * 5 -> 7; their blessed handleKey pair rotated with it (both legs now return
+ * retryLoad()) — ebe97b2a3954 out, e784ac115b0d in, same two members. The
+ * five gate-less busy screens (Dlna, Filesystem, PluginDetail, Settings,
+ * Transcoding) host the new src/Screen/BusyRotationStates.php concern, which
+ * takes their verbatim withError/isLoaded/isBusy/error rotation bodies:
+ * withError:5a4c9bf589c3 and the two reloading cohorts left the map,
+ * error:3beed84b7ad0 23 -> 15, isBusy 12 -> 9, isLoaded:4f7293604f52 19 -> 14
+ * (the trait is the one site for each; working/idle/refresh cadences stay
+ * host-local at their pins, AdminSettingsScreen keeps its isLoading
+ * 397ff32d7077 skeleton predicate). isLoading:0b9adf92891c 7 -> 3: only the
+ * FederationShares/InviteLinks/SharedWithMe hub trio keeps the canonical
+ * accessor, its LoadState adoption is S-cu-006 territory. The Backup/Users
+ * pairs hold at their pin of 2 per the 18b law. The ERROR_HINT trio
+ * (Collections, Playlists, InviteLinks) now composes from Help::RETRY +
+ * Help::ENTRY_GAP + Help::BACK_DUAL — one literal home, byte-identical bars —
+ * and the last two [screens-032] state-scaffold keeps in scope (collections.
+ * empty, playlists.empty) moved into the 7-locale catalog. Re-pinned from
+ * this tree's measured walker red.
  */
 final class ScreenConcernSingleSourceTest extends TestCase
 {
@@ -254,14 +282,14 @@ final class ScreenConcernSingleSourceTest extends TestCase
         'crumbLabel:d5115694604e' => 3,
         'editingKey:c8c0a39d4bcf' => 2,
         'entries:3e32494a5a8d' => 2,
-        'error:3beed84b7ad0' => 23,
+        'error:3beed84b7ad0' => 15,
         'executeCreate:d7a7572c7106' => 2,
         'fetchAhead:fee10b3c9dfb' => 4,
         'formError:dec963054647' => 2,
         'grid:fb0b34ba4cae' => 5,
         'handleCreateKey:f7fbd0067500' => 2,
         'handleKey:4f45b9e8b740' => 3,
-        'handleKey:ebe97b2a3954' => 2,
+        'handleKey:e784ac115b0d' => 2,
         'hasHero:1152db42ad5e' => 2,
         'heroPlaceholder:24a38261873b' => 2,
         'humanBytes:c7e662758ab8' => 3,
@@ -277,16 +305,16 @@ final class ScreenConcernSingleSourceTest extends TestCase
         'init:e23ef3404b86' => 2,
         'initialWindowEnd:a846b8a5acdf' => 4,
         'inputWidth:26a080404feb' => 2,
-        'isBusy:6ac4254d769d' => 12,
+        'isBusy:6ac4254d769d' => 9,
         'isCreating:b364a5cd3ed2' => 2,
         'isEditing:4b72f14022a8' => 2,
         'isEditing:7de7a84db62b' => 2,
         'isEditingText:90427f1d6794' => 2,
         'isEditingText:cabd08374f49' => 2,
         'isFiltering:3cc4fdab72f6' => 2,
-        'isLoaded:4f7293604f52' => 19,
-        'isLoaded:b96095d5f5b3' => 5,
-        'isLoading:0b9adf92891c' => 7,
+        'isLoaded:4f7293604f52' => 14,
+        'isLoaded:b96095d5f5b3' => 7,
+        'isLoading:0b9adf92891c' => 3,
         'isLoading:397ff32d7077' => 2,
         'isRetryKey:b35fb0a5e491' => 2,
         'items:149b6d301cf3' => 9,
@@ -303,8 +331,6 @@ final class ScreenConcernSingleSourceTest extends TestCase
         'pollEpoch:ee834455d131' => 2,
         'query:ccb55d034c21' => 2,
         'refresh:0e361c8648b5' => 3,
-        'reloading:89ed05df1dd9' => 2,
-        'reloading:a31ea43d3271' => 3,
         'requestedRange:02831091fb7c' => 2,
         'requestedRange:8c0d5e47472b' => 2,
         'resizedForm:7abcfadcefff' => 2,
@@ -324,10 +350,7 @@ final class ScreenConcernSingleSourceTest extends TestCase
         'viewportRows:9330f2634e3d' => 5,
         'viewportRows:ce5064a54ecb' => 6,
         'withCrumbs:1c62c2ce3e24' => 50,
-        'withError:5a4c9bf589c3' => 5,
         'withError:8d3aaa6a1ae5' => 2,
-        'withError:deec2cb39eeb' => 2,
-        'withError:ea1ba9d4d04a' => 3,
         'withGrid:618a99b61c5d' => 4,
         'withHero:ced471cbb73c' => 2,
         'withPendingCreate:bf67159b0e16' => 2,

@@ -650,6 +650,7 @@ return [
     'collections.delete_failed' => 'Could not delete the collection',
     'collections.unnamed' => 'Unnamed',
     'collections.loading' => 'Loading collections…',
+    'collections.empty' => 'No collections yet.',
     // ---- Pending actions (S-screens-23d, finding screens-003) ---------------------------------------------------------------
     'pending.this_item' => 'this item',
     'pending.item_one' => '1 item',
@@ -720,6 +721,7 @@ return [
     'playlists.delete_failed' => 'Could not delete the playlist',
     'playlists.unnamed' => 'Unnamed',
     'playlists.loading' => 'Loading playlists…',
+    'playlists.empty' => 'No playlists yet.',
     // ---- Server screens (S-screens-23d, finding screens-003) ----------------------------------------------------------------
     'server.url_prompt' => 'Enter a server URL.',
     'servers.remove_active_refused' => 'Cannot remove the active server.',

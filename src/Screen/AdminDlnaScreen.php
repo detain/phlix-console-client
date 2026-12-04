@@ -52,15 +52,11 @@ final class AdminDlnaScreen implements Breadcrumbed, Themed
     use ThemedScreen;
     use ResizesTo;
     use TranslatesAuthErrors;
+    use BusyRotationStates;
 
     private const LOAD_FAILED = 'Could not load the DLNA server status.';
 
     private ?DlnaServerStatus $status = null;
-    private bool $loaded = false;
-    private ?string $error = null;
-
-    /** A fetch / action is in flight (input that mutates is ignored while busy). */
-    private bool $busy = false;
 
     /** @var list<string> */
     private array $crumbs = [];
@@ -214,16 +210,6 @@ final class AdminDlnaScreen implements Breadcrumbed, Themed
         return $next;
     }
 
-    private function withError(string $error): self
-    {
-        $next = clone $this;
-        $next->error = $error;
-        $next->loaded = false;
-        $next->busy = false;
-
-        return $next;
-    }
-
     /** Enter the busy (in-flight) state. */
     private function working(): self
     {
@@ -317,23 +303,8 @@ final class AdminDlnaScreen implements Breadcrumbed, Themed
 
     // ---- accessors (for tests) ----------------------------------------
 
-    public function isLoaded(): bool
-    {
-        return $this->loaded;
-    }
-
     public function status(): ?DlnaServerStatus
     {
         return $this->status;
-    }
-
-    public function error(): ?string
-    {
-        return $this->error;
-    }
-
-    public function isBusy(): bool
-    {
-        return $this->busy;
     }
 }

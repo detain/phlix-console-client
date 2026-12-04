@@ -650,6 +650,7 @@ return [
     'collections.delete_failed' => 'Impossibile eliminare la collezione',
     'collections.unnamed' => 'Senza nome',
     'collections.loading' => 'Caricamento collezioni…',
+    'collections.empty' => 'Nessuna collezione ancora.',
     // ---- Pending actions (S-screens-23d, finding screens-003) ---------------------------------------------------------------
     'pending.this_item' => 'questo elemento',
     'pending.item_one' => '1 elemento',
@@ -720,6 +721,7 @@ return [
     'playlists.delete_failed' => 'Impossibile eliminare la playlist',
     'playlists.unnamed' => 'Senza nome',
     'playlists.loading' => 'Caricamento playlist…',
+    'playlists.empty' => 'Nessuna playlist ancora.',
     // ---- Server screens (S-screens-23d, finding screens-003) ----------------------------------------------------------------
     'server.url_prompt' => 'Inserisci un URL del server.',
     'servers.remove_active_refused' => 'Impossibile rimuovere il server attivo.',

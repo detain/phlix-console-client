@@ -47,6 +47,7 @@ final class AdminTranscodingScreen implements Breadcrumbed, Themed
     use ThemedScreen;
     use ResizesTo;
     use TranslatesAuthErrors;
+    use BusyRotationStates;
 
     private const LOAD_FAILED = 'Could not load the transcoding settings.';
     private const HINT = '↑↓  select      e/⏎  edit tone-mapping      r  refresh      q/Esc  back';
@@ -55,17 +56,12 @@ final class AdminTranscodingScreen implements Breadcrumbed, Themed
 
     private ?TranscodingAccelerators $accelerators = null;
     private ?ToneMappingSettings $toneMapping = null;
-    private bool $loaded = false;
-    private ?string $error = null;
 
     /** 0 = tone-mapping, 1 = accelerators */
     private int $selected = 0;
 
     /** @var list<string> */
     private array $crumbs = [];
-
-    /** A fetch / action is in flight. */
-    private bool $busy = false;
 
     /** The embedded edit form while tone-mapping input is open, else null. */
     private ?Form $editForm = null;
@@ -300,16 +296,6 @@ final class AdminTranscodingScreen implements Breadcrumbed, Themed
         $next->loaded = true;
         $next->busy = false;
         $next->error = null;
-
-        return $next;
-    }
-
-    private function withError(string $error): self
-    {
-        $next = clone $this;
-        $next->error = $error;
-        $next->loaded = false;
-        $next->busy = false;
 
         return $next;
     }

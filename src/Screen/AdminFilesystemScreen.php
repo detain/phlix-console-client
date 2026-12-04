@@ -77,22 +77,13 @@ final class AdminFilesystemScreen implements Breadcrumbed, Themed
     use ThemedScreen;
     use ResizesTo;
     use TranslatesAuthErrors;
+    use BusyRotationStates;
 
     private const LIST_FAILED = 'Could not load the filesystem.';
     private const HINT = '↑↓  select      ⏎  enter dir      ←  parent      r  refresh      q/Esc  back';
 
     /** @var list<array{name:string,path:string,type:string,size:int,modified:string}> */
     private array $entries = [];
-    private bool $loaded = false;
-    /**
-     * A directory fetch this screen dispatched is in flight. Set by the
-     * navigations that change the path (Enter/←) and by the `r` refetch;
-     * released when a response for the shown path resolves either way. Enter
-     * and ← are ignored while it is set (the response-side supersede in
-     * update() is the second layer for responses that outlive their dispatch).
-     */
-    private bool $busy = false;
-    private ?string $error = null;
     private string $currentPath = '/';
     /** @var list<string> */
     private array $pathHistory = [];
@@ -357,22 +348,6 @@ final class AdminFilesystemScreen implements Breadcrumbed, Themed
         return $next;
     }
 
-    /**
-     * A failed fetch is NOT a loaded view: loaded stays false so the body
-     * renders the error with the retry hint and Enter cannot act on a hidden
-     * list. The busy flag releases so `r` (and ← back through the history) can
-     * fire; a straggler response for the shown path can still land afterwards.
-     */
-    private function withError(string $error): self
-    {
-        $next = clone $this;
-        $next->error = $error;
-        $next->loaded = false;
-        $next->busy = false;
-
-        return $next;
-    }
-
     /** A copy back in the loading state (a manual `r` refetch). */
     private function reloading(): self
     {
@@ -413,23 +388,6 @@ final class AdminFilesystemScreen implements Breadcrumbed, Themed
         $next->crumbs = $trail;
 
         return $next;
-    }
-
-    // ---- accessors (for tests) ----------------------------------------
-
-    public function isLoaded(): bool
-    {
-        return $this->loaded;
-    }
-
-    public function isBusy(): bool
-    {
-        return $this->busy;
-    }
-
-    public function error(): ?string
-    {
-        return $this->error;
     }
 
     public function selectedIndex(): int

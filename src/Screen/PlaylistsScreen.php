@@ -22,6 +22,7 @@ use Phlix\Console\Msg\PlaylistsLoadedMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\Help;
 use Phlix\Console\Ui\Skeleton;
 use Phlix\Console\Api\ApiClient;
 use SugarCraft\Core\Cmd;
@@ -54,7 +55,7 @@ final class PlaylistsScreen implements Model, Teardownable, Breadcrumbed, Themed
 
     private const HINT = 'q/Esc  back      ↑↓  navigate      ⏎  open      d  delete      n  new';
     /** Failed-load hint: names only keys the error state arms [CON-44]. */
-    private const ERROR_HINT = 'r  retry      q/Esc  back';
+    private const ERROR_HINT = Help::RETRY . Help::ENTRY_GAP . Help::BACK_DUAL;
 
     /** @var list<MediaItem> */
     private array $items = [];
@@ -530,7 +531,7 @@ final class PlaylistsScreen implements Model, Teardownable, Breadcrumbed, Themed
         }
 
         if ($this->items === []) {
-            return "\n\n  No playlists yet.";
+            return "\n\n  " . Lang::t('playlists.empty');
         }
 
         // Show delete confirmation prompt if pending
