@@ -32,6 +32,8 @@ final readonly class MediaQuery
         public ?int $yearTo = null,
         public array $ratings = [],
         public array $actors = [],
+        /** @var list<string> media types to keep (server-validated against ItemRepository::TYPES) */
+        public array $types = [],
         public ?string $match = null,
         public int $limit = 50,
         public int $offset = 0,
@@ -62,6 +64,7 @@ final readonly class MediaQuery
             yearTo: $this->yearTo,
             ratings: $this->ratings,
             actors: $this->actors,
+            types: $this->types,
             match: $this->match,
             limit: $this->limit,
             offset: $offset,
@@ -82,6 +85,7 @@ final readonly class MediaQuery
             yearTo: $this->yearTo,
             ratings: $this->ratings,
             actors: $this->actors,
+            types: $this->types,
             match: $this->match,
             limit: $limit,
             offset: $this->offset,
@@ -120,6 +124,7 @@ final readonly class MediaQuery
             'yearTo' => $this->yearTo,
             'ratings' => $this->ratings,
             'actors' => $this->actors,
+            'types' => $this->types,
             'match' => $this->match,
         ], arg_separator: '&');
     }
@@ -163,6 +168,9 @@ final readonly class MediaQuery
         }
         if ($this->actors !== []) {
             $params['actors'] = $this->actors;
+        }
+        if ($this->types !== []) {
+            $params['types'] = $this->types;
         }
         if ($this->match !== null) {
             $params['match'] = $this->match;

@@ -35,6 +35,7 @@ use SugarCraft\Image\Mosaic;
 final class SearchScreenTest extends TestCase
 {
     private ?SocketServer $socket = null;
+    private ?FakeTransport $lastTransport = null;
 
     protected function tearDown(): void
     {
@@ -876,6 +877,7 @@ final class SearchScreenTest extends TestCase
 
     private function screenWith(FakeTransport $transport, ?PosterLoader $posters = null, string $base = 'https://srv'): SearchScreen
     {
+        $this->lastTransport = $transport;
         $api = new ApiClient($base, $transport);
 
         return new SearchScreen(
@@ -885,6 +887,14 @@ final class SearchScreenTest extends TestCase
             cols: 120,
             rows: 40,
         );
+    }
+
+    /** The URL of the most recent request the tracked screen's transport saw. */
+    private function lastUrl(): string
+    {
+        self::assertNotNull($this->lastTransport, 'tests asserting URLs must build the screen via screenWith');
+
+        return $this->lastTransport->lastRequest()['url'];
     }
 
     /**
@@ -1093,5 +1103,190 @@ final class SearchScreenTest extends TestCase
         }
 
         self::assertStringContainsString('Keine Ergebnisse für "zzzz"', $view, 'the quoted query rides the translated sentence');
+    }
+
+    /**
+     * [S-console-once-22] A text-only search rides the richer fulltext endpoint
+     * /api/v1/media/search (q + library-wide total), not the browse LIKE path.
+     */
+    public function testTextOnlySearchHitsTheRichSearchEndpoint(): void
+    {
+        $transport = (new FakeTransport())->json(200, [
+            'items' => [['id' => '7', 'name' => 'The Matrix', 'type' => 'movie']],
+            'query' => 'matrix',
+            'total' => 200,
+        ]);
+
+        $screen = $this->runSearchOn($transport, 'matrix');
+
+        $url = $transport->lastRequest()['url'];
+        self::assertStringContainsString('/api/v1/media/search', $url, 'free-text search uses the dedicated search route');
+        self::assertStringContainsString('q=matrix', $url);
+        self::assertStringContainsString('limit=50', $url);
+        self::assertSame(200, $screen->grid()->total(), 'the library-wide fulltext count drives the grid total');
+    }
+
+    /**
+     * [S-console-once-22] The FilterBar is composed into the screen: Tab enters
+     * the filter fields, and a sort selection re-issues the request through the
+     * browse endpoint carrying the facet params (the server ignores facets on
+     * /media/search, so facet queries must ride GET /api/v1/media).
+     */
+    public function testComposedFilterBarDrivesTheBrowseLegWithFacetParams(): void
+    {
+        $screen = $this->runSearch('matrix', 3);
+
+        [$screen, $cmd] = $screen->update(new KeyMsg(KeyType::Tab));
+        self::assertNull($cmd, 'entering the filter fields must not fetch');
+        self::assertTrue($screen->isFiltering());
+        self::assertInstanceOf(\Phlix\Console\Ui\FilterBar::class, $screen->filterBar());
+
+        [$screen, $cmd] = $screen->update(new KeyMsg(KeyType::Tab));
+        self::assertNull($cmd, 'Tab into SORT must not fetch by itself');
+
+        [$screen, $cmd] = $screen->update(new KeyMsg(KeyType::Right));
+        self::assertNotNull($cmd, 'a sort change re-applies the search');
+        $loaded = $this->runCmd($cmd);
+        self::assertInstanceOf(MediaRangeLoadedMsg::class, $loaded);
+
+        $url = $this->lastUrl();
+        self::assertStringContainsString('/api/v1/media?', $url, 'a facet query rides the browse endpoint');
+        self::assertStringNotContainsString('/api/v1/media/search', $url);
+        self::assertStringContainsString('search=matrix', $url);
+        self::assertStringContainsString('sort=', $url, 'the chosen sort rides the wire');
+    }
+
+    /**
+     * [S-console-once-22] Screen-level TYPE chip (FilterBar carries no type
+     * control): cycling it serializes types[] into the browse request.
+     */
+    public function testTypeChipSerializesTypesParam(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->pageResponse(0, 3, 3, 50))
+            ->json(200, ['genres' => ['Action']]);
+
+        $screen = $this->runSearchOn($transport, 'matrix');
+
+        // Enter the fields, then Tab through SORT → ORDER → (wrap) → TYPE.
+        foreach ([1, 2, 3, 4] as $step) {
+            [$screen, $cmd] = $screen->update(new KeyMsg(KeyType::Tab));
+            if ($step === 4) {
+                self::assertNotNull($cmd, 'entering TYPE fetches the genre facets once');
+                $msg = $this->runCmd($cmd);
+                self::assertInstanceOf(\Phlix\Console\Msg\FacetsLoadedMsg::class, $msg);
+                $screen = $screen->update($msg)[0];
+            } else {
+                self::assertNull($cmd, "field cycling (step {$step}) must not fetch");
+            }
+        }
+
+        [$screen, $cmd] = $screen->update(new KeyMsg(KeyType::Right));
+        self::assertNotNull($cmd);
+        $this->runCmd($cmd);
+
+        self::assertSame('movie', $screen->typeValue(), 'the first cycle lands on movie');
+        $url = $this->lastUrl();
+        self::assertStringContainsString('/api/v1/media?', $url);
+        self::assertStringContainsString('types%5B0%5D=movie', $url, 'the type filter serializes as a list');
+        self::assertStringContainsString('search=matrix', $url, 'the typed query rides along into the facet leg');
+    }
+
+    /**
+     * [S-console-once-22] The MediaQuery::$match surface was dead (finding
+     * console-once-059): the MATCH chip must serialize it the moment the UI
+     * sets it.
+     */
+    public function testMatchChipSerializesMatchParam(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->pageResponse(0, 3, 3, 50))
+            ->json(200, ['genres' => ['Action']]);
+
+        $screen = $this->runSearchOn($transport, 'matrix');
+
+        [$screen, $cmd] = $screen->update(new KeyMsg(KeyType::Tab)); // enter fields
+        [$screen, $cmd] = $screen->update(new KeyMsg(KeyType::Tab)); // SORT
+        [$screen, $cmd] = $screen->update(new KeyMsg(KeyType::Tab)); // ORDER
+        [$screen, $cmd] = $screen->update(new KeyMsg(KeyType::Tab)); // TYPE (+ facets cmd)
+        $msg = $this->runCmd($cmd);
+        $screen = $screen->update($msg)[0];
+        [$screen, $cmd] = $screen->update(new KeyMsg(KeyType::Right)); // type = movie
+        $this->runCmd($cmd);
+        [$screen, $cmd] = $screen->update(new KeyMsg(KeyType::Tab)); // MATCH
+        self::assertNull($cmd, 'Tab into MATCH must not fetch by itself');
+
+        [$screen, $cmd] = $screen->update(new KeyMsg(KeyType::Right));
+        self::assertNotNull($cmd, 'a match change re-applies the search');
+        $this->runCmd($cmd);
+
+        self::assertSame('matched', $screen->matchValue(), 'the first cycle lands on matched');
+        $url = $this->lastUrl();
+        self::assertStringContainsString('match=matched', $url, 'the match filter serializes the moment the UI sets it');
+        self::assertStringContainsString('types%5B0%5D=movie', $url, 'the earlier type choice persists across fields');
+    }
+
+    /**
+     * [S-console-once-22] Escape leaves the filter fields WITHOUT discarding
+     * the applied filters or the loaded grid; it must not navigate back.
+     */
+    public function testEscapeExitsFilterModeKeepingResultsAndFilters(): void
+    {
+        // Two pages queued: the first search plus the facet re-apply — the
+        // re-apply genuinely replaces the grid, and it comes back full.
+        $transport = (new FakeTransport())
+            ->json(200, $this->pageResponse(0, 3, 3, 50))
+            ->json(200, $this->pageResponse(0, 3, 3, 50));
+        $screen = $this->runSearchOn($transport, 'matrix');
+
+        [$screen, $cmd] = $screen->update(new KeyMsg(KeyType::Tab));
+        [$screen, $cmd] = $screen->update(new KeyMsg(KeyType::Tab));
+        [$screen, $cmd] = $screen->update(new KeyMsg(KeyType::Right)); // sort set
+        $msg = $this->runCmd($cmd);
+        $screen = $screen->update($msg)[0];
+
+        [$screen, $cmd] = $screen->update(new KeyMsg(KeyType::Escape));
+        self::assertNull($cmd, 'leaving filter mode must not send NavigateBackMsg');
+        self::assertFalse($screen->isFiltering());
+        self::assertSame(3, $screen->grid()->total(), 'the loaded grid survives the mode exit');
+        self::assertNotNull($screen->query()->sort, 'applied facets persist after Escape');
+
+        [$screen, $cmd] = $screen->update(new KeyMsg(KeyType::Escape));
+        self::assertInstanceOf(NavigateBackMsg::class, $this->runCmd($cmd), 'the second Escape navigates back');
+    }
+
+    /**
+     * [S-console-once-22] With every facet cleared the next fetch rides the
+     * rich endpoint again.
+     */
+    public function testClearingFacetsReturnsToTheRichEndpoint(): void
+    {
+        $screen = $this->runSearch('matrix', 3);
+
+        [$screen, $cmd] = $screen->update(new KeyMsg(KeyType::Tab)); // enter fields
+        [$screen, $cmd] = $screen->update(new KeyMsg(KeyType::Tab)); // SORT
+        [$screen, $cmd] = $screen->update(new KeyMsg(KeyType::Right)); // sort → name (browse leg)
+        $this->runCmd($cmd);
+        self::assertStringContainsString('sort=', $this->lastUrl());
+
+        [$screen, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'c')); // clear facets
+        self::assertNotNull($cmd, 'clearing re-applies the search');
+        $this->runCmd($cmd);
+
+        self::assertStringContainsString('/api/v1/media/search', $this->lastUrl(), 'a text-only re-query rides the fulltext route');
+        self::assertNull($screen->query()->sort);
+    }
+
+    /**
+     * Direct wire pin for the two dead-surface fields: match AND types must
+     * both reach toParams when set (finding console-once-059 resolution leg).
+     */
+    public function testMatchAndTypesSerializeWhenSetByTheUi(): void
+    {
+        $query = new \Phlix\Console\Api\MediaQuery(topLevel: true, types: ['movie'], match: 'unmatched', search: 'matrix');
+
+        $params = $query->toParams();
+        self::assertSame(['movie'], $params['types']);
+        self::assertSame('unmatched', $params['match']);
     }
 }

@@ -504,6 +504,21 @@ final class ApiClient
     }
 
     /**
+     * Server-side fulltext search across every library: GET /api/v1/media/search.
+     * The wire reads only q and limit and answers {items, query, total}; the
+     * total is the library-wide match count (ranked by relevance), not the
+     * size of the returned page. Facet filtering is not this endpoint's
+     * vocabulary — it rides the browse params of {@see media()}.
+     *
+     * @return PromiseInterface<MediaPage>
+     */
+    public function mediaSearch(string $q, int $limit = 50): PromiseInterface
+    {
+        return $this->authed('GET', '/api/v1/media/search', ['q' => $q, 'limit' => $limit])
+            ->then(static fn (array $data): MediaPage => MediaPage::fromArray(self::hoistUserData($data)));
+    }
+
+    /**
      * The A–Z jump index for the same filters as {@see media()} (paging is
      * ignored server-side). Drives the LetterRail.
      *

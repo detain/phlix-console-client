@@ -145,6 +145,14 @@ return [
     'filter.order_asc' => '昇順',
     'filter.order_desc' => '降順',
     'filter.genre_label' => 'ジャンル：',
+    'filter.type_label' => '種類：',
+    'filter.type_all' => 'すべて',
+    'filter.type_movie' => '映画',
+    'filter.type_series' => 'シリーズ',
+    'filter.match_label' => '一致：',
+    'filter.match_all' => 'すべて',
+    'filter.match_matched' => '一致',
+    'filter.match_unmatched' => '不一致',
 
     // ---- SearchScreen ----------------------------------------------
     'search.no_results_for' => '{query} の結果はありません',

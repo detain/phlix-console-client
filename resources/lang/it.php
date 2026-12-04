@@ -145,6 +145,14 @@ return [
     'filter.order_asc' => 'asc',
     'filter.order_desc' => 'desc',
     'filter.genre_label' => 'Generi: ',
+    'filter.type_label' => 'Tipo: ',
+    'filter.type_all' => 'tutti',
+    'filter.type_movie' => 'film',
+    'filter.type_series' => 'serie',
+    'filter.match_label' => 'Corrispondenza: ',
+    'filter.match_all' => 'tutte',
+    'filter.match_matched' => 'trovate',
+    'filter.match_unmatched' => 'non trovate',
 
     // ---- SearchScreen ----------------------------------------------
     'search.no_results_for' => 'Nessun risultato per "{query}"',

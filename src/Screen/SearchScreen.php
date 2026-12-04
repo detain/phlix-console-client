@@ -10,10 +10,12 @@ declare(strict_types=1);
 namespace Phlix\Console\Screen;
 
 use Phlix\Console\Api\AuthError;
+use Phlix\Console\Api\Dto\MediaPage;
 use Phlix\Console\Api\MediaQuery;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Media\PosterCardFactory;
 use Phlix\Console\Media\PosterLoader;
+use Phlix\Console\Msg\FacetsLoadedMsg;
 use Phlix\Console\Msg\GridPosterLoadedMsg;
 use Phlix\Console\Msg\LibraryFailedMsg;
 use Phlix\Console\Msg\MediaRangeLoadedMsg;
@@ -25,6 +27,7 @@ use Phlix\Console\Store\MediaRange;
 use Phlix\Console\Store\MediaStore;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\DisplayCells;
+use Phlix\Console\Ui\FilterBar;
 use Phlix\Console\Ui\Skeleton;
 use Phlix\Console\Ui\Truncate;
 use SugarCraft\Core\Cmd;
@@ -65,12 +68,35 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
     private const SEARCH_DEBOUNCE = 0.3;
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const HINT = 'type to search      ↑↓←→  move      ⏎  open      Esc  back';
+    private const FILTER_HINT = 'type to search      Tab  field      ←→  change      c  clear      Esc  done';
+    /** @var list<string> the TYPE chip's cycle: the empty string means "no type filter" */
+    private const TYPE_CYCLE = ['', 'movie', 'series'];
+    /** @var list<string|null> the MATCH chip's cycle: null means "no metadata filter" */
+    private const MATCH_CYCLE = [null, 'matched', 'unmatched'];
+    // The Tab cycle inside filter mode: the FilterBar's own controls
+    // (search/sort/order/genre) first, then the two screen-level chips.
+    private const CHIP_NONE = 0;
+    private const CHIP_TYPE = 1;
+    private const CHIP_MATCH = 2;
 
     private string $searchText = '';
     private MediaQuery $query;
     private PosterGrid $grid;
     private bool $loaded = false;
     private bool $hasSearched = false;
+    /**
+     * The shared filter instrument [phlix-console-once-029] — search text,
+     * sort, order and the genre chips; the screen mirrors its typed text in
+     * (grapheme-safe editing stays screen-side) and renders the bar while
+     * filtering. Rebuilt, never mutated, exactly like the screen itself.
+     */
+    private FilterBar $bar;
+    private bool $filtering = false;
+    private int $chipField = self::CHIP_NONE;
+    private string $type = '';
+    /** @var ?string the metadata-filter value the server understands: matched|unmatched */
+    private ?string $match = null;
+    private bool $facetsFetched = false;
     /**
      * The whole poster-grid ownership protocol — query generation, the dedup
      * window, its rewind target, the failed-window retry park, and the poster
@@ -92,7 +118,8 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
         private int $cols = 80,
         private int $rows = 24,
     ) {
-        $this->query = new MediaQuery(topLevel: true, limit: self::PAGE_LIMIT);
+        $this->bar = FilterBar::new();
+        $this->query = $this->buildQuery();
         $this->grid = GridSweep::newGrid()->withViewport(GridSweep::fitCols($cols), GridSweep::fitRows($rows));
         $this->sweep = GridSweep::start();
     }
@@ -138,6 +165,15 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
 
             return $this->onFailed($msg);
         }
+        if ($msg instanceof FacetsLoadedMsg) {
+            // Genres arrived for the filter bar; a superseded generation's
+            // facets are stale only in the sense that nobody asked any more.
+            if (!$this->sweep->isCurrent($msg->generation)) {
+                return [$this, null];
+            }
+
+            return [$this->withFacets($msg->facets), null];
+        }
 
         return [$this, null];
     }
@@ -153,30 +189,35 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
         $label = Lang::t('filter.search_label');
         $query = Truncate::withEllipsis($this->searchText, $this->cols - 4 - Width::string($label) - 1);
         $inputLine = $label . $query . '▏';
+        // While filtering, the composed bar (plus the two screen-level chips)
+        // rides its own line under the input [phlix-console-once-029]; the
+        // width law says render(cols-2) keeps it inside the cols-4 panel.
+        $filter = $this->filtering ? "\n" . $this->filterLine() : '';
+        $hint = $this->filtering ? self::FILTER_HINT : self::HINT;
 
         if ($this->error !== null) {
             // Same law for the wire reason (capped at 160 cells upstream, still
             // wider than a 40-col panel): 2-space indent, budget cols - 6.
             // The retry arm is published right under it [review console__screens-019].
-            $body = $inputLine . "\n\n  " . Truncate::withEllipsis($this->error, $this->cols - 6)
+            $body = $inputLine . $filter . "\n\n  " . Truncate::withEllipsis($this->error, $this->cols - 6)
                 . "\n  Press r to retry.";
 
-            return Chrome::frame('Search', $body, self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+            return Chrome::frame('Search', $body, $hint, $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
         if (!$this->hasSearched) {
-            $body = $inputLine . "\n\n  Type to search across your libraries.";
+            $body = $inputLine . $filter . "\n\n  Type to search across your libraries.";
 
-            return Chrome::frame('Search', $body, self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+            return Chrome::frame('Search', $body, $hint, $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
         if (!$this->loaded) {
             // A query is in flight: keep the live input + "Searching…" lines, but
             // show a shimmer skeleton (animated by the App's gated shimmer tick via
             // $this->shimmerPhase) where the results grid will land.
-            $body = $inputLine . "\n" . 'Searching…' . "\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 2), $this->shimmerPhase(), $this->theme());
+            $body = $inputLine . $filter . "\n" . 'Searching…' . "\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 2), $this->shimmerPhase(), $this->theme());
 
-            return Chrome::frame('Search', $body, self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+            return Chrome::frame('Search', $body, $hint, $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
         $total = $this->grid->total();
@@ -201,15 +242,40 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
             $count = Truncate::withEllipsis($count . '   ·   ' . $note, $this->cols - 4);
         }
 
-        $body = $inputLine . "\n" . $count . "\n" . $this->grid->render(true);
+        $body = $inputLine . $filter . "\n" . $count . "\n" . $this->grid->render(true);
 
-        return Chrome::frame('Search', $body, self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame('Search', $body, $hint, $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     // ---- input ---------------------------------------------------------
 
     /** @return array{self, ?\Closure} */
     private function handleKey(KeyMsg $msg): array
+    {
+        // Filter mode owns the keyboard [phlix-console-once-029]: the composed
+        // bar and the two screen chips get first claim; with search focus the
+        // standard editing/movement protocol still runs verbatim.
+        if ($this->filtering) {
+            return $this->handleFilterKey($msg);
+        }
+        if ($msg->type === KeyType::Tab && !$msg->ctrl && !$msg->alt) {
+            $next = clone $this;
+            $next->filtering = true;
+
+            return [$next, null]; // entering filter mode never fetches
+        }
+
+        return $this->handleStandardKey($msg);
+    }
+
+    /**
+     * The pre-existing input protocol: Escape leaves the screen, 'r' retries,
+     * Enter opens, text edits with grapheme-safe backspace, arrows move the
+     * grid.
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function handleStandardKey(KeyMsg $msg): array
     {
         if ($msg->type === KeyType::Escape) {
             return [$this, Cmd::send(new NavigateBackMsg())];
@@ -273,6 +339,172 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
     }
 
     /**
+     * Keys while filtering: Tab/Shift+Tab cycle SEARCH → SORT → ORDER →
+     * [GENRE] → TYPE → MATCH → exit; ←→/Space/Enter change the focused control
+     * (FilterBar's own handleKey for its fields, the screen's chip cycle for
+     * TYPE/MATCH — the chip path is what finally gives MediaQuery::$match a
+     * live producer [phlix-console-once-059]); 'c' clears every facet keeping
+     * the text; Escape leaves filter mode with results and filters intact.
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function handleFilterKey(KeyMsg $msg): array
+    {
+        if ($msg->type === KeyType::Escape) {
+            $next = clone $this;
+            $next->filtering = false;
+            $next->chipField = self::CHIP_NONE;
+            $next->bar = $next->bar->focusSearch();
+
+            return [$next, null];
+        }
+        if ($msg->type === KeyType::Tab && !$msg->ctrl && !$msg->alt) {
+            return $msg->shift ? $this->cyclePrev() : $this->cycleNext();
+        }
+        if ($this->chipField === self::CHIP_TYPE) {
+            return $this->handleChipKey($msg, self::TYPE_CYCLE, 'type');
+        }
+        if ($this->chipField === self::CHIP_MATCH) {
+            return $this->handleChipKey($msg, self::MATCH_CYCLE, 'match');
+        }
+        if ($this->bar->active !== 0) {
+            // A FilterBar facet field has focus. 'c' clears everything (the
+            // LibraryScreen idiom); the bar handles its own keys; a refetch
+            // fires only when something actually changed.
+            if ($msg->type === KeyType::Char && $msg->rune === 'c' && !$msg->ctrl && !$msg->alt) {
+                return $this->clearFacets();
+            }
+
+            $bar = $this->bar->handleKey($msg);
+            if ($bar === $this->bar) {
+                return [$this, null];
+            }
+            $next = clone $this;
+            $next->bar = $bar;
+
+            return $next->applySearch();
+        }
+
+        return $this->handleStandardKey($msg);
+    }
+
+    /**
+     * ←→ (and Space/Enter) cycle a chip through its value list. Applying a
+     * chip change refetches immediately — facets do not debounce.
+     *
+     * @param non-empty-list<string|null> $cycle
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function handleChipKey(KeyMsg $msg, array $cycle, string $field): array
+    {
+        $delta = match ($msg->type) {
+            KeyType::Right, KeyType::Space, KeyType::Enter => 1,
+            KeyType::Left => -1,
+            default => 0,
+        };
+
+        if ($delta === 0) {
+            return [$this, null];
+        }
+
+        $current = $field === 'type' ? $this->type : $this->match;
+        $index = array_search($current, $cycle, true);
+        $value = $cycle[($index + $delta + count($cycle)) % count($cycle)];
+
+        $next = clone $this;
+        if ($field === 'type') {
+            $next->type = (string) $value;
+        } else {
+            $next->match = $value;
+        }
+
+        return $next->applySearch();
+    }
+
+    /** @return array{self, ?\Closure} */
+    private function cycleNext(): array
+    {
+        $next = clone $this;
+
+        if ($next->chipField === self::CHIP_NONE) {
+            $bar = $next->bar->next();
+            if ($bar->active === 0 && $next->bar->active !== 0) {
+                // Wrapped past the bar's tail → the TYPE chip. Facets arrive
+                // lazily here — the only Tab that ever fetches.
+                $next->bar = $bar;
+                $next->chipField = self::CHIP_TYPE;
+
+                if (!$this->facetsFetched) {
+                    $next->facetsFetched = true;
+
+                    return [$next, $next->fetchFacets()];
+                }
+
+                return [$next, null];
+            }
+            $next->bar = $bar;
+
+            return [$next, null];
+        }
+
+        if ($next->chipField === self::CHIP_TYPE) {
+            $next->chipField = self::CHIP_MATCH;
+
+            return [$next, null];
+        }
+
+        // MATCH → back to search focus, leaving filter mode.
+        $next->chipField = self::CHIP_NONE;
+        $next->filtering = false;
+        $next->bar = $next->bar->focusSearch();
+
+        return [$next, null];
+    }
+
+    /** @return array{self, ?\Closure} */
+    private function cyclePrev(): array
+    {
+        $next = clone $this;
+
+        if ($next->chipField === self::CHIP_MATCH) {
+            $next->chipField = self::CHIP_TYPE;
+
+            return [$next, null];
+        }
+        if ($next->chipField === self::CHIP_TYPE) {
+            // Step back off the chips onto the bar's last real field.
+            $next->chipField = self::CHIP_NONE;
+            $next->bar = $next->bar->focusSearch()->prev();
+
+            return [$next, null];
+        }
+
+        $next->bar = $next->bar->prev();
+
+        return [$next, null];
+    }
+
+    /** @return array{self, ?\Closure} */
+    private function clearFacets(): array
+    {
+        $next = clone $this;
+        $next->bar = new FilterBar(
+            search: $this->searchText,
+            sort: null,
+            order: null,
+            active: $this->bar->active,
+            genres: [],
+            availableGenres: $this->bar->availableGenres,
+            genreCursor: 0,
+        );
+        $next->type = '';
+        $next->match = null;
+
+        return $next->applySearch();
+    }
+
+    /**
      * Edit the query text and (re)arm the debounce timer.
      *
      * @return array{self, ?\Closure}
@@ -282,6 +514,17 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
         $next = clone $this;
         $next->searchText = $text;
         $next->searchSeq = $this->searchSeq + 1;
+        // The bar mirrors the text (its own edit path stays unused — the
+        // screen owns grapheme-safe deletion [review console__screens-031]).
+        $next->bar = new FilterBar(
+            search: $text,
+            sort: $this->bar->sort,
+            order: $this->bar->order,
+            active: $this->bar->active,
+            genres: $this->bar->genres,
+            availableGenres: $this->bar->availableGenres,
+            genreCursor: $this->bar->genreCursor,
+        );
         $seq = $next->searchSeq;
 
         return [$next, Cmd::tick(self::SEARCH_DEBOUNCE, static fn (): Msg => new SearchDebouncedMsg($seq))];
@@ -295,11 +538,9 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
     private function applySearch(): array
     {
         $next = clone $this;
-        $next->query = new MediaQuery(
-            search: $this->searchText !== '' ? $this->searchText : null,
-            topLevel: true,
-            limit: self::PAGE_LIMIT,
-        );
+        // One builder for both legs [phlix-console-once-029]: text plus the
+        // composed bar's sort/order/genres and the two chips' types/match.
+        $next->query = $next->buildQuery();
         $next->grid = $this->grid->reset(0);
         $next->loaded = false;
         $next->error = null;
@@ -506,6 +747,20 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
     {
         $generation = $this->sweep->generation();
 
+        // The rich leg [phlix-console-once-029]: a first-page fetch with facets
+        // clear runs the server's fulltext /media/search — relevance-ranked and
+        // library-wide in its own right. With any facet applied, or deeper into
+        // the grid, the browse endpoint carries the full MediaQuery instead
+        // (its /media/search wire reads only q and limit).
+        if ($start === 0 && $this->searchText !== '' && !$this->facetsActive()) {
+            return Cmd::promise(fn () => $this->media->api()->mediaSearch($this->searchText, self::PAGE_LIMIT)->then(
+                static fn (MediaPage $page): Msg => new MediaRangeLoadedMsg(new MediaRange($page->items, $page->total), $generation),
+                static fn (\Throwable $e): Msg => $e instanceof AuthError
+                    ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
+                    : new LibraryFailedMsg('Could not run your search.', $generation, [$start, $end]),
+            ));
+        }
+
         return Cmd::promise(fn () => $this->media->ensureRange($this->query, $start, $end)->then(
             static fn (MediaRange $range): Msg => new MediaRangeLoadedMsg($range, $generation),
             // The failure carries its generation and window so the screen can
@@ -515,6 +770,82 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
                 ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
                 : new LibraryFailedMsg('Could not run your search.', $generation, [$start, $end]),
         ));
+    }
+
+    /**
+     * The one query builder for the search screen: free text, the shared
+     * browse defaults, and every facet the composed bar and the chips carry
+     * [phlix-console-once-029]. MediaQuery::$match finally has a producer
+     * [phlix-console-once-059].
+     */
+    private function buildQuery(): MediaQuery
+    {
+        return new MediaQuery(
+            search: $this->searchText !== '' ? $this->searchText : null,
+            topLevel: true,
+            sort: $this->bar->sort,
+            order: $this->bar->order,
+            genres: $this->bar->genres,
+            types: $this->type !== '' ? [$this->type] : [],
+            match: $this->match,
+            limit: self::PAGE_LIMIT,
+        );
+    }
+
+    /** Is any facet (bar field or chip) currently applied? */
+    private function facetsActive(): bool
+    {
+        return $this->bar->sort !== null
+            || $this->bar->order !== null
+            || $this->bar->genres !== []
+            || $this->type !== ''
+            || $this->match !== null;
+    }
+
+    /**
+     * Lazily fetch the genre facets for the bar — the LibraryScreen protocol,
+     * tagged to the current generation, failing quietly (an empty genre field
+     * is the honest degraded state, not a crash).
+     */
+    private function fetchFacets(): \Closure
+    {
+        $generation = $this->sweep->generation();
+
+        return Cmd::promise(fn () => $this->media->api()->facets('')->then(
+            static fn (array $facets): Msg => new FacetsLoadedMsg($facets, $generation),
+            static fn (\Throwable $e): ?Msg => null,
+        ));
+    }
+
+    /** @param array{genres?: list<string>} $facets */
+    private function withFacets(array $facets): self
+    {
+        $next = clone $this;
+        $next->bar = $this->bar->withGenres($facets['genres'] ?? []);
+
+        return $next;
+    }
+
+    /**
+     * The filter line: the shared bar (its own rendering law: budget cols-2
+     * inside the cols-4 panel) plus the two screen-level chips, the focused
+     * one reverse-video exactly as FilterBar marks its own active segment.
+     */
+    private function filterLine(): string
+    {
+        $typeChip = Lang::t('filter.type_label')
+            . Lang::t($this->type === '' ? 'filter.type_all' : 'filter.type_' . $this->type);
+        $matchChip = Lang::t('filter.match_label')
+            . Lang::t($this->match === null ? 'filter.match_all' : 'filter.match_' . $this->match);
+
+        if ($this->chipField === self::CHIP_TYPE) {
+            $typeChip = Style::new()->reverse()->bold()->render($typeChip);
+        }
+        if ($this->chipField === self::CHIP_MATCH) {
+            $matchChip = Style::new()->reverse()->bold()->render($matchChip);
+        }
+
+        return $this->bar->render($this->cols - 2) . '    ' . $typeChip . '    ' . $matchChip;
     }
 
     /**
@@ -688,5 +1019,28 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
     public function requestedRange(): array
     {
         return $this->sweep->requestedRange();
+    }
+
+    /** The composed filter instrument [phlix-console-once-029] */
+    public function filterBar(): FilterBar
+    {
+        return $this->bar;
+    }
+
+    /** The TYPE chip's current value ('' = no type filter) */
+    public function typeValue(): string
+    {
+        return $this->type;
+    }
+
+    /** The MATCH chip's current value (null = no metadata filter) */
+    public function matchValue(): ?string
+    {
+        return $this->match;
+    }
+
+    public function isFiltering(): bool
+    {
+        return $this->filtering;
     }
 }

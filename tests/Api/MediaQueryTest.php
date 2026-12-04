@@ -250,4 +250,33 @@ final class MediaQueryTest extends TestCase
         $other = new MediaQuery(libraryId: 'a', search: '', sort: 'b%3Ac', match: '');
         self::assertNotSame($pageKey($hostile), $pageKey($other), 'page-key join stays unambiguous');
     }
+
+    public function testTypesSerializeIntoParams(): void
+    {
+        $query = new MediaQuery(topLevel: true, types: ['movie', 'series']);
+
+        self::assertSame(['movie', 'series'], $query->toParams()['types'], 'selected media types ride the browse request');
+
+        $plain = new MediaQuery(topLevel: true);
+        self::assertArrayNotHasKey('types', $plain->toParams(), 'the default (all types) stays absent from the wire');
+    }
+
+    public function testTypesRideTheCacheKey(): void
+    {
+        $movie = (new MediaQuery(topLevel: true, types: ['movie']))->cacheKey();
+        $series = (new MediaQuery(topLevel: true, types: ['series']))->cacheKey();
+        $any = (new MediaQuery(topLevel: true))->cacheKey();
+
+        self::assertNotSame($movie, $series, 'different type filters must never share a cache page');
+        self::assertNotSame($movie, $any, 'a type filter must never share the all-types cache page');
+        self::assertStringContainsString('types%5B0%5D=movie', $movie, 'http_build_query bracket form for list fields');
+    }
+
+    public function testWithersCarryTypes(): void
+    {
+        $query = new MediaQuery(search: 'matrix', topLevel: true, types: ['movie'], limit: 50);
+
+        self::assertSame(['movie'], $query->withOffset(50)->types, 'withOffset carries the type filter');
+        self::assertSame(['movie'], $query->withLimit(24)->types, 'withLimit carries the type filter');
+    }
 }
