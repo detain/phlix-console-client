@@ -567,6 +567,26 @@ bin/phlix run --selftest
 Runs without a TTY: verifies config loading, DI container wiring, and HTTP
 reachability against the configured server.
 
+### SyncPlay SPEC conformance vectors
+
+The watch-party protocol has exactly one contract — the versioned
+`phlix-syncplay` repo: `SPEC.md` is the wire law, `@phlix/syncplay` its
+reference TypeScript implementation. The console (and roku) speak it through
+hand ports, so the port layer is pinned to the SPEC TEXT, not to itself:
+`tests/Unit/Api/SyncPlay/SpecConformanceTest.php` carries the §9 (server-derived
+identity, echo-suppression scope, host-only command set) and §10 (reconnect
+state-loss, ping pacing, pong ladder, advisory trust, recovery sequence)
+golden vectors, each row citing its SPEC section; the §5 time-estimator
+vectors already live in `TimeSyncTest`. Behavior-cure pins
+(`SyncPlayYourIdAdoptionTest`, `SyncPlayPongValidationTest`,
+`SyncPlayPlaybackCommandSelfEchoTest`, `SyncPlayHostGateRefusalTest`, …) stay
+the unit layer; the conformance layer is the drift tripwire. Vectors the SPEC
+mandates that the port does not implement (post-leave membership latch,
+stale-replay stamp watermark) are recorded as named gap/divergence rows there
+and in `docs/dev/syncplay-port-convergence.md`, which also carries the
+extract-a-package vs vectors-only ADR (recommended: vectors-only) and the
+map of which estate clients these vectors could later guard.
+
 ## Coding Standards
 
 - **PSR-12** coding standard (enforced via PHP CodeSniffer: `phpcs.xml` for
