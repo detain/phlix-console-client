@@ -86,9 +86,6 @@ final class BrowseScreen implements Breadcrumbed, Themed
     private const NEXT_UP_ID = 'up-next';
     private const SIDEBAR = 'sidebar';
     private const RAILS = 'rails';
-    private const SIDEBAR_WIDTH = 22;
-    private const SIDEBAR_GAP = 2;
-    private const RAIL_HEIGHT = 12;        // estimate for vertical windowing
     private const PER_LIBRARY_LIMIT = 18;
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const FILTER_ALL = 0;
@@ -118,8 +115,8 @@ final class BrowseScreen implements Breadcrumbed, Themed
     private ?Rail $nextUpRail = null;
     /** Current offset for Most Watched paging. */
     private int $mostWatchedOffset = 0;
-    private int $railCursor = 0;
-    private int $railScroll = 0;
+    /** Rail cursor/scroll viewport — the extracted RailStack value object (S-screens-18). */
+    private RailStack $railStack;
     private ?string $error = null;
     /** CU-049: the libraries request has been ANSWERED (even with nothing). */
     private bool $librariesLoaded = false;
@@ -143,8 +140,9 @@ final class BrowseScreen implements Breadcrumbed, Themed
         // Rails are focused first so the existing rail navigation works on load;
         // Tab moves focus to the sidebar.
         $this->focus = FocusRing::of(self::RAILS, self::SIDEBAR);
-        $this->sidebar = Sidebar::new(self::SIDEBAR_WIDTH);
+        $this->sidebar = Sidebar::new(RailStack::SIDEBAR_WIDTH);
         $this->digests = GridSweep::start();
+        $this->railStack = RailStack::start();
     }
 
     public function init(): \Closure
@@ -250,7 +248,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
         // Collapse law (M-CONSOLE-71): below the threshold the join cannot pay
         // for sidebar + one rail column, so the rails hide and the library list
         // (the sidebar) shows alone instead of overflowing the panel.
-        $railsVisible = $this->railsFit();
+        $railsVisible = RailStack::railsFit($this->cols);
         $railsFocused = $railsVisible && $this->focus->isFocused(self::RAILS);
 
         if (!$railsVisible) {
@@ -261,20 +259,20 @@ final class BrowseScreen implements Breadcrumbed, Themed
             return Chrome::frame('Browse', $body, $hint, $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
-        $railWidth = $this->railWidth();
-        $visible = array_slice($ids, $this->railScroll, $this->visibleRailCount());
+        $railWidth = RailStack::railWidth($this->cols);
+        $visible = array_slice($ids, $this->railStack->scroll(), RailStack::visibleRailCount($this->rows));
 
         $blocks = [];
         foreach ($visible as $offset => $railId) {
-            $absolute = $this->railScroll + $offset;
+            $absolute = $this->railStack->scroll() + $offset;
             $rail = $this->railById($railId);
             if ($rail !== null) {
-                $blocks[] = $rail->render($railWidth, $railsFocused && $absolute === $this->railCursor, GridSweep::CARD_WIDTH, GridSweep::POSTER_HEIGHT);
+                $blocks[] = $rail->render($railWidth, $railsFocused && $absolute === $this->railStack->cursor(), GridSweep::CARD_WIDTH, GridSweep::POSTER_HEIGHT);
             }
         }
 
         $railsBody = $blocks === [] ? '' : Layout::joinVerticalWithSpacing(0.0, 1, ...$blocks);
-        $body = Layout::joinHorizontalWithSpacing(0.0, self::SIDEBAR_GAP, $this->sidebar->render($this->contentHeight()), $railsBody);
+        $body = Layout::joinHorizontalWithSpacing(0.0, RailStack::SIDEBAR_GAP, $this->sidebar->render($this->contentHeight()), $railsBody);
 
         return Chrome::frame('Browse', $body, $railsFocused ? $this->railsHint() : $this->sidebarHint(), $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
@@ -411,8 +409,8 @@ final class BrowseScreen implements Breadcrumbed, Themed
         $next = $next->withSidebar($next->sidebar->withEntries($next->sidebarEntries()));
 
         // Clamp the cursor in case a reload returned fewer rails than before
-        // (round 6 single-sources the law into clampedToRails()).
-        $next = $next->clampedToRails();
+        // (round 6 single-sources the law into clampedRails()).
+        $next = $next->clampedRails();
 
         return [$next, $cmds === [] ? null : Cmd::batch(...$cmds)];
     }
@@ -460,8 +458,8 @@ final class BrowseScreen implements Breadcrumbed, Themed
         // was already off rail 0, bump it so the user's focus stays put.
         $newlyAdded = $this->continueRail === null;
         $next = $this->withContinueRail($rail);
-        if ($newlyAdded && $this->railCursor > 0) {
-            $next = $next->withCursor($this->railCursor + 1, $this->railScroll > 0 ? $this->railScroll + 1 : 0);
+        if ($newlyAdded) {
+            $next = $next->withRailStack($this->railStack->afterPrepend());
         }
 
         return [$next, $next->loadPostersFor(self::CONTINUE_ID, $rail)];
@@ -500,7 +498,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
             // box always lands inside the window.
             $next = $this->withFavoritesRail(new Rail('♥ Favorites', []));
 
-            return [$next->clampedToRails(), null];
+            return [$next->clampedRails(), null];
         }
 
         // The populated raise collapses the rail set the SAME way — the
@@ -516,7 +514,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
             $cards[] = PosterCardFactory::fromMediaItem($item);
         }
         $rail = new Rail('♥ Favorites', $cards);
-        $next = $this->withFavoritesRail($rail)->clampedToRails();
+        $next = $this->withFavoritesRail($rail)->clampedRails();
 
         return [$next, $next->loadPostersFor('favorites', $rail)];
     }
@@ -623,7 +621,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
             // The rails are collapsed — there is nothing to tab to, and a
             // screen that lost its rails to a resize must not drive invisible
             // ones (M-CONSOLE-71).
-            if (!$this->railsFit()) {
+            if (!RailStack::railsFit($this->cols)) {
                 return [$this, null];
             }
 
@@ -691,7 +689,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
             return [$this, Cmd::send(new OpenPlaylistsMsg())];
         }
 
-        return $this->focus->isFocused(self::SIDEBAR) || !$this->railsFit()
+        return $this->focus->isFocused(self::SIDEBAR) || !RailStack::railsFit($this->cols)
             ? $this->handleSidebarKey($msg)
             : $this->handleRailsKey($msg);
     }
@@ -812,7 +810,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
         if ($msg->type === KeyType::Enter) {
             // A poster opens the focused card's detail (the sidebar opens the
             // whole library). A rail whose cards haven't loaded yet is a no-op.
-            $rail = $this->railById($ids[$this->railCursor] ?? '');
+            $rail = $this->railById($ids[$this->railStack->cursor()] ?? '');
             $card = $rail?->focusedCard();
 
             return $card !== null
@@ -833,18 +831,18 @@ final class BrowseScreen implements Breadcrumbed, Themed
     private function handleRailMoveKey(KeyMsg $msg, array $ids, int $count): ?array
     {
         if ($msg->type === KeyType::Up) {
-            return [$this->moveRail(-1, $count), null];
+            return [$this->stepRail(-1, $count), null];
         }
         if ($msg->type === KeyType::Down) {
-            return [$this->moveRail(1, $count), null];
+            return [$this->stepRail(1, $count), null];
         }
         if ($msg->type === KeyType::Left || $msg->type === KeyType::Right) {
-            $railId = $ids[$this->railCursor] ?? null;
+            $railId = $ids[$this->railStack->cursor()] ?? null;
             $rail = $railId !== null ? $this->railById($railId) : null;
             if ($railId === null || $rail === null) {
                 return [$this, null];
             }
-            $perRow = Rail::perRow($this->railWidth(), GridSweep::CARD_WIDTH);
+            $perRow = Rail::perRow(RailStack::railWidth($this->cols), GridSweep::CARD_WIDTH);
             $delta = $msg->type === KeyType::Right ? 1 : -1;
 
             return [$this->replaceRail($railId, $rail->moveCursor($delta, $perRow)), null];
@@ -867,7 +865,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
             $count = count($ids);
             $nextUpIndex = array_search(self::NEXT_UP_ID, $ids, true);
             if ($nextUpIndex !== false) {
-                return [$this->moveRail($nextUpIndex - $this->railCursor, $count), null];
+                return [$this->stepRail($nextUpIndex - $this->railStack->cursor(), $count), null];
             }
 
             return [$this, null];
@@ -885,7 +883,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
         // '[' / ']' → page through Most Watched rail (when focused).
         if ($msg->type === KeyType::Char && ($msg->rune === '[' || $msg->rune === ']')) {
             $ids = $this->orderedRailIds();
-            $railId = $ids[$this->railCursor] ?? null;
+            $railId = $ids[$this->railStack->cursor()] ?? null;
             if ($railId !== self::MOST_WATCHED_ID) {
                 return [$this, null];
             }
@@ -915,7 +913,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
         // 's' → shuffle-play the focused card in the current rail.
         if ($msg->type === KeyType::Char && ($msg->rune === 's' || $msg->rune === 'S')) {
             $ids = $this->orderedRailIds();
-            $railId = $ids[$this->railCursor] ?? null;
+            $railId = $ids[$this->railStack->cursor()] ?? null;
             $rail = $railId !== null ? $this->railById($railId) : null;
             $card = $rail?->focusedCard();
 
@@ -954,45 +952,45 @@ final class BrowseScreen implements Breadcrumbed, Themed
         return [$this, Cmd::send(new OpenLibraryMsg($libraryId, $rail->title, $this->libraryTypes[$libraryId] ?? '', $this->libraryCounts[$libraryId] ?? 0))];
     }
 
-    private function moveRail(int $delta, int $count): self
+    /**
+     * Move the rail focus by $delta rails and release image layer entries that
+     * are no longer in the visible window. The cursor/scroll arithmetic lives in
+     * RailStack::move() [step S-screens-18]; the sweep keeps its poster side
+     * effect here on the screen.
+     */
+    private function stepRail(int $delta, int $count): self
     {
-        $cursor = max(0, min($count - 1, $this->railCursor + $delta));
-        $perScreen = $this->visibleRailCount();
+        $next = $this->withRailStack(
+            $this->railStack->move($delta, $count, RailStack::visibleRailCount($this->rows)),
+        );
 
-        $scroll = $this->railScroll;
-        if ($cursor < $scroll) {
-            $scroll = $cursor;
-        } elseif ($cursor >= $scroll + $perScreen) {
-            $scroll = $cursor - $perScreen + 1;
-        }
-
-        $next = $this->withCursor($cursor, $scroll);
-
-        return $this->afterRailScrollChange($next);
+        return $this->releaseOutsideWindow($next);
     }
 
     /**
-     * After the rail cursor/viewport moved: release image layer entries that
-     * are no longer in the visible window (visible rails + one screen overscan).
+     * After the rail viewport moved: release image layer entries that are no
+     * longer in the visible window (visible rails + one screen overscan). The
+     * window arithmetic lives in RailStack::keepWindow(); collecting the card
+     * keys and releasing the posters is the screen's side effect [step
+     * S-screens-18].
      */
-    private function afterRailScrollChange(self $next): self
+    private function releaseOutsideWindow(self $next): self
     {
         $ids = $next->orderedRailIds();
-        $visibleCount = $next->visibleRailCount();
-        $scroll = $next->railScroll;
+        $keep = RailStack::keepWindow(
+            count($ids),
+            $next->railStack->scroll(),
+            RailStack::visibleRailCount($next->rows),
+        );
 
-        // Compute the visible range with overscan (one screen above and below).
-        $start = max(0, $scroll - $visibleCount);
-        $end = min(count($ids) - 1, $scroll + $visibleCount + ($visibleCount - 1));
-
-        if ($start > $end) {
+        if ($keep === null) {
             return $next;
         }
 
         // Collect the keys of cards in the visible rail window; the sweep holds
         // their digests.
         $keys = [];
-        for ($i = $start; $i <= $end; $i++) {
+        for ($i = $keep[0]; $i <= $keep[1]; $i++) {
             $railId = $ids[$i] ?? null;
             if ($railId === null) {
                 continue;
@@ -1045,19 +1043,12 @@ final class BrowseScreen implements Breadcrumbed, Themed
      * presses into the clamp [review w13L8 round-5, R5-1, executed: the
      * populated favorites raise over a six-shelf cursor]. Three raise sites
      * share this law: the two onFavorites branches and the onLibraries
-     * reload.
+     * reload. The clamp arithmetic itself lives in RailStack::clampTo()
+     * [step S-screens-18].
      */
-    private function clampedToRails(): self
+    private function clampedRails(): self
     {
-        $count = count($this->orderedRailIds());
-        if ($count > 0 && ($this->railCursor >= $count || $this->railScroll >= $count)) {
-            return $this->withCursor(
-                min($this->railCursor, $count - 1),
-                min($this->railScroll, $count - 1),
-            );
-        }
-
-        return $this;
+        return $this->withRailStack($this->railStack->clampTo(count($this->orderedRailIds())));
     }
 
     /**
@@ -1151,36 +1142,11 @@ final class BrowseScreen implements Breadcrumbed, Themed
         return $this->withLibraryRails($rails);
     }
 
-    private function railWidth(): int
-    {
-        // The sidebar takes a fixed left column; the rails get the rest.
-        return GridSweep::fitCols($this->cols - self::SIDEBAR_WIDTH - self::SIDEBAR_GAP);
-    }
-
     /**
-     * The narrowest terminal whose content panel can pay for the fixed sidebar,
-     * the join gap, and ONE rail column ({@see railWidth()}'s floor) plus the
-     * 4-cell Chrome border: 22 + 2 + 14 + 4 = 42 columns.
+     * The vertical room for the content region (the sidebar fills this).
+     * Rail width, the rails-fit collapse threshold, and the visible-rail
+     * window count moved to RailStack [step S-screens-18].
      */
-    private const RAILS_MIN_COLS = self::SIDEBAR_WIDTH + self::SIDEBAR_GAP + GridSweep::CARD_WIDTH + 4;
-
-    /**
-     * Do the rails fit beside the sidebar [review console__uxdesign, M-CONSOLE-71]?
-     * Below the threshold the floor in railWidth() let the horizontal join
-     * overflow the content panel instead of collapsing; Browse then shows the
-     * library list (the sidebar) alone.
-     */
-    private function railsFit(): bool
-    {
-        return $this->cols >= self::RAILS_MIN_COLS;
-    }
-
-    private function visibleRailCount(): int
-    {
-        return max(1, intdiv(max(1, Chrome::bodyHeight($this->rows)), self::RAIL_HEIGHT));
-    }
-
-    /** The vertical room for the content region (the sidebar fills this). */
     private function contentHeight(): int
     {
         return max(GridSweep::POSTER_HEIGHT, Chrome::bodyHeight($this->rows));
@@ -1211,7 +1177,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
             ['⏎  open', $this->sidebarEntriesOpenable()],
             ['H  history', true],
             ['P  playlists', true],
-            ['Tab  rails', $this->railsFit()],
+            ['Tab  rails', RailStack::railsFit($this->cols)],
             ['q  quit', true],
         ];
 
@@ -1244,7 +1210,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
         $filter = self::FILTER_LABELS[$this->watchFilter] ?? 'All';
 
         $ids = $this->orderedRailIds();
-        $focusedId = $ids[$this->railCursor] ?? null;
+        $focusedId = $ids[$this->railStack->cursor()] ?? null;
         $focusedRail = $focusedId !== null ? $this->railById($focusedId) : null;
         $focusedCards = $focusedRail !== null ? count($focusedRail->cards) : 0;
         $upNextIndex = array_search(self::NEXT_UP_ID, $ids, true);
@@ -1257,7 +1223,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
             ["a  filter({$filter})", true],
             ['R  refresh', true],
             ['s  shuffle', $focusedCards >= 1],
-            ['u  up-next', $upNextIndex !== false && $upNextIndex !== $this->railCursor],
+            ['u  up-next', $upNextIndex !== false && $upNextIndex !== $this->railStack->cursor()],
             ['[ ]  page', $focusedId === self::MOST_WATCHED_ID],
             ['q  quit', true],
         ];
@@ -1353,11 +1319,10 @@ final class BrowseScreen implements Breadcrumbed, Themed
         return $next;
     }
 
-    private function withCursor(int $cursor, int $scroll): self
+    private function withRailStack(RailStack $stack): self
     {
         $next = clone $this;
-        $next->railCursor = $cursor;
-        $next->railScroll = $scroll;
+        $next->railStack = $stack;
 
         return $next;
     }
@@ -1426,7 +1391,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
 
     public function railCursor(): int
     {
-        return $this->railCursor;
+        return $this->railStack->cursor();
     }
 
     /** The focused region id ('rails' or 'sidebar'). */

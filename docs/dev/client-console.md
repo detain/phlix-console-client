@@ -76,7 +76,7 @@ src/
 │   ├── Dto/                # Typed Data Transfer Objects
 │   │   ├── MediaItem.php, Library.php, Album.php, Book.php, Coerce.php, etc.
 │   └── SyncPlay/           # SyncPlay (group watch) client
-├── Screen/                 # All TUI screens (89 files) + their contracts
+├── Screen/                 # All TUI screens (90 files) + their contracts
 │   ├── Loadable.php        # Interface: screen is loading its first data
 │   ├── Themed.php          # Interface: App may hand the theme to the screen
 │   ├── ThemedScreen.php    # Trait: implements Themed (clone-mutate)
@@ -86,6 +86,7 @@ src/
 │   ├── Teardownable.php    # Interface: screen releases external resources
 │   ├── CapturesSlash.php   # Marker: screen keeps its own `/` key
 │   ├── BrowseScreen.php    # Home: poster rails + sidebar (Tab / Shift-Tab focus)
+│   ├── RailStack.php       # Browse rails viewport: cursor/scroll + fit math
 │   ├── LibraryScreen.php   # Virtualized poster grid for one library
 │   ├── LoginScreen.php, RegisterScreen.php, ServerScreen.php
 │   ├── DetailScreen.php    # Media detail: poster, metadata, cast, "More Like This"
