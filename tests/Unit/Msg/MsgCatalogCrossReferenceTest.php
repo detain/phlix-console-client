@@ -96,6 +96,7 @@ final class MsgCatalogCrossReferenceTest extends TestCase
         'CastStatus',
         'ChildPoster',
         'ContinueWatching',
+        'CreateLibraries',
         'DetailPoster',
         'Facets',
         'FederationSharesOutgoing',
@@ -113,11 +114,14 @@ final class MsgCatalogCrossReferenceTest extends TestCase
         'PhotoRange',
         'PlaybackMarkers',
         'PlaybackPrefs',
+        'PlaylistAddChoices',
+        'PlaylistChoices',
         'Poster',
         'Ratings',
         'Siblings',
         'SubtitleVtt',
         'SyncPlayGroups',
+        'ThemeCatalog',
     ];
 
     /**
@@ -143,6 +147,7 @@ final class MsgCatalogCrossReferenceTest extends TestCase
         'MusicArtists',
         'Music',
         'Photos',
+        'PlaylistCreate',
         'RatingSet',
         'RecommendationDismiss',
         'SyncPlay',
@@ -166,14 +171,11 @@ final class MsgCatalogCrossReferenceTest extends TestCase
      */
     private const UNTESTED_ALLOWLIST = [
         'AdminDuplicatesFailedMsg',
-        'AdminMetricsFailedMsg',
         'AdminWatchHistoryFailedMsg',
         'LikeToggleFailedMsg',
         'MissingEpisodesFailedMsg',
         'NextUpFailedMsg',
         'NextUpLoadedMsg',
-        'RecommendationDismissFailedMsg',
-        'RecommendationsFailedMsg',
         'SiblingsLoadedMsg',
         'SimilarFailedMsg',
         'TranscodingActionDoneMsg',
@@ -193,18 +195,7 @@ final class MsgCatalogCrossReferenceTest extends TestCase
      * survivors — shrinking only, rot-guarded.
      */
     private const ERROR_WORD_MESSAGE_COHORT = [
-        'CastActionFailedMsg',
-        'CastDevicesFailedMsg',
-        'CastFailedMsg',
-        'CollectionsFailedMsg',
-        'FederationSharesFailedMsg',
-        'InviteLinksFailedMsg',
         'PhotoImageFailedMsg',
-        'PlaylistsFailedMsg',
-        'SharedWithMeFailedMsg',
-        'StatsFailedMsg',
-        'TranscodingActionFailedMsg',
-        'TranscodingFailedMsg',
         'TrickplayFailedMsg',
     ];
 
