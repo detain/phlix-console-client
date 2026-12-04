@@ -58,7 +58,10 @@ namespace Phlix\Console\Config;
  * fall-through to a non-exclusive write [review console__shell #002]; the
  * payload must encode fully and write its full byte length, with fsync of
  * payload and directory before the rename [#009, #010]; crash leftovers from
- * this file's own name family are swept at load [#036].
+ * this file's own name family are swept at load [#036]. The mode law in that
+ * discipline is POSIX-only — on Windows, chmod/umask map only the read-only
+ * attribute and the NTFS profile ACL carries custody [#022] — and the vault
+ * root itself is fail-closed gated by {@see self::assertPrivateDir()} [#011].
  */
 final class Config
 {
@@ -97,25 +100,136 @@ final class Config
         $this->publisher = $publisher ?? new AtomicJsonPublisher();
     }
 
-    /** The config directory (`$XDG_CONFIG_HOME/phlix` or `~/.config/phlix`). */
+    /**
+     * The config directory (`$XDG_CONFIG_HOME/phlix`, `$HOME/.config/phlix`,
+     * or `$USERPROFILE/.config/phlix` — the first anchor that resolves).
+     *
+     * There is deliberately no shared-temp fallback [review console__shell
+     * #011]: the old sys_get_temp_dir() leg minted the whole credential vault
+     * — config, tokens, device id — inside world-reachable /tmp under
+     * env-stripped invocations (cron, some systemd units, container shells).
+     * Its absence is a loud refusal naming the three settable anchors.
+     *
+     * An EXISTING directory is additionally gated through
+     * {@see self::assertPrivateDir()} before it is ever handed back, so an
+     * untrusted vault root fails closed at resolution time, not at first write.
+     *
+     * Segments join on DIRECTORY_SEPARATOR with either separator family
+     * trimmed from segment edges, so a Windows USERPROFILE carrying a trailing
+     * backslash cannot mint the mixed/doubled paths that broke string-prefix
+     * comparisons [review console__shell #023].
+     */
     public static function dir(): string
     {
         $base = getenv('XDG_CONFIG_HOME');
-        if (!is_string($base) || $base === '') {
+        if (is_string($base) && $base !== '') {
+            $dir = self::join($base, 'phlix');
+        } else {
             $home = getenv('HOME');
             if (!is_string($home) || $home === '') {
-                $home = getenv('USERPROFILE') ?: sys_get_temp_dir();
+                $home = getenv('USERPROFILE');
             }
-            $base = rtrim($home, '/') . '/.config';
+            if (!is_string($home) || $home === '') {
+                throw new \RuntimeException(
+                    'No config home: none of XDG_CONFIG_HOME, HOME or USERPROFILE resolves, and the console'
+                    . ' refuses to fall back to the shared temp dir — bearer credentials do not belong there'
+                    . ' [review console__shell #011]',
+                );
+            }
+            $dir = self::join(self::join($home, '.config'), 'phlix');
         }
 
-        return rtrim($base, '/') . '/phlix';
+        self::assertPrivateDir($dir);
+
+        return $dir;
     }
 
     /** Path to the config file. */
     public static function path(): string
     {
-        return self::dir() . '/config.json';
+        return self::dir() . DIRECTORY_SEPARATOR . 'config.json';
+    }
+
+    /**
+     * Join path segments on DIRECTORY_SEPARATOR [review console__shell #023]:
+     * '/' and '\' are both trimmed from segment edges, so a root carrying a
+     * trailing separator (a Windows USERPROFILE commonly ends with '\') joins
+     * into exactly one separator per boundary.
+     */
+    private static function join(string ...$parts): string
+    {
+        $rooted = $parts !== [] && preg_match('#^[/\\\\]#', $parts[0]) === 1;
+        $segments = [];
+        foreach ($parts as $part) {
+            $trimmed = trim($part, '/\\');
+            if ($trimmed !== '') {
+                $segments[] = $trimmed;
+            }
+        }
+
+        return ($rooted ? DIRECTORY_SEPARATOR : '') . implode(DIRECTORY_SEPARATOR, $segments);
+    }
+
+    /**
+     * Fail closed on a directory that would carry credentials but is not ours
+     * to trust [review console__shell #011]: it must be owned by the current
+     * user and writable by nobody else. The vault root is never healed into
+     * place the way the poster cache is ([m45] above) — a directory this code
+     * did not create privately is an anomaly the operator must SEE, and the
+     * refusal carries the remedy. Absence is fine: creation belongs to save()
+     * and TokenStore::persist(), which mint 0700 through the mode mask and so
+     * can never land looser than 0700 under any umask.
+     *
+     * On Windows the POSIX mode/ownership law is fiction [review console__shell
+     * #022]: PHP chmod() only maps the read-only attribute and fileowner() has
+     * no getmyuid() analogue to compare against, so custody there rests on the
+     * NTFS per-user profile ACL — this gate covers POSIX platforms and says so
+     * on the others.
+     *
+     * The conviction door is vault resolution: {@see self::dir()},
+     * {@see self::path()} and {@see TokenStore::default()} route through this
+     * gate, and every production write door resolves its path that way
+     * (save()/persist() take no path in src/). An explicit caller-supplied
+     * path is operator custody and is guarded by the doors' mkdir arm, not
+     * this gate.
+     *
+     * @throws \RuntimeException if an existing directory is owned by another
+     *                           user, is group/world-writable, or cannot be
+     *                           inspected
+     */
+    public static function assertPrivateDir(string $dir): void
+    {
+        if (!is_dir($dir)) {
+            // Absence is the resolver's business, and a path occupied by a
+            // file passes through here too: the write itself is convicted by
+            // the write doors' long-standing mkdir arm (Cannot create ...
+            // directory), so those doors keep their failure-injection
+            // semantics intact [review console__shell #011].
+            return;
+        }
+
+        if (PHP_OS_FAMILY === 'Windows') {
+            return;
+        }
+
+        $owner = @fileowner($dir);
+        if (is_int($owner) && $owner !== getmyuid()) {
+            throw new \RuntimeException(
+                "Credential directory {$dir} is owned by another user — refusing to read or write tokens there"
+                . ' [review console__shell #011]',
+            );
+        }
+
+        $perms = @fileperms($dir);
+        if ($perms === false) {
+            throw new \RuntimeException("Cannot inspect credential directory: {$dir}");
+        }
+        if (((int) $perms & 0o022) !== 0) {
+            throw new \RuntimeException(
+                "Credential directory {$dir} is group/world-writable — run 'chmod 700 {$dir}' or point"
+                . ' XDG_CONFIG_HOME at a private directory [review console__shell #011]',
+            );
+        }
     }
 
     /**
@@ -131,7 +245,7 @@ final class Config
      */
     public static function preparePosterCacheDir(): string
     {
-        $dir = self::dir() . '/posters';
+        $dir = self::dir() . DIRECTORY_SEPARATOR . 'posters';
         $existed = is_dir($dir);
         if (!$existed) {
             // 0700 survives any umask (umask can only strip group/other bits,
@@ -306,7 +420,10 @@ final class Config
     }
 
     /**
-     * Persist this config to disk (0600), creating the directory if needed.
+     * Persist this config to disk (0600 on POSIX — on Windows PHP's chmod and
+     * umask only map the read-only attribute, and there custody is the NTFS
+     * per-user profile ACL, not a mode number [review console__shell #022]),
+     * creating the directory if needed.
      *
      * The write is a lock-serialized whole-document publish through
      * {@see AtomicJsonPublisher}: concurrent instances serialize on the

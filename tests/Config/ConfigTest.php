@@ -707,8 +707,12 @@ final class ConfigTest extends TestCase
         }
     }
 
-    public function testDirFallsBackToTempWhenNoHome(): void
+    public function testDirRefusesTempFallbackWhenNoHome(): void
     {
+        // [review console__shell #011] retired the sys_get_temp_dir() fallback:
+        // it minted the credential vault in world-reachable /tmp under
+        // env-stripped invocations. Absence of every anchor is now a loud
+        // refusal naming what the operator can set.
         $prevXdg = getenv('XDG_CONFIG_HOME');
         $prevHome = getenv('HOME');
         $prevProfile = getenv('USERPROFILE');
@@ -716,7 +720,10 @@ final class ConfigTest extends TestCase
         putenv('HOME');
         putenv('USERPROFILE');
         try {
-            self::assertSame(rtrim(sys_get_temp_dir(), '/') . '/.config/phlix', Config::dir());
+            $this->expectException(\RuntimeException::class);
+            $this->expectExceptionMessageMatches('/XDG_CONFIG_HOME.*HOME.*USERPROFILE/');
+
+            Config::dir();
         } finally {
             $prevXdg === false ? putenv('XDG_CONFIG_HOME') : putenv('XDG_CONFIG_HOME=' . $prevXdg);
             $prevHome === false ? putenv('HOME') : putenv('HOME=' . $prevHome);

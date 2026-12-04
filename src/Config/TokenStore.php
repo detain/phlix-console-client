@@ -22,18 +22,29 @@ namespace Phlix\Console\Config;
  * cache over the disk, so a revoked entry stays revoked and concurrent
  * sign-ins keep their own tokens [review console__shell #001].
  *
- * The token file is written 0600 (owner-only): the temp file is created under
- * a 0o077 umask so it is born 0600 — never even momentarily world-readable —
- * and its inode travels into place atomically through the rename. The temp's
- * exclusive 'x' open is load-bearing: its failure aborts the write as a hard
- * error instead of falling through to a non-exclusive path that would follow
- * a planted symlink or land with default permissions, and there is no
- * post-rename chmod (none is needed once the mode is set at creation)
- * [review console__shell #002]. The payload must encode fully and write its
- * full byte length — an unencodable document or a positive short count
- * (ENOSPC / EIO mid-stream) aborts and discards the temp rather than rename a
- * 0-byte or truncated document over the good file [#009, #010]. Crash
- * leftovers from this file's own name family are swept at load [#036].
+ * The token file is written 0600 (owner-only) on POSIX: the temp file is
+ * created under a 0o077 umask so it is born 0600 — never even momentarily
+ * world-readable — and its inode travels into place atomically through the
+ * rename. That mode law is POSIX-only [review console__shell #022]: on Windows
+ * PHP's chmod() and umask() map only the read-only attribute, and the real
+ * custody carrier there is the NTFS per-user profile ACL of the account that
+ * owns the config home — this code cannot mint 0600 semantics on that platform
+ * and does not claim to. The temp's exclusive 'x' open is load-bearing either
+ * way: its failure aborts the write as a hard error instead of falling through
+ * to a non-exclusive path that would follow a planted symlink or land with
+ * default permissions, and there is no post-rename chmod (none is needed once
+ * the mode is set at creation) [review console__shell #002]. The payload must
+ * encode fully and write its full byte length — an unencodable document or a
+ * positive short count (ENOSPC / EIO mid-stream) aborts and discards the temp
+ * rather than rename a 0-byte or truncated document over the good file
+ * [#009, #010]. Crash leftovers from this file's own name family are swept at
+ * load [#036]. The directory holding this vault is fail-closed gated —
+ * current-user-owned, writable by nobody else, and never silently healed —
+ * at vault resolution: {@see Config::dir()}, which {@see self::default()}
+ * routes through. Every production store resolves that way, so every
+ * credential write passes the gate; an explicit caller-supplied path is
+ * operator custody and is guarded by persist()'s mkdir arm instead
+ * [review console__shell #011].
  *
  * Migration: on load, if the legacy flat TokenBundle format is detected (a
  * single `access_token` key without `by_server` wrapper), the existing bundle
@@ -84,10 +95,10 @@ final class TokenStore
         $this->publisher = $publisher ?? new AtomicJsonPublisher();
     }
 
-    /** Store at the default location (`Config::dir()/token.json`). */
+    /** Store at the default location (`Config::dir()` + `token.json`). */
     public static function default(): self
     {
-        return new self(Config::dir() . '/token.json');
+        return new self(Config::dir() . DIRECTORY_SEPARATOR . 'token.json');
     }
 
     public function path(): string
