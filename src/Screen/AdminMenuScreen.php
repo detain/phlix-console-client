@@ -105,7 +105,7 @@ final class AdminMenuScreen implements Breadcrumbed, Themed
 
     public function view(): string
     {
-        return Chrome::frame('Admin', $this->body(), self::HINT . Table::positionIndicator(count(self::SECTIONS), $this->selected), $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame(Lang::t('admin.chrome.root'), $this->body(), self::HINT . Table::positionIndicator(count(self::SECTIONS), $this->selected), $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     // ---- input ---------------------------------------------------------
@@ -158,12 +158,12 @@ final class AdminMenuScreen implements Breadcrumbed, Themed
     {
         $rows = [];
         foreach (self::SECTIONS as $section) {
-            $rows[] = [Lang::t($section['key']), 'Available'];
+            $rows[] = [Lang::t($section['key']), Lang::t('admin.menu.status_available')];
         }
 
         return Table::render([
-            ['title' => 'Section', 'width' => 0],
-            ['title' => 'Status', 'width' => self::STATUS_WIDTH, 'align' => 'right'],
+            ['title' => Lang::t('admin.menu.section_header'), 'width' => 0],
+            ['title' => Lang::t('admin.menu.status_header'), 'width' => self::STATUS_WIDTH, 'align' => 'right'],
         ], $rows, $this->selected, $this->cols - 4, $this->viewportRows());
     }
 
@@ -179,7 +179,7 @@ final class AdminMenuScreen implements Breadcrumbed, Themed
 
     public function crumbLabel(): string
     {
-        return 'Admin';
+        return Lang::t('admin.chrome.root');
     }
 
     public function withCrumbs(array $trail): static

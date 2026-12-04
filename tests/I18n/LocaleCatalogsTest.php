@@ -65,7 +65,7 @@ final class LocaleCatalogsTest extends TestCase
             'player.hint_sleep', 'syncplay.modal_error_title',
             // 'No' — Spanish negation is spelled identically to English
             // (S-screens-23 active-toggle option; same class as es 'Error').
-            'parental.no',
+            'parental.no', 'admin.chrome.no',
             // 'EXIF' — international protocol acronym (Exchangeable Image File
             // Format), used verbatim by Spanish media software (S-screens-23b;
             // same class as the CON-S19 product/protocol terms).
@@ -113,6 +113,9 @@ final class LocaleCatalogsTest extends TestCase
             // '←→ ±10s' hint — key glyphs, arrows, and numbers carry no prose;
             // mirrored byte-for-byte (S-playback-41 2026-12).
             'cast.hint_seek',
+            // 'Section' — the French UI word is spelled identically (la section);
+            // S-admin-31 2026-12.
+            'admin.menu.section_header',
         ],
         'de' => [
             'adminmenu.dashboard', 'adminmenu.plugins', 'adminmenu.dlna', 'adminmenu.webhooks',
@@ -139,6 +142,9 @@ final class LocaleCatalogsTest extends TestCase
             // '←→ ±10s' hint — key glyphs, arrows, and numbers carry no prose;
             // mirrored byte-for-byte (S-playback-41 2026-12).
             'cast.hint_seek',
+            // 'Status'/'Live' — established German UI loanwords (der Status,
+            // live), mirrored byte-for-byte (S-admin-31 2026-12).
+            'admin.menu.status_header', 'admin.auth_providers.col_live',
         ],
         'it' => [
             'adminmenu.dashboard', 'adminmenu.backup', 'adminmenu.dlna',
@@ -146,7 +152,10 @@ final class LocaleCatalogsTest extends TestCase
             'settings.server_line',
             // 'No' — Italian negation is spelled identically to English
             // (S-screens-23 active-toggle option; same class as es 'Error').
-            'parental.no',
+            'parental.no', 'admin.chrome.no',
+            // 'Provider' — the English loanword is the established Italian UI
+            // term (il provider; S-admin-31 2026-12).
+            'admin.auth_providers.col_provider',
             // 'EXIF' — international protocol acronym (dati EXIF), used verbatim
             // by Italian media software (S-screens-23b; adminmenu.dlna class).
             'photo_viewer.exif_header',
@@ -171,6 +180,8 @@ final class LocaleCatalogsTest extends TestCase
         'pt-br' => [
             'adminmenu.plugins', 'adminmenu.logs', 'adminmenu.backup', 'adminmenu.dlna', 'adminmenu.webhooks',
             'detail.item_one', 'filter.order_asc', 'filter.order_desc', 'library.items_one', 'player.hint_sleep',
+            // 'Status' — established Portuguese UI loanword (S-admin-31 2026-12).
+            'admin.menu.status_header',
             // 'EXIF' — international protocol acronym used verbatim in Brazilian
             // Portuguese software (S-screens-23b; same class as adminmenu.dlna).
             'photo_viewer.exif_header',

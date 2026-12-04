@@ -283,6 +283,32 @@ return [
     'adminmenu.auth_providers' => 'Auth Providers',
     'adminmenu.restart' => 'Server Restart',
     'adminmenu.filesystem' => 'Filesystem',
+    // [S-admin-31] admin.<surface>.<slot> chrome family — migrated admin prose keys.
+    // Slot names: title/load_failed/loading/empty/toggling plus table col_* slots;
+    // shared chrome words (root title, yes/no, retry hint) live under admin.chrome.*.
+    // (admin-056 unknown-token decision: '(unknown)' stays the single family-wide
+    // missing-label token for an absent NAME; server-owned ids stay displayed on the
+    // status/log surfaces. A new shared token mints only with its first call site.)
+    'admin.chrome.root' => 'Admin',
+    'admin.chrome.yes' => 'Yes',
+    'admin.chrome.no' => 'No',
+    'admin.chrome.retry_hint' => 'Press r to retry.',
+    'admin.menu.section_header' => 'Section',
+    'admin.menu.status_header' => 'Status',
+    'admin.menu.status_available' => 'Available',
+    'admin.auth_providers.title' => 'Admin · Auth Providers',
+    'admin.auth_providers.load_failed' => 'Could not load the auth providers.',
+    'admin.auth_providers.loading' => 'Loading auth providers…',
+    'admin.auth_providers.empty' => 'No auth providers registered.',
+    'admin.auth_providers.col_provider' => 'Provider',
+    'admin.auth_providers.col_enabled' => 'Enabled',
+    'admin.auth_providers.col_live' => 'Live',
+    'admin.auth_providers.toggling' => 'Toggling provider…',
+    'admin.auth_providers.confirm_disable' => "Disable '{name}'? This can lock out provider sign-in.",
+    'admin.users.empty' => 'No users.',
+    'admin.users.empty_pending' => 'No pending users.',
+    'admin.users.empty_active' => 'No active users.',
+    'admin.users.empty_disabled' => 'No disabled users.',
     'palette.resume_playback'  => 'Resume playback',
     'palette.pause_playback'  => 'Pause playback',
     'palette.stop_playback'  => 'Stop playback',

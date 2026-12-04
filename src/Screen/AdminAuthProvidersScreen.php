@@ -57,7 +57,6 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
     use LoadState;
     use HostsConfirmGate;
 
-    private const LOAD_FAILED = 'Could not load the auth providers.';
     private const HINT = 'e  toggle      r  refresh      q/Esc  back';
 
     /**
@@ -95,7 +94,7 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
                 // live/supports_authentication fallback resolved at the DTO
                 // boundary (see AuthProviderState::fromArray).
                 static fn (array $providers): AdminAuthProvidersLoadedMsg => new AdminAuthProvidersLoadedMsg($providers),
-                static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminAuthProvidersFailedMsg(self::LOAD_FAILED)),
+                static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminAuthProvidersFailedMsg(Lang::t('admin.auth_providers.load_failed'))),
             ));
     }
 
@@ -134,7 +133,7 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
     public function view(): string
     {
         return Chrome::frame(
-            'Admin · Auth Providers',
+            Lang::t('admin.auth_providers.title'),
             $this->body(),
             self::HINT . Table::positionIndicator(count($this->providers), $this->selectedIndex),
             $this->cols,
@@ -239,7 +238,7 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
         $next = clone $this;
         $next->pending = ConfirmGate::yesNo(
             'disable',
-            sprintf("Disable '%s'? This can lock out provider sign-in.", $name),
+            Lang::t('admin.auth_providers.confirm_disable', ['name' => $name]),
             $name,
         );
 
@@ -290,7 +289,7 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
                     // the table re-reads the authoritative state in place
                     // instead of blanking on an empty LoadedMsg.
                     static fn (): Msg => new AdminAuthProvidersToggledMsg(),
-                    static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminAuthProvidersFailedMsg(self::LOAD_FAILED)),
+                    static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminAuthProvidersFailedMsg(Lang::t('admin.auth_providers.load_failed'))),
                 ),
         );
     }
@@ -323,13 +322,13 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
     private function body(): string
     {
         if ($this->loading) {
-            return "\n\n  Loading auth providers…\n\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 4), $this->shimmerPhase(), $this->theme());
+            return "\n\n  " . Lang::t('admin.auth_providers.loading') . "\n\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 4), $this->shimmerPhase(), $this->theme());
         }
         if ($this->error !== null) {
-            return "\n\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n  Press r to retry.";
+            return "\n\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n  " . Lang::t('admin.chrome.retry_hint');
         }
         if ($this->providers === []) {
-            return "\n\n  No auth providers registered.";
+            return "\n\n  " . Lang::t('admin.auth_providers.empty');
         }
 
         return "\n" . $this->renderTable();
@@ -345,9 +344,9 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
         $status = $this->statusLine();
         $table = Table::render(
             [
-                ['title' => 'Provider', 'width' => 0],
-                ['title' => 'Enabled', 'width' => 10],
-                ['title' => 'Live', 'width' => 12],
+                ['title' => Lang::t('admin.auth_providers.col_provider'), 'width' => 0],
+                ['title' => Lang::t('admin.auth_providers.col_enabled'), 'width' => 10],
+                ['title' => Lang::t('admin.auth_providers.col_live'), 'width' => 12],
             ],
             $this->tableRows(),
             $this->selectedIndex,
@@ -377,7 +376,7 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
             return '  ' . $this->pending->prompt();
         }
         if ($this->toggling) {
-            return '  Toggling provider…';
+            return '  ' . Lang::t('admin.auth_providers.toggling');
         }
 
         return '';
@@ -389,12 +388,12 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
         $rows = [];
         foreach ($this->providers as $provider) {
             $name = ucfirst($provider->name);
-            $enabled = $provider->enabled ? 'Yes' : 'No';
+            $enabled = $provider->enabled ? Lang::t('admin.chrome.yes') : Lang::t('admin.chrome.no');
             // The server advertises live capability as `live`; pre-`live`
             // servers emitted only `supports_authentication` (equal value).
             // The fallback chain resolved at the DTO boundary
             // (AuthProviderState::fromArray) — a row carrying neither reads No.
-            $live = $provider->live ? 'Yes' : 'No';
+            $live = $provider->live ? Lang::t('admin.chrome.yes') : Lang::t('admin.chrome.no');
 
             $rows[] = [$name, $enabled, $live];
         }
@@ -406,7 +405,7 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
 
     public function crumbLabel(): string
     {
-        return 'Auth Providers';
+        return Lang::t('adminmenu.auth_providers');
     }
 
     /** @param list<string> $trail */

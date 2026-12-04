@@ -283,6 +283,32 @@ return [
     'adminmenu.auth_providers' => 'Provider di autenticazione',
     'adminmenu.restart' => 'Riavvio del server',
     'adminmenu.filesystem' => 'File system',
+    // [S-admin-31] admin.<surface>.<slot> chrome family — migrated admin prose keys.
+    // Slot names: title/load_failed/loading/empty/toggling plus table col_* slots;
+    // shared chrome words (root title, yes/no, retry hint) live under admin.chrome.*.
+    // (admin-056 unknown-token decision: '(unknown)' stays the single family-wide
+    // missing-label token for an absent NAME; server-owned ids stay displayed on the
+    // status/log surfaces. A new shared token mints only with its first call site.)
+    'admin.chrome.root' => 'Amministrazione',
+    'admin.chrome.yes' => 'Sì',
+    'admin.chrome.no' => 'No',
+    'admin.chrome.retry_hint' => 'Premi r per riprovare.',
+    'admin.menu.section_header' => 'Sezione',
+    'admin.menu.status_header' => 'Stato',
+    'admin.menu.status_available' => 'Disponibile',
+    'admin.auth_providers.title' => 'Amministrazione · Provider di autenticazione',
+    'admin.auth_providers.load_failed' => 'Impossibile caricare i provider di autenticazione.',
+    'admin.auth_providers.loading' => 'Caricamento provider di autenticazione…',
+    'admin.auth_providers.empty' => 'Nessun provider di autenticazione registrato.',
+    'admin.auth_providers.col_provider' => 'Provider',
+    'admin.auth_providers.col_enabled' => 'Abilitato',
+    'admin.auth_providers.col_live' => 'Operativo',
+    'admin.auth_providers.toggling' => 'Cambio stato provider…',
+    'admin.auth_providers.confirm_disable' => "Disabilitare «{name}»? Può bloccare l'accesso tramite questo provider.",
+    'admin.users.empty' => 'Nessun utente.',
+    'admin.users.empty_pending' => 'Nessun utente in attesa.',
+    'admin.users.empty_active' => 'Nessun utente attivo.',
+    'admin.users.empty_disabled' => 'Nessun utente disabilitato.',
     'palette.resume_playback'  => 'Riprendi riproduzione',
     'palette.pause_playback'  => 'Metti in pausa',
     'palette.stop_playback'  => 'Ferma riproduzione',

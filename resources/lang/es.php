@@ -283,6 +283,32 @@ return [
     'adminmenu.auth_providers' => 'Proveedores de autenticación',
     'adminmenu.restart' => 'Reinicio del servidor',
     'adminmenu.filesystem' => 'Sistema de archivos',
+    // [S-admin-31] admin.<surface>.<slot> chrome family — migrated admin prose keys.
+    // Slot names: title/load_failed/loading/empty/toggling plus table col_* slots;
+    // shared chrome words (root title, yes/no, retry hint) live under admin.chrome.*.
+    // (admin-056 unknown-token decision: '(unknown)' stays the single family-wide
+    // missing-label token for an absent NAME; server-owned ids stay displayed on the
+    // status/log surfaces. A new shared token mints only with its first call site.)
+    'admin.chrome.root' => 'Administración',
+    'admin.chrome.yes' => 'Sí',
+    'admin.chrome.no' => 'No',
+    'admin.chrome.retry_hint' => 'Pulsa r para reintentar.',
+    'admin.menu.section_header' => 'Sección',
+    'admin.menu.status_header' => 'Estado',
+    'admin.menu.status_available' => 'Disponible',
+    'admin.auth_providers.title' => 'Administración · Proveedores de autenticación',
+    'admin.auth_providers.load_failed' => 'No se pudieron cargar los proveedores de autenticación.',
+    'admin.auth_providers.loading' => 'Cargando proveedores de autenticación…',
+    'admin.auth_providers.empty' => 'No hay proveedores de autenticación registrados.',
+    'admin.auth_providers.col_provider' => 'Proveedor',
+    'admin.auth_providers.col_enabled' => 'Habilitado',
+    'admin.auth_providers.col_live' => 'En vivo',
+    'admin.auth_providers.toggling' => 'Alternando proveedor…',
+    'admin.auth_providers.confirm_disable' => '¿Deshabilitar «{name}»? Esto puede bloquear el inicio de sesión con el proveedor.',
+    'admin.users.empty' => 'No hay usuarios.',
+    'admin.users.empty_pending' => 'No hay usuarios pendientes.',
+    'admin.users.empty_active' => 'No hay usuarios activos.',
+    'admin.users.empty_disabled' => 'No hay usuarios desactivados.',
     'palette.resume_playback'  => 'Reanudar reproducción',
     'palette.pause_playback'  => 'Pausar reproducción',
     'palette.stop_playback'  => 'Detener reproducción',

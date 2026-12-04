@@ -283,6 +283,32 @@ return [
     'adminmenu.auth_providers' => 'Fournisseurs d’authentification',
     'adminmenu.restart' => 'Redémarrage du serveur',
     'adminmenu.filesystem' => 'Système de fichiers',
+    // [S-admin-31] admin.<surface>.<slot> chrome family — migrated admin prose keys.
+    // Slot names: title/load_failed/loading/empty/toggling plus table col_* slots;
+    // shared chrome words (root title, yes/no, retry hint) live under admin.chrome.*.
+    // (admin-056 unknown-token decision: '(unknown)' stays the single family-wide
+    // missing-label token for an absent NAME; server-owned ids stay displayed on the
+    // status/log surfaces. A new shared token mints only with its first call site.)
+    'admin.chrome.root' => 'Administration',
+    'admin.chrome.yes' => 'Oui',
+    'admin.chrome.no' => 'Non',
+    'admin.chrome.retry_hint' => 'Appuyez sur r pour réessayer.',
+    'admin.menu.section_header' => 'Section',
+    'admin.menu.status_header' => 'Statut',
+    'admin.menu.status_available' => 'Disponible',
+    'admin.auth_providers.title' => 'Administration · Fournisseurs d’authentification',
+    'admin.auth_providers.load_failed' => 'Impossible de charger les fournisseurs d’authentification.',
+    'admin.auth_providers.loading' => 'Chargement des fournisseurs d’authentification…',
+    'admin.auth_providers.empty' => 'Aucun fournisseur d’authentification enregistré.',
+    'admin.auth_providers.col_provider' => 'Fournisseur',
+    'admin.auth_providers.col_enabled' => 'Activé',
+    'admin.auth_providers.col_live' => 'En ligne',
+    'admin.auth_providers.toggling' => 'Bascule du fournisseur…',
+    'admin.auth_providers.confirm_disable' => 'Désactiver « {name} » ? Cela peut bloquer la connexion via ce fournisseur.',
+    'admin.users.empty' => 'Aucun utilisateur.',
+    'admin.users.empty_pending' => 'Aucun utilisateur en attente.',
+    'admin.users.empty_active' => 'Aucun utilisateur actif.',
+    'admin.users.empty_disabled' => 'Aucun utilisateur désactivé.',
     'palette.resume_playback'  => 'Reprendre la lecture',
     'palette.pause_playback'  => 'Mettre la lecture en pause',
     'palette.stop_playback'  => 'Arrêter la lecture',

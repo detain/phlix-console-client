@@ -283,6 +283,32 @@ return [
     'adminmenu.auth_providers' => '認証プロバイダー',
     'adminmenu.restart' => 'サーバーの再起動',
     'adminmenu.filesystem' => 'ファイルシステム',
+    // [S-admin-31] admin.<surface>.<slot> chrome family — migrated admin prose keys.
+    // Slot names: title/load_failed/loading/empty/toggling plus table col_* slots;
+    // shared chrome words (root title, yes/no, retry hint) live under admin.chrome.*.
+    // (admin-056 unknown-token decision: '(unknown)' stays the single family-wide
+    // missing-label token for an absent NAME; server-owned ids stay displayed on the
+    // status/log surfaces. A new shared token mints only with its first call site.)
+    'admin.chrome.root' => '管理者',
+    'admin.chrome.yes' => 'はい',
+    'admin.chrome.no' => 'いいえ',
+    'admin.chrome.retry_hint' => 'r キーで再試行。',
+    'admin.menu.section_header' => 'セクション',
+    'admin.menu.status_header' => '状態',
+    'admin.menu.status_available' => '利用可能',
+    'admin.auth_providers.title' => '管理者 · 認証プロバイダー',
+    'admin.auth_providers.load_failed' => '認証プロバイダーを読み込めませんでした。',
+    'admin.auth_providers.loading' => '認証プロバイダーを読み込み中…',
+    'admin.auth_providers.empty' => '認証プロバイダーは登録されていません。',
+    'admin.auth_providers.col_provider' => 'プロバイダー',
+    'admin.auth_providers.col_enabled' => '有効',
+    'admin.auth_providers.col_live' => '稼働',
+    'admin.auth_providers.toggling' => 'プロバイダーを切り替え中…',
+    'admin.auth_providers.confirm_disable' => '「{name}」を無効にしますか？ プロバイダーでのサインインがロックされる可能性があります。',
+    'admin.users.empty' => 'ユーザーがいません。',
+    'admin.users.empty_pending' => '保留中のユーザーがいません。',
+    'admin.users.empty_active' => 'アクティブなユーザーがいません。',
+    'admin.users.empty_disabled' => '無効化されたユーザーがいません。',
     'palette.resume_playback'  => '再生を再開',
     'palette.pause_playback'  => '再生を一時停止',
     'palette.stop_playback'  => '再生を停止',

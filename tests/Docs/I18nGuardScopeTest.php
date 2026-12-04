@@ -9,12 +9,14 @@
  *
  * Two laws:
  *
- * 1. The guard's $files list equals the derived census EXACTLY: every
- *    non-admin src/Screen/*.php plus the two hand-converted src/Ui files
- *    (FilterBar, KeyReference). New screens are born inside the guard —
- *    extending it is deliberate work, not an omission. Admin* screens and
- *    the rest of src/Ui stay out of path scope (their conversion waves own
- *    them; the docs ledger states the measured flag counts).
+ * 1. The guard's $files list equals the derived non-admin census EXACTLY:
+ *    every non-admin src/Screen/*.php plus the two hand-converted src/Ui
+ *    files (FilterBar, KeyReference). New screens are born inside the guard —
+ *    extending it is deliberate work, not an omission. [S-admin-31] added the
+ *    paired law for the admin group: $adminFiles holds migrated Admin*
+ *    screens only, every entry is in the derived admin census, and the two
+ *    lists stay disjoint — the S-admin-31 chain grows $adminFiles screen by
+ *    screen while docs/i18n.md states the measured pending-admin flag counts.
  * 2. Every $ratchetKeeps entry names a guard-listed file, and every kept
  *    value carries a non-empty reason. Keeps ratchet the guard down only
  *    with an explicit disclosure, and the guard itself fails on stale
@@ -50,21 +52,38 @@ final class I18nGuardScopeTest extends TestCase
         );
     }
 
-    public function testAdminScreensAreOutOfGuardPathScopeByDesign(): void
+    public function testAdminScreensEnterGuardScopeOnlyViaTheAdminGroup(): void
     {
         foreach (self::guardFiles() as $file) {
             self::assertStringNotContainsString(
                 'Screen/Admin',
                 $file,
-                'admin screens are guarded by their own conversion wave — pulling one '
-                . 'into the non-admin guard path scope must come with a docs/i18n.md ledger update.'
+                'admin screens enter the guard through $adminFiles (their conversion-wave list) — '
+                . 'pulling one into the non-admin $files census breaks both pins.'
+            );
+        }
+
+        $admin = self::adminGuardFiles();
+        self::assertNotEmpty(
+            $admin,
+            'the admin guard group is empty — the S-admin-31 chain pulls migrated Admin* '
+            . 'screens into scope; a converted screen must never sit outside the net.'
+        );
+
+        $census = self::adminCensus();
+        foreach ($admin as $file) {
+            self::assertContains(
+                $file,
+                $census,
+                "the admin guard group lists $file but it is not an Admin* src/Screen file on disk — "
+                . 'update scripts/check-i18n-hardcoded.php deliberately with the rename/delete.'
             );
         }
     }
 
     public function testEveryGuardListedFileExists(): void
     {
-        foreach (self::guardFiles() as $file) {
+        foreach ([...self::guardFiles(), ...self::adminGuardFiles()] as $file) {
             self::assertFileExists(self::repoRoot() . '/' . $file, "guard lists $file but it is gone");
         }
     }
@@ -88,7 +107,7 @@ final class I18nGuardScopeTest extends TestCase
 
     public function testEveryRatchetKeepNamesAGuardedListedFile(): void
     {
-        $listed = array_map('basename', self::guardFiles());
+        $listed = array_map('basename', [...self::guardFiles(), ...self::adminGuardFiles()]);
 
         foreach (self::keeps() as $file => $entries) {
             self::assertContains(
@@ -158,6 +177,33 @@ final class I18nGuardScopeTest extends TestCase
         }
         if (count(array_unique($files)) !== count($files)) {
             throw new RuntimeException('guard $files list contains duplicates');
+        }
+        sort($files);
+
+        return $files;
+    }
+
+    /** @return list<string> derived Admin* src/Screen census, sorted */
+    private static function adminCensus(): array
+    {
+        $files = [];
+        foreach (glob(self::repoRoot() . '/src/Screen/Admin*.php') ?: [] as $path) {
+            $files[] = 'src/Screen/' . basename($path);
+        }
+        sort($files);
+
+        return $files;
+    }
+
+    /** @return list<string> guard $adminFiles entries, sorted */
+    private static function adminGuardFiles(): array
+    {
+        $files = self::depth1Strings('$adminFiles');
+        if ($files === []) {
+            throw new RuntimeException('could not parse a $adminFiles list from ' . self::GUARD);
+        }
+        if (count(array_unique($files)) !== count($files)) {
+            throw new RuntimeException('guard $adminFiles list contains duplicates');
         }
         sort($files);
 

@@ -5,13 +5,15 @@ declare(strict_types=1);
 /**
  * Hardcoded-string guard for the converted i18n surface [S-screens-27].
  *
- * Scope: the WHOLE non-admin src/Screen group plus src/Ui/FilterBar.php and
- * src/Ui/KeyReference.php (71 files today). The file list below is pinned to the
- * directory census by tests/Docs/I18nGuardScopeTest.php: a new non-admin
- * screen (or a rename/delete) reddens that test until the list follows, so
- * the guard can no longer lag the group it protects. Admin screens stay with
- * the admin waves and the remaining src/Ui widgets with their own waves —
- * both populations are counted in docs/i18n.md, not scanned here.
+ * Scope: the WHOLE src/Screen group plus src/Ui/FilterBar.php and
+ * src/Ui/KeyReference.php. Non-admin screens live in $files; [S-admin-31]
+ * added $adminFiles, the admin group pulled into scope screen by screen as
+ * its conversion chain lands (a migrated screen never leaves prose behind).
+ * Both lists are pinned against the directory census by
+ * tests/Docs/I18nGuardScopeTest.php: a new screen (or a rename/delete) reddens
+ * that test until the lists follow, so the guard can no longer lag the group
+ * it protects. The remaining src/Ui widgets stay with their own waves —
+ * counted in docs/i18n.md, not scanned here.
  *
  * Surface: both quote forms. Complete literals (T_CONSTANT_ENCAPSED_STRING,
  * single- and double-quoted) are scanned, and since [S-screens-27] so are the
@@ -44,6 +46,7 @@ $files = [
     'src/Screen/BooksScreen.php',
     'src/Screen/Breadcrumbed.php',
     'src/Screen/BrowseScreen.php',
+    'src/Screen/BusyRotationStates.php',
     'src/Screen/CapturesSlash.php',
     'src/Screen/CastScreen.php',
     'src/Screen/CollectionPendingAction.php',
@@ -65,6 +68,7 @@ $files = [
     'src/Screen/LiveTvEditSession.php',
     'src/Screen/LiveTvPendingCreate.php',
     'src/Screen/LiveTvSection.php',
+    'src/Screen/LoadState.php',
     'src/Screen/Loadable.php',
     'src/Screen/LoginScreen.php',
     'src/Screen/MusicArtistsScreen.php',
@@ -110,6 +114,16 @@ $files = [
 ];
 
 /**
+ * [S-admin-31] admin screens pulled into guard path scope as their conversion
+ * lands — the S-admin-31 chain grows this list screen by screen; docs/i18n.md
+ * carries the measured pending-admin flag counts for screens still outside.
+ */
+$adminFiles = [
+    'src/Screen/AdminAuthProvidersScreen.php',
+    'src/Screen/AdminMenuScreen.php',
+];
+
+/**
  * Technical strings that are not user-facing prose (array keys, sort
  * directions, single-key chords, HTTP verbs, encoding names, ...). Key
  * glyphs in src/Ui/KeyReference.php column 0 land here deliberately.
@@ -145,6 +159,14 @@ $knownTechnical = [
  * @var array<string, array<string, string>>
  */
 $ratchetKeeps = [
+    'AdminAuthProvidersScreen.php' => [
+        'e  toggle      r  refresh      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        'AdminAuthProvidersScreen: a y/n gate never types' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
+        'AdminAuthProvidersScreen: a disable gate must carry a string name payload.' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
+    ],
+    'AdminMenuScreen.php' => [
+        '↑↓  select      ⏎  open      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+    ],
     'AlbumScreen.php' => [
         "\n\n  No tracks on this album." => 'state scaffold: loading/empty frame — catalog conversion is a follow-on wave [screens-032]',
     ],
@@ -440,7 +462,7 @@ $problems = [];
 $keepHits = [];
 $disclosed = 0;
 
-foreach ($files as $relative) {
+foreach ([...$files, ...$adminFiles] as $relative) {
     $file = $repoRoot . '/' . $relative;
     if (!is_file($file)) {
         fwrite(STDERR, "ERROR: guard file-list entry does not exist: $relative\n");
@@ -526,6 +548,6 @@ if ($failed) {
 
 printf(
     "No hardcoded strings found. Check passed. (%d files, %d disclosed ratchet keeps)\n",
-    count($files),
+    count($files) + count($adminFiles),
     $disclosed
 );

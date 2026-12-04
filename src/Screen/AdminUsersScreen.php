@@ -782,12 +782,18 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
             return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  Press r to retry.";
         }
         if ($this->users === []) {
-            // [review phlix-console-admin-031] the All filter has no adjective
-            // to qualify the noun, so 'No all users.' becomes plain 'No users.';
-            // the status filters already read as adjectives.
-            $scope = self::FILTER_LABELS[$this->filter] === 'All' ? '' : ' ' . strtolower(self::FILTER_LABELS[$this->filter]);
+            // [review phlix-console-admin-031] the catalog carries the full
+            // sentence per filter (admin.users.empty_*), so the 'No all users.'
+            // adjective quirk never composes in code and each locale reads in
+            // its own grammar.
+            $emptyKey = match(self::FILTERS[$this->filter]) {
+                'pending' => 'admin.users.empty_pending',
+                'active' => 'admin.users.empty_active',
+                'disabled' => 'admin.users.empty_disabled',
+                default => 'admin.users.empty',
+            };
 
-            return "\n  No{$scope} users.\n\n" . $this->statusLine();
+            return "\n  " . Lang::t($emptyKey) . "\n\n" . $this->statusLine();
         }
 
         $rows = [];

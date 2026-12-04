@@ -283,6 +283,32 @@ return [
     'adminmenu.auth_providers' => 'Anmeldeanbieter',
     'adminmenu.restart' => 'Server-Neustart',
     'adminmenu.filesystem' => 'Dateisystem',
+    // [S-admin-31] admin.<surface>.<slot> chrome family — migrated admin prose keys.
+    // Slot names: title/load_failed/loading/empty/toggling plus table col_* slots;
+    // shared chrome words (root title, yes/no, retry hint) live under admin.chrome.*.
+    // (admin-056 unknown-token decision: '(unknown)' stays the single family-wide
+    // missing-label token for an absent NAME; server-owned ids stay displayed on the
+    // status/log surfaces. A new shared token mints only with its first call site.)
+    'admin.chrome.root' => 'Administration',
+    'admin.chrome.yes' => 'Ja',
+    'admin.chrome.no' => 'Nein',
+    'admin.chrome.retry_hint' => 'Mit r erneut versuchen.',
+    'admin.menu.section_header' => 'Bereich',
+    'admin.menu.status_header' => 'Status',
+    'admin.menu.status_available' => 'Verfügbar',
+    'admin.auth_providers.title' => 'Administration · Authentifizierungsanbieter',
+    'admin.auth_providers.load_failed' => 'Die Authentifizierungsanbieter konnten nicht geladen werden.',
+    'admin.auth_providers.loading' => 'Authentifizierungsanbieter werden geladen…',
+    'admin.auth_providers.empty' => 'Keine Authentifizierungsanbieter registriert.',
+    'admin.auth_providers.col_provider' => 'Anbieter',
+    'admin.auth_providers.col_enabled' => 'Aktiviert',
+    'admin.auth_providers.col_live' => 'Live',
+    'admin.auth_providers.toggling' => 'Anbieter wird umgeschaltet…',
+    'admin.auth_providers.confirm_disable' => '{name} deaktivieren? Das kann die Anmeldung über diesen Anbieter sperren.',
+    'admin.users.empty' => 'Keine Benutzer.',
+    'admin.users.empty_pending' => 'Keine ausstehenden Benutzer.',
+    'admin.users.empty_active' => 'Keine aktiven Benutzer.',
+    'admin.users.empty_disabled' => 'Keine deaktivierten Benutzer.',
     'palette.resume_playback'  => 'Wiedergabe fortsetzen',
     'palette.pause_playback'  => 'Wiedergabe pausieren',
     'palette.stop_playback'  => 'Wiedergabe stoppen',

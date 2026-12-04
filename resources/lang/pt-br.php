@@ -288,6 +288,32 @@ return [
     'adminmenu.auth_providers' => 'Provedores de autenticação',
     'adminmenu.restart' => 'Reinício do servidor',
     'adminmenu.filesystem' => 'Sistema de arquivos',
+    // [S-admin-31] admin.<surface>.<slot> chrome family — migrated admin prose keys.
+    // Slot names: title/load_failed/loading/empty/toggling plus table col_* slots;
+    // shared chrome words (root title, yes/no, retry hint) live under admin.chrome.*.
+    // (admin-056 unknown-token decision: '(unknown)' stays the single family-wide
+    // missing-label token for an absent NAME; server-owned ids stay displayed on the
+    // status/log surfaces. A new shared token mints only with its first call site.)
+    'admin.chrome.root' => 'Administração',
+    'admin.chrome.yes' => 'Sim',
+    'admin.chrome.no' => 'Não',
+    'admin.chrome.retry_hint' => 'Pressione r para tentar novamente.',
+    'admin.menu.section_header' => 'Seção',
+    'admin.menu.status_header' => 'Status',
+    'admin.menu.status_available' => 'Disponível',
+    'admin.auth_providers.title' => 'Administração · Provedores de autenticação',
+    'admin.auth_providers.load_failed' => 'Não foi possível carregar os provedores de autenticação.',
+    'admin.auth_providers.loading' => 'Carregando provedores de autenticação…',
+    'admin.auth_providers.empty' => 'Nenhum provedor de autenticação registrado.',
+    'admin.auth_providers.col_provider' => 'Provedor',
+    'admin.auth_providers.col_enabled' => 'Ativado',
+    'admin.auth_providers.col_live' => 'Ao vivo',
+    'admin.auth_providers.toggling' => 'Alternando provedor…',
+    'admin.auth_providers.confirm_disable' => 'Desativar “{name}”? Isso pode bloquear o login pelo provedor.',
+    'admin.users.empty' => 'Nenhum usuário.',
+    'admin.users.empty_pending' => 'Nenhum usuário pendente.',
+    'admin.users.empty_active' => 'Nenhum usuário ativo.',
+    'admin.users.empty_disabled' => 'Nenhum usuário desativado.',
     'palette.resume_playback'  => 'Retomar reprodução',
     'palette.pause_playback'  => 'Pausar reprodução',
     'palette.stop_playback'  => 'Parar reprodução',
