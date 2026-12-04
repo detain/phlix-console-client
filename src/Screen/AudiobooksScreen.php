@@ -57,7 +57,7 @@ final class AudiobooksScreen implements Breadcrumbed, Themed
     use ResizesTo;
 
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
-    private const HINT = '↑↓  select      ⏎  open      Esc  back';
+    private const HINT = '↑↓  select      ⏎  open      q/Esc  back';
     // Fixed columns; the flex Title column fills whatever is left.
     private const AUTHOR_WIDTH = 24;
     private const NARRATOR_WIDTH = 20;

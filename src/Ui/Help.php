@@ -65,6 +65,13 @@ final class Help
     /** Canonical mid-action unwind affordance. */
     public const CANCEL = 'Esc  cancel';
 
+    /**
+     * Canonical revoke affordance — spelled as a constant so per-state bars
+     * (S-screens-21b) can compose it WITHOUT a static 'r  revoke' advert in
+     * the screen source that the 057 census forbids on inert frames.
+     */
+    public const REVOKE = 'r  revoke';
+
     private function __construct()
     {
     }

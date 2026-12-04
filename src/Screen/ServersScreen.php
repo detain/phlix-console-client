@@ -20,6 +20,7 @@ use Phlix\Console\Msg\RemoveServerMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Msg\SwitchServerMsg;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\Help;
 use Phlix\Console\Ui\Theme;
 use Phlix\Console\Ui\Truncate;
 use React\Promise\PromiseInterface;
@@ -579,7 +580,7 @@ final class ServersScreen implements Model, Themed, CapturesSlash
         return Chrome::frame(
             'Servers',
             $formBody,
-            'Enter  next field      Enter  on label = add      Esc  cancel',
+            '⏎  next field      ⏎  on label = add      Esc  cancel',
             $this->cols,
             $this->rows,
             theme: $this->theme(),
@@ -619,21 +620,51 @@ final class ServersScreen implements Model, Themed, CapturesSlash
         $body = implode("\n", $lines);
 
         // [phlix-console-screens-006] Armed remove gate — donor-shaped prompt
-        // appended under the list, with the Esc: Cancel footer.
+        // appended under the list; the armed key rides the composed bar (the
+        // house cancel form), never a colon footer [S-screens-21b].
         if ($this->pendingRemove !== null) {
             $body .= "\n\n  ⚠ REMOVE server '{$this->pendingRemove['label']}'? This action cannot be undone.\n"
-                . "  Type 'remove' to confirm: {$this->pendingRemove['typed']}\n"
-                . '  Esc: Cancel';
+                . "  Type 'remove' to confirm: {$this->pendingRemove['typed']}";
         }
 
         return Chrome::frame(
             'Servers',
             $body,
-            'Enter  switch      a  add      h  refresh      r  remove      Esc  back',
+            $this->listHintBar(),
             $this->cols,
             $this->rows,
             theme: $this->theme(),
         );
+    }
+
+    /**
+     * The servers list bar composes per armed state [phlix-console-screens-057]:
+     * the remove gate owns the keyboard (only Escape is armed — typing feeds
+     * the confirm word, spelled by the prompt line), an empty list arms no
+     * switch and no remove, and a refresh in flight inert the remove key while
+     * a still-visible list stays switchable [S-screens-21b].
+     */
+    private function listHintBar(): string
+    {
+        if ($this->pendingRemove !== null) {
+            return Help::CANCEL;
+        }
+
+        [$allLive, $live] = Help::segments([
+            [Help::ENTER . Help::KEY_GAP . 'switch', $this->servers !== []],
+            ['a  add', true],
+            ['h  refresh', true],
+            ['r  remove', $this->servers !== [] && !$this->loading],
+            [Help::BACK, true],
+        ]);
+
+        if ($allLive) {
+            return Help::ENTER . Help::KEY_GAP . 'switch' . Help::ENTRY_GAP
+                . 'a  add' . Help::ENTRY_GAP . 'h  refresh' . Help::ENTRY_GAP
+                . 'r  remove' . Help::ENTRY_GAP . Help::BACK;
+        }
+
+        return $live;
     }
 
     /**

@@ -55,7 +55,7 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
 
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const LOAD_FAILED = 'Could not load the duplicate groups.';
-    private const HINT = 'Enter  view      r  refresh      Esc  back';
+    private const HINT = '⏎  view      r  refresh      q/Esc  back';
     private const GROUP_HINT = 'm  arm-merge      Esc  close';
 
     /** @var list<DuplicateGroup> */

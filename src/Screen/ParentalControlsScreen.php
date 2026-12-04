@@ -74,8 +74,8 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
 
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const LOAD_FAILED = 'Could not load the parental controls.';
-    private const HINT = '←→/Tab  section      ↑↓  select      c  create      E  edit      x  delete      u  update-limits      r  refresh      Esc  back';
-    private const FORM_HINT = 'Enter  save      Esc  cancel';
+    private const HINT = '←→/Tab  section      ↑↓  select      c  create      E  edit      x  delete      u  update-limits      r  refresh      q/Esc  back';
+    private const FORM_HINT = '⏎  save      Esc  cancel';
 
     /** @var array<string, string> per-section action hints */
     private const SECTION_HINTS = [

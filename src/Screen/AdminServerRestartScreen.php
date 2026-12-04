@@ -61,7 +61,7 @@ final class AdminServerRestartScreen implements Breadcrumbed, Themed
     // A rejected word names the expected token, not the instruction repeated
     // back as an error [review phlix-console-admin-029].
     private const RESTART_MISMATCH = "That didn't match 'restart'. Nothing was done.";
-    private const HINT = 'r  restart server      Esc  back';
+    private const HINT = 'r  restart server      q/Esc  back';
 
     /** The server's ack message once the restart resolves ('' never; null = no ack yet). */
     private ?string $ack = null;

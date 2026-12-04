@@ -41,7 +41,7 @@ final class ArtistAlbumsScreen implements Breadcrumbed, Themed
     use ResizesTo;
 
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
-    private const HINT = '↑↓  select      ⏎  open      Esc  back';
+    private const HINT = '↑↓  select      ⏎  open      q/Esc  back';
     private const YEAR_WIDTH = 6;
     private const TRACKS_WIDTH = 7;
     private const PAGE_LIMIT = 100;

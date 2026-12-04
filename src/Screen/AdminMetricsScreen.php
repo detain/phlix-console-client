@@ -57,7 +57,7 @@ final class AdminMetricsScreen implements Breadcrumbed, Themed
 
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const LOAD_FAILED = 'Could not load the metrics.';
-    private const HINT = 'r  refresh      Esc  back';
+    private const HINT = 'r  refresh      q/Esc  back';
 
     private ?MetricsSnapshot $snapshot = null;
     /** @var list<MetricBucket> */

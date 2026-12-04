@@ -46,7 +46,7 @@ final class MusicArtistsScreen implements Breadcrumbed, Themed
     use ResizesTo;
 
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
-    private const HINT = '↑↓  artists      ⏎  open      Esc  back';
+    private const HINT = '↑↓  artists      ⏎  open      q/Esc  back';
     // Fixed columns; the flex Artist column fills whatever is left.
     private const ALBUMS_WIDTH = 8;
     private const PAGE_LIMIT = 100;

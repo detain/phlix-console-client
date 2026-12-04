@@ -51,7 +51,7 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, Loadable, Shimm
 
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const LOAD_FAILED = 'Could not load the webhooks.';
-    private const HINT = 'r  refresh      Esc  back';
+    private const HINT = 'r  refresh      q/Esc  back';
 
     /**
      * Subscription rows arrive parsed: the {@see WebhookSubscription} boundary

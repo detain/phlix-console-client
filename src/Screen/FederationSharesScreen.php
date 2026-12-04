@@ -18,6 +18,7 @@ use Phlix\Console\Msg\FederationSharesOutgoingLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\Help;
 use Phlix\Console\Ui\Skeleton;
 use React\Promise\PromiseInterface;
 use SugarCraft\Core\Cmd;
@@ -67,7 +68,13 @@ final class FederationSharesScreen implements Model, Breadcrumbed, Themed, Loada
     use SelectsNext;
     use SelectsPrevious;
 
-    private const HINT = 'q/Esc  back      ↑↓  navigate      r  revoke';
+    /**
+     * The all-live bar (a list of at least two shares) composed from the house
+     * vocabulary constants — the 057 census forbids a static revoke-advert
+     * literal in this file because the key is inert in the empty, loading and
+     * gated frames; {@see hintBar()} advertises it only where armed.
+     */
+    private const HINT = Help::BACK_DUAL . Help::ENTRY_GAP . '↑↓  navigate' . Help::ENTRY_GAP . Help::REVOKE;
     /** Failed-load hint: names only keys the error state arms [CON-44]. */
     private const ERROR_HINT = 'r  retry      q/Esc  back';
 
@@ -166,12 +173,42 @@ final class FederationSharesScreen implements Model, Breadcrumbed, Themed, Loada
         return Chrome::frame(
             'Federation Shares',
             $this->body(),
-            $this->error !== null ? self::ERROR_HINT : self::HINT,
+            $this->hintBar(),
             $this->cols,
             $this->rows,
             $this->crumbs,
             $this->theme(),
         );
+    }
+
+    /**
+     * The bar names ONLY affordances the current state arms
+     * [phlix-console-screens-057, S-screens-21b]: the revoke gate captures
+     * the keyboard (Escape disarms — it must not pop — and typing feeds the
+     * confirm word), a failed load arms retry plus the back pair, and the
+     * revoke key appears only over a loaded, non-empty list.
+     */
+    private function hintBar(): string
+    {
+        if ($this->pendingRevoke !== null) {
+            return Help::bar([['key' => 'Esc', 'label' => 'cancel']]);
+        }
+
+        if ($this->error !== null) {
+            return self::ERROR_HINT;
+        }
+
+        [$allLive, $live] = Help::segments([
+            [Help::BACK_DUAL, true],
+            ['↑↓  navigate', count($this->items) >= 2],
+            [Help::REVOKE, $this->items !== [] && !$this->loading],
+        ]);
+
+        if ($allLive) {
+            return self::HINT;
+        }
+
+        return $live;
     }
 
     public function crumbLabel(): string
@@ -381,16 +418,15 @@ final class FederationSharesScreen implements Model, Breadcrumbed, Themed, Loada
         }
 
         // [phlix-console-screens-006] Armed gate: donor-shaped prompt header,
-        // the list still visible behind it, cancel footer in the house space
-        // form — the colon cancel dialect is extinct [S-screens-21].
+        // the list still visible behind it — the cancel affordance rides the
+        // composed bar (house form), not an in-body footer [S-screens-21b].
         // Each physical line is short enough that Chrome::frame never wraps mid-prompt.
         if ($this->pendingRevoke !== null) {
             $prompt = "\n\n  ⚠ REVOKE outgoing share '{$this->pendingRevoke['label']}'?\n"
                 . "  This action cannot be undone.\n"
                 . "  Type 'revoke' to confirm: {$this->pendingRevokeTyped}";
-            $cancelHint = "\n  Esc  cancel";
 
-            return $prompt . implode("\n", $lines) . $cancelHint;
+            return $prompt . implode("\n", $lines);
         }
 
         return "\n\n" . implode("\n", $lines);

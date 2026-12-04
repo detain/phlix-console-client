@@ -49,9 +49,9 @@ final class MusicScreen implements Breadcrumbed, Themed, Loadable, Shimmering
     use ResizesTo;
 
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
-    private const HINT = '↑↓  select      ⏎  open      Esc  back';
+    private const HINT = '↑↓  select      ⏎  open      q/Esc  back';
     /** Failed-load hint: names only keys the error state arms [CON-44]. */
-    private const ERROR_HINT = 'r  retry      Esc  back';
+    private const ERROR_HINT = 'r  retry      q/Esc  back';
     // Fixed columns; the flex Album column fills whatever is left.
     private const ARTIST_WIDTH = 22;
     private const YEAR_WIDTH = 6;

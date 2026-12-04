@@ -68,9 +68,9 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
 
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const LOAD_FAILED = 'Could not load the backups.';
-    private const HINT = 'c  create      x  delete      R  restore      s  upload-S3      e  schedule      r  refresh      Esc  back';
-    private const LABEL_HINT = 'Enter  create      Esc  cancel';
-    private const SCHEDULE_HINT = 'Enter  save      Esc  cancel';
+    private const HINT = 'c  create      x  delete      R  restore      s  upload-S3      e  schedule      r  refresh      q/Esc  back';
+    private const LABEL_HINT = '⏎  create      Esc  cancel';
+    private const SCHEDULE_HINT = '⏎  save      Esc  cancel';
 
     /** Confirmable actions armed before firing. */
     private const ACTION_DELETE = 'delete';

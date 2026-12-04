@@ -107,6 +107,7 @@ final class HelpTest extends TestCase
         self::assertSame('Esc  back', Help::BACK);
         self::assertSame('Esc  cancel', Help::CANCEL);
         self::assertSame('⏎', Help::ENTER);
-        self::assertStringNotContainsString(':', Help::BACK . Help::BACK_DUAL . Help::CANCEL);
+        self::assertSame('r  revoke', Help::REVOKE);
+        self::assertStringNotContainsString(':', Help::BACK . Help::BACK_DUAL . Help::CANCEL . Help::REVOKE);
     }
 }

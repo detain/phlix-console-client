@@ -47,7 +47,7 @@ final class AdminDashboardScreen implements Breadcrumbed, Themed
 
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const LOAD_FAILED = 'Could not load the dashboard.';
-    private const HINT = 'r  refresh      Esc  back';
+    private const HINT = 'r  refresh      q/Esc  back';
 
     /** How many leaderboard / activity rows each panel shows. */
     private const PANEL_ROWS = 5;

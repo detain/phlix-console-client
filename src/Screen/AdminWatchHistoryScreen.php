@@ -54,7 +54,7 @@ final class AdminWatchHistoryScreen implements Breadcrumbed, Themed, Loadable, S
 
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const LOAD_FAILED = 'Could not load the watch history.';
-    private const HINT = 'u  filter-user      r  refresh      Esc  back';
+    private const HINT = 'u  filter-user      r  refresh      q/Esc  back';
 
     /** Default page size. */
     private const PAGE_SIZE = 50;

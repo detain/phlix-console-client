@@ -81,7 +81,7 @@ final class AdminFilesystemScreen implements Breadcrumbed, Themed
 
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const LIST_FAILED = 'Could not load the filesystem.';
-    private const HINT = '↑↓  select      ⏎  enter dir      ←  parent      r  refresh      Esc  back';
+    private const HINT = '↑↓  select      ⏎  enter dir      ←  parent      r  refresh      q/Esc  back';
 
     /** @var list<array{name:string,path:string,type:string,size:int,modified:string}> */
     private array $entries = [];

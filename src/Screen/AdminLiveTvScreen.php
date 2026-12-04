@@ -96,8 +96,8 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
 
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const LOAD_FAILED = 'Could not load this section.';
-    private const HINT = 'Tab/←→  section      ↑↓  select      action keys below      r  refresh      Esc  back';
-    private const FORM_HINT = 'Enter  save      Esc  cancel';
+    private const HINT = 'Tab/←→  section      ↑↓  select      action keys below      r  refresh      q/Esc  back';
+    private const FORM_HINT = '⏎  save      Esc  cancel';
 
     /** The edit-form kinds (which target a form's submit drives). */
     private const EDIT_TUNER = 'tuner';

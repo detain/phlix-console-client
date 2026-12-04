@@ -17,22 +17,22 @@ use PHPUnit\Framework\TestCase;
 use SugarCraft\Core\Util\Ansi;
 
 /**
- * Executable census for the one-hint-bar law [S-screens-21]:
+ * Executable census for the one-hint-bar law [S-screens-21, S-screens-21b]:
  *
- *  - vocabulary: the colon cancel dialect is extinct in src/Screen string
- *    literals (the hot ServersScreen lineage is the sole deferred file,
- *    owned by the S-screens-21b wave), a bare 'q  back' is gone tree-wide —
- *    every such arm also takes Escape — and the reversed slash pair never
- *    appears inside a string literal; two S-screens-21 fix1 pins keep the
- *    deferred debt visible: static 'r  revoke' advertisers are pinned to a
- *    shrinking roster (FederationShares, InviteLinks — S-screens-21b), and
- *    dual-armed screens printing the bare 'Esc  back' row are pinned to a
- *    second shrinking roster (26 files — S-screens-21b back-token sweep);
+ *  - vocabulary: the colon cancel dialect is extinct in src/Screen, a bare
+ *    'q  back' spelling is gone tree-wide — every such arm also takes
+ *    Escape — and the reversed slash pair never appears inside a string
+ *    literal; the three debt rosters below all reached EMPTY at
+ *    S-screens-21b and their arms enforce that they stay empty — any new
+ *    colon footer, 'Enter  ' key token, static revoke advertiser or
+ *    dual-armed back row fails the census on sight;
  *  - composition [phlix-console-screens-057]: the Collections and Playlists
  *    bars (single-sourced in the ComposesHintBars concern [S-screens-21 fix1])
  *    list only what the CURRENT state arms — the empty, loading and
  *    error frames never advertise 'd  delete', the delete-confirm frame
  *    spells the house cancel form, and the create overlay bars per phase.
+ *    FederationShares, InviteLinks and the Servers list joined the
+ *    composing screens at S-screens-21b.
  *
  * The all-live frame is pinned byte-identical to the source HINT literal so
  * the source-parsing docs census (CollectionsClaimsDocsTest) keeps seeing
@@ -41,11 +41,14 @@ use SugarCraft\Core\Util\Ansi;
 final class HintVocabularyTest extends TestCase
 {
     /**
-     * Files whose colon footers are deferred to the S-screens-21b wave (the
-     * ServersScreen split is under review by S-screens-05b). The roster only
-     * ever shrinks; the test fails on ANY new colon offender.
+     * The colon cancel dialect is extinct in src/Screen — the ServersScreen
+     * lineage carried the last footer until S-screens-21b removed it. The
+     * roster must stay EMPTY: the census fails on any new colon offender, and
+     * a re-added entry buys nothing (the files it listed are already clean).
+     *
+     * @var list<string>
      */
-    private const COLON_DEFERRED = ['ServersScreen.php'];
+    private const COLON_DEFERRED = [];
 
     /** @return list<string> */
     private function screenFiles(): array
@@ -107,25 +110,13 @@ final class HintVocabularyTest extends TestCase
     }
 
     /**
-     * Files whose hint bars still spell the literal Enter key token — the
-     * glyph sweep lands with the S-screens-21b wave on this hot lineage. The
-     * roster only ever shrinks; any NEW 'Enter  ' literal fails the census.
+     * The glyph sweep landed at S-screens-21b: every hint-bar string literal
+     * in src/Screen spells the Enter key as the ⏎ mark. The roster must stay
+     * EMPTY — any NEW 'Enter  ' literal fails the census on sight.
+     *
+     * @var list<string>
      */
-    private const ENTER_DEFERRED = [
-        'AdminBackupScreen.php',
-        'AdminDuplicatesScreen.php',
-        'AdminLibrariesScreen.php',
-        'AdminLiveTvScreen.php',
-        'AdminPluginCatalogScreen.php',
-        'AdminPluginDetailScreen.php',
-        'AdminPluginsScreen.php',
-        'AdminSettingsScreen.php',
-        'AdminTranscodingScreen.php',
-        'AdminUserProfilesScreen.php',
-        'AdminUsersScreen.php',
-        'ParentalControlsScreen.php',
-        'ServersScreen.php',
-    ];
+    private const ENTER_DEFERRED = [];
 
     public function testEnterGlyphIsTheHintBarConvention(): void
     {
@@ -145,16 +136,16 @@ final class HintVocabularyTest extends TestCase
     }
 
     /**
-     * Files whose STATIC hint bar still advertises 'r  revoke' in empty and
-     * loading frames where armRevoke() is inert [phlix-console-screens-057].
-     * Collections/Playlists compose per armed state [S-screens-21]; these two
-     * received the vocabulary flips only, and their per-state composition is
-     * the S-screens-21b debt this roster pins so it cannot vanish. The roster
-     * only ever shrinks — any NEW static 'r  revoke' carrier fails the census,
-     * and fixing a listed file without dropping it from the roster fails the
-     * staleness arm. Target: empty. [S-screens-21 fix1]
+     * ROSTER: EMPTY at S-screens-21b. FederationShares and InviteLinks were
+     * the last static revoke advertisers — both now compose the key only over
+     * a loaded, non-empty list (the literal is spelled via Help::REVOKE so
+     * the inert empty/loading/gated frames can never re-advertise it by
+     * reusing a static row). The census holds: any static revoke-advert
+     * literal in a screen file fails on sight.
+     *
+     * @var list<string>
      */
-    private const REVOKE_ADVERT_DEFERRED = ['FederationSharesScreen.php', 'InviteLinksScreen.php'];
+    private const REVOKE_ADVERT_DEFERRED = [];
 
     public function testRevokeAdvertIsPinnedToTheDeferredRoster(): void
     {
@@ -178,52 +169,22 @@ final class HintVocabularyTest extends TestCase
                 $source,
                 $name . ' advertises a static \'r  revoke\' — the 057 law requires '
                 . 'per-state composition; if this bar cannot compose yet, register '
-                . 'the file in REVOKE_ADVERT_DEFERRED and name its S-screens-21b work item'
+                . 'the file in REVOKE_ADVERT_DEFERRED and name its work item — the '
+                . 'roster has been empty since S-screens-21b'
             );
         }
     }
 
     /**
-     * Screens whose back handler arms BOTH Escape and q/Q yet whose static
-     * HINT row prints the bare 'Esc  back' spelling — the under-advertisement
-     * inverse of 057 (harmless-but-incomplete). Pre-existing at S-screens-21;
-     * the vocabulary-carrying screens of that commit (Collections, Playlists,
-     * Cast, InviteLinks, FederationShares) are honest, the rest is the
-     * S-screens-21b back-token sweep this roster pins so the law cannot stay
-     * half-claimed. Shrinks only: a new dual-arm screen printing the bare
-     * form fails the census, and curing a listed file without dropping it
-     * fails the staleness arm. Target: empty. [S-screens-21 fix1 minor-1]
+     * ROSTER: EMPTY at S-screens-21b. The back-token sweep flipped every
+     * dual-armed screen's HINT row to the honest 'q/Esc  back' spelling, so
+     * the under-advertisement inverse of 057 is extinct. The census holds
+     * both ways: a new dual-arm screen printing the bare form fails the
+     * offender arm, and re-listing a cured file buys nothing.
      *
      * @var list<string>
      */
-    private const BACK_ARMS_DEFERRED = [
-        'AdminAuthProvidersScreen.php',
-        'AdminBackupScreen.php',
-        'AdminDashboardScreen.php',
-        'AdminDuplicatesScreen.php',
-        'AdminFilesystemScreen.php',
-        'AdminLibrariesScreen.php',
-        'AdminLiveTvScreen.php',
-        'AdminLogsScreen.php',
-        'AdminMenuScreen.php',
-        'AdminMetricsScreen.php',
-        'AdminPluginCatalogScreen.php',
-        'AdminPluginDetailScreen.php',
-        'AdminPluginsScreen.php',
-        'AdminServerRestartScreen.php',
-        'AdminSettingsScreen.php',
-        'AdminTranscodingScreen.php',
-        'AdminUserProfilesScreen.php',
-        'AdminWatchHistoryScreen.php',
-        'AdminWebhooksScreen.php',
-        'AlbumScreen.php',
-        'ArtistAlbumsScreen.php',
-        'AudiobookDetailScreen.php',
-        'AudiobooksScreen.php',
-        'MusicArtistsScreen.php',
-        'MusicScreen.php',
-        'ParentalControlsScreen.php',
-    ];
+    private const BACK_ARMS_DEFERRED = [];
 
     public function testDualArmedBackRowsArePinnedToTheDeferredRoster(): void
     {
@@ -240,7 +201,8 @@ final class HintVocabularyTest extends TestCase
             array_values($unexpected),
             'a screen arms Escape AND q for back yet prints the bare \'Esc  back\' row — '
             . 'spell the dual form (Help::BACK_DUAL) or register the file in '
-            . 'BACK_ARMS_DEFERRED with its S-screens-21b work item: ' . implode(', ', $unexpected)
+            . 'BACK_ARMS_DEFERRED with its work item — the roster has been empty '
+            . 'since the S-screens-21b sweep: ' . implode(', ', $unexpected)
         );
 
         $vanished = array_diff(self::BACK_ARMS_DEFERRED, $offenders);

@@ -56,7 +56,7 @@ final class AdminLogsScreen implements Breadcrumbed, Themed
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const LIST_FAILED = 'Could not load the log files.';
     private const TAIL_FAILED = 'Could not read the log.';
-    private const HINT = 'Tab  focus      ↑↓/PgUp/PgDn  move      ⏎  open      r  refresh      Esc  back';
+    private const HINT = 'Tab  focus      ↑↓/PgUp/PgDn  move      ⏎  open      r  refresh      q/Esc  back';
 
     /** How many lines a tail request asks the server for. */
     private const LINES = 200;

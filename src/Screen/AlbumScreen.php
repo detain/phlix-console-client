@@ -51,7 +51,7 @@ final class AlbumScreen implements Breadcrumbed, Themed
     use ThemedScreen;
     use ResizesTo;
 
-    private const HINT = '↑↓  select      ⏎  play      space  pause · n/p  next/prev      Esc  back';
+    private const HINT = '↑↓  select      ⏎  play      space  pause · n/p  next/prev      q/Esc  back';
     private const NUM_WIDTH = 4;
     private const DURATION_WIDTH = 10;
 
