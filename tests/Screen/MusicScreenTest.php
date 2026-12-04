@@ -541,7 +541,7 @@ final class MusicScreenTest extends TestCase
             $armed = $this->screenWith((new FakeTransport())->pending());
             [$armed] = $armed->update(new MusicRangeLoadedMsg(new MusicRange([0 => $album], 5000), 0));
             [$armed] = $armed->update(new KeyMsg(KeyType::Down)); // cursor 1 sits outside [0, 0]
-            [$partialScreen] = $armed->update(new MusicFailedMsg(Lang::t('music.load_more_failed')));
+            [$partialScreen] = $armed->update(new MusicFailedMsg(Lang::t('errors.load_failed_albums')));
             $partial = $partialScreen->view();
         } finally {
             \SugarCraft\Core\I18n\T::setLocale('en');

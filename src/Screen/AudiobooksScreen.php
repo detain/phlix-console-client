@@ -143,7 +143,7 @@ final class AudiobooksScreen implements Breadcrumbed, Themed
 
         return Cmd::promise(fn () => $this->store->ensureRange($this->libraryId, $this->total, $start, $end, self::PAGE_LIMIT)->then(
             fn (AudiobookRange $range): Msg => new AudiobooksRangeLoadedMsg($range->audiobooks, $generation, $end),
-            static fn (\Throwable $e): Msg => self::expiredOr($e, new AudiobooksFailedMsg(Lang::t('audiobooks.load_failed'))),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new AudiobooksFailedMsg(Lang::t('errors.load_failed_library'))),
         ));
     }
 

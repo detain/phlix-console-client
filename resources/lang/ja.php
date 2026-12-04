@@ -31,6 +31,9 @@ return [
     'errors.network' => 'サーバーに接続できませんでした。URL と接続を確認してください。',
     'errors.invalid_response' => 'サーバーから不正な形式の応答が返されました。もう一度お試しください。',
     'errors.unexpected' => '問題が発生しました。詳細はログを確認してください。',
+    'errors.load_failed_library' => 'このライブラリを読み込めませんでした。',
+    'errors.load_failed_albums' => 'これ以上のアルバムを読み込めませんでした。',
+    'errors.load_failed_favorites' => 'お気に入りを読み込めませんでした。',
 
     // ---- ApiClient wire prose -----------------------------------------
     'api.request_failed' => 'リクエストに失敗しました',
@@ -217,7 +220,6 @@ return [
     'browse.rail_up_next' => '次に再生',
     'browse.load_failed_libraries' => 'ライブラリを読み込めませんでした。',
     'browse.load_failed_continue_watching' => '続きを見るを読み込めませんでした。',
-    'browse.load_failed_favorites' => 'お気に入りを読み込めませんでした。',
     'browse.load_failed_most_watched' => 'よく見る作品を読み込めませんでした。',
     'browse.load_failed_up_next' => '次に再生する項目を読み込めませんでした。',
     'browse.load_failed_library_contents' => 'ライブラリの内容を読み込めませんでした。',
@@ -454,7 +456,6 @@ return [
     'photos.hint' => '↑↓←→  移動      ⏎  開く      Esc  戻る',
     'photos.error_hint' => 'r  再試行      Esc  戻る',
     'photos.press_r_retry' => 'r キーで再試行してください。',
-    'photos.load_more_failed' => 'これ以上のアルバムを読み込めませんでした。',
     'photos.no_albums' => 'フォトアルバムなし',
     'photos.album_count_line_one' => '{count} 枚   ·   {position}/{count}',
     'photos.album_count_line_many' => '{count} 枚   ·   {position}/{count}',
@@ -541,7 +542,6 @@ return [
     // ---- Music screen (S-screens-23c, finding screens-003) ------------------------------------------------------------------
     'music.hint' => '↑↓  選択      ⏎  開く      q/Esc  戻る',
     'music.error_hint' => 'r  再試行      q/Esc  戻る',
-    'music.load_more_failed' => 'これ以上のアルバムを読み込めませんでした。',
     'music.title' => 'ミュージック',
     'music.retry_note' => ' — r を押して再試行',
     'music.loading' => '音楽を読み込み中…',
@@ -552,7 +552,6 @@ return [
     'music.col_tracks' => 'トラック',
     // ---- Audiobooks screen (S-screens-23c, finding screens-003) -------------------------------------------------------------
     'audiobooks.hint' => '↑↓  選択      ⏎  開く      q/Esc  戻る',
-    'audiobooks.load_failed' => 'このライブラリを読み込めませんでした。',
     'audiobooks.loading' => 'オーディオブックを読み込み中…',
     'audiobooks.no_audiobooks' => 'このライブラリにオーディオブックはありません。',
     'audiobooks.col_title' => 'タイトル',
@@ -604,7 +603,6 @@ return [
     'books.none' => '本がありません',
     'books.count_line_one' => '{count} 本   ·   {position}/{count}',
     'books.count_line_many' => '{count} 本   ·   {position}/{count}',
-    'books.load_failed' => 'このライブラリを読み込めませんでした。',
     // ---- Collections screen (S-screens-23d, finding screens-003) ------------------------------------------------------------
     'collections.load_failed' => 'コレクションを読み込めませんでした。',
     'collections.delete_cancelled' => '削除を取り消しました。',
@@ -615,7 +613,6 @@ return [
     'pending.this_item' => 'この項目',
     'pending.item_one' => '1 項目',
     // ---- Favorites screen (S-screens-23d, finding screens-003) --------------------------------------------------------------
-    'favorites.load_failed' => 'お気に入りを読み込めませんでした。',
     // ---- FederationShares screen (S-screens-23d, finding screens-003) -------------------------------------------------------
     'federation_shares.error_hint' => 'r  再試行      q/Esc  戻る',
     'federation_shares.revoke_cancelled' => '取り消しをやめました。',
@@ -632,7 +629,6 @@ return [
     'invite_links.empty_notice' => '  c キーで作成できます。URL を持つ誰でも共有ライブラリに参加できます。',
     // ---- Library screen (S-screens-23d, finding screens-003) ----------------------------------------------------------------
     'library.filtered_suffix' => '   (絞り込み済み)',
-    'library.load_failed' => 'このライブラリを読み込めませんでした。',
     // ---- LiveTV helpers (S-screens-23d, finding screens-003) ----------------------------------------------------------------
     'livetv.pending_this_program' => 'この番組',
     'livetv.section_tuners' => 'チューナー',

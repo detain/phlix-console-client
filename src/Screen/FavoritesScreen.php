@@ -71,7 +71,7 @@ final class FavoritesScreen implements Model, Teardownable, Breadcrumbed, Themed
                 return new FavoritesLoadedMsg($page->items);
             },
             static function (\Throwable $e): FavoritesFailedMsg|SessionExpiredMsg {
-                return self::isSessionExpired($e) ? self::sessionExpired() : new FavoritesFailedMsg(Lang::t('favorites.load_failed'));
+                return self::isSessionExpired($e) ? self::sessionExpired() : new FavoritesFailedMsg(Lang::t('errors.load_failed_favorites'));
             },
         ));
     }

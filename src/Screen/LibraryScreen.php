@@ -570,7 +570,7 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
 
         return Cmd::promise(fn () => $this->media->ensureRange($this->query, $start, $end)->then(
             static fn (MediaRange $range): Msg => new MediaRangeLoadedMsg($range, $generation),
-            static fn (\Throwable $e): Msg => self::expiredOr($e, new LibraryFailedMsg(Lang::t('library.load_failed'))),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new LibraryFailedMsg(Lang::t('errors.load_failed_library'))),
         ));
     }
 

@@ -294,7 +294,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
     {
         return Cmd::promise(fn (): \React\Promise\PromiseInterface => $this->favorites->page()->then(
             static fn (\Phlix\Console\Api\Dto\MediaPage $page): BrowseFavoritesLoadedMsg => new BrowseFavoritesLoadedMsg($page->items),
-            static fn (\Throwable $e): Msg => self::expiredOr($e, new FavoritesFailedMsg(Lang::t('browse.load_failed_favorites'))),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new FavoritesFailedMsg(Lang::t('errors.load_failed_favorites'))),
         ));
     }
 

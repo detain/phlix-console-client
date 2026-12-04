@@ -296,7 +296,7 @@ final class MusicScreen implements Breadcrumbed, Themed, Loadable, Shimmering
 
         return Cmd::promise(fn () => $this->music->ensureRange($start, $end, self::PAGE_LIMIT)->then(
             static fn (MusicRange $range): Msg => new MusicRangeLoadedMsg($range, $generation),
-            static fn (\Throwable $e): Msg => self::expiredOr($e, new MusicFailedMsg(Lang::t('music.load_more_failed'))),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new MusicFailedMsg(Lang::t('errors.load_failed_albums'))),
         ));
     }
 

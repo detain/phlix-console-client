@@ -401,7 +401,7 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
             self::PAGE_LIMIT,
         )->then(
             static fn (PhotoRange $range): Msg => new PhotoRangeLoadedMsg($range, $generation),
-            static fn (\Throwable $e): Msg => self::expiredOr($e, new PhotosFailedMsg(Lang::t('photos.load_more_failed'))),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new PhotosFailedMsg(Lang::t('errors.load_failed_albums'))),
         ));
     }
 

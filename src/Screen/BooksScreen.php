@@ -275,7 +275,7 @@ final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
 
         return Cmd::promise(fn () => $this->books->ensureRange($this->libraryId, $this->total, $start, $end, self::PAGE_LIMIT)->then(
             static fn (array $books): Msg => new BooksRangeLoadedMsg($books, $generation),
-            static fn (\Throwable $e): Msg => self::expiredOr($e, new BooksFailedMsg(Lang::t('books.load_failed'))),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new BooksFailedMsg(Lang::t('errors.load_failed_library'))),
         ));
     }
 

@@ -28,6 +28,9 @@ return [
     'errors.network' => 'Could not reach the server. Check the URL and your connection.',
     'errors.invalid_response' => 'The server sent a malformed response. Please try again.',
     'errors.unexpected' => 'Something went wrong. Check the log for details.',
+    'errors.load_failed_library' => 'Could not load this library.',
+    'errors.load_failed_albums' => 'Could not load more albums.',
+    'errors.load_failed_favorites' => 'Could not load the favorites.',
 
     // ---- ApiClient wire prose -----------------------------------------
     'api.request_failed' => 'Request failed',
@@ -217,7 +220,6 @@ return [
     'browse.rail_up_next' => 'Up Next',
     'browse.load_failed_libraries' => 'Could not load the libraries.',
     'browse.load_failed_continue_watching' => 'Could not load the continue watching.',
-    'browse.load_failed_favorites' => 'Could not load the favorites.',
     'browse.load_failed_most_watched' => 'Could not load the most watched.',
     'browse.load_failed_up_next' => 'Could not load the up next.',
     'browse.load_failed_library_contents' => 'Could not load the library contents.',
@@ -454,7 +456,6 @@ return [
     'photos.hint' => '↑↓←→  move      ⏎  open      Esc  back',
     'photos.error_hint' => 'r  retry      Esc  back',
     'photos.press_r_retry' => 'Press r to retry.',
-    'photos.load_more_failed' => 'Could not load more albums.',
     'photos.no_albums' => 'No photo albums',
     'photos.album_count_line_one' => '{count} album   ·   {position}/{count}',
     'photos.album_count_line_many' => '{count} albums   ·   {position}/{count}',
@@ -541,7 +542,6 @@ return [
     // ---- Music screen (S-screens-23c, finding screens-003) ------------------------------------------------------------------
     'music.hint' => '↑↓  select      ⏎  open      q/Esc  back',
     'music.error_hint' => 'r  retry      q/Esc  back',
-    'music.load_more_failed' => 'Could not load more albums.',
     'music.title' => 'Music',
     'music.retry_note' => ' — press r to retry',
     'music.loading' => 'Loading music…',
@@ -552,7 +552,6 @@ return [
     'music.col_tracks' => 'Tracks',
     // ---- Audiobooks screen (S-screens-23c, finding screens-003) -------------------------------------------------------------
     'audiobooks.hint' => '↑↓  select      ⏎  open      q/Esc  back',
-    'audiobooks.load_failed' => 'Could not load this library.',
     'audiobooks.loading' => 'Loading audiobooks…',
     'audiobooks.no_audiobooks' => 'No audiobooks in this library.',
     'audiobooks.col_title' => 'Title',
@@ -604,7 +603,6 @@ return [
     'books.none' => 'No books',
     'books.count_line_one' => '{count} book   ·   {position}/{count}',
     'books.count_line_many' => '{count} books   ·   {position}/{count}',
-    'books.load_failed' => 'Could not load this library.',
     // ---- Collections screen (S-screens-23d, finding screens-003) ------------------------------------------------------------
     'collections.load_failed' => 'Could not load the collections.',
     'collections.delete_cancelled' => 'Delete cancelled.',
@@ -615,7 +613,6 @@ return [
     'pending.this_item' => 'this item',
     'pending.item_one' => '1 item',
     // ---- Favorites screen (S-screens-23d, finding screens-003) --------------------------------------------------------------
-    'favorites.load_failed' => 'Could not load the favorites.',
     // ---- FederationShares screen (S-screens-23d, finding screens-003) -------------------------------------------------------
     'federation_shares.error_hint' => 'r  retry      q/Esc  back',
     'federation_shares.revoke_cancelled' => 'Revoke cancelled.',
@@ -632,7 +629,6 @@ return [
     'invite_links.empty_notice' => '  Press c to create one — anyone with its URL can join the shared library.',
     // ---- Library screen (S-screens-23d, finding screens-003) ----------------------------------------------------------------
     'library.filtered_suffix' => '   (filtered)',
-    'library.load_failed' => 'Could not load this library.',
     // ---- LiveTV helpers (S-screens-23d, finding screens-003) ----------------------------------------------------------------
     'livetv.pending_this_program' => 'this program',
     'livetv.section_tuners' => 'Tuners',

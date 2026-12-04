@@ -31,6 +31,9 @@ return [
     'errors.network' => 'Der Server ist nicht erreichbar. Prüfe die URL und deine Netzwerkverbindung.',
     'errors.invalid_response' => 'Der Server hat eine fehlerhafte Antwort gesendet. Bitte versuche es erneut.',
     'errors.unexpected' => 'Etwas ist schiefgelaufen. Details stehen im Protokoll.',
+    'errors.load_failed_library' => 'Diese Bibliothek konnte nicht geladen werden.',
+    'errors.load_failed_albums' => 'Weitere Alben konnten nicht geladen werden.',
+    'errors.load_failed_favorites' => 'Die Favoriten konnten nicht geladen werden.',
 
     // ---- ApiClient wire prose -----------------------------------------
     'api.request_failed' => 'Anfrage fehlgeschlagen',
@@ -217,7 +220,6 @@ return [
     'browse.rail_up_next' => 'Als Nächstes',
     'browse.load_failed_libraries' => 'Die Bibliotheken konnten nicht geladen werden.',
     'browse.load_failed_continue_watching' => 'Die Liste „Weiterschauen“ konnte nicht geladen werden.',
-    'browse.load_failed_favorites' => 'Die Favoriten konnten nicht geladen werden.',
     'browse.load_failed_most_watched' => 'Die meistgesehenen Titel konnten nicht geladen werden.',
     'browse.load_failed_up_next' => 'Die Liste „Als Nächstes“ konnte nicht geladen werden.',
     'browse.load_failed_library_contents' => 'Der Bibliotheksinhalt konnte nicht geladen werden.',
@@ -454,7 +456,6 @@ return [
     'photos.hint' => '↑↓←→  bewegen      ⏎  öffnen      Esc  zurück',
     'photos.error_hint' => 'r  erneut      Esc  zurück',
     'photos.press_r_retry' => 'Drücke r für einen erneuten Versuch.',
-    'photos.load_more_failed' => 'Weitere Alben konnten nicht geladen werden.',
     'photos.no_albums' => 'Keine Fotoalben',
     'photos.album_count_line_one' => '{count} Album   ·   {position}/{count}',
     'photos.album_count_line_many' => '{count} Alben   ·   {position}/{count}',
@@ -541,7 +542,6 @@ return [
     // ---- Music screen (S-screens-23c, finding screens-003) ------------------------------------------------------------------
     'music.hint' => '↑↓  auswählen      ⏎  öffnen      q/Esc  zurück',
     'music.error_hint' => 'r  erneut      q/Esc  zurück',
-    'music.load_more_failed' => 'Weitere Alben konnten nicht geladen werden.',
     'music.title' => 'Musik',
     'music.retry_note' => ' — drücke r für erneuten Versuch',
     'music.loading' => 'Musik wird geladen…',
@@ -552,7 +552,6 @@ return [
     'music.col_tracks' => 'Titel',
     // ---- Audiobooks screen (S-screens-23c, finding screens-003) -------------------------------------------------------------
     'audiobooks.hint' => '↑↓  auswählen      ⏎  öffnen      q/Esc  zurück',
-    'audiobooks.load_failed' => 'Diese Bibliothek konnte nicht geladen werden.',
     'audiobooks.loading' => 'Hörbücher werden geladen…',
     'audiobooks.no_audiobooks' => 'Keine Hörbücher in dieser Bibliothek.',
     'audiobooks.col_title' => 'Titel',
@@ -604,7 +603,6 @@ return [
     'books.none' => 'Keine Bücher',
     'books.count_line_one' => '{count} Buch   ·   {position}/{count}',
     'books.count_line_many' => '{count} Bücher   ·   {position}/{count}',
-    'books.load_failed' => 'Diese Bibliothek konnte nicht geladen werden.',
     // ---- Collections screen (S-screens-23d, finding screens-003) ------------------------------------------------------------
     'collections.load_failed' => 'Die Sammlungen konnten nicht geladen werden.',
     'collections.delete_cancelled' => 'Löschen abgebrochen.',
@@ -615,7 +613,6 @@ return [
     'pending.this_item' => 'diesen Eintrag',
     'pending.item_one' => '1 Eintrag',
     // ---- Favorites screen (S-screens-23d, finding screens-003) --------------------------------------------------------------
-    'favorites.load_failed' => 'Die Favoriten konnten nicht geladen werden.',
     // ---- FederationShares screen (S-screens-23d, finding screens-003) -------------------------------------------------------
     'federation_shares.error_hint' => 'r  erneut versuchen      q/Esc  zurück',
     'federation_shares.revoke_cancelled' => 'Widerruf abgebrochen.',
@@ -632,7 +629,6 @@ return [
     'invite_links.empty_notice' => '  Drücke c, um eine zu erstellen — jeder mit ihrer URL kann die geteilte Bibliothek betreten.',
     // ---- Library screen (S-screens-23d, finding screens-003) ----------------------------------------------------------------
     'library.filtered_suffix' => '   (gefiltert)',
-    'library.load_failed' => 'Diese Bibliothek konnte nicht geladen werden.',
     // ---- LiveTV helpers (S-screens-23d, finding screens-003) ----------------------------------------------------------------
     'livetv.pending_this_program' => 'diese Sendung',
     'livetv.section_tuners' => 'Tuner',

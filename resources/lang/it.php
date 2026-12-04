@@ -31,6 +31,9 @@ return [
     'errors.network' => 'Impossibile contattare il server. Controlla l’URL e la connessione.',
     'errors.invalid_response' => 'Il server ha restituito una risposta non valida. Riprova.',
     'errors.unexpected' => 'Qualcosa è andato storto. Controlla il log per i dettagli.',
+    'errors.load_failed_library' => 'Impossibile caricare questa libreria.',
+    'errors.load_failed_albums' => 'Impossibile caricare altri album.',
+    'errors.load_failed_favorites' => 'Impossibile caricare i preferiti.',
 
     // ---- ApiClient wire prose -----------------------------------------
     'api.request_failed' => 'Richiesta non riuscita',
@@ -217,7 +220,6 @@ return [
     'browse.rail_up_next' => 'Prossimo',
     'browse.load_failed_libraries' => 'Impossibile caricare le librerie.',
     'browse.load_failed_continue_watching' => 'Impossibile caricare la lista "Continua a guardare".',
-    'browse.load_failed_favorites' => 'Impossibile caricare i preferiti.',
     'browse.load_failed_most_watched' => 'Impossibile caricare i più visti.',
     'browse.load_failed_up_next' => 'Impossibile caricare la lista "Prossimo".',
     'browse.load_failed_library_contents' => 'Impossibile caricare il contenuto della libreria.',
@@ -454,7 +456,6 @@ return [
     'photos.hint' => '↑↓←→  sposta      ⏎  apri      Esc  indietro',
     'photos.error_hint' => 'r  riprova      Esc  indietro',
     'photos.press_r_retry' => 'Premi r per riprovare.',
-    'photos.load_more_failed' => 'Impossibile caricare altri album.',
     'photos.no_albums' => 'Nessun album fotografico',
     'photos.album_count_line_one' => '{count} album   ·   {position}/{count}',
     'photos.album_count_line_many' => '{count} album   ·   {position}/{count}',
@@ -541,7 +542,6 @@ return [
     // ---- Music screen (S-screens-23c, finding screens-003) ------------------------------------------------------------------
     'music.hint' => '↑↓  seleziona      ⏎  apri      q/Esc  indietro',
     'music.error_hint' => 'r  riprova      q/Esc  indietro',
-    'music.load_more_failed' => 'Impossibile caricare altri album.',
     'music.title' => 'Musica',
     'music.retry_note' => ' — premi r per riprovare',
     'music.loading' => 'Caricamento musica…',
@@ -552,7 +552,6 @@ return [
     'music.col_tracks' => 'Tracce',
     // ---- Audiobooks screen (S-screens-23c, finding screens-003) -------------------------------------------------------------
     'audiobooks.hint' => '↑↓  seleziona      ⏎  apri      q/Esc  indietro',
-    'audiobooks.load_failed' => 'Impossibile caricare questa libreria.',
     'audiobooks.loading' => 'Caricamento audiolibri…',
     'audiobooks.no_audiobooks' => 'Nessun audiolibro in questa libreria.',
     'audiobooks.col_title' => 'Titolo',
@@ -604,7 +603,6 @@ return [
     'books.none' => 'Nessun libro',
     'books.count_line_one' => '{count} libro   ·   {position}/{count}',
     'books.count_line_many' => '{count} libri   ·   {position}/{count}',
-    'books.load_failed' => 'Impossibile caricare questa libreria.',
     // ---- Collections screen (S-screens-23d, finding screens-003) ------------------------------------------------------------
     'collections.load_failed' => 'Impossibile caricare le collezioni.',
     'collections.delete_cancelled' => 'Eliminazione annullata.',
@@ -615,7 +613,6 @@ return [
     'pending.this_item' => 'questo elemento',
     'pending.item_one' => '1 elemento',
     // ---- Favorites screen (S-screens-23d, finding screens-003) --------------------------------------------------------------
-    'favorites.load_failed' => 'Impossibile caricare i preferiti.',
     // ---- FederationShares screen (S-screens-23d, finding screens-003) -------------------------------------------------------
     'federation_shares.error_hint' => 'r  riprova      q/Esc  indietro',
     'federation_shares.revoke_cancelled' => 'Revoca annullata.',
@@ -632,7 +629,6 @@ return [
     'invite_links.empty_notice' => '  Premi c per crearne uno: chiunque abbia l\'URL può unirsi alla libreria condivisa.',
     // ---- Library screen (S-screens-23d, finding screens-003) ----------------------------------------------------------------
     'library.filtered_suffix' => '   (filtrato)',
-    'library.load_failed' => 'Impossibile caricare questa libreria.',
     // ---- LiveTV helpers (S-screens-23d, finding screens-003) ----------------------------------------------------------------
     'livetv.pending_this_program' => 'questo programma',
     'livetv.section_tuners' => 'Sintonizzatori',
