@@ -30,7 +30,8 @@ use PHPUnit\Framework\TestCase;
  *  - `@license   MIT` is aligned with three spaces in the house block (the
  *    phpDoc tag-column convention every sibling file follows), so the license
  *    arm matches `@license` plus whitespace plus `MIT` — pinning a single
- *    space would read 211 conforming files as offenders.
+ *    space would read every conforming file as an offender (the conforming
+ *    set grows with the catalogue; today it is all of them).
  *  - Admin* files are out of this gate's scope: finding 018 was raised inside
  *    the non-admin msg review group, and the admin catalogue is owned by the
  *    admin lanes' file set. They carry the block today (80/80), but this pin
