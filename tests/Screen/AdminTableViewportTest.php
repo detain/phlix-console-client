@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Phlix\Console\Tests\Screen;
 
 use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminAuthProvidersClient;
+use Phlix\Console\Api\Admin\AdminWatchHistoryClient;
+use Phlix\Console\Api\Admin\AdminWebhooksClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\Admin\AuthProviderState;
 use Phlix\Console\Api\Dto\Admin\DuplicateGroup;
@@ -46,6 +49,30 @@ final class AdminTableViewportTest extends TestCase
         $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
 
         return new AdminClient($api);
+    }
+
+    private function watchHistoryClient(): AdminWatchHistoryClient
+    {
+        $api = new ApiClient('https://srv', new FakeTransport());
+        $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
+
+        return new AdminWatchHistoryClient($api);
+    }
+
+    private function webhooksClient(): AdminWebhooksClient
+    {
+        $api = new ApiClient('https://srv', new FakeTransport());
+        $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
+
+        return new AdminWebhooksClient($api);
+    }
+
+    private function authProvidersClient(): AdminAuthProvidersClient
+    {
+        $api = new ApiClient('https://srv', new FakeTransport());
+        $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
+
+        return new AdminAuthProvidersClient($api);
     }
 
     private function select(object $screen, string $property, int $index): void
@@ -107,7 +134,7 @@ final class AdminTableViewportTest extends TestCase
             );
         }
 
-        $screen = new AdminWatchHistoryScreen($this->adminClient(), cols: self::COLS, rows: self::ROWS);
+        $screen = new AdminWatchHistoryScreen($this->watchHistoryClient(), cols: self::COLS, rows: self::ROWS);
         [$screen] = $screen->update(new AdminWatchHistoryLoadedMsg($entries));
         $this->select($screen, 'selectedIndex', self::COUNT - 1);
 
@@ -131,7 +158,7 @@ final class AdminTableViewportTest extends TestCase
             );
         }
 
-        $screen = new AdminWebhooksScreen($this->adminClient(), cols: self::COLS, rows: self::ROWS);
+        $screen = new AdminWebhooksScreen($this->webhooksClient(), cols: self::COLS, rows: self::ROWS);
         [$screen] = $screen->update(new AdminWebhooksLoadedMsg($webhooks));
         $this->select($screen, 'selectedIndex', self::COUNT - 1);
 
@@ -149,7 +176,7 @@ final class AdminTableViewportTest extends TestCase
             $providers[] = ['name' => "prov{$i}", 'enabled' => true, 'live' => false];
         }
 
-        $screen = new AdminAuthProvidersScreen($this->adminClient(), cols: self::COLS, rows: self::ROWS);
+        $screen = new AdminAuthProvidersScreen($this->authProvidersClient(), cols: self::COLS, rows: self::ROWS);
         [$screen] = $screen->update(new AdminAuthProvidersLoadedMsg(AuthProviderState::listFromArray($providers)));
         $this->select($screen, 'selectedIndex', self::COUNT - 1);
 
@@ -168,7 +195,7 @@ final class AdminTableViewportTest extends TestCase
             $providers[] = ['name' => "prov{$i}", 'enabled' => true, 'live' => false];
         }
 
-        $screen = new AdminAuthProvidersScreen($this->adminClient(), cols: self::COLS, rows: self::ROWS);
+        $screen = new AdminAuthProvidersScreen($this->authProvidersClient(), cols: self::COLS, rows: self::ROWS);
         [$screen] = $screen->update(new AdminAuthProvidersLoadedMsg(AuthProviderState::listFromArray($providers)));
         $this->select($screen, 'selectedIndex', self::COUNT - 1);
         (new ReflectionProperty($screen, 'pending'))->setValue($screen, ConfirmGate::yesNo('disable', "Disable 'Prov199'? This can lock out provider sign-in.", 'Prov199'));

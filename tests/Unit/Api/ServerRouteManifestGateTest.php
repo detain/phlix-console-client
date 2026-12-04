@@ -87,11 +87,22 @@ final class ServerRouteManifestGateTest extends TestCase
      * which BEFORE touching a number).
      */
     private const PER_CLASS_ANCHORS = [
+        // [S-admin-21] split part 1: 120 → 94 here — the metrics/stats,
+        // webhooks, auth providers, watch history and backups rails moved
+        // verbatim into the per-domain sub-clients (25 anchor sites, pinned
+        // individually below) and the pluginUpdateInfo duplicate left with
+        // its one anchor site. Moved sites re-home; no endpoint changed.
+        // Measured red, rotated.
+        'src/Api/Admin/AdminAuthProvidersClient.php' => 10,
+        'src/Api/Admin/AdminBackupsClient.php' => 3,
         // S-console-once-51 DEBT-CURE (landed by S-console-once-38): 118 → 120 —
         // the two GET service-status rails added per-class anchor sites; the
         // manifest tuples matched (only this size pin went stale). Measured red
         // at 904823c, green at parent a008d31; rotated with attribution.
-        'src/Api/Admin/AdminClient.php' => 120,
+        'src/Api/Admin/AdminClient.php' => 94,
+        'src/Api/Admin/AdminMetricsClient.php' => 8,
+        'src/Api/Admin/AdminWatchHistoryClient.php' => 1,
+        'src/Api/Admin/AdminWebhooksClient.php' => 3,
         // S-console-once-23: 67 → 65 — the dead singular album/track music rails
         // left the file with two anchor sites. Measured red, rotated.
         // [S-console-once-21]: 65 → 67 — the history remove/clear callers added
@@ -99,7 +110,14 @@ final class ServerRouteManifestGateTest extends TestCase
         // tuple-exact against the manifest, rotated.
         // [S-console-once-19]: 67 → 68 — getThemes() added the GET /api/v1/themes
         // anchor site (the theme catalogue rail). Measured red, rotated.
-        'src/Api/ApiClient.php' => 68,
+        // 68 → 69 — 0b18512 (the subtitle-download track-id fix in the
+        // S-console-once-15b stream) added the downloadSubtitle anchor site
+        // but never rotated this pin: it was stale against the file's own
+        // content at HEAD before [S-admin-21] (git diff HEAD proves this lane
+        // touched no line of the file). Rotated here because the identity
+        // assert cannot pass a stale entry; disclosure-only — no ApiClient
+        // behavior change rides in this commit. Measured red, rotated.
+        'src/Api/ApiClient.php' => 69,
         'src/Api/Hub/HubClient.php' => 9,
         'src/Screen/RecommendationsScreen.php' => 1,
     ];
@@ -170,14 +188,27 @@ final class ServerRouteManifestGateTest extends TestCase
      * accounting drift).
      */
     private const SWEEP_TOKEN_COUNTS = [
-        'src/Api/Admin/AdminClient.php' => 30,
+        // [S-admin-21] split part 1: 30 → 24 — the six moved /api/v1 literals
+        // re-home to the five sub-clients (one each; the metrics client
+        // carries both the METRICS and the STATS const literals). No new
+        // literals entered the estate; none left it. Measured red, rotated.
+        'src/Api/Admin/AdminAuthProvidersClient.php' => 1,
+        'src/Api/Admin/AdminBackupsClient.php' => 1,
+        'src/Api/Admin/AdminClient.php' => 24,
+        'src/Api/Admin/AdminMetricsClient.php' => 2,
+        'src/Api/Admin/AdminWatchHistoryClient.php' => 1,
+        'src/Api/Admin/AdminWebhooksClient.php' => 1,
         // S-console-once-23: 68 → 66 — the pruned singular album/track music rails
         // took two /api/v1 literals with them. Measured red, rotated.
         // [S-console-once-21]: 66 → 68 — the two history DELETE literals entered
         // the sweep. Measured red, rotated.
         // [S-console-once-19]: 68 → 69 — getThemes()'s '/api/v1/themes' literal
         // entered the sweep; tuple-exact against the manifest fixture.
-        'src/Api/ApiClient.php' => 69,
+        // 69 → 70 — 0b18512's downloadSubtitle literal entered the sweep
+        // without rotating this pin (same pre-existing stale entry as the
+        // anchor block above; this lane touched no line of the file).
+        // Measured red, rotated; disclosure-only.
+        'src/Api/ApiClient.php' => 70,
         'src/Api/Cast/CastBackend.php' => 4,
         // CU-005: 3 → 2 — the fabricated '/api/v1/me/shares' SHARES const left
         // the file with the shared-with-me rail's move to the federation
@@ -203,6 +234,11 @@ final class ServerRouteManifestGateTest extends TestCase
     // Measured red, rotated.
     // [S-console-once-19]: 225 → 226 — getThemes() joins the compared set with
     // the GET /api/v1/themes anchor (tuple-exact against the fixture).
+    // [S-admin-21]: 226 held — the split deletes one compared anchor (the
+    // pluginUpdateInfo duplicate), exactly offsetting 0b18512's +1 in
+    // ApiClient that never reached this pin (disclosure in the anchor block
+    // above); the 25 relocated anchors stay counted under the new files.
+    // Measured green at this number in the split tree.
     private const TOTAL_COMPARED = 226;
 
     // ── manifest integrity ─────────────────────────────────────────────

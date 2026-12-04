@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminAuthProvidersClient;
 use Phlix\Console\Api\Dto\Admin\AuthProviderState;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\AdminAuthProvidersFailedMsg;
@@ -44,7 +44,7 @@ use SugarCraft\Core\SubscriptionCapable;
  * provider; Esc/q goes back.
  *
  * Secrets (client_secret, bind_pw) are masked at the API client level and
- * never logged — see AdminClient::maskKey().
+ * never logged — see AdminRailHelpers::maskKey().
  */
 final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, Shimmering
 {
@@ -76,7 +76,7 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
     private array $crumbs = [];
 
     public function __construct(
-        private readonly AdminClient $admin,
+        private readonly AdminAuthProvidersClient $admin,
         private int $cols = 80,
         private int $rows = 24,
     ) {

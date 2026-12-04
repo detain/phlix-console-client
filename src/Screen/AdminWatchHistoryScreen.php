@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminWatchHistoryClient;
 use Phlix\Console\Api\Dto\Admin\WatchHistoryEntry;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\AdminWatchHistoryFailedMsg;
@@ -38,7 +38,7 @@ use SugarCraft\Forms\Form;
  * auth failure surfaces a session expiry.
  *
  * The client is injected (built locally by the App from its shared ApiClient, so
- * the App holds no AdminClient field). Stable collaborators are readonly; the
+ * the App holds no AdminWatchHistoryClient field). Stable collaborators are readonly; the
  * loaded data + flags are private mutable view state set via clone-mutate (the
  * established screen idiom).
  */
@@ -68,7 +68,7 @@ final class AdminWatchHistoryScreen implements Breadcrumbed, Themed, Loadable, S
     private ?array $formContext = null;
 
     public function __construct(
-        private readonly AdminClient $admin,
+        private readonly AdminWatchHistoryClient $admin,
         private int $cols = 80,
         private int $rows = 24,
     ) {

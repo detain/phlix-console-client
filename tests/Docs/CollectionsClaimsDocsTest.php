@@ -284,7 +284,7 @@ final class CollectionsClaimsDocsTest extends TestCase
         $app = self::readRepoFile('src/App.php');
         self::assertSame(
             1,
-            preg_match('/new StatsScreen\(new AdminClient/', $app),
+            preg_match('/new StatsScreen\(new AdminMetricsClient/', $app),
             'The Stats row names the admin-API route; App.php no longer builds StatsScreen over AdminClient.'
         );
         self::assertSame(

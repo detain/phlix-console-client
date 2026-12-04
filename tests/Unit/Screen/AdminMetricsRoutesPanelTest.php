@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\Unit\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminMetricsClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\Admin\RouteStat;
 use Phlix\Console\Screen\AdminMetricsScreen;
@@ -81,7 +81,7 @@ final class AdminMetricsRoutesPanelTest extends TestCase
         // A real-ctor screen: the width clamp reads $cols, and
         // newInstanceWithoutConstructor would leave it uninitialized.
         $screen = new AdminMetricsScreen(
-            new AdminClient(new ApiClient('https://srv', new FakeTransport())),
+            new AdminMetricsClient(new ApiClient('https://srv', new FakeTransport())),
             80,
             24,
         );

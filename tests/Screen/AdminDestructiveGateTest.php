@@ -21,6 +21,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Tests\Screen;
 
 use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminAuthProvidersClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\Admin\AuthProviderState;
 use Phlix\Console\Api\Dto\Admin\DuplicateGroup;
@@ -550,8 +551,9 @@ final class AdminDestructiveGateTest extends TestCase
 
     private function providersScreen(FakeTransport $transport, array $providers): AdminAuthProvidersScreen
     {
-        [$admin] = $this->adminWith($transport);
-        $screen = new AdminAuthProvidersScreen($admin, 100, 30);
+        $api = new ApiClient('https://srv', $transport);
+        $api->setToken(new \Phlix\Console\Config\TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
+        $screen = new AdminAuthProvidersScreen(new AdminAuthProvidersClient($api), 100, 30);
         /** @var AdminAuthProvidersScreen $ready */
         [$ready] = $screen->update(new AdminAuthProvidersLoadedMsg($providers));
 

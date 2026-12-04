@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminWebhooksClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\Admin\WebhookSubscription;
 use Phlix\Console\Config\TokenBundle;
@@ -48,7 +48,7 @@ final class AdminWebhooksScreenTest extends TestCase
         $api = new ApiClient('https://srv', $transport);
         $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
 
-        return new AdminWebhooksScreen(new AdminClient($api), cols: 120, rows: 40);
+        return new AdminWebhooksScreen(new AdminWebhooksClient($api), cols: 120, rows: 40);
     }
 
     /** A screen whose token has NO refresh token, so a 401 is not retried. */
@@ -57,7 +57,7 @@ final class AdminWebhooksScreenTest extends TestCase
         $api = new ApiClient('https://srv', $transport);
         $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
 
-        return new AdminWebhooksScreen(new AdminClient($api), cols: 120, rows: 40);
+        return new AdminWebhooksScreen(new AdminWebhooksClient($api), cols: 120, rows: 40);
     }
 
     /** Drive init → the loaded Msg, then apply it. */
@@ -252,5 +252,243 @@ final class AdminWebhooksScreenTest extends TestCase
         self::assertInstanceOf(WebhookSubscription::class, $rows[0]);
         self::assertSame('w-1', $rows[0]->id);
         self::assertTrue($rows[0]->active);
+    }
+
+    // ---- S-admin-21: n-add / x-delete wiring ----------------------------
+
+    private function transportWithOne(): FakeTransport
+    {
+        return (new FakeTransport())->json(200, $this->envelope([
+            ['id' => 'w-1', 'url' => 'https://one.test/hook', 'events' => ['media.play'], 'is_active' => true],
+        ], 1));
+    }
+
+    /** Feed printable keys to the focused field, one char at a time. */
+    private function typeInto(AdminWebhooksScreen $screen, string $text): AdminWebhooksScreen
+    {
+        foreach (mb_str_split($text) as $ch) {
+            [$screen] = $screen->update(new KeyMsg(KeyType::Char, $ch));
+        }
+
+        return $screen;
+    }
+
+    public function testNOpensTheAddFormWhichCapturesKeysUntilEsc(): void
+    {
+        $transport = $this->transportWithOne();
+        $screen = $this->loaded($transport);
+
+        [$adding, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'n'));
+        self::assertNull($cmd, 'opening the form fires no request');
+        self::assertTrue($adding->isAdding());
+        self::assertTrue($adding->isEditingText(), 'printable keys belong to the url field');
+        $view = $adding->view();
+        self::assertStringContainsString('Admin · Webhooks · Add', $view);
+        self::assertStringContainsString('Webhook URL', $view);
+        self::assertStringContainsString('Esc  cancel', $view);
+        self::assertSame(1, $transport->requestCount());
+
+        $typed = $this->typeInto($adding, 'https://new.test/hook');
+        self::assertTrue($typed->isAdding());
+
+        [$closed, $cmd] = $typed->update(new KeyMsg(KeyType::Escape));
+        self::assertFalse($closed->isAdding(), 'Esc closes the form');
+        self::assertNull($cmd, 'cancelling never posts');
+        self::assertSame(1, $transport->requestCount(), 'typing and cancelling produce no traffic');
+    }
+
+    public function testAnEmptyUrlKeepsTheFormOpenAndPostsNothing(): void
+    {
+        $transport = $this->transportWithOne();
+        $screen = $this->loaded($transport);
+        [$adding] = $screen->update(new KeyMsg(KeyType::Char, 'n'));
+
+        // Enter on the url field advances focus to events; the submit gate
+        // (revalidating the untouched required url) only fires once Enter is
+        // pressed on the last field.
+        [$onEvents] = $adding->update(new KeyMsg(KeyType::Enter));
+
+        [$still, $cmd] = $onEvents->update(new KeyMsg(KeyType::Enter));
+
+        self::assertInstanceOf(\Closure::class, $cmd, 'sugar-forms hands back its focus-the-error closure');
+        self::assertTrue($still->isAdding(), 'an empty required url does not submit');
+        self::assertStringContainsString('Value is required', $still->view());
+        self::assertSame(1, $transport->requestCount(), 'a blocked submit produces no request');
+    }
+
+    public function testSubmitCreatesTheSubscriptionThenRefetchesInPlace(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->envelope([
+                ['id' => 'w-1', 'url' => 'https://one.test/hook', 'events' => ['media.play'], 'is_active' => true],
+            ], 1))
+            ->json(200, ['message' => 'Webhook created'])
+            ->json(200, $this->envelope([
+                ['id' => 'w-1', 'url' => 'https://one.test/hook', 'events' => ['media.play'], 'is_active' => true],
+                ['id' => 'w-2', 'url' => 'https://new.test/hook', 'events' => ['media.added', 'media.updated'], 'is_active' => true],
+            ], 2));
+        $screen = $this->loaded($transport);
+
+        [$adding] = $screen->update(new KeyMsg(KeyType::Char, 'n'));
+        $onEvents = $this->typeInto($adding, 'https://new.test/hook')->update(new KeyMsg(KeyType::Enter))[0];
+        $typed = $this->typeInto($onEvents, 'media.added, media.updated');
+
+        [$busy, $cmd] = $typed->update(new KeyMsg(KeyType::Enter));
+        self::assertFalse($busy->isAdding(), 'the input closes on submit');
+        self::assertTrue($busy->isBusy());
+
+        $msg = $this->runCmd($cmd);
+        self::assertInstanceOf(AdminWebhooksLoadedMsg::class, $msg, 'the refetched list is the confirmation');
+
+        [$idle] = $busy->update($msg);
+        self::assertFalse($idle->isBusy(), 'the arriving list ends the wait');
+        self::assertCount(2, $idle->webhooks());
+
+        self::assertSame('POST', $transport->requestAt(1)['method']);
+        self::assertStringContainsString('/api/v1/admin/webhooks/subscriptions', $transport->requestAt(1)['url']);
+        self::assertSame(
+            ['url' => 'https://new.test/hook', 'events' => ['media.added', 'media.updated']],
+            json_decode($transport->requestAt(1)['body'], true, flags: JSON_THROW_ON_ERROR),
+            'the comma list parses into the trimmed event array',
+        );
+        self::assertSame('GET', $transport->requestAt(2)['method'], 'a create is followed by the list refetch');
+    }
+
+    public function testAnEmptyEventsFieldPostsAnEmptyList(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->envelope([], 0))
+            ->json(200, ['message' => 'Webhook created'])
+            ->json(200, $this->envelope([
+                ['id' => 'w-1', 'url' => 'https://one.test/hook', 'events' => [], 'is_active' => true],
+            ], 1));
+        $screen = $this->loaded($transport);
+
+        [$adding] = $screen->update(new KeyMsg(KeyType::Char, 'n'));
+        $onEvents = $this->typeInto($adding, 'https://one.test/hook')->update(new KeyMsg(KeyType::Enter))[0];
+
+        [, $cmd] = $onEvents->update(new KeyMsg(KeyType::Enter));
+        $msg = $this->runCmd($cmd);
+        self::assertInstanceOf(AdminWebhooksLoadedMsg::class, $msg);
+
+        self::assertSame(
+            ['url' => 'https://one.test/hook', 'events' => []],
+            json_decode($transport->requestAt(1)['body'], true, flags: JSON_THROW_ON_ERROR),
+        );
+    }
+
+    public function testCreateFailureReplacesTheTableWithTheFailureLine(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->envelope([
+                ['id' => 'w-1', 'url' => 'https://one.test/hook', 'events' => ['media.play'], 'is_active' => true],
+            ], 1))
+            ->json(422, ['error' => 'The webhook url must be https.']);
+        $screen = $this->loaded($transport);
+
+        [$adding] = $screen->update(new KeyMsg(KeyType::Char, 'n'));
+        $onEvents = $this->typeInto($adding, 'http://insecure.test/hook')->update(new KeyMsg(KeyType::Enter))[0];
+        [$busy, $cmd] = $onEvents->update(new KeyMsg(KeyType::Enter));
+
+        $msg = $this->runCmd($cmd);
+        self::assertInstanceOf(AdminWebhooksFailedMsg::class, $msg, 'the http rejection rides the server 422 back as a failure line');
+
+        [$failed] = $busy->update($msg);
+        self::assertStringContainsString('Could not update the webhooks.', $failed->view());
+        self::assertStringContainsString('Press r to retry', $failed->view());
+        self::assertFalse($failed->isBusy(), 'a failure idles the busy arm so r can start again');
+        self::assertFalse($failed->isAdding());
+    }
+
+    public function testXArmsTheDeleteGateWhichFiresNoRequest(): void
+    {
+        $transport = $this->transportWithOne();
+        $screen = $this->loaded($transport);
+
+        [$armed, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'x'));
+        self::assertNull($cmd, 'arming fires no command');
+        self::assertNotNull($armed->pendingAction());
+        self::assertSame('delete', $armed->pendingAction()?->label);
+        self::assertStringContainsString("Delete webhook 'https://one.test/hook'?", $armed->view());
+        self::assertSame(1, $transport->requestCount());
+    }
+
+    public function testYOnTheArmedGateDeletesThenRefetchesInPlace(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->envelope([
+                ['id' => 'w-1', 'url' => 'https://one.test/hook', 'events' => ['media.play'], 'is_active' => true],
+            ], 1))
+            ->json(204, [])
+            ->json(200, $this->envelope([], 0));
+        $screen = $this->loaded($transport);
+
+        [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'x'));
+        [$busy, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'y'));
+        self::assertTrue($busy->isBusy());
+        self::assertNull($busy->pendingAction(), 'performing clears the confirm');
+
+        $msg = $this->runCmd($cmd);
+        self::assertInstanceOf(AdminWebhooksLoadedMsg::class, $msg);
+
+        [$idle] = $busy->update($msg);
+        self::assertSame([], $idle->webhooks());
+        self::assertFalse($idle->isBusy());
+
+        self::assertSame('DELETE', $transport->requestAt(1)['method']);
+        self::assertStringContainsString('/api/v1/admin/webhooks/subscriptions/w-1', $transport->requestAt(1)['url']);
+        self::assertSame('GET', $transport->requestAt(2)['method'], 'a delete is followed by the list refetch');
+    }
+
+    public function testNOnTheArmedGateCancelsWithoutARequest(): void
+    {
+        $transport = $this->transportWithOne();
+        $screen = $this->loaded($transport);
+
+        [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'x'));
+        self::assertNotNull($armed->pendingAction());
+
+        [$cancelled, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'n'));
+        self::assertNull($cmd);
+        self::assertNull($cancelled->pendingAction(), 'n dismisses the question');
+        self::assertSame(1, $transport->requestCount());
+    }
+
+    public function testXOnAnEmptyListArmsNothing(): void
+    {
+        $transport = (new FakeTransport())->json(200, $this->envelope([], 0));
+        $screen = $this->loaded($transport);
+
+        [$next, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'x'));
+
+        self::assertNull($cmd);
+        self::assertNull($next->pendingAction(), 'there is no row to point a gate at');
+    }
+
+    public function testKeysAreIgnoredWhileAMutationIsInFlight(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->envelope([
+                ['id' => 'w-1', 'url' => 'https://one.test/hook', 'events' => ['media.play'], 'is_active' => true],
+            ], 1))
+            ->json(200, ['message' => 'Webhook created'])
+            ->json(200, $this->envelope([], 0));
+        $screen = $this->loaded($transport);
+
+        [$adding] = $screen->update(new KeyMsg(KeyType::Char, 'n'));
+        $onEvents = $this->typeInto($adding, 'https://new.test/hook')->update(new KeyMsg(KeyType::Enter))[0];
+        [$busy, $cmd] = $onEvents->update(new KeyMsg(KeyType::Enter));
+        self::assertTrue($busy->isBusy());
+
+        [$again, $extra] = $busy->update(new KeyMsg(KeyType::Char, 'n'));
+        self::assertNull($extra, 'a second n while mutating opens nothing');
+        self::assertFalse($again->isAdding());
+
+        [$again, $extra] = $busy->update(new KeyMsg(KeyType::Char, 'x'));
+        self::assertNull($extra, 'a second x while mutating arms nothing');
+        self::assertNull($again->pendingAction());
+
+        $msg = $this->runCmd($cmd);
+        self::assertInstanceOf(AdminWebhooksLoadedMsg::class, $msg);
     }
 }

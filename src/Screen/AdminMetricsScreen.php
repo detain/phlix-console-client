@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminMetricsClient;
 use Phlix\Console\Api\Dto\Admin\ConnectionStat;
 use Phlix\Console\Api\Dto\Admin\MetricBucket;
 use Phlix\Console\Api\Dto\Admin\MetricsSnapshot;
@@ -43,7 +43,7 @@ use SugarCraft\Core\Util\Width;
  * budget so no server-authored string can push a row past the border.
  *
  * The client is injected (built locally by the App from its shared ApiClient, so
- * the App holds no AdminClient field). Stable collaborators are readonly; the
+ * the App holds no AdminMetricsClient field). Stable collaborators are readonly; the
  * loaded data + flags are private mutable view state set via clone-mutate (the
  * established screen idiom).
  */
@@ -70,7 +70,7 @@ final class AdminMetricsScreen implements Breadcrumbed, Themed
     private array $crumbs = [];
 
     public function __construct(
-        private readonly AdminClient $admin,
+        private readonly AdminMetricsClient $admin,
         private int $cols = 80,
         private int $rows = 24,
     ) {

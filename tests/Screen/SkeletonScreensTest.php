@@ -10,6 +10,9 @@ declare(strict_types=1);
 namespace Phlix\Console\Tests\Screen;
 
 use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminAuthProvidersClient;
+use Phlix\Console\Api\Admin\AdminWatchHistoryClient;
+use Phlix\Console\Api\Admin\AdminWebhooksClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Hub\HubClient;
 use Phlix\Console\Screen\AdminAuthProvidersScreen;
@@ -51,10 +54,10 @@ final class SkeletonScreensTest extends TestCase
             'federation shares' => [static fn (): Model => new FederationSharesScreen(new HubClient($api()), 80, 24)],
             'invite links' => [static fn (): Model => new InviteLinksScreen(new HubClient($api()), 80, 24)],
             'recommendations' => [static fn (): Model => new RecommendationsScreen($api(), 80, 24)],
-            'admin watch history' => [static fn (): Model => new AdminWatchHistoryScreen(new AdminClient($api()), 80, 24)],
-            'admin webhooks' => [static fn (): Model => new AdminWebhooksScreen(new AdminClient($api()), 80, 24)],
+            'admin watch history' => [static fn (): Model => new AdminWatchHistoryScreen(new AdminWatchHistoryClient($api()), 80, 24)],
+            'admin webhooks' => [static fn (): Model => new AdminWebhooksScreen(new AdminWebhooksClient($api()), 80, 24)],
             'admin duplicates' => [static fn (): Model => new AdminDuplicatesScreen(new AdminClient($api()), 'lib1', 80, 24)],
-            'admin auth providers' => [static fn (): Model => new AdminAuthProvidersScreen(new AdminClient($api()), 80, 24)],
+            'admin auth providers' => [static fn (): Model => new AdminAuthProvidersScreen(new AdminAuthProvidersClient($api()), 80, 24)],
         ];
     }
 

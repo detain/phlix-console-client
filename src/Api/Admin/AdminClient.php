@@ -14,18 +14,12 @@ use Phlix\Console\Api\ApiError;
 use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\Admin\AdminDashboard;
 use Phlix\Console\Api\Dto\Admin\AdminUser;
-use Phlix\Console\Api\Dto\Admin\AuthProviderState;
-use Phlix\Console\Api\Dto\Admin\Backup;
-use Phlix\Console\Api\Dto\Admin\BackupSchedule;
 use Phlix\Console\Api\Dto\Admin\Channel;
-use Phlix\Console\Api\Dto\Admin\ConnectionStat;
 use Phlix\Console\Api\Dto\Admin\DlnaServerStatus;
 use Phlix\Console\Api\Dto\Admin\DuplicateGroup;
 use Phlix\Console\Api\Dto\Admin\GuideProgram;
 use Phlix\Console\Api\Dto\Admin\LogFile;
 use Phlix\Console\Api\Dto\Admin\LogTail;
-use Phlix\Console\Api\Dto\Admin\MetricBucket;
-use Phlix\Console\Api\Dto\Admin\MetricsSnapshot;
 use Phlix\Console\Api\Dto\Admin\HubStatus;
 use Phlix\Console\Api\Dto\Admin\Plugin;
 use Phlix\Console\Api\Dto\Admin\PluginCatalogResult;
@@ -39,7 +33,6 @@ use Phlix\Console\Api\Dto\Admin\PortForwardStatus;
 use Phlix\Console\Api\Dto\Admin\Recording;
 use Phlix\Console\Api\Dto\Admin\RelayStatus;
 use Phlix\Console\Api\Dto\Admin\RemoteAccessStatus;
-use Phlix\Console\Api\Dto\Admin\RouteStat;
 use Phlix\Console\Api\Dto\Admin\ScanJob;
 use Phlix\Console\Api\Dto\Admin\SubdomainStatus;
 use Phlix\Console\Api\Dto\Admin\SeriesRule;
@@ -47,12 +40,9 @@ use Phlix\Console\Api\Dto\Admin\ServerSettings;
 use Phlix\Console\Api\Dto\Admin\ToneMappingSettings;
 use Phlix\Console\Api\Dto\Admin\TranscodingAccelerators;
 use Phlix\Console\Api\Dto\Admin\Tuner;
-use Phlix\Console\Api\Dto\Admin\WatchHistoryEntry;
-use Phlix\Console\Api\Dto\Admin\WebhookSubscription;
 use Phlix\Console\Api\Dto\Coerce;
 use Phlix\Console\Api\Dto\Library;
 use React\Promise\PromiseInterface;
-use SugarCraft\Core\Util\Sanitize;
 
 use function React\Promise\all;
 use function React\Promise\reject;
@@ -91,6 +81,8 @@ use function React\Promise\reject;
  */
 final class AdminClient
 {
+    use AdminRailHelpers;
+
     /** The base path every dashboard endpoint hangs off. */
     private const DASHBOARD = '/api/v1/admin/dashboard';
 
@@ -110,9 +102,6 @@ final class AdminClient
 
     /** The base path every plugin-management endpoint hangs off. */
     private const PLUGINS = '/api/v1/admin/plugins';
-
-    /** The base path every backup-management endpoint hangs off. */
-    private const BACKUP = '/api/v1/admin/backup';
 
     /** The base path the server-settings endpoints hang off. */
     private const SETTINGS = '/api/v1/admin/settings';
@@ -137,12 +126,6 @@ final class AdminClient
 
     /** The base path every Live-TV endpoint hangs off. */
     private const LIVETV = '/api/v1/admin/livetv';
-
-    /** The base path every metrics endpoint hangs off. */
-    private const METRICS = '/api/v1/admin/metrics';
-
-    /** The base path every stats endpoint hangs off. */
-    private const STATS = '/api/v1/admin/stats';
 
     /** The base path every services endpoint hangs off. */
     private const SERVICES = '/api/v1/admin/services';
@@ -931,33 +914,6 @@ final class AdminClient
     }
 
     /**
-     * Fetch available plugin update info. The GET returns `{updates: list<{name,
-     * current_version, latest_version}>}` read TOP-LEVEL from the body. An empty
-     * list means no updates are available. Rejects with the server `error` on
-     * non-2xx.
-     *
-     * @return PromiseInterface<list<array{name:string,current_version:string,latest_version:string}>>
-     */
-    public function pluginUpdateInfo(): PromiseInterface
-    {
-        return $this->api->send('GET', self::PLUGINS . '/updates')->then(
-            static function (array $body): array {
-                /** @var list<array{name:string,current_version:string,latest_version:string}> $updates */
-                $updates = self::mapList(
-                    $body['updates'] ?? null,
-                    static fn (array $row): array => [
-                        'name' => Coerce::str($row['name'] ?? ''),
-                        'current_version' => Coerce::str($row['current_version'] ?? ''),
-                        'latest_version' => Coerce::str($row['latest_version'] ?? ''),
-                    ],
-                );
-
-                return $updates;
-            },
-        );
-    }
-
-    /**
      * Apply all available plugin updates. ⚠️ Plugin updates can destroy settings
      * (including OAuth tokens). The POST returns `{message}` on success.
      * Rejects with the server `error` on non-2xx.
@@ -968,120 +924,6 @@ final class AdminClient
     {
         return $this->api->send('POST', self::PLUGINS . '/updates/apply')
             ->then(static fn (array $body): string => Coerce::str($body['message'] ?? ''));
-    }
-
-    // ---- backups -------------------------------------------------------
-
-    /**
-     * List the backup archives (most-recent first, per the server). {@see
-     * \Phlix\Server\Http\Controllers\Admin\BackupController} envelops the reply as
-     * `{success: true, data: [...]}`; {@see \Phlix\Console\Api\ApiClient::decode()}
-     * strips that envelope, so the closure receives the archive list itself as
-     * `$body`. A non-list payload yields an empty list.
-     *
-     * @return PromiseInterface<list<Backup>>
-     */
-    public function backups(): PromiseInterface
-    {
-        return $this->api->send('GET', self::BACKUP . '/list')->then(static function (array $body): array {
-            return self::mapList(
-                $body,  // C1.4: decode() now returns unwrapped data directly
-                static fn (array $row): Backup => Backup::fromArray($row),
-            );
-        });
-    }
-
-    /**
-     * Create a new backup. The body carries an optional `{label}` (null when the
-     * user gives none). Resolves the server `message`; rejects with the server
-     * `error` on a 500 (the {@see \Phlix\Console\Api\ApiError} carries it as the
-     * exception message).
-     *
-     * @return PromiseInterface<string>
-     */
-    public function createBackup(?string $label): PromiseInterface
-    {
-        $body = $label === null ? [] : ['label' => $label];
-
-        return $this->backupAction('POST', '/create', $body);
-    }
-
-    /**
-     * Delete a backup by id. Resolves the server `message`; rejects with the
-     * server `error` on 400 (missing id) or 404 (unknown id).
-     *
-     * @return PromiseInterface<string>
-     */
-    public function deleteBackup(string $id): PromiseInterface
-    {
-        return $this->backupAction('DELETE', '/' . rawurlencode($id));
-    }
-
-    /**
-     * Restore from a backup — DESTRUCTIVE: overwrites the current data. Resolves
-     * the server `message`; rejects with the server `error` on 400 / 500.
-     *
-     * @return PromiseInterface<string>
-     */
-    public function restoreBackup(string $id): PromiseInterface
-    {
-        return $this->backupAction('POST', '/' . rawurlencode($id) . '/restore');
-    }
-
-    /**
-     * Upload a backup to S3. Resolves the server `message`; rejects with the
-     * server `error` on 400 / 500.
-     *
-     * @return PromiseInterface<string>
-     */
-    public function uploadBackupToS3(string $id): PromiseInterface
-    {
-        return $this->backupAction('POST', '/' . rawurlencode($id) . '/upload-s3');
-    }
-
-    /**
-     * Fetch the backup schedule (auto-interval, retention, next-run). The
-     * controller's `{success: true, data: {...}}` envelope is stripped by
-     * {@see \Phlix\Console\Api\ApiClient::decode()}, so the payload arrives as
-     * `$body` and is mapped tolerantly.
-     *
-     * @return PromiseInterface<BackupSchedule>
-     */
-    public function backupSchedule(): PromiseInterface
-    {
-        return $this->api->send('GET', self::BACKUP . '/schedule')
-            ->then(static fn (array $body): BackupSchedule => BackupSchedule::fromArray(Coerce::map($body)));  // C1.4: decode() returns unwrapped data
-    }
-
-    /**
-     * Update the backup schedule (interval days + retention count). The PUT body
-     * carries both fields; the controller's enveloped response is stripped by
-     * decode() and mapped back into a {@see BackupSchedule} from `$body`. Rejects
-     * with the server `error` on 400 (invalid interval / retention).
-     *
-     * @return PromiseInterface<BackupSchedule>
-     */
-    public function updateBackupSchedule(int $intervalDays, int $retentionCount): PromiseInterface
-    {
-        return $this->api->send('PUT', self::BACKUP . '/schedule', [], [
-            'auto_backup_interval_days' => $intervalDays,
-            'retention_count' => $retentionCount,
-        ])->then(static fn (array $body): BackupSchedule => BackupSchedule::fromArray(Coerce::map($body)));  // C1.4: decode() returns unwrapped data
-    }
-
-    /**
-     * Fire one mutating backup action and resolve the server `message`. The
-     * shared {@see ApiClient::send()} rejects non-2xx with the server `error`
-     * carried on the {@see \Phlix\Console\Api\ApiError}, so this never inspects
-     * status.
-     *
-     * @param array<string,mixed> $body
-     * @return PromiseInterface<string>
-     */
-    private function backupAction(string $method, string $suffix, array $body = []): PromiseInterface
-    {
-        return $this->api->send($method, self::BACKUP . $suffix, [], $body === [] ? null : $body)
-            ->then(static fn (array $resp): string => Coerce::str($resp['message'] ?? ''));
     }
 
     // ---- server settings -----------------------------------------------
@@ -2041,468 +1883,6 @@ final class AdminClient
             })->otherwise(self::reThrowFriendly(...));
     }
 
-    // ---- metrics -------------------------------------------------------
-
-    /**
-     * Fetch the current metrics snapshot (bytes in/out per sec, active connections,
-     * requests per sec, error rate, latency percentiles). The
-     * {@see \Phlix\Server\Http\Controllers\Stats\MetricsController} replies with the
-     * `{success: true, data: {...}}` envelope; {@see \Phlix\Console\Api\ApiClient::decode()}
-     * strips it, so the closure receives the snapshot object itself as `$body` —
-     * parsed across the {@see MetricsSnapshot} boundary (every field arrives typed,
-     * absent/non-numeric shapes land on zero).
-     *
-     * @return PromiseInterface<MetricsSnapshot>
-     */
-    public function metricsSnapshot(int $window = 60): PromiseInterface
-    {
-        return $this->api->send('GET', self::METRICS . '/snapshot', ['window' => $window])
-            ->then(static fn (array $body): MetricsSnapshot => MetricsSnapshot::fromArray($body));
-    }
-
-    /**
-     * Fetch historical metrics time-series. MetricsController envelopes the reply as
-     * `{success: true, data: [...]}`; decode() strips it, so the closure receives the
-     * list of bucket objects directly as `$body`, decoded through
-     * {@see MetricBucket::listFromArray()} (non-array rows are skipped).
-     *
-     * @return PromiseInterface<list<MetricBucket>>
-     */
-    public function metricsHistory(int $minutes = 60, int $resolution = 60): PromiseInterface
-    {
-        return $this->api->send('GET', self::METRICS . '/history', ['minutes' => $minutes, 'resolution' => $resolution])
-            ->then(static fn (array $body): array => MetricBucket::listFromArray($body));
-    }
-
-    /**
-     * Fetch live WebSocket connections. MetricsController envelopes the reply as
-     * `{success: true, data: [...]}`; decode() strips it, so the closure receives the
-     * list of connection descriptor objects directly as `$body`, decoded through
-     * {@see ConnectionStat::listFromArray()} — every string arrives terminal-safe.
-     *
-     * @return PromiseInterface<list<ConnectionStat>>
-     */
-    public function metricsConnections(int $ttl = 15): PromiseInterface
-    {
-        return $this->api->send('GET', self::METRICS . '/connections', ['ttl' => $ttl])
-            ->then(static fn (array $body): array => ConnectionStat::listFromArray($body));
-    }
-
-    /**
-     * Fetch top routes by request count. MetricsController envelopes the reply as
-     * `{success: true, data: [...]}`; decode() strips it, so the closure receives the
-     * list of route descriptor objects directly as `$body`, decoded through
-     * {@see RouteStat::listFromArray()} (non-array rows are skipped).
-     *
-     * @return PromiseInterface<list<RouteStat>>
-     */
-    public function metricsRoutes(int $minutes = 15, int $limit = 20): PromiseInterface
-    {
-        return $this->api->send('GET', self::METRICS . '/routes', ['minutes' => $minutes, 'limit' => $limit])
-            ->then(static fn (array $body): array => RouteStat::listFromArray($body));
-    }
-
-    // ---- stats ----------------------------------------------------------
-
-    /**
-     * Get playback statistics as a time-series grouped by day.
-     *
-     * `GET /api/v1/admin/stats/playback?from=...&to=...` →
-     * `{data: [{date, play_count, total_duration, completed_count}, ...]}`
-     *
-     * StatsController is a BARE `{data: [...]}` reply with no success key, so
-     * decode() passes it through untouched and the rows live under `data`.
-     *
-     * @param string|null $from Start date (YYYY-MM-DD or relative like "-30 days")
-     * @param string|null $to   End date (YYYY-MM-DD or "now")
-     *
-     * @return PromiseInterface<list<array{date:string, play_count:int, total_duration:int, completed_count:int}>>
-     */
-    public function statsPlayback(?string $from = null, ?string $to = null): PromiseInterface
-    {
-        $query = [];
-        if ($from !== null) {
-            $query['from'] = $from;
-        }
-        if ($to !== null) {
-            $query['to'] = $to;
-        }
-
-        return $this->api->send('GET', self::STATS . '/playback', $query)
-            ->then(static function (array $payload): array {
-                /** @var list<array{date:string, play_count:int, total_duration:int, completed_count:int}> $data */
-                $data = self::mapList(
-                    $payload['data'] ?? null,
-                    static fn (array $row): array => [
-                        'date' => Coerce::str($row['date'] ?? ''),
-                        'play_count' => Coerce::int($row['play_count'] ?? 0),
-                        'total_duration' => Coerce::int($row['total_duration'] ?? 0),
-                        'completed_count' => Coerce::int($row['completed_count'] ?? 0),
-                    ],
-                );
-
-                return $data;
-            });
-    }
-
-    /**
-     * Get top users by total watch time.
-     *
-     * `GET /api/v1/admin/stats/top-users?limit=10&since=...` →
-     * `{data: [{user_id, total_watch_time, play_count}, ...]}`
-     *
-     * Bare `{data: [...]}` reply (no success key): decode() passes it through.
-     *
-     * @param int         $limit Max users to return (default 10)
-     * @param string|null $since Start date (YYYY-MM-DD or relative like "-30 days")
-     *
-     * @return PromiseInterface<list<array{user_id:string, total_watch_time:int, play_count:int}>>
-     */
-    public function statsTopUsers(int $limit = 10, ?string $since = null): PromiseInterface
-    {
-        $query = ['limit' => (string) $limit];
-        if ($since !== null) {
-            $query['since'] = $since;
-        }
-
-        return $this->api->send('GET', self::STATS . '/top-users', $query)
-            ->then(static function (array $payload): array {
-                /** @var list<array{user_id:string, total_watch_time:int, play_count:int}> $data */
-                $data = self::mapList(
-                    $payload['data'] ?? null,
-                    static fn (array $row): array => [
-                        'user_id' => Coerce::str($row['user_id'] ?? ''),
-                        'total_watch_time' => Coerce::int($row['total_watch_time'] ?? 0),
-                        'play_count' => Coerce::int($row['play_count'] ?? 0),
-                    ],
-                );
-
-                return $data;
-            });
-    }
-
-    /**
-     * Get top media items by play count.
-     *
-     * `GET /api/v1/admin/stats/top-media?limit=10&since=...` →
-     * `{data: [{media_item_id, play_count, total_duration}, ...]}`
-     *
-     * Bare `{data: [...]}` reply (no success key): decode() passes it through.
-     *
-     * @param int         $limit Max items to return (default 10)
-     * @param string|null $since Start date (YYYY-MM-DD or relative like "-30 days")
-     *
-     * @return PromiseInterface<list<array{media_item_id:string, play_count:int, total_duration:int}>>
-     */
-    public function statsTopMedia(int $limit = 10, ?string $since = null): PromiseInterface
-    {
-        $query = ['limit' => (string) $limit];
-        if ($since !== null) {
-            $query['since'] = $since;
-        }
-
-        return $this->api->send('GET', self::STATS . '/top-media', $query)
-            ->then(static function (array $payload): array {
-                /** @var list<array{media_item_id:string, play_count:int, total_duration:int}> $data */
-                $data = self::mapList(
-                    $payload['data'] ?? null,
-                    static fn (array $row): array => [
-                        'media_item_id' => Coerce::str($row['media_item_id'] ?? ''),
-                        'play_count' => Coerce::int($row['play_count'] ?? 0),
-                        'total_duration' => Coerce::int($row['total_duration'] ?? 0),
-                    ],
-                );
-
-                return $data;
-            });
-    }
-
-    /**
-     * Get storage usage snapshots.
-     *
-     * `GET /api/v1/admin/stats/storage` →
-     * `{data: [{id, recorded_at, library_id, media_type, item_count, total_bytes, transcode_cache_bytes}, ...]}`
-     *
-     * Bare `{data: [...]}` reply (no success key): decode() passes it through. The
-     * controller currently answers with a hardcoded empty `data` list; the rail still
-     * maps rows so a server-side fix resolves without a client change.
-     *
-     * @return PromiseInterface<list<array{id:string, recorded_at:string, library_id:string, media_type:string, item_count:int, total_bytes:int, transcode_cache_bytes:int}>>
-     */
-    public function statsStorage(): PromiseInterface
-    {
-        return $this->api->send('GET', self::STATS . '/storage')
-            ->then(static function (array $payload): array {
-                /** @var list<array{id:string, recorded_at:string, library_id:string, media_type:string, item_count:int, total_bytes:int, transcode_cache_bytes:int}> $data */
-                $data = self::mapList(
-                    $payload['data'] ?? null,
-                    static fn (array $row): array => [
-                        'id' => Coerce::str($row['id'] ?? ''),
-                        'recorded_at' => Coerce::str($row['recorded_at'] ?? ''),
-                        'library_id' => Coerce::str($row['library_id'] ?? ''),
-                        'media_type' => Coerce::str($row['media_type'] ?? ''),
-                        'item_count' => Coerce::int($row['item_count'] ?? 0),
-                        'total_bytes' => Coerce::int($row['total_bytes'] ?? 0),
-                        'transcode_cache_bytes' => Coerce::int($row['transcode_cache_bytes'] ?? 0),
-                    ],
-                );
-
-                return $data;
-            });
-    }
-
-    /**
-     * Get an overview of all stats combined.
-     *
-     * Combines playback, storage, top_media, and top_users stats into a single call.
-     *
-     * @return PromiseInterface<array<string, mixed>>
-     */
-    public function statsOverview(): PromiseInterface
-    {
-        return all([
-            'playback' => $this->statsPlayback(),
-            'storage' => $this->statsStorage(),
-            'top_media' => $this->statsTopMedia(),
-            'top_users' => $this->statsTopUsers(),
-        ])->then(static function (array $stats): array {
-            /** @var array<string, mixed> $result */
-            $result = [
-                'playback' => $stats['playback'] ?? null,
-                'storage' => $stats['storage'] ?? null,
-                'top_media' => $stats['top_media'] ?? null,
-                'top_users' => $stats['top_users'] ?? null,
-            ];
-
-            return $result;
-        });
-    }
-
-    // ---- webhooks -------------------------------------------------------
-
-    /** The base path every webhooks endpoint hangs off. */
-    private const WEBHOOKS = '/api/v1/admin/webhooks';
-
-    /**
-     * List all webhook subscriptions. The controller answers with the enveloped
-     * `{success: true, data: {subscriptions: [...], total: N}}` shape; {@see
-     * \Phlix\Console\Api\ApiClient::decode()} strips it, so the closure receives
-     * `{subscriptions, total}` as `$body` and the list is read from
-     * `$body['subscriptions']`. Each row arrives as a parsed
-     * {@see WebhookSubscription}: the rail masks any `secret` value to
-     * `********` (secrets are write-only and the server never returns one —
-     * the belt exists for bypassed shapes), and the DTO's {@see Coerce}
-     * boundary neutralises terminal control bytes in every string. A
-     * non-list yields an empty list.
-     *
-     * @return PromiseInterface<list<WebhookSubscription>>
-     */
-    public function webhooks(): PromiseInterface
-    {
-        return $this->api->send('GET', self::WEBHOOKS . '/subscriptions')
-            ->then(static fn (array $body): array => WebhookSubscription::listFromArray(
-                self::mapList(
-                    $body['subscriptions'] ?? null,
-                    static fn (array $row): array => self::maskKey($row, 'secret'),
-                ),
-            ));
-    }
-
-    /**
-     * Create a new webhook subscription. The POST body is `{url, events}`; on
-     * 201 the server resolves the call. Rejects with the server `error` on a
-     * 400 (validation) — the {@see \Phlix\Console\Api\ApiError} carries it as
-     * the exception message.
-     *
-     * @param string        $url    The webhook endpoint URL
-     * @param list<string>  $events The event types to subscribe to
-     * @return PromiseInterface<string>
-     */
-    public function createWebhook(string $url, array $events): PromiseInterface
-    {
-        return $this->api->send('POST', self::WEBHOOKS . '/subscriptions', [], [
-            'url' => $url,
-            'events' => $events,
-        ])->then(static fn (array $resp): string => self::messageOr($resp, 'Webhook created'));
-    }
-
-    /**
-     * Delete a webhook subscription. The server returns 204 No Content, so
-     * this resolves null; rejects with the server `error` on 404.
-     *
-     * @return PromiseInterface<null>
-     */
-    public function deleteWebhook(string $id): PromiseInterface
-    {
-        return $this->api->send('DELETE', self::WEBHOOKS . '/subscriptions/' . rawurlencode($id))
-            ->then(static fn (): null => null);
-    }
-
-    /** The fixed display stand-in for a write-only secret. */
-    private const SECRET_MASK = '********';
-
-    /**
-     * The single display-mask primitive: replace every present, non-empty
-     * value under $keys in a row with the {@see self::SECRET_MASK}
-     * placeholder. Webhook `secret`, OIDC/GitHub `client_secret` and LDAP
-     * `bind_pw` all ran byte-identical guards apart from the key name — one
-     * mask, keyed by the field, replaces the four helpers (S-admin-22). The
-     * server never returns real secrets on GET, but this keeps the intent
-     * explicit at the client boundary for any future API change.
-     *
-     * @param array<string, mixed> $row
-     * @return array<string, mixed>
-     */
-    private static function maskKey(array $row, string ...$keys): array
-    {
-        foreach ($keys as $key) {
-            if (array_key_exists($key, $row) && $row[$key] !== null && $row[$key] !== '') {
-                $row[$key] = self::SECRET_MASK;
-            }
-        }
-
-        return $row;
-    }
-
-    // ---- auth providers --------------------------------------------------
-
-    /** The base path every auth-providers endpoint hangs off. */
-    private const AUTH_PROVIDERS = '/api/v1/admin/auth-providers';
-
-    /**
-     * List all registered auth providers with their enabled and live state.
-     * The AuthProviderController reply is a BARE `{providers: [...]}` object
-     * with no success key, so {@see
-     * \Phlix\Console\Api\ApiClient::decode()} passes it through untouched and the
-     * list is read from top-level `$body['providers']`.
-     *
-     * Each row carries {name, enabled, supports_authentication, live} — there is
-     * NO 'configured' key on the wire. Each row arrives as a parsed
-     * {@see AuthProviderState}: the legacy `live` fallback to
-     * `supports_authentication` resolves at the DTO boundary, and every string
-     * passes the {@see Coerce} terminal-sanitize law. A non-list yields an
-     * empty list.
-     *
-     * @return PromiseInterface<list<AuthProviderState>>
-     */
-    public function listAuthProviders(): PromiseInterface
-    {
-        return $this->api->send('GET', self::AUTH_PROVIDERS)
-            ->then(static fn (array $body): array => AuthProviderState::listFromArray(
-                $body['providers'] ?? null,
-            ));
-    }
-
-    /**
-     * Enable an auth provider by name. Rejects with server `error` on failure.
-     *
-     * @return PromiseInterface<null>
-     */
-    public function enableAuthProvider(string $name): PromiseInterface
-    {
-        return $this->api->send('POST', self::AUTH_PROVIDERS . '/' . rawurlencode($name) . '/enable')
-            ->then(static fn (): null => null);
-    }
-
-    /**
-     * Disable an auth provider by name. Rejects with server `error` on failure.
-     *
-     * @return PromiseInterface<null>
-     */
-    public function disableAuthProvider(string $name): PromiseInterface
-    {
-        return $this->api->send('POST', self::AUTH_PROVIDERS . '/' . rawurlencode($name) . '/disable')
-            ->then(static fn (): null => null);
-    }
-
-    /**
-     * Fetch the OIDC provider configuration. The server strips `client_secret`
-     * from the response; this method applies additional defense-in-depth masking.
-     *
-     * @return PromiseInterface<array<string,mixed>>
-     */
-    public function getOidcConfig(): PromiseInterface
-    {
-        return $this->api->send('GET', self::AUTH_PROVIDERS . '/oidc/config')
-            ->then(static fn (array $body): array => self::maskKey($body, 'client_secret'));
-    }
-
-    /**
-     * Save OIDC provider configuration. A blank `client_secret` keeps the stored
-     * one. Rejects with server `error` on validation failure.
-     *
-     * @param array<string, mixed> $config
-     * @return PromiseInterface<string>
-     */
-    public function saveOidcConfig(array $config): PromiseInterface
-    {
-        return $this->api->send('POST', self::AUTH_PROVIDERS . '/oidc/config', [], $config)
-            ->then(static fn (array $resp): string => self::messageOr($resp, 'OIDC settings saved'));
-    }
-
-    /**
-     * Fetch the LDAP provider configuration. The server strips `bind_pw` from the
-     * response; this method applies additional defense-in-depth masking.
-     *
-     * @return PromiseInterface<array<string,mixed>>
-     */
-    public function getLdapConfig(): PromiseInterface
-    {
-        return $this->api->send('GET', self::AUTH_PROVIDERS . '/ldap/config')
-            ->then(static fn (array $body): array => self::maskKey($body, 'bind_pw'));
-    }
-
-    /**
-     * Save LDAP provider configuration. A blank `bind_pw` keeps the stored
-     * password. Rejects with server `error` on validation failure.
-     *
-     * @param array<string, mixed> $config
-     * @return PromiseInterface<string>
-     */
-    public function saveLdapConfig(array $config): PromiseInterface
-    {
-        return $this->api->send('POST', self::AUTH_PROVIDERS . '/ldap/config', [], $config)
-            ->then(static fn (array $resp): string => self::messageOr($resp, 'LDAP settings saved'));
-    }
-
-    /**
-     * Test LDAP connection with the supplied configuration. Returns a descriptive
-     * message string indicating success or failure.
-     *
-     * @param array<string, mixed> $config
-     * @return PromiseInterface<string>
-     */
-    public function testLdapConnection(array $config): PromiseInterface
-    {
-        return $this->api->send('POST', self::AUTH_PROVIDERS . '/ldap/test', [], $config)
-            ->then(static fn (array $resp): string => self::messageOr($resp, 'Connection test complete'));
-    }
-
-    /**
-     * Fetch the GitHub OAuth provider configuration. The server strips any secret
-     * from the response; defense-in-depth masking is applied.
-     *
-     * @return PromiseInterface<array<string,mixed>>
-     */
-    public function getGithubConfig(): PromiseInterface
-    {
-        return $this->api->send('GET', self::AUTH_PROVIDERS . '/github/config')
-            ->then(static fn (array $body): array => self::maskKey($body, 'client_secret'));
-    }
-
-    /**
-     * Save GitHub OAuth provider configuration. A blank `client_secret` keeps the
-     * stored one. Rejects with server `error` on validation failure.
-     *
-     * @param array<string, mixed> $config
-     * @return PromiseInterface<string>
-     */
-    public function saveGithubConfig(array $config): PromiseInterface
-    {
-        return $this->api->send('POST', self::AUTH_PROVIDERS . '/github/config', [], $config)
-            ->then(static fn (array $resp): string => self::messageOr($resp, 'GitHub settings saved'));
-    }
-
     // ---- transcoding ----------------------------------------------------
 
     /** The base path every transcoding endpoint hangs off. */
@@ -2552,33 +1932,6 @@ final class AdminClient
             'tone_mapping_mode' => $toneMappingMode,
             'prefer_hdr_output' => $preferHdrOutput,
         ])->then(static fn (array $body): ToneMappingSettings => ToneMappingSettings::fromArray($body));
-    }
-
-    // ---- watch history ---------------------------------------------------
-
-    /**
-     * Fetch recent watch-history rows across all users. Supports filtering by
-     * userId; the server clamps limit to [1, 200] (default 50). The controller
-     * returns an enveloped `{success: true, data: [...], count: N}` response;
-     * {@see \Phlix\Console\Api\ApiClient::decode()} strips it, so the closure
-     * receives the row list directly as `$body` (the count is discarded).
-     *
-     * @return PromiseInterface<list<WatchHistoryEntry>>
-     */
-    public function watchHistory(?string $userId = null, int $limit = 50): PromiseInterface
-    {
-        $query = ['limit' => $limit];
-        if ($userId !== null) {
-            $query['userId'] = $userId;
-        }
-
-        return $this->api->send('GET', '/api/v1/admin/watch-history', $query)
-            ->then(static function (array $body): array {
-                return self::mapList(
-                    $body,
-                    static fn (array $row): WatchHistoryEntry => WatchHistoryEntry::fromArray($row),
-                );
-            });
     }
 
     // ---- server control --------------------------------------------------
@@ -2712,22 +2065,6 @@ final class AdminClient
             'connected' => isset($body['connected']) ? Coerce::bool($body['connected']) : false,
             'username' => Coerce::nstr($body['username'] ?? null),
         ];
-    }
-
-    /**
-     * R-011 transport seam ([review phlix-console-admin-034]): server wire prose
-     * rides FIRST — a non-empty `message` in the response is passed through as the
-     * user-visible status. The curated `$curated` sentence is the EMPTY-MESSAGE
-     * fallback only, never a replacement for what the server chose to say. Full
-     * structured status+data arrives with the S-admin-21 sub-client split; until
-     * then every success-prose site in this class that carries a curated fallback
-     * sentence resolves through here.
-     *
-     * @param array<string, mixed> $resp
-     */
-    private static function messageOr(array $resp, string $curated): string
-    {
-        return Coerce::nstr($resp['message'] ?? null) ?? $curated;
     }
 
     /**
@@ -2874,51 +2211,5 @@ final class AdminClient
     public function setAlternatePoster(string $itemId, string $posterUrl): PromiseInterface
     {
         return $this->setPoster($itemId, $posterUrl)->then(static fn ($result): bool => true);
-    }
-
-    /**
-     * admin controllers that wrap failures in an `error()` helper emit
-     * `{success:false, message:…}` with NO `error` key (DLNA, Remote Access,
-     * Live TV), but {@see ApiClient::decode()} only reads `error`, so without this
-     * the failure degrades to the generic "Request failed (HTTP …)". This prefers
-     * `body['message']`, then `body['error']`, re-throwing a new {@see ApiError}
-     * whose message is the friendly text. An {@see AuthError} (401) is let through
-     * UNTOUCHED so the screen can route to a session expiry rather than a toast.
-     */
-    private static function reThrowFriendly(\Throwable $e): never
-    {
-        if ($e instanceof ApiError && !$e instanceof AuthError) {
-            $message = $e->body['message'] ?? $e->body['error'] ?? null;
-            if (is_string($message) && $message !== '') {
-                throw new ApiError(Sanitize::untrustedForDisplay($message), $e->statusCode, $e->body, $e);
-            }
-        }
-
-        throw $e;
-    }
-
-    /**
-     * Map every array row of a loosely-typed list payload through $factory,
-     * skipping any non-array entry. Returns a re-indexed `list<T>`.
-     *
-     * @template T
-     * @param mixed                               $rows
-     * @param \Closure(array<array-key,mixed>): T $factory
-     * @return list<T>
-     */
-    private static function mapList(mixed $rows, \Closure $factory): array
-    {
-        if (!is_array($rows)) {
-            return [];
-        }
-
-        $out = [];
-        foreach ($rows as $row) {
-            if (is_array($row)) {
-                $out[] = $factory($row);
-            }
-        }
-
-        return $out;
     }
 }

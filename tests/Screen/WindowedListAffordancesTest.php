@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Tests\Screen;
 
 use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminWatchHistoryClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\Admin\AdminUser;
 use Phlix\Console\Api\Dto\Admin\WatchHistoryEntry;
@@ -89,7 +90,7 @@ final class WindowedListAffordancesTest extends TestCase
 
     public function testTheWatchHistoryHintCarriesThePositionTail(): void
     {
-        $screen = new AdminWatchHistoryScreen($this->adminClient(), cols: 90, rows: 20);
+        $screen = new AdminWatchHistoryScreen($this->watchHistoryClient(), cols: 90, rows: 20);
         [$screen] = $screen->update(new AdminWatchHistoryLoadedMsg([
             $this->entry('h1'),
             $this->entry('h2'),
@@ -102,7 +103,7 @@ final class WindowedListAffordancesTest extends TestCase
 
     public function testTheSingleEntryListsOmitTheTail(): void
     {
-        $screen = new AdminWatchHistoryScreen($this->adminClient(), cols: 90, rows: 20);
+        $screen = new AdminWatchHistoryScreen($this->watchHistoryClient(), cols: 90, rows: 20);
         [$screen] = $screen->update(new AdminWatchHistoryLoadedMsg([$this->entry('h1')]));
 
         self::assertStringNotContainsString(' · 1/1', $screen->view());
@@ -241,6 +242,11 @@ final class WindowedListAffordancesTest extends TestCase
     private function adminClient(): AdminClient
     {
         return new AdminClient($this->authedApi());
+    }
+
+    private function watchHistoryClient(): AdminWatchHistoryClient
+    {
+        return new AdminWatchHistoryClient($this->authedApi());
     }
 
     private function musicScreen(): MusicScreen

@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminBackupsClient;
 use Phlix\Console\Api\Dto\Admin\Backup;
 use Phlix\Console\Api\Dto\Admin\BackupSchedule;
 use Phlix\Console\I18n\ExceptionSentences;
@@ -51,7 +51,7 @@ use SugarCraft\Forms\Form;
  * session expiry.
  *
  * The client is injected (built locally by the App from its shared ApiClient, so
- * the App holds no AdminClient field). Stable collaborators are readonly; the
+ * the App holds no AdminBackupsClient field). Stable collaborators are readonly; the
  * loaded data, selection, busy flag, the pending confirm, and the embedded
  * label / schedule forms are private mutable view state set via clone-mutate
  * (the established screen idiom).
@@ -101,7 +101,7 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
     private array $crumbs = [];
 
     public function __construct(
-        private readonly AdminClient $admin,
+        private readonly AdminBackupsClient $admin,
         private int $cols = 80,
         private int $rows = 24,
     ) {

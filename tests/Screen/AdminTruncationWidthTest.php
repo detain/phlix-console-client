@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Phlix\Console\Tests\Screen;
 
 use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminBackupsClient;
+use Phlix\Console\Api\Admin\AdminWatchHistoryClient;
+use Phlix\Console\Api\Admin\AdminWebhooksClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\Admin\AdminUser;
 use Phlix\Console\Api\Dto\Admin\Backup;
@@ -58,6 +61,30 @@ final class AdminTruncationWidthTest extends TestCase
         return new AdminClient($api);
     }
 
+    private function watchHistoryClient(): AdminWatchHistoryClient
+    {
+        $api = new ApiClient('https://srv', new FakeTransport());
+        $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
+
+        return new AdminWatchHistoryClient($api);
+    }
+
+    private function webhooksClient(): AdminWebhooksClient
+    {
+        $api = new ApiClient('https://srv', new FakeTransport());
+        $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
+
+        return new AdminWebhooksClient($api);
+    }
+
+    private function backupClient(): AdminBackupsClient
+    {
+        $api = new ApiClient('https://srv', new FakeTransport());
+        $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
+
+        return new AdminBackupsClient($api);
+    }
+
     /**
      * @return list<list<string>>
      */
@@ -90,7 +117,7 @@ final class AdminTruncationWidthTest extends TestCase
 
     public function testWatchHistoryMediaCellRespectsItsColumnBudget(): void
     {
-        $screen = new AdminWatchHistoryScreen($this->adminClient(), cols: 90, rows: 20);
+        $screen = new AdminWatchHistoryScreen($this->watchHistoryClient(), cols: 90, rows: 20);
         [$screen] = $screen->update(new AdminWatchHistoryLoadedMsg([$this->entry('h1', self::CJK_40)]));
 
         $mediaCell = $this->rowsOf($screen)[0][2];
@@ -106,7 +133,7 @@ final class AdminTruncationWidthTest extends TestCase
 
     public function testWatchHistoryMediaCellNeverSeversAnEmojiCluster(): void
     {
-        $screen = new AdminWatchHistoryScreen($this->adminClient(), cols: 90, rows: 20);
+        $screen = new AdminWatchHistoryScreen($this->watchHistoryClient(), cols: 90, rows: 20);
         [$screen] = $screen->update(new AdminWatchHistoryLoadedMsg([$this->entry('h2', self::EMOJI_NAME)]));
 
         $mediaCell = $this->rowsOf($screen)[0][2];
@@ -151,7 +178,7 @@ final class AdminTruncationWidthTest extends TestCase
 
     public function testWebhooksUrlCellRespectsItsColumnBudget(): void
     {
-        $screen = new AdminWebhooksScreen($this->adminClient(), cols: 80, rows: 20);
+        $screen = new AdminWebhooksScreen($this->webhooksClient(), cols: 80, rows: 20);
         $url = 'https://example.jp/webhook/' . self::CJK_40;
         // S-admin-22b: rows arrive parsed — the width law applies to a typed
         // subscription row exactly as it did to the raw array.
@@ -175,7 +202,7 @@ final class AdminTruncationWidthTest extends TestCase
 
     public function testWebhooksHintCarriesTheWindowPositionTail(): void
     {
-        $screen = new AdminWebhooksScreen($this->adminClient(), cols: 80, rows: 20);
+        $screen = new AdminWebhooksScreen($this->webhooksClient(), cols: 80, rows: 20);
         $webhooks = [
             new WebhookSubscription(id: 'w1', url: 'https://one.test/hook', events: ['media.play'], secret: null, active: true),
             new WebhookSubscription(id: 'w2', url: 'https://two.test/hook', events: ['media.play'], secret: null, active: false),
@@ -224,7 +251,7 @@ final class AdminTruncationWidthTest extends TestCase
         // Frame discipline end-to-end: the widest offender (CJK name + bold
         // confirm word + typed echo) still renders inside the 100-col frame —
         // Chrome head-clips the long name, the escape bytes bill nothing.
-        $screen = new AdminBackupScreen($this->adminClient(), cols: 100, rows: 40);
+        $screen = new AdminBackupScreen($this->backupClient(), cols: 100, rows: 40);
         [$screen] = $screen->update(new AdminBackupsLoadedMsg(
             [new Backup('b-1', self::CJK_40, '2026-06-26 12:00:00', 1048576, false)],
             new BackupSchedule(7, 5, null),

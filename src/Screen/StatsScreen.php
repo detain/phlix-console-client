@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminMetricsClient;
 use Phlix\Console\Api\ApiError;
 use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\Coerce;
@@ -32,7 +32,7 @@ use SugarCraft\Core\SubscriptionCapable;
 
 /**
  * Server statistics — an ADMIN surface. The data comes from the admin stats
- * API (`/api/v1/admin/stats/*`) through {@see AdminClient}, so the palette
+ * API (`/api/v1/admin/stats/*`) through {@see AdminMetricsClient}, so the palette
  * offers this screen only to admin accounts, behind the same `is_admin` gate
  * as the Admin menu [CU-021: review console__enduser #3]. The handler for a
  * directly dispatched OpenStatsMsg re-checks that flag too
@@ -50,7 +50,7 @@ use SugarCraft\Core\SubscriptionCapable;
  * its reason IN THE FRAME instead of a toast over a spinner that never
  * settles (StatsFailedMsg arms the body; StatsLoadedMsg clears it).
  *
- * Truth notes measured against AdminClient (the previous body read keys the
+ * Truth notes measured against AdminMetricsClient (the previous body read keys the
  * wire never sends — `playback['active_sessions']` and `storage['used_bytes']`
  * on LIST payloads, so both lines silently printed 0): playback is a list of
  * per-date rows and storage is a list of per-library snapshot rows, rendered
@@ -94,7 +94,7 @@ final class StatsScreen implements Model, Breadcrumbed, Loadable, Shimmering, Th
     private array $crumbs = [];
 
     public function __construct(
-        private AdminClient $adminClient,
+        private AdminMetricsClient $adminClient,
         private int $cols = 80,
         private int $rows = 24,
     ) {

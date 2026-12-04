@@ -9,7 +9,12 @@ declare(strict_types=1);
 
 namespace Phlix\Console;
 
+use Phlix\Console\Api\Admin\AdminAuthProvidersClient;
+use Phlix\Console\Api\Admin\AdminBackupsClient;
 use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminMetricsClient;
+use Phlix\Console\Api\Admin\AdminWatchHistoryClient;
+use Phlix\Console\Api\Admin\AdminWebhooksClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\AuthResult;
 use Phlix\Console\Api\ServerAuthority;
@@ -2419,7 +2424,7 @@ final class App implements Model
     /** @return array{App, ?\Closure} */
     private function openStats(): array
     {
-        // Server statistics come from the admin stats API via AdminClient [CU-021:
+        // Server statistics come from the admin stats API via AdminMetricsClient [CU-021:
         // review console__enduser #3] — the palette only offers this screen to admin
         // accounts, mirroring the Admin action's is_admin gate. Defense in depth
         // [phlix-console-admin-022]: the handler re-checks that gate, so a forced
@@ -2429,7 +2434,7 @@ final class App implements Model
             return [$this, Cmd::send(ShowToastMsg::warning('Server statistics need an admin account.'))];
         }
 
-        $screen = new StatsScreen(new AdminClient($this->api), $this->cols, $this->rows);
+        $screen = new StatsScreen(new AdminMetricsClient($this->api), $this->cols, $this->rows);
 
         return [$this->push(Route::Stats, $screen), $screen->init()];
     }
@@ -2890,7 +2895,7 @@ final class App implements Model
 
     /**
      * Open one admin section (from the menu). Each wired section pushes its screen
-     * with an {@see AdminClient} built LOCALLY from the shared {@see ApiClient} (the
+     * with an {@see AdminClient} (or, post S-admin-21 split, a per-domain sub-client) built LOCALLY from the shared {@see ApiClient} (the
      * App holds no AdminClient field — the paged stores moved to App fields
      * [phlix-console-api-006]; the admin client is a write-side proxy with no
      * cache to share, so it stays built per-open). The menu only emits wired
@@ -2920,7 +2925,7 @@ final class App implements Model
             Route::AdminPlugins => new AdminPluginsScreen($client, $this->cols, $this->rows),
             Route::AdminPluginUpdate => new AdminPluginUpdateScreen($client),
             Route::AdminLogs => new AdminLogsScreen($client, $this->cols, $this->rows),
-            Route::AdminBackup => new AdminBackupScreen($client, $this->cols, $this->rows),
+            Route::AdminBackup => new AdminBackupScreen(new AdminBackupsClient($this->api), $this->cols, $this->rows),
             Route::AdminSettings => new AdminSettingsScreen($client, $this->cols, $this->rows),
             Route::AdminTranscoding => new AdminTranscodingScreen($client, $this->cols, $this->rows),
             Route::AdminLibraries => new AdminLibrariesScreen($client, $this->libraries, $this->media, $this->cols, $this->rows),
@@ -2928,11 +2933,11 @@ final class App implements Model
             Route::AdminRemote => new AdminRemoteAccessScreen($client, $this->cols, $this->rows),
             Route::AdminLiveTv => new AdminLiveTvScreen($client, $this->cols, $this->rows),
             Route::AdminParentalControls => new ParentalControlsScreen($client, '0', '', $this->cols, $this->rows),
-            Route::AdminMetrics => new AdminMetricsScreen($client, $this->cols, $this->rows),
-            Route::AdminWatchHistory => new AdminWatchHistoryScreen($client, $this->cols, $this->rows),
-            Route::AdminWebhooks => new AdminWebhooksScreen($client, $this->cols, $this->rows),
+            Route::AdminMetrics => new AdminMetricsScreen(new AdminMetricsClient($this->api), $this->cols, $this->rows),
+            Route::AdminWatchHistory => new AdminWatchHistoryScreen(new AdminWatchHistoryClient($this->api), $this->cols, $this->rows),
+            Route::AdminWebhooks => new AdminWebhooksScreen(new AdminWebhooksClient($this->api), $this->cols, $this->rows),
             Route::AdminDuplicates => new AdminDuplicatesScreen($client, '', $this->cols, $this->rows),
-            Route::AdminAuthProviders => new AdminAuthProvidersScreen($client, $this->cols, $this->rows),
+            Route::AdminAuthProviders => new AdminAuthProvidersScreen(new AdminAuthProvidersClient($this->api), $this->cols, $this->rows),
             Route::AdminServerRestart => new AdminServerRestartScreen($client, $this->cols, $this->rows),
             Route::AdminFilesystem => new AdminFilesystemScreen($client, $this->cols, $this->rows),
             default => throw new \RuntimeException(sprintf('No admin screen is wired for section %s.', $section->name)),

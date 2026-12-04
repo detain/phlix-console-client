@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminMetricsClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\Admin\ConnectionStat;
 use Phlix\Console\Api\Dto\Admin\MetricBucket;
@@ -29,12 +29,12 @@ use SugarCraft\Core\Util\Width;
  */
 final class AdminMetricsScreenTest extends TestCase
 {
-    private function adminClient(): AdminClient
+    private function adminClient(): AdminMetricsClient
     {
         $api = new ApiClient('https://srv', new FakeTransport());
         $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
 
-        return new AdminClient($api);
+        return new AdminMetricsClient($api);
     }
 
     private function loadedWith(MetricsSnapshot $snapshot, AdminMetricsLoadedMsg $msg, int $cols = 80): AdminMetricsScreen

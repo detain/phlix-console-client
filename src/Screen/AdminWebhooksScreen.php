@@ -9,13 +9,14 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminWebhooksClient;
 use Phlix\Console\Api\Dto\Admin\WebhookSubscription;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\AdminWebhooksFailedMsg;
 use Phlix\Console\Msg\AdminWebhooksLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\ConfirmGate;
 use Phlix\Console\Ui\Skeleton;
 use Phlix\Console\Ui\Table;
 use Phlix\Console\Ui\Truncate;
@@ -25,21 +26,29 @@ use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Core\SubscriptionCapable;
+use SugarCraft\Forms\Field\Input;
+use SugarCraft\Forms\Form;
 
 /**
  * The admin webhooks management screen: a scrollable list of webhook
  * subscriptions with their URL, events, and enabled status, each row a
  * parsed {@see WebhookSubscription}.
  *
- * `r` refetches; Esc/q go back. A fetch failure shows a line plus a retry hint; an auth
- * failure surfaces a session expiry.
+ * `n` opens the inline add form (URL + comma-separated events; the create
+ * rail enforces the https law before any request is made), `x` arms a y/n
+ * confirm for the selected subscription, `r` refetches; Esc/q go back. A
+ * fetch failure shows a line plus a retry hint; an auth failure surfaces a
+ * session expiry. On a successful create or delete the list refetches in
+ * place and the updated rows are the confirmation — the same no-toast shape
+ * the auth-providers toggle uses; a mutation failure replaces the table with
+ * the failure line exactly like a failed load.
  *
  * The client is injected (built locally by the App from its shared ApiClient,
- * so the App holds no AdminClient field). Stable collaborators are readonly;
+ * so the App holds no AdminWebhooksClient field). Stable collaborators are readonly;
  * the loaded data + flags are private mutable view state set via clone-mutate
  * (the established screen idiom).
  */
-final class AdminWebhooksScreen implements Breadcrumbed, Themed, Loadable, Shimmering
+final class AdminWebhooksScreen implements Breadcrumbed, Themed, HostsTextInput, Loadable, Shimmering
 {
     use SubscriptionCapable;
     use ThemedScreen;
@@ -49,9 +58,12 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, Loadable, Shimm
     use TranslatesAuthErrors;
     use LoadState;
     use RetriesFailedLoad;
+    use HostsConfirmGate;
 
     private const LOAD_FAILED = 'Could not load the webhooks.';
-    private const HINT = 'r  refresh      q/Esc  back';
+    private const MUTATE_FAILED = 'Could not update the webhooks.';
+    private const HINT = 'n  add      x  delete      r  refresh      q/Esc  back';
+    private const ADD_HINT = '⏎  add      Esc  cancel';
 
     /**
      * Subscription rows arrive parsed: the {@see WebhookSubscription} boundary
@@ -65,9 +77,12 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, Loadable, Shimm
     private int $selectedIndex = 0;
     /** @var list<string> */
     private array $crumbs = [];
+    private ?Form $createForm = null;
+    /** True while a create/delete request (or its refetch) is in flight. */
+    private bool $mutating = false;
 
     public function __construct(
-        private readonly AdminClient $admin,
+        private readonly AdminWebhooksClient $admin,
         private int $cols = 80,
         private int $rows = 24,
     ) {
@@ -93,6 +108,10 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, Loadable, Shimm
         if ($msg instanceof WindowSizeMsg) {
             return [$this->resizedTo($msg->cols, $msg->rows), null];
         }
+        // An open embedded form captures all keys.
+        if ($this->createForm !== null) {
+            return $this->updateForm($msg, $this->createForm);
+        }
         if ($msg instanceof KeyMsg) {
             return $this->handleKey($msg);
         }
@@ -101,19 +120,34 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, Loadable, Shimm
             $next->webhooks = $msg->webhooks;
             $next->loading = false;
             $next->error = null;
+            $next->mutating = false;
             $next->selectedIndex = 0;
 
             return [$next, null];
         }
         if ($msg instanceof AdminWebhooksFailedMsg) {
-            return [$this->withError($msg->message), null];
+            return [$this->withFailed($msg->message), null];
         }
 
         return [$this, null];
     }
 
+    /**
+     * [review console__a11y, CU-007] While the embedded add form focuses a text
+     * field, printable keys belong to the field: the App's global `/`/`:` gate
+     * asks this through {@see HostsTextInput} instead of hijacking them.
+     */
+    public function isEditingText(): bool
+    {
+        return $this->createForm?->focusedField() instanceof Input;
+    }
+
     public function view(): string
     {
+        if ($this->createForm !== null) {
+            return Chrome::frame('Admin · Webhooks · Add', $this->addBody($this->createForm), self::ADD_HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+        }
+
         return Chrome::frame(
             'Admin · Webhooks',
             $this->body(),
@@ -130,11 +164,33 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, Loadable, Shimm
     /** @return array{self, ?\Closure} */
     private function handleKey(KeyMsg $msg): array
     {
+        // An armed delete confirm captures y/n/Esc before anything else —
+        // the question is answered or dismissed, never bypassed by other keys.
+        if ($this->pending !== null) {
+            $handled = $this->pending->handleKey(
+                $msg,
+                onFire: fn (ConfirmGate $gate): array => $this->fireGate($gate),
+                onCancel: fn (): array => [$this->cancelPending(), null],
+                onTyped: static fn (): never => throw new \LogicException('AdminWebhooksScreen: a y/n gate never types'),
+            );
+
+            return $handled ?? [$this, null];
+        }
         if ($msg->type === KeyType::Escape || ($msg->type === KeyType::Char && $msg->rune === 'q')) {
             return [$this, Cmd::send(new NavigateBackMsg())];
         }
         if ($msg->type === KeyType::Char && $msg->rune === 'r') {
             return $this->retryLoad();
+        }
+        if ($msg->type === KeyType::Char && $msg->rune === 'n') {
+            if ($this->loading || $this->mutating || $this->error !== null) {
+                return [$this, null];
+            }
+
+            return [$this->openAdd(), null];
+        }
+        if ($msg->type === KeyType::Char && $msg->rune === 'x') {
+            return $this->armDelete();
         }
         if ($msg->type === KeyType::Up || ($msg->type === KeyType::Char && $msg->rune === 'k')) {
             return $this->selectPrev();
@@ -166,6 +222,166 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, Loadable, Shimm
         return $next;
     }
 
+    // ---- add form (embedded sugar-forms) -------------------------------
+
+    /**
+     * Drive the embedded add form. sugar-forms' Form returns Cmd::quit() on
+     * submit/abort; we intercept that — a submit creates the subscription, an
+     * abort cancels without any request.
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function updateForm(Msg $msg, Form $form): array
+    {
+        /** @var array{0: Form, 1: ?\Closure} $result sugar-forms' Form::update returns Model's loose `:array`; narrow it. */
+        $result = $form->update($msg);
+        [$next, $cmd] = $result;
+
+        if ($next->isAborted()) {
+            return [$this->withCreateForm(null), null];
+        }
+
+        if ($next->isSubmitted()) {
+            $url = trim($next->getString('url'));
+            $events = self::parseEvents($next->getString('events'));
+
+            $closing = $this->withCreateForm(null);
+            $closing->mutating = true;
+
+            return [$closing, $this->createCmd($url, $events)];
+        }
+
+        return [$this->withCreateForm($next), $cmd];
+    }
+
+    /**
+     * Split the comma-separated events field into the trimmed non-empty list
+     * the POST body wants; order and values pass through untouched otherwise.
+     *
+     * @return list<string>
+     */
+    private static function parseEvents(string $raw): array
+    {
+        $parts = array_map(static fn (string $part): string => trim($part), explode(',', $raw));
+
+        return array_values(array_filter($parts, static fn (string $part): bool => $part !== ''));
+    }
+
+    private static function buildCreateForm(): Form
+    {
+        return Form::new(
+            Input::new('url')
+                ->withTitle('Webhook URL')
+                ->withPlaceholder('https://example.com/hook')
+                ->required(),
+            Input::new('events')
+                ->withTitle('Events (comma-separated)')
+                ->withPlaceholder('media.added, media.updated'),
+        );
+    }
+
+    private function openAdd(): self
+    {
+        return $this->withCreateForm(self::buildCreateForm());
+    }
+
+    private function withCreateForm(?Form $form): self
+    {
+        $next = clone $this;
+        $next->createForm = $form;
+        $next->pending = null;
+
+        return $next;
+    }
+
+    // ---- delete (armed y/n confirm) --------------------------------------
+
+    /** @return array{self, ?\Closure} */
+    private function armDelete(): array
+    {
+        // Busy gate: while the list is loading, a mutation is in flight, or the
+        // table is replaced by a failure line, 'x' is ignored — a double press
+        // must not start a second request from the same stale snapshot.
+        if ($this->loading || $this->mutating || $this->error !== null) {
+            return [$this, null];
+        }
+
+        $webhook = $this->webhooks[$this->selectedIndex] ?? null;
+        if ($webhook === null) {
+            return [$this, null];
+        }
+
+        $next = clone $this;
+        $next->pending = ConfirmGate::yesNo(
+            'delete',
+            sprintf("Delete webhook '%s'? Server deliveries for it stop immediately.", $webhook->url),
+            $webhook->id,
+        );
+
+        return [$next, null];
+    }
+
+    /**
+     * Answer to the armed delete confirm: `y` fires the DELETE, `n`/Esc
+     * dismisses the question without any request.
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function fireGate(ConfirmGate $gate): array
+    {
+        $id = $gate->payload;
+        if (!is_string($id)) {
+            throw new \LogicException('AdminWebhooksScreen: a delete gate must carry a string id payload.');
+        }
+
+        $next = clone $this;
+        $next->mutating = true;
+        $next->pending = null;
+
+        return [$next, $this->deleteCmd($id)];
+    }
+
+    // ---- mutation rails (refetch-in-place on success) -------------------
+
+    private function createCmd(string $url, array $events): \Closure
+    {
+        return Cmd::promise(fn (): \React\Promise\PromiseInterface => $this->admin->createWebhook($url, $events)
+            ->then(fn (string $message): \React\Promise\PromiseInterface => $this->admin->webhooks())
+            ->then(
+                static fn (array $list): Msg => new AdminWebhooksLoadedMsg($list),
+                static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminWebhooksFailedMsg(self::MUTATE_FAILED)),
+            ));
+    }
+
+    private function deleteCmd(string $id): \Closure
+    {
+        return Cmd::promise(fn (): \React\Promise\PromiseInterface => $this->admin->deleteWebhook($id)
+            ->then(fn (): \React\Promise\PromiseInterface => $this->admin->webhooks())
+            ->then(
+                static fn (array $list): Msg => new AdminWebhooksLoadedMsg($list),
+                static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminWebhooksFailedMsg(self::MUTATE_FAILED)),
+            ));
+    }
+
+    // ---- error -----------------------------------------------------------
+
+    /**
+     * The failed-state transition: a load or mutation failure records the
+     * sentence, ends the wait, and idles every busy arm (form, gate, mutating)
+     * so `r` can start again from a clean panel.
+     */
+    private function withFailed(string $reason): self
+    {
+        $next = clone $this;
+        $next->error = $reason;
+        $next->loading = false;
+        $next->mutating = false;
+        $next->pending = null;
+        $next->createForm = null;
+
+        return $next;
+    }
+
     // ---- rendering -----------------------------------------------------
 
     private function body(): string
@@ -180,7 +396,18 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, Loadable, Shimm
             return "\n\n  No webhooks configured.";
         }
 
-        return "\n" . Table::render(
+        return "\n" . $this->renderTable();
+    }
+
+    /**
+     * The table, plus the status line beneath it when there is one to show.
+     * With no status note the rendering is byte-identical to the bare table;
+     * when a note is present the data window yields its two rows to it.
+     */
+    private function renderTable(): string
+    {
+        $status = $this->statusLine();
+        $table = Table::render(
             [
                 ['title' => 'URL', 'width' => 0],
                 ['title' => 'Events', 'width' => 20],
@@ -189,16 +416,35 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, Loadable, Shimm
             $this->tableRows(),
             $this->selectedIndex,
             $this->cols - 4,
-            $this->viewportRows(),
+            $this->viewportRows($status !== ''),
         );
+
+        return $status === '' ? $table : $table . "\n\n" . $status;
     }
 
-    private function viewportRows(): int
+    private function viewportRows(bool $hasStatus): int
     {
         // The body holds a blank line, then the table (header + rule = 2 extra
-        // rows). Window the data rows to the body height less that chrome so the
-        // selected row is never clipped.
-        return max(1, Chrome::bodyHeight($this->rows) - 3);
+        // rows); when a status note is present it adds a blank line + the note
+        // (2 more). Window the data rows to the body height less that chrome so
+        // the selected row is never clipped.
+        return max(1, Chrome::bodyHeight($this->rows) - ($hasStatus ? 5 : 3));
+    }
+
+    /**
+     * The line under the table: the armed delete confirm prompt, else the
+     * in-flight mutation note, else nothing (no trailing rows).
+     */
+    private function statusLine(): string
+    {
+        if ($this->pending !== null) {
+            return '  ' . $this->pending->prompt();
+        }
+        if ($this->mutating) {
+            return '  Working…';
+        }
+
+        return '';
     }
 
     /** @return list<array{string}> */
@@ -235,6 +481,13 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, Loadable, Shimm
         return implode(', ', $labels) . $suffix;
     }
 
+    private function addBody(Form $form): string
+    {
+        $lines = ['Create a webhook subscription. The server posts events to the URL.', ''];
+
+        return implode("\n", $lines) . $form->view();
+    }
+
     // ---- breadcrumb ----------------------------------------------------
 
     public function crumbLabel(): string
@@ -262,5 +515,17 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, Loadable, Shimm
     public function selectedIndex(): int
     {
         return $this->selectedIndex;
+    }
+
+    /** Whether the embedded add form is currently open (test seam). */
+    public function isAdding(): bool
+    {
+        return $this->createForm !== null;
+    }
+
+    /** Whether a create/delete request (or its refetch) is in flight (test seam). */
+    public function isBusy(): bool
+    {
+        return $this->mutating;
     }
 }

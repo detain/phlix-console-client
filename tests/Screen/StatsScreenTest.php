@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminMetricsClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Transport;
@@ -27,7 +27,7 @@ use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
 
 /**
- * Tests for the new StatsScreen which uses AdminClient::statsOverview()
+ * Tests for the new StatsScreen which uses AdminMetricsClient::statsOverview()
  * instead of the old library-based approach.
  */
 final class StatsScreenTest extends TestCase
@@ -36,7 +36,7 @@ final class StatsScreenTest extends TestCase
     {
         $api = new ApiClient('https://srv', $transport);
 
-        return new StatsScreen(new AdminClient($api));
+        return new StatsScreen(new AdminMetricsClient($api));
     }
 
     private function runCmd(?\Closure $cmd): ?Msg
@@ -444,7 +444,7 @@ final class StatsScreenTest extends TestCase
                 return $deferred->promise();
             }
         };
-        $screen = new StatsScreen(new AdminClient(new ApiClient('https://srv', $transport)));
+        $screen = new StatsScreen(new AdminMetricsClient(new ApiClient('https://srv', $transport)));
 
         // Generation 1: the slow fetch — four legs stay outstanding.
         $slow = ($screen->init())();

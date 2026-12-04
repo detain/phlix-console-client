@@ -18,6 +18,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Tests\Screen;
 
 use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminBackupsClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\Admin\Backup;
 use Phlix\Console\Api\Dto\Admin\BackupSchedule;
@@ -60,6 +61,11 @@ final class AdminTypedConfirmInputTest extends TestCase
     private function adminClient(): AdminClient
     {
         return new AdminClient(new ApiClient('https://srv', new FakeTransport()));
+    }
+
+    private function backupClient(): AdminBackupsClient
+    {
+        return new AdminBackupsClient(new ApiClient('https://srv', new FakeTransport()));
     }
 
     /** Read the live confirm buffer off a screen's armed gate [review phlix-console-admin-024]. */
@@ -362,7 +368,7 @@ final class AdminTypedConfirmInputTest extends TestCase
     /** A loaded backup screen with the destructive restore confirm armed. */
     private function armedRestoreScreen(): AdminBackupScreen
     {
-        $screen = new AdminBackupScreen($this->adminClient(), cols: 120, rows: 40);
+        $screen = new AdminBackupScreen($this->backupClient(), cols: 120, rows: 40);
         [$loaded] = $screen->update(new AdminBackupsLoadedMsg(
             [new Backup('b-1', 'nightly', '2026-06-26 12:00:00', 1048576, false)],
             new BackupSchedule(7, 5, null),

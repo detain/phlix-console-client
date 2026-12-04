@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminBackupsClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\Admin\Backup;
 use Phlix\Console\Config\TokenBundle;
@@ -70,7 +70,7 @@ final class AdminBackupScreenTest extends TestCase
         $api = new ApiClient('https://srv', $transport);
         $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
 
-        return new AdminBackupScreen(new AdminClient($api), cols: 120, rows: 40);
+        return new AdminBackupScreen(new AdminBackupsClient($api), cols: 120, rows: 40);
     }
 
     /** Drive init → the loaded Msg, then apply it. */
@@ -166,7 +166,7 @@ final class AdminBackupScreenTest extends TestCase
     {
         $api = new ApiClient('https://srv', (new FakeTransport())->json(401, ['error' => 'expired']));
         $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
-        $screen = new AdminBackupScreen(new AdminClient($api), cols: 120, rows: 40);
+        $screen = new AdminBackupScreen(new AdminBackupsClient($api), cols: 120, rows: 40);
 
         $msg = $this->runCmd($screen->init());
 
@@ -802,7 +802,7 @@ final class AdminBackupScreenTest extends TestCase
             ->json(200, $this->scheduleEnvelope())
             ->json(401, ['error' => 'expired'])); // delete → 401
         $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
-        $screen = new AdminBackupScreen(new AdminClient($api), cols: 120, rows: 40);
+        $screen = new AdminBackupScreen(new AdminBackupsClient($api), cols: 120, rows: 40);
         [$loaded] = $screen->update($this->runCmd($screen->init()) ?? new AdminBackupFailedMsg('x'));
 
         [$armed] = $loaded->update(new KeyMsg(KeyType::Char, 'x'));
@@ -818,7 +818,7 @@ final class AdminBackupScreenTest extends TestCase
             ->json(200, $this->scheduleEnvelope())
             ->json(401, ['error' => 'expired']));
         $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
-        $screen = new AdminBackupScreen(new AdminClient($api), cols: 120, rows: 40);
+        $screen = new AdminBackupScreen(new AdminBackupsClient($api), cols: 120, rows: 40);
         [$loaded] = $screen->update($this->runCmd($screen->init()) ?? new AdminBackupFailedMsg('x'));
 
         [$editing] = $loaded->update(new KeyMsg(KeyType::Char, 'e'));

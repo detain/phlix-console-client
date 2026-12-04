@@ -34,6 +34,8 @@ declare(strict_types=1);
 namespace Phlix\Console\Tests\Screen;
 
 use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminMetricsClient;
+use Phlix\Console\Api\Admin\AdminWatchHistoryClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\I18n\Lang;
@@ -77,6 +79,22 @@ final class AdminAuthErrorArmTest extends TestCase
         return new AdminClient($api);
     }
 
+    private function metricsWithNoRefresh(FakeTransport $transport): AdminMetricsClient
+    {
+        $api = new ApiClient('https://srv', $transport);
+        $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
+
+        return new AdminMetricsClient($api);
+    }
+
+    private function watchHistoryWithNoRefresh(FakeTransport $transport): AdminWatchHistoryClient
+    {
+        $api = new ApiClient('https://srv', $transport);
+        $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
+
+        return new AdminWatchHistoryClient($api);
+    }
+
     private function key(string $rune): KeyMsg
     {
         return new KeyMsg(KeyType::Char, $rune);
@@ -99,7 +117,7 @@ final class AdminAuthErrorArmTest extends TestCase
     public function testMetricsLoad401BecomesSessionExpiry(): void
     {
         $transport = (new FakeTransport())->json(401, []);
-        $screen = new AdminMetricsScreen($this->adminWithNoRefresh($transport), 120, 40);
+        $screen = new AdminMetricsScreen($this->metricsWithNoRefresh($transport), 120, 40);
 
         $msg = $this->runCmd($screen->init());
 
@@ -111,7 +129,7 @@ final class AdminAuthErrorArmTest extends TestCase
     public function testMetricsLoad500StaysTheFriendlyFailure(): void
     {
         $transport = (new FakeTransport())->json(500, []);
-        $screen = new AdminMetricsScreen($this->adminWithNoRefresh($transport), 120, 40);
+        $screen = new AdminMetricsScreen($this->metricsWithNoRefresh($transport), 120, 40);
 
         $msg = $this->runCmd($screen->init());
 
@@ -122,7 +140,7 @@ final class AdminAuthErrorArmTest extends TestCase
     public function testWatchHistoryLoad401BecomesSessionExpiry(): void
     {
         $transport = (new FakeTransport())->json(401, []);
-        $screen = new AdminWatchHistoryScreen($this->adminWithNoRefresh($transport), 120, 40);
+        $screen = new AdminWatchHistoryScreen($this->watchHistoryWithNoRefresh($transport), 120, 40);
 
         $msg = $this->runCmd($screen->init());
 
