@@ -1,0 +1,301 @@
+<?php
+
+/**
+ * Pins the i18n hardcoded-string guard's scope against reality (review
+ * phlix-console-screens-032): the guard once scanned a hand-maintained
+ * 4-file list while docs/i18n.md advertised "a 3-file allowlist" and the
+ * whole converted screen group shipped outside it — the ledger and the
+ * enforcement drifted apart in both directions, silently.
+ *
+ * Two laws:
+ *
+ * 1. The guard's $files list equals the derived census EXACTLY: every
+ *    non-admin src/Screen/*.php plus the two hand-converted src/Ui files
+ *    (FilterBar, KeyReference). New screens are born inside the guard —
+ *    extending it is deliberate work, not an omission. Admin* screens and
+ *    the rest of src/Ui stay out of path scope (their conversion waves own
+ *    them; the docs ledger states the measured flag counts).
+ * 2. Every $ratchetKeeps entry names a guard-listed file, and every kept
+ *    value carries a non-empty reason. Keeps ratchet the guard down only
+ *    with an explicit disclosure, and the guard itself fails on stale
+ *    keeps (no longer matching any live literal) so the ledger cannot rot.
+ *
+ * The guard's own detection surface is pinned too: it must scan BOTH
+ * quote forms and interpolated fragments — the single-quote-only filter
+ * was how double-quoted display prose escaped the net for a whole era.
+ */
+
+declare(strict_types=1);
+
+namespace Phlix\Console\Tests\Docs;
+
+use PHPUnit\Framework\TestCase;
+use RuntimeException;
+
+final class I18nGuardScopeTest extends TestCase
+{
+    private const GUARD = 'scripts/check-i18n-hardcoded.php';
+
+    /** src/Ui files converted by hand and kept in scope by name. */
+    private const UI_ANCHORS = ['src/Ui/FilterBar.php', 'src/Ui/KeyReference.php'];
+
+    public function testGuardFileListEqualsTheDerivedNonAdminScreenCensus(): void
+    {
+        self::assertSame(
+            self::census(),
+            self::guardFiles(),
+            'the i18n guard file list drifted from the non-admin screen census — '
+            . 'update scripts/check-i18n-hardcoded.php deliberately (new screens belong '
+            . 'in the guard; removed ones leave only with the file itself).'
+        );
+    }
+
+    public function testAdminScreensAreOutOfGuardPathScopeByDesign(): void
+    {
+        foreach (self::guardFiles() as $file) {
+            self::assertStringNotContainsString(
+                'Screen/Admin',
+                $file,
+                'admin screens are guarded by their own conversion wave — pulling one '
+                . 'into the non-admin guard path scope must come with a docs/i18n.md ledger update.'
+            );
+        }
+    }
+
+    public function testEveryGuardListedFileExists(): void
+    {
+        foreach (self::guardFiles() as $file) {
+            self::assertFileExists(self::repoRoot() . '/' . $file, "guard lists $file but it is gone");
+        }
+    }
+
+    public function testGuardScansBothQuoteFormsAndInterpolatedFragments(): void
+    {
+        $source = self::guardSource();
+
+        self::assertStringContainsString(
+            'T_ENCAPSED_AND_WHITESPACE',
+            $source,
+            'the guard no longer scans interpolated (double-quoted) string fragments — '
+            . 'that surface shipped display prose the single-quote-only era never saw.'
+        );
+        self::assertStringNotContainsString(
+            "\$raw[0] !== \"'\"",
+            $source,
+            'the single-quote-only filter is back; the guard must scan both quote forms.'
+        );
+    }
+
+    public function testEveryRatchetKeepNamesAGuardedListedFile(): void
+    {
+        $listed = array_map('basename', self::guardFiles());
+
+        foreach (self::keeps() as $file => $entries) {
+            self::assertContains(
+                $file,
+                $listed,
+                "ratchet keep for $file names a file outside the guard's scope — "
+                . 'the keep ledger and the scan scope must move together.'
+            );
+        }
+    }
+
+    public function testEveryRatchetKeepCarriesAReason(): void
+    {
+        foreach (self::keeps() as $file => $entries) {
+            self::assertNotEmpty($entries, "keep block for $file is empty — delete it.");
+            foreach ($entries as $value => $reason) {
+                self::assertNotSame('', $value, "empty keep value in $file");
+                self::assertIsString($reason);
+                self::assertNotSame(
+                    '',
+                    trim((string) $reason),
+                    "keep '" . $value . "' in $file has no disclosure reason — "
+                    . 'every ratcheted literal needs a stated why.'
+                );
+            }
+        }
+    }
+
+    public function testTheRatchetKeepsBlockIsNotVacuous(): void
+    {
+        $total = 0;
+        foreach (self::keeps() as $entries) {
+            $total += count($entries);
+        }
+        self::assertGreaterThan(
+            0,
+            $total,
+            'the guard carries no ratchet keeps at all — if the converted screens really '
+            . 'went to zero disclosed literals, drop the block and say so in docs/i18n.md.'
+        );
+    }
+
+    /** @return list<string> repo-relative paths, sorted */
+    private static function census(): array
+    {
+        $files = [];
+        foreach (glob(self::repoRoot() . '/src/Screen/*.php') ?: [] as $path) {
+            if (preg_match('/^Admin/', basename($path)) === 1) {
+                continue;
+            }
+            $files[] = 'src/Screen/' . basename($path);
+        }
+        foreach (self::UI_ANCHORS as $ui) {
+            $files[] = $ui;
+        }
+        sort($files);
+
+        return $files;
+    }
+
+    /** @return list<string> guard $files entries, sorted */
+    private static function guardFiles(): array
+    {
+        $files = self::depth1Strings('$files');
+        if ($files === []) {
+            throw new RuntimeException('could not parse a $files list from ' . self::GUARD);
+        }
+        if (count(array_unique($files)) !== count($files)) {
+            throw new RuntimeException('guard $files list contains duplicates');
+        }
+        sort($files);
+
+        return $files;
+    }
+
+    /** @return array<string, array<string, string>> basename => [value => reason] */
+    private static function keeps(): array
+    {
+        $tokens = token_get_all(self::guardSource());
+        $start = self::assignmentStart($tokens, '$ratchetKeeps');
+        $keeps = [];
+        $depth = 0;
+        $pendingFile = null;
+
+        for ($i = $start; $i < count($tokens); $i++) {
+            $token = $tokens[$i];
+            if ($token === '[') {
+                $depth++;
+                continue;
+            }
+            if ($token === ']') {
+                $depth--;
+                if ($depth === 0) {
+                    break;
+                }
+                if ($depth === 1) {
+                    $pendingFile = null;
+                }
+                continue;
+            }
+            if ($depth === 1 && is_array($token) && $token[0] === T_CONSTANT_ENCAPSED_STRING) {
+                $next = self::nextMeaningful($tokens, $i);
+                if (is_array($next) && $next[0] === T_DOUBLE_ARROW) {
+                    $pendingFile = self::decode($token[1]);
+                    $keeps[$pendingFile] ??= [];
+                }
+                continue;
+            }
+            if ($depth === 2 && $pendingFile !== null && is_array($token) && $token[0] === T_CONSTANT_ENCAPSED_STRING) {
+                $arrow = self::nextMeaningfulIndex($tokens, $i);
+                if ($arrow !== null && is_array($tokens[$arrow]) && $tokens[$arrow][0] === T_DOUBLE_ARROW) {
+                    $value = self::decode($token[1]);
+                    $reasonIndex = self::nextMeaningfulIndex($tokens, $arrow);
+                    $keeps[$pendingFile][$value] = $reasonIndex !== null
+                        && is_array($tokens[$reasonIndex])
+                        && $tokens[$reasonIndex][0] === T_CONSTANT_ENCAPSED_STRING
+                        ? self::decode($tokens[$reasonIndex][1]) : '';
+                }
+            }
+        }
+
+        if ($keeps === []) {
+            throw new RuntimeException('could not parse a $ratchetKeeps map from ' . self::GUARD);
+        }
+
+        return $keeps;
+    }
+
+    /** @return list<string> depth-1 string literals of a $varName = [ ... ]; block */
+    private static function depth1Strings(string $varName): array
+    {
+        $tokens = token_get_all(self::guardSource());
+        $start = self::assignmentStart($tokens, $varName);
+        $out = [];
+        $depth = 0;
+
+        for ($i = $start; $i < count($tokens); $i++) {
+            $token = $tokens[$i];
+            if ($token === '[') {
+                $depth++;
+                continue;
+            }
+            if ($token === ']') {
+                if (--$depth === 0) {
+                    break;
+                }
+                continue;
+            }
+            if ($depth === 1 && is_array($token) && $token[0] === T_CONSTANT_ENCAPSED_STRING) {
+                $out[] = self::decode($token[1]);
+            }
+        }
+
+        return $out;
+    }
+
+    /** @param array<int, array{int,string,int}|string> $tokens @return int index just after `=` */
+    private static function assignmentStart(array $tokens, string $varName): int
+    {
+        foreach ($tokens as $i => $token) {
+            if (is_array($token) && $token[0] === T_VARIABLE && $token[1] === $varName) {
+                for ($j = $i + 1; $j < count($tokens); $j++) {
+                    if ($tokens[$j] === '=') {
+                        return $j + 1;
+                    }
+                }
+            }
+        }
+        throw new RuntimeException("$varName not found in " . self::GUARD);
+    }
+
+    /** @param array<int, array{int,string,int}|string> $tokens */
+    private static function nextMeaningful(array $tokens, int $from): array|string|null
+    {
+        $index = self::nextMeaningfulIndex($tokens, $from);
+        return $index === null ? null : $tokens[$index];
+    }
+
+    /** @param array<int, array{int,string,int}|string> $tokens @return int|null */
+    private static function nextMeaningfulIndex(array $tokens, int $from): ?int
+    {
+        for ($i = $from + 1; $i < count($tokens); $i++) {
+            if (is_array($tokens[$i]) && $tokens[$i][0] === T_WHITESPACE) {
+                continue;
+            }
+            return $i;
+        }
+        return null;
+    }
+
+    /** Decode a literal's token text the way the guard does. */
+    private static function decode(string $raw): string
+    {
+        return stripcslashes(substr($raw, 1, -1));
+    }
+
+    private static function guardSource(): string
+    {
+        $source = file_get_contents(self::repoRoot() . '/' . self::GUARD);
+        if ($source === false) {
+            throw new RuntimeException('cannot read ' . self::GUARD);
+        }
+        return $source;
+    }
+
+    private static function repoRoot(): string
+    {
+        return dirname(__DIR__, 2);
+    }
+}
