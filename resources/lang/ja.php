@@ -319,6 +319,7 @@ return [
     'syncplay.status_not_in_group' => 'ウォッチグループ未参加',
     'syncplay.status_connecting' => '接続中…',
     'syncplay.status_synced' => '同期済み',
+    'syncplay.status_syncing' => '同期中…',
     'syncplay.status_paused' => '一時停止中',
     'syncplay.status_reconnecting' => '再接続中…',
     'syncplay.status_reconnect_failed' => '再接続に失敗しました',

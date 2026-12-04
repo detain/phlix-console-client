@@ -324,6 +324,7 @@ return [
     'syncplay.status_not_in_group' => 'Sem grupo de exibição',
     'syncplay.status_connecting' => 'Conectando…',
     'syncplay.status_synced' => 'Sincronizado',
+    'syncplay.status_syncing' => 'Sincronizando…',
     'syncplay.status_paused' => 'Pausado',
     'syncplay.status_reconnecting' => 'Reconectando…',
     'syncplay.status_reconnect_failed' => 'Falha ao reconectar',

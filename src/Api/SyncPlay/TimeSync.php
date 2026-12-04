@@ -59,13 +59,21 @@ namespace Phlix\Console\Api\SyncPlay;
  *
  * ## Clock contract (units)
  *
- * The injected `now` closure MUST return **epoch milliseconds** (the same
- * scale the wire stamps carry). Every quad timestamp (`t1`..`t4`), every
- * `position` / `serverTime` argument, and the computed offset/latency are
- * milliseconds. The only seconds-scaled value is a sample's `timestamp`,
- * stored as `now() / 1000` purely so the drift `timeDelta` lands on the
- * server's per-second `microtime(true)` scale — that bridge presumes a ms
- * clock and must not be removed.
+ * Two clocks are wired in, both injectable:
+ *
+ * - `now` — **epoch milliseconds** wall clock (same scale as the wire
+ *   stamps). Every quad timestamp (`t1`..`t4`), every `position` /
+ *   `serverTime` argument, the computed offset/latency and the sample
+ *   `timestamp` (stored as `now() / 1000`, the display-scale bridge the
+ *   `getSampleAgeMs()` accessor converts back) ride this clock.
+ * - `mono` — **monotonic milliseconds** from `hrtime(true)` (nanoseconds
+ *   divided by 1e6, integer). Interval math runs on this clock so an NTP
+ *   step, a suspend/resume jump or any other wall discontinuity cannot
+ *   poison it (finding phlix-console-playback-013): the RTT of a ping/pong
+ *   round is the monotonic elapsed between {@see self::stampPing()} and the
+ *   matching pong, and the drift `timeDelta` is a monotonic difference.
+ *   Wall-clock time remains the OFFSET reference (the server speaks wall
+ *   time); only DURATIONS are monotonic.
  */
 final class TimeSync
 {
@@ -94,9 +102,10 @@ final class TimeSync
 
     /**
      * Accepted quads as {offset (ms), rtt (ms), timestamp (SECONDS — the
-     * now()/1000 drift bridge, see addSample)}.
+     * now()/1000 display bridge, see addSample), monoMs (monotonic ms at
+     * ingest — the interval clock drift reads)}.
      *
-     * @var list<array{offset: int, rtt: int, timestamp: float}>
+     * @var list<array{offset: int, rtt: int, timestamp: float, monoMs: int}>
      */
     private array $samples = [];
 
@@ -129,16 +138,55 @@ final class TimeSync
     /** @var \Closure(): int Unix timestamp in ms */
     private \Closure $now;
 
+    /** @var \Closure(): int monotonic timestamp in ms (hrtime-backed; see class "Clock contract") */
+    private \Closure $mono;
+
     /**
-     * @param \Closure(): int|null $now Clock source returning **epoch
-     *                                  milliseconds**. Omitted in production
-     *                                  (wall clock); tests inject a scripted
-     *                                  clock. The drift math presumes ms —
-     *                                  see the class-level "Clock contract".
+     * Outstanding ping/pong RTT anchor: the wall stamp handed to the wire by
+     * the last {@see self::stampPing()} and the monotonic reading taken with
+     * it. A pong whose echoed `client_time` equals the stamp consumes the
+     * pair, and its round is measured on the monotonic leg, immune to a
+     * wall-clock step between ping and pong (finding phlix-console-playback-013).
      */
-    public function __construct(?\Closure $now = null)
+    private ?int $pendingPingWallMs = null;
+
+    private ?int $pendingPingMonoMs = null;
+
+    /**
+     * @param \Closure(): int|null $now  Clock source returning **epoch
+     *                                   milliseconds**. Omitted in production
+     *                                   (wall clock); tests inject a scripted
+     *                                   clock. The sample `timestamp` bridge
+     *                                   presumes ms — see the class-level
+     *                                   "Clock contract".
+     * @param \Closure(): int|null $mono Monotonic clock source returning ms
+     *                                   (production: `hrtime(true)` / 1e6).
+     *                                   Intervals — the RTT round and the
+     *                                   drift `timeDelta` — are measured on
+     *                                   this clock only.
+     */
+    public function __construct(?\Closure $now = null, ?\Closure $mono = null)
     {
         $this->now = $now ?? static fn (): int => (int) (microtime(true) * 1000);
+        // hrtime(true) is nanoseconds on every supported platform; intdiv
+        // truncates to whole monotonic milliseconds.
+        $this->mono = $mono ?? static fn (): int => intdiv(hrtime(true), 1_000_000);
+    }
+
+    /**
+     * Stamp an outgoing time_ping: record the (wall, monotonic) pair this
+     * round is measured against and return the WALL stamp the caller puts on
+     * the wire as `client_time`. The matching pong consumes the pair via
+     * {@see self::processPong()} so the RTT leg comes from the monotonic
+     * clock even if the wall clock steps mid-round.
+     */
+    public function stampPing(): int
+    {
+        $wall = ($this->now)();
+        $this->pendingPingWallMs = $wall;
+        $this->pendingPingMonoMs = ($this->mono)();
+
+        return $wall;
     }
 
     /**
@@ -179,11 +227,13 @@ final class TimeSync
             'offset' => $offset,
             'rtt' => $rtt,
             // `now()` is epoch MILLISECONDS (see the class "Clock contract"
-            // note); we store `now() / 1000` so the drift `timeDelta` is in
-            // SECONDS, the same per-second scale as the server's
-            // `microtime(true)`. This `/ 1000` is the units bridge — it
-            // presumes a ms clock and must not be removed.
+            // note); we store `now() / 1000` as the display-scale bridge —
+            // `getSampleAgeMs()` converts it back. Interval math (the drift
+            // window) reads `monoMs` below instead, so a wall step between
+            // samples cannot forge or flatten a timeDelta
+            // (finding phlix-console-playback-013).
             'timestamp' => ($this->now)() / 1000,
+            'monoMs' => ($this->mono)(),
         ];
 
         // Rolling buffer of up to 2x the sample count.
@@ -261,7 +311,11 @@ final class TimeSync
         $first = $recent[0];
         $last = $recent[count($recent) - 1];
 
-        $timeDelta = $last['timestamp'] - $first['timestamp'];
+        // Interval on the MONOTONIC clock (finding phlix-console-playback-013):
+        // the seconds conversion keeps the slope formula's scale identical to
+        // the pre-mono bridge, but an NTP step between samples can no longer
+        // flatten or forge the timeDelta.
+        $timeDelta = ($last['monoMs'] - $first['monoMs']) / 1000;
         if ($timeDelta <= 0) {
             return;
         }
@@ -287,16 +341,15 @@ final class TimeSync
     }
 
     /**
-     * Age of the NEWEST accepted sample, in **milliseconds**, measured against
-     * this class's own clock; `null` when the window is empty. The window
-     * carries no expiry of its own — after a sleep or a frozen timer tab the
-     * aggregates keep serving stale time with full confidence — so consumers
-     * decide their own freshness bound from this accessor. Clamped at 0: a
-     * BACKWARD wall-clock step would otherwise yield a negative age, read as
-     * "fresher than fresh".
-     *
-     * Scale note: samples store SECONDS (the now()/1000 drift bridge); this
-     * converts back, so the output is ms like every other public number here.
+     * Age of the NEWEST accepted sample, in **milliseconds**, measured on the
+     * monotonic clock; `null` when the window is empty. The window carries no
+     * expiry of its own — after a sleep or a frozen timer tab the aggregates
+     * keep serving stale time with full confidence — so consumers decide
+     * their own freshness bound from this accessor. Clamped at 0 (defensive:
+     * a monotonic clock cannot step backwards, but a scripted test clock
+     * can). Measuring against the monotonic leg is the point of the second
+     * clock: an NTP step between samples must not make an old sample read
+     * young, or a young one read ancient (finding phlix-console-playback-013).
      */
     public function getSampleAgeMs(): ?int
     {
@@ -307,7 +360,7 @@ final class TimeSync
 
         $last = $this->samples[$count - 1];
 
-        return (int) max(0, ($this->now)() - $last['timestamp'] * 1000);
+        return (int) max(0, ($this->mono)() - $last['monoMs']);
     }
 
     /**
@@ -355,16 +408,34 @@ final class TimeSync
      * the server's receive stamp t2; the pong carries no separate response
      * stamp, so t3 === t2 (SPEC §5: the server replies in the same handler
      * with no measurable processing gap), and t4 is this clock on arrival.
-     * A pong whose round took longer than MAX_ACCEPTABLE_RTT (or computed
-     * negative against a stepped clock) is corrupt by the §5 admission law
-     * and is discarded — the window simply does not gain that sample.
+     * When the echoed stamp matches the outstanding {@see self::stampPing()}
+     * pair, t4 is RECONSTRUCTED on the monotonic leg — `client_time +` the
+     * hrtime elapsed since the ping — so a wall-clock step mid-round cannot
+     * fabricate a giant (or negative) RTT; the offset leg keeps wall time
+     * (the server speaks wall time), only the duration becomes monotonic
+     * (finding phlix-console-playback-013). A pong whose round still took
+     * longer than MAX_ACCEPTABLE_RTT (or computed negative against a corrupt
+     * stamp) is rejected by the §5 admission law — the window simply does
+     * not gain that sample.
      *
      * @param int $clientTime The original client timestamp (t1) sent in the PING
      * @param int $serverTime The server receive time (t2) from the PONG
      */
     public function processPong(int $clientTime, int $serverTime): void
     {
-        $this->addSample($clientTime, $serverTime, $serverTime, ($this->now)());
+        $clientReceive = ($this->now)();
+        if (
+            $this->pendingPingWallMs !== null
+            && $this->pendingPingMonoMs !== null
+            && $clientTime === $this->pendingPingWallMs
+        ) {
+            $elapsed = max(0, ($this->mono)() - $this->pendingPingMonoMs);
+            $clientReceive = $clientTime + $elapsed;
+            $this->pendingPingWallMs = null;
+            $this->pendingPingMonoMs = null;
+        }
+
+        $this->addSample($clientTime, $serverTime, $serverTime, $clientReceive);
     }
 
     /**
@@ -418,6 +489,8 @@ final class TimeSync
     {
         $this->samples = [];
         $this->driftRate = 1.0;
+        $this->pendingPingWallMs = null;
+        $this->pendingPingMonoMs = null;
         $this->samplesVersion++;
     }
 

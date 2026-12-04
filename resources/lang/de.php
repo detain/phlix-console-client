@@ -319,6 +319,7 @@ return [
     'syncplay.status_not_in_group' => 'Keine synchronisierte Gruppe',
     'syncplay.status_connecting' => 'Verbinden…',
     'syncplay.status_synced' => 'Synchron',
+    'syncplay.status_syncing' => 'Synchronisieren…',
     'syncplay.status_paused' => 'Pausiert',
     'syncplay.status_reconnecting' => 'Neu verbinden…',
     'syncplay.status_reconnect_failed' => 'Neuverbindung fehlgeschlagen',

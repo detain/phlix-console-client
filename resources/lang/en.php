@@ -319,6 +319,7 @@ return [
     'syncplay.status_not_in_group' => 'Not in watch group',
     'syncplay.status_connecting' => 'Connecting…',
     'syncplay.status_synced' => 'Synced',
+    'syncplay.status_syncing' => 'Syncing…',
     'syncplay.status_paused' => 'Paused',
     'syncplay.status_reconnecting' => 'Reconnecting…',
     'syncplay.status_reconnect_failed' => 'Reconnect failed',

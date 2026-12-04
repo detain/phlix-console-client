@@ -239,9 +239,13 @@ final class TimeSyncTest extends TestCase
     public function testDriftIsWindowSlopeOverwrittenNotCarried(): void
     {
         $clockMs = 1000;
-        $sync = new TimeSync(static function () use (&$clockMs): int {
+        // [S-playback-05] intervals read the monotonic leg now; the scripted
+        // twin keeps both clocks in lockstep so these window-slope vectors
+        // measure exactly what they measured before the finding-013 rewire.
+        $clock = static function () use (&$clockMs): int {
             return $clockMs;
-        });
+        };
+        $sync = new TimeSync($clock, $clock);
 
         // Window slope 1: theta 50 at t=1000 -> theta 100 at t=2000 (both
         // rtt 0; timestamps 1.0/2.0 are exact doubles). offsetDelta/timeDelta
@@ -265,9 +269,12 @@ final class TimeSyncTest extends TestCase
     public function testDriftClampsToCeiling(): void
     {
         $clockMs = 1000;
-        $sync = new TimeSync(static function () use (&$clockMs): int {
+        $clock = static function () use (&$clockMs): int {
             return $clockMs;
-        });
+        };
+        // [S-playback-05] monotonic twin: the clamp scenario steps wall AND
+        // interval together, exactly as a real drift observation would.
+        $sync = new TimeSync($clock, $clock);
 
         self::assertTrue($sync->addSample(0, 100, 100, 0)); // rtt 0, theta 100
         $clockMs = 2000; // one second later
@@ -280,9 +287,11 @@ final class TimeSyncTest extends TestCase
     public function testDriftClampsToFloor(): void
     {
         $clockMs = 1000;
-        $sync = new TimeSync(static function () use (&$clockMs): int {
+        $clock = static function () use (&$clockMs): int {
             return $clockMs;
-        });
+        };
+        // [S-playback-05] monotonic twin (see ceiling rotation).
+        $sync = new TimeSync($clock, $clock);
 
         self::assertTrue($sync->addSample(0, 100, 100, 0)); // rtt 0, theta 100
         $clockMs = 2000;
@@ -295,9 +304,13 @@ final class TimeSyncTest extends TestCase
     public function testDriftIgnoresNonPositiveTimeDelta(): void
     {
         $clockMs = 1000;
-        $sync = new TimeSync(static function () use (&$clockMs): int {
+        $clock = static function () use (&$clockMs): int {
             return $clockMs;
-        });
+        };
+        // [S-playback-05] the guard now reads the monotonic leg — an
+        // un-advanced interval clock is exactly the non-positive case the
+        // law defends.
+        $sync = new TimeSync($clock, $clock);
 
         self::assertTrue($sync->addSample(0, 100, 100, 0));
         // Same timestamp on the second sample: timeDelta 0 -> the guard
@@ -408,31 +421,34 @@ final class TimeSyncTest extends TestCase
     }
 
     // ------------------------------------------------------------------
-    // Sample-age accessor (drift/age bridge in SECONDS inside, ms out).
+    // Sample-age accessor (intervals on the monotonic clock, ms out
+    // [S-playback-05, finding phlix-console-playback-013]).
     // ------------------------------------------------------------------
 
-    public function testGetSampleAgeMsConvertsTheSecondsBridgeBackToMilliseconds(): void
+    public function testGetSampleAgeMsMeasuresTheMonotonicInterval(): void
     {
         $clockMs = 1000;
-        $sync = new TimeSync(static function () use (&$clockMs): int {
+        $clock = static function () use (&$clockMs): int {
             return $clockMs;
-        });
+        };
+        $sync = new TimeSync($clock, $clock);
 
         self::assertNull($sync->getSampleAgeMs(), 'empty window has no age');
 
         $sync->addSample(0, 100, 100, 0);
         $clockMs = 3000;
-        self::assertSame(2000, $sync->getSampleAgeMs());
+        self::assertSame(2000, $sync->getSampleAgeMs(), 'age is the monotonic elapsed since ingest');
     }
 
     public function testGetSampleAgeMsClampsBackwardClockStepsAtZero(): void
     {
         $clockMs = 5000;
-        $sync = new TimeSync(static function () use (&$clockMs): int {
+        $clock = static function () use (&$clockMs): int {
             return $clockMs;
-        });
+        };
+        $sync = new TimeSync($clock, $clock);
         $sync->addSample(0, 100, 100, 0);
-        $clockMs = 3000; // a manual/NTP backward step must not yield negative age
+        $clockMs = 3000; // a scripted backward step must clamp at 0 (the max(0,..) arm)
 
         self::assertSame(0, $sync->getSampleAgeMs());
     }
@@ -445,9 +461,13 @@ final class TimeSyncTest extends TestCase
     public function testResetClearsWindowAndDrift(): void
     {
         $clockMs = 1000;
-        $sync = new TimeSync(static function () use (&$clockMs): int {
+        $clock = static function () use (&$clockMs): int {
             return $clockMs;
-        });
+        };
+        // [S-playback-05] monotonic twin — the 1.01 clamp this test proves
+        // needs a 1-second ADVANCE on the interval clock, the very input the
+        // wall-only construction no longer feeds.
+        $sync = new TimeSync($clock, $clock);
 
         $sync->addSample(0, 100, 100, 0);
         $clockMs = 2000;
@@ -462,5 +482,93 @@ final class TimeSyncTest extends TestCase
         self::assertFalse($sync->isStable());
         self::assertSame(1.0, $sync->getDriftRate());
         self::assertNull($sync->getSampleAgeMs());
+    }
+
+    // ------------------------------------------------------------------
+    // S-playback-05: admission honesty + the monotonic ping anchor
+    // (findings phlix-console-playback-003 / -013).
+    // ------------------------------------------------------------------
+
+    public function testTenZeroZeroPongFramesLeaveTheEstimatorUntrained(): void
+    {
+        // The QA screen-repro from finding -003: ten time_pong frames whose
+        // legs folded nulls to zero drove the pre-port window to a -8.977e11
+        // offset while claiming isStable. Estimator leg: with no live stamp
+        // pair an (0,0) pong falls back to the wall clock, so the round
+        // measures an epoch-sized RTT and MAX_ACCEPTABLE_RTT rejects every
+        // frame — the window never grows, the aggregates stay untrained.
+        $sync = new TimeSync();
+
+        for ($i = 0; $i < 10; $i++) {
+            $sync->processPong(0, 0);
+        }
+
+        self::assertSame(0, $sync->getSampleCount(), 'no (0,0) frame may enter the window');
+        self::assertSame(0, $sync->getOffset(), 'the offset stays untrained, never -8.977e11');
+        self::assertFalse($sync->isStable(), 'stability cannot be claimed from rejected frames');
+    }
+
+    public function testStampPingAnchorsTheRoundTripAcrossAWallClockStep(): void
+    {
+        $wallMs = 1000;
+        $monoMs = 0;
+        $sync = new TimeSync(
+            static function () use (&$wallMs): int {
+                return $wallMs;
+            },
+            static function () use (&$monoMs): int {
+                return $monoMs;
+            }
+        );
+
+        $stamp = $sync->stampPing();
+        self::assertSame(1000, $stamp, 'the wire stamp is the WALL clock (SPEC §4.5 epoch-ms form)');
+
+        // An NTP step lands between ping and pong while the monotonic leg
+        // says the round really took 120 ms.
+        $wallMs = 1000 + 31_536_000_000; // +1 year
+        $monoMs = 120;
+        $sync->processPong($stamp, 2000);
+
+        // Anchored quad (1000, 2000, 2000, 1120): rtt 120 -> oneWay 60 ->
+        // offset 2000 - 1000 - 60. The pre-anchor code fed the stepped wall
+        // straight through: rtt ~1 year -> rejected -> ZERO samples, which
+        // is the red-first conviction this test carries for finding -013.
+        self::assertSame(1, $sync->getSampleCount(), 'the anchored round survives a year-long wall step');
+        self::assertSame(60, $sync->getLatency(), 'the latency is the MONOTONIC half-round, not the stepped wall');
+        self::assertSame(940, $sync->getOffset(), 'the offset leg stays wall-referenced');
+
+        // The pair is consumed once: a duplicate echo falls back to the
+        // (stepped) wall clock and the admission law rejects it.
+        $sync->processPong($stamp, 2000);
+        self::assertSame(1, $sync->getSampleCount(), 'a repeated stamp cannot re-anchor a consumed pair');
+    }
+
+    public function testResetClearsThePendingPingAnchor(): void
+    {
+        $wallMs = 1000;
+        $monoMs = 0;
+        $sync = new TimeSync(
+            static function () use (&$wallMs): int {
+                return $wallMs;
+            },
+            static function () use (&$monoMs): int {
+                return $monoMs;
+            }
+        );
+
+        $stamp = $sync->stampPing();
+        $sync->reset();
+
+        // A straggler pong matching the discarded stamp must fall back to
+        // the wall clock, not to the pre-reset pair: with the pair alive the
+        // round would read 9000 ms (rejected), cleared it reads the honest
+        // 300 and is accepted.
+        $wallMs = 1300;
+        $monoMs = 9000;
+        $sync->processPong($stamp, 1150);
+
+        self::assertSame(1, $sync->getSampleCount(), 'reset() dropped the pair, so the round fell back to the wall');
+        self::assertSame(150, $sync->getLatency());
     }
 }

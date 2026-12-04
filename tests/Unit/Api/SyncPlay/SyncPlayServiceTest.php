@@ -1034,4 +1034,288 @@ final class SyncPlayServiceTest extends TestCase
         self::assertSame(0, $dials, 'a hostless URL must never dial ws://localhost');
         self::assertNotNull($rejection, 'the join must reject loudly');
     }
+
+    // ------------------------------------------------------------------
+    // [S-playback-05] findings phlix-console-playback-013 / -057:
+    // first ping within seconds of connecting (position-cadence bootstrap),
+    // 'Synced' only when the estimator is stable, and a join-side estimator
+    // reset so a direct rejoin never inherits the old room's clock.
+    // ------------------------------------------------------------------
+
+    public function testUntrainedPositionTickFiresTheBootstrapPingAndTheHeartbeatSurvives(): void
+    {
+        $harness = $this->createLadderHarness();
+        $harness['join']();
+        /** @var RecordingConnection $conn */
+        $conn = $harness['connections'][0];
+        $onConnect = $conn->onConnect;
+        self::assertIsCallable($onConnect);
+        $onConnect($conn);
+
+        // Connecting must not send a ping frame itself: the frozen pacing
+        // law (S-console-once-35) belongs to the tick paths. The only thing
+        // on the wire so far is GROUP_JOIN.
+        $joined = $conn->sent === [] ? [] : array_map(
+            static fn (string $f): ?string => (json_decode($f, true)['type'] ?? null),
+            $conn->sent,
+        );
+        self::assertNotContains(
+            Messages::TYPE_TIME_PING,
+            $joined,
+            'connect itself must not ping — the bootstrap rides the position cadence',
+        );
+
+        $stamp = $this->fireBootstrapTick($harness);
+
+        self::assertIsInt($stamp, 'an untrained position tick must put exactly one time_ping on the wire');
+        self::assertSame(
+            $stamp,
+            $this->outstandingSlot($harness),
+            'the round is anchored against the stamped wall pair',
+        );
+        $this->fireBootstrapTick($harness, false);
+        $this->fireBootstrapTick($harness, false);
+
+        // Round-trips answer; the bootstrap keeps its own rounds honest.
+        $this->answerPing($harness, $stamp, 5000);
+        $sync = $this->timeSyncOf($harness);
+        self::assertSame(1, $sync->getSampleCount(), 'one accepted sample — the window is not yet stable');
+        self::assertFalse($sync->isStable());
+
+        $second = $this->fireBootstrapTick($harness);
+        self::assertIsInt($second, 'untrained AND slot free: another bootstrap round goes out');
+        self::assertSame($second, $this->outstandingSlot($harness), 'the replacement round re-anchored the slot');
+    }
+
+    public function testStableEstimatorQuietsTheBootstrapAndTheHeartbeatKeepsSoleOwnership(): void
+    {
+        $harness = $this->createLadderHarness();
+        $harness['join']();
+        /** @var RecordingConnection $conn */
+        $conn = $harness['connections'][0];
+        $onConnect = $conn->onConnect;
+        self::assertIsCallable($onConnect);
+        $onConnect($conn);
+
+        // Drive five real rounds through the bootstrap so the estimator
+        // reaches the reference stability bound (5 samples, zero variance).
+        // Each answerPing frees the slot, so the next tick is allowed.
+        for ($i = 0; $i < 5; $i++) {
+            $stamp = $this->fireBootstrapTick($harness);
+            self::assertIsInt($stamp);
+            $this->answerPing($harness, $stamp, 5000);
+        }
+
+        $sync = $this->timeSyncOf($harness);
+        self::assertSame(5, $sync->getSampleCount());
+        self::assertTrue($sync->isStable(), 'five zero-variance samples earn the stable badge');
+
+        $before = count($conn->sent);
+        $this->firePositionTickQuietly($harness);
+        self::assertCount($before, $conn->sent, 'a stable estimator means position ticks never ping again');
+
+        // The 30s heartbeat still owns the steady-state cadence (slot free
+        // after the last answer): a heartbeat tick goes out.
+        $beat = $this->fireHeartbeatTick($harness);
+        self::assertIsInt($beat, 'the heartbeat keeps producing rounds once the bootstrap is quiet');
+    }
+
+    public function testSyncedBadgeRequiresAStableEstimator(): void
+    {
+        $harness = $this->createLadderHarness();
+        $harness['join']();
+        /** @var RecordingConnection $conn */
+        $conn = $harness['connections'][0];
+        $onConnect = $conn->onConnect;
+        self::assertIsCallable($onConnect);
+        $onConnect($conn);
+
+        // The room says we are playing (handleGroupState adopts the wire's
+        // playback_state — write the same property it writes).
+        (new \ReflectionProperty(SyncPlayService::class, 'playbackState'))
+            ->setValue($harness['service'], 'playing');
+
+        self::assertSame(
+            Lang::t('syncplay.status_syncing'),
+            $harness['service']->getSyncStatus(),
+            'a playing member with an untrained clock must never claim Synced [finding phlix-console-playback-057]',
+        );
+
+        $trained = new \Phlix\Console\Api\SyncPlay\TimeSync(
+            static fn (): int => 1000,
+            static fn (): int => 1000,
+        );
+        for ($i = 0; $i < 5; $i++) {
+            self::assertTrue($trained->addSample(0, 100, 100, 0));
+        }
+        self::assertTrue($trained->isStable());
+        (new \ReflectionProperty(SyncPlayService::class, 'timeSync'))
+            ->setValue($harness['service'], $trained);
+
+        self::assertSame(
+            Lang::t('syncplay.status_synced'),
+            $harness['service']->getSyncStatus(),
+            'once stable, the same playing state earns the Synced badge',
+        );
+    }
+
+    public function testRejoinResetsTheEstimatorEvenWithoutASocketGenerationBoundary(): void
+    {
+        $harness = $this->createLadderHarness();
+        $harness['join']();
+        /** @var RecordingConnection $conn */
+        $conn = $harness['connections'][0];
+        $onConnect = $conn->onConnect;
+        self::assertIsCallable($onConnect);
+        $onConnect($conn);
+
+        // Train one sample through the real bootstrap round.
+        $stamp = $this->fireBootstrapTick($harness);
+        self::assertIsInt($stamp);
+        $this->answerPing($harness, $stamp, 5000);
+        self::assertSame(1, $this->timeSyncOf($harness)->getSampleCount(), 'the round trained the clock');
+
+        // Direct rejoin (same service, REST join resolves its then-arm).
+        $harness['join']();
+
+        self::assertSame(
+            0,
+            $this->timeSyncOf($harness)->getSampleCount(),
+            'the join arm must wipe the previous room offset/drift [finding phlix-console-playback-013]',
+        );
+    }
+
+    // ---- S-playback-05 harness helpers ------------------------------------
+
+    /**
+     * Invoke the armed 5.0s position periodic — the cadence that carries the
+     * bootstrap while the estimator is untrained [finding
+     * phlix-console-playback-057]. expectSend=true asserts exactly one new
+     * time_ping frame and returns its wire stamp; false asserts the tick
+     * wrote nothing.
+     *
+     * @param array<string,mixed> $harness
+     */
+    private function fireBootstrapTick(array $harness, bool $expectSend = true): ?int
+    {
+        $timers = array_values(array_filter(
+            $harness['clock']->pendingPeriodics,
+            static fn ($timer): bool => $timer->getInterval() === 5.0,
+        ));
+        self::assertNotEmpty($timers, 'the position periodic must be armed at 5s once the socket is live');
+
+        /** @var RecordingConnection $connection */
+        $connection = end($harness['connections']);
+        $before = count($connection->sent);
+
+        ($timers[array_key_first($timers)]->getCallback())($timers[array_key_first($timers)]);
+
+        if (!$expectSend) {
+            self::assertCount($before, $connection->sent, 'a bootstrap attempt with a live round must write NOTHING');
+
+            return null;
+        }
+
+        if (count($connection->sent) === $before) {
+            return null;
+        }
+
+        self::assertCount($before + 1, $connection->sent, 'the untrained tick ends by writing exactly one frame');
+        $decoded = json_decode((string) $connection->sent[$before], true);
+        self::assertIsArray($decoded);
+        self::assertSame(Messages::TYPE_TIME_PING, $decoded['type'] ?? null);
+        self::assertIsInt($decoded['client_time'] ?? null);
+
+        return $decoded['client_time'];
+    }
+
+    /**
+     * Fire the position periodic expecting NO frame at all (used once the
+     * estimator is stable and no surface reports a position).
+     *
+     * @param array<string,mixed> $harness
+     */
+    private function firePositionTickQuietly(array $harness): void
+    {
+        $timers = array_values(array_filter(
+            $harness['clock']->pendingPeriodics,
+            static fn ($timer): bool => $timer->getInterval() === 5.0,
+        ));
+        self::assertNotEmpty($timers);
+        ($timers[array_key_first($timers)]->getCallback())($timers[array_key_first($timers)]);
+    }
+
+    /**
+     * Invoke the 30.0s heartbeat periodic directly (same pacing guard as the
+     * bootstrap — this is the steady-state owner).
+     *
+     * @param array<string,mixed> $harness
+     */
+    private function fireHeartbeatTick(array $harness, bool $expectSend = true): ?int
+    {
+        $timers = array_values(array_filter(
+            $harness['clock']->pendingPeriodics,
+            static fn ($timer): bool => $timer->getInterval() === 30.0,
+        ));
+        self::assertNotEmpty($timers, 'the heartbeat periodic must be armed at 30s once the socket is live');
+
+        /** @var RecordingConnection $connection */
+        $connection = end($harness['connections']);
+        $before = count($connection->sent);
+
+        ($timers[array_key_first($timers)]->getCallback())($timers[array_key_first($timers)]);
+
+        if (!$expectSend) {
+            self::assertCount($before, $connection->sent);
+
+            return null;
+        }
+
+        self::assertCount($before + 1, $connection->sent, 'the heartbeat tick writes exactly one frame');
+        $decoded = json_decode((string) $connection->sent[$before], true);
+        self::assertSame(Messages::TYPE_TIME_PING, $decoded['type'] ?? null);
+        self::assertIsInt($decoded['client_time'] ?? null);
+
+        return $decoded['client_time'];
+    }
+
+    /**
+     * Answer the outstanding ping over the live socket through the REAL
+     * message path (handleTimePong validates echo + generation).
+     *
+     * @param array<string,mixed> $harness
+     */
+    private function answerPing(array $harness, int $echoStamp, int $serverOffsetMs): void
+    {
+        /** @var RecordingConnection $connection */
+        $connection = end($harness['connections']);
+        $onMessage = $connection->onMessage;
+        self::assertIsCallable($onMessage);
+        $onMessage($connection, \Phlix\Console\Api\SyncPlay\Framing::frame(Messages::TYPE_TIME_PONG, [
+            'client_time' => $echoStamp,
+            'server_time' => $echoStamp + $serverOffsetMs,
+        ]));
+    }
+
+    /**
+     * @param array<string,mixed> $harness
+     */
+    private function timeSyncOf(array $harness): \Phlix\Console\Api\SyncPlay\TimeSync
+    {
+        $timeSync = (new \ReflectionProperty(SyncPlayService::class, 'timeSync'))->getValue($harness['service']);
+        self::assertInstanceOf(\Phlix\Console\Api\SyncPlay\TimeSync::class, $timeSync);
+
+        return $timeSync;
+    }
+
+    /**
+     * @param array<string,mixed> $harness
+     */
+    private function outstandingSlot(array $harness): ?int
+    {
+        $slot = (new \ReflectionProperty(SyncPlayService::class, 'lastPingSendTime'))->getValue($harness['service']);
+        self::assertTrue($slot === null || is_int($slot));
+
+        return $slot;
+    }
 }

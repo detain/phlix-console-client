@@ -521,7 +521,14 @@ final class SyncPlayService
         }
 
         if ($this->playbackState === 'playing') {
-            return Lang::t('syncplay.status_synced');
+            // 'Synced' is a claim about the clock, not about the playhead
+            // [S-playback-05, finding phlix-console-playback-057]: it is
+            // earned only when the estimator is stable — otherwise the
+            // honest line is 'Syncing…' (the bootstrap rounds are still
+            // buying the first samples).
+            return $this->timeSync->isStable()
+                ? Lang::t('syncplay.status_synced')
+                : Lang::t('syncplay.status_syncing');
         }
 
         if ($this->playbackState === 'paused') {
@@ -779,6 +786,13 @@ final class SyncPlayService
             ];
             $this->playbackState = 'stopped';
             $this->playbackRate = 1.0;
+            // Join-side estimator hygiene [S-playback-05, finding
+            // phlix-console-playback-013]: SPEC §10.1's reset belongs to the
+            // CONNECTION generation, not only the socket teardown — a direct
+            // rejoin that never crossed a dropConnectionGeneration (host
+            // create, or a join adopted over a still-warm estimator) must
+            // never carry the old room's offset/drift into the new round.
+            $this->timeSync->reset();
             $this->clearRoomContext();
             $this->startFreshLadder();
 
@@ -835,6 +849,11 @@ final class SyncPlayService
             $this->isHost = false;
             $this->playbackState = 'stopped';
             $this->playbackRate = 1.0;
+            // Join-side estimator hygiene [S-playback-05, finding
+            // phlix-console-playback-013]: see createRoom — the rejoin's
+            // fresh round must start from an untrained clock even when the
+            // previous room ended without a generation boundary.
+            $this->timeSync->reset();
             $this->clearRoomContext();
             $this->startFreshLadder();
 
@@ -2293,6 +2312,20 @@ final class SyncPlayService
                 return;
             }
 
+            // First-round bootstrap [S-playback-05, finding phlix-console-playback-057]:
+            // the 30.0s heartbeat alone cannot produce the first offset sample
+            // for up to half a minute after a connect, so the 'Synced' label
+            // had no clock to stand on. The reference clients run their sync
+            // loop at their own cadence BEHIND the timePingAllowed() pacing
+            // guard (phlix-syncplay src/client.ts) — this service's other
+            // cadence is the position tick, so until the estimator is stable
+            // the bootstrap round rides it. sendTimePing() is self-paced: a
+            // live round silences every further attempt, and once stable the
+            // bootstrap goes quiet and the heartbeat keeps sole ownership.
+            if (!$this->timeSync->isStable()) {
+                $this->sendTimePing();
+            }
+
             // Playing-only (the step's emission law, same skip as the ui
             // store): a paused report is fan-out with no consumer. The
             // player surface answers when live; with no surface the group
@@ -2346,24 +2379,40 @@ final class SyncPlayService
         }
 
         $this->pingTimer = $this->loop->addPeriodicTimer(self::TIME_SYNC_INTERVAL_SECONDS, function (): void {
-            if (!$this->connected || $this->session === null) {
-                return;
-            }
-
-            $nowMs = (int) (microtime(true) * 1000);
-            if (!self::timePingAllowed($this->lastPingSendTime, $nowMs)) {
-                return;
-            }
-
-            $this->lastPingSendTime = $nowMs;
-            $this->pingEpoch = $this->connectionEpoch;
-
-            $pingMessage = Framing::frame(Messages::TYPE_TIME_PING, [
-                'client_time' => $this->lastPingSendTime,
-            ]);
-
-            $this->wsConnection?->send($pingMessage);
+            $this->sendTimePing();
         });
+    }
+
+    /**
+     * Run one time_ping round if the pacing law allows it [S-playback-05].
+     *
+     * The heartbeat timer and the position-cadence bootstrap share this
+     * single body, so the echo slot and the connection generation are
+     * stamped from ONE code path. The wire stamp is the pair the estimator
+     * just anchored: {@see TimeSync::stampPing()} records the monotonic
+     * leg with it so the pong measures round-trip on the monotonic clock
+     * (finding phlix-console-playback-013), while the payload keeps the
+     * epoch-milliseconds form SPEC §4.5 requires.
+     */
+    private function sendTimePing(): void
+    {
+        if (!$this->connected || $this->session === null) {
+            return;
+        }
+
+        $nowMs = (int) (microtime(true) * 1000);
+        if (!self::timePingAllowed($this->lastPingSendTime, $nowMs)) {
+            return;
+        }
+
+        $this->lastPingSendTime = $this->timeSync->stampPing();
+        $this->pingEpoch = $this->connectionEpoch;
+
+        $pingMessage = Framing::frame(Messages::TYPE_TIME_PING, [
+            'client_time' => $this->lastPingSendTime,
+        ]);
+
+        $this->wsConnection?->send($pingMessage);
     }
 
     /**

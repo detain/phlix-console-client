@@ -319,6 +319,7 @@ return [
     'syncplay.status_not_in_group' => 'Nessun gruppo di visione',
     'syncplay.status_connecting' => 'Connessione…',
     'syncplay.status_synced' => 'Sincronizzato',
+    'syncplay.status_syncing' => 'Sincronizzazione…',
     'syncplay.status_paused' => 'In pausa',
     'syncplay.status_reconnecting' => 'Riconnessione…',
     'syncplay.status_reconnect_failed' => 'Riconnessione non riuscita',
