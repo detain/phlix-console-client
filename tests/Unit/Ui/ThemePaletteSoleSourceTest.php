@@ -61,6 +61,20 @@ final class ThemePaletteSoleSourceTest extends TestCase
     /** The palette home — the only src/ file allowed to carry colour hexes. */
     private const ALLOWLIST = 'src/Ui/Theme.php';
 
+    /**
+     * These pins speak about the BUILT-IN trio; they must run in the
+     * catalogue-empty world no matter which test set it last. [S-console-once-19]
+     */
+    protected function setUp(): void
+    {
+        Theme::resetServerCatalog();
+    }
+
+    protected function tearDown(): void
+    {
+        Theme::resetServerCatalog();
+    }
+
     // ---- 1. census --------------------------------------------------------
 
     public function testNoColourHexLiteralExistsInSrcOutsideTheThemePalette(): void

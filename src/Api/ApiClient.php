@@ -1468,6 +1468,37 @@ final class ApiClient
     }
 
     /**
+     * Read the server's ui-theme catalogue: `GET /api/v1/themes` answers with a
+     * `themes` envelope of `{id, name, ...}` rows, built-ins first then plugin
+     * themes. Only the {id, name} pair rides down — the palette SSOT stays in
+     * {@see \Phlix\Console\Ui\Theme}; rows without a usable id are dropped, and
+     * a missing envelope shapes the honest empty list. [phlix-console-once-026,
+     * S-console-once-19]
+     *
+     * @return PromiseInterface<list<array{id:string,name:string}>>
+     */
+    public function getThemes(): PromiseInterface
+    {
+        return $this->authed('GET', '/api/v1/themes')->then(static function (array $body): array {
+            $entries = [];
+            foreach (Coerce::map($body['themes'] ?? null) as $row) {
+                $rowMap = Coerce::map($row);
+                $id = Coerce::nstr($rowMap['id'] ?? null);
+                if ($id === null || trim($id) === '') {
+                    continue;
+                }
+
+                $entries[] = [
+                    'id' => trim($id),
+                    'name' => Coerce::str($rowMap['name'] ?? null, trim($id)),
+                ];
+            }
+
+            return $entries;
+        });
+    }
+
+    /**
      * Persist a full or partial settings map to the server.
      *
      * @param array<string, mixed> $settings

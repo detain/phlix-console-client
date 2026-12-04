@@ -17,6 +17,7 @@ use Phlix\Console\Msg\OpenServersMsg;
 use Phlix\Console\Msg\PlaybackPrefsLoadedMsg;
 use Phlix\Console\Msg\RequestLogoutMsg;
 use Phlix\Console\Msg\SettingsSavedMsg;
+use Phlix\Console\Msg\ThemeCatalogLoadedMsg;
 use Phlix\Console\Store\AuthStore;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\Theme;
@@ -47,6 +48,15 @@ use SugarCraft\Forms\Form;
  * When the App wires an {@see ApiClient}, init() additionally fetches the
  * server's playback preferences and the frame surfaces them read-only
  * [phlix-console-once-031, S-console-once-24].
+ *
+ * The same wired init fetches the server's theme catalog
+ * ({@see Theme::setServerCatalog()}) so the picker offers installed ui-theme
+ * slugs, not just the built-in trio [phlix-console-once-026, S-console-once-19].
+ * Alongside it lives the never-clobber law: the raw config wire value rides on
+ * {@see $wireTheme}, and an untouched submit of a seed that came from the
+ * Nocturne fallback (a theme the catalog does not know either) emits that raw
+ * slug verbatim — the historic bug was the untouched picker saving 'nocturne'
+ * back over the user's server-side plugin theme.
  */
 final class SettingsScreen implements Model, Themed, HostsTextInput
 {
@@ -69,6 +79,14 @@ final class SettingsScreen implements Model, Themed, HostsTextInput
         /** @var array<string,string|null>|null */
         public readonly ?array $playbackPrefs = null,
         public readonly ?ApiClient $api = null,
+        /**
+         * The raw wire value (config->theme) this screen was seeded from: a
+         * canonical id, a legacy display name, or a server slug the built-in
+         * presets do not know. null means 'not carried' — the resolver falls
+         * back to config->theme, so hand-built screens keep old behaviour.
+         * [phlix-console-once-026, S-console-once-19]
+         */
+        public readonly ?string $wireTheme = null,
     ) {
     }
 
@@ -92,6 +110,7 @@ final class SettingsScreen implements Model, Themed, HostsTextInput
             $rows,
             null,
             $api,
+            $config->theme,
         );
     }
 
@@ -117,9 +136,20 @@ final class SettingsScreen implements Model, Themed, HostsTextInput
         }
         // The App-wired client lets the frame disclose the server's playback
         // preferences read-only; a failing fetch settles to nothing [S-console-once-24].
+        // The theme catalog fetch rides the same arm: built-ins ∪ server ui-theme
+        // slugs in the picker, a failing fetch leaving the built-in-only world
+        // (the honest degrade — no half-known theme list). [phlix-console-once-026, S-console-once-19]
         if ($this->api !== null) {
             $cmds[] = Cmd::promise(fn (): PromiseInterface => $this->api->getPlaybackPreferences()->then(
                 static fn (array $prefs): Msg => new PlaybackPrefsLoadedMsg($prefs),
+                static fn (\Throwable $failure): ?Msg => null,
+            ));
+            $cmds[] = Cmd::promise(fn (): PromiseInterface => $this->api->getThemes()->then(
+                static function (array $entries): Msg {
+                    Theme::setServerCatalog($entries);
+
+                    return new ThemeCatalogLoadedMsg($entries);
+                },
                 static fn (\Throwable $failure): ?Msg => null,
             ));
         }
@@ -144,6 +174,31 @@ final class SettingsScreen implements Model, Themed, HostsTextInput
                 $this->rows,
                 $msg->prefs,
                 $this->api,
+                $this->wireTheme,
+            ), null];
+        }
+
+        // The server catalog arrived (already merged into Theme by the init IO
+        // callback): rebuild the form so the picker actually offers the new
+        // options, and re-seed the selection — a raw slug that was an unknown
+        // fallback at create() is now a first-class option. The wire value
+        // itself rides UNTOUCHED: recognition never rewrites it. [S-console-once-19]
+        if ($msg instanceof ThemeCatalogLoadedMsg) {
+            $wire = $this->wireValue();
+            $display = $wire === '' ? $this->currentTheme : Theme::byName($wire)->name;
+
+            return [new self(
+                self::buildForm($display, $this->currentInterval),
+                $display,
+                $this->currentInterval,
+                $this->authStore,
+                $this->config,
+                $this->error,
+                $this->cols,
+                $this->rows,
+                $this->playbackPrefs,
+                $this->api,
+                $this->wireTheme,
             ), null];
         }
 
@@ -159,6 +214,7 @@ final class SettingsScreen implements Model, Themed, HostsTextInput
                 $msg->rows,
                 $this->playbackPrefs,
                 $this->api,
+                $this->wireTheme,
             ), null];
         }
 
@@ -197,26 +253,26 @@ final class SettingsScreen implements Model, Themed, HostsTextInput
         }
 
         if ($form->isSubmitted()) {
-            $themeName = $this->resolveTheme($form->getString('theme'));
+            [$displayTheme, $themeId] = $this->resolveThemeSelection($form->getString('theme'));
             $interval = $this->parseInterval($form->getString('slideshow'));
             if ($interval === null) {
                 // Re-prompt (like ServerScreen's empty-URL re-prompt): rebuild the
                 // form keeping the chosen theme + the user's interval-so-far display.
-                $fresh = self::buildForm($themeName, $this->currentInterval);
+                $fresh = self::buildForm($displayTheme, $this->currentInterval);
 
                 return [
-                    new self($fresh, $themeName, $this->currentInterval, $this->authStore, $this->config, 'Enter a slideshow interval between 1 and 300 seconds.', $this->cols, $this->rows, $this->playbackPrefs, $this->api),
+                    new self($fresh, $displayTheme, $this->currentInterval, $this->authStore, $this->config, 'Enter a slideshow interval between 1 and 300 seconds.', $this->cols, $this->rows, $this->playbackPrefs, $this->api, $themeId),
                     $fresh->init(),
                 ];
             }
 
             return [
-                new self($form, $themeName, $interval, $this->authStore, $this->config, null, $this->cols, $this->rows, $this->playbackPrefs, $this->api),
-                Cmd::send(new SettingsSavedMsg($themeName, $interval)),
+                new self($form, $displayTheme, $interval, $this->authStore, $this->config, null, $this->cols, $this->rows, $this->playbackPrefs, $this->api, $themeId),
+                Cmd::send(new SettingsSavedMsg($themeId, $interval)),
             ];
         }
 
-        return [new self($form, $this->currentTheme, $this->currentInterval, $this->authStore, $this->config, $this->error, $this->cols, $this->rows, $this->playbackPrefs, $this->api), $cmd];
+        return [new self($form, $this->currentTheme, $this->currentInterval, $this->authStore, $this->config, $this->error, $this->cols, $this->rows, $this->playbackPrefs, $this->api, $this->wireTheme), $cmd];
     }
 
     /**
@@ -281,16 +337,63 @@ final class SettingsScreen implements Model, Themed, HostsTextInput
         return Chrome::frame(Lang::t('settings.heading'), $body, Lang::t('settings.footer'), $this->cols, $this->rows, theme: $this->theme());
     }
 
-    /** A submitted theme value, validated against the presets; blank/unknown → the current theme. */
-    private function resolveTheme(string $value): string
+    /**
+     * The raw wire value this screen was seeded from (explicit carrier first,
+     * config as fallback for hand-built screens).
+     */
+    private function wireValue(): string
     {
+        return $this->wireTheme ?? (string) ($this->config->theme ?? '');
+    }
+
+    /**
+     * Does the merged built-in ∪ catalog list recognize $wire? Side-effect-free
+     * byName() twin (byName mutates the fallback recorder — not for probing).
+     */
+    private function isKnownWire(string $wire): bool
+    {
+        $needle = strtolower(trim($wire));
+        if ($needle === '') {
+            return false;
+        }
+
         foreach (Theme::all() as $theme) {
-            if ($theme->name === $value) {
-                return $theme->name;
+            if ($theme->id === $needle || strtolower($theme->name) === $needle) {
+                return true;
             }
         }
 
-        return $this->currentTheme;
+        return false;
+    }
+
+    /**
+     * The submitted selection's [display, wire] pair. The Select hands a DISPLAY
+     * name; it maps to the canonical id via the merged built-in ∪ catalog list —
+     * EXCEPT the never-clobber arm: when the picker was seeded from a raw wire
+     * value no theme knows AND the user submits that seed untouched, the RAW
+     * SLUG rides on — saving 'nocturne' back over a server-side plugin theme
+     * the catalog fetch could not see (offline/failing/older server) would
+     * silently overwrite the user's choice. [phlix-console-once-026, S-console-once-19]
+     *
+     * @return array{string, string}
+     */
+    private function resolveThemeSelection(string $submitted): array
+    {
+        $wire = trim($this->wireValue());
+
+        foreach (Theme::all() as $theme) {
+            if ($theme->name === $submitted) {
+                if ($submitted === $this->currentTheme && !$this->isKnownWire($wire)) {
+                    return [$theme->name, $wire !== '' ? $wire : $theme->id];
+                }
+
+                return [$theme->name, $theme->id];
+            }
+        }
+
+        $fallback = $this->isKnownWire($wire) ? Theme::byName($wire)->id : ($wire !== '' ? $wire : Theme::byName($this->currentTheme)->id);
+
+        return [$this->currentTheme, $fallback];
     }
 
     /**

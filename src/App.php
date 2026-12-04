@@ -1022,7 +1022,7 @@ final class App implements Model
             SettingsSavedMsg::class => static function (App $app, Msg $msg): array {
                 assert($msg instanceof SettingsSavedMsg);
 
-                return $app->saveSettings($msg->themeName, $msg->slideshowInterval);
+                return $app->saveSettings($msg->themeId, $msg->slideshowInterval);
             },
             PlayTrackMsg::class => static function (App $app, Msg $msg): array {
                 assert($msg instanceof PlayTrackMsg);
@@ -2824,17 +2824,22 @@ final class App implements Model
      * re-applies $this->theme each render; the new interval flows into future
      * {@see openPhoto()} pushes via $this->config.
      *
-     * The picker hands us a DISPLAY name ('Midnight'); the server's strict theme
-     * validation only ever accepts the canonical lowercase wire id ('midnight'),
-     * so the theme is resolved through Theme::byName() immediately and every
-     * persisted/synced value downstream is the id — local config and PUT agree.
+     * The picker hands us the theme's WIRE VALUE: the canonical lowercase id of
+     * a built-in or server-catalogue theme (the server's strict theme validation
+     * only ever accepts that form), or — the never-clobber arm from
+     * SettingsScreen — a server plugin slug the catalogue could not show,
+     * preserved verbatim. Unknown slugs ride untouched into both the local
+     * config and the PUT: they are never silently rewritten to 'nocturne' over
+     * the user's server-side choice, and the local render still degrades to
+     * Nocturne with the 'plugin theme' disclosure. [phlix-console-once-026,
+     * S-console-once-19]
      *
      * @return array{App, ?\Closure}
      */
-    private function saveSettings(string $themeName, int $slideshowInterval): array
+    private function saveSettings(string $themeId, int $slideshowInterval): array
     {
-        $newTheme = Theme::byName($themeName);
-        $newConfig = $this->config->withTheme($newTheme->id)->withSlideshowInterval($slideshowInterval);
+        $newTheme = Theme::byName($themeId);
+        $newConfig = $this->config->withTheme($themeId)->withSlideshowInterval($slideshowInterval);
 
         // Always persist locally first — the user's change must not be lost even if
         // the server is unreachable. Config::save() throws on I/O failure, which
@@ -2856,8 +2861,9 @@ final class App implements Model
         // local write above is the source of truth; a server failure means the next
         // boot will re-fetch and reconcile the user's most recently saved values.
         // Capture $newConfig (not $this) so we send the exact values that were
-        // saved — its theme is the canonical lowercase wire id (see above), the
-        // only form the server's validateThemeId accepts.
+        // saved — its theme is the wire value from the picker (see above): a
+        // canonical id, or an unknown server slug riding verbatim so the save
+        // never overwrites it.
         $api = $this->api;
         // A Cmd must return ?Msg or an AsyncCmd (Cmd::promise) — the Program never
         // drives a Generator — so the PUT rides Cmd::promise and a failure

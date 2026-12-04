@@ -424,6 +424,7 @@ final readonly class Theme
     private function widgetRole(string $role): array
     {
         $palette = self::ROLE_COLORS[$this->id]
+            ?? (self::isRecognizedCatalogId($this->id) ? self::ROLE_COLORS['nocturne'] : null)
             ?? throw new InvalidArgumentException("Theme '{$this->id}' has no widget palette");
 
         return $palette[$role]
@@ -444,6 +445,7 @@ final readonly class Theme
         }
 
         $ramp = self::AVATAR_RAMPS[$this->id]
+            ?? (self::isRecognizedCatalogId($this->id) ? self::AVATAR_RAMPS['nocturne'] : null)
             ?? throw new InvalidArgumentException("Theme '{$this->id}' has no avatar ramp");
 
         $style = Style::new()->faint();
@@ -497,7 +499,106 @@ final readonly class Theme
      */
     public static function all(): array
     {
-        return [self::nocturne(), self::daylight(), self::midnight()];
+        $themes = [self::nocturne(), self::daylight(), self::midnight()];
+        $seen = ['nocturne' => true, 'daylight' => true, 'midnight' => true];
+
+        // Server-catalog entries merge in AFTER the built-in trio, in server
+        // order, deduped by id — the /api/v1/themes response lists the built-ins
+        // too, and a second 'Nocturne' row in the picker would be a lie the
+        // widget cannot verify. [phlix-console-once-026, S-console-once-19]
+        foreach (self::catalogState() as $entry) {
+            if (isset($seen[$entry['id']])) {
+                continue;
+            }
+            $seen[$entry['id']] = true;
+            $themes[] = new self($entry['name'], $entry['id'], null, null);
+        }
+
+        return $themes;
+    }
+
+    /**
+     * The server theme catalog (S-console-once-19 / phlix-console-once-026):
+     * the ui-theme slugs the connected server advertises on
+     * `GET /api/v1/themes`, normalized to `list<array{id: string, name: string}>`
+     * with lowercase ids. A by-ref static local, the same idiom
+     * {@see fallbackState()} uses (a readonly class forbids default-valued
+     * static properties outright). Empty catalog = the historic built-in-only
+     * world: every picker and resolver behaves exactly as it did before this
+     * seam existed, which is the honest degrade when the fetch fails or no
+     * server is wired.
+     *
+     * @return list<array{id:string,name:string}>
+     */
+    private static function &catalogState(): array
+    {
+        static $entries = [];
+
+        return $entries;
+    }
+
+    /**
+     * Replace the server theme catalog wholesale (one fetch = one truth — a
+     * stale union across servers would resurrect another host's themes).
+     * Rows without a usable id are dropped; a missing name degrades to the id
+     * so the picker can always render something. The ApiClient already shaped
+     * the rows; this seam normalizes casing and re-validates defensively
+     * because a process-wide catalog is exactly where a junk row would poison
+     * every screen. [phlix-console-once-026, S-console-once-19]
+     *
+     * @param list<array{id:string,name:string}> $entries
+     */
+    public static function setServerCatalog(array $entries): void
+    {
+        $normalized = [];
+        foreach ($entries as $entry) {
+            $id = strtolower(trim((string) ($entry['id'] ?? '')));
+            if ($id === '') {
+                continue;
+            }
+            $name = trim((string) ($entry['name'] ?? ''));
+            $normalized[] = ['id' => $id, 'name' => $name === '' ? $id : $name];
+        }
+
+        $state = &self::catalogState();
+        $state = $normalized;
+        unset($state);
+    }
+
+    /** Drop the server catalog — the test seam, mirroring {@see resetDetection()}. */
+    public static function resetServerCatalog(): void
+    {
+        $state = &self::catalogState();
+        $state = [];
+        unset($state);
+    }
+
+    /**
+     * The normalized catalog as currently set (picker-relevant copy).
+     *
+     * @return list<array{id:string,name:string}>
+     */
+    public static function serverCatalogEntries(): array
+    {
+        return self::catalogState();
+    }
+
+    /**
+     * Is $id (already-lowercase) a theme the server catalog recognized? The
+     * palette-degrade gate below: recognized plugin themes borrow Nocturne's
+     * widget palette (safe default-deny colors, honest chrome), while an id no
+     * catalog ever carried keeps the historic fail-loud throw — the
+     * sole-source contract in ThemePaletteSoleSourceTest stays armed.
+     */
+    private static function isRecognizedCatalogId(string $id): bool
+    {
+        foreach (self::catalogState() as $entry) {
+            if ($entry['id'] === $id) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

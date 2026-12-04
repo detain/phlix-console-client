@@ -2592,7 +2592,7 @@ final class AppTest extends TestCase
         [$settings] = $this->browsing()->update(new OpenSettingsMsg());
         self::assertSame(2, $settings->stackDepth());
 
-        [$saved, $cmd] = $settings->update(new SettingsSavedMsg('Midnight', 12));
+        [$saved, $cmd] = $settings->update(new SettingsSavedMsg('midnight', 12));
 
         // The theme switches LIVE (the brand renders accent-wrapped now).
         self::assertSame('Midnight', $saved->theme()->name, 'the new theme applies live');
@@ -2615,10 +2615,11 @@ final class AppTest extends TestCase
     /**
      * The wire law (phlix-server 5072cb18): PUT /api/v1/users/me/settings must
      * carry the canonical lowercase theme id — BuiltInThemes::IDS — never the
-     * capitalised display name the picker renders. A display name on the wire
-     * is a hard 400 since the server's strict validateThemeId shipped, so each
-     * preset's actual PUT body is asserted here, end-to-end through the
-     * transport.
+     * capitalised display name. A display name on the wire is a hard 400 since
+     * the server's strict validateThemeId shipped, so each preset's actual PUT
+     * body is asserted here, end-to-end through the transport. [S-console-once-19]
+     * SettingsSavedMsg now carries the wire id directly (the picker hands ids);
+     * App stores/PUTs it verbatim.
      */
     public function testSettingsSaveSendsTheCanonicalLowercaseThemeIdToTheServer(): void
     {
@@ -2635,7 +2636,7 @@ final class AppTest extends TestCase
             [$browse] = $app->update(new LoginDoneMsg($auth->currentUser() ?? AuthUser::fromArray([])));
             [$settings] = $browse->update(new OpenSettingsMsg());
 
-            [, $cmd] = $settings->update(new SettingsSavedMsg($theme->name, 10));
+            [, $cmd] = $settings->update(new SettingsSavedMsg($theme->id, 10));
             self::assertInstanceOf(\Closure::class, $cmd, "{$theme->id}: server sync cmd is returned");
 
             // Run the background-sync Cmd: it yields an AsyncCmd wrapping the PUT.
@@ -2654,6 +2655,49 @@ final class AppTest extends TestCase
             self::assertSame($theme->id, $body['theme'], 'the wire carries the canonical lowercase id');
             self::assertSame(strtolower($theme->name), $body['theme'], 'never the capitalised display name');
         }
+    }
+
+    /**
+     * [S-console-once-19, phlix-console-once-026] The never-clobber law at the
+     * App seam: an unknown server theme slug (a plugin theme the catalogue
+     * fetch could not see) must survive a settings save VERBATIM — local config
+     * and the server PUT both carry it untouched. Silent overwrite with a
+     * built-in id is the defect this step cures.
+     */
+    public function testAnUnknownServerThemeSlugIsSavedAndSyncedVerbatim(): void
+    {
+        Theme::resetServerCatalog();
+
+        // [0] login, [1] the settings PUT echoing the unknown slug back.
+        $transport = (new FakeTransport())
+            ->json(200, [
+                'access_token' => 'a', 'refresh_token' => 'r', 'token_type' => 'Bearer', 'expires_in' => 3600,
+                'user' => ['id' => 'u1', 'username' => 'joe', 'is_admin' => 0, 'status' => 'active'],
+            ])
+            ->json(200, ['settings' => (object) []]);
+        [$app, $auth] = $this->makeApp('https://srv', $transport);
+        $this->await($auth->login('joe', 'secret'));
+        [$browse] = $app->update(new LoginDoneMsg($auth->currentUser() ?? AuthUser::fromArray([])));
+        [$settings] = $browse->update(new OpenSettingsMsg());
+
+        [$saved, $cmd] = $settings->update(new SettingsSavedMsg('acme-noir', 8));
+        self::assertInstanceOf(\Closure::class, $cmd, 'server sync cmd is returned');
+
+        $async = $cmd();
+        $this->await($async->promise);
+
+        self::assertSame('acme-noir', $saved->config()->theme, 'the unknown slug rides in local config verbatim');
+
+        $put = $transport->requests[1];
+        $body = json_decode($put['body'], true);
+        self::assertSame('acme-noir', $body['theme'], 'the PUT carries the unknown slug verbatim — never a built-in id');
+
+        // Render degrade stays honest: an unrecognized theme paints Nocturne...
+        self::assertSame('Nocturne', $saved->theme()->name, 'rendering degrades to the built-in palette');
+        // ...and the disclosure names it.
+        self::assertSame('acme-noir', Theme::lastFallbackId(), 'the fallback recorder names the unknown slug');
+
+        Theme::resetServerCatalog();
     }
 
     /**
@@ -2690,7 +2734,7 @@ final class AppTest extends TestCase
         $this->await($auth->login('joe', 'secret'));
         [$browse] = $app->update(new LoginDoneMsg($auth->currentUser() ?? AuthUser::fromArray([])));
         [$settings] = $browse->update(new OpenSettingsMsg());
-        [, $cmd] = $settings->update(new SettingsSavedMsg('Midnight', 12));
+        [, $cmd] = $settings->update(new SettingsSavedMsg('midnight', 12));
 
         $async = $cmd();
         self::assertInstanceOf(\SugarCraft\Core\AsyncCmd::class, $async);
@@ -2724,7 +2768,7 @@ final class AppTest extends TestCase
         $this->await($auth->login('joe', 'secret'));
         [$browse] = $app->update(new LoginDoneMsg($auth->currentUser() ?? AuthUser::fromArray([])));
         [$settings] = $browse->update(new OpenSettingsMsg());
-        [, $cmd] = $settings->update(new SettingsSavedMsg('Midnight', 10));
+        [, $cmd] = $settings->update(new SettingsSavedMsg('midnight', 10));
 
         $async = $cmd();
         self::assertNotInstanceOf(\Generator::class, $async);
@@ -2761,7 +2805,7 @@ final class AppTest extends TestCase
                 loop: $loop,
                 windowSize: ['cols' => 100, 'rows' => 30],
             ));
-            $program->send(new SettingsSavedMsg('Midnight', 10));
+            $program->send(new SettingsSavedMsg('midnight', 10));
             $loop->addTimer(0.3, static fn () => $program->quit());
 
             $final = $program->run();
@@ -2786,7 +2830,7 @@ final class AppTest extends TestCase
     {
         [$settings] = $this->browsing()->update(new OpenSettingsMsg());
 
-        [$saved] = $settings->update(new SettingsSavedMsg('Daylight', 20));
+        [$saved] = $settings->update(new SettingsSavedMsg('daylight', 20));
 
         self::assertSame('https://srv', $saved->config()->activeServer()?->url, 'saving settings keeps the server URL');
         self::assertSame('https://srv', Config::load()->activeServer()?->url);
@@ -2801,7 +2845,7 @@ final class AppTest extends TestCase
         file_put_contents($this->dir . '/phlix', 'i am a file, not a dir');
 
         [$settings] = $this->browsing()->update(new OpenSettingsMsg());
-        [$saved, $cmd] = $settings->update(new SettingsSavedMsg('Midnight', 15));
+        [$saved, $cmd] = $settings->update(new SettingsSavedMsg('midnight', 15));
 
         self::assertSame('Midnight', $saved->theme()->name, 'the theme still applies live when the save fails');
         self::assertSame(15, $saved->config()->slideshowInterval, 'the interval still applies in memory');

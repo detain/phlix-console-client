@@ -97,7 +97,9 @@ final class ServerRouteManifestGateTest extends TestCase
         // [S-console-once-21]: 65 → 67 — the history remove/clear callers added
         // two anchor sites (DELETE /api/v1/users/me/history[/…]). Measured red,
         // tuple-exact against the manifest, rotated.
-        'src/Api/ApiClient.php' => 67,
+        // [S-console-once-19]: 67 → 68 — getThemes() added the GET /api/v1/themes
+        // anchor site (the theme catalogue rail). Measured red, rotated.
+        'src/Api/ApiClient.php' => 68,
         'src/Api/Hub/HubClient.php' => 9,
         'src/Screen/RecommendationsScreen.php' => 1,
     ];
@@ -173,7 +175,9 @@ final class ServerRouteManifestGateTest extends TestCase
         // took two /api/v1 literals with them. Measured red, rotated.
         // [S-console-once-21]: 66 → 68 — the two history DELETE literals entered
         // the sweep. Measured red, rotated.
-        'src/Api/ApiClient.php' => 68,
+        // [S-console-once-19]: 68 → 69 — getThemes()'s '/api/v1/themes' literal
+        // entered the sweep; tuple-exact against the manifest fixture.
+        'src/Api/ApiClient.php' => 69,
         'src/Api/Cast/CastBackend.php' => 4,
         // CU-005: 3 → 2 — the fabricated '/api/v1/me/shares' SHARES const left
         // the file with the shared-with-me rail's move to the federation
@@ -197,7 +201,9 @@ final class ServerRouteManifestGateTest extends TestCase
     // [S-console-once-21]: 223 → 225 — the two history DELETE call sites joined
     // the compared set; both are tuple-exact against the vendored manifest.
     // Measured red, rotated.
-    private const TOTAL_COMPARED = 225;
+    // [S-console-once-19]: 225 → 226 — getThemes() joins the compared set with
+    // the GET /api/v1/themes anchor (tuple-exact against the fixture).
+    private const TOTAL_COMPARED = 226;
 
     // ── manifest integrity ─────────────────────────────────────────────
 

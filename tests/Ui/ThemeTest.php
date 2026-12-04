@@ -11,6 +11,89 @@ use SugarCraft\Core\Util\Ansi;
 
 final class ThemeTest extends TestCase
 {
+    /**
+     * The server-catalogue seam is process-global; every theme test starts in
+     * the built-in-only world so the trio pins stay true. [S-console-once-19]
+     */
+    protected function setUp(): void
+    {
+        Theme::resetServerCatalog();
+    }
+
+    protected function tearDown(): void
+    {
+        Theme::resetServerCatalog();
+    }
+
+    // ---- server theme catalogue [phlix-console-once-026, S-console-once-19] --
+
+    public function testServerCatalogMergesOntoTheBuiltInTrioInServerOrder(): void
+    {
+        Theme::setServerCatalog([
+            ['id' => 'acme-noir', 'name' => 'Acme Noir'],
+            ['id' => 'midnight', 'name' => 'Midnight (server dup)'],
+            ['id' => 'basalt', 'name' => 'Basalt'],
+        ]);
+
+        $themes = Theme::all();
+        self::assertSame(
+            ['nocturne', 'daylight', 'midnight', 'acme-noir', 'basalt'],
+            array_map(static fn (Theme $t): string => $t->id, $themes),
+            'built-ins keep their order and identity; catalogue rows ride after them, deduped by id',
+        );
+        self::assertSame('Midnight', $themes[2]->name, 'the built-in row is never renamed by a server duplicate');
+    }
+
+    public function testByNameResolvesACatalogueEntryWithoutTheFallbackDisclosure(): void
+    {
+        Theme::setServerCatalog([['id' => 'acme-noir', 'name' => 'Acme Noir']]);
+
+        $theme = Theme::byName('acme-noir');
+        self::assertSame('Acme Noir', $theme->name);
+        self::assertSame('acme-noir', $theme->id);
+        self::assertNull(Theme::lastFallbackId(), 'a recognised catalogue theme is not a fallback — no disclosure needed');
+    }
+
+    public function testACatalogueThemeResolvesTheNocturneWidgetPalette(): void
+    {
+        Theme::setServerCatalog([['id' => 'acme-noir', 'name' => 'Acme Noir']]);
+
+        $theme = Theme::byName('acme-noir');
+        // Recognized plugin themes borrow Nocturne's palette (safe default-deny
+        // colors) instead of crashing the widgets — byte-identical to nocturne.
+        self::assertSame(
+            Theme::nocturne()->widgetStyle(Theme::ROLE_STAR)->render('Q'),
+            $theme->widgetStyle(Theme::ROLE_STAR)->render('Q'),
+        );
+        self::assertSame(
+            Theme::nocturne()->avatarStyle(3)->render('AB'),
+            $theme->avatarStyle(3)->render('AB'),
+        );
+    }
+
+    public function testSetServerCatalogDropsIdlessRowsAndNamesRowsFromTheId(): void
+    {
+        Theme::setServerCatalog([
+            ['name' => 'Ghost No Id'],
+            ['id' => 'Zed-Theme ', 'name' => '  '],
+        ]);
+
+        self::assertSame(
+            [['id' => 'zed-theme', 'name' => 'zed-theme']],
+            Theme::serverCatalogEntries(),
+            'ids normalize (trim+lowercase), idless rows are dropped, a blank name degrades to the id',
+        );
+    }
+
+    public function testResetServerCatalogTrimsTheListBackToTheTrio(): void
+    {
+        Theme::setServerCatalog([['id' => 'acme-noir', 'name' => 'Acme Noir']]);
+        self::assertCount(4, Theme::all());
+
+        Theme::resetServerCatalog();
+        self::assertCount(3, Theme::all(), 'the seam is reversible — the built-in world is restorable');
+    }
+
     /** Strip SGR colour escapes so the visible text can be compared. */
     private static function stripAnsi(string $s): string
     {

@@ -12,6 +12,7 @@ use Phlix\Console\Msg\OpenServersMsg;
 use Phlix\Console\Msg\PlaybackPrefsLoadedMsg;
 use Phlix\Console\Msg\RequestLogoutMsg;
 use Phlix\Console\Msg\SettingsSavedMsg;
+use Phlix\Console\Msg\ThemeCatalogLoadedMsg;
 use Phlix\Console\Screen\SettingsScreen;
 use Phlix\Console\Screen\Themed;
 use Phlix\Console\Store\AuthStore;
@@ -39,6 +40,21 @@ use SugarCraft\Forms\Form;
  */
 final class SettingsScreenTest extends TestCase
 {
+    /**
+     * The server-catalogue seam is process-global static state; every screen
+     * test starts (and ends) in the honest built-in-only world so picker pins
+     * never see a sibling test's catalogue. [S-console-once-19]
+     */
+    protected function setUp(): void
+    {
+        Theme::resetServerCatalog();
+    }
+
+    protected function tearDown(): void
+    {
+        Theme::resetServerCatalog();
+    }
+
     // AuthStore is final and requires filesystem dependencies, so tests pass null.
     // The form behavior (submit, validation, resize) is what these tests verify.
     private function makeAuthStore(?AuthUser $user = null): ?AuthStore
@@ -137,7 +153,9 @@ final class SettingsScreenTest extends TestCase
         self::assertInstanceOf(\Closure::class, $cmd);
         $msg = $cmd();
         self::assertInstanceOf(SettingsSavedMsg::class, $msg);
-        self::assertSame('Daylight', $msg->themeName);
+        // [S-console-once-19] The Msg now carries the WIRE VALUE (canonical id
+        // for known themes), not the display name — the PUT needs the id.
+        self::assertSame('daylight', $msg->themeId);
         self::assertSame(8, $msg->slideshowInterval);
         self::assertInstanceOf(SettingsScreen::class, $next);
         self::assertNull($next->error);
@@ -146,8 +164,8 @@ final class SettingsScreenTest extends TestCase
     public function testAnUnknownSubmittedThemeFallsBackToTheCurrentTheme(): void
     {
         // A form whose theme Select offers a value that is NOT a real preset
-        // (e.g. a stale option). On submit, resolveTheme() must fall back to the
-        // current theme rather than persisting the bogus name.
+        // (e.g. a stale option). On submit, resolveThemeSelection() must fall
+        // back to the current theme rather than persisting the bogus name.
         $form = Form::new(
             Select::new('theme')->withTitle('Theme')->withOptions('Bogus'),
             Input::new('slideshow')->withTitle('Photo slideshow interval (seconds)')->withValue('8'),
@@ -159,8 +177,75 @@ final class SettingsScreenTest extends TestCase
 
         $msg = $cmd();
         self::assertInstanceOf(SettingsSavedMsg::class, $msg);
-        self::assertSame('Midnight', $msg->themeName, 'an unknown submitted theme falls back to the current theme');
+        self::assertSame('midnight', $msg->themeId, 'an unknown submitted theme falls back to the current theme (wire id) [S-console-once-19]');
         self::assertSame(8, $msg->slideshowInterval);
+    }
+
+    // [S-console-once-19 / phlix-console-once-026] NEVER-CLOBBER PIN: a server-
+    // stored theme slug the presets do not know must survive a settings save
+    // untouched — the clobber is what this step exists to kill. It lands red on
+    // the pre-fix code: the untouched picker submits the seeded 'Nocturne'
+    // display name and the raw slug is overwritten.
+    public function testAnUnknownServerThemeSurvivesAnUntouchedSubmit(): void
+    {
+        $screen = SettingsScreen::create($this->makeAuthStore(), $this->makeConfig('emerald-abyss', 8));
+        // The picker honestly seeds the Nocturne fallback (unknown to presets).
+        self::assertSame('Nocturne', $screen->currentTheme);
+
+        $screen = $this->toInterval($screen);
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Enter));
+
+        $msg = $cmd();
+        self::assertInstanceOf(SettingsSavedMsg::class, $msg);
+        self::assertSame('emerald-abyss', $msg->themeId, 'an unknown server theme slug rides the save verbatim — never clobbered with a built-in id');
+        self::assertSame(8, $msg->slideshowInterval);
+    }
+
+    public function testSelectingADifferentThemeFromAnUnknownSeedSendsThatId(): void
+    {
+        // Same unknown seed, but the user CHOOSES a real option: the never-clobber
+        // arm binds only to an untouched submit — a deliberate change wins.
+        // [S-console-once-19]
+        $screen = SettingsScreen::create($this->makeAuthStore(), $this->makeConfig('emerald-abyss', 8));
+        self::assertSame('Nocturne', $screen->currentTheme);
+
+        // Focus rests on the theme Select; Down moves Nocturne -> Daylight.
+        [$screen] = $screen->update(new KeyMsg(KeyType::Down));
+        $screen = $this->toInterval($screen);
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Enter));
+
+        $msg = $cmd();
+        self::assertInstanceOf(SettingsSavedMsg::class, $msg);
+        self::assertSame('daylight', $msg->themeId, 'a touched selection sends its canonical id, not the unknown seed');
+    }
+
+    public function testCatalogArrivalReseedsThePickerAndTheKnownSlugRoundTrips(): void
+    {
+        // The init fetch resolves the catalogue onto Theme's merged list; the
+        // screen rebuilds so the raw slug becomes a FIRST-CLASS option (display
+        // 'Emerald Abyss'), the wire value rides untouched, and an untouched
+        // submit now round-trips the slug through the KNOWN path.
+        // [phlix-console-once-026, S-console-once-19]
+        $screen = SettingsScreen::create($this->makeAuthStore(), $this->makeConfig('emerald-abyss', 8));
+        self::assertSame('Nocturne', $screen->currentTheme, 'before the catalogue lands the seed is an honest fallback');
+
+        // Mirrors the init IO callback's real-world ordering: the catalogue is
+        // merged onto Theme BEFORE the Msg reaches the screen's reducer (the
+        // reducer itself stays effect-free). [S-console-once-19]
+        Theme::setServerCatalog([['id' => 'emerald-abyss', 'name' => 'Emerald Abyss']]);
+
+        [$next] = $screen->update(new ThemeCatalogLoadedMsg([['id' => 'emerald-abyss', 'name' => 'Emerald Abyss']]));
+        self::assertInstanceOf(SettingsScreen::class, $next);
+        self::assertSame('Emerald Abyss', $next->currentTheme, 'the arrival re-seeds the picker onto the catalogue entry');
+        self::assertStringContainsString('Emerald Abyss', $next->view(), 'the picker offers the server theme');
+        self::assertSame('emerald-abyss', $next->wireTheme, 'recognition never rewrites the wire value');
+        self::assertContains(['id' => 'emerald-abyss', 'name' => 'Emerald Abyss'], Theme::serverCatalogEntries());
+
+        $next = $this->toInterval($next);
+        [, $cmd] = $next->update(new KeyMsg(KeyType::Enter));
+        $msg = $cmd();
+        self::assertInstanceOf(SettingsSavedMsg::class, $msg);
+        self::assertSame('emerald-abyss', $msg->themeId, 'the catalogued slug round-trips its canonical id');
     }
 
     public function testSubmitWithAnEditedIntervalSavesTheNewValue(): void
@@ -175,7 +260,8 @@ final class SettingsScreenTest extends TestCase
 
         $msg = $cmd();
         self::assertInstanceOf(SettingsSavedMsg::class, $msg);
-        self::assertSame('Midnight', $msg->themeName, 'the theme passes through unchanged');
+        // [S-console-once-19] 'Midnight' is the legacy-known seeded wire → its id.
+        self::assertSame('midnight', $msg->themeId, 'the theme round-trips as its wire id');
         self::assertSame(30, $msg->slideshowInterval);
     }
 
@@ -462,14 +548,28 @@ final class SettingsScreenTest extends TestCase
     {
         // With the App-wired api, opening Settings performs ONE prefs read
         // and the resolved values feed the disclosure rows [S-console-once-24].
-        $transport = (new FakeTransport())->json(200, $this->playbackPrefsBody('on', 'en', 'ja'));
+        // [S-console-once-19] The theme catalogue rides the same init batch, so
+        // the screen now issues TWO reads — prefs first, then the catalogue.
+        $transport = (new FakeTransport())
+            ->json(200, $this->playbackPrefsBody('on', 'en', 'ja'))
+            ->json(200, ['themes' => [['id' => 'nocturne', 'name' => 'Nocturne'], ['id' => 'emerald-abyss', 'name' => 'Emerald Abyss']]]);
         $screen = SettingsScreen::create(
             $this->makeAuthStore(),
             $this->makeConfig('Daylight', 8),
             api: new ApiClient('https://srv', $transport)
         );
 
-        $msg = $this->settleInit($screen->init());
+        // [S-console-once-19] Drain EVERY init child (settleInit returns the
+        // first Msg) so both reads actually hit the transport.
+        $batch = ($screen->init())();
+        self::assertInstanceOf(BatchMsg::class, $batch);
+        $msg = null;
+        foreach ($batch->cmds as $child) {
+            $settled = $this->settleInit($child instanceof \Closure ? $child : null);
+            if ($settled !== null && $msg === null) {
+                $msg = $settled;
+            }
+        }
         self::assertInstanceOf(PlaybackPrefsLoadedMsg::class, $msg, 'the init Cmd resolves to the prefs Msg');
 
         [$settled] = $screen->update($msg);
@@ -477,7 +577,43 @@ final class SettingsScreenTest extends TestCase
 
         self::assertStringContainsString('Subtitle mode: on', $view);
         self::assertStringContainsString('Preferred subtitles: ja', $view);
-        self::assertSame(1, $transport->requestCount(), 'opening Settings reads the prefs exactly once');
+        self::assertSame(2, $transport->requestCount(), 'opening Settings reads prefs + theme catalogue, exactly once each [S-console-once-19]');
+        self::assertStringEndsWith('/api/v1/users/me/settings', $transport->requestAt(0)['url']);
+        self::assertStringEndsWith('/api/v1/themes', $transport->requestAt(1)['url']);
+    }
+
+    public function testThemeCatalogueFetchFailureDegradesToTheBuiltInOnlyPicker(): void
+    {
+        // The honest degrade: a failing catalogue read settles to nothing, the
+        // picker keeps the built-in trio, and the frame never crashes.
+        // [phlix-console-once-026, S-console-once-19]
+        $transport = (new FakeTransport())
+            ->json(200, $this->playbackPrefsBody('on', 'en', 'ja'))
+            ->fail(new \RuntimeException('themes endpoint down'));
+        $screen = SettingsScreen::create(
+            $this->makeAuthStore(),
+            $this->makeConfig('Daylight', 8),
+            api: new ApiClient('https://srv', $transport)
+        );
+
+        $settled = [];
+        $batch = ($screen->init())();
+        self::assertInstanceOf(BatchMsg::class, $batch);
+        foreach ($batch->cmds as $child) {
+            $m = $this->settleInit($child instanceof \Closure ? $child : null);
+            if ($m !== null) {
+                $settled[] = $m;
+            }
+        }
+        $types = array_map(static fn (Msg $m): string => $m::class, $settled);
+        self::assertContains(PlaybackPrefsLoadedMsg::class, $types, 'the prefs arm still lands beside a dead catalogue fetch');
+        self::assertNotContains(ThemeCatalogLoadedMsg::class, $types, 'the failing fetch emits no catalogue Msg');
+
+        [$next] = $screen->update(new ThemeCatalogLoadedMsg([]));
+        self::assertInstanceOf(SettingsScreen::class, $next);
+        $view = $next->view();
+        self::assertStringContainsString('Nocturne', $view);
+        self::assertStringNotContainsString('Emerald', $view, 'with an empty catalogue the picker stays built-in-only');
     }
 
     /**
