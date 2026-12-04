@@ -414,4 +414,7 @@ return [
     'token.load.malformed_map' => 'El archivo de tokens en {path} tiene un mapa by_server malformado; sesión cerrada (el archivo quedó intacto).',
     'token.load.dropped_entries' => '{count} entradas de tokens guardadas estaban malformadas y no se pudieron usar; vuelve a iniciar sesión en esos servidores (el archivo quedó intacto).',
     'boot.load_errors' => 'Se detectaron {count} problemas al cargar los archivos locales al iniciar. Primero: {first} Ejecuta phlix doctor para ver la lista completa.',
+    // ---- Admin log viewer readouts (S-admin-13, findings 018/037/051) -----
+    'adminlogs.lines_position' => 'líneas {from}-{to} / {total}',
+    'adminlogs.following' => 'siguiendo',
 ];

@@ -44,9 +44,27 @@ final readonly class LogTail
     {
         return new self(
             file: Coerce::nstr($data['file'] ?? null),
-            files: Coerce::stringList($data['files'] ?? null),
-            lines: Coerce::stringList($data['lines'] ?? null),
+            files: array_map(self::scrub(...), Coerce::stringList($data['files'] ?? null)),
+            lines: array_map(self::scrub(...), Coerce::stringList($data['lines'] ?? null)),
             truncated: Coerce::bool($data['truncated'] ?? false),
         );
+    }
+
+    /**
+     * [S-admin-13, finding 019] Entry-point belt: fold CR line endings to LF and
+     * strip every remaining C0 control (keeping TAB and LF) plus DEL from a
+     * display line, so a tailed line is safe-by-construction for any consumer.
+     * Coerce already runs each entry through {@see \SugarCraft\Core\Util\Sanitize}
+     * on the way in; this belt is deliberately redundant — log readers also
+     * construct a LogTail through the public constructor, and the DTO must not
+     * be the reason a terminal bell or a cursor-move byte reaches a frame.
+     * Embedded LFs survive here (they are entry structure); the screen flattens
+     * them to physical rows when paging [finding 037].
+     */
+    private static function scrub(string $line): string
+    {
+        $folded = str_replace(["\r\n", "\r"], "\n", $line);
+
+        return preg_replace('/[\x00-\x08\x0B-\x1F\x7F]/', '', $folded) ?? '';
     }
 }

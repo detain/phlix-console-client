@@ -414,4 +414,7 @@ return [
     'token.load.malformed_map' => 'Token file at {path} has a malformed by_server map; signed out (the file was left untouched).',
     'token.load.dropped_entries' => '{count} saved token entries were malformed and could not be used; sign in again for those servers (the file was left untouched).',
     'boot.load_errors' => '{count} problems were found loading local files at startup. First: {first} Run phlix doctor for the full list.',
+    // ---- Admin log viewer readouts (S-admin-13, findings 018/037/051) -----
+    'adminlogs.lines_position' => 'lines {from}-{to} / {total}',
+    'adminlogs.following' => 'following',
 ];

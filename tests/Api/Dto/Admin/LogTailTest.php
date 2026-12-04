@@ -60,4 +60,23 @@ final class LogTailTest extends TestCase
         self::assertSame([], $tail->lines);
         self::assertFalse($tail->truncated);
     }
+
+    /**
+     * [S-admin-13, finding 019] Entry-point belt: wire-supplied control bytes
+     * never leave the DTO — C0 (except TAB/LF) and DEL are stripped, CR endings
+     * fold to LF — so any consumer of fromArray() is display-safe by construction.
+     */
+    public function testFromArrayStripsControlBytesAndFoldsCarriageReturns(): void
+    {
+        $tail = LogTail::fromArray([
+            'files' => ["we\x01ird\x7f.log"],
+            'lines' => ["al\x07ert\x08 bell\x0bvt\x0cff\x1besc keep\ttab", "cr\r\nlf"],
+        ]);
+
+        self::assertSame(['weird.log'], $tail->files);
+        self::assertSame(["alert bellvtffesc keep\ttab", "cr\nlf"], $tail->lines);
+        foreach ($tail->lines as $line) {
+            self::assertSame(0, preg_match('/[\x00-\x08\x0B-\x1F\x7F]/', $line), 'belt leaves only TAB/LF');
+        }
+    }
 }

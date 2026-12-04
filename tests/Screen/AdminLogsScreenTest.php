@@ -11,6 +11,7 @@ use Phlix\Console\Api\Dto\Admin\LogTail;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Msg\AdminLogFailedMsg;
 use Phlix\Console\Msg\AdminLogFilesLoadedMsg;
+use Phlix\Console\Msg\AdminLogsFollowTickMsg;
 use Phlix\Console\Msg\AdminLogTailLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
@@ -26,6 +27,7 @@ use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
+use SugarCraft\Core\TickRequest;
 
 final class AdminLogsScreenTest extends TestCase
 {
@@ -402,6 +404,187 @@ final class AdminLogsScreenTest extends TestCase
     // ---- helpers -------------------------------------------------------
 
     /** A screen with the file list loaded and app.log tailed (60 lines, truncated). */
+    private function screenAt(FakeTransport $transport, int $rows): AdminLogsScreen
+    {
+        $api = new ApiClient('https://srv', $transport);
+        $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
+
+        return new AdminLogsScreen(new AdminClient($api), cols: 120, rows: $rows);
+    }
+
+    public function testFollowKeyArmsAnImmediateRefetchAndARepeatTick(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->fileListPayload())
+            ->json(200, $this->allTailPayload());
+        $screen = $this->withFiles($transport);
+
+        [$following, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'f'));
+        self::assertTrue($following->isFollowing());
+        self::assertSame(1, $following->followEpoch());
+        self::assertTrue($following->viewerFocused());
+
+        $batch = $cmd();
+        self::assertInstanceOf(BatchMsg::class, $batch);
+        self::assertCount(2, $batch->cmds);
+
+        // Pressing 'f' fetches the active selection immediately …
+        $loaded = $this->runCmd($batch->cmds[0]);
+        self::assertInstanceOf(AdminLogTailLoadedMsg::class, $loaded);
+        [$armed] = $following->update($loaded);
+        self::assertNotNull($armed->tail());
+
+        // … and arms a repeating tick under the new epoch [finding 051].
+        $tick = ($batch->cmds[1])();
+        self::assertInstanceOf(TickRequest::class, $tick);
+        self::assertSame(2.0, $tick->seconds);
+        $produced = ($tick->produce)();
+        self::assertInstanceOf(AdminLogsFollowTickMsg::class, $produced);
+        self::assertSame(1, $produced->epoch);
+    }
+
+    public function testFollowTickRefetchesAndRearmsAndPinsTheEnd(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->fileListPayload())
+            ->json(200, $this->tailPayload())
+            ->json(200, $this->tailPayload());
+        $screen = $this->withFiles($transport);
+
+        [$following, $armCmd] = $screen->update(new KeyMsg(KeyType::Char, 'f'));
+        $loaded = $this->runCmd($armCmd()->cmds[0]);
+        self::assertInstanceOf(AdminLogTailLoadedMsg::class, $loaded);
+        [$armed] = $following->update($loaded);
+
+        // Following pins the viewport to the end of the tail, not the top.
+        self::assertGreaterThan(0, $armed->scrollOffset());
+
+        [$same, $cmd] = $armed->update(new AdminLogsFollowTickMsg($armed->followEpoch()));
+        self::assertSame($armed, $same);
+        $batch = $cmd();
+        self::assertInstanceOf(BatchMsg::class, $batch);
+        self::assertCount(2, $batch->cmds);
+
+        $reloaded = $this->runCmd($batch->cmds[0]);
+        self::assertInstanceOf(AdminLogTailLoadedMsg::class, $reloaded);
+
+        $tick = ($batch->cmds[1])();
+        self::assertInstanceOf(TickRequest::class, $tick);
+        $produced = ($tick->produce)();
+        self::assertInstanceOf(AdminLogsFollowTickMsg::class, $produced);
+        self::assertSame($armed->followEpoch(), $produced->epoch);
+    }
+
+    public function testStaleFollowTickIsInert(): void
+    {
+        $screen = $this->withFiles((new FakeTransport())->json(200, $this->fileListPayload()));
+        [$following, ] = $screen->update(new KeyMsg(KeyType::Char, 'f'));
+
+        // A tick armed under a superseded epoch dies with the chain [051].
+        [$same, $cmd] = $following->update(new AdminLogsFollowTickMsg($following->followEpoch() + 99));
+        self::assertSame($following, $same);
+        self::assertNull($cmd);
+    }
+
+    public function testEscapeStopsFollowBeforeNavigatingBack(): void
+    {
+        $screen = $this->withFiles((new FakeTransport())->json(200, $this->fileListPayload()));
+        [$following, ] = $screen->update(new KeyMsg(KeyType::Char, 'f'));
+        self::assertTrue($following->isFollowing());
+
+        [$stopped, $cmd] = $following->update(new KeyMsg(KeyType::Escape));
+        self::assertFalse($stopped->isFollowing());
+        self::assertSame(2, $stopped->followEpoch());
+        self::assertNull($cmd, 'the first Esc while following only stops follow');
+
+        [, $back] = $stopped->update(new KeyMsg(KeyType::Escape));
+        self::assertInstanceOf(NavigateBackMsg::class, $this->runCmd($back));
+
+        // 'f' is a toggle; turning it off also bumps the epoch, invalidating
+        // any tick armed under the live epoch.
+        [$offAgain, $toggleCmd] = $following->update(new KeyMsg(KeyType::Char, 'f'));
+        self::assertFalse($offAgain->isFollowing());
+        self::assertSame(2, $offAgain->followEpoch());
+        self::assertNull($toggleCmd);
+    }
+
+    public function testTheViewportScrubbsControlBytesBeforeRendering(): void
+    {
+        $screen = $this->withFiles((new FakeTransport())->json(200, $this->fileListPayload()));
+
+        // A LogTail built through the public constructor bypasses the fromArray
+        // belt; the screen boundary must scrub it anyway [finding 019].
+        $tail = new LogTail('app.log', [], ["al\x07ert\x08", "ok\x7fkeep"], false);
+        [$viewed] = $screen->update(new AdminLogTailLoadedMsg($tail));
+        $view = $viewed->view();
+
+        self::assertStringNotContainsString("\x07", $view);
+        self::assertStringNotContainsString("\x08", $view);
+        self::assertStringNotContainsString("\x7f", $view);
+        self::assertStringContainsString('alert', $view);
+        self::assertStringContainsString('okkeep', $view);
+    }
+
+    public function testTheFileListScrubbsControlBytesBeforeRendering(): void
+    {
+        $screen = $this->screenWith((new FakeTransport())->json(200, $this->fileListPayload()));
+        [$listed] = $screen->update(new AdminLogFilesLoadedMsg([
+            new LogFile("we\x07ird.log", 10, '2026-06-26T12:00:00-04:00'),
+        ]));
+        $view = $listed->view();
+
+        self::assertStringNotContainsString("\x07", $view);
+        self::assertStringContainsString('weird.log', $view);
+    }
+
+    public function testMultiLineEntriesPageAsPhysicalRows(): void
+    {
+        $screen = $this->withFiles((new FakeTransport())->json(200, $this->fileListPayload()));
+
+        // Three entries, five physical rows: the readout counts rows so paging
+        // and the position tail stay in sync [finding 037].
+        $tail = new LogTail('app.log', [], ["stack-a\nstack-b\nstack-c", 'log one', 'log two'], false);
+        [$viewed] = $screen->update(new AdminLogTailLoadedMsg($tail));
+        $view = $viewed->view();
+
+        self::assertStringContainsString('1-5 / 5', $view);
+        self::assertStringContainsString('stack-b', $view);
+        self::assertStringContainsString('stack-c', $view);
+    }
+
+    public function testTheFileListWindowsAroundTheSelection(): void
+    {
+        $files = [];
+        foreach (range(1, 41) as $n) {
+            $files[] = [
+                'name' => sprintf('app-%02d.log', $n),
+                'size' => 10,
+                'modified_at' => '2026-06-26T12:00:00-04:00',
+            ];
+        }
+        $screen = $this->screenAt((new FakeTransport())->json(200, ['files' => $files]), 24);
+        $msg = $this->runCmd($screen->init());
+        self::assertNotNull($msg);
+        [$listed] = $screen->update($msg);
+
+        $selected = $listed;
+        for ($i = 0; $i < 30; $i++) {
+            [$selected, ] = $selected->update(new KeyMsg(KeyType::Down));
+        }
+        self::assertSame(30, $selected->selectedIndex());
+
+        $view = $selected->view();
+
+        // 1 "all logs" + 41 files: the pane is windowed around the selection
+        // with a position tail; entries outside the window are not drawn at
+        // all [finding 018].
+        self::assertMatchesRegularExpression('/\b\d+-\d+\/42\b/', $view);
+        self::assertStringContainsString('app-30.log', $view);
+        self::assertStringNotContainsString('app-01.log', $view);
+        self::assertStringNotContainsString('app-41.log', $view);
+        self::assertLessThan(42, substr_count($view, '.log'));
+    }
+
     private function loadedTail(): AdminLogsScreen
     {
         $transport = (new FakeTransport())

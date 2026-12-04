@@ -414,4 +414,7 @@ return [
     'token.load.malformed_map' => 'Il file dei token in {path} contiene una mappa by_server malformata; connessione interrotta (il file è rimasto intatto).',
     'token.load.dropped_entries' => '{count} voci di token salvate erano malformate e non utilizzabili; accedi di nuovo su quei server (il file è rimasto intatto).',
     'boot.load_errors' => 'Il caricamento dei file locali all’avvio ha rilevato {count} problemi. Per primo: {first} Esegui phlix doctor per l’elenco completo.',
+    // ---- Admin log viewer readouts (S-admin-13, findings 018/037/051) -----
+    'adminlogs.lines_position' => 'righe {from}-{to} / {total}',
+    'adminlogs.following' => 'seguendo',
 ];

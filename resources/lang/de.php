@@ -414,4 +414,7 @@ return [
     'token.load.malformed_map' => 'Die Token-Datei unter {path} enthält eine fehlerhafte by_server-Zuordnung; abgemeldet (die Datei wurde nicht verändert).',
     'token.load.dropped_entries' => '{count} gespeicherte Token-Einträge waren fehlerhaft und nicht verwendbar; melde dich auf diesen Servern erneut an (die Datei wurde nicht verändert).',
     'boot.load_errors' => 'Beim Laden lokaler Dateien wurden beim Start {count} Probleme festgestellt. Zuerst: {first} Führe phlix doctor für die vollständige Liste aus.',
+    // ---- Admin log viewer readouts (S-admin-13, findings 018/037/051) -----
+    'adminlogs.lines_position' => 'Zeilen {from}-{to} / {total}',
+    'adminlogs.following' => 'folgt',
 ];

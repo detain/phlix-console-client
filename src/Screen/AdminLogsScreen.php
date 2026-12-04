@@ -16,6 +16,7 @@ use Phlix\Console\Api\Dto\Admin\LogTail;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\AdminLogFailedMsg;
 use Phlix\Console\Msg\AdminLogFilesLoadedMsg;
+use Phlix\Console\Msg\AdminLogsFollowTickMsg;
 use Phlix\Console\Msg\AdminLogTailLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
@@ -39,8 +40,21 @@ use SugarCraft\Style\Style;
  * Tab (or ←/→) switches focus between the file list and the viewport: when the
  * list is focused ↑/↓ move the selection and Enter tails it; when the viewport is
  * focused ↑/↓ and PgUp/PgDn scroll the lines. `r` refetches the current selection
- * (or the file list when nothing is tailed yet); Esc/q go back. A failed fetch
- * shows the error plus a retry hint; an auth failure surfaces a session expiry.
+ * (or the file list when nothing is tailed yet); `f` toggles follow mode — a
+ * repeating refresh that pins the viewport to the newest physical row — and the
+ * first Esc while following stops following instead of leaving the screen;
+ * q/Esc go back. A failed fetch shows the error plus a retry hint; an auth
+ * failure surfaces a session expiry.
+ *
+ * Paging is row-true [finding 037]: entries that carry embedded newlines are
+ * flattened into physical rows (continuations hang-indented under their entry)
+ * before slicing, so the scroll range and the "lines a-b / total" readout count
+ * exactly what the pane draws. The file list is windowed around the selection
+ * with a numeric position tail [finding 018], so a long log directory stays
+ * navigable on a 24-row terminal. Every rendered byte passes a C0/DEL display
+ * belt first [finding 019] — the belt is redundant with the DTO's entry scrub,
+ * because the LogTail/LogFile constructors are public and a screen must never
+ * be the thing that lets a terminal bell into a frame.
  *
  * The client is injected (built locally by the App from its shared ApiClient, so
  * the App holds no AdminClient field). Stable collaborators are readonly; the
@@ -56,10 +70,13 @@ final class AdminLogsScreen implements Breadcrumbed, Themed
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const LIST_FAILED = 'Could not load the log files.';
     private const TAIL_FAILED = 'Could not read the log.';
-    private const HINT = 'Tab  focus      ↑↓/PgUp/PgDn  move      ⏎  open      r  refresh      q/Esc  back';
+    private const HINT = 'Tab  focus     ↑↓/PgUp/PgDn  move     ⏎  open     r  refresh     f  follow     q/Esc  back';
 
     /** How many lines a tail request asks the server for. */
     private const LINES = 200;
+
+    /** Follow-mode refresh cadence in seconds [finding 051]. */
+    private const FOLLOW_INTERVAL = 2.0;
 
     /** The synthetic "all logs" entry, always first in the list. */
     private const ALL_LOGS_LABEL = 'All logs (merged)';
@@ -81,6 +98,15 @@ final class AdminLogsScreen implements Breadcrumbed, Themed
     private int $selected = 0;
     private int $focus = self::FOCUS_LIST;
     private int $scroll = 0;
+
+    /** Follow mode: repeating refresh pinned to the newest row [finding 051]. */
+    private bool $following = false;
+
+    /**
+     * Follow-chain generation. Bumped on every toggle so a tick armed under a
+     * superseded epoch is dropped (the CastScreen poll idiom).
+     */
+    private int $followEpoch = 0;
 
     /** @var list<string> */
     private array $crumbs = [];
@@ -159,6 +185,9 @@ final class AdminLogsScreen implements Breadcrumbed, Themed
         if ($msg instanceof AdminLogFailedMsg) {
             return [$this->withError($msg->message), null];
         }
+        if ($msg instanceof AdminLogsFollowTickMsg) {
+            return $this->onFollowTick($msg->epoch);
+        }
 
         return [$this, null];
     }
@@ -173,11 +202,19 @@ final class AdminLogsScreen implements Breadcrumbed, Themed
     /** @return array{self, ?\Closure} */
     private function handleKey(KeyMsg $msg): array
     {
+        if ($msg->type === KeyType::Escape && $this->following) {
+            // Modal escape [finding 051]: the first Esc while following disarms
+            // follow; it takes you back only when there is nothing to stop.
+            return [$this->stoppedFollowing(), null];
+        }
         if ($msg->type === KeyType::Escape || ($msg->type === KeyType::Char && $msg->rune === 'q')) {
             return [$this, Cmd::send(new NavigateBackMsg())];
         }
         if ($msg->type === KeyType::Char && $msg->rune === 'r') {
             return $this->refresh();
+        }
+        if ($msg->type === KeyType::Char && $msg->rune === 'f') {
+            return $this->toggleFollow();
         }
         if ($msg->type === KeyType::Tab) {
             return [$this->toggleFocus(), null];
@@ -239,6 +276,98 @@ final class AdminLogsScreen implements Breadcrumbed, Themed
         return [$next, $this->listCmd()];
     }
 
+    // ---- follow mode ---------------------------------------------------
+
+    /**
+     * `f`: arm (or disarm) the repeating refresh. Turning follow on fetches the
+     * current selection immediately and arms the first tick under a fresh epoch;
+     * turning it off bumps the epoch so any in-flight tick chain dies [051].
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function toggleFollow(): array
+    {
+        if ($this->following) {
+            return [$this->stoppedFollowing(), null];
+        }
+
+        $next = clone $this;
+        $next->following = true;
+        $next->followEpoch = $this->followEpoch + 1;
+        $next->focus = self::FOCUS_VIEWER;
+
+        return [$next, Cmd::batch($this->tailCmd(), $next->followTickCmd($next->followEpoch))];
+    }
+
+    /** Disarm follow, bumping the epoch so a stale tick is dropped. */
+    private function stoppedFollowing(): self
+    {
+        $next = clone $this;
+        $next->following = false;
+        $next->followEpoch = $this->followEpoch + 1;
+
+        return $next;
+    }
+
+    /**
+     * Handle a follow tick. A tick armed under a superseded epoch (or when
+     * follow has since been turned off) is dropped so its chain dies; a live
+     * one refetches the current selection and re-arms under the same epoch.
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function onFollowTick(int $epoch): array
+    {
+        if (!$this->following || $epoch !== $this->followEpoch) {
+            return [$this, null];
+        }
+
+        // Best-effort: a failed poll must not kill the chain [051].
+        return [$this, Cmd::batch($this->followFetchCmd(), $this->followTickCmd($epoch))];
+    }
+
+    /**
+     * The tick's refetch: unlike the user-driven tail, a background follow poll
+     * must not blank the viewport into the "Loading…" state (that would flicker
+     * every interval). On success it delivers the new tail; on failure it keeps
+     * the last-good view (auth failures still surface as a session expiry).
+     */
+    private function followFetchCmd(): \Closure
+    {
+        // Index 0 is the synthetic "all logs" entry; any other index maps to a
+        // real file (offset by 1).
+        $selected = $this->selected;
+        $fetch = $selected === 0
+            ? fn () => $this->admin->tailAllLogs(self::LINES)
+            : $this->fileTailFetch($selected);
+
+        return Cmd::promise(fn () => $fetch()->then(
+            static fn (LogTail $tail): Msg => new AdminLogTailLoadedMsg($tail),
+            static fn (\Throwable $e): ?Msg => $e instanceof AuthError
+                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
+                : null,
+        ));
+    }
+
+    /** Build the promise for tailing a real (non-merged) file by its index. */
+    private function fileTailFetch(int $selected): \Closure
+    {
+        return function () use ($selected) {
+            $file = $this->files[$selected - 1]->name ?? '';
+            if ($file === '') {
+                return $this->admin->tailAllLogs(self::LINES);
+            }
+
+            return $this->admin->tailLog($file, self::LINES);
+        };
+    }
+
+    /** Schedule the next follow tick under $epoch. */
+    private function followTickCmd(int $epoch): \Closure
+    {
+        return Cmd::tick(self::FOLLOW_INTERVAL, static fn (): Msg => new AdminLogsFollowTickMsg($epoch));
+    }
+
     // ---- rendering -----------------------------------------------------
 
     private function body(): string
@@ -267,8 +396,12 @@ final class AdminLogsScreen implements Breadcrumbed, Themed
     }
 
     /**
-     * The file-list pane rows: the "All logs" entry then each file, the selected
-     * row marked (and accented when the list has focus).
+     * The file-list pane rows, WINDOWED around the selection [finding 018]: at
+     * most `viewportRows()` labels are emitted, the selected one kept in view,
+     * and when the list overflows a numeric position tail (`first-last/total`)
+     * is appended so the operator always knows where in a long directory they
+     * are. The selected row is marked (and accented when the list has focus).
+     * Every label passes the C0/DEL display belt [finding 019].
      *
      * @return list<string>
      */
@@ -279,15 +412,37 @@ final class AdminLogsScreen implements Breadcrumbed, Themed
             $labels[] = $file->name;
         }
 
+        $total = count($labels);
+        $rows = $this->viewportRows();
+        $hasTail = $rows > 0 && $total > $rows;
+        // Reserve the last pane row for the position tail when one is shown.
+        $capacity = $hasTail ? max(1, $rows - 1) : max(1, $rows);
+
+        $start = 0;
+        if ($total > $capacity) {
+            // "Reveal the cursor": center the selection in the window, clamped
+            // to the list ends so the window is always full.
+            $start = max(0, min($this->selected - intdiv($capacity, 2), $total - $capacity));
+        }
+        $visible = array_slice($labels, $start, $capacity);
+
         $accent = Style::new()->bold();
         $lines = [];
-        foreach ($labels as $i => $label) {
-            $marker = $i === $this->selected ? '› ' : '  ';
-            $text = Width::truncate($marker . $label, $width);
-            if ($i === $this->selected && $this->focus === self::FOCUS_LIST) {
+        $offset = $start;
+        foreach ($visible as $i => $label) {
+            $index = $offset + $i;
+            $marker = $index === $this->selected ? '› ' : '  ';
+            $text = Width::truncate($marker . self::scrubDisplay($label), $width);
+            if ($index === $this->selected && $this->focus === self::FOCUS_LIST) {
                 $text = $accent->render($text);
             }
             $lines[] = $text;
+        }
+
+        if ($hasTail) {
+            $from = $start + 1;
+            $to = $start + count($visible);
+            $lines[] = Width::truncate(sprintf('%d-%d/%d', $from, $to, $total), $width);
         }
 
         return $lines;
@@ -320,11 +475,26 @@ final class AdminLogsScreen implements Breadcrumbed, Themed
             return [Width::truncate('(empty)', $width)];
         }
 
-        $rows = $this->viewportRows();
-        $offset = min($this->scroll, $this->maxScroll());
-        $window = array_slice($tail->lines, $offset, $rows);
+        // [finding 037] Page over PHYSICAL rows, not entries: embedded newlines
+        // are flattened (continuations hang-indented) so the slice, the scroll
+        // range, and the readout below all count what the pane actually draws.
+        $allRows = $this->tailRows($tail);
+        $rows = $this->viewerCapacity($tail);
+        $offset = min($this->scroll, max(0, count($allRows) - $rows));
+        $window = array_slice($allRows, $offset, $rows);
 
         $out = [];
+        // [finding 051] The position readout: which physical rows are on screen
+        // out of the whole tail.
+        $position = Lang::t('adminlogs.lines_position', [
+            'from' => $offset + 1,
+            'to' => $offset + count($window),
+            'total' => count($allRows),
+        ]);
+        if ($this->following) {
+            $position .= '  ' . Lang::t('adminlogs.following');
+        }
+        $out[] = Width::truncate($position, $width);
         if ($tail->truncated) {
             $out[] = Width::truncate('(truncated — older lines omitted)', $width);
         }
@@ -333,6 +503,42 @@ final class AdminLogsScreen implements Breadcrumbed, Themed
         }
 
         return $out;
+    }
+
+    /**
+     * The tail's entries exploded into physical display rows [finding 037]:
+     * a `\n` inside an entry (stack traces, wrapped JSON) produces one row per
+     * line, continuations hang-indented two spaces so entry boundaries stay
+     * legible without a non-ASCII glyph. Every row passes the C0/DEL display
+     * belt [finding 019].
+     *
+     * @return list<string>
+     */
+    private function tailRows(LogTail $tail): array
+    {
+        $rows = [];
+        foreach ($tail->lines as $entry) {
+            $parts = explode("\n", $entry);
+            foreach ($parts as $k => $part) {
+                $scrubbed = self::scrubDisplay($part);
+                $rows[] = $k === 0 ? $scrubbed : '  ' . $scrubbed;
+            }
+        }
+
+        return $rows;
+    }
+
+    /**
+     * Display-boundary belt [finding 019]: drop every C0 control except TAB
+     * (which renders as spacing) plus DEL, and fold stray CRs. Redundant with
+     * the DTO/Coerce entry scrubs by design — the DTO constructors are public
+     * and a frame must never carry a bell or a cursor-move byte.
+     */
+    private static function scrubDisplay(string $text): string
+    {
+        $folded = str_replace(["\r\n", "\r"], "\n", $text);
+
+        return preg_replace('/[\x00-\x08\x0B-\x1F\x7F]/', '', $folded) ?? '';
     }
 
     private function viewerWidth(): int
@@ -349,7 +555,7 @@ final class AdminLogsScreen implements Breadcrumbed, Themed
         return max(1, Chrome::bodyHeight($this->rows) - 1);
     }
 
-    /** The greatest scroll offset that still shows a full window of lines. */
+    /** The greatest scroll offset that still shows a full window of rows. */
     private function maxScroll(): int
     {
         $tail = $this->tail;
@@ -357,7 +563,25 @@ final class AdminLogsScreen implements Breadcrumbed, Themed
             return 0;
         }
 
-        return max(0, count($tail->lines) - $this->viewportRows());
+        return $this->scrollExtent($tail);
+    }
+
+    /**
+     * The scroll range over a tail's PHYSICAL rows (not entries) so paging and
+     * the readout agree with what the pane draws [finding 037].
+     */
+    private function scrollExtent(LogTail $tail): int
+    {
+        return max(0, count($this->tailRows($tail)) - $this->viewerCapacity($tail));
+    }
+
+    /**
+     * How many tail ROWS the viewport shows after its header: one position
+     * readout, plus the omitted-lines note when the tail is truncated.
+     */
+    private function viewerCapacity(LogTail $tail): int
+    {
+        return max(1, $this->viewportRows() - 1 - ($tail->truncated ? 1 : 0));
     }
 
     // ---- immutable copies (clone-mutate) -------------------------------
@@ -379,7 +603,9 @@ final class AdminLogsScreen implements Breadcrumbed, Themed
         $next->tail = $tail;
         $next->tailing = false;
         $next->error = null;
-        $next->scroll = 0;
+        // A manual open starts at the oldest shown row; a follow refresh pins to
+        // the newest [finding 051] — incident-watching must never read stale air.
+        $next->scroll = $next->following ? $next->scrollExtent($tail) : 0;
 
         return $next;
     }
@@ -506,5 +732,15 @@ final class AdminLogsScreen implements Breadcrumbed, Themed
     public function scrollOffset(): int
     {
         return $this->scroll;
+    }
+
+    public function isFollowing(): bool
+    {
+        return $this->following;
+    }
+
+    public function followEpoch(): int
+    {
+        return $this->followEpoch;
     }
 }

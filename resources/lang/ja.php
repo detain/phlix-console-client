@@ -414,4 +414,7 @@ return [
     'token.load.malformed_map' => 'トークンファイル {path} の by_server マップの形式が不正なため、サインアウトしました（ファイルは変更されていません）。',
     'token.load.dropped_entries' => '保存されたトークンエントリ {count} 件が不正な形式のため使用できませんでした。それらのサーバーで再度サインインしてください（ファイルは変更されていません）。',
     'boot.load_errors' => '起動時のローカルファイル読み込みで {count} 件の問題が見つかりました。最初の問題: {first} 完全な一覧は phlix doctor を実行してください。',
+    // ---- Admin log viewer readouts (S-admin-13, findings 018/037/051) -----
+    'adminlogs.lines_position' => '行 {from}-{to} / {total}',
+    'adminlogs.following' => 'フォロー中',
 ];

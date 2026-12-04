@@ -414,4 +414,7 @@ return [
     'token.load.malformed_map' => 'Le fichier de tokens {path} contient une carte by_server malformée ; déconnexion (le fichier est resté intact).',
     'token.load.dropped_entries' => '{count} entrées de tokens enregistrées étaient malformées et inutilisables ; reconnectez-vous sur ces serveurs (le fichier est resté intact).',
     'boot.load_errors' => '{count} problèmes ont été détectés au chargement des fichiers locaux au démarrage. D’abord : {first} Lancez phlix doctor pour la liste complète.',
+    // ---- Admin log viewer readouts (S-admin-13, findings 018/037/051) -----
+    'adminlogs.lines_position' => 'lignes {from}-{to} / {total}',
+    'adminlogs.following' => 'suivi',
 ];
