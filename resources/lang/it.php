@@ -48,6 +48,16 @@ return [
     'recommendations.empty' => "Ancora nessun consiglio.\n  Inizia a guardare per ricevere suggerimenti personalizzati!",
     'recommendations.dismiss_failed' => 'Impossibile ignorare il consiglio.',
     'recommendations.crumb' => 'Per te',
+    // ---- WatchHistory / Favorites list writes [S-console-once-21] --
+    'history.hint' => 'q  indietro      ↑↓  sfoglia      ⏎  apri      d  rimuovi      D  svuota',
+    'history.error_hint' => 'r  riprova      q  indietro',
+    'history.remove_failed' => 'Impossibile rimuovere la voce dalla cronologia visualizzazioni.',
+    'history.clear_failed' => 'Impossibile svuotare la cronologia visualizzazioni.',
+    'history.clear_prompt' => "SVUOTARE tutta la cronologia visualizzazioni? Non è possibile annullare. Digita 'clear' per confermare: ",
+    'history.clear_cancelled' => 'Svuotamento annullato.',
+    'favorites.hint' => 'q  indietro      ↑↓  sfoglia      ⏎  apri      f  rimuovere',
+    'favorites.error_hint' => 'r  riprova      q  indietro',
+    'favorites.remove_failed' => 'Impossibile rimuovere il preferito.',
 
     // ---- DetailScreen -------------------------------------------------
     'detail.load_failed' => 'Impossibile caricare questo titolo.',
@@ -297,6 +307,8 @@ return [
     'keys.section.servers' => 'Server',
     'keys.section.settings_screen' => 'Schermata impostazioni',
     'keys.section.recommendations' => 'Consigli',
+    'keys.section.favorites' => 'Preferiti',
+    'keys.section.watch_history' => 'Cronologia visualizzazioni',
     'keys.row.move_focus' => 'Sposta il focus / scorri',
     'keys.row.page_grid' => 'Pagina la griglia',
     'keys.row.first_last_grid' => 'Primo / ultimo elemento della griglia',
@@ -370,6 +382,9 @@ return [
     'keys.row.sign_out' => 'Esci',
     'keys.row.rec_dismiss' => 'Scarta un suggerimento',
     'keys.row.rec_back' => 'Indietro dai suggerimenti',
+    'keys.row.favorites_unfavorite' => 'Rimuovi il selezionato dai preferiti',
+    'keys.row.history_remove' => 'Rimuovi la voce selezionata',
+    'keys.row.history_clear' => 'Svuota tutta la cronologia (digita la parola clear per confermare)',
     'quality.auto' => 'Auto (consigliato)',
     'books.read_hint' => 'Apri questo URL nel browser per leggere:',
     // ---- Theme fallback disclosure (S-shell-10, finding 014) ----------------

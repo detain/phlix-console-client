@@ -48,6 +48,16 @@ return [
     'recommendations.empty' => "Aún no hay recomendaciones.\n  ¡Empieza a ver para recibir sugerencias personalizadas!",
     'recommendations.dismiss_failed' => 'No se pudo descartar la recomendación.',
     'recommendations.crumb' => 'Para ti',
+    // ---- WatchHistory / Favorites list writes [S-console-once-21] --
+    'history.hint' => 'q  atrás      ↑↓  navegar      ⏎  abrir      d  quitar      D  vaciar',
+    'history.error_hint' => 'r  reintentar      q  volver',
+    'history.remove_failed' => 'No se pudo quitar el elemento del historial de reproducción.',
+    'history.clear_failed' => 'No se pudo vaciar el historial de reproducción.',
+    'history.clear_prompt' => "¿VACIAR todo el historial de reproducción? No se puede deshacer. Escribe 'clear' para confirmar: ",
+    'history.clear_cancelled' => 'Vaciado cancelado.',
+    'favorites.hint' => 'q  atrás      ↑↓  navegar      ⏎  abrir      f  quitar',
+    'favorites.error_hint' => 'r  reintentar      q  volver',
+    'favorites.remove_failed' => 'No se pudo quitar el favorito.',
 
     // ---- DetailScreen -------------------------------------------------
     'detail.load_failed' => 'No se pudo cargar este título.',
@@ -297,6 +307,8 @@ return [
     'keys.section.servers' => 'Servidores',
     'keys.section.settings_screen' => 'Pantalla de ajustes',
     'keys.section.recommendations' => 'Recomendaciones',
+    'keys.section.favorites' => 'Favoritos',
+    'keys.section.watch_history' => 'Historial de reproducción',
     'keys.row.move_focus' => 'Mover el foco / desplazar',
     'keys.row.page_grid' => 'Pasar página de la cuadrícula',
     'keys.row.first_last_grid' => 'Primer / último elemento de la cuadrícula',
@@ -370,6 +382,9 @@ return [
     'keys.row.sign_out' => 'Cerrar sesión',
     'keys.row.rec_dismiss' => 'Descartar una sugerencia',
     'keys.row.rec_back' => 'Volver de las recomendaciones',
+    'keys.row.favorites_unfavorite' => 'Quitar de favoritos el elemento seleccionado',
+    'keys.row.history_remove' => 'Quitar la entrada seleccionada',
+    'keys.row.history_clear' => 'Vaciar todo el historial (escribe la palabra clear para confirmar)',
     'quality.auto' => 'Auto (recomendado)',
     'books.read_hint' => 'Abre esta URL en un navegador para leer:',
     // ---- Theme fallback disclosure (S-shell-10, finding 014) ----------------

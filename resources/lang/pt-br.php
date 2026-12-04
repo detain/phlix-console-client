@@ -53,6 +53,16 @@ return [
     'recommendations.empty' => "Ainda não há recomendações.\n  Comece a assistir para receber sugestões personalizadas!",
     'recommendations.dismiss_failed' => 'Não foi possível dispensar a recomendação.',
     'recommendations.crumb' => 'Para você',
+    // ---- WatchHistory / Favorites list writes [S-console-once-21] --
+    'history.hint' => 'q  voltar      ↑↓  navegar      ⏎  abrir      d  remover      D  limpar',
+    'history.error_hint' => 'r  tentar de novo      q  voltar',
+    'history.remove_failed' => 'Não foi possível remover o item do histórico de reprodução.',
+    'history.clear_failed' => 'Não foi possível limpar o histórico de reprodução.',
+    'history.clear_prompt' => "LIMPAR TODO o histórico de reprodução? Isso não pode ser desfeito. Digite 'clear' para confirmar: ",
+    'history.clear_cancelled' => 'Limpeza cancelada.',
+    'favorites.hint' => 'q  voltar      ↑↓  navegar      ⏎  abrir      f  remover',
+    'favorites.error_hint' => 'r  tentar de novo      q  voltar',
+    'favorites.remove_failed' => 'Não foi possível remover o favorito.',
 
     // ---- DetailScreen -------------------------------------------------
     'detail.load_failed' => 'Não foi possível carregar este título.',
@@ -302,6 +312,8 @@ return [
     'keys.section.servers' => 'Servidores',
     'keys.section.settings_screen' => 'Tela de configurações',
     'keys.section.recommendations' => 'Recomendações',
+    'keys.section.favorites' => 'Favoritos',
+    'keys.section.watch_history' => 'Histórico de reprodução',
     'keys.row.move_focus' => 'Mover o foco / rolar',
     'keys.row.page_grid' => 'Avançar página na grade',
     'keys.row.first_last_grid' => 'Primeiro / último item da grade',
@@ -375,6 +387,9 @@ return [
     'keys.row.sign_out' => 'Sair',
     'keys.row.rec_dismiss' => 'Descartar uma sugestão',
     'keys.row.rec_back' => 'Voltar das recomendações',
+    'keys.row.favorites_unfavorite' => 'Remover dos favoritos o item selecionado',
+    'keys.row.history_remove' => 'Remover a entrada selecionada',
+    'keys.row.history_clear' => 'Limpar todo o histórico (digite a palavra clear para confirmar)',
     'quality.auto' => 'Auto (recomendado)',
     'books.read_hint' => 'Abra esta URL em um navegador para ler:',
     // ---- Theme fallback disclosure (S-shell-10, finding 014) ----------------

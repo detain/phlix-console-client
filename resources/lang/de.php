@@ -48,6 +48,16 @@ return [
     'recommendations.empty' => "Noch keine Empfehlungen.\n  Fange an zu schauen, um personalisierte Vorschläge zu erhalten!",
     'recommendations.dismiss_failed' => 'Empfehlung konnte nicht verworfen werden.',
     'recommendations.crumb' => 'Für dich',
+    // ---- WatchHistory / Favorites list writes [S-console-once-21] --
+    'history.hint' => 'q  zurück      ↑↓  navigieren      ⏎  öffnen      d  entfernen      D  leeren',
+    'history.error_hint' => 'r  erneut versuchen      q  zurück',
+    'history.remove_failed' => 'Der Eintrag konnte nicht aus dem Wiedergabeverlauf entfernt werden.',
+    'history.clear_failed' => 'Der Wiedergabeverlauf konnte nicht geleert werden.',
+    'history.clear_prompt' => "GESAMTEN Wiedergabeverlauf leeren? Das lässt sich nicht rückgängig machen. Tippe 'clear', um zu bestätigen: ",
+    'history.clear_cancelled' => 'Leeren abgebrochen.',
+    'favorites.hint' => 'q  zurück      ↑↓  navigieren      ⏎  öffnen      f  entfernen',
+    'favorites.error_hint' => 'r  erneut versuchen      q  zurück',
+    'favorites.remove_failed' => 'Der Favorit konnte nicht entfernt werden.',
 
     // ---- DetailScreen -------------------------------------------------
     'detail.load_failed' => 'Dieser Titel konnte nicht geladen werden.',
@@ -297,6 +307,8 @@ return [
     'keys.section.servers' => 'Server',
     'keys.section.settings_screen' => 'Einstellungen',
     'keys.section.recommendations' => 'Empfehlungen',
+    'keys.section.favorites' => 'Favoriten',
+    'keys.section.watch_history' => 'Wiedergabeverlauf',
     'keys.row.move_focus' => 'Fokus bewegen / scrollen',
     'keys.row.page_grid' => 'Seite im Raster blättern',
     'keys.row.first_last_grid' => 'Erster / letzter Eintrag im Raster',
@@ -370,6 +382,9 @@ return [
     'keys.row.sign_out' => 'Abmelden',
     'keys.row.rec_dismiss' => 'Vorschlag verwerfen',
     'keys.row.rec_back' => 'Zurück von den Empfehlungen',
+    'keys.row.favorites_unfavorite' => 'Den ausgewählten Eintrag aus den Favoriten entfernen',
+    'keys.row.history_remove' => 'Den ausgewählten Eintrag entfernen',
+    'keys.row.history_clear' => 'Gesamten Verlauf leeren (das Wort clear zum Bestätigen tippen)',
     'quality.auto' => 'Auto (empfohlen)',
     'books.read_hint' => 'Diese URL im Browser öffnen, um zu lesen:',
     // ---- Theme fallback disclosure (S-shell-10, finding 014) ----------------

@@ -48,6 +48,16 @@ return [
     'recommendations.empty' => "まだおすすめはありません。\n  視聴を始めると、あなた向けの提案が表示されます！",
     'recommendations.dismiss_failed' => 'おすすめを非表示にできませんでした。',
     'recommendations.crumb' => 'おすすめ',
+    // ---- WatchHistory / Favorites list writes [S-console-once-21] --
+    'history.hint' => 'q  戻る      ↑↓  移動      ⏎  開く      d  削除      D  クリア',
+    'history.error_hint' => 'r  再試行      q  戻る',
+    'history.remove_failed' => '視聴履歴からアイテムを削除できませんでした。',
+    'history.clear_failed' => '視聴履歴をクリアできませんでした。',
+    'history.clear_prompt' => "すべての視聴履歴をクリアしますか？この操作は元に戻せません。'clear' と入力して確認: ",
+    'history.clear_cancelled' => 'クリアを取り消しました。',
+    'favorites.hint' => 'q  戻る      ↑↓  移動      ⏎  開く      f  解除',
+    'favorites.error_hint' => 'r  再試行      q  戻る',
+    'favorites.remove_failed' => 'お気に入りを解除できませんでした。',
 
     // ---- DetailScreen -------------------------------------------------
     'detail.load_failed' => 'このタイトルを読み込めませんでした。',
@@ -297,6 +307,8 @@ return [
     'keys.section.servers' => 'サーバー',
     'keys.section.settings_screen' => '設定画面',
     'keys.section.recommendations' => 'おすすめ',
+    'keys.section.favorites' => 'お気に入り',
+    'keys.section.watch_history' => '視聴履歴',
     'keys.row.move_focus' => 'フォーカス移動 / スクロール',
     'keys.row.page_grid' => 'グリッドをページ送り',
     'keys.row.first_last_grid' => 'グリッドの最初 / 最後のアイテム',
@@ -370,6 +382,9 @@ return [
     'keys.row.sign_out' => 'サインアウト',
     'keys.row.rec_dismiss' => '候補を却下',
     'keys.row.rec_back' => 'おすすめ画面から戻る',
+    'keys.row.favorites_unfavorite' => '選択したアイテムのお気に入りを解除',
+    'keys.row.history_remove' => '選択したエントリを削除',
+    'keys.row.history_clear' => '全履歴をクリア（確認には clear と入力）',
     'quality.auto' => '自動 (推奨)',
     'books.read_hint' => 'この URL をブラウザで開いて読んでください：',
     // ---- Theme fallback disclosure (S-shell-10, finding 014) ----------------

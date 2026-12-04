@@ -157,6 +157,23 @@ final class KeyReference
                 ['x / X', Lang::t('keys.row.rec_dismiss')],
                 ['q / Q / Esc', Lang::t('keys.row.rec_back')],
             ]],
+            // [S-console-once-21] the list-side write keys ride the same table
+            // the ?-overlay renders and the docs drift guard checks.
+            ['title' => Lang::t('keys.section.favorites'), 'rows' => [
+                ['↑ / ↓', Lang::t('keys.row.select_row')],
+                ['j / k', Lang::t('keys.row.select_row')],
+                ['Enter', Lang::t('keys.row.open_selected')],
+                ['f', Lang::t('keys.row.favorites_unfavorite')],
+                ['q / Q / Esc', Lang::t('keys.row.back_dismiss')],
+            ]],
+            ['title' => Lang::t('keys.section.watch_history'), 'rows' => [
+                ['↑ / ↓', Lang::t('keys.row.select_row')],
+                ['j / k', Lang::t('keys.row.select_row')],
+                ['Enter', Lang::t('keys.row.open_selected')],
+                ['d', Lang::t('keys.row.history_remove')],
+                ['D', Lang::t('keys.row.history_clear')],
+                ['q / Q / Esc', Lang::t('keys.row.back_dismiss')],
+            ]],
         ];
     }
 

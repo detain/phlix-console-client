@@ -602,7 +602,12 @@ Where it surfaces back: the home **Continue Watching** and **Up Next** rails
 read your own positions (the player reports progress while you watch); the
 ♥ Favorites rail the `a` filter swaps in is served from
 `GET /api/v1/users/me/favorites`; the history screen that `H` opens reads
-`GET /api/v1/users/me/recently-watched`. **Most Watched** is a server-wide
+`GET /api/v1/users/me/recently-watched` — and both screens now act on what
+they show: `d` removes the highlighted history row and `D` clears the whole
+list (type the word `clear` to confirm), `f` unfavorites the highlighted
+favorite. All three write `DELETE /api/v1/users/me/history…` or
+`/api/v1/media/{id}/favorite` against the ACTIVE PROFILE only.
+**Most Watched** is a server-wide
 trending rail, not a personal one. The "For You" recommendations (`GET
 /api/v1/me/recommendations`) build from your watching — with nothing to
 show yet, the screen says so.
@@ -625,6 +630,8 @@ keys each individual screen adds, consolidated from the handlers (the
 | Servers | `↑`/`↓` select, `Enter` switch to it, `a` add one manually, `h` reload the list from the saved config, `r` remove |
 | Settings | Move between the fields per the on-screen hints; `s` opens **Servers**, `l` signs out (both letter cases accepted) |
 | Recommendations | `↑`/`↓` (or `j`/`k`) navigate, `Enter` opens, `x`/`X` dismiss a suggestion, `q`/`Q`/`Esc` back |
+| Favorites | `↑`/`↓` (or `j`/`k`) navigate, `Enter` opens, `f` unfavorites the selected item (the list is re-read after), `q`/`Q`/`Esc` back |
+| Watch history | `↑`/`↓` (or `j`/`k`) navigate, `Enter` opens, `d` removes the selected entry, `D` clears the whole list (type the word `clear` to confirm), `q`/`Q`/`Esc` back |
 
 #### Administration keys
 

@@ -1054,6 +1054,31 @@ final class ApiClient
         });
     }
 
+    /**
+     * Removes one row from the active profile's watch history [S-console-once-21].
+     *
+     * The server scopes this to the SESSION's active profile (S80 law), so the
+     * id is always the row's own mediaItemId — never an account-wide guess.
+     *
+     * @return PromiseInterface<bool>
+     */
+    public function removeFromHistory(string $mediaItemId): PromiseInterface
+    {
+        return $this->authed('DELETE', '/api/v1/users/me/history/' . rawurlencode($mediaItemId))
+            ->then(static fn (array $data): bool => true);
+    }
+
+    /**
+     * Clears the active profile's whole watch history [S-console-once-21].
+     *
+     * @return PromiseInterface<bool>
+     */
+    public function clearHistory(): PromiseInterface
+    {
+        return $this->authed('DELETE', '/api/v1/users/me/history')
+            ->then(static fn (array $data): bool => true);
+    }
+
     /** @return PromiseInterface<PlaybackInfo> */
     public function playbackInfo(string $id): PromiseInterface
     {

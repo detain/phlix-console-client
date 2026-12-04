@@ -45,6 +45,16 @@ return [
     'recommendations.empty' => "No recommendations yet.\n  Start watching to get personalized suggestions!",
     'recommendations.dismiss_failed' => 'Could not dismiss the recommendation.',
     'recommendations.crumb' => 'For You',
+    // ---- WatchHistory / Favorites list writes [S-console-once-21] --
+    'history.hint' => 'q  back      ↑↓  navigate      ⏎  open      d  remove      D  clear',
+    'history.error_hint' => 'r  retry      q  back',
+    'history.remove_failed' => 'Could not remove the item from your watch history.',
+    'history.clear_failed' => 'Could not clear the watch history.',
+    'history.clear_prompt' => "Clear ALL watch history? This cannot be undone. Type 'clear' to confirm: ",
+    'history.clear_cancelled' => 'Clear cancelled.',
+    'favorites.hint' => 'q  back      ↑↓  navigate      ⏎  open      f  unfavorite',
+    'favorites.error_hint' => 'r  retry      q  back',
+    'favorites.remove_failed' => 'Could not remove the favorite.',
 
     // ---- DetailScreen -------------------------------------------------
     'detail.load_failed' => 'Could not load this title.',
@@ -297,6 +307,8 @@ return [
     'keys.section.servers' => 'Servers',
     'keys.section.settings_screen' => 'Settings screen',
     'keys.section.recommendations' => 'Recommendations',
+    'keys.section.favorites' => 'Favorites',
+    'keys.section.watch_history' => 'Watch history',
     'keys.row.move_focus' => 'Move focus / scroll',
     'keys.row.page_grid' => 'Page a grid',
     'keys.row.first_last_grid' => 'First / last item in a grid',
@@ -370,6 +382,9 @@ return [
     'keys.row.sign_out' => 'Sign out',
     'keys.row.rec_dismiss' => 'Dismiss a suggestion',
     'keys.row.rec_back' => 'Back from recommendations',
+    'keys.row.favorites_unfavorite' => 'Unfavorite the selected item',
+    'keys.row.history_remove' => 'Remove the selected entry',
+    'keys.row.history_clear' => 'Clear all history (type the word clear to confirm)',
     'quality.auto' => 'Auto (recommended)',
     'books.read_hint' => 'Open this URL in a browser to read:',
     // ---- Theme fallback disclosure (S-shell-10, finding 014) ----------------

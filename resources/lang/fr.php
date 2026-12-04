@@ -48,6 +48,16 @@ return [
     'recommendations.empty' => "Pas encore de recommandations.\n  Regardez des titres pour recevoir des suggestions personnalisées !",
     'recommendations.dismiss_failed' => "Impossible d’ignorer la recommandation.",
     'recommendations.crumb' => 'Pour vous',
+    // ---- WatchHistory / Favorites list writes [S-console-once-21] --
+    'history.hint' => 'q  retour      ↑↓  naviguer      ⏎  ouvrir      d  retirer      D  effacer',
+    'history.error_hint' => 'r  réessayer      q  retour',
+    'history.remove_failed' => "Impossible de retirer l'élément de l'historique de lecture.",
+    'history.clear_failed' => "Impossible d'effacer l'historique de lecture.",
+    'history.clear_prompt' => "EFFACER TOUT l'historique de lecture ? Action irréversible. Tapez 'clear' pour confirmer : ",
+    'history.clear_cancelled' => 'Effacement annulé.',
+    'favorites.hint' => 'q  retour      ↑↓  naviguer      ⏎  ouvrir      f  retirer',
+    'favorites.error_hint' => 'r  réessayer      q  retour',
+    'favorites.remove_failed' => "Impossible de retirer le favori.",
 
     // ---- DetailScreen -------------------------------------------------
     'detail.load_failed' => 'Impossible de charger ce titre.',
@@ -297,6 +307,8 @@ return [
     'keys.section.servers' => 'Serveurs',
     'keys.section.settings_screen' => 'Écran des réglages',
     'keys.section.recommendations' => 'Recommandations',
+    'keys.section.favorites' => 'Favoris',
+    'keys.section.watch_history' => 'Historique de lecture',
     'keys.row.move_focus' => 'Déplacer le focus / défiler',
     'keys.row.page_grid' => 'Passer une page de la grille',
     'keys.row.first_last_grid' => 'Premier / dernier élément de la grille',
@@ -370,6 +382,9 @@ return [
     'keys.row.sign_out' => 'Se déconnecter',
     'keys.row.rec_dismiss' => 'Rejeter une suggestion',
     'keys.row.rec_back' => 'Retour depuis les recommandations',
+    'keys.row.favorites_unfavorite' => "Retirer l'élément sélectionné des favoris",
+    'keys.row.history_remove' => "Retirer l'entrée sélectionnée",
+    'keys.row.history_clear' => "Effacer tout l'historique (tapez le mot clear pour confirmer)",
     'quality.auto' => 'Auto (recommandé)',
     'books.read_hint' => 'Ouvrez cette URL dans un navigateur pour lire :',
     // ---- Theme fallback disclosure (S-shell-10, finding 014) ----------------

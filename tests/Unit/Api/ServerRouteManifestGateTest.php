@@ -94,7 +94,10 @@ final class ServerRouteManifestGateTest extends TestCase
         'src/Api/Admin/AdminClient.php' => 120,
         // S-console-once-23: 67 → 65 — the dead singular album/track music rails
         // left the file with two anchor sites. Measured red, rotated.
-        'src/Api/ApiClient.php' => 65,
+        // [S-console-once-21]: 65 → 67 — the history remove/clear callers added
+        // two anchor sites (DELETE /api/v1/users/me/history[/…]). Measured red,
+        // tuple-exact against the manifest, rotated.
+        'src/Api/ApiClient.php' => 67,
         'src/Api/Hub/HubClient.php' => 9,
         'src/Screen/RecommendationsScreen.php' => 1,
     ];
@@ -168,7 +171,9 @@ final class ServerRouteManifestGateTest extends TestCase
         'src/Api/Admin/AdminClient.php' => 30,
         // S-console-once-23: 68 → 66 — the pruned singular album/track music rails
         // took two /api/v1 literals with them. Measured red, rotated.
-        'src/Api/ApiClient.php' => 66,
+        // [S-console-once-21]: 66 → 68 — the two history DELETE literals entered
+        // the sweep. Measured red, rotated.
+        'src/Api/ApiClient.php' => 68,
         'src/Api/Cast/CastBackend.php' => 4,
         // CU-005: 3 → 2 — the fabricated '/api/v1/me/shares' SHARES const left
         // the file with the shared-with-me rail's move to the federation
@@ -189,7 +194,10 @@ final class ServerRouteManifestGateTest extends TestCase
     // the two GET service-status rails re-entered the compared set; each was
     // tuple-exact against the vendored manifest (only this size pin went
     // stale). Measured red at 904823c, green at parent a008d31.
-    private const TOTAL_COMPARED = 223;
+    // [S-console-once-21]: 223 → 225 — the two history DELETE call sites joined
+    // the compared set; both are tuple-exact against the vendored manifest.
+    // Measured red, rotated.
+    private const TOTAL_COMPARED = 225;
 
     // ── manifest integrity ─────────────────────────────────────────────
 
