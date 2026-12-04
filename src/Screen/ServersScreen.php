@@ -155,6 +155,26 @@ final class ServersScreen implements Model, Themed, CapturesSlash
             return $this->handleRemoveConfirmKey($msg);
         }
 
+        // Per-family key handlers [step S-screens-05b]: each owns one leaf
+        // binding family from the former single chain; key shapes are
+        // disjoint, so chain order cannot change behavior.
+        return $this->handleNavigationKey($msg)
+            ?? $this->handleSwitchKey($msg)
+            ?? $this->handleRefreshKey($msg)
+            ?? $this->handleAddKey($msg)
+            ?? $this->handleRemoveKey($msg)
+            ?? [$this, null];
+    }
+
+    /**
+     * Cursor key family — Escape pops the screen, Up/Down move the list
+     * focus (wrap-around both ways). Extracted from the former handleKey()
+     * chain [step S-screens-05b].
+     *
+     * @return null|array{self, ?\Closure}  null when the message is not owned by this family
+     */
+    private function handleNavigationKey(KeyMsg $msg): ?array
+    {
         // Esc → navigate back
         if ($msg->type === KeyType::Escape) {
             return [$this, Cmd::send(new NavigateBackMsg())];
@@ -189,6 +209,18 @@ final class ServersScreen implements Model, Themed, CapturesSlash
             ), null];
         }
 
+        return null;
+    }
+
+    /**
+     * Enter family — switch to the selected server: the list stays visible
+     * one frame while the batched SwitchServerMsg + NavigateBackMsg pop the
+     * screen. Extracted from the former handleKey() chain [step S-screens-05b].
+     *
+     * @return null|array{self, ?\Closure}  null when the message is not owned by this family
+     */
+    private function handleSwitchKey(KeyMsg $msg): ?array
+    {
         // Enter → switch to selected server
         if ($msg->type === KeyType::Enter) {
             if (isset($this->servers[$this->selectedIndex])) {
@@ -211,6 +243,18 @@ final class ServersScreen implements Model, Themed, CapturesSlash
             return [$this, null];
         }
 
+        return null;
+    }
+
+    /**
+     * Refresh family ('h') — transient loading frame plus OpenServersMsg; the
+     * App rebuilds the screen from the saved config. Extracted from the
+     * former handleKey() chain [step S-screens-05b].
+     *
+     * @return null|array{self, ?\Closure}  null when the message is not owned by this family
+     */
+    private function handleRefreshKey(KeyMsg $msg): ?array
+    {
         // 'h' → refresh the list from the saved config: transient loading
         // frame, then App rebuilds the screen on OpenServersMsg. The old
         // comment promised a hub import via myServers(); that fetch never
@@ -227,6 +271,18 @@ final class ServersScreen implements Model, Themed, CapturesSlash
             ), Cmd::send(new OpenServersMsg())];
         }
 
+        return null;
+    }
+
+    /**
+     * Add-form family ('a') — open the inline add-server form; the form owns
+     * subsequent keys until submit or cancel. Extracted from the former
+     * handleKey() chain [step S-screens-05b].
+     *
+     * @return null|array{self, ?\Closure}  null when the message is not owned by this family
+     */
+    private function handleAddKey(KeyMsg $msg): ?array
+    {
         // 'a' → open the inline add-server form (URL + label). The form owns
         // subsequent keys until submit or cancel; see handleFormKey().
         if ($msg->type === KeyType::Char && $msg->rune === 'a' && !$msg->ctrl) {
@@ -247,6 +303,18 @@ final class ServersScreen implements Model, Themed, CapturesSlash
             ];
         }
 
+        return null;
+    }
+
+    /**
+     * Remove family ('r') — arm the typed-confirm gate. Extracted from the
+     * former handleKey() chain [step S-screens-05b]; the gate's keyboard
+     * itself already lives in handleRemoveConfirmKey()/armRemove().
+     *
+     * @return null|array{self, ?\Closure}  null when the message is not owned by this family
+     */
+    private function handleRemoveKey(KeyMsg $msg): ?array
+    {
         // [phlix-console-screens-006] 'r' → ARM the typed-confirm gate for the
         // selected server. Removing a server drops its stored credentials and
         // best-effort revokes the session on the host (App::onServerRemove) —
@@ -256,7 +324,7 @@ final class ServersScreen implements Model, Themed, CapturesSlash
             return $this->armRemove();
         }
 
-        return [$this, null];
+        return null;
     }
 
     /**
@@ -475,33 +543,56 @@ final class ServersScreen implements Model, Themed, CapturesSlash
 
     public function view(): string
     {
+        // Per-family render handlers [step S-screens-05b]: the form mode and
+        // the list mode are disjoint states, each now owned by its method.
         if ($this->addForm !== null) {
-            $lines = ['Add a server', ''];
-            if ($this->error !== null) {
-                $lines[] = '  ' . Chrome::errorLine($this->error, $this->cols, $this->theme());
-                $lines[] = '';
-            }
-            // Live insecure warning while typing the URL [review
-            // console__secaudit, M-CONSOLE-52] — the same catalog sentence the
-            // login/register surfaces speak; this screen's raw two-line copy
-            // retired to it [review console__screens-033 / S-screens-22].
-            $typed = Config::normalizeUrl($this->addForm->getString('server_url'));
-            if ($typed !== '' && Config::isInsecureUrl($typed)) {
-                $lines[] = '  ' . Lang::t('auth.insecure_warning');
-                $lines[] = '';
-            }
-            $formBody = implode("\n", $lines) . $this->addForm->view();
-
-            return Chrome::frame(
-                'Servers',
-                $formBody,
-                'Enter  next field      Enter  on label = add      Esc  cancel',
-                $this->cols,
-                $this->rows,
-                theme: $this->theme(),
-            );
+            return $this->viewAddForm($this->addForm);
         }
 
+        return $this->viewServerList();
+    }
+
+    /**
+     * Add-form render family — the framed inline form with its error row and
+     * the live insecure warning while typing. Extracted from the former
+     * view() monolith [step S-screens-05b]. The form arrives as a parameter
+     * (identical value from the dispatcher's non-null guard).
+     */
+    private function viewAddForm(Form $form): string
+    {
+        $lines = ['Add a server', ''];
+        if ($this->error !== null) {
+            $lines[] = '  ' . Chrome::errorLine($this->error, $this->cols, $this->theme());
+            $lines[] = '';
+        }
+        // Live insecure warning while typing the URL [review
+        // console__secaudit, M-CONSOLE-52] — the same catalog sentence the
+        // login/register surfaces speak; this screen's raw two-line copy
+        // retired to it [review console__screens-033 / S-screens-22].
+        $typed = Config::normalizeUrl($form->getString('server_url'));
+        if ($typed !== '' && Config::isInsecureUrl($typed)) {
+            $lines[] = '  ' . Lang::t('auth.insecure_warning');
+            $lines[] = '';
+        }
+        $formBody = implode("\n", $lines) . $form->view();
+
+        return Chrome::frame(
+            'Servers',
+            $formBody,
+            'Enter  next field      Enter  on label = add      Esc  cancel',
+            $this->cols,
+            $this->rows,
+            theme: $this->theme(),
+        );
+    }
+
+    /**
+     * List render family — header, loading/error notes, the server rows, the
+     * armed remove-gate footer and the frame. Extracted from the former
+     * view() monolith [step S-screens-05b].
+     */
+    private function viewServerList(): string
+    {
         $lines = ['Servers', ''];
 
         if ($this->loading) {
@@ -520,38 +611,7 @@ final class ServersScreen implements Model, Themed, CapturesSlash
             $lines[] = '';
         } else {
             foreach ($this->servers as $index => $server) {
-                $isSelected = $index === $this->selectedIndex;
-                $prefix = $isSelected ? '>' : ' ';
-                $active = $server->id === $this->activeServerId ? ' [active]' : '';
-                $hub = $server->hubId !== null ? ' [hub]' : '';
-                // A saved http:// server stays visible as what it is [review
-                // console__secaudit, M-CONSOLE-52].
-                $insecure = Config::isInsecureUrl($server->url) ? ' ⚠' : '';
-                $markers = $active . $hub . $insecure;
-
-                // [review m48] both fields are user data: the label and the
-                // URL share the Chrome content-panel budget (cols - 4, the
-                // house frame law) with the estate ellipsis — the URL capped
-                // at half the free room first, the label taking the rest.
-                // A pathological frame (markers alone near the width) gets a
-                // whole-line backstop, so the invariant is provable per row.
-                $room = max(12, $this->cols - 4);
-                $free = max(2, $room - 6 - Width::string($markers)); // '> ' + '  (' + ')'
-                $url = Truncate::withEllipsis($server->url, max(1, intdiv($free, 2)));
-                $label = Truncate::withEllipsis($server->label, max(1, $free - Width::string($url)));
-
-                $line = sprintf('%s %s%s  (%s)', $prefix, $label, $markers, $url);
-
-                if (Width::string($line) > $room) {
-                    $line = Truncate::withEllipsis($line, $room);
-                }
-
-                // Two-tier focus law (Sidebar/FilterBar/LetterRail/QualityMenu):
-                // the cursor row is styled, not just a bare '>' column. This
-                // list's cursor always holds focus — the focused arm applies.
-                $lines[] = $isSelected
-                    ? Style::new()->reverse()->bold()->render($line)
-                    : $line;
+                $lines[] = $this->serverListRow($server, $index === $this->selectedIndex);
             }
             $lines[] = '';
         }
@@ -574,5 +634,45 @@ final class ServersScreen implements Model, Themed, CapturesSlash
             $this->rows,
             theme: $this->theme(),
         );
+    }
+
+    /**
+     * One server row of the list render family — markers, the shared Chrome
+     * width budget, and the two-tier focus style. Extracted from the former
+     * view() row loop [step S-screens-05b].
+     */
+    private function serverListRow(ServerEntry $server, bool $isSelected): string
+    {
+        $prefix = $isSelected ? '>' : ' ';
+        $active = $server->id === $this->activeServerId ? ' [active]' : '';
+        $hub = $server->hubId !== null ? ' [hub]' : '';
+        // A saved http:// server stays visible as what it is [review
+        // console__secaudit, M-CONSOLE-52].
+        $insecure = Config::isInsecureUrl($server->url) ? ' ⚠' : '';
+        $markers = $active . $hub . $insecure;
+
+        // [review m48] both fields are user data: the label and the
+        // URL share the Chrome content-panel budget (cols - 4, the
+        // house frame law) with the estate ellipsis — the URL capped
+        // at half the free room first, the label taking the rest.
+        // A pathological frame (markers alone near the width) gets a
+        // whole-line backstop, so the invariant is provable per row.
+        $room = max(12, $this->cols - 4);
+        $free = max(2, $room - 6 - Width::string($markers)); // '> ' + '  (' + ')'
+        $url = Truncate::withEllipsis($server->url, max(1, intdiv($free, 2)));
+        $label = Truncate::withEllipsis($server->label, max(1, $free - Width::string($url)));
+
+        $line = sprintf('%s %s%s  (%s)', $prefix, $label, $markers, $url);
+
+        if (Width::string($line) > $room) {
+            $line = Truncate::withEllipsis($line, $room);
+        }
+
+        // Two-tier focus law (Sidebar/FilterBar/LetterRail/QualityMenu):
+        // the cursor row is styled, not just a bare '>' column. This
+        // list's cursor always holds focus — the focused arm applies.
+        return $isSelected
+            ? Style::new()->reverse()->bold()->render($line)
+            : $line;
     }
 }
