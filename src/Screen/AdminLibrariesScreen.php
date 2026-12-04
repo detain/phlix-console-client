@@ -625,7 +625,12 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
         return [$next, $next->statusFetchCmd($library->id, $next->pollEpoch)];
     }
 
-    /** @return array{self, ?\Closure} */
+    /**
+     * Intentionally overrides GateBusyStates::refresh(): this screen's rotation
+     * also bumps the poll epoch, which the trait body cannot know.
+     *
+     * @return array{self, ?\Closure}
+     */
     private function refresh(): array
     {
         $next = clone $this;
