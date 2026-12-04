@@ -211,7 +211,28 @@ final class SyncPlayService
     private \Closure $onNudge;
 
     private ?LoopInterface $loop = null;
-    private int $lastPingSendTime = 0;
+
+    /**
+     * The client_time of the TIME_PING currently OUTSTANDING (SPEC §10.1),
+     * null while no ping awaits its pong. [S-console-once-35] Findings
+     * phlix-console-once-041/043 convicted the old bare-counter shape: a zero
+     * read as "no ping yet" while a legitimate first ping could itself stamp
+     * near-zero shapes, and every inbound pong was accepted against it —
+     * a mismatched or absent echo silently poisoned the clock.
+     */
+    private ?int $lastPingSendTime = null;
+
+    /**
+     * Connection generation: bumped on every socket teardown (SPEC §10.1
+     * "onDisconnect bumps a generation counter"). A pong can only be
+     * accepted when the ping that armed it was stamped in the CURRENT
+     * generation — an integer-ms straggler from a dead connection can
+     * otherwise collide with the live slot's t1 and re-tick the old clock.
+     */
+    private int $connectionEpoch = 0;
+
+    /** Generation stamped at the moment the outstanding ping was sent. */
+    private int $pingEpoch = 0;
 
     /**
      * The locally applied nudge rate (SPEC §4.2, finding
@@ -1058,6 +1079,14 @@ final class SyncPlayService
             }
 
             $this->connected = false;
+            // SPEC §10.1 disconnect hygiene [S-console-once-35]: generation
+            // bump + estimator reset + room/roster invalidation run BEFORE
+            // the consumer callback and the ladder, so what onDisconnect
+            // subscribers observe is an already-clean service (a reporting
+            // screen must never render a room whose socket just died), and
+            // every pong racing the teardown is refused against the new
+            // epoch.
+            $this->dropConnectionGeneration();
             // Deterministic teardown, the HubRelayConsumer::close() discipline
             // [phlix-console-playback-016]: silence this socket's handlers and
             // close it HERE, so the slot never hands a half-wired socket to a
@@ -1144,6 +1173,13 @@ final class SyncPlayService
         $this->detachSocket($conn);
 
         $this->connected = false;
+
+        // An intentional exit is still a generation boundary [S-console-once-35]:
+        // the leaveRoom and reconnect-exhausted paths end the current
+        // connection without an onClose of a live socket, so the same hygiene
+        // must run here — a later join on this instance must never validate a
+        // pong against a slot or clock left over from the room just left.
+        $this->dropConnectionGeneration();
     }
 
     /**
@@ -1541,22 +1577,53 @@ final class SyncPlayService
     }
 
     /**
-     * Handle TIME_PONG message - update time sync.
+     * Handle TIME_PONG message — update time sync, gated by the round-trip
+     * validation law (SPEC §10.1, findings phlix-console-once-041/043).
+     *
+     * A pong is only evidence about ONE outstanding ping. The validation
+     * ladder, in the order the @phlix/syncplay reference client runs it:
+     *
+     *  1. no ping outstanding ⇒ refuse before touching the estimator (a
+     *     straggler from a dropped/replaced round has no live subject);
+     *  2. the echoed client_time MUST be an int equal to the outstanding
+     *     stamp — mismatched OR absent drops the sample (step acceptance
+     *     for this row; the console's real producers, phlix-server and
+     *     phlix-hub, always echo). A refusal leaves the slot ALIVE: the
+     *     genuine pong of that ping may still arrive;
+     *  3. the ping must have been armed in the current connection
+     *     generation — an integer-ms straggler whose echo collides with
+     *     the live slot still cannot retick a dead clock;
+     *  4. a matched pong FREES the slot even if it then fails the
+     *     server_time leg — keeping the slot would wedge pacing until the
+     *     loss escape ages it out.
+     *
+     * Wire-boundary law (S-playback-02, playback-014) is preserved: every
+     * leg is read `?? null` BEFORE any type test, so a short pong can never
+     * surface "Undefined array key" warnings onto the TUI surface, and a
+     * frame missing a time leg is refused whole — never coerced to zero.
+     *
      * @param array<string, mixed> $message
      */
     private function handleTimePong(array $message): void
     {
-        // Wire-boundary law (S-playback-02, playback-014): `?? null` BEFORE
-        // the type test — `is_int($message['client_time'])` evaluates the key
-        // access first, and on a missing key PHP 8 emits "Undefined array
-        // key" as a Warning straight onto stderr, i.e. onto the user's TUI
-        // render surface. A frame missing either time leg is REFUSED whole:
-        // the old coerce-to-zero fallback poisoned the offset with a bogus
-        // epoch sample (processPong(0, 0) is a measurement of nothing).
-        $clientTime = $message['client_time'] ?? null;
-        $serverTime = $message['server_time'] ?? null;
+        $outstanding = $this->lastPingSendTime;
+        if ($outstanding === null) {
+            return;
+        }
 
-        if (!is_int($clientTime) || !is_int($serverTime)) {
+        $clientTime = $message['client_time'] ?? null;
+        if (!is_int($clientTime) || $clientTime !== $outstanding) {
+            return;
+        }
+
+        if ($this->pingEpoch !== $this->connectionEpoch) {
+            return;
+        }
+
+        $this->lastPingSendTime = null;
+
+        $serverTime = $message['server_time'] ?? null;
+        if (!is_int($serverTime)) {
             return;
         }
 
@@ -1980,6 +2047,11 @@ final class SyncPlayService
      *
      * Single-arm: the timer survives reconnects (it self-guards on
      * `connected`), so a reconnect ladder must never stack copies of it.
+     *
+     * Pacing law (SPEC §10.1, finding phlix-console-once-043): a tick while
+     * a ping is OUTSTANDING is ignored — the next slot is taken only after
+     * the round resolves, the pong refuses, or the {@see timePingAllowed()}
+     * loss escape ages the stale stamp out.
      */
     private function startTimeSyncPing(): void
     {
@@ -1992,7 +2064,13 @@ final class SyncPlayService
                 return;
             }
 
-            $this->lastPingSendTime = (int) (microtime(true) * 1000);
+            $nowMs = (int) (microtime(true) * 1000);
+            if (!self::timePingAllowed($this->lastPingSendTime, $nowMs)) {
+                return;
+            }
+
+            $this->lastPingSendTime = $nowMs;
+            $this->pingEpoch = $this->connectionEpoch;
 
             $pingMessage = Framing::frame(Messages::TYPE_TIME_PING, [
                 'client_time' => $this->lastPingSendTime,
@@ -2000,6 +2078,52 @@ final class SyncPlayService
 
             $this->wsConnection?->send($pingMessage);
         });
+    }
+
+    /**
+     * May a new ping be armed now? (verbatim port of the reference client's
+     * `timePingAllowed`, phlix-syncplay src/client.ts.)
+     *
+     * An outstanding stamp inside the plausible round-trip window
+     * [0, MAX_ACCEPTABLE_RTT] means the round is still in flight — refuse.
+     * An older stamp is treated as LOST (the pong died with the route, the
+     * server dropped it), so pacing must not wedge forever; a NEGATIVE age
+     * (a backward system-clock step) lets the newest send take the slot,
+     * exactly like the reference's `!(age >= 0 && age <= cap)`, which keeps
+     * a clock jump from silencing every future tick.
+     */
+    private static function timePingAllowed(?int $outstanding, int $nowMs): bool
+    {
+        if ($outstanding === null) {
+            return true;
+        }
+
+        $age = $nowMs - $outstanding;
+
+        return !($age >= 0 && $age <= TimeSync::MAX_ACCEPTABLE_RTT);
+    }
+
+    /**
+     * Disconnect hygiene for every socket teardown (SPEC §10.1, finding
+     * phlix-console-once-043; the reference client's onDisconnect sequence).
+     *
+     * Bumps the connection generation so stragglers of the dead epoch can
+     * never be validated against a live slot, drops the outstanding ping,
+     * resets the estimator (samples and drift go with the connection they
+     * measured), and invalidates the room/roster view — a room the socket
+     * was lost on is not a room this client can prove until a fresh
+     * GROUP_STATE repopulates it. The session survives: the reconnect
+     * ladder is the caller's business and re-joins with it.
+     */
+    private function dropConnectionGeneration(): void
+    {
+        $this->connectionEpoch++;
+        $this->lastPingSendTime = null;
+        $this->timeSync->reset();
+
+        $this->currentRoom = null;
+        $this->members = [];
+        $this->isHost = false;
     }
 
     /**

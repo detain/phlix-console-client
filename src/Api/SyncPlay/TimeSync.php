@@ -410,8 +410,9 @@ final class TimeSync
     /**
      * Clear all samples, reset drift, and invalidate the cached aggregates
      * (the window changed — a stale cache would keep serving pre-reset
-     * numbers). The generation counters riding this shape are S-once-35's;
-     * nothing is invented ahead of that row.
+     * numbers). The generation counters riding this shape live on
+     * SyncPlayService ([S-console-once-35], SPEC §10.1): the estimator stays
+     * a pure clock, the connection lifecycle owns the epochs.
      */
     public function reset(): void
     {

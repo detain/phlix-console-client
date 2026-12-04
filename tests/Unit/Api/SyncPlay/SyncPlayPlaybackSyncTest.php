@@ -202,22 +202,38 @@ final class SyncPlayPlaybackSyncTest extends TestCase
     }
 
     /**
-     * Seed one accepted sync sample the honest way: a TIME_PONG whose
-     * client/server stamps give a plausible RTT (TimeSync accepts rts under
-     * MAX_ACCEPTABLE_RTT) — after it, getSampleCount() > 0 and the report
-     * leg is sync-ready (M-SYNCPLAY-12 flips).
+     * Seed one accepted sync sample the honest way (S-console-once-35): the
+     * production 30.0s ping tick stamps the outstanding slot and writes the
+     * client_time the server echoes; the pong answers with EXACTLY that
+     * stamp — read back off the socket bytes, never synthesized — because a
+     * pong now counts only against its own outstanding ping. The +20 ms
+     * server lead keeps the RTT inside TimeSync::MAX_ACCEPTABLE_RTT so the
+     * sample is ACCEPTED. After it, getSampleCount() > 0 and the report leg
+     * is sync-ready (M-SYNCPLAY-12 flips).
      */
     private function seedSyncSample(): void
     {
-        // Wall-clock-plausible stamps: the pong must look ~40ms old so the
-        // RTT stays under TimeSync::MAX_ACCEPTABLE_RTT and the sample is
-        // ACCEPTED (a future-dated or stale stamp is honestly refused and
-        // would leave the sync-ready leg unproven).
-        $nowMs = (int) round(microtime(true) * 1000.0);
+        $timers = array_values(
+            array_filter($this->clock->pendingPeriodics, static fn ($t): bool => $t->getInterval() === 30.0)
+        );
+        $this->assertNotEmpty($timers, 'the ping periodic must be armed at the 30s cadence');
+
+        $before = count($this->connection->sent);
+        foreach ($timers as $timer) {
+            ($timer->getCallback())($timer);
+        }
+
+        $this->assertCount($before + 1, $this->connection->sent, 'the tick must write exactly one ping frame');
+        $decoded = json_decode((string) $this->connection->sent[$before], true);
+        $this->assertIsArray($decoded);
+        $this->assertSame(Messages::TYPE_TIME_PING, $decoded['type'] ?? null, 'the written frame must be a time_ping');
+        $this->assertIsInt($decoded['client_time'] ?? null, 'the ping must stamp an integer-ms client_time');
+
+        $stamp = $decoded['client_time'];
         $this->dispatch([
             'type' => Messages::TYPE_TIME_PONG,
-            'client_time' => $nowMs - 40,
-            'server_time' => $nowMs - 20,
+            'client_time' => $stamp,
+            'server_time' => $stamp + 20,
         ]);
     }
 

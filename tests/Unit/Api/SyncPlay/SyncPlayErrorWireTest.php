@@ -391,6 +391,10 @@ final class SyncPlayErrorWireTest extends TestCase
         // then sampled the epoch against the wall clock and pinned the
         // offset to a garbage value in the trillions. Refusal (handleHostElect
         // idiom, `?? null` before the type test) must produce neither.
+        // S-console-once-35 adds an EARLIER gate — with no outstanding ping
+        // these frames die at the slot check; the warning-free wire-boundary
+        // law is asserted here and re-asserted at the LIVE shape (slot armed)
+        // in SyncPlayPongValidationTest.
         $diagnostics = $this->collectDiagnostics(function () use ($service): void {
             $this->dispatch($service, ['type' => Messages::TYPE_TIME_PONG, 'server_time' => 1_700_000_000_000]);
             $this->dispatch($service, ['type' => Messages::TYPE_TIME_PONG, 'client_time' => 1_700_000_000_000]);
@@ -404,12 +408,19 @@ final class SyncPlayErrorWireTest extends TestCase
     public function testTimePongWithIntegerLegsStillFeedsTheClock(): void
     {
         $service = $this->service();
-        $nowMs = (int) (microtime(true) * 1000);
+
+        // S-console-once-35: a pong now counts ONLY against the one
+        // outstanding ping. The slot below holds exactly what the
+        // production 30s tick stamps (integer-ms wall clock); the honest
+        // wire round trip — echo read off the bytes the tick wrote — is
+        // pinned end-to-end in SyncPlayPongValidationTest.
+        $stamp = (int) (microtime(true) * 1000);
+        (new \ReflectionProperty(SyncPlayService::class, 'lastPingSendTime'))->setValue($service, $stamp);
 
         $this->dispatch($service, [
             'type' => Messages::TYPE_TIME_PONG,
-            'client_time' => $nowMs,
-            'server_time' => $nowMs + 5000,
+            'client_time' => $stamp,
+            'server_time' => $stamp + 5000,
         ]);
 
         // processPong() measures against the real wall clock, so the exact
