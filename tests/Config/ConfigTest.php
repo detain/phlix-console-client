@@ -304,6 +304,156 @@ final class ConfigTest extends TestCase
         self::assertStringContainsString('slideshow_interval', $loaded->loadError);
     }
 
+    // ---- legacy server_url migration [review console__shell #008] ------
+
+    public function testLegacyServerIdIsStableAcrossLoads(): void
+    {
+        // The old bug: the migrated entry got a fresh random id on every
+        // boot, so tokens and id-keyed state never matched twice.
+        @mkdir($this->dir, 0o700, true);
+        $path = $this->dir . '/config.json';
+        file_put_contents($path, '{"server_url":"https:\/\/srv.example"}');
+
+        $first = Config::load($path);
+        $second = Config::load($path);
+
+        self::assertNull($first->loadError, 'a honoured migration is never an error');
+        $id = (string) ($first->activeServer()?->id ?? '');
+        self::assertSame($id, $second->activeServer()?->id ?? null, 'the migrated server id must not move between loads');
+        self::assertSame(1, preg_match('/^[0-9a-f]{32}$/', $id), 'the derived id keeps the 32-hex entry-id shape');
+    }
+
+    public function testLegacyMigrationRewritesTheFileWithoutAnyLogin(): void
+    {
+        // The fix, on disk: load() alone consumes the fossil. The old code
+        // persisted the migration only if a later login reached save().
+        @mkdir($this->dir, 0o700, true);
+        $path = $this->dir . '/config.json';
+        file_put_contents($path, '{"server_url":"https:\/\/srv.example","theme":"Midnight"}');
+
+        $loaded = Config::load($path);
+        $id = (string) ($loaded->activeServer()?->id ?? '');
+
+        $raw = json_decode((string) file_get_contents($path), true);
+        self::assertIsArray($raw, 'load() leaves a readable document behind');
+        self::assertArrayNotHasKey('server_url', $raw, 'the fossil is consumed by load() itself');
+        self::assertSame($id, $raw['active_server_id'] ?? null, 'the migrated roster is on disk without any login');
+        self::assertSame($id, $raw['servers'][0]['id'] ?? null);
+        self::assertSame('https://srv.example', $raw['servers'][0]['url'] ?? null);
+        self::assertSame('Midnight', $raw['theme'] ?? null, 'surrounding keys ride the write-back');
+
+        $after = (string) file_get_contents($path);
+        $again = Config::load($path);
+        self::assertSame($id, $again->activeServer()?->id ?? null, 'the clean second read agrees with the derived id');
+        self::assertSame($after, (string) file_get_contents($path), 'an already-migrated file is never rewritten again');
+    }
+
+    public function testLegacyServerIdFollowsUrlNormalisation(): void
+    {
+        // Same server, different spelling → same key: the id rides the
+        // normalized URL, never the raw fossil text.
+        @mkdir($this->dir, 0o700, true);
+        $path = $this->dir . '/config.json';
+        file_put_contents($path, '{"server_url":"https:\/\/srv.example\/"}');
+        $idA = (string) (Config::load($path)->activeServer()?->id ?? '');
+
+        file_put_contents($path, '{"server_url":"srv.example"}');
+        $idB = (string) (Config::load($path)->activeServer()?->id ?? '');
+
+        self::assertSame($idA, $idB, 'normalisation-equivalent fossil URLs share one stable id');
+    }
+
+    public function testCleanConfigLoadNeverRewritesTheFile(): void
+    {
+        // The write-back is migration-scoped: a clean document still survives
+        // load() byte-for-byte, with no lock sidecar — the untouched-file
+        // discipline holds everywhere the fossil migration does not fire.
+        @mkdir($this->dir, 0o700, true);
+        $path = $this->dir . '/config.json';
+        $document = json_encode([
+            'servers' => [['id' => 'abc123', 'label' => 'Server', 'url' => 'https://srv.example', 'hub_id' => null, 'ws_port' => null]],
+            'active_server_id' => 'abc123',
+            'theme' => null,
+            'slideshow_interval' => 4,
+            'syncplay_ws_scheme' => null,
+        ]);
+        file_put_contents($path, (string) $document);
+
+        $loaded = Config::load($path);
+
+        self::assertNull($loaded->loadError);
+        self::assertSame('abc123', $loaded->activeServer()?->id ?? null, 'a present id is honoured verbatim, never re-derived');
+        self::assertSame((string) $document, (string) file_get_contents($path), 'a clean load never touches the file');
+        self::assertSame(['config.json'], array_map('basename', glob($this->dir . '/*') ?: []), 'no lock sidecar without a write');
+    }
+
+    public function testFossilWithGarbageIsMigratedInMemoryButLeftUntouched(): void
+    {
+        // The loud law wins over convenience: type-garbage in the file
+        // suppresses the write-back, and the derived stable id makes the
+        // still-unwritten fossil harmless anyway — same id on every load.
+        @mkdir($this->dir, 0o700, true);
+        $path = $this->dir . '/config.json';
+        $fossil = '{"server_url":"https:\/\/srv.example","theme":[]}';
+        file_put_contents($path, $fossil);
+
+        $first = Config::load($path);
+        $second = Config::load($path);
+
+        self::assertNotNull($first->loadError, 'type-garbage is still named [m51]');
+        self::assertStringContainsString('theme', (string) $first->loadError);
+        self::assertStringContainsString('left untouched', (string) $first->loadError);
+        self::assertSame($fossil, (string) file_get_contents($path), 'garbage suppresses the write-back — the file stays untouched');
+        self::assertSame($first->activeServer()?->id ?? null, $second->activeServer()?->id ?? null, 'the stable id keeps the unwritten fossil harmless');
+    }
+
+    public function testMigrationWriteBackFailureIsLoudAndKeepsTheFossil(): void
+    {
+        // A write-back that cannot run (sidecar path occupied by a directory:
+        // fopen 'cb' refuses it) is disclosed LOUDLY, the fossil survives
+        // byte-for-byte, and every later load still derives the same id.
+        @mkdir($this->dir, 0o700, true);
+        $path = $this->dir . '/config.json';
+        $fossil = '{"server_url":"https:\/\/srv.example"}';
+        file_put_contents($path, $fossil);
+        @mkdir($this->dir . '/.config.json.lock');
+
+        try {
+            $loaded = Config::load($path);
+            $id = (string) ($loaded->activeServer()?->id ?? '');
+
+            self::assertNotNull($loaded->loadError, 'a migration that cannot be persisted must not be silent');
+            self::assertStringContainsString($path, (string) $loaded->loadError);
+            self::assertStringContainsString('could not be rewritten', (string) $loaded->loadError);
+            self::assertStringContainsString('Cannot open lock file', (string) $loaded->loadError, 'the writer\'s own reason rides through');
+            self::assertSame($fossil, (string) file_get_contents($path), 'a failed write-back never damages the file');
+            self::assertSame(1, preg_match('/^[0-9a-f]{32}$/', $id), 'in memory the derived id is still the stable shape');
+            self::assertSame($id, Config::load($path)->activeServer()?->id ?? null, 'even unwritten, the id re-derives identically');
+        } finally {
+            @rmdir($this->dir . '/.config.json.lock');
+        }
+    }
+
+    public function testIdLessServerRowDerivesAStableId(): void
+    {
+        // Same determinism law as the fossil migration [#008], roster side:
+        // an entry row without an id keys off its normalized URL, never a
+        // fresh random — and no fossil means no write-back.
+        @mkdir($this->dir, 0o700, true);
+        $path = $this->dir . '/config.json';
+        $document = json_encode([
+            'servers' => [['label' => 'Server', 'url' => 'https://srv.example']],
+        ]);
+        file_put_contents($path, (string) $document);
+
+        $first = Config::load($path);
+        $second = Config::load($path);
+
+        self::assertSame($first->servers[0]->id, $second->servers[0]->id, 'id-less rows keep the same derived key across loads');
+        self::assertSame(1, preg_match('/^[0-9a-f]{32}$/', $first->servers[0]->id));
+        self::assertSame((string) $document, (string) file_get_contents($path), 'an id-less row without a fossil still never rewrites');
+    }
+
     public function testTypeGarbageInKnownKeysNamesEveryIgnoredKey(): void
     {
         // The executed m51 repro: three junk-typed fields, previously all

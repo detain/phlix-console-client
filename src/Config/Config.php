@@ -49,8 +49,10 @@ namespace Phlix\Console\Config;
  *
  * Writes go through {@see AtomicJsonPublisher}: a lock-serialized, whole-
  * document atomic publish — the Config document IS the unit, so there is no
- * key merge (merging would resurrect the legacy server_url fossil the
- * migration in load() deliberately consumes, breaking its "runs once" law).
+ * key merge (merging would resurrect the legacy server_url fossil that
+ * load()'s migration consumes and immediately writes back under a stable
+ * derived id — its "runs once" law is carried by that write-back itself
+ * [review console__shell #008]).
  * The same discipline the token store follows protects this file: the temp is
  * born 0600 and its exclusive 'x' open failing is a hard error, never a
  * fall-through to a non-exclusive write [review console__shell #002]; the
@@ -72,8 +74,10 @@ final class Config
      * @param string|null $loadError diagnostic sentence when a config file on disk
      *                               could not be honoured (unreadable or not valid
      *                               JSON); null means defaults come from absence or
-     *                               a clean read. The file itself is NEVER clobbered
-     *                               on this path — only an explicit save() rewrites it.
+     *                               a clean read. The file is NEVER clobbered on
+     *                               this path — a rewrite needs save() (load()'s
+     *                               own legacy-migration write-back IS that save,
+     *                               and only on the honoured-file path [#008]).
      * @param AtomicJsonPublisher|null $publisher write-protocol seam (tests convict
      *                                            the abort paths); defaults to the
      *                                            real writer. The with* copy helpers
@@ -182,27 +186,39 @@ final class Config
             return new self(loadError: "Config file at {$path} is not valid JSON ({$reason}); using defaults (the file was left untouched).");
         }
 
-        // Migrate legacy single-server format
+        // Migrate legacy single-server format [review console__shell #008].
+        // The synthetic id is DERIVED from the normalized URL, not random:
+        // generateOpaqueId() produced a new key on every load, so a legacy
+        // user who never re-authenticated orphaned their tokens and every
+        // id-keyed state on each boot. Overwriting the servers key entirely
+        // (no merge) plus the write-back at the end of this method is what
+        // makes the migration truly run once.
+        $migratedFromLegacy = false;
         if (isset($data['server_url']) && is_string($data['server_url']) && $data['server_url'] !== '') {
-            $id = self::generateOpaqueId();
+            $legacyUrl = self::normalizeUrl($data['server_url']);
+            $id = self::serverIdForUrl($legacyUrl);
             $data['servers'] = [[
                 'id' => $id,
                 'label' => self::extractLabelFromUrl($data['server_url']),
-                'url' => self::normalizeUrl($data['server_url']),
+                'url' => $legacyUrl,
                 'hub_id' => null,
             ]];
-            // Atomic: overwrite servers key entirely so migration runs once
             unset($data['server_url']);
             $data['active_server_id'] = $id;
+            $migratedFromLegacy = true;
         }
 
         $servers = [];
         foreach (self::array($data['servers'] ?? null) as $row) {
             if (is_array($row)) {
+                $rowUrl = self::normalizeUrl(self::string($row['url'] ?? null) ?: '');
                 $servers[] = new ServerEntry(
-                    id: self::string($row['id'] ?? null) ?: self::generateOpaqueId(),
+                    // Same determinism law as the migration above [#008]: an
+                    // id-less roster row keys off its normalized URL, never a
+                    // fresh random that would orphan id-keyed state on reload.
+                    id: self::string($row['id'] ?? null) ?: self::serverIdForUrl($rowUrl),
                     label: self::string($row['label'] ?? null) ?: 'Server',
-                    url: self::normalizeUrl(self::string($row['url'] ?? null) ?: ''),
+                    url: $rowUrl,
                     hubId: self::string($row['hub_id'] ?? null) ?: null,
                     // Parse at the boundary: only a positive int is a port;
                     // anything else (junk, out-of-range, absent) is null = default.
@@ -254,7 +270,7 @@ final class Config
         $ignoredError = $ignored === [] ? null : 'Config file at ' . $path . ' carries values this client cannot read: '
             . implode(', ', $ignored) . ' — defaults used for those keys (the file was left untouched).';
 
-        return new self(
+        $config = new self(
             servers: $servers,
             activeServerId: $activeServerId,
             theme: (is_string($theme) && $theme !== '') ? $theme : null,
@@ -262,6 +278,31 @@ final class Config
             syncPlayWsScheme: $wsScheme,
             loadError: $ignoredError,
         );
+
+        // Persist the migration on the spot [review console__shell #008]: the
+        // fossil's survival on disk used to hinge on a later login reaching
+        // save(), so a legacy user who never re-authenticated never got a
+        // migrated roster at all. Type-garbage in the same file suppresses the
+        // write-back — the loud law leaves those files untouched — but the
+        // derived stable id keeps the in-memory fossil harmless across loads.
+        if (!$migratedFromLegacy || $ignoredError !== null) {
+            return $config;
+        }
+
+        try {
+            $config->save($path);
+        } catch (\Throwable $e) {
+            return new self(
+                servers: $config->servers,
+                activeServerId: $config->activeServerId,
+                theme: $config->theme,
+                slideshowInterval: $config->slideshowInterval,
+                syncPlayWsScheme: $config->syncPlayWsScheme,
+                loadError: "Config file at {$path} was migrated in memory but could not be rewritten ({$e->getMessage()}) — the fossil is re-migrated to the same stable id on every load.",
+            );
+        }
+
+        return $config;
     }
 
     /**
@@ -271,8 +312,10 @@ final class Config
      * {@see AtomicJsonPublisher}: concurrent instances serialize on the
      * sidecar lock instead of interleaving temp publishes, and the document
      * itself is the unit — Config does NOT key-merge (a merge would resurrect
-     * the legacy server_url fossil the migration in load() consumes, breaking
-     * its "runs once" law). Temp is born 0600 under a hard 'x' open, the
+     * the legacy server_url fossil load()'s migration consumes, whose "runs
+     * once" law the immediate write-back inside load() now carries through
+     * this very method [review console__shell #008]). Temp is born 0600 under
+     * a hard 'x' open, the
      * payload must encode fully and write its full length (fsync of payload
      * and directory before the rename) [review console__shell #002, #009, #010].
      *
@@ -544,11 +587,24 @@ final class Config
     }
 
     /**
-     * Opaque 32-hex server-entry id. Not an RFC 4122 UUID: the wire never parses it, it is only a stable local key.
+     * Opaque 32-hex server-entry id for a genuinely NEW server (the wizard /
+     * withServerUrl). Not an RFC 4122 UUID: the wire never parses it, it is
+     * only a stable local key.
      */
     private static function generateOpaqueId(): string
     {
         return bin2hex(random_bytes(16));
+    }
+
+    /**
+     * Stable 32-hex server-entry id DERIVED from a normalized URL [review
+     * console__shell #008]: the legacy migration and id-less roster rows must
+     * land the same key on every load, so tokens and id-keyed state follow
+     * the server across boots. Same shape as {@see self::generateOpaqueId()}.
+     */
+    private static function serverIdForUrl(string $normalizedUrl): string
+    {
+        return substr(sha1('phlix-console-server-id|' . $normalizedUrl), 0, 32);
     }
 
     /** @return array<mixed> */

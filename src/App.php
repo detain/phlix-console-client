@@ -3376,6 +3376,9 @@ final class App implements Model
                     static function (array $serverSettings) use ($user, $config): BootResolvedMsg {
                         try {
                             $mergedConfig = $config->withServerSettings($serverSettings);
+                            // The legacy roster migration already persisted at
+                            // boot inside Config::load() [review console__shell
+                            // #008]; this save carries the settings merge over it.
                             $mergedConfig->save();
 
                             return new BootResolvedMsg($user, $mergedConfig);
