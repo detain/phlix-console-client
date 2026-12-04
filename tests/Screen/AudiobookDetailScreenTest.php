@@ -628,4 +628,53 @@ final class AudiobookDetailScreenTest extends TestCase
 
         return $state['value'];
     }
+
+
+    // ---- [S-screens-34] row-view memoization ------------------------------
+
+    public function testIdenticalReframesBuildZeroChapterRows(): void
+    {
+        $screen = $this->loaded();
+        $first = $screen->view();
+        $built = $screen->rowBuildCount();
+        self::assertSame(2, $built, 'the first frame builds each chapter row exactly once');
+
+        self::assertSame($first, $screen->view(), 'an unchanged re-frame paints byte-identically');
+        self::assertSame($built, $screen->rowBuildCount(), '...and from the memo — zero row rebuilds');
+    }
+
+    public function testCursorStepsPaintWithoutRebuildingRows(): void
+    {
+        $screen = $this->loaded();
+        $screen->view();
+        $built = $screen->rowBuildCount();
+
+        [$down] = $screen->update(new KeyMsg(KeyType::Down, ''));
+        $down->view();
+
+        self::assertSame($built, $down->rowBuildCount(), 'the cursor rides Table reverse-video, not row content');
+    }
+
+    public function testChapterReReadRebuildsEachRowOnce(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->detailResponse())
+            ->json(200, $this->chaptersResponse())
+            ->json(200, $this->progressResponse());
+        $screen = $this->screenWith($transport);
+        $msgs = $this->runBatch($screen->init());
+        foreach ($msgs as $msg) {
+            [$screen] = $screen->update($msg);
+        }
+        $screen->view();
+        $built = $screen->rowBuildCount();
+
+        [$reloaded] = $screen->update($msgs[1]);
+        $reloaded->view();
+
+        self::assertSame($built * 2, $reloaded->rowBuildCount(), 'a fresh chapters payload advances the row version: one rebuild pass, then silence');
+        $before = $reloaded->rowBuildCount();
+        $reloaded->view();
+        self::assertSame($before, $reloaded->rowBuildCount(), 'the re-read window is memoised too');
+    }
 }

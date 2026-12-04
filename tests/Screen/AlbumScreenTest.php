@@ -298,4 +298,52 @@ final class AlbumScreenTest extends TestCase
 
         return $result instanceof Msg ? $result : null;
     }
+
+
+    // ---- [S-screens-34] row-view memoization + frame clipping -------------
+
+    /** An album with $count tracks, titles 'Track 000'... (raw album-track rows). */
+    private function bigAlbum(int $count): Album
+    {
+        $tracks = [];
+        for ($i = 0; $i < $count; $i++) {
+            $tracks[] = [
+                'id' => sprintf('t%d', $i),
+                'metadata' => ['title' => sprintf('Track %03d', $i), 'track_number' => $i + 1, 'duration_secs' => 60],
+            ];
+        }
+
+        return Album::fromArray(['name' => 'Long One', 'artist' => 'A', 'year' => 2026, 'track_count' => $count, 'tracks' => $tracks]);
+    }
+
+    public function testIdenticalReframesBuildZeroTrackRows(): void
+    {
+        $screen = $this->screen();
+        $first = $screen->view();
+        $built = $screen->rowBuildCount();
+        self::assertSame(2, $built, 'the album is ctor-readonly: the first frame builds each row once');
+
+        self::assertSame($first, $screen->view());
+        self::assertSame($built, $screen->rowBuildCount(), 'an unchanged re-frame rebuilds zero rows');
+
+        [$down] = $screen->update(new KeyMsg(KeyType::Down, ''));
+        $down->view();
+        self::assertSame($built, $down->rowBuildCount(), 'the cursor rides reverse-video, not row content');
+    }
+
+    public function testATrackListLongerThanTheViewportClipsInsideTheFrame(): void
+    {
+        // 40 tracks against the 28-row data window (bodyHeight(40) - 4): Chrome
+        // must keep its tail — no body line may steal the hint/border rows.
+        $screen = new AlbumScreen($this->bigAlbum(40), cols: 120, rows: 40);
+        $view = $screen->view();
+        $lines = explode("\n", $view);
+
+        self::assertCount(40, $lines, 'the frame keeps exactly the terminal height — Chrome keeps its tail');
+        self::assertSame(40, $screen->rowBuildCount(), 'cells build once (they are memoised), painting is windowed');
+        self::assertStringContainsString('Track 027', $view);
+        self::assertStringNotContainsString('Track 028', $view, 'the table windows rendering to the viewport');
+        self::assertStringNotContainsString('Track 039', $view);
+        self::assertSame($view, $screen->view(), 'the clipped re-frame is byte-identical');
+    }
 }

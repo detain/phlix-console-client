@@ -67,6 +67,7 @@ final class FederationSharesScreen implements Model, Breadcrumbed, Themed, Loada
     use ResizesTo;
     use SelectsNext;
     use SelectsPrevious;
+    use HubListWindow;
 
     /**
      * The all-live bar (a list of at least two shares) composed from the house
@@ -136,6 +137,10 @@ final class FederationSharesScreen implements Model, Breadcrumbed, Themed, Loada
         if ($msg instanceof FederationSharesOutgoingLoadedMsg) {
             $next = clone $this;
             $next->items = $msg->shares;
+            // [S-screens-34/phlix-console-screens-029] Sole write of the row
+            // data: a re-read advances the memo version, so the next frame
+            // rebuilds the visible window once and ticks build nothing.
+            $next->rowsVersion++;
             $next->loading = false;
             $next->error = null;
             // A re-read after a revoke shrinks the list; keep the cursor on a
@@ -411,20 +416,19 @@ final class FederationSharesScreen implements Model, Breadcrumbed, Themed, Loada
                 . '  Outgoing shares you create appear here so you can revoke them.';
         }
 
-        $lines = [];
-        foreach ($this->items as $i => $item) {
-            $prefix = $i === $this->selectedIndex ? '▶ ' : '  ';
-            $lines[] = $prefix . $this->renderRow($item);
-        }
+        $lines = $this->windowedRowLines($this->pendingRevoke === null ? 2 : 5);
 
         // [phlix-console-screens-006] Armed gate: donor-shaped prompt header,
         // the list still visible behind it — the cancel affordance rides the
         // composed bar (house form), not an in-body footer [S-screens-21b].
         // Each physical line is short enough that Chrome::frame never wraps mid-prompt.
+        // [S-screens-34] The separator was missing, so the window's first row
+        // welded onto the confirm line and overflowed the content width; the
+        // gate now owns five real body lines and the window pays for them.
         if ($this->pendingRevoke !== null) {
             $prompt = "\n\n  ⚠ REVOKE outgoing share '{$this->pendingRevoke['label']}'?\n"
                 . "  This action cannot be undone.\n"
-                . "  Type 'revoke' to confirm: {$this->pendingRevokeTyped}";
+                . "  Type 'revoke' to confirm: {$this->pendingRevokeTyped}\n";
 
             return $prompt . implode("\n", $lines);
         }

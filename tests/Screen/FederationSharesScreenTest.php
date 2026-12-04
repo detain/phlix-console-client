@@ -24,6 +24,7 @@ use SugarCraft\Core\BatchMsg;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
+use SugarCraft\Core\Util\Width;
 use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Core\Util\Ansi;
 
@@ -489,5 +490,87 @@ final class FederationSharesScreenTest extends TestCase
         }
 
         return $state['value'];
+    }
+
+
+    // ---- [S-screens-34] memoised rows + windowed/clipped body -------------
+
+    /** @return list<array<string, mixed>> */
+    private function longShares(int $count): array
+    {
+        $rows = [];
+        for ($i = 0; $i < $count; $i++) {
+            $rows[] = ['id' => sprintf('os-%d', $i), 'library_id' => 'lib-1', 'library_name' => sprintf('Lib-%03d', $i), 'peer_id' => 'hub-alpha', 'permission' => 'read', 'status' => 'active'];
+        }
+
+        return $rows;
+    }
+
+    private function loadedLong(): FederationSharesScreen
+    {
+        $screen = $this->screenWith((new FakeTransport())->json(200, $this->outgoingEnvelope([])));
+        [$loaded] = $screen->update(new FederationSharesOutgoingLoadedMsg($this->longShares(60)));
+
+        return $loaded;
+    }
+
+    public function testIdenticalReframesBuildZeroRows(): void
+    {
+        $screen = $this->loadedLong();
+        $first = $screen->view();
+        $built = $screen->rowBuildCount();
+        self::assertSame(14, $built, 'the first frame builds the visible window once');
+
+        self::assertSame($first, $screen->view());
+        self::assertSame($built, $screen->rowBuildCount(), 'an unchanged re-frame rebuilds zero rows');
+    }
+
+    public function testALongListIsWindowedInsideTheFrame(): void
+    {
+        $view = $this->loadedLong()->view();
+
+        self::assertCount(24, explode("\n", $view), 'the frame keeps exactly the terminal height');
+        self::assertStringContainsString('▶ Lib-000', $view);
+        self::assertStringContainsString('Lib-013', $view);
+        self::assertStringNotContainsString('Lib-014', $view, 'rows past the viewport are never rendered');
+        self::assertStringNotContainsString('Lib-059', $view);
+        self::assertEveryFrameLineFits(80, $view);
+    }
+
+    public function testArmedRevokeGateFitsAboveTheWindowedList(): void
+    {
+        $screen = $this->loadedLong();
+        $screen->view();
+        $built = $screen->rowBuildCount();
+
+        [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'r'));
+        $view = $armed->view();
+        $lines = explode("\n", $view);
+
+        self::assertCount(24, $lines, 'prompt + window together never steal the Chrome tail');
+        self::assertStringContainsString("Type 'revoke' to confirm:", $view);
+        $confirm = '';
+        foreach ($lines as $line) {
+            if (str_contains($line, "Type 'revoke' to confirm:")) {
+                $confirm = $line;
+            }
+        }
+        self::assertStringNotContainsString('Lib-', $confirm, 'the confirm line owns its row — the first list line never glues onto it');
+        self::assertStringContainsString('▶ Lib-000', $view);
+        self::assertStringContainsString('Lib-010', $view, 'the gate spends five body lines: 16 - 5 = 11 rows');
+        self::assertStringNotContainsString('Lib-011', $view);
+        self::assertSame($built, $armed->rowBuildCount(), 'the gate window is a subset of the warm memo — zero rebuilds to arm');
+        self::assertEveryFrameLineFits(80, $view);
+    }
+
+    private function assertEveryFrameLineFits(int $cols, string $view): void
+    {
+        foreach (explode("\n", $view) as $index => $line) {
+            self::assertLessThanOrEqual(
+                $cols,
+                Width::string($line),
+                "frame line {$index} is " . Width::string($line) . " cells on a {$cols}-cell terminal: '{$line}'"
+            );
+        }
     }
 }

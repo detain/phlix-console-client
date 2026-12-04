@@ -50,6 +50,7 @@ final class AlbumScreen implements Breadcrumbed, Themed
     use SubscriptionCapable;
     use ThemedScreen;
     use ResizesTo;
+    use RowMemoized;
 
     private const HINT = '↑↓  select      ⏎  play      space  pause · n/p  next/prev      q/Esc  back';
     private const NUM_WIDTH = 4;
@@ -186,11 +187,20 @@ final class AlbumScreen implements Breadcrumbed, Themed
     {
         $rows = [];
         foreach ($this->album->tracks as $ordinal => $track) {
-            $rows[] = [
-                $this->trackNumberLabel($track, $ordinal),
-                $track->title,
-                $track->durationLabel(),
-            ];
+            // [S-screens-34/phlix-console-screens-029] Cell views are memoized
+            // per position: the album is constructor-readonly, so the data
+            // version never advances and a re-frame — tick, resize, cursor
+            // move — rebuilds zero rows. The key carries the version and the
+            // ordinal; the cells read no width.
+            $rows[] = $this->memoRowCells(
+                't' . $ordinal,
+                $this->rowsVersion . ':' . $ordinal,
+                fn (): array => [
+                    $this->trackNumberLabel($track, $ordinal),
+                    $track->title,
+                    $track->durationLabel(),
+                ],
+            );
         }
 
         return Table::render([

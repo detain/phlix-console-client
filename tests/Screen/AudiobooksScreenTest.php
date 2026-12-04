@@ -468,4 +468,35 @@ final class AudiobooksScreenTest extends TestCase
 
         return $state['value'];
     }
+
+
+    // ---- [S-screens-34] row-view memoization ------------------------------
+
+    public function testIdenticalReframesBuildZeroRows(): void
+    {
+        $screen = $this->loaded();
+        $first = $screen->view();
+        $built = $screen->rowBuildCount();
+        self::assertSame(2, $built, 'the first frame builds each visible row once');
+
+        self::assertSame($first, $screen->view());
+        self::assertSame($built, $screen->rowBuildCount(), 'an unchanged re-frame rebuilds zero rows');
+    }
+
+    public function testRangeReReadRebuildsTheWindowOnce(): void
+    {
+        $screen = $this->screenWith((new FakeTransport())->json(200, $this->audiobooksResponse()));
+        $msg = $this->runCmd($screen->init());
+        [$loaded] = $screen->update($msg);
+        $loaded->view();
+        $built = $loaded->rowBuildCount();
+
+        [$reloaded] = $loaded->update($msg);
+        $reloaded->view();
+
+        self::assertSame($built + 2, $reloaded->rowBuildCount(), 'a re-read payload bumps the row version: one rebuild pass');
+        $before = $reloaded->rowBuildCount();
+        $reloaded->view();
+        self::assertSame($before, $reloaded->rowBuildCount(), 'the next frame is silent');
+    }
 }

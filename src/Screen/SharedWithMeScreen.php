@@ -62,6 +62,7 @@ final class SharedWithMeScreen implements Model, Breadcrumbed, Themed, Loadable,
     use ResizesTo;
     use SelectsNext;
     use SelectsPrevious;
+    use HubListWindow;
 
     private const HINT = 'q/Esc  back      ↑↓  navigate      a  accept      r  reject';
     /** Failed-load hint: names only keys the error state arms [CON-44]. */
@@ -105,6 +106,10 @@ final class SharedWithMeScreen implements Model, Breadcrumbed, Themed, Loadable,
         if ($msg instanceof SharedWithMeLoadedMsg) {
             $next = clone $this;
             $next->items = $msg->shares;
+            // [S-screens-34/phlix-console-screens-029] Sole write of the row
+            // data: a re-read advances the memo version, so the next frame
+            // rebuilds the visible window once and ticks build nothing.
+            $next->rowsVersion++;
             $next->loading = false;
             $next->error = null;
             // A re-read may have shrunk the list (an answered offer leaves
@@ -282,11 +287,11 @@ final class SharedWithMeScreen implements Model, Breadcrumbed, Themed, Loadable,
                 . '  When another hub offers you a library, it lands here to accept or reject.';
         }
 
-        $lines = [];
-        foreach ($this->items as $i => $item) {
-            $prefix = $i === $this->selectedIndex ? '▶ ' : '  ';
-            $lines[] = $prefix . $this->renderRow($item);
-        }
+        // [S-screens-34/phlix-console-screens-029] Windowed, memoized body:
+        // a long share list used to render EVERY row, overflowing the content
+        // panel and stealing the Chrome tail; now it occupies exactly the
+        // content rows left after the blank lead, scrolled around the cursor.
+        $lines = $this->windowedRowLines(2);
 
         return "\n\n" . implode("\n", $lines);
     }

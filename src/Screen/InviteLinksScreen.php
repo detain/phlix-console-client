@@ -63,6 +63,7 @@ final class InviteLinksScreen implements Model, Breadcrumbed, Themed, Loadable, 
     use SelectsNext;
     use SelectsPrevious;
     use RetriesFailedLoad;
+    use HubListWindow;
 
     /**
      * The all-live bar composed from the house vocabulary constants — the 057
@@ -134,6 +135,10 @@ final class InviteLinksScreen implements Model, Breadcrumbed, Themed, Loadable, 
         if ($msg instanceof InviteLinksLoadedMsg) {
             $next = clone $this;
             $next->items = $msg->links;
+            // [S-screens-34/phlix-console-screens-029] Sole write of the row
+            // data: a re-read advances the memo version, so the next frame
+            // rebuilds the visible window once and ticks build nothing.
+            $next->rowsVersion++;
             $next->loading = false;
             $next->error = null;
             // A re-read may have shrunk the list (a revoked link leaves it);
@@ -497,20 +502,19 @@ final class InviteLinksScreen implements Model, Breadcrumbed, Themed, Loadable, 
                 . '  Press c to create one — anyone with its URL can join the shared library.';
         }
 
-        $lines = [];
-        foreach ($this->items as $i => $item) {
-            $prefix = $i === $this->selectedIndex ? '▶ ' : '  ';
-            $lines[] = $prefix . $this->renderRow($item);
-        }
+        $lines = $this->windowedRowLines($this->pendingRevoke === null ? 2 : 5);
 
         // [phlix-console-screens-006] Armed gate: donor-shaped prompt header,
         // the list still visible behind it — the cancel affordance rides the
         // composed bar (house form), not an in-body footer [S-screens-21b].
         // Each physical line is short enough that Chrome::frame never wraps mid-prompt.
+        // [S-screens-34] The separator was missing, so the window's first row
+        // welded onto the confirm line and overflowed the content width; the
+        // gate now owns five real body lines and the window pays for them.
         if ($this->pendingRevoke !== null) {
             $prompt = "\n\n  ⚠ REVOKE invite link '{$this->pendingRevoke['label']}'?\n"
                 . "  This action cannot be undone.\n"
-                . "  Type 'revoke' to confirm: {$this->pendingRevokeTyped}";
+                . "  Type 'revoke' to confirm: {$this->pendingRevokeTyped}\n";
 
             return $prompt . implode("\n", $lines);
         }

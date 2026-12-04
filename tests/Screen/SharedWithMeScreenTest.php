@@ -24,6 +24,7 @@ use SugarCraft\Core\BatchMsg;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
+use SugarCraft\Core\Util\Width;
 use SugarCraft\Core\Msg\WindowSizeMsg;
 
 /**
@@ -370,5 +371,89 @@ final class SharedWithMeScreenTest extends TestCase
         }
 
         return $state['value'];
+    }
+
+
+    // ---- [S-screens-34] memoised rows + windowed/clipped body -------------
+
+    /** @return list<array<string, mixed>> */
+    private function longShares(int $count): array
+    {
+        $rows = [];
+        for ($i = 0; $i < $count; $i++) {
+            $rows[] = ['id' => sprintf('s-%d', $i), 'peer_id' => 'hub-alpha', 'library_name' => sprintf('Lib-%03d', $i), 'permission' => 'read'];
+        }
+
+        return $rows;
+    }
+
+    private function loadedLong(): SharedWithMeScreen
+    {
+        $screen = $this->screenWith((new FakeTransport())->json(200, $this->offersEnvelope([])));
+        [$loaded] = $screen->update(new SharedWithMeLoadedMsg($this->longShares(60)));
+
+        return $loaded;
+    }
+
+    public function testIdenticalReframesBuildZeroRows(): void
+    {
+        $screen = $this->loadedLong();
+        $first = $screen->view();
+        $built = $screen->rowBuildCount();
+        self::assertSame(14, $built, 'the first frame builds the visible window once (bodyHeight(24) - 2 lead lines)');
+
+        self::assertSame($first, $screen->view());
+        self::assertSame($built, $screen->rowBuildCount(), 'an unchanged re-frame rebuilds zero rows');
+
+        $shimmer = $screen->withShimmerPhase(1);
+        $shimmer->view();
+        self::assertSame($built, $shimmer->rowBuildCount(), 'an animation tick over unchanged data builds zero rows [phlix-console-screens-029]');
+    }
+
+    public function testALongListIsWindowedInsideTheFrame(): void
+    {
+        $view = $this->loadedLong()->view();
+        $lines = explode("\n", $view);
+
+        self::assertCount(24, $lines, 'the frame keeps exactly the terminal height — Chrome keeps its tail');
+        self::assertStringContainsString('▶ Lib-000', $view);
+        self::assertStringContainsString('Lib-013', $view, 'the window reaches bodyHeight - the two lead lines');
+        self::assertStringNotContainsString('Lib-014', $view, 'rows past the viewport are never rendered');
+        self::assertStringNotContainsString('Lib-059', $view);
+        self::assertEveryFrameLineFits(80, $view);
+    }
+
+    public function testCursorStepsSlideTheWindowOneRowAtATime(): void
+    {
+        $screen = $this->loadedLong();
+        $screen->view();
+        $built = $screen->rowBuildCount();
+
+        for ($i = 0; $i < 7; $i++) {
+            [$screen] = $screen->update(new KeyMsg(KeyType::Down, ''));
+        }
+        $view = $screen->view();
+
+        self::assertSame($built + 1, $screen->rowBuildCount(), 'sliding the window opens exactly one new row, memo-served');
+        self::assertStringContainsString('▶ Lib-007', $view);
+        self::assertStringContainsString('Lib-014', $view);
+        self::assertStringNotContainsString('Lib-000', $view, 'the scrolled-out head row leaves the frame');
+        self::assertCountSameFrame(24, $view);
+    }
+
+    private function assertCountSameFrame(int $rows, string $view): void
+    {
+        self::assertCount($rows, explode("\n", $view));
+    }
+
+    private function assertEveryFrameLineFits(int $cols, string $view): void
+    {
+        foreach (explode("\n", $view) as $index => $line) {
+            self::assertLessThanOrEqual(
+                $cols,
+                Width::string($line),
+                "frame line {$index} is " . Width::string($line) . " cells on a {$cols}-cell terminal: '{$line}'"
+            );
+        }
     }
 }

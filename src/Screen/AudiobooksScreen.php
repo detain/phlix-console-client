@@ -55,6 +55,7 @@ final class AudiobooksScreen implements Breadcrumbed, Themed
     use SubscriptionCapable;
     use ThemedScreen;
     use ResizesTo;
+    use RowMemoized;
 
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const HINT = '↑↓  select      ⏎  open      q/Esc  back';
@@ -164,6 +165,10 @@ final class AudiobooksScreen implements Breadcrumbed, Themed
         }
 
         if ($msg->audiobooks !== []) {
+            // [S-screens-34/phlix-console-screens-029] A merge that lands new
+            // books advances the row data version: the next frame rebuilds the
+            // visible window once, unchanged re-frames rebuild nothing.
+            $next->rowsVersion++;
             $keys = array_keys($msg->audiobooks);
             $first = min($keys);
             $last = max($keys);
@@ -291,13 +296,23 @@ final class AudiobooksScreen implements Breadcrumbed, Themed
             if ($i === $this->selected) {
                 $relativeSelected = count($rows);
             }
-            $duration = $audiobook->durationLabel();
-            $rows[] = [
-                $audiobook->title,
-                $audiobook->author ?? '—',
-                $audiobook->narrator ?? '—',
-                $duration === '' ? '—' : $duration,
-            ];
+            // [S-screens-34/phlix-console-screens-029] Cell views memoized per
+            // (version, index): the readonly DTO fields are the only inputs,
+            // so identical re-frames reuse every cached row (zero builds).
+            $rows[] = $this->memoRowCells(
+                'a' . $i,
+                $this->rowsVersion . ':' . $i,
+                function () use ($audiobook): array {
+                    $duration = $audiobook->durationLabel();
+
+                    return [
+                        $audiobook->title,
+                        $audiobook->author ?? '—',
+                        $audiobook->narrator ?? '—',
+                        $duration === '' ? '—' : $duration,
+                    ];
+                },
+            );
         }
 
         return Table::render([

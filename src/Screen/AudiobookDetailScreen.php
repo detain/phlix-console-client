@@ -69,6 +69,7 @@ final class AudiobookDetailScreen implements Breadcrumbed, Themed
     use SubscriptionCapable;
     use ThemedScreen;
     use ResizesTo;
+    use RowMemoized;
 
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const HINT = '↑↓  select      ⏎  play      r  resume      space  pause      q/Esc  back';
@@ -337,11 +338,18 @@ final class AudiobookDetailScreen implements Breadcrumbed, Themed
         foreach ($this->chapters as $chapter) {
             // A chapter's durationMs is a non-null int, so durationLabel() is
             // always a real clock (0ms → "0:00") — no empty/dash case here.
-            $rows[] = [
-                (string) ($chapter->index + 1),
-                $chapter->title,
-                $chapter->durationLabel(),
-            ];
+            // [S-screens-34/phlix-console-screens-029] Row cells memoized per
+            // (version, chapter): a tick with unchanged data rebuilds nothing;
+            // the DTO is final readonly, so the version covers every input.
+            $rows[] = $this->memoRowCells(
+                'c' . $chapter->index,
+                $this->rowsVersion . ':' . $chapter->index,
+                fn (): array => [
+                    (string) ($chapter->index + 1),
+                    $chapter->title,
+                    $chapter->durationLabel(),
+                ],
+            );
         }
 
         return Table::render([
@@ -389,6 +397,9 @@ final class AudiobookDetailScreen implements Breadcrumbed, Themed
     {
         $next = clone $this;
         $next->chapters = $chapters;
+        // [S-screens-34/phlix-console-screens-029] Sole write of the row data:
+        // advance the memo version so a re-read rebuilds each row view once.
+        $next->rowsVersion++;
         $next->selected = $chapters === [] ? 0 : min($this->selected, count($chapters) - 1);
 
         return $next;
