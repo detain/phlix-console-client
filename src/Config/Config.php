@@ -154,7 +154,9 @@ final class Config
      * Join path segments on DIRECTORY_SEPARATOR [review console__shell #023]:
      * '/' and '\' are both trimmed from segment edges, so a root carrying a
      * trailing separator (a Windows USERPROFILE commonly ends with '\') joins
-     * into exactly one separator per boundary.
+     * into exactly one separator per boundary. A UNC anchor's leading double
+     * separator (\\server\share) collapses to one — equally true of the rtrim
+     * join this replaced, so UNC-redirected profiles remain out of scope.
      */
     private static function join(string ...$parts): string
     {

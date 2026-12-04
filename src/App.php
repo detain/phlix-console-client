@@ -519,19 +519,42 @@ final class App implements Model
      * Same custody idiom as {@see Config::preparePosterCacheDir()}: 0700 at
      * construction, heal-on-existing, silent when the path cannot be honoured
      * — a missed redirect must never block boot, stderr remains the fallback.
+     * Honouring that promise since [review console__shell #011] requires the
+     * catch below: Config::dir() may REFUSE to resolve, and logs are not
+     * credentials — the vault refusal stands at the real doors.
      */
     private static function redirectErrorLogOffTty(): void
     {
-        $dir = Config::dir() . '/logs';
-        if (!is_dir($dir)) {
-            @mkdir($dir, 0o700, true);
-        }
-        if (!is_dir($dir)) {
+        try {
+            $dir = Config::dir() . '/logs';
+            if (!is_dir($dir)) {
+                @mkdir($dir, 0o700, true);
+            }
+            if (!is_dir($dir)) {
+                return;
+            }
+            @chmod($dir, 0o700);
+
+            ini_set('error_log', $dir . '/phlix-error.log');
+        } catch (\Throwable) {
             return;
         }
-        @chmod($dir, 0o700);
+    }
 
-        ini_set('error_log', $dir . '/phlix-error.log');
+    /**
+     * Config path for user-facing diagnostic labels [review console__shell
+     * #011]: the vault trust gate can refuse resolution, so Config::path()
+     * may throw even inside a catch arm — and the label must never kill the
+     * very toast designed to report that refusal. Falls back to the law,
+     * not to a path.
+     */
+    private static function safeConfigPathLabel(): string
+    {
+        try {
+            return Config::path();
+        } catch (\Throwable) {
+            return 'a config directory refused by its trust gate';
+        }
     }
 
     public function init(): ?\Closure
@@ -1768,7 +1791,7 @@ final class App implements Model
             $toast = ShowToastMsg::warning(ExceptionSentences::contextOnly(
                 'Could not save server URL',
                 $e,
-                'save server URL to ' . Config::path(),
+                'save server URL to ' . self::safeConfigPathLabel(),
             ));
             $this->api->setBaseUrl($url);
             // The (id, URL) pair moves together [review console__secaudit #1 /
@@ -2852,7 +2875,7 @@ final class App implements Model
             $toast = ShowToastMsg::warning(ExceptionSentences::contextOnly(
                 'Could not save settings',
                 $e,
-                'save settings to ' . Config::path(),
+                'save settings to ' . self::safeConfigPathLabel(),
             ));
 
             // Pop the Settings frame, then apply the new config + theme to that copy.

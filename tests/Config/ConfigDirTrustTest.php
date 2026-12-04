@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\Config;
 
+use Phlix\Console\App;
 use Phlix\Console\Config\Config;
 use Phlix\Console\Config\ServerEntry;
 use Phlix\Console\Config\TokenStore;
@@ -245,6 +246,64 @@ final class ConfigDirTrustTest extends TestCase
             @chmod($vault, 0o700);
             @rmdir($vault);
         }
+    }
+
+    /**
+     * [review console__shell r1 MINOR-1]: the boot log sinks are NOT
+     * credential doors. A world-writable vault must degrade them to the
+     * silence their docblocks promise (stderr stays PHP's fallback) while
+     * the real doors — TokenStore::default() here — keep refusing.
+     */
+    public function testWorldWritableVaultKeepsTheBootSinkSilentAndDoorsRefusing(): void
+    {
+        $vault = $this->makeVault(0o777);
+        $restored = $this->fakeEnv(['XDG_CONFIG_HOME' => $this->dir]);
+        $sinkBefore = ini_get('error_log');
+
+        try {
+            // App::redirectErrorLogOffTty is the callable twin of the
+            // bin/phlix boot sink (whose belt the next test pins by source
+            // shape — bin/phlix runs main on include, no in-process call).
+            $sink = new \ReflectionMethod(App::class, 'redirectErrorLogOffTty');
+            $sink->setAccessible(true);
+            $sink->invoke(null);
+
+            $this->assertSame(
+                $sinkBefore,
+                ini_get('error_log'),
+                'a refused vault must leave the sink untouched — never block boot [screens-007 + #011]'
+            );
+
+            try {
+                TokenStore::default();
+                $this->fail('the vault trust gate must still refuse a world-writable root');
+            } catch (\RuntimeException $refusal) {
+                $this->assertMatchesRegularExpression('/group\/world-writable/', $refusal->getMessage());
+            }
+        } finally {
+            $this->restoreEnv($restored);
+            @chmod($vault, 0o700);
+            @rmdir($vault);
+        }
+    }
+
+    /** Structural twin pin: the bin/phlix boot sink carries the same belt. */
+    public function testTheBinBootSinkCarriesTheSameBelt(): void
+    {
+        $source = (string) file_get_contents(dirname(__DIR__, 2) . '/bin/phlix');
+
+        $bodyAt = strpos($source, 'function phlixBootErrorLogSink(): void');
+        $this->assertIsInt($bodyAt, 'the boot sink definition must exist [screens-007]');
+
+        $tryAt = strpos($source, 'try {', $bodyAt);
+        $resolveAt = strpos($source, "Config::dir() . '/logs'", $bodyAt);
+        $catchAt = strpos($source, 'catch (\\Throwable) {', $bodyAt);
+
+        $this->assertNotFalse($tryAt, 'the sink must belt Config::dir() resolution [#011]');
+        $this->assertNotFalse($resolveAt, 'the sink still roots at Config::dir() [screens-007]');
+        $this->assertNotFalse($catchAt, 'a refusing vault must degrade to silence, not an uncaught throw [#011]');
+        $this->assertLessThan($resolveAt, $tryAt, 'the belt must WRAP the resolution');
+        $this->assertLessThan($catchAt, $resolveAt, 'the resolution must sit inside the try');
     }
 
     /** mkdir a sub-dir of the scratch root at an exact mode (mask-real). */
