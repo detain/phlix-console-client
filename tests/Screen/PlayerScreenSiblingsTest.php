@@ -1,0 +1,262 @@
+<?php
+
+/**
+ * @copyright 2026 Joe Huss <detain@interserver.net>
+ * @license   MIT
+ */
+
+declare(strict_types=1);
+
+namespace Phlix\Console\Tests\Screen;
+
+use Phlix\Console\Api\ApiClient;
+use Phlix\Console\Api\Dto\MediaItem;
+use Phlix\Console\I18n\Lang;
+use Phlix\Console\Msg\ShowToastMsg;
+use Phlix\Console\Msg\SiblingsLoadedMsg;
+use Phlix\Console\Screen\PlayerScreen;
+use Phlix\Console\Tests\Api\FakeTransport;
+use Phlix\Console\Tests\Support\FakeDecoder;
+use PHPUnit\Framework\TestCase;
+use React\EventLoop\Loop;
+use React\Promise\PromiseInterface;
+use SugarCraft\Core\AsyncCmd;
+use SugarCraft\Core\BatchMsg;
+use SugarCraft\Core\Msg;
+use SugarCraft\Toast\ToastType;
+use SugarCraft\Video\Decode\RgbFrame;
+use SugarCraft\Video\Player;
+
+/**
+ * Handler and emission coverage for SiblingsLoadedMsg [S-msg-17,
+ * phlix-console-msg-014].
+ *
+ * The carrier previously had zero behavior tests. These pin the handler arms
+ * (a located window stores the list and index with no command; the
+ * locate-failed window additionally toasts the player.episode_locate_failed
+ * sentence) and the real emission path: an episode item's init batch must
+ * query the season page through the media endpoint and resolve the
+ * three-slot sibling window around the current episode.
+ */
+final class PlayerScreenSiblingsTest extends TestCase
+{
+    protected function setUp(): void
+    {
+        \SugarCraft\Core\I18n\T::reset();
+    }
+
+    protected function tearDown(): void
+    {
+        \SugarCraft\Core\I18n\T::reset();
+    }
+
+    public function testALocatedSiblingWindowStoresStateWithoutDispatching(): void
+    {
+        $screen = $this->screen();
+        $siblings = [$this->episode('e1'), $this->episode('e2')];
+
+        [$next, $cmd] = $screen->update(new SiblingsLoadedMsg($siblings, 1));
+
+        self::assertNull($cmd, 'a located window is a pure state transition');
+        self::assertSame($siblings, self::prop($next, 'siblings'));
+        self::assertSame(1, self::prop($next, 'currentIndex'));
+        self::assertNull(self::prop($screen, 'siblings'), 'the original screen is never mutated');
+        self::assertSame(-1, self::prop($screen, 'currentIndex'), 'the original keeps its sentinel index');
+    }
+
+    public function testTheLocateFailedWindowStoresAndToastsTheFailure(): void
+    {
+        $screen = $this->screen();
+
+        [$next, $cmd] = $screen->update(new SiblingsLoadedMsg([], -1));
+
+        self::assertInstanceOf(\Closure::class, $cmd, 'the exhausted season must surface to the user');
+        self::assertSame([], self::prop($next, 'siblings'));
+        self::assertSame(-1, self::prop($next, 'currentIndex'));
+
+        $msgs = $this->runBatch($cmd);
+        self::assertCount(1, $msgs);
+        self::assertInstanceOf(ShowToastMsg::class, $msgs[0]);
+        self::assertSame(ToastType::Error, $msgs[0]->type);
+        self::assertSame(Lang::t('player.episode_locate_failed'), $msgs[0]->message);
+    }
+
+    public function testTheInitBatchEmitsTheSiblingWindowForAnEpisodeItem(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, [
+                'item_id' => 'e1',
+                'intro_marker' => null,
+                'outro_marker' => null,
+                'chapters' => [],
+                'skip_button_spec' => null,
+            ])                                                     // markers leg
+            ->json(200, ['items' => []])                            // resume leg
+            ->json(200, ['playback_info' => ['audio_tracks' => [], 'subtitle_tracks' => []]]) // tracks leg
+            ->json(200, [
+                'items' => [$this->episodeRow('e1', 'Ep 1'), $this->episodeRow('e2', 'Ep 2')],
+                'total' => 2,
+                'limit' => 100,
+                'offset' => 0,
+            ]);                                                    // season page leg
+
+        $screen = $this->screen($transport, episode: true);
+        $msgs = $this->runBatch($screen->init());
+
+        $carriers = array_values(array_filter(
+            $msgs,
+            static fn (Msg $m): bool => $m instanceof SiblingsLoadedMsg,
+        ));
+        self::assertCount(1, $carriers, 'exactly one sibling window from the init batch');
+        self::assertCount(2, $carriers[0]->siblings);
+        self::assertSame(0, $carriers[0]->currentIndex, 'the current episode is first in a season-start window');
+
+        [$next] = $screen->update($carriers[0]);
+        self::assertSame(0, self::prop($next, 'currentIndex'));
+        self::assertContains('e1', array_map(static fn (MediaItem $i): string => $i->id, self::prop($next, 'siblings')));
+
+        self::assertSame(4, $transport->requestCount(), 'the season page ride costs one season query');
+    }
+
+    // ---- helpers --------------------------------------------------------
+
+    private function screen(?FakeTransport $transport = null, bool $episode = false): PlayerScreen
+    {
+        $transport ??= new FakeTransport();
+        $api = new ApiClient('https://srv', $transport);
+
+        $row = $episode
+            ? $this->episodeRow('e1', 'Ep 1')
+            : ['id' => 'm1', 'name' => 'The Matrix', 'type' => 'movie', 'stream_url' => 'https://srv/media/m1/stream?exp=1&sig=abc'];
+
+        $decoder = new FakeDecoder($this->frames());
+        $factory = static fn (string $url, int $c, int $r): Player => Player::fromDecoder(
+            $decoder,
+            fps: 24.0,
+            totalFrames: 2400,
+            cellsW: $c,
+            cellsH: $r,
+            videoPath: '/fake',
+            paused: true,
+        );
+
+        return new PlayerScreen(
+            MediaItem::fromArray($row),
+            'https://srv',
+            $api,
+            $factory,
+            new \Phlix\Console\Api\SyncPlay\SyncPlayService($api),
+            cols: 80,
+            rows: 24,
+        );
+    }
+
+    /** @return array<string, mixed> */
+    private function episodeRow(string $id, string $name): array
+    {
+        return [
+            'id' => $id,
+            'name' => $name,
+            'type' => 'episode',
+            'parent_id' => 's0',
+            'stream_url' => 'https://srv/media/' . $id . '/stream?exp=1&sig=abc',
+        ];
+    }
+
+    private function episode(string $id): MediaItem
+    {
+        return MediaItem::fromArray($this->episodeRow($id, 'Ep ' . substr($id, -1)));
+    }
+
+    /** @return mixed */
+    private static function prop(PlayerScreen $screen, string $name): mixed
+    {
+        return (new \ReflectionProperty(PlayerScreen::class, $name))->getValue($screen);
+    }
+
+    /** @return list<RgbFrame> */
+    private function frames(int $count = 60): array
+    {
+        $frames = [];
+        for ($i = 0; $i < $count; $i++) {
+            $frames[] = new RgbFrame(str_repeat("\x20\x30\x40", 64), 8, 8);
+        }
+
+        return $frames;
+    }
+
+    /**
+     * @return list<Msg>
+     */
+    private function runBatch(?\Closure $cmd): array
+    {
+        if ($cmd === null) {
+            return [];
+        }
+
+        $result = $cmd();
+        $children = $result instanceof BatchMsg ? $result->cmds : [$cmd];
+
+        $msgs = [];
+        foreach ($children as $child) {
+            $msg = $this->runCmd($child);
+            if ($msg !== null) {
+                $msgs[] = $msg;
+            }
+        }
+
+        return $msgs;
+    }
+
+    private function runCmd(\Closure $cmd): ?Msg
+    {
+        $result = $cmd();
+        if ($result instanceof AsyncCmd) {
+            return $this->await($result->promise);
+        }
+
+        return $result instanceof Msg ? $result : null;
+    }
+
+    private function await(PromiseInterface $promise, float $timeout = 5.0): mixed
+    {
+        $state = ['done' => false, 'value' => null, 'error' => null];
+        $timer = null;
+        $settle = static function () use (&$timer): void {
+            if ($timer !== null) {
+                Loop::cancelTimer($timer);
+                $timer = null;
+            }
+            Loop::stop();
+        };
+        $promise->then(
+            function ($v) use (&$state, $settle): void {
+                $state['value'] = $v;
+                $state['done'] = true;
+                $settle();
+            },
+            function ($e) use (&$state, $settle): void {
+                $state['error'] = $e;
+                $state['done'] = true;
+                $settle();
+            },
+        );
+
+        if (!$state['done']) {
+            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
+            Loop::run();
+            if ($timer !== null) {
+                Loop::cancelTimer($timer);
+            }
+        }
+
+        if (!$state['done']) {
+            throw new \RuntimeException('cmd did not settle in time');
+        }
+        if ($state['error'] !== null) {
+            throw $state['error'];
+        }
+
+        return $state['value'];
+    }
+}

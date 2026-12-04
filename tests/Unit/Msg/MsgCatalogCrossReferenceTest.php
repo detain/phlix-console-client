@@ -172,13 +172,10 @@ final class MsgCatalogCrossReferenceTest extends TestCase
     private const UNTESTED_ALLOWLIST = [
         'AdminDuplicatesFailedMsg',
         'AdminWatchHistoryFailedMsg',
-        'SiblingsLoadedMsg',
         'TranscodingActionDoneMsg',
         'TranscodingActionFailedMsg',
         'TranscodingFailedMsg',
         'TranscodingLoadedMsg',
-        'TrickplayFailedMsg',
-        'TrickplayLoadedMsg',
     ];
 
     /**
@@ -191,7 +188,7 @@ final class MsgCatalogCrossReferenceTest extends TestCase
      */
     private const ERROR_WORD_MESSAGE_COHORT = [
         'PhotoImageFailedMsg',
-        'TrickplayFailedMsg',
+        
     ];
 
     /**
