@@ -23,7 +23,6 @@ use Phlix\Console\Msg\PlaylistsLoadedMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
-use Phlix\Console\Ui\Help;
 use Phlix\Console\Ui\Skeleton;
 use Phlix\Console\Api\ApiClient;
 use SugarCraft\Core\Cmd;
@@ -50,6 +49,7 @@ final class PlaylistsScreen implements Model, Teardownable, Breadcrumbed, Themed
     use SelectsNext;
     use SelectsPrevious;
     use WindowedList;
+    use ComposesHintBars;
 
     private const HINT = 'q/Esc  back      ↑↓  navigate      ⏎  open      d  delete      n  new';
     /** Failed-load hint: names only keys the error state arms [CON-44]. */
@@ -197,79 +197,6 @@ final class PlaylistsScreen implements Model, Teardownable, Breadcrumbed, Themed
             $this->crumbs,
             $this->theme(),
         );
-    }
-
-    /**
-     * Compose the status-bar hint from the affordances the CURRENT state arms
-     * [phlix-console-screens-057]; mirrors CollectionsScreen::hintBar() —
-     * the all-live list frame returns the HINT literal byte-identically so
-     * the source-parsing docs census never sees a composed string.
-     */
-    private function hintBar(): string
-    {
-        if ($this->error !== null) {
-            return self::ERROR_HINT;
-        }
-
-        if ($this->pendingDelete !== null) {
-            return Help::bar([['key' => 'Esc', 'label' => 'cancel']]);
-        }
-
-        if ($this->pendingCreate !== null) {
-            return $this->createHintBar($this->pendingCreate);
-        }
-
-        [$allLive, $live] = Help::segments([
-            [Help::BACK_DUAL, true],
-            ['↑↓  navigate', count($this->items) >= 2],
-            ['⏎  open', $this->items !== []],
-            ['d  delete', $this->items !== []],
-            ['n  new', !$this->loading],
-        ]);
-
-        if ($allLive) {
-            return self::HINT;
-        }
-
-        return $live;
-    }
-
-    /**
-     * Create-phase bar: transport keys are inert while the library fetch or
-     * the POST is in flight, so those frames carry an empty bar [057 law].
-     */
-    private function createHintBar(PlaylistCreateState $create): string
-    {
-        if (
-            $create->phase === PlaylistCreateState::PHASE_LOADING
-            || $create->phase === PlaylistCreateState::PHASE_SUBMIT
-        ) {
-            return '';
-        }
-
-        $entries = [];
-
-        if ($create->phase === PlaylistCreateState::PHASE_LIBRARY) {
-            if (count($create->libraries) >= 2) {
-                $entries[] = ['key' => '↑↓', 'label' => 'choose'];
-            }
-
-            if ($create->libraries !== []) {
-                $entries[] = ['key' => Help::ENTER, 'label' => 'name'];
-            }
-
-            $entries[] = ['key' => 'Esc', 'label' => 'cancel'];
-        } else {
-            // PHASE_NAME: submit is gated on a typed name and a picked library.
-            if ($create->name !== '' && $create->libraryId() !== '') {
-                $entries[] = ['key' => Help::ENTER, 'label' => 'create'];
-            }
-
-            // Escape unwinds one step, back to the library picker.
-            $entries[] = ['key' => 'Esc', 'label' => 'back'];
-        }
-
-        return Help::bar($entries);
     }
 
     /** @return array{self, ?\Closure} */

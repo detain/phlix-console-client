@@ -23,9 +23,14 @@ use SugarCraft\Core\Util\Ansi;
  *    literals (the hot ServersScreen lineage is the sole deferred file,
  *    owned by the S-screens-21b wave), a bare 'q  back' is gone tree-wide —
  *    every such arm also takes Escape — and the reversed slash pair never
- *    appears inside a string literal;
+ *    appears inside a string literal; two S-screens-21 fix1 pins keep the
+ *    deferred debt visible: static 'r  revoke' advertisers are pinned to a
+ *    shrinking roster (FederationShares, InviteLinks — S-screens-21b), and
+ *    dual-armed screens printing the bare 'Esc  back' row are pinned to a
+ *    second shrinking roster (26 files — S-screens-21b back-token sweep);
  *  - composition [phlix-console-screens-057]: the Collections and Playlists
- *    bars list only what the CURRENT state arms — the empty, loading and
+ *    bars (single-sourced in the ComposesHintBars concern [S-screens-21 fix1])
+ *    list only what the CURRENT state arms — the empty, loading and
  *    error frames never advertise 'd  delete', the delete-confirm frame
  *    spells the house cancel form, and the create overlay bars per phase.
  *
@@ -137,6 +142,141 @@ final class HintVocabularyTest extends TestCase
                 );
             }
         }
+    }
+
+    /**
+     * Files whose STATIC hint bar still advertises 'r  revoke' in empty and
+     * loading frames where armRevoke() is inert [phlix-console-screens-057].
+     * Collections/Playlists compose per armed state [S-screens-21]; these two
+     * received the vocabulary flips only, and their per-state composition is
+     * the S-screens-21b debt this roster pins so it cannot vanish. The roster
+     * only ever shrinks — any NEW static 'r  revoke' carrier fails the census,
+     * and fixing a listed file without dropping it from the roster fails the
+     * staleness arm. Target: empty. [S-screens-21 fix1]
+     */
+    private const REVOKE_ADVERT_DEFERRED = ['FederationSharesScreen.php', 'InviteLinksScreen.php'];
+
+    public function testRevokeAdvertIsPinnedToTheDeferredRoster(): void
+    {
+        foreach ($this->screenFiles() as $path) {
+            $name = basename($path);
+            $source = (string) file_get_contents($path);
+            if (in_array($name, self::REVOKE_ADVERT_DEFERRED, true)) {
+                // Shrinking-roster law: a pinned file that no longer carries
+                // the debt must be removed from the roster.
+                self::assertStringContainsString(
+                    'r  revoke',
+                    $source,
+                    $name . ' is on the deferred roster but no longer advertises '
+                    . "'r  revoke' — S-screens-21b has cured it; shrink the roster"
+                );
+                continue;
+            }
+
+            self::assertStringNotContainsString(
+                'r  revoke',
+                $source,
+                $name . ' advertises a static \'r  revoke\' — the 057 law requires '
+                . 'per-state composition; if this bar cannot compose yet, register '
+                . 'the file in REVOKE_ADVERT_DEFERRED and name its S-screens-21b work item'
+            );
+        }
+    }
+
+    /**
+     * Screens whose back handler arms BOTH Escape and q/Q yet whose static
+     * HINT row prints the bare 'Esc  back' spelling — the under-advertisement
+     * inverse of 057 (harmless-but-incomplete). Pre-existing at S-screens-21;
+     * the vocabulary-carrying screens of that commit (Collections, Playlists,
+     * Cast, InviteLinks, FederationShares) are honest, the rest is the
+     * S-screens-21b back-token sweep this roster pins so the law cannot stay
+     * half-claimed. Shrinks only: a new dual-arm screen printing the bare
+     * form fails the census, and curing a listed file without dropping it
+     * fails the staleness arm. Target: empty. [S-screens-21 fix1 minor-1]
+     *
+     * @var list<string>
+     */
+    private const BACK_ARMS_DEFERRED = [
+        'AdminAuthProvidersScreen.php',
+        'AdminBackupScreen.php',
+        'AdminDashboardScreen.php',
+        'AdminDuplicatesScreen.php',
+        'AdminFilesystemScreen.php',
+        'AdminLibrariesScreen.php',
+        'AdminLiveTvScreen.php',
+        'AdminLogsScreen.php',
+        'AdminMenuScreen.php',
+        'AdminMetricsScreen.php',
+        'AdminPluginCatalogScreen.php',
+        'AdminPluginDetailScreen.php',
+        'AdminPluginsScreen.php',
+        'AdminServerRestartScreen.php',
+        'AdminSettingsScreen.php',
+        'AdminTranscodingScreen.php',
+        'AdminUserProfilesScreen.php',
+        'AdminWatchHistoryScreen.php',
+        'AdminWebhooksScreen.php',
+        'AlbumScreen.php',
+        'ArtistAlbumsScreen.php',
+        'AudiobookDetailScreen.php',
+        'AudiobooksScreen.php',
+        'MusicArtistsScreen.php',
+        'MusicScreen.php',
+        'ParentalControlsScreen.php',
+    ];
+
+    public function testDualArmedBackRowsArePinnedToTheDeferredRoster(): void
+    {
+        $offenders = [];
+        foreach ($this->screenFiles() as $path) {
+            if ($this->dualArmBackOffender((string) file_get_contents($path))) {
+                $offenders[] = basename($path);
+            }
+        }
+
+        $unexpected = array_diff($offenders, self::BACK_ARMS_DEFERRED);
+        self::assertSame(
+            [],
+            array_values($unexpected),
+            'a screen arms Escape AND q for back yet prints the bare \'Esc  back\' row — '
+            . 'spell the dual form (Help::BACK_DUAL) or register the file in '
+            . 'BACK_ARMS_DEFERRED with its S-screens-21b work item: ' . implode(', ', $unexpected)
+        );
+
+        $vanished = array_diff(self::BACK_ARMS_DEFERRED, $offenders);
+        self::assertSame(
+            [],
+            array_values($vanished),
+            'deferred back-token roster entries no longer offend — S-screens-21b cured '
+            . 'them; shrink BACK_ARMS_DEFERRED (target: empty): ' . implode(', ', $vanished)
+        );
+    }
+
+    /**
+     * The census rule the S-screens-21 fix1 review re-derived from disk: the
+     * class spells its HINT constant with a bare 'Esc  back' (not the dual
+     * 'q/Esc  back' form) while its back handler arms both Escape and a q/Q
+     * rune test in one NavigateBack condition.
+     */
+    private function dualArmBackOffender(string $source): bool
+    {
+        if (preg_match('/private const HINT = (.*?);/s', $source, $hint) !== 1) {
+            return false;
+        }
+        if (preg_match('/(?<!q\/)Esc  back/', $hint[1]) !== 1) {
+            return false;
+        }
+
+        return preg_match_all(
+            '/\bif\s*\(([^;{}]*?)\)\s*\{[^{}]*?(?:NavigateBack|GoBack)[^{}]*?\}/is',
+            $source,
+            $arms
+        ) >= 1
+        && (bool) array_filter(
+            $arms[1],
+            static fn(string $cond): bool => str_contains($cond, 'KeyType::Escape')
+                && preg_match('/rune === .[qQ]./', $cond) === 1
+        );
     }
 
     /**

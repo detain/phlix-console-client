@@ -23,7 +23,6 @@ use Phlix\Console\Msg\PlaylistCreatedMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
-use Phlix\Console\Ui\Help;
 use Phlix\Console\Ui\Skeleton;
 use Phlix\Console\Api\ApiClient;
 use SugarCraft\Core\Cmd;
@@ -51,6 +50,7 @@ final class CollectionsScreen implements Model, Teardownable, Breadcrumbed, Them
     use SelectsPrevious;
     use WindowedList;
     use RetriesFailedLoad;
+    use ComposesHintBars;
 
     private const HINT = 'q/Esc  back      ↑↓  navigate      ⏎  open      d  delete      n  new';
     /** Failed-load hint: names only keys the error state arms [CON-44]; both back keys are armed there [S-screens-21]. */
@@ -198,88 +198,6 @@ final class CollectionsScreen implements Model, Teardownable, Breadcrumbed, Them
             $this->crumbs,
             $this->theme(),
         );
-    }
-
-    /**
-     * Compose the status-bar hint from the affordances the CURRENT state arms
-     * [phlix-console-screens-057]: the static list frame used to promise
-     * 'd  delete' inside loading and empty frames where the key is inert.
-     * The all-live list frame returns the HINT literal byte-identically — the
-     * docs census (CollectionsClaimsDocsTest) parses that constant by source,
-     * so composition is runtime-only and the literal stays intact.
-     */
-    private function hintBar(): string
-    {
-        if ($this->error !== null) {
-            return self::ERROR_HINT;
-        }
-
-        if ($this->pendingDelete !== null) {
-            // The confirm frame arms exactly one key: Escape unwinds it. The
-            // typed 'delete' confirmation is spelled by the prompt line, and
-            // q is NOT a cancel here (handleDeleteConfirmKey accumulates it).
-            return Help::bar([['key' => 'Esc', 'label' => 'cancel']]);
-        }
-
-        if ($this->pendingCreate !== null) {
-            return $this->createHintBar($this->pendingCreate);
-        }
-
-        [$allLive, $live] = Help::segments([
-            [Help::BACK_DUAL, true],
-            ['↑↓  navigate', count($this->items) >= 2],
-            ['⏎  open', $this->items !== []],
-            ['d  delete', $this->items !== []],
-            ['n  new', !$this->loading],
-        ]);
-
-        if ($allLive) {
-            return self::HINT;
-        }
-
-        return $live;
-    }
-
-    /**
-     * The create flow arms per-phase keys only: transport keys are inert while
-     * the POST is in flight, so those frames carry an empty bar rather than
-     * advertising dead letters [phlix-console-screens-057].
-     */
-    private function createHintBar(PlaylistCreateState $create): string
-    {
-        if (
-            $create->phase === PlaylistCreateState::PHASE_LOADING
-            || $create->phase === PlaylistCreateState::PHASE_SUBMIT
-        ) {
-            return '';
-        }
-
-        $entries = [];
-
-        if ($create->phase === PlaylistCreateState::PHASE_LIBRARY) {
-            if (count($create->libraries) >= 2) {
-                $entries[] = ['key' => '↑↓', 'label' => 'choose'];
-            }
-
-            if ($create->libraries !== []) {
-                // Enter advances the picked library to the name step — the
-                // same spelling the overlay's own hint line uses.
-                $entries[] = ['key' => Help::ENTER, 'label' => 'name'];
-            }
-
-            // Escape tears the whole create flow down.
-            $entries[] = ['key' => 'Esc', 'label' => 'cancel'];
-        } else {
-            // PHASE_NAME: submit is gated on a typed name and a picked library.
-            if ($create->name !== '' && $create->libraryId() !== '') {
-                $entries[] = ['key' => Help::ENTER, 'label' => 'create'];
-            }
-
-            // Escape unwinds one step, back to the library picker.
-            $entries[] = ['key' => 'Esc', 'label' => 'back'];
-        }
-
-        return Help::bar($entries);
     }
 
     /** @return array{self, ?\Closure} */
