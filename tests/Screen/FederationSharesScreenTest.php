@@ -573,4 +573,29 @@ final class FederationSharesScreenTest extends TestCase
             );
         }
     }
+
+
+    // ---- [S-screens-34 fix1 / MAJOR-1] re-read invalidation is load-bearing ----
+
+    public function testSecondListReReadRebuildsWindowedRows(): void
+    {
+        $screen = $this->loadedLong();
+        $screen->view();
+        $built = $screen->rowBuildCount();
+
+        $fresh = [];
+        for ($i = 0; $i < 60; $i++) {
+            $fresh[] = ['id' => sprintf('os-%d', $i), 'library_id' => 'lib-1', 'library_name' => sprintf('Fresh-%03d', $i), 'peer_id' => 'hub-alpha', 'permission' => 'read', 'status' => 'active'];
+        }
+        [$reloaded] = $screen->update(new FederationSharesOutgoingLoadedMsg($fresh));
+        $view = $reloaded->view();
+
+        self::assertStringContainsString('▶ Fresh-000', $view, 'the re-read payload paints — a stale memo would keep the old rows');
+        self::assertStringNotContainsString('Lib-013', $view, 'the superseded label is gone from the frame');
+        self::assertSame($built + 14, $reloaded->rowBuildCount(), 'the re-read bumps the row version: exactly one rebuild pass over the 14-row window');
+
+        $before = $reloaded->rowBuildCount();
+        self::assertSame($view, $reloaded->view());
+        self::assertSame($before, $reloaded->rowBuildCount(), 'the rebuilt window is memoised: further ticks build zero rows');
+    }
 }
