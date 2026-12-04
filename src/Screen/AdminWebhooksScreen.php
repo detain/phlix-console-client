@@ -35,18 +35,20 @@ use SugarCraft\Forms\Form;
  * parsed {@see WebhookSubscription}.
  *
  * `n` opens the inline add form (URL + comma-separated events — the server
- * enforces the https law and a refusal surfaces as the failure line below),
- * `x` arms a y/n confirm for the selected subscription, `r` refetches; Esc/q go
+ * format-validates and SSRF-guards the URL: non-http(s) or private/loopback
+ * targets are refused and surface as the failure line below, while public
+ * cleartext http:// is accepted and delivered as-is), `x` arms a y/n confirm
+ * for the selected subscription, `r` refetches; Esc/q go
  * back. A fetch failure shows a line plus a retry hint; an auth failure
  * surfaces a session expiry. On a successful create or delete the list
  * refetches in place and the updated rows are the confirmation — the same
  * no-toast shape the auth-providers toggle uses; a mutation failure replaces
  * the table with the failure line exactly like a failed load.
  *
- * The client is injected (built locally by the App from its shared ApiClient,
- * so the App holds no AdminWebhooksClient field). Stable collaborators are readonly;
- * the loaded data + flags are private mutable view state set via clone-mutate
- * (the established screen idiom).
+ * The client is injected (built locally by the App from its shared ApiClient, so
+ * the App holds no AdminClient god-client field — the sub-client is local too).
+ * Stable collaborators are readonly; the loaded data + flags are private mutable
+ * view state set via clone-mutate (the established screen idiom).
  */
 final class AdminWebhooksScreen implements Breadcrumbed, Themed, HostsTextInput, Loadable, Shimmering
 {
