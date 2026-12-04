@@ -15,6 +15,7 @@ use Phlix\Console\Api\SyncPlay\Framing;
 use Phlix\Console\Api\SyncPlay\Messages;
 use Phlix\Console\Api\SyncPlay\SyncPlayService;
 use Phlix\Console\Api\Transport;
+use Phlix\Console\Msg\AudioTracksLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\PlaybackMarkersLoadedMsg;
 use Phlix\Console\Msg\PlayerPrepareFailedMsg;
@@ -1264,6 +1265,59 @@ final class PlayerScreenTest extends TestCase
         self::assertSame($ready, $same);
         self::assertNull($cmd);
         self::assertFalse($same->isAudioTrackMenuOpen());
+    }
+
+    /**
+     * [S-screens-29b phlix-console-screens-040] The preferences rail behind
+     * the audio-tracks overlay shares the same translate-arm; pin it in both
+     * directions — a 401 surfaces as session expiry, a plain server fault
+     * stays silent (null) and never masquerades as expiry.
+     */
+    public function testPlaybackPrefsAuthErrorBecomesSessionExpired(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->markersResponse())
+            ->json(200, $this->continueWatching())
+            ->json(200, $this->playbackResponse(subtitleTracks: $this->subtitleTracksPayload()))
+            ->json(401, ['error' => 'unauthorized']); // the playback-prefs fetch is unauthorized
+        [$screen] = $this->screen(transport: $transport);
+
+        $prefsCmd = null;
+        $cur = $screen;
+        foreach ($this->runBatch($screen->init()) as $msg) {
+            [$cur, $cmd] = $cur->update($msg);
+            if ($msg instanceof AudioTracksLoadedMsg && $cmd !== null) {
+                $prefsCmd = $cmd;
+            }
+        }
+
+        self::assertNotNull($prefsCmd, 'the loaded subtitle tracks arm the preferences fetch');
+        self::assertNotNull(
+            $this->firstOfType($this->runBatch($prefsCmd), SessionExpiredMsg::class),
+            'a preferences 401 surfaces as session expiry',
+        );
+    }
+
+    public function testPlaybackPrefsServerFailureStaysSilentWithoutExpiry(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->markersResponse())
+            ->json(200, $this->continueWatching())
+            ->json(200, $this->playbackResponse(subtitleTracks: $this->subtitleTracksPayload()))
+            ->json(500, ['error' => 'boom']); // a plain server fault on the prefs rail
+        [$screen] = $this->screen(transport: $transport);
+
+        $prefsCmd = null;
+        $cur = $screen;
+        foreach ($this->runBatch($screen->init()) as $msg) {
+            [$cur, $cmd] = $cur->update($msg);
+            if ($msg instanceof AudioTracksLoadedMsg && $cmd !== null) {
+                $prefsCmd = $cmd;
+            }
+        }
+
+        self::assertNotNull($prefsCmd);
+        self::assertSame([], $this->runBatch($prefsCmd), 'a server fault stays silent — never an expiry message');
     }
 
     public function testAudioTracksAuthErrorBecomesSessionExpired(): void

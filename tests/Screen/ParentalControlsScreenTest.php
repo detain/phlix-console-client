@@ -11,6 +11,7 @@ use Phlix\Console\Api\Dto\Admin\Parental\ProfileStreamLimit;
 use Phlix\Console\Api\Dto\Admin\Parental\ProfileTag;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Msg\NavigateBackMsg;
+use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Screen\ParentalControlsScreen;
 use Phlix\Console\Tests\Api\FakeTransport;
@@ -627,6 +628,120 @@ final class ParentalControlsScreenTest extends TestCase
         self::assertNull($cmd);
         self::assertStringContainsString('Name must be 100 characters or less.', $next->view());
         self::assertSame(1, $transport->requestCount());
+    }
+
+    // ---- auth-error translate arms [S-screens-29b phlix-console-screens-040]
+
+    /**
+     * Same client shape as screenWith() but with an EMPTY refresh secret, so
+     * a 401 rejects as an AuthError after exactly one request — the arms
+     * translate that to session expiry instead of the friendly failure copy.
+     */
+    private function adminNoRefresh(FakeTransport $transport): AdminClient
+    {
+        $api = new ApiClient('https://srv', $transport);
+        $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
+
+        return new AdminClient($api);
+    }
+
+    private function parentalWithNoRefresh(FakeTransport $transport): ParentalControlsScreen
+    {
+        return new ParentalControlsScreen(
+            $this->adminNoRefresh($transport),
+            self::PROFILE_ID,
+            self::PROFILE_NAME,
+            cols: 120,
+            rows: 40,
+        );
+    }
+
+    /** One live schedule row, same shape as the pre-existing suites feed. */
+    private function scheduleRow(): array
+    {
+        return [
+            'id' => 1,
+            'profile_id' => 42,
+            'name' => 'Weekday Evenings',
+            'start_time' => '18:00:00',
+            'end_time' => '22:00:00',
+            'days_of_week' => ['mon', 'tue', 'wed', 'thu', 'fri'],
+            'is_active' => true,
+        ];
+    }
+
+    public function testLoadAuthErrorBecomesSessionExpired(): void
+    {
+        $transport = (new FakeTransport())->json(401, []);
+        $screen = $this->parentalWithNoRefresh($transport);
+
+        $msg = $this->runCmd($screen->init());
+
+        self::assertInstanceOf(SessionExpiredMsg::class, $msg, 'the schedules 401 must surface session expiry');
+        self::assertSame(1, $transport->requestCount(), 'the load is exactly one snapshot request');
+        self::assertStringContainsString(
+            '/api/v1/profiles/' . self::PROFILE_ID . '/schedules',
+            $transport->requestAt(0)['url'],
+        );
+    }
+
+    public function testLoadServerFailureStaysFriendly(): void
+    {
+        $transport = (new FakeTransport())->json(500, []);
+        $screen = $this->parentalWithNoRefresh($transport);
+
+        $msg = $this->runCmd($screen->init());
+
+        self::assertNotInstanceOf(SessionExpiredMsg::class, $msg, 'a server fault must not masquerade as expiry');
+        self::assertInstanceOf(ShowToastMsg::class, $msg);
+        self::assertSame(ToastType::Error, $msg->type);
+        self::assertStringNotContainsStringIgnoringCase(
+            'expired',
+            $msg->message,
+            'the friendly path must not carry expiry copy',
+        );
+    }
+
+    public function testDeleteScheduleAuthErrorBecomesSessionExpired(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, ['schedules' => [$this->scheduleRow()]])
+            ->json(401, []);
+        $screen = $this->parentalWithNoRefresh($transport);
+
+        $loaded = $screen->update($this->runCmd($screen->init()))[0];
+        $armed = $loaded->update(new KeyMsg(KeyType::Char, 'x'))[0];
+        [, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'y'));
+
+        $msg = $this->runCmd($cmd);
+
+        self::assertInstanceOf(SessionExpiredMsg::class, $msg, 'the delete 401 must surface session expiry');
+        self::assertSame(2, $transport->requestCount());
+        self::assertSame('DELETE', $transport->requestAt(1)['method']);
+        self::assertStringContainsString('/schedules/1', $transport->requestAt(1)['url']);
+    }
+
+    public function testDeleteScheduleServerFailureStaysFriendly(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, ['schedules' => [$this->scheduleRow()]])
+            ->json(500, []);
+        $screen = $this->parentalWithNoRefresh($transport);
+
+        $loaded = $screen->update($this->runCmd($screen->init()))[0];
+        $armed = $loaded->update(new KeyMsg(KeyType::Char, 'x'))[0];
+        [, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'y'));
+
+        $msg = $this->runCmd($cmd);
+
+        self::assertNotInstanceOf(SessionExpiredMsg::class, $msg, 'a server fault must not masquerade as expiry');
+        self::assertInstanceOf(ShowToastMsg::class, $msg);
+        self::assertSame(ToastType::Error, $msg->type);
+        self::assertStringNotContainsStringIgnoringCase(
+            'expired',
+            $msg->message,
+            'the friendly path must not carry expiry copy',
+        );
     }
 
     // ---- keystroke helpers --------------------------------------------------
