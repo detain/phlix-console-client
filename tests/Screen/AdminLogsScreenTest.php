@@ -551,6 +551,34 @@ final class AdminLogsScreenTest extends TestCase
         self::assertStringContainsString('rawdone', $view);
     }
 
+    public function testTheViewportStripsOverlongC1Forms(): void
+    {
+        $screen = $this->withFiles((new FakeTransport())->json(200, $this->fileListPayload()));
+
+        // [S-admin-13b fix1, review r1 MAJOR] The same belt reached through the
+        // public LogTail constructor — the exposed face the review convicted:
+        // overlong C1 encodings (E0 82 9B / F0 80 82 9B = non-canonical CSI)
+        // must lose their 80-9F bytes at the frame, and the new exact shelter
+        // must still let well-formed boundary glyphs render legibly.
+        $tail = new LogTail('app.log', [], [
+            "ov\xe0\x82\x9b[31mlong",
+            "ok\xf0\x80\x82\x9b done",
+            "bnd \xe0\xa0\x80 \xed\x9f\xbf \xf0\x90\x80\x80 \xf4\x8f\xbf\xbf kept",
+        ], false);
+        [$viewed] = $screen->update(new AdminLogTailLoadedMsg($tail));
+        $view = $viewed->view();
+
+        foreach (["\x9b", "\xe0\x82\x9b", "\xf0\x80\x82\x9b", "\xf0\x80"] as $bait) {
+            self::assertStringNotContainsString($bait, $view, 'overlong C1 never reaches the frame');
+        }
+        self::assertStringContainsString('long', $view);
+        self::assertStringContainsString(' done', $view);
+        self::assertStringContainsString("\xe0\xa0\x80", $view);     // U+0800
+        self::assertStringContainsString("\xed\x9f\xbf", $view);     // U+D7FF
+        self::assertStringContainsString("\xf0\x90\x80\x80", $view); // U+10000
+        self::assertStringContainsString("\xf4\x8f\xbf\xbf", $view); // U+10FFFF
+    }
+
     public function testTheFileListScrubbsControlBytesBeforeRendering(): void
     {
         $screen = $this->screenWith((new FakeTransport())->json(200, $this->fileListPayload()));

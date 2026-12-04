@@ -52,11 +52,12 @@ use SugarCraft\Style\Style;
  * exactly what the pane draws. The file list is windowed around the selection
  * with a numeric position tail [finding 018], so a long log directory stays
  * navigable on a 24-row terminal. Every rendered byte passes a C0/DEL/C1
- * display belt first [finding 019, widened S-admin-13b] — the belt is
- * redundant with the DTO's entry scrub, because the LogTail/LogFile
- * constructors are public and a screen must never be the thing that lets a
- * terminal bell or a cursor-move byte into a frame; well-formed multibyte
- * UTF-8 passes the same belt byte-identical.
+ * display belt first [finding 019, widened S-admin-13b, tightened by its
+ * fix1] — the belt is redundant with the DTO's entry scrub, because the
+ * LogTail/LogFile constructors are public and a screen must never be the
+ * thing that lets a terminal bell or a cursor-move byte into a frame, in any
+ * UTF-8 encoding that byte can hide in; well-formed multibyte UTF-8 passes
+ * the same belt byte-identical.
  *
  * The client is injected (built locally by the App from its shared ApiClient, so
  * the App holds no AdminClient field). Stable collaborators are readonly; the
@@ -531,30 +532,38 @@ final class AdminLogsScreen implements Breadcrumbed, Themed
     }
 
     /**
-     * The display belt's byte class — identical to the DTO belt
+     * The display belt's byte class — kept md5-identical to the DTO belt
      * {@see \Phlix\Console\Api\Dto\Admin\LogTail} carries: the C1 codepoints
-     * (U+0080-U+009F) as UTF-8 pairs (\xc2\x9b = CSI) and as raw stray bytes,
-     * with well-formed multibyte sequences sheltered whole so real text stays
-     * byte-identical. No /u flag: an invalid subject must still lose its
-     * control bytes, which a /u pattern would refuse to touch. The mirror test
-     * pins this site directly so the two belts cannot drift silently.
+     * (U+0080-U+009F) as UTF-8 pairs (\xc2\x9b = CSI), as overlong non-
+     * canonical encodings (E0 82 9B, F0 80 82 9B — refused by the Table 3-7
+     * exact shelter ranges, so their 80-9F bytes fall to the raw class), and
+     * as raw stray bytes, with well-formed multibyte sequences sheltered whole
+     * so real text stays byte-identical. No /u flag: an invalid subject must
+     * still lose its control bytes, which a /u pattern would refuse to touch.
+     * The mirror test pins this site directly so the two belts cannot drift
+     * silently.
      */
     private const BELT_PATTERN = '/
           \xC2[\x80-\x9F]
         |(?:
-            [\xF0-\xF4][\x80-\xBF]{3}
-            |[\xE0-\xEF][\x80-\xBF]{2}
-            |[\xC2-\xDF][\x80-\xBF]
+            [\xC2-\xDF][\x80-\xBF]
+            |\xE0[\xA0-\xBF][\x80-\xBF]
+            |[\xE1-\xEC\xEE\xEF][\x80-\xBF]{2}
+            |\xED[\x80-\x9F][\x80-\xBF]
+            |\xF0[\x90-\xBF][\x80-\xBF]{2}
+            |[\xF1-\xF3][\x80-\xBF]{3}
+            |\xF4[\x80-\x8F][\x80-\xBF]{2}
         )(*SKIP)(*FAIL)
         |[\x00-\x08\x0B-\x1F\x7F\x80-\x9F]
     /x';
 
     /**
-     * Display-boundary belt [finding 019; widened S-admin-13b]: drop every C0
-     * control except TAB (which renders as spacing) plus DEL, and the C1 class
-     * in both forms, and fold stray CRs. Redundant with the DTO/Coerce entry
-     * scrubs by design — the DTO constructors are public and a frame must never
-     * carry a bell or a cursor-move byte.
+     * Display-boundary belt [finding 019; widened S-admin-13b, tightened by
+     * its fix1]: drop every C0 control except TAB (which renders as spacing)
+     * plus DEL, and the C1 class in every UTF-8 encoding it can hide in, and
+     * fold stray CRs. Redundant with the DTO/Coerce entry scrubs by design —
+     * the DTO constructors are public and a frame must never carry a bell or
+     * a cursor-move byte.
      */
     private static function scrubDisplay(string $text): string
     {

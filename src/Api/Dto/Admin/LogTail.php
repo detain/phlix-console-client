@@ -61,31 +61,42 @@ final readonly class LogTail
      *     terminal in UTF-8 mode. C2 is never legal as a continuation byte
      *     (continuations are 80-BF), so the pair cannot live inside a
      *     different character and stripping it cannot cost collateral.
-     *  2. The shelter branch consumes every well-formed 2-, 3- or 4-byte
-     *     sequence and fails it with (*SKIP)(*FAIL), so real text passes
-     *     untouched: continuation bytes legally fall in 0x80-0x9F all the time
-     *     (U+1D11E is F0 9D 84 9E) and those bytes are not C1 in context. Lead
-     *     ranges are disjoint, so a sequence can only match its own shape.
+     *  2. The shelter branch consumes every WELL-FORMED 2-, 3- or 4-byte
+     *     sequence — Unicode Table 3-7 ranges exactly (E0 takes A0-BF next,
+     *     ED takes 80-9F, F0 takes 90-BF, F4 takes 80-8F) — and fails it with
+     *     (*SKIP)(*FAIL), so real text passes untouched: continuation bytes
+     *     legally fall in 0x80-0x9F all the time (U+1D11E is F0 9D 84 9E) and
+     *     those bytes are not C1 in context. The exact ranges refuse overlong,
+     *     surrogate and out-of-range forms by construction — \xe0\x82\x9b and
+     *     \xf0\x80\x82\x9b are non-canonical encodings of C1 and can NEVER be
+     *     sheltered because they are never well-formed; their 80-9F bytes fall
+     *     to the raw class below. Lead ranges are disjoint, so a sequence can
+     *     only match its own shape.
      *  3. The raw class — C0 except TAB/LF, DEL, and any 0x80-0x9F byte the
      *     shelter did not claim: unsheltered, 0x9B is the same cursor-move
-     *     byte on a legacy 8-bit terminal, and in broken-sequence context
-     *     nothing renderable is lost with it.
+     *     byte on a legacy 8-bit terminal, and nothing renderable is lost with
+     *     it — overlong and surrogate residue encodes no displayable codepoint.
      */
     private const BELT_PATTERN = '/
           \xC2[\x80-\x9F]
         |(?:
-            [\xF0-\xF4][\x80-\xBF]{3}
-            |[\xE0-\xEF][\x80-\xBF]{2}
-            |[\xC2-\xDF][\x80-\xBF]
+            [\xC2-\xDF][\x80-\xBF]
+            |\xE0[\xA0-\xBF][\x80-\xBF]
+            |[\xE1-\xEC\xEE\xEF][\x80-\xBF]{2}
+            |\xED[\x80-\x9F][\x80-\xBF]
+            |\xF0[\x90-\xBF][\x80-\xBF]{2}
+            |[\xF1-\xF3][\x80-\xBF]{3}
+            |\xF4[\x80-\x8F][\x80-\xBF]{2}
         )(*SKIP)(*FAIL)
         |[\x00-\x08\x0B-\x1F\x7F\x80-\x9F]
     /x';
 
     /**
-     * [S-admin-13, finding 019; widened S-admin-13b] Entry-point belt: fold CR
-     * line endings to LF and run {@see self::BELT_PATTERN} — every C0 control
-     * except TAB/LF, DEL, and the C1 class in both its UTF-8 pair form and its
-     * raw-byte form — so a tailed line is safe-by-construction for any
+     * [S-admin-13, finding 019; widened S-admin-13b; tightened S-admin-13b
+     * fix1] Entry-point belt: fold CR line endings to LF and run
+     * {@see self::BELT_PATTERN} — every C0 control except TAB/LF, DEL, and the
+     * C1 class in every UTF-8 encoding it can hide in (canonical pair, overlong
+     * twin, raw stray byte) — so a tailed line is safe-by-construction for any
      * consumer, while well-formed multibyte UTF-8 stays byte-identical. Coerce
      * already runs each entry through {@see \SugarCraft\Core\Util\Sanitize} on
      * the way in; this belt is deliberately redundant — log readers also

@@ -154,4 +154,52 @@ final class LogTailTest extends TestCase
         // A pair inside an otherwise broken sequence still loses its C1.
         self::assertStringNotContainsString("\xc2\x9b", $scrub->invoke(null, "x\xe4\xc2\x9by"));
     }
+
+    /**
+     * [S-admin-13b fix1, review r1 MAJOR] The shelter is Unicode-exact, not
+     * shape-loose: overlong C1 encodings are never well-formed, so they are
+     * never shelterable — E0 82 9B / F0 80 82 9B (non-canonical U+009B = CSI)
+     * and E0 80 9F lose their 80-9F bytes to the raw class, keeping only
+     * harmless lead residue. Surrogate halves (ED A0 80) and out-of-range F4
+     * leads collapse the same way — collateral of the identical fix: the
+     * belt's stated C1 class, documented honestly. The boundary glyphs of the
+     * exact ranges must still pass byte-identical: a tightening that widened
+     * over restriction would corrupt real text, so these convictions pin both
+     * directions. The under-shelter mutation law: reverting to the r1
+     * shape-loose shelter reddens exactly this test (verified, see commit
+     * body).
+     */
+    public function testTheScrubBeltShelterRefusesOverlongSurrogateAndOutOfRangeForms(): void
+    {
+        $scrub = new \ReflectionMethod(LogTail::class, 'scrub');
+
+        // Overlong C1 (the reviewer's executed bypass class): the dangerous
+        // continuation bytes are convicted; the inert lead byte is residue.
+        self::assertSame("a\xe0b", $scrub->invoke(null, "a\xe0\x82\x9bb"), 'overlong 3-byte U+009B: 82/9B die');
+        self::assertSame("a\xe0b", $scrub->invoke(null, "a\xe0\x80\x9fb"), 'overlong 3-byte U+009F: 80/9F die');
+        self::assertSame("a\xf0b", $scrub->invoke(null, "a\xf0\x80\x82\x9bb"), 'overlong 4-byte U+009B: 80/82/9B die');
+
+        // Surrogate form (ED A0 80) is not well-formed either: the 80 falls,
+        // ED/A0 are inert residue — never a C1 carrier, documented.
+        self::assertSame("\xed\xa0", $scrub->invoke(null, "\xed\xa0\x80"));
+
+        // Out-of-range 4-byte lead (above U+10FFFF) collapses to the F4 lead.
+        self::assertSame("\xf4", $scrub->invoke(null, "\xf4\x90\x80\x80"));
+
+        // Both directions of the exact ranges at their well-formed boundaries:
+        // every one of these is legal UTF-8 and must pass byte-identical.
+        $boundary = [
+            "\xdf\xbf",         // U+07FF: top of the 2-byte space
+            "\xe0\xa0\x80",     // U+0800: E0's lowest legal second byte
+            "\xed\x9f\xbf",     // U+D7FF: ED's highest legal second byte
+            "\xee\x80\x80",     // U+E000: just above the surrogate gap
+            "\xef\xbf\xbf",     // U+FFFF: top of the 3-byte space
+            "\xf0\x90\x80\x80", // U+10000: F0's lowest legal second byte
+            "\xf4\x8f\xbf\xbf", // U+10FFFF: the last legal codepoint
+        ];
+        foreach ($boundary as $glyph) {
+            $hex = bin2hex($glyph);
+            self::assertSame($glyph, $scrub->invoke(null, $glyph), sprintf('belt preserves %s intact', $hex));
+        }
+    }
 }
