@@ -32,6 +32,7 @@ use Phlix\Console\Audio\NowPlayingSession;
 use Phlix\Console\Config\Config;
 use Phlix\Console\Config\LoadFailure;
 use Phlix\Console\Config\ServerEntry;
+use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Download\DownloadService;
 use Phlix\Console\I18n\ExceptionSentences;
 use Phlix\Console\I18n\Lang;
@@ -517,7 +518,27 @@ final class App implements Model
             return new self($config, $auth, $api, $libraries, $media, $posters, [['route' => Route::ServerSetup, 'screen' => $screen]], $bootCmd, theme: $theme, audioFactory: $audioFactory);
         }
 
-        return new self($config, $auth, $api, $libraries, $media, $posters, [], self::restoreCmd($auth, $api, $config), theme: $theme, audioFactory: $audioFactory);
+        // [review phlix-console-shell-038] A previous run may have queued
+        // server-side revocations whose local delete succeeded but whose
+        // revoke never confirmed. Drain the queue after the normal restore;
+        // still-pending rows are surfaced by count, never silently dropped.
+        $bootCmd = self::restoreCmd($auth, $api, $config);
+        if ($config->pendingRevocations !== []) {
+            $bootCmd = Cmd::batch($bootCmd, self::pendingRevocationsCmd($api, $config));
+        }
+
+        return new self(
+            $config,
+            $auth,
+            $api,
+            $libraries,
+            $media,
+            $posters,
+            [],
+            $bootCmd,
+            theme: $theme,
+            audioFactory: $audioFactory,
+        );
     }
 
     /**
@@ -1961,6 +1982,7 @@ final class App implements Model
         // before the local drop because the Authorization header is captured
         // from the live client token at send time.
         $bundle = $this->api->token();
+        $row = $bundle === null ? null : self::revocationRow($this->api->baseUrl(), $bundle->accessToken);
         try {
             $revoke = $bundle === null ? null : $this->api->logoutAt($this->api->baseUrl(), $bundle);
         } catch (\Throwable $e) {
@@ -1972,7 +1994,19 @@ final class App implements Model
         // login, then go there.
         $this->auth->logout();
 
-        [$app, $init] = $this->goLogin(null);
+        // [review phlix-console-shell-038] Queue the revoke BEFORE the local
+        // drop is allowed to stand: if this run dies (or the server is
+        // unreachable) before confirming, the next boot drains the queue
+        // instead of silently leaving the bearer live with no record.
+        $config = $this->config;
+        if ($row !== null) {
+            self::persistQueuedRevocation($row);
+            $config = $config->withPendingRevocations(
+                self::revocationQueueRow($config->pendingRevocations, $row['server_url'], $row['access_token']),
+            );
+        }
+
+        [$app, $init] = $this->goLogin(null, $config);
         if ($revoke === null) {
             return [$app, $init];
         }
@@ -1982,8 +2016,19 @@ final class App implements Model
         // revoked.
         return [$app, Cmd::batch($init, Cmd::promise(
             static fn (): PromiseInterface => $revoke->then(
-                static fn (array $_): ?Msg => null,
-                static fn (\Throwable $e): Msg => ShowToastMsg::warning(Lang::t('auth.signout_revoke_failed')),
+                static function (array $_) use ($row): ?Msg {
+                    // Confirmed gone: take the row off the queue [038].
+                    if ($row !== null) {
+                        self::settleQueuedRevocations([$row]);
+                    }
+
+                    return null;
+                },
+                static function (\Throwable $e) use ($row): Msg {
+                    self::finishQueuedRevocation($row, $e);
+
+                    return ShowToastMsg::warning(Lang::t('auth.signout_revoke_failed'));
+                },
             ),
         ))];
     }
@@ -2667,6 +2712,20 @@ final class App implements Model
         // its true owner's own migration.
         $bundle = $this->auth->detachServerToken($serverId);
 
+        // [review phlix-console-shell-038] Queue the revoke before attempting
+        // it: if this run dies or the server is unreachable, the next boot
+        // drains the queue instead of silently leaving the bearer live with
+        // no record. No bundle, nothing to revoke, nothing queued.
+        $row = $removed !== null && $bundle !== null && $bundle->accessToken !== ''
+            ? self::revocationRow($removed->url, $bundle->accessToken)
+            : null;
+        if ($row !== null) {
+            self::persistQueuedRevocation($row);
+            $newConfig = $newConfig->withPendingRevocations(
+                self::revocationQueueRow($newConfig->pendingRevocations, $row['server_url'], $row['access_token']),
+            );
+        }
+
         $toast = ShowToastMsg::info('Server removed.');
         if ($removed === null || $bundle === null) {
             return [$this->withConfig($newConfig), Cmd::send($toast)];
@@ -2674,10 +2733,132 @@ final class App implements Model
 
         return [$this->withConfig($newConfig), Cmd::batch(Cmd::send($toast), Cmd::promise(
             fn (): PromiseInterface => $this->api->logoutAt($removed->url, $bundle)->then(
-                static fn (array $_): ?Msg => null,
-                static fn (\Throwable $e): Msg => ShowToastMsg::warning(Lang::t('auth.signout_revoke_failed')),
+                static function (array $_) use ($row): ?Msg {
+                    if ($row !== null) {
+                        self::settleQueuedRevocations([$row]);
+                    }
+
+                    return null;
+                },
+                static function (\Throwable $e) use ($row): Msg {
+                    self::finishQueuedRevocation($row, $e);
+
+                    return ShowToastMsg::warning(Lang::t('auth.signout_revoke_failed'));
+                },
             ),
         ))];
+    }
+
+    /**
+     * One queue row for [review phlix-console-shell-038]: the normalised URL
+     * to dial plus the bearer to revoke. Tokens are never written raw to the
+     * roster if the shape law rejects them (same pattern load() enforces).
+     *
+     * @return array{server_url:string,access_token:string}
+     */
+    private static function revocationRow(string $url, string $accessToken): array
+    {
+        return ['server_url' => Config::normalizeUrl($url), 'access_token' => $accessToken];
+    }
+
+    /**
+     * Append $row to $roster, deduplicated on (server_url, access_token).
+     *
+     * @param list<array{server_url:string,access_token:string}> $roster
+     *
+     * @return list<array{server_url:string,access_token:string}>
+     */
+    private static function revocationQueueRow(array $roster, string $url, string $accessToken): array
+    {
+        foreach ($roster as $row) {
+            if ($row['server_url'] === $url && $row['access_token'] === $accessToken) {
+                return $roster;
+            }
+        }
+
+        $roster[] = ['server_url' => $url, 'access_token' => $accessToken];
+
+        return $roster;
+    }
+
+    /**
+     * Queue one revocation for a boot-drain retry, re-reading the config so
+     * the row is appended to the CURRENT roster (a whole-document save of a
+     * stale in-memory copy would clobber keys a live UI action just wrote).
+     * Best-effort: the in-memory queue already carries the row; a failed
+     * write only loses the retry, never the local drop [038].
+     *
+     * @param array{server_url:string,access_token:string} $row
+     */
+    private static function persistQueuedRevocation(array $row): void
+    {
+        try {
+            $fresh = Config::load();
+            $fresh->withPendingRevocations(
+                self::revocationQueueRow($fresh->pendingRevocations, $row['server_url'], $row['access_token']),
+            )->save();
+        } catch (\Throwable $e) {
+            error_log('phlix-console: could not queue revocation retry: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Drop confirmed rows from the on-disk queue and persist the remainder
+     * [038]. Returns the still-pending count, or -1 when the queue could not
+     * be written (a broken disk must not block the boot command — the rows
+     * stay queued and the retry is honest).
+     *
+     * @param list<array{server_url:string,access_token:string}> $confirmed
+     */
+    private static function settleQueuedRevocations(array $confirmed): int
+    {
+        try {
+            $fresh = Config::load();
+            $remaining = $confirmed === [] ? $fresh->pendingRevocations : array_values(array_filter(
+                $fresh->pendingRevocations,
+                static function (array $row) use ($confirmed): bool {
+                    foreach ($confirmed as $done) {
+                        if (
+                            $done['server_url'] === $row['server_url']
+                            && $done['access_token'] === $row['access_token']
+                        ) {
+                            return false;
+                        }
+                    }
+
+                    return true;
+                },
+            ));
+            if ($confirmed !== [] && count($remaining) !== count($fresh->pendingRevocations)) {
+                $fresh->withPendingRevocations($remaining)->save();
+            }
+
+            return count($remaining);
+        } catch (\Throwable $e) {
+            error_log('phlix-console: could not settle the revocation queue: ' . $e->getMessage());
+
+            return -1;
+        }
+    }
+
+    /**
+     * Close out one revoke from a live flow [038]: a confirmed revoke (or a
+     * bearer the server already considers dead) settles the queue row; any
+     * other failure leaves it queued for the boot drain. The disclosure
+     * message stays exactly the pre-#038 one — the count surfacing is the
+     * boot drain's job, not this toast's.
+     *
+     * @param array{server_url:string,access_token:string}|null $row
+     */
+    private static function finishQueuedRevocation(?array $row, \Throwable $error): void
+    {
+        if ($row === null) {
+            return;
+        }
+
+        if ($error instanceof ApiError && ($error->statusCode === 401 || $error->statusCode === 403)) {
+            self::settleQueuedRevocations([$row]);
+        }
     }
 
     /** Shown when a forced admin message meets a non-admin (or logged-out) session. */
@@ -3420,6 +3601,75 @@ final class App implements Model
             'count' => count($messages),
             'first' => $messages[0],
         ]));
+    }
+
+    /**
+     * Boot drain for the [review phlix-console-shell-038] queue: dials each
+     * queued server revoke sequentially, settles the confirmed rows on disk,
+     * and surfaces the still-pending count as a warning toast so a bearer
+     * that outlived its local record is never silently forgotten. Rows whose
+     * bearer the server already rejects (401/403) count as confirmed; every
+     * other failure stays queued for the next boot. Raw-English toast by
+     * design: this is console-local queue bookkeeping, not a catalog string
+     * (App.php is outside the hardcoded-scan roster, same as the 'Server
+     * removed.' disclosure).
+     */
+    private static function pendingRevocationsCmd(ApiClient $api, Config $config): \Closure
+    {
+        return Cmd::promise(static function () use ($api, $config): PromiseInterface {
+            /** @var list<array{server_url:string,access_token:string}> $confirmed */
+            $confirmed = [];
+            $chain = \React\Promise\resolve(null);
+            foreach ($config->pendingRevocations as $row) {
+                $chain = $chain->then(static function () use ($api, $row, &$confirmed): mixed {
+                    try {
+                        $bundle = new TokenBundle($row['access_token'], '');
+                    } catch (\InvalidArgumentException) {
+                        // Unreachable via Config::load's shape filter; belt.
+                        return null;
+                    }
+
+                    return $api->logoutAt($row['server_url'], $bundle)->then(
+                        static function (array $_) use ($row, &$confirmed): null {
+                            $confirmed[] = $row;
+
+                            return null;
+                        },
+                        static function (\Throwable $e) use ($row, &$confirmed): null {
+                            if ($e instanceof ApiError && ($e->statusCode === 401 || $e->statusCode === 403)) {
+                                $confirmed[] = $row;
+                            }
+
+                            return null;
+                        },
+                    );
+                });
+            }
+
+            return $chain->then(static function () use ($config, &$confirmed): ?Msg {
+                $remaining = self::settleQueuedRevocations($confirmed);
+                if ($remaining === -1) {
+                    // Queue write is broken: fall back to the in-memory view
+                    // minus what this run confirmed (they were at least tried).
+                    $remaining = max(count($config->pendingRevocations) - count($confirmed), 0);
+                }
+
+                if ($remaining === 1) {
+                    return ShowToastMsg::warning(
+                        '1 server session revocation is still pending - it will be retried at next launch.',
+                    );
+                }
+
+                if ($remaining > 1) {
+                    return ShowToastMsg::warning(
+                        $remaining . ' server session revocations are still pending'
+                        . ' - they will be retried at next launch.',
+                    );
+                }
+
+                return null;
+            });
+        });
     }
 
     /**

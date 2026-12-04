@@ -879,4 +879,100 @@ final class ConfigTest extends TestCase
             'the lock is real - just dot-hidden from hygiene globs',
         );
     }
+
+    // ---- pending_revocations boot-drain queue [review phlix-console-shell-038] ----
+
+    public function testPendingRevocationsRoundTrip(): void
+    {
+        $path = $this->dir . '/config.json';
+        $roster = [['server_url' => 'https://a.example', 'access_token' => 'keep-me']];
+
+        (new Config(
+            servers: [new ServerEntry(id: 's1', label: 'Server', url: 'https://srv')],
+            activeServerId: 's1',
+            pendingRevocations: $roster,
+        ))->save($path);
+
+        self::assertSame($roster, Config::load($path)->pendingRevocations, 'the queue survives a save/load cycle');
+    }
+
+    public function testPendingRevocationGarbageRowsNeverLoad(): void
+    {
+        @mkdir($this->dir, 0o700, true);
+        $path = $this->dir . '/config.json';
+        file_put_contents($path, (string) json_encode([
+            'servers' => [],
+            'pending_revocations' => [
+                ['server_url' => 'https://a.example', 'access_token' => 'keep-me'],
+                ['server_url' => 'https://a.example', 'access_token' => 'bad token'],
+                ['server_url' => '', 'access_token' => 'keep-too'],
+                'not-a-row',
+                ['server_url' => 'https://c.example'],
+            ],
+        ]));
+
+        $loaded = Config::load($path);
+
+        self::assertNull($loaded->loadError, 'unshapely rows inside a well-typed queue are dropped silently');
+        self::assertSame(
+            [['server_url' => 'https://a.example', 'access_token' => 'keep-me']],
+            $loaded->pendingRevocations,
+            'only rows with a usable url and a bearer-well-formed token may queue',
+        );
+    }
+
+    public function testNullPendingRevocationsIsAnExplicitDefaultNotAnIgnoredKey(): void
+    {
+        @mkdir($this->dir, 0o700, true);
+        $path = $this->dir . '/config.json';
+        file_put_contents($path, '{"pending_revocations":null}');
+
+        $loaded = Config::load($path);
+
+        self::assertNull($loaded->loadError);
+        self::assertSame([], $loaded->pendingRevocations);
+    }
+
+    public function testNonArrayPendingRevocationsNamesIgnoredKey(): void
+    {
+        @mkdir($this->dir, 0o700, true);
+        $path = $this->dir . '/config.json';
+        file_put_contents($path, (string) json_encode([
+            'servers' => [],
+            'pending_revocations' => 'junk',
+        ]));
+
+        $loaded = Config::load($path);
+
+        self::assertNotNull($loaded->loadError, 'a junk-typed queue must not load silently [m51 law]');
+        self::assertSame(LoadErrorCode::ConfigIgnoredKeys, $loaded->loadError->code);
+        self::assertStringContainsString('pending_revocations', $loaded->loadError->message());
+    }
+
+    public function testWithCopiesPreservePendingRevocations(): void
+    {
+        $roster = [['server_url' => 'https://a.example', 'access_token' => 'keep-me']];
+        $base = new Config(
+            servers: [new ServerEntry(id: 's1', label: 'Server', url: 'https://srv')],
+            activeServerId: 's1',
+            theme: 'Midnight',
+            pendingRevocations: $roster,
+        );
+
+        $queue = $roster[0];
+        $copies = [
+            'theme switch' => $base->withTheme('Daylight'),
+            'interval change' => $base->withSlideshowInterval(9),
+            'active switch' => $base->withActiveServerId('s1'),
+            'roster edit' => $base->withServers($base->servers),
+        ];
+        foreach ($copies as $name => $copy) {
+            self::assertSame([$queue], $copy->pendingRevocations, $name . ' keeps the queue');
+        }
+
+        $replaced = $base->withPendingRevocations([]);
+        self::assertSame([], $replaced->pendingRevocations, 'withPendingRevocations replaces the queue');
+        self::assertSame('https://srv', $replaced->activeServer()?->url ?? null, 'replacing the queue keeps the rest');
+        self::assertSame('Midnight', $replaced->theme, 'replacing the queue keeps the theme');
+    }
 }

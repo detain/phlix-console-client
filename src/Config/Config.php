@@ -28,6 +28,10 @@ namespace Phlix\Console\Config;
  *   - syncplay_ws_scheme : explicit 'ws'/'wss' override for the SyncPlay
  *                          worker dial (S-playback-11 escape hatch); null
  *                          infers from the active server URL (https → wss).
+ *   - pending_revocations : retry queue for server-side token revocations
+ *                          whose local-first delete succeeded but whose
+ *                          revoke was never confirmed [review
+ *                          phlix-console-shell-038]; drained at boot.
  *
  * Server-synced (GET/PUT /api/v1/users/me/settings):
  *   - theme              : canonical lowercase wire id — nocturne|daylight|
@@ -98,6 +102,15 @@ final class Config
         public readonly int $slideshowInterval = self::SLIDESHOW_DEFAULT,
         /** 'ws'|'wss' forcing the SyncPlay dial scheme; null → infer from https/http (S-playback-11). */
         public readonly ?string $syncPlayWsScheme = null,
+        /**
+         * Queued server-side revocations [review phlix-console-shell-038]:
+         * the local-first delete already happened, the revoke was never
+         * confirmed. Boot drains the roster; rows carry the URL to dial and
+         * the access token to revoke.
+         *
+         * @param list<array{server_url:string,access_token:string}> $pendingRevocations
+         */
+        public readonly array $pendingRevocations = [],
         public readonly ?LoadFailure $loadError = null,
         ?AtomicJsonPublisher $publisher = null,
     ) {
@@ -387,6 +400,30 @@ final class Config
                 $ignored[] = 'syncplay_ws_scheme';
             }
         }
+        // [review phlix-console-shell-038] Queued server-side revocations: the
+        // local-first delete happened but the revoke was never confirmed. Only
+        // well-formed rows survive — a row missing its URL or carrying a token
+        // that could never be dialled is dropped (it could never succeed), and
+        // a whole key of the wrong shape is named on the $ignored loud list.
+        $pendingRevocations = [];
+        $rawRevocations = $data['pending_revocations'] ?? null;
+        if (array_key_exists('pending_revocations', $data) && $rawRevocations !== null && !is_array($rawRevocations)) {
+            $ignored[] = 'pending_revocations';
+        } elseif (is_array($rawRevocations)) {
+            foreach ($rawRevocations as $rawRow) {
+                if (!is_array($rawRow)) {
+                    continue;
+                }
+
+                $rowUrl = self::string($rawRow['server_url'] ?? null);
+                $rowToken = self::string($rawRow['access_token'] ?? null);
+                if ($rowUrl === '' || !TokenBundle::accessTokenIsWellFormed($rowToken)) {
+                    continue;
+                }
+
+                $pendingRevocations[] = ['server_url' => self::normalizeUrl($rowUrl), 'access_token' => $rowToken];
+            }
+        }
         // [review console__shell #015] The ignored-key note is a code plus its
         // parameters now; the sentence renders from the catalog at the seam.
         $ignoredFailure = $ignored === [] ? null : new LoadFailure(
@@ -400,6 +437,7 @@ final class Config
             theme: (is_string($theme) && $theme !== '') ? $theme : null,
             slideshowInterval: is_numeric($interval) ? self::clampInterval((int) $interval) : self::SLIDESHOW_DEFAULT,
             syncPlayWsScheme: $wsScheme,
+            pendingRevocations: $pendingRevocations,
             loadError: $ignoredFailure,
         );
 
@@ -422,6 +460,7 @@ final class Config
                 theme: $config->theme,
                 slideshowInterval: $config->slideshowInterval,
                 syncPlayWsScheme: $config->syncPlayWsScheme,
+                pendingRevocations: $config->pendingRevocations,
                 loadError: new LoadFailure(
                     LoadErrorCode::ConfigMigrationWriteFailed,
                     ['path' => $path, 'reason' => $e->getMessage()],
@@ -484,6 +523,7 @@ final class Config
             'theme' => $this->theme,
             'slideshow_interval' => $this->slideshowInterval,
             'syncplay_ws_scheme' => $this->syncPlayWsScheme,
+            'pending_revocations' => $this->pendingRevocations,
         ];
     }
 
@@ -531,6 +571,7 @@ final class Config
             // [CU-043] the boot-time loud diagnostic is config state: a copy
             // that drops it silently reclassifies a broken file as "absent".
             syncPlayWsScheme: $this->syncPlayWsScheme,
+            pendingRevocations: $this->pendingRevocations,
             loadError: $this->loadError,
         );
     }
@@ -544,6 +585,7 @@ final class Config
             theme: $this->theme,
             slideshowInterval: $this->slideshowInterval,
             syncPlayWsScheme: $this->syncPlayWsScheme,
+            pendingRevocations: $this->pendingRevocations,
             loadError: $this->loadError,
         );
     }
@@ -561,6 +603,7 @@ final class Config
             theme: $this->theme,
             slideshowInterval: $this->slideshowInterval,
             syncPlayWsScheme: $this->syncPlayWsScheme,
+            pendingRevocations: $this->pendingRevocations,
             loadError: $this->loadError,
         );
     }
@@ -582,6 +625,7 @@ final class Config
             theme: $this->theme,
             slideshowInterval: $this->slideshowInterval,
             syncPlayWsScheme: $this->syncPlayWsScheme,
+            pendingRevocations: $this->pendingRevocations,
             loadError: $this->loadError,
         );
     }
@@ -600,6 +644,7 @@ final class Config
             theme: $themeId,
             slideshowInterval: $this->slideshowInterval,
             syncPlayWsScheme: $this->syncPlayWsScheme,
+            pendingRevocations: $this->pendingRevocations,
             loadError: $this->loadError,
         );
     }
@@ -616,6 +661,27 @@ final class Config
             theme: $this->theme,
             slideshowInterval: self::clampInterval($seconds),
             syncPlayWsScheme: $this->syncPlayWsScheme,
+            pendingRevocations: $this->pendingRevocations,
+            loadError: $this->loadError,
+        );
+    }
+
+    /**
+     * Return a copy with a new pending-revocation roster
+     * [review phlix-console-shell-038] — rows the boot drain has not yet
+     * confirmed — preserving every other setting.
+     *
+     * @param list<array{server_url:string,access_token:string}> $revocations
+     */
+    public function withPendingRevocations(array $revocations): self
+    {
+        return new self(
+            servers: $this->servers,
+            activeServerId: $this->activeServerId,
+            theme: $this->theme,
+            slideshowInterval: $this->slideshowInterval,
+            syncPlayWsScheme: $this->syncPlayWsScheme,
+            pendingRevocations: $revocations,
             loadError: $this->loadError,
         );
     }

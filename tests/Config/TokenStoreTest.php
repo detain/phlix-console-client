@@ -267,6 +267,32 @@ final class TokenStoreTest extends TestCase
         self::assertNull($store->loadError(), 'the persist replaced the file; the drop note is spent');
     }
 
+    public function testMalformedShapeAccessTokensFoldIntoTheDroppedCount(): void
+    {
+        // [review phlix-console-shell-039] A corrupt vault entry folds to the
+        // invalid sentinel at fromArray (never crashes the load) and lands in
+        // the same counted machine code as the #037 malformed-entry path.
+        @mkdir($this->dir, 0o700, true);
+        file_put_contents($this->path, json_encode([
+            'by_server' => [
+                'good' => ['access_token' => 'abc-_123/x='],
+                'header-splitter' => ['access_token' => "live\r\nx: 1"],
+                'wrong-type' => ['access_token' => 'fine', 'token_type' => 'MAC'],
+            ],
+        ]));
+
+        $store = new TokenStore($this->path);
+        $error = $store->loadError();
+        self::assertNotNull($error, '#039: a malformed on-disk shape is counted, never a crash');
+        self::assertSame(LoadErrorCode::TokenDroppedEntries, $error->code);
+        self::assertSame(2, $error->params['count']);
+        $good = $store->getForServer('good');
+        self::assertNotNull($good, 'the honourable base64url/base64 shape must load');
+        self::assertSame('abc-_123/x=', $good->accessToken);
+        self::assertNull($store->getForServer('header-splitter'));
+        self::assertNull($store->getForServer('wrong-type'));
+    }
+
     // [CON-41] getForServer() returns expired bundles ON PURPOSE: expiry is
     // healed reactively by the ApiClient 401 refresh-and-retry, which needs
     // the stored refresh token. Filtering on expiry would force a re-login.
@@ -329,11 +355,21 @@ final class TokenStoreTest extends TestCase
 
     // [review console__shell #009] An unencodable payload aborts BEFORE any temp
     // exists - nothing is renamed over a good (or absent) file.
+    // [review phlix-console-shell-039] restaged: a malformed ACCESS token never
+    // survives construction at all, so the unencodable shape now rides the
+    // (unvalidated) refresh field to reach the encode abort.
+
+    public function testConstructorRejectsAMalformedAccessTokenBeforeAnythingElse(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        new TokenBundle("\xB3bad", 'r');
+    }
 
     public function testUnencodablePayloadAbortsBeforeTheFileIsPublished(): void
     {
         try {
-            (new TokenStore($this->path))->setForServer('s1', new TokenBundle("\xB3bad", 'r'));
+            (new TokenStore($this->path))->setForServer('s1', new TokenBundle('a', "\xB3bad"));
             self::fail('an unencodable bundle must abort the write');
         } catch (\RuntimeException $e) {
             self::assertStringContainsString('Cannot encode token file payload', $e->getMessage());

@@ -80,4 +80,98 @@ final class TokenBundleTest extends TestCase
         self::assertNull($bundle->expiresAt);
         self::assertFalse($bundle->isValid());
     }
+
+    /**
+     * Shape law [review phlix-console-shell-039]: the constructor is the
+     * enforcement point — no bearer value that could split or poison the
+     * Authorization header ever survives construction.
+     */
+    public static function malformedAccessTokens(): array
+    {
+        return [
+            'space' => ['bad token'],
+            'carriage return' => ["a\rb"],
+            'line feed' => ["a\nb"],
+            'tab' => ["a\tb"],
+            'semicolon' => ['a;b'],
+            'accented' => ['aé'],
+            'leading space' => [' a'],
+            'trailing space' => ['a '],
+            'leading pad' => ['=abc'],
+            'non-utf8 byte' => ["\xB3bad"],
+            'backslash' => ['a\\b'],
+            'at sign' => ['a@b'],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('malformedAccessTokens')]
+    public function testConstructorRejectsMalformedAccessToken(string $token): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        new TokenBundle($token, 'r');
+    }
+
+    public function testConstructorRejectsForeignAndEmptyTokenTypes(): void
+    {
+        foreach (['bearer', 'MAC', 'Basic', '', 'bear'] as $type) {
+            try {
+                new TokenBundle('a', 'r', $type);
+                self::fail('token type ' . var_export($type, true) . ' must not construct');
+            } catch (\InvalidArgumentException $e) {
+                if ($type !== '') {
+                    // The message must never interpolate the untrusted value.
+                    self::assertStringNotContainsString($type, $e->getMessage(), 'message leaks the rejected type');
+                }
+            }
+        }
+    }
+
+    public function testWellFormedTokenShapesConstruct(): void
+    {
+        $shapes = [
+            'jwt' => 'eyJhbGciOi.eyJzdWIi.OiJ9',
+            'base64 with padding and specials' => 'abc+def/ghi==',
+            'base64url' => 'abc-_123',
+            'plain' => 'tok-abc.1',
+        ];
+        foreach ($shapes as $name => $token) {
+            $bundle = new TokenBundle($token, '');
+            self::assertTrue($bundle->isValid(), $name);
+            self::assertSame('Bearer ' . $token, $bundle->authorizationHeader(), $name);
+        }
+    }
+
+    public function testAccessTokenIsWellFormedPredicate(): void
+    {
+        self::assertFalse(TokenBundle::accessTokenIsWellFormed(''), 'the empty sentinel is not a token');
+        self::assertTrue(TokenBundle::accessTokenIsWellFormed('a'));
+        self::assertTrue(TokenBundle::accessTokenIsWellFormed('abc-_+/='), 'pad chars may trail');
+        self::assertFalse(TokenBundle::accessTokenIsWellFormed('abc-_+/=123'), 'pad may not sit mid-token');
+        self::assertFalse(TokenBundle::accessTokenIsWellFormed('a b'));
+    }
+
+    public function testFromAuthResponseThrowsLoudlyOnMalformedWireShape(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        TokenBundle::fromAuthResponse(['access_token' => "live\nheader", 'refresh_token' => 'r']);
+    }
+
+    public function testFromAuthResponseThrowsLoudlyOnForeignTokenType(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        TokenBundle::fromAuthResponse(['access_token' => 'a', 'token_type' => 'MAC']);
+    }
+
+    public function testFromArrayFoldsMalformedDiskShapeToInvalidSentinel(): void
+    {
+        // A corrupt vault entry must not crash the whole load — TokenStore's
+        // counted dropped-entries machine code is the loud surface [039].
+        $bundle = TokenBundle::fromArray(['access_token' => 'bad token', 'refresh_token' => 'r']);
+
+        self::assertFalse($bundle->isValid());
+        self::assertSame('', $bundle->accessToken);
+    }
 }
