@@ -8,7 +8,7 @@ use Phlix\Console\Api\Dto\Admin\AdminUser;
 use Phlix\Console\Api\Dto\Admin\Backup;
 use Phlix\Console\Api\Dto\Library;
 use Phlix\Console\Api\Dto\MediaItem;
-use Phlix\Console\Screen\BackupPendingAction;
+use Phlix\Console\Screen\AdminBackupScreen;
 use Phlix\Console\Screen\CollectionPendingAction;
 use Phlix\Console\Screen\DuplicatePendingAction;
 use Phlix\Console\Screen\LibraryPendingAction;
@@ -217,26 +217,33 @@ final class PendingActionTest extends TestCase
 
     public function testBackupPromptFailsLoudForAnUnknownAction(): void
     {
-        $pending = new BackupPendingAction('mystery', new Backup('b-1', 'nightly', '2026-06-26 12:00:00', 1048576, false));
+        // [review phlix-console-admin-024] The backup gate moved into the screen
+        // via Ui/ConfirmGate; the fail-loud moved earlier with it — an unknown
+        // verb can never arm a gate at all.
+        $screen = (new \ReflectionClass(AdminBackupScreen::class))->newInstanceWithoutConstructor();
 
         self::expectException(\LogicException::class);
 
-        $pending->prompt();
+        (new \ReflectionMethod($screen, 'arm'))->invoke($screen, 'mystery', new Backup('b-1', 'nightly', '2026-06-26 12:00:00', 1048576, false));
     }
 
     // [review phlix-console-admin-020] The previously catch-all backup arms
     // are explicit now: delete/upload-s3 each name their consequence.
     public function testBackupArmsNameTheirConsequences(): void
     {
+        // [review phlix-console-admin-024] Pinned through the screen's arm(),
+        // where the backup gates are now composed.
         $backup = new Backup('b-1', 'nightly', '2026-06-26 12:00:00', 1048576, false);
+        $screen = (new \ReflectionClass(AdminBackupScreen::class))->newInstanceWithoutConstructor();
+        $arm = new \ReflectionMethod($screen, 'arm');
 
         self::assertStringContainsString(
             "The backup file is deleted for good",
-            (new BackupPendingAction('delete', $backup))->prompt()
+            $arm->invoke($screen, 'delete', $backup)->pendingAction()?->prompt() ?? ''
         );
         self::assertStringContainsString(
             "A copy goes to the configured bucket",
-            (new BackupPendingAction('upload-s3', $backup))->prompt()
+            $arm->invoke($screen, 'upload-s3', $backup)->pendingAction()?->prompt() ?? ''
         );
     }
 

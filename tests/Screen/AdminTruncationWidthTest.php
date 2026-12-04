@@ -23,8 +23,8 @@ use Phlix\Console\Screen\AdminBackupScreen;
 use Phlix\Console\Screen\AdminDuplicatesScreen;
 use Phlix\Console\Screen\AdminWatchHistoryScreen;
 use Phlix\Console\Screen\AdminWebhooksScreen;
-use Phlix\Console\Screen\BackupPendingAction;
 use Phlix\Console\Screen\DuplicatePendingAction;
+use Phlix\Console\Ui\ConfirmGate;
 use Phlix\Console\Screen\LibraryPendingAction;
 use Phlix\Console\Screen\PendingAction;
 use Phlix\Console\Tests\Api\FakeTransport;
@@ -208,10 +208,10 @@ final class AdminTruncationWidthTest extends TestCase
             (new PendingAction('set-admin', $admin))->prompt(),
             (new LibraryPendingAction('delete-all', $library))->prompt(),
             (new LibraryPendingAction('delete-all', $library, 'delete'))->prompt(),
-            (new BackupPendingAction('delete', $backup))->prompt(),
-            (new BackupPendingAction('upload-s3', $backup))->prompt(),
-            (new BackupPendingAction('restore', $backup))->prompt(),
-            (new BackupPendingAction('restore', $backup, 'restore'))->prompt(),
+            ConfirmGate::yesNo('delete', "Delete 'nightly'? The backup file is deleted for good.", $backup)->prompt(),
+            ConfirmGate::yesNo('upload-s3', "Upload 'nightly' to S3? A copy goes to the configured bucket.", $backup)->prompt(),
+            ConfirmGate::typedAutoFire('restore', "Restore 'nightly'? This OVERWRITES current data.", $backup, 'restore', codepointBudget: 7)->prompt(),
+            ConfirmGate::typedAutoFire('restore', "Restore 'nightly'? This OVERWRITES current data.", $backup, 'restore', codepointBudget: 7)->withTyped('restore')->prompt(),
             (new DuplicatePendingAction('m1', 'Film A', ['m2', 'm3']))->prompt(),
             (new DuplicatePendingAction('m1', 'Film A', ['m2', 'm3'], 'merge'))->prompt(),
         ];

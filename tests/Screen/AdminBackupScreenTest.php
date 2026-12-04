@@ -309,7 +309,7 @@ final class AdminBackupScreenTest extends TestCase
         [$armed, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'x'));
         self::assertNull($cmd, 'arming fires no command');
         self::assertNotNull($armed->pendingAction());
-        self::assertSame('delete', $armed->pendingAction()?->action);
+        self::assertSame('delete', $armed->pendingAction()?->label);
         self::assertStringContainsString("Delete 'nightly'?", $armed->view());
 
         [$busy, $performCmd] = $armed->update(new KeyMsg(KeyType::Char, 'y'));
@@ -359,7 +359,7 @@ final class AdminBackupScreenTest extends TestCase
 
         [$armed, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'R'));
         self::assertNull($cmd, 'arming restore fires no command');
-        self::assertSame('restore', $armed->pendingAction()?->action);
+        self::assertSame('restore', $armed->pendingAction()?->label);
         $view = $armed->view();
         self::assertStringContainsString("Restore 'nightly'?", $view);
         self::assertStringContainsString('OVERWRITES current data', $view);
@@ -500,7 +500,7 @@ final class AdminBackupScreenTest extends TestCase
 
         [$armed, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 's'));
         self::assertNull($cmd);
-        self::assertSame('upload-s3', $armed->pendingAction()?->action);
+        self::assertSame('upload-s3', $armed->pendingAction()?->label);
         self::assertStringContainsString("Upload 'nightly' to S3?", $armed->view());
 
         [$busy, $performCmd] = $armed->update(new KeyMsg(KeyType::Char, 'y'));

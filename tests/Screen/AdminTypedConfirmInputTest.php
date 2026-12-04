@@ -26,10 +26,10 @@ use Phlix\Console\Msg\AdminBackupsLoadedMsg;
 use Phlix\Console\Screen\AdminBackupScreen;
 use Phlix\Console\Screen\AdminPluginUpdateScreen;
 use Phlix\Console\Screen\AdminServerRestartScreen;
-use Phlix\Console\Screen\BackupPendingAction;
 use Phlix\Console\Screen\DuplicatePendingAction;
 use Phlix\Console\Screen\LibraryPendingAction;
 use Phlix\Console\Tests\Api\FakeTransport;
+use Phlix\Console\Ui\ConfirmGate;
 use PHPUnit\Framework\TestCase;
 use React\EventLoop\StreamSelectLoop;
 use SugarCraft\Core\KeyType;
@@ -43,6 +43,14 @@ final class AdminTypedConfirmInputTest extends TestCase
 {
     /** Six 3-byte CJK runes: bytes would cap the fields long before codepoints do. */
     private const RUNES = ['上', '海', '猫', '空', '茶', '水'];
+
+    /** The restore gate exactly as AdminBackupScreen arms it [review phlix-console-admin-024]. */
+    private static function restoreGate(): ConfirmGate
+    {
+        $backup = new Backup('b-1', 'nightly', '2026-06-26 12:00:00', 1048576, false);
+
+        return ConfirmGate::typedAutoFire('restore', "Restore '" . $backup->displayLabel() . "'? This OVERWRITES current data.", $backup, 'restore', codepointBudget: 7);
+    }
 
     private function adminClient(): AdminClient
     {
@@ -138,7 +146,7 @@ final class AdminTypedConfirmInputTest extends TestCase
         $prompts = [
             'merge' => (new DuplicatePendingAction('m1', 'Film A', ['m2']))->prompt(),
             'delete' => (new LibraryPendingAction('delete-all', Library::fromArray(['id' => 'l1', 'name' => 'Films'])))->prompt(),
-            'restore' => (new BackupPendingAction('restore', new Backup('b-1', 'nightly', '2026-06-26 12:00:00', 1048576, false)))->prompt(),
+            'restore' => (self::restoreGate())->prompt(),
             'restart' => $restart->view(),
             'update' => $update->view(),
         ];
@@ -180,7 +188,7 @@ final class AdminTypedConfirmInputTest extends TestCase
         $texts = [
             Ansi::strip((new DuplicatePendingAction('m1', 'Film A', ['m2']))->prompt()),
             Ansi::strip((new LibraryPendingAction('delete-all', Library::fromArray(['id' => 'l1', 'name' => 'Films'])))->prompt()),
-            Ansi::strip((new BackupPendingAction('restore', new Backup('b-1', 'nightly', '2026-06-26 12:00:00', 1048576, false)))->prompt()),
+            Ansi::strip((self::restoreGate())->prompt()),
             Ansi::strip($restart->view()),
             Ansi::strip($update->view()),
         ];

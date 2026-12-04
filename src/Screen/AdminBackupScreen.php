@@ -24,6 +24,7 @@ use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\ConfirmGate;
 use Phlix\Console\Ui\Table;
 use React\Promise\PromiseInterface;
 use SugarCraft\Core\Cmd;
@@ -77,6 +78,9 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
     private const ACTION_RESTORE = 'restore';
     private const ACTION_UPLOAD_S3 = 'upload-s3';
 
+    /** The fixed app word a restore demands [review phlix-console-admin-004]; a bare 'y' must never overwrite [review console__admin #009]. */
+    private const RESTORE_WORD = 'restore';
+
     /** @var list<Backup> */
     private array $backups = [];
     private ?BackupSchedule $schedule = null;
@@ -88,8 +92,8 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
     /** A fetch / action is in flight (input that mutates is ignored while busy). */
     private bool $busy = false;
 
-    /** An armed (action, backup) confirmation, or null when none is pending. */
-    private ?BackupPendingAction $pending = null;
+    /** The armed confirmation gate, or null when none is pending. */
+    private ?ConfirmGate $pending = null;
 
     /** The embedded create-label form while the label input is open, else null. */
     private ?Form $labelForm = null;
@@ -216,9 +220,17 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
     /** @return array{self, ?\Closure} */
     private function handleKey(KeyMsg $msg): array
     {
-        // An armed confirm captures y/n/Esc before anything else.
+        // An armed confirm captures y/n/Esc before anything else — the single
+        // state machine lives in Ui/ConfirmGate [review phlix-console-admin-024].
         if ($this->pending !== null) {
-            return $this->handleConfirmKey($msg, $this->pending);
+            $handled = $this->pending->handleKey(
+                $msg,
+                onFire: fn (ConfirmGate $gate): array => $this->fire($gate),
+                onCancel: fn (): array => [$this->cancelPending(), null],
+                onTyped: fn (ConfirmGate $next): array => [$this->withPending($next), null],
+            );
+
+            return $handled ?? [$this, null];
         }
 
         if ($msg->type === KeyType::Escape || ($msg->type === KeyType::Char && $msg->rune === 'q')) {
@@ -265,41 +277,6 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
             's' => [$this->arm(self::ACTION_UPLOAD_S3, $backup), null],
             default => [$this, null],
         };
-    }
-
-    /** @return array{self, ?\Closure} */
-    private function handleConfirmKey(KeyMsg $msg, BackupPendingAction $pending): array
-    {
-        // [review console__admin #009] Restore is destructive: a bare 'y' must
-        // not perform an overwrite-restore. It is confirmed by typing the fixed
-        // word 'restore' — the AdminLibrariesScreen delete-all /
-        // LibraryPendingAction idiom.
-        if ($pending->action === self::ACTION_RESTORE) {
-            // Modifier-free typing only [M-CONSOLE-65 / CONSOLIDATED M16]:
-            // ctrl/alt combos carry commands, not text.
-            if ($msg->type === KeyType::Char && $msg->rune !== '' && !$msg->ctrl && !$msg->alt) {
-                $next = $pending->withTyped($msg->rune);
-                if ($next->isConfirmed()) {
-                    return $this->fire($next);
-                }
-
-                return [$this->withPending($next), null];
-            }
-            if ($msg->type === KeyType::Escape) {
-                return [$this->cancelPending(), null];
-            }
-
-            return [$this, null];
-        }
-
-        if ($msg->type === KeyType::Char && $msg->rune === 'y') {
-            return $this->fire($pending);
-        }
-        if ($msg->type === KeyType::Escape || ($msg->type === KeyType::Char && $msg->rune === 'n')) {
-            return [$this->cancelPending(), null];
-        }
-
-        return [$this, null];
     }
 
     // ---- create-label input (embedded sugar-forms) ---------------------
@@ -410,10 +387,15 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
     // ---- actions -------------------------------------------------------
 
     /** @return array{self, ?\Closure} */
-    private function fire(BackupPendingAction $pending): array
+    private function fire(ConfirmGate $gate): array
     {
-        $id = $pending->backup->id;
-        [$mutation, $fallback] = match ($pending->action) {
+        $backup = $gate->payload;
+        if (!$backup instanceof Backup) {
+            throw new \LogicException('AdminBackupScreen: a backup gate must carry a Backup payload.');
+        }
+
+        $id = $backup->id;
+        [$mutation, $fallback] = match ($gate->label) {
             self::ACTION_DELETE => [fn (): PromiseInterface => $this->admin->deleteBackup($id), 'Backup deleted'],
             self::ACTION_RESTORE => [fn (): PromiseInterface => $this->admin->restoreBackup($id), 'Backup restored'],
             default => [fn (): PromiseInterface => $this->admin->uploadBackupToS3($id), 'Backup uploaded to S3'],
@@ -499,14 +481,30 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
 
     private function arm(string $action, Backup $backup): self
     {
+        // Each arm names verb + object + consequence [review phlix-console-admin-020];
+        // an unknown verb is a programming error and fails loud now, not at render.
+        $name = $backup->displayLabel();
+        $gate = match ($action) {
+            self::ACTION_DELETE => ConfirmGate::yesNo($action, "Delete '{$name}'? The backup file is deleted for good.", $backup),
+            self::ACTION_RESTORE => ConfirmGate::typedAutoFire(
+                $action,
+                "Restore '{$name}'? This OVERWRITES current data.",
+                $backup,
+                self::RESTORE_WORD,
+                codepointBudget: mb_strlen(self::RESTORE_WORD, 'UTF-8'),
+            ),
+            self::ACTION_UPLOAD_S3 => ConfirmGate::yesNo($action, "Upload '{$name}' to S3? A copy goes to the configured bucket.", $backup),
+            default => throw new \LogicException("AdminBackupScreen: no gate for action '{$action}'"),
+        };
+
         $next = clone $this;
-        $next->pending = new BackupPendingAction($action, $backup);
+        $next->pending = $gate;
 
         return $next;
     }
 
     /** Swap in a new immutable version of the armed confirm (typed-word growth). */
-    private function withPending(BackupPendingAction $pending): self
+    private function withPending(ConfirmGate $pending): self
     {
         $next = clone $this;
         $next->pending = $pending;
@@ -741,7 +739,7 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
         return $this->busy;
     }
 
-    public function pendingAction(): ?BackupPendingAction
+    public function pendingAction(): ?ConfirmGate
     {
         return $this->pending;
     }
