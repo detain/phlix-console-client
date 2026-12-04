@@ -242,6 +242,28 @@ final class DetailScreen implements Breadcrumbed, Themed
         if ($msg instanceof KeyMsg) {
             return $this->handleKey($msg);
         }
+
+        // Per-family handlers [step S-screens-05]: each owns one message
+        // family from the former single chain; families are disjoint by
+        // message class, so chain order cannot change behavior.
+        return $this->handleItemMsg($msg)
+            ?? $this->handleChildMsg($msg)
+            ?? $this->handleToggleMsg($msg)
+            ?? $this->handleShuffleMsg($msg)
+            ?? $this->handleDownloadMsg($msg)
+            ?? $this->handleSubtitleMsg($msg)
+            ?? [$this, null];
+    }
+
+    /**
+     * Item-detail message family (detail/poster/playlist-choices/ratings/
+     * similar/missing-episodes round-trips), extracted from the former
+     * update() chain [step S-screens-05].
+     *
+     * @return null|array{self, ?\Closure}  null when the message is not owned by this family
+     */
+    private function handleItemMsg(Msg $msg): ?array
+    {
         if ($msg instanceof DetailLoadedMsg) {
             // Ignore a detail result for a different stacked DetailScreen (the App
             // routes resolved messages to the TOP screen — [review console__screens-001]).
@@ -257,12 +279,6 @@ final class DetailScreen implements Breadcrumbed, Themed
         if ($msg instanceof DetailFailedMsg) {
             return [$this->withError($msg->reason), null];
         }
-        if ($msg instanceof ChildrenLoadedMsg) {
-            return $this->onChildren($msg->parentId, $msg->range);
-        }
-        if ($msg instanceof ChildPosterLoadedMsg) {
-            return [$this->onChildPoster($msg->parentId, $msg->index, $msg->marker, $msg->imageId), null];
-        }
         if ($msg instanceof PlaylistChoicesLoadedMsg) {
             // 'a' resolved with nothing to choose: notice, and the picker
             // never opens [S-console-once-14].
@@ -276,10 +292,6 @@ final class DetailScreen implements Breadcrumbed, Themed
 
             return [$next, null];
         }
-        if ($msg instanceof ChildrenFailedMsg) {
-            // Only a failure that blocked the first child load is surfaced.
-            return [$msg->parentId === $this->id && !$this->childLoaded ? $this->withError($msg->reason) : $this, null];
-        }
         if ($msg instanceof RatingsLoadedMsg) {
             // Drop ratings for a different stacked DetailScreen; fetchRatings stamps
             // the requested id onto the DTO so this comparison has teeth [review console__screens-001].
@@ -289,6 +301,58 @@ final class DetailScreen implements Breadcrumbed, Themed
 
             return [$this->withRatings($msg->ratings), null];
         }
+        if ($msg instanceof SimilarLoadedMsg) {
+            return $this->onSimilar($msg->mediaId, $msg->items);
+        }
+        if ($msg instanceof SimilarFailedMsg) {
+            // Silently ignore similar failures — similar items are non-critical.
+            return [$this, null];
+        }
+        if ($msg instanceof MissingEpisodesLoadedMsg) {
+            // Ignore a report for a different stacked DetailScreen [review console__screens-001].
+            if ($msg->mediaId !== $this->id) {
+                return [$this, null];
+            }
+
+            return [$this->withMissingEpisodes($msg), null];
+        }
+        if ($msg instanceof MissingEpisodesFailedMsg) {
+            // Silently ignore missing-episodes failures — the row simply won't show.
+            return [$this, null];
+        }
+        return null;
+    }
+
+    /**
+     * Child-grid message family (children/posters/failed), extracted from
+     * the former update() chain [step S-screens-05].
+     *
+     * @return null|array{self, ?\Closure}  null when the message is not owned by this family
+     */
+    private function handleChildMsg(Msg $msg): ?array
+    {
+        if ($msg instanceof ChildrenLoadedMsg) {
+            return $this->onChildren($msg->parentId, $msg->range);
+        }
+        if ($msg instanceof ChildPosterLoadedMsg) {
+            return [$this->onChildPoster($msg->parentId, $msg->index, $msg->marker, $msg->imageId), null];
+        }
+        if ($msg instanceof ChildrenFailedMsg) {
+            // Only a failure that blocked the first child load is surfaced.
+            return [$msg->parentId === $this->id && !$this->childLoaded ? $this->withError($msg->reason) : $this, null];
+        }
+        return null;
+    }
+
+    /**
+     * Reaction-echo message family (favorite/watched/like/rating
+     * confirm-and-fail round-trips), extracted from the former update()
+     * chain [step S-screens-05].
+     *
+     * @return null|array{self, ?\Closure}  null when the message is not owned by this family
+     */
+    private function handleToggleMsg(Msg $msg): ?array
+    {
         if ($msg instanceof FavoriteToggledMsg) {
             // Ignore a toggle result for a different stacked DetailScreen [review console__screens-001].
             if ($msg->mediaId !== $this->id) {
@@ -420,25 +484,16 @@ final class DetailScreen implements Breadcrumbed, Themed
 
             return [$next, Cmd::send(ShowToastMsg::error(Lang::t('detail.rating_save_failed') . $msg->reason))];
         }
-        if ($msg instanceof SimilarLoadedMsg) {
-            return $this->onSimilar($msg->mediaId, $msg->items);
-        }
-        if ($msg instanceof SimilarFailedMsg) {
-            // Silently ignore similar failures — similar items are non-critical.
-            return [$this, null];
-        }
-        if ($msg instanceof MissingEpisodesLoadedMsg) {
-            // Ignore a report for a different stacked DetailScreen [review console__screens-001].
-            if ($msg->mediaId !== $this->id) {
-                return [$this, null];
-            }
+        return null;
+    }
 
-            return [$this->withMissingEpisodes($msg), null];
-        }
-        if ($msg instanceof MissingEpisodesFailedMsg) {
-            // Silently ignore missing-episodes failures — the row simply won't show.
-            return [$this, null];
-        }
+    /**
+     * Shuffle round-trip message family, extracted from the former update() chain [step S-screens-05].
+     *
+     * @return null|array{self, ?\Closure}  null when the message is not owned by this family
+     */
+    private function handleShuffleMsg(Msg $msg): ?array
+    {
         if ($msg instanceof ShufflePlayDoneMsg) {
             // Ignore a shuffle result for a different stacked DetailScreen [review console__screens-001].
             if ($msg->mediaId !== $this->id) {
@@ -458,6 +513,16 @@ final class DetailScreen implements Breadcrumbed, Themed
             // Shuffle failure is non-critical; just show a toast.
             return [$this, Cmd::send(ShowToastMsg::error($msg->reason))];
         }
+        return null;
+    }
+
+    /**
+     * Download progress/terminal message family, extracted from the former update() chain [step S-screens-05].
+     *
+     * @return null|array{self, ?\Closure}  null when the message is not owned by this family
+     */
+    private function handleDownloadMsg(Msg $msg): ?array
+    {
         if ($msg instanceof DownloadTickMsg) {
             // Sample the live counter into the view [step S-console-once-16].
             // A tick from a dead generation, another stacked screen, or a
@@ -516,6 +581,16 @@ final class DetailScreen implements Breadcrumbed, Themed
 
             return [$next, Cmd::send(ShowToastMsg::error("Download failed: {$msg->reason}"))];
         }
+        return null;
+    }
+
+    /**
+     * Subtitle-search round-trip message family, extracted from the former update() chain [step S-screens-05].
+     *
+     * @return null|array{self, ?\Closure}  null when the message is not owned by this family
+     */
+    private function handleSubtitleMsg(Msg $msg): ?array
+    {
         if ($msg instanceof SubtitleSearchLoadedMsg) {
             // Ignore if this result is for a different DetailScreen (user navigated away).
             if ($msg->mediaId !== $this->id) {
@@ -533,8 +608,7 @@ final class DetailScreen implements Breadcrumbed, Themed
 
             return [$this, Cmd::send(ShowToastMsg::error("Subtitle search failed: {$msg->reason}"))];
         }
-
-        return [$this, null];
+        return null;
     }
 
     public function view(): string
@@ -599,8 +673,7 @@ final class DetailScreen implements Breadcrumbed, Themed
 
     /** @return array{self, ?\Closure} */
     private function handleKey(KeyMsg $msg): array
-    {
-        // While the rating picker is open it captures every keystroke.
+    {        // While the rating picker is open it captures every keystroke.
         if ($this->ratingPicker !== null) {
             return $this->handleRatingPickerKey($this->ratingPicker, $msg);
         }
@@ -611,6 +684,31 @@ final class DetailScreen implements Breadcrumbed, Themed
         }
 
         if ($msg->type === KeyType::Escape) {
+            return $this->handleEscapeKey();
+        }
+        if ($this->childGrid !== null) {
+            return $this->handleContainerKey($msg, $this->childGrid);
+        }
+
+        // Per-family key handlers [step S-screens-05]: each owns one leaf
+        // binding family from the former single chain; key shapes are disjoint.
+        return $this->handlePlaybackKey($msg)
+            ?? $this->handleReactionKey($msg)
+            ?? $this->handleDownloadKey($msg)
+            ?? $this->handleSubtitleKey($msg)
+            ?? $this->handleScrollKey($msg)
+            ?? $this->handleSimilarKey($msg)
+            ?? [$this, null];
+    }
+
+    /**
+     * Escape: tear down this screen's tracked art, then navigate back
+     * (body of the former Escape arm [step S-screens-05]).
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function handleEscapeKey(): array
+    {
             // Leaving tears down the art this screen tracked: the hero plus the
             // child-grid posters (targeted releases — other screens' placements
             // are untouched; cached card bytes re-place on the parent's next draw).
@@ -631,11 +729,15 @@ final class DetailScreen implements Breadcrumbed, Themed
             }
 
             return [$this, Cmd::send(new NavigateBackMsg())];
-        }
-        if ($this->childGrid !== null) {
-            return $this->handleContainerKey($msg, $this->childGrid);
-        }
+    }
 
+    /**
+     * Play / shuffle / cast leaf bindings, extracted from the former handleKey() chain [step S-screens-05].
+     *
+     * @return null|array{self, ?\Closure}  null when the message is not owned by this family
+     */
+    private function handlePlaybackKey(KeyMsg $msg): ?array
+    {
         // Leaf: Play → direct-play the signed stream via the player; synopsis scroll.
         if ($msg->type === KeyType::Char && ($msg->rune === 'p' || $msg->rune === 'P')) {
             if ($this->item !== null && $this->item->streamUrl !== null) {
@@ -681,6 +783,17 @@ final class DetailScreen implements Breadcrumbed, Themed
 
             return [$next, null];
         }
+        return null;
+    }
+
+    /**
+     * Rating, playlist-picker, favorite, watched and like leaf bindings,
+     * extracted from the former handleKey() chain [step S-screens-05].
+     *
+     * @return null|array{self, ?\Closure}  null when the message is not owned by this family
+     */
+    private function handleReactionKey(KeyMsg $msg): ?array
+    {
         // Leaf: r → open the user rating picker. [review m47] The picker
         // needs an item to rate: over a FAILED load r/R is the retry the
         // error frame's hint promises; while still loading it is inert —
@@ -724,6 +837,16 @@ final class DetailScreen implements Breadcrumbed, Themed
         if ($msg->type === KeyType::Char && ($msg->rune === 'j' || $msg->rune === 'J')) {
             return $this->toggleLike(-2);
         }
+        return null;
+    }
+
+    /**
+     * Signed-download launch leaf binding, extracted from the former handleKey() chain [step S-screens-05].
+     *
+     * @return null|array{self, ?\Closure}  null when the message is not owned by this family
+     */
+    private function handleDownloadKey(KeyMsg $msg): ?array
+    {
         // Leaf: d → fetch a signed download URL and download the media item.
         if ($msg->type === KeyType::Char && ($msg->rune === 'd' || $msg->rune === 'D')) {
             if ($this->item === null) {
@@ -801,7 +924,16 @@ final class DetailScreen implements Breadcrumbed, Themed
                 $this->downloadTickCmd($epoch),
             )];
         }
+        return null;
+    }
 
+    /**
+     * Subtitle-search leaf binding, extracted from the former handleKey() chain [step S-screens-05].
+     *
+     * @return null|array{self, ?\Closure}  null when the message is not owned by this family
+     */
+    private function handleSubtitleKey(KeyMsg $msg): ?array
+    {
         // Leaf: U → search for external subtitles for this media item.
         if ($msg->type === KeyType::Char && ($msg->rune === 'u' || $msg->rune === 'U')) {
             if ($this->item === null) {
@@ -819,13 +951,32 @@ final class DetailScreen implements Breadcrumbed, Themed
                     : new SubtitleSearchFailedMsg($mediaId, ExceptionSentences::sentence($e, 'detail-screen')),
             ))];
         }
+        return null;
+    }
+
+    /**
+     * Synopsis-scroll leaf bindings, extracted from the former handleKey() chain [step S-screens-05].
+     *
+     * @return null|array{self, ?\Closure}  null when the message is not owned by this family
+     */
+    private function handleScrollKey(KeyMsg $msg): ?array
+    {
         if ($msg->type === KeyType::Up) {
             return [$this->scrollSynopsis(-1), null];
         }
         if ($msg->type === KeyType::Down) {
             return [$this->scrollSynopsis(1), null];
         }
+        return null;
+    }
 
+    /**
+     * Similar-rail navigation leaf bindings, extracted from the former handleKey() chain [step S-screens-05].
+     *
+     * @return null|array{self, ?\Closure}  null when the message is not owned by this family
+     */
+    private function handleSimilarKey(KeyMsg $msg): ?array
+    {
         // Leaf: ←/→ navigate the similar items list.
         if (($msg->type === KeyType::Left || $msg->type === KeyType::Right) && $this->similar !== null && $this->similar !== []) {
             return $this->navigateSimilar($msg->type === KeyType::Left ? -1 : 1);
@@ -834,8 +985,7 @@ final class DetailScreen implements Breadcrumbed, Themed
         if ($msg->type === KeyType::Enter && $this->similar !== null && $this->similar !== []) {
             return $this->openSimilar();
         }
-
-        return [$this, null];
+        return null;
     }
 
     /** @return array{self, ?\Closure} */

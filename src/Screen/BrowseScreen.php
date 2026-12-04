@@ -720,6 +720,36 @@ final class BrowseScreen implements Breadcrumbed, Themed
     /** @return array{self, ?\Closure} */
     private function handleRailsKey(KeyMsg $msg): array
     {
+        $filter = $this->handleWatchFilterKey($msg);
+        if ($filter !== null) {
+            return $filter;
+        }
+
+        $ids = $this->orderedRailIds();
+        $count = count($ids);
+        if ($count === 0) {
+            return [$this, null];
+        }
+
+        // Per-family rail handlers [step S-screens-05]: key shapes are
+        // disjoint; the chain order mirrors the former single body.
+        return $this->handleRailSelectKey($msg, $ids)
+            ?? $this->handleRailMoveKey($msg, $ids, $count)
+            ?? $this->handleRailJumpKey($msg)
+            ?? $this->handleRailPageKey($msg)
+            ?? $this->handleRailShuffleKey($msg)
+            ?? [$this, null];
+    }
+
+    /**
+     * 'a' watch-filter cycle family (hoisted above the empty-rails guard
+     * — the rationale stays with the body). Extracted from
+     * handleRailsKey() [step S-screens-05].
+     *
+     * @return null|array{self, ?\Closure}  null when the message is not owned by this family
+     */
+    private function handleWatchFilterKey(KeyMsg $msg): ?array
+    {
         // 'a' → cycle watch filter: All → Watched → Unwatched → Favorites → All.
         // Hoisted above the empty-rails guard [CU-049 round-2, review w13 L8
         // DD info fold]: the zero-library state used to freeze the cycle
@@ -766,13 +796,18 @@ final class BrowseScreen implements Breadcrumbed, Themed
 
             return [$this->withWatchFilter($nextFilter), null];
         }
+        return null;
+    }
 
-        $ids = $this->orderedRailIds();
-        $count = count($ids);
-        if ($count === 0) {
-            return [$this, null];
-        }
-
+    /**
+     * Enter: open the focused card. Extracted from handleRailsKey()
+     * [step S-screens-05].
+     *
+     * @param list<string> $ids rail ids in display order (orderedRailIds())
+     * @return null|array{self, ?\Closure}  null when the message is not owned by this family
+     */
+    private function handleRailSelectKey(KeyMsg $msg, array $ids): ?array
+    {
         if ($msg->type === KeyType::Enter) {
             // A poster opens the focused card's detail (the sidebar opens the
             // whole library). A rail whose cards haven't loaded yet is a no-op.
@@ -783,7 +818,19 @@ final class BrowseScreen implements Breadcrumbed, Themed
                 ? [$this, Cmd::send(new OpenDetailMsg($card->id, $card->title))]
                 : [$this, null];
         }
+        return null;
+    }
 
+    /**
+     * Rail cursor family: up/down between rails, left/right within a rail.
+     * Extracted from handleRailsKey() [step S-screens-05].
+     *
+     * @param list<string> $ids rail ids in display order (orderedRailIds())
+     * @param int          $count number of rails
+     * @return null|array{self, ?\Closure}  null when the message is not owned by this family
+     */
+    private function handleRailMoveKey(KeyMsg $msg, array $ids, int $count): ?array
+    {
         if ($msg->type === KeyType::Up) {
             return [$this->moveRail(-1, $count), null];
         }
@@ -801,7 +848,18 @@ final class BrowseScreen implements Breadcrumbed, Themed
 
             return [$this->replaceRail($railId, $rail->moveCursor($delta, $perRow)), null];
         }
+        return null;
+    }
 
+    /**
+     * 'U'/'N' next-up jump family (re-reads orderedRailIds() exactly as
+     * the former inline arm did). Extracted from handleRailsKey()
+     * [step S-screens-05].
+     *
+     * @return null|array{self, ?\Closure}  null when the message is not owned by this family
+     */
+    private function handleRailJumpKey(KeyMsg $msg): ?array
+    {
         // 'U' or 'N' → scroll to up-next rail
         if ($msg->type === KeyType::Char && ($msg->rune === 'u' || $msg->rune === 'U' || $msg->rune === 'n' || $msg->rune === 'N')) {
             $ids = $this->orderedRailIds();
@@ -813,7 +871,16 @@ final class BrowseScreen implements Breadcrumbed, Themed
 
             return [$this, null];
         }
+        return null;
+    }
 
+    /**
+     * '['/']' Most-Watched paging family. Extracted from handleRailsKey() [step S-screens-05].
+     *
+     * @return null|array{self, ?\Closure}  null when the message is not owned by this family
+     */
+    private function handleRailPageKey(KeyMsg $msg): ?array
+    {
         // '[' / ']' → page through Most Watched rail (when focused).
         if ($msg->type === KeyType::Char && ($msg->rune === '[' || $msg->rune === ']')) {
             $ids = $this->orderedRailIds();
@@ -834,7 +901,16 @@ final class BrowseScreen implements Breadcrumbed, Themed
 
             return [$next, $next->fetchMostWatched($newOffset)];
         }
+        return null;
+    }
 
+    /**
+     * 's' focused-card shuffle family. Extracted from handleRailsKey() [step S-screens-05].
+     *
+     * @return null|array{self, ?\Closure}  null when the message is not owned by this family
+     */
+    private function handleRailShuffleKey(KeyMsg $msg): ?array
+    {
         // 's' → shuffle-play the focused card in the current rail.
         if ($msg->type === KeyType::Char && ($msg->rune === 's' || $msg->rune === 'S')) {
             $ids = $this->orderedRailIds();
@@ -859,8 +935,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
                     : new ShufflePlayFailedMsg($mediaId, ExceptionSentences::sentence($e, 'browse-screen')),
             ))];
         }
-
-        return [$this, null];
+        return null;
     }
 
     /**
