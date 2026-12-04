@@ -677,4 +677,65 @@ final class AudiobookDetailScreenTest extends TestCase
         $reloaded->view();
         self::assertSame($before, $reloaded->rowBuildCount(), 'the re-read window is memoised too');
     }
+
+    /**
+     * [S-screens-23c] The display prose resolves through the active locale
+     * catalog: the reused detail.loading notice, the hint rail, the resume
+     * affordance line, both meta-line prefixes, the empty-chapters notice,
+     * the column headers and the failure reason (real producer path) all
+     * come from resources/lang (notContains pairs give teeth).
+     */
+    public function testTheDetailProseResolvesThroughTheActiveLocale(): void
+    {
+        \SugarCraft\Core\I18n\T::setLocale('de');
+
+        $loading = '';
+        $failed = '';
+        $table = '';
+        $empty = '';
+
+        try {
+            // view() resolves the catalog at call time — render inside the locale window.
+            $loading = $this->screenWith((new FakeTransport())->pending())->view();
+
+            $failScreen = $this->screenWith(
+                (new FakeTransport())
+                    ->fail(new \RuntimeException('boom'))
+                    ->json(200, ['chapters' => []])
+                    ->json(200, $this->progressResponse())
+            );
+            foreach ($this->runBatch($failScreen->init()) as $msg) {
+                [$failScreen] = $failScreen->update($msg);
+            }
+            $failed = $failScreen->view();
+
+            $table = $this->loaded(
+                progressBody: $this->progressResponse(['position_ms' => 3_600_000, 'current_chapter_index' => 1])
+            )->view();
+
+            $empty = $this->loaded(chaptersBody: ['chapters' => []])->view();
+        } finally {
+            \SugarCraft\Core\I18n\T::setLocale('en');
+        }
+
+        self::assertStringContainsString('Wird geladen…', $loading, 'the loading leg reuses the detail.loading key');
+        self::assertStringContainsString('↑↓  auswählen      ⏎  abspielen      r  fortsetzen      space  pausieren      q/Esc  zurück', $loading, 'the hint rail translates every verb leg');
+        self::assertStringNotContainsString('⏎  play', $loading);
+
+        self::assertStringContainsString('Dieses Hörbuch konnte nicht geladen werden.', $failed, 'the producer resolves the failure reason in the active locale');
+        self::assertStringNotContainsString('Could not load this audiobook.', $failed);
+
+        self::assertStringContainsString('↺ Fortsetzen ab 1:00:00  (drücke r)', $table, 'the resume affordance sentence is a catalog string');
+        self::assertStringNotContainsString('Resume from', $table);
+        self::assertStringNotContainsString('(press r)', $table);
+        self::assertStringContainsString('von Frank Herbert', $table, 'the author prefix rides the translated sentence');
+        self::assertStringContainsString('gesprochen von Scott Brick', $table);
+        self::assertStringNotContainsString('narrated by Scott Brick', $table);
+        self::assertStringContainsString('Kapitel', $table);
+        self::assertStringContainsString('Dauer', $table);
+        self::assertStringNotContainsString('Chapter', $table);
+
+        self::assertStringContainsString('Keine Kapitel.', $empty);
+        self::assertStringNotContainsString('No chapters.', $empty);
+    }
 }

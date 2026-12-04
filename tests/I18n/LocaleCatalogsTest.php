@@ -84,6 +84,9 @@ final class LocaleCatalogsTest extends TestCase
             // 'EXIF' — international protocol acronym used verbatim by French
             // media software (S-screens-23b; same class as adminmenu.dlna).
             'photo_viewer.exif_header',
+            // 'Album' — spelling-identical loanword in French UI (l'album, n.m.);
+            // the column header mirrors en byte-for-byte (S-screens-23c).
+            'music.col_album',
         ],
         'de' => [
             'adminmenu.dashboard', 'adminmenu.plugins', 'adminmenu.dlna', 'adminmenu.webhooks',
@@ -95,6 +98,9 @@ final class LocaleCatalogsTest extends TestCase
             // 'EXIF' — international protocol acronym used verbatim by German
             // media software (S-screens-23b; same class as adminmenu.dlna).
             'photo_viewer.exif_header',
+            // 'Album' — spelling-identical loanword in German (das Album); the
+            // column header mirrors en byte-for-byte (S-screens-23c).
+            'music.col_album',
         ],
         'it' => [
             'adminmenu.dashboard', 'adminmenu.backup', 'adminmenu.dlna',
@@ -106,6 +112,9 @@ final class LocaleCatalogsTest extends TestCase
             // 'EXIF' — international protocol acronym (dati EXIF), used verbatim
             // by Italian media software (S-screens-23b; adminmenu.dlna class).
             'photo_viewer.exif_header',
+            // 'Album' — spelling-identical loanword in Italian (l'album); the
+            // column header mirrors en byte-for-byte (S-screens-23c).
+            'music.col_album',
         ],
         'pt-br' => [
             'adminmenu.plugins', 'adminmenu.logs', 'adminmenu.backup', 'adminmenu.dlna', 'adminmenu.webhooks',

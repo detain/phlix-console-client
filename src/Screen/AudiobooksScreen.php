@@ -58,7 +58,6 @@ final class AudiobooksScreen implements Breadcrumbed, Themed
     use RowMemoized;
 
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
-    private const HINT = '↑↓  select      ⏎  open      q/Esc  back';
     // Fixed columns; the flex Title column fills whatever is left.
     private const AUTHOR_WIDTH = 24;
     private const NARRATOR_WIDTH = 20;
@@ -127,7 +126,7 @@ final class AudiobooksScreen implements Breadcrumbed, Themed
 
     public function view(): string
     {
-        return Chrome::frame($this->title(), $this->body(), self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame($this->title(), $this->body(), Lang::t('audiobooks.hint'), $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     // ---- fetching ------------------------------------------------------
@@ -148,7 +147,7 @@ final class AudiobooksScreen implements Breadcrumbed, Themed
             fn (AudiobookRange $range): Msg => new AudiobooksRangeLoadedMsg($range->audiobooks, $generation, $end),
             static fn (\Throwable $e): Msg => $e instanceof AuthError
                 ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new AudiobooksFailedMsg('Could not load this library.'),
+                : new AudiobooksFailedMsg(Lang::t('audiobooks.load_failed')),
         ));
     }
 
@@ -269,13 +268,13 @@ final class AudiobooksScreen implements Breadcrumbed, Themed
     private function body(): string
     {
         if (!$this->loaded) {
-            return "\n  Loading audiobooks…";
+            return "\n  " . Lang::t('audiobooks.loading');
         }
         if ($this->error !== null) {
             return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme());
         }
         if ($this->audiobooks === []) {
-            return "\n  No audiobooks in this library.";
+            return "\n  " . Lang::t('audiobooks.no_audiobooks');
         }
 
         $vRows = $this->viewportRows();
@@ -316,10 +315,10 @@ final class AudiobooksScreen implements Breadcrumbed, Themed
         }
 
         return Table::render([
-            ['title' => 'Title', 'width' => 0],
-            ['title' => 'Author', 'width' => self::AUTHOR_WIDTH],
-            ['title' => 'Narrator', 'width' => self::NARRATOR_WIDTH],
-            ['title' => 'Duration', 'width' => self::DURATION_WIDTH, 'align' => 'right'],
+            ['title' => Lang::t('audiobooks.col_title'), 'width' => 0],
+            ['title' => Lang::t('audiobooks.col_author'), 'width' => self::AUTHOR_WIDTH],
+            ['title' => Lang::t('audiobooks.col_narrator'), 'width' => self::NARRATOR_WIDTH],
+            ['title' => Lang::t('audiobooks.col_duration'), 'width' => self::DURATION_WIDTH, 'align' => 'right'],
         ], $rows, $relativeSelected, $this->cols - 4, $vRows);
     }
 
@@ -352,7 +351,7 @@ final class AudiobooksScreen implements Breadcrumbed, Themed
     /** The library name when known, else a generic "Audiobooks" fallback. */
     private function title(): string
     {
-        return $this->name !== '' ? $this->name : 'Audiobooks';
+        return $this->name !== '' ? $this->name : Lang::t('audiobooks.title');
     }
 
     // ---- immutable copies (clone-mutate) -------------------------------

@@ -49,16 +49,12 @@ final class MusicScreen implements Breadcrumbed, Themed, Loadable, Shimmering
     use ResizesTo;
 
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
-    private const HINT = '↑↓  select      ⏎  open      q/Esc  back';
-    /** Failed-load hint: names only keys the error state arms [CON-44]. */
-    private const ERROR_HINT = 'r  retry      q/Esc  back';
     // Fixed columns; the flex Album column fills whatever is left.
     private const ARTIST_WIDTH = 22;
     private const YEAR_WIDTH = 6;
     private const TRACKS_WIDTH = 7;
     private const PAGE_LIMIT = 100;
     private const OVERSCAN = 5;
-    private const LOAD_MORE_FAILED = "Could not load more albums.";
 
     /**
      * Sparse array of loaded albums, keyed by absolute index in the full result set.
@@ -127,7 +123,7 @@ final class MusicScreen implements Breadcrumbed, Themed, Loadable, Shimmering
 
     public function view(): string
     {
-        return Chrome::frame('Music', $this->body(), $this->hint(), $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame(Lang::t('music.title'), $this->body(), $this->hint(), $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     /**
@@ -139,16 +135,16 @@ final class MusicScreen implements Breadcrumbed, Themed, Loadable, Shimmering
     private function hint(): string
     {
         if ($this->error !== null) {
-            return self::ERROR_HINT;
+            return Lang::t('music.error_hint');
         }
 
         $count = $this->total > 0 ? $this->total : count($this->albums);
-        $hint = self::HINT . Table::positionIndicator($count, $this->selected);
+        $hint = Lang::t('music.hint') . Table::positionIndicator($count, $this->selected);
 
         if ($this->partialError !== null) {
             // Load-more failed over the kept table: the reason rides the hint
             // line (Chrome::fitHint already width-manages it) [screens-020].
-            $hint .= '   ·   ' . $this->partialError . ($this->retryWindow !== null ? ' — press r to retry' : '');
+            $hint .= '   ·   ' . $this->partialError . ($this->retryWindow !== null ? Lang::t('music.retry_note') : '');
         }
 
         return $hint;
@@ -304,7 +300,7 @@ final class MusicScreen implements Breadcrumbed, Themed, Loadable, Shimmering
             static fn (MusicRange $range): Msg => new MusicRangeLoadedMsg($range, $generation),
             static fn (\Throwable $e): Msg => $e instanceof AuthError
                 ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new MusicFailedMsg(self::LOAD_MORE_FAILED),
+                : new MusicFailedMsg(Lang::t('music.load_more_failed')),
         ));
     }
 
@@ -358,13 +354,13 @@ final class MusicScreen implements Breadcrumbed, Themed, Loadable, Shimmering
         if (!$this->loaded) {
             // M-CONSOLE-76: a live shimmer skeleton (the App's gated tick drives
             // it while isLoading() holds), not a static line that reads like a freeze.
-            return "\n  Loading music…\n\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 3), $this->shimmerPhase(), $this->theme());
+            return "\n  " . Lang::t('music.loading') . "\n\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 3), $this->shimmerPhase(), $this->theme());
         }
         if ($this->error !== null) {
             return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme());
         }
         if ($this->albums === [] && $this->total === 0) {
-            return "\n  No albums in this library.";
+            return "\n  " . Lang::t('music.no_albums');
         }
 
         $vRows = $this->viewportRows();
@@ -391,10 +387,10 @@ final class MusicScreen implements Breadcrumbed, Themed, Loadable, Shimmering
         $relativeSelected = $this->selected - $start;
 
         return Table::render([
-            ['title' => 'Album', 'width' => 0],
-            ['title' => 'Artist', 'width' => self::ARTIST_WIDTH],
-            ['title' => 'Year', 'width' => self::YEAR_WIDTH, 'align' => 'right'],
-            ['title' => 'Tracks', 'width' => self::TRACKS_WIDTH, 'align' => 'right'],
+            ['title' => Lang::t('music.col_album'), 'width' => 0],
+            ['title' => Lang::t('music.col_artist'), 'width' => self::ARTIST_WIDTH],
+            ['title' => Lang::t('music.col_year'), 'width' => self::YEAR_WIDTH, 'align' => 'right'],
+            ['title' => Lang::t('music.col_tracks'), 'width' => self::TRACKS_WIDTH, 'align' => 'right'],
         ], $rows, $relativeSelected, $this->cols - 4, $vRows);
     }
 
@@ -428,7 +424,7 @@ final class MusicScreen implements Breadcrumbed, Themed, Loadable, Shimmering
 
     public function crumbLabel(): string
     {
-        return 'Music';
+        return Lang::t('music.title');
     }
 
     public function withCrumbs(array $trail): static

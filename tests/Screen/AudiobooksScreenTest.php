@@ -499,4 +499,59 @@ final class AudiobooksScreenTest extends TestCase
         $reloaded->view();
         self::assertSame($before, $reloaded->rowBuildCount(), 'the next frame is silent');
     }
+
+    /**
+     * [S-screens-23c] The display prose resolves through the active locale
+     * catalog: loading/empty sentences, the failure reason (produced through
+     * the real fetchRange path), hint rail, column headers and the generic
+     * fallback title all come from resources/lang (notContains pairs give
+     * each leg mutation teeth).
+     */
+    public function testTheAudiobooksProseResolvesThroughTheActiveLocale(): void
+    {
+        \SugarCraft\Core\I18n\T::setLocale('de');
+
+        $loading = '';
+        $failed = '';
+        $empty = '';
+        $table = '';
+        $untitled = '';
+
+        try {
+            // view() resolves the catalog at call time — render inside the locale window.
+            $loading = $this->screenWith(new FakeTransport())->view();
+
+            $failScreen = $this->screenWith((new FakeTransport())->fail(new \RuntimeException('boom')));
+            [$failedScreen] = $failScreen->update($this->runCmd($failScreen->init()));
+            $failed = $failedScreen->view();
+
+            $emptyScreen = $this->screenWith((new FakeTransport())->json(200, ['audiobooks' => []]), 'lib-ab', 'Listens');
+            [$emptyLoaded] = $emptyScreen->update($this->runCmd($emptyScreen->init()));
+            $empty = $emptyLoaded->view();
+
+            $table = $this->loaded()->view();
+
+            // A nameless library falls back to the catalog word, not a literal.
+            $untitled = $this->screenWith(new FakeTransport(), 'lib-ab', '')->view();
+        } finally {
+            \SugarCraft\Core\I18n\T::setLocale('en');
+        }
+
+        self::assertStringContainsString('Hörbücher werden geladen…', $loading, 'the loading notice is a catalog string');
+        self::assertStringNotContainsString('Loading audiobooks', $loading);
+
+        self::assertStringContainsString('Diese Bibliothek konnte nicht geladen werden.', $failed, 'the producer resolves the failure reason in the active locale');
+        self::assertStringNotContainsString('Could not load this library.', $failed);
+
+        self::assertStringContainsString('Keine Hörbücher in dieser Bibliothek.', $empty);
+        self::assertStringNotContainsString('No audiobooks in this library.', $empty);
+
+        self::assertStringContainsString('↑↓  auswählen      ⏎  öffnen      q/Esc  zurück', $table, 'the hint rail translates select/open/back');
+        self::assertStringContainsString('Sprecher', $table, 'the narrator header is a catalog string');
+        self::assertStringContainsString('Dauer', $table);
+        self::assertStringNotContainsString('Narrator', $table);
+
+        self::assertStringContainsString('Hörbücher', $untitled, 'the generic fallback title comes from the catalog');
+        self::assertStringNotContainsString('Audiobooks', $untitled);
+    }
 }

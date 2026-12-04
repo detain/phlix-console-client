@@ -72,7 +72,6 @@ final class AudiobookDetailScreen implements Breadcrumbed, Themed
     use RowMemoized;
 
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
-    private const HINT = '↑↓  select      ⏎  play      r  resume      space  pause      q/Esc  back';
     private const NUM_WIDTH = 5;
     private const DURATION_WIDTH = 10;
     private const PART_SEPARATOR = '   ·   ';
@@ -135,15 +134,15 @@ final class AudiobookDetailScreen implements Breadcrumbed, Themed
     public function view(): string
     {
         if ($this->error !== null) {
-            return Chrome::frame($this->headerTitle(), "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()), self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+            return Chrome::frame($this->headerTitle(), "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()), Lang::t('audiobook_detail.hint'), $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
         if (!$this->loaded || $this->audiobook === null) {
-            return Chrome::frame($this->headerTitle(), "\n  Loading…", self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+            return Chrome::frame($this->headerTitle(), "\n  " . Lang::t('detail.loading'), Lang::t('audiobook_detail.hint'), $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
         // M-CONSOLE-75: chapter lists are exactly the long windowed tables the
         // tail is for; the tail rides the width-managed hint, not a body row.
-        return Chrome::frame($this->headerTitle(), $this->body($this->audiobook), self::HINT . Table::positionIndicator(count($this->chapters), $this->selected), $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame($this->headerTitle(), $this->body($this->audiobook), Lang::t('audiobook_detail.hint') . Table::positionIndicator(count($this->chapters), $this->selected), $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     // ---- data ----------------------------------------------------------
@@ -154,7 +153,7 @@ final class AudiobookDetailScreen implements Breadcrumbed, Themed
             static fn (Audiobook $audiobook): Msg => new AudiobookLoadedMsg($audiobook),
             static fn (\Throwable $e): Msg => $e instanceof AuthError
                 ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new AudiobookFailedMsg('Could not load this audiobook.'),
+                : new AudiobookFailedMsg(Lang::t('audiobook_detail.load_failed')),
         ));
     }
 
@@ -265,7 +264,7 @@ final class AudiobookDetailScreen implements Breadcrumbed, Themed
         $head .= "\n"; // the blank separating the header from the table
 
         if ($this->chapters === []) {
-            return $head . '  No chapters.';
+            return $head . '  ' . Lang::t('audiobook_detail.no_chapters');
         }
 
         return $head . $this->chapterTable(count($headerLines));
@@ -284,7 +283,7 @@ final class AudiobookDetailScreen implements Breadcrumbed, Themed
 
         $lines = $this->metaLines($book);
         if ($this->resumeMs !== null) {
-            $lines[] = Width::truncate('↺ Resume from ' . self::clock($this->resumeMs) . '  (press r)', $width);
+            $lines[] = Width::truncate(Lang::t('audiobook_detail.resume_from', ['time' => self::clock($this->resumeMs)]), $width);
         }
 
         return $lines;
@@ -303,10 +302,10 @@ final class AudiobookDetailScreen implements Breadcrumbed, Themed
 
         $line1 = [];
         if ($book->author !== null && $book->author !== '') {
-            $line1[] = 'by ' . $book->author;
+            $line1[] = Lang::t('audiobook_detail.by', ['author' => $book->author]);
         }
         if ($book->narrator !== null && $book->narrator !== '') {
-            $line1[] = 'narrated by ' . $book->narrator;
+            $line1[] = Lang::t('audiobook_detail.narrated_by', ['narrator' => $book->narrator]);
         }
         if ($line1 !== []) {
             $lines[] = implode(self::PART_SEPARATOR, $line1);
@@ -354,8 +353,8 @@ final class AudiobookDetailScreen implements Breadcrumbed, Themed
 
         return Table::render([
             ['title' => '#', 'width' => self::NUM_WIDTH, 'align' => 'right'],
-            ['title' => 'Chapter', 'width' => 0],
-            ['title' => 'Duration', 'width' => self::DURATION_WIDTH, 'align' => 'right'],
+            ['title' => Lang::t('audiobook_detail.col_chapter'), 'width' => 0],
+            ['title' => Lang::t('audiobook_detail.col_duration'), 'width' => self::DURATION_WIDTH, 'align' => 'right'],
         ], $rows, $this->selected, $this->cols - 4, $this->viewportRows($headerLineCount));
     }
 

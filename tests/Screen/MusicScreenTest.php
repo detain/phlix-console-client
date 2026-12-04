@@ -6,6 +6,7 @@ namespace Phlix\Console\Tests\Screen;
 
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\Album;
+use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\MusicFailedMsg;
 use Phlix\Console\Msg\MusicRangeLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
@@ -504,5 +505,68 @@ final class MusicScreenTest extends TestCase
         }
 
         return $state['value'];
+    }
+
+    /**
+     * [S-screens-23c] The display prose resolves through the active locale
+     * catalog: title, both hint rails, loading/empty sentences, column
+     * headers and the load-more disclosure come from resources/lang, not
+     * from raw literals (the notContains pairs give each leg mutation teeth).
+     */
+    public function testTheMusicProseResolvesThroughTheActiveLocale(): void
+    {
+        \SugarCraft\Core\I18n\T::setLocale('de');
+
+        $loading = '';
+        $failed = '';
+        $empty = '';
+        $table = '';
+        $partial = '';
+
+        try {
+            // view() resolves the catalog at call time — render inside the locale window.
+            $loading = $this->screenWith(new FakeTransport())->view();
+
+            $failScreen = $this->screenWith((new FakeTransport())->fail(new \RuntimeException('boom')));
+            [$failedScreen] = $failScreen->update($this->runCmd($failScreen->init()));
+            $failed = $failedScreen->view();
+
+            $emptyScreen = $this->screenWith((new FakeTransport())->json(200, ['albums' => []]));
+            [$emptyLoaded] = $emptyScreen->update($this->runCmd($emptyScreen->init()));
+            $empty = $emptyLoaded->view();
+
+            $table = $this->loaded()->view();
+
+            $album = new Album('Abbey Road', 'The Beatles', 1969, 17, []);
+            $armed = $this->screenWith((new FakeTransport())->pending());
+            [$armed] = $armed->update(new MusicRangeLoadedMsg(new MusicRange([0 => $album], 5000), 0));
+            [$armed] = $armed->update(new KeyMsg(KeyType::Down)); // cursor 1 sits outside [0, 0]
+            [$partialScreen] = $armed->update(new MusicFailedMsg(Lang::t('music.load_more_failed')));
+            $partial = $partialScreen->view();
+        } finally {
+            \SugarCraft\Core\I18n\T::setLocale('en');
+        }
+
+        self::assertStringContainsString('Musik wird geladen…', $loading, 'the loading notice is a catalog string');
+        self::assertStringNotContainsString('Loading music', $loading);
+        self::assertStringContainsString('Musik', $loading, 'the frame title comes from the catalog');
+
+        self::assertStringContainsString('Weitere Alben konnten nicht geladen werden.', $failed, 'the producer resolves the failure reason in the active locale');
+        self::assertStringNotContainsString('Could not load more albums.', $failed);
+        self::assertStringContainsString('r  erneut      q/Esc  zurück', $failed, 'the failed-state hint rail is a catalog string');
+        self::assertStringNotContainsString('r  retry', $failed);
+
+        self::assertStringContainsString('Keine Alben in dieser Bibliothek.', $empty);
+        self::assertStringNotContainsString('No albums in this library.', $empty);
+
+        self::assertStringContainsString('↑↓  auswählen      ⏎  öffnen      q/Esc  zurück', $table, 'the hint rail translates select/open/back');
+        self::assertStringContainsString('Künstler', $table);
+        self::assertStringContainsString('Jahr', $table);
+        self::assertStringContainsString('Titel', $table, "the Tracks header is German's spelling-identical catalogue word");
+        self::assertStringNotContainsString('Artist', $table);
+        self::assertStringNotContainsString('Tracks', $table);
+
+        self::assertStringContainsString(' — drücke r für erneuten Versuch', $partial, 'the retry disclosure rides the translated suffix');
+        self::assertStringNotContainsString('press r to retry', $partial);
     }
 }
