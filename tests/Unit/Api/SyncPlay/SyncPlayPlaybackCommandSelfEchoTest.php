@@ -6,7 +6,7 @@ namespace Phlix\Console\Tests\Unit\Api\SyncPlay;
 
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\SyncPlayPlaybackCommand;
-use Phlix\Console\Api\SyncPlay\Messages;
+use Phlix\Shared\Relay\SyncPlayDialect;
 use Phlix\Console\Api\SyncPlay\SyncPlayService;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
@@ -65,7 +65,7 @@ final class SyncPlayPlaybackCommandSelfEchoTest extends TestCase
     private function adoptIdentity(SyncPlayService $service): void
     {
         $this->dispatch($service, [
-            'type' => Messages::TYPE_GROUP_STATE,
+            'type' => SyncPlayDialect::TYPE_GROUP_STATE,
             'your_id' => self::MY_ID,
             'group' => [
                 'host_id' => self::MY_ID,
@@ -89,7 +89,7 @@ final class SyncPlayPlaybackCommandSelfEchoTest extends TestCase
     public function testTheDtoParsesTheSenderIdFromTheWireFrame(): void
     {
         $command = SyncPlayPlaybackCommand::fromArray([
-            'type' => Messages::TYPE_PLAYBACK_PLAY,
+            'type' => SyncPlayDialect::TYPE_PLAYBACK_PLAY,
             'member_id' => self::MY_ID,
             'position' => 5000,
             'server_time' => 1700000000000,
@@ -157,7 +157,7 @@ final class SyncPlayPlaybackCommandSelfEchoTest extends TestCase
         $this->collect($service, $received);
 
         $this->dispatch($service, [
-            'type' => Messages::TYPE_PLAYBACK_PLAY,
+            'type' => SyncPlayDialect::TYPE_PLAYBACK_PLAY,
             'group_id' => 'room-1',
             'member_id' => self::MY_ID,
             'position' => 5000,
@@ -180,7 +180,7 @@ final class SyncPlayPlaybackCommandSelfEchoTest extends TestCase
         $this->collect($service, $received);
 
         $this->dispatch($service, [
-            'type' => Messages::TYPE_PLAYBACK_PLAY,
+            'type' => SyncPlayDialect::TYPE_PLAYBACK_PLAY,
             'group_id' => 'room-1',
             'member_id' => self::PEER_ID,
             'position' => 5000,
@@ -200,7 +200,7 @@ final class SyncPlayPlaybackCommandSelfEchoTest extends TestCase
         $this->collect($service, $received);
 
         $this->dispatch($service, [
-            'type' => Messages::TYPE_PLAYBACK_PAUSE,
+            'type' => SyncPlayDialect::TYPE_PLAYBACK_PAUSE,
             'group_id' => 'room-1',
             'member_id' => self::MY_ID,
             'position' => 5000,
@@ -219,7 +219,7 @@ final class SyncPlayPlaybackCommandSelfEchoTest extends TestCase
         $this->collect($service, $received);
 
         $this->dispatch($service, [
-            'type' => Messages::TYPE_PLAYBACK_SEEK,
+            'type' => SyncPlayDialect::TYPE_PLAYBACK_SEEK,
             'group_id' => 'room-1',
             'member_id' => self::MY_ID,
             'to_position' => 9000,
@@ -242,7 +242,7 @@ final class SyncPlayPlaybackCommandSelfEchoTest extends TestCase
         $this->collect($service, $received);
 
         $this->dispatch($service, [
-            'type' => Messages::TYPE_PLAYBACK_PLAY,
+            'type' => SyncPlayDialect::TYPE_PLAYBACK_PLAY,
             'group_id' => 'room-1',
             'position' => 4000,
             'server_time' => 1700000000000,
@@ -265,7 +265,7 @@ final class SyncPlayPlaybackCommandSelfEchoTest extends TestCase
         // No adoption frame: memberId is still the fabricated console-*
         // placeholder, so a server-stamped id it never equals must apply.
         $this->dispatch($service, [
-            'type' => Messages::TYPE_PLAYBACK_PLAY,
+            'type' => SyncPlayDialect::TYPE_PLAYBACK_PLAY,
             'group_id' => 'room-1',
             'member_id' => self::MY_ID,
             'position' => 6000,

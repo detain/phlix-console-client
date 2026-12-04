@@ -266,7 +266,7 @@ figures themselves are kept verbatim as history.)*
 
 ## Dependencies
 
-- `sugarcraft/*` packages are locked to `dev-master` (`composer.json:23-38,46`)
+- `sugarcraft/*` packages are locked to `dev-master` (`composer.json:24-39,47`)
   — upstream carries no mainline tags (see `docs/dev/dependencies.md`).
 - Dependency drift is detected weekly via `deps.yml` (Monday 06:00 UTC,
   `deps.yml:29-30`).

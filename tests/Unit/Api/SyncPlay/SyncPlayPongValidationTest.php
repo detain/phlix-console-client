@@ -10,7 +10,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Tests\Unit\Api\SyncPlay;
 
 use Phlix\Console\Api\ApiClient;
-use Phlix\Console\Api\SyncPlay\Messages;
+use Phlix\Shared\Relay\SyncPlayDialect;
 use Phlix\Console\Api\SyncPlay\SyncPlayService;
 use Phlix\Console\Api\SyncPlay\TimeSync;
 use Phlix\Console\Tests\Api\FakeClockLoop;
@@ -180,7 +180,11 @@ final class SyncPlayPongValidationTest extends TestCase
         self::assertCount($before + 1, $connection->sent, 'the tick must end by writing exactly one frame');
         $decoded = json_decode((string) $connection->sent[$before], true);
         self::assertIsArray($decoded);
-        self::assertSame(Messages::TYPE_TIME_PING, $decoded['type'] ?? null, 'the written frame must be a time_ping');
+        self::assertSame(
+            SyncPlayDialect::TYPE_TIME_PING,
+            $decoded['type'] ?? null,
+            'the written frame must be a time_ping'
+        );
         self::assertIsInt($decoded['client_time'] ?? null, 'the ping must stamp an integer-ms client_time');
 
         return $decoded['client_time'];
@@ -196,7 +200,7 @@ final class SyncPlayPongValidationTest extends TestCase
         self::assertIsInt($stamp);
 
         $this->dispatch([
-            'type' => Messages::TYPE_TIME_PONG,
+            'type' => SyncPlayDialect::TYPE_TIME_PONG,
             'client_time' => $stamp,
             'server_time' => $stamp + 5000,
         ]);
@@ -263,7 +267,7 @@ final class SyncPlayPongValidationTest extends TestCase
         self::assertIsInt($stamp);
 
         $this->dispatch([
-            'type' => Messages::TYPE_TIME_PONG,
+            'type' => SyncPlayDialect::TYPE_TIME_PONG,
             'client_time' => $stamp + 7,
             'server_time' => $stamp + 5000,
         ]);
@@ -276,7 +280,7 @@ final class SyncPlayPongValidationTest extends TestCase
         );
 
         $this->dispatch([
-            'type' => Messages::TYPE_TIME_PONG,
+            'type' => SyncPlayDialect::TYPE_TIME_PONG,
             'client_time' => $stamp,
             'server_time' => $stamp + 5000,
         ]);
@@ -295,7 +299,7 @@ final class SyncPlayPongValidationTest extends TestCase
         self::assertIsInt($stamp);
 
         $diagnostics = $this->collectDiagnostics(function () use ($stamp): void {
-            $this->dispatch(['type' => Messages::TYPE_TIME_PONG, 'server_time' => $stamp + 40]);
+            $this->dispatch(['type' => SyncPlayDialect::TYPE_TIME_PONG, 'server_time' => $stamp + 40]);
         });
 
         self::assertSame([], $diagnostics, 'an echoless pong must never surface Undefined array key warnings');
@@ -311,7 +315,7 @@ final class SyncPlayPongValidationTest extends TestCase
 
         $nowMs = (int) (microtime(true) * 1000);
         $this->dispatch([
-            'type' => Messages::TYPE_TIME_PONG,
+            'type' => SyncPlayDialect::TYPE_TIME_PONG,
             'client_time' => $nowMs - 40,
             'server_time' => $nowMs - 20,
         ]);
@@ -328,7 +332,7 @@ final class SyncPlayPongValidationTest extends TestCase
         $stamp = $this->firePingTick();
         self::assertIsInt($stamp);
 
-        $this->dispatch(['type' => Messages::TYPE_TIME_PONG, 'client_time' => $stamp]);
+        $this->dispatch(['type' => SyncPlayDialect::TYPE_TIME_PONG, 'client_time' => $stamp]);
 
         self::assertSame(0, $this->timeSync()->getSampleCount(), 'the short pong still feeds nothing');
         self::assertNull($this->outstandingSlot(), 'the matched echo freed the slot despite the missing server leg');
@@ -357,7 +361,7 @@ final class SyncPlayPongValidationTest extends TestCase
             ->setValue($this->service, -1);
 
         $this->dispatch([
-            'type' => Messages::TYPE_TIME_PONG,
+            'type' => SyncPlayDialect::TYPE_TIME_PONG,
             'client_time' => $stamp,
             'server_time' => $stamp + 5000,
         ]);
@@ -381,7 +385,7 @@ final class SyncPlayPongValidationTest extends TestCase
             ->setValue($this->service, $connectionEpoch);
 
         $this->dispatch([
-            'type' => Messages::TYPE_TIME_PONG,
+            'type' => SyncPlayDialect::TYPE_TIME_PONG,
             'client_time' => $stamp,
             'server_time' => $stamp + 5000,
         ]);
@@ -450,7 +454,7 @@ final class SyncPlayPongValidationTest extends TestCase
         $count = 0;
         foreach ($connection->sent as $raw) {
             $decoded = json_decode($raw, true);
-            if (is_array($decoded) && ($decoded['type'] ?? null) === Messages::TYPE_TIME_PING) {
+            if (is_array($decoded) && ($decoded['type'] ?? null) === SyncPlayDialect::TYPE_TIME_PING) {
                 $count++;
             }
         }
@@ -471,7 +475,7 @@ final class SyncPlayPongValidationTest extends TestCase
         // Adopt identity + host truth through the real GROUP_STATE path, then
         // seed one accepted sample through the real round trip.
         $this->dispatch([
-            'type' => Messages::TYPE_GROUP_STATE,
+            'type' => SyncPlayDialect::TYPE_GROUP_STATE,
             'your_id' => 'member_self',
             'group' => [
                 'host_id' => 'member_self',
@@ -502,7 +506,7 @@ final class SyncPlayPongValidationTest extends TestCase
         $stamp = $this->firePingTick();
         self::assertIsInt($stamp, 'the surviving ping timer re-arms rounds on the new socket');
         $this->dispatch([
-            'type' => Messages::TYPE_TIME_PONG,
+            'type' => SyncPlayDialect::TYPE_TIME_PONG,
             'client_time' => $stamp,
             'server_time' => $stamp + 5000,
         ]);

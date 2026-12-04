@@ -11,7 +11,7 @@ namespace Phlix\Console\Tests\Unit\Screen;
 
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\MediaItem;
-use Phlix\Console\Api\SyncPlay\Messages;
+use Phlix\Shared\Relay\SyncPlayDialect;
 use Phlix\Console\Api\SyncPlay\SyncPlayService;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Screen\PlayerScreen;
@@ -68,7 +68,11 @@ final class PlayerScreenSyncPlayTeardownTest extends TestCase
 
         self::assertFalse($harness['service']->isInRoom(), 'exiting the screen leaves the group');
         $leave = json_decode((string) ($socket->sent[1] ?? ''), true);
-        self::assertSame(Messages::TYPE_GROUP_LEAVE, $leave['type'] ?? null, 'the goodbye rides the live socket');
+        self::assertSame(
+            SyncPlayDialect::TYPE_GROUP_LEAVE,
+            $leave['type'] ?? null,
+            'the goodbye rides the live socket'
+        );
         self::assertSame('sp_cca927fbf4ba11f9', $leave['group_id'] ?? null);
         self::assertSame(0, $harness['clock']->pendingOneShotCount(), 'no reconnect rung survives the exit');
         self::assertSame([], $harness['clock']->pendingPeriodics, 'the ping timer returns to baseline');
@@ -131,7 +135,7 @@ final class PlayerScreenSyncPlayTeardownTest extends TestCase
 
         self::assertFalse($harness['service']->isInRoom(), 'the leave control dispatches the goodbye');
         $leave = json_decode((string) ($socket->sent[1] ?? ''), true);
-        self::assertSame(Messages::TYPE_GROUP_LEAVE, $leave['type'] ?? null);
+        self::assertSame(SyncPlayDialect::TYPE_GROUP_LEAVE, $leave['type'] ?? null);
         self::assertNull($after->syncPlayRoomName(), 'the overlay mirror clears on the live model');
         self::assertSame(0, $after->syncPlayMemberCount());
         self::assertSame(Lang::t('syncplay.status_not_in_group'), $after->syncPlayStatus());

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Tests\Unit\Api\SyncPlay;
 
 use Phlix\Console\Api\ApiClient;
-use Phlix\Console\Api\SyncPlay\Messages;
+use Phlix\Shared\Relay\SyncPlayDialect;
 use Phlix\Console\Api\SyncPlay\SyncPlayService;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
@@ -53,7 +53,7 @@ final class SyncPlayYourIdAdoptionTest extends TestCase
     private function groupState(string $hostId, array $extra = []): array
     {
         return [
-            'type' => Messages::TYPE_GROUP_STATE,
+            'type' => SyncPlayDialect::TYPE_GROUP_STATE,
             'group' => $extra + [
                 'host_id' => $hostId,
                 'members' => [
@@ -175,14 +175,14 @@ final class SyncPlayYourIdAdoptionTest extends TestCase
         // Election lands on me: with the fabricated placeholder this stayed
         // permanently false — the dead-host half of the finding.
         $this->dispatch($service, [
-            'type' => Messages::TYPE_HOST_ELECT,
+            'type' => SyncPlayDialect::TYPE_HOST_ELECT,
             'elected_id' => self::SERVER_ID,
             'elected_by' => $hostElsewhere,
         ]);
         self::assertTrue($service->isHost(), 'HOST_ELECT for the adopted identity must make me host');
 
         $this->dispatch($service, [
-            'type' => Messages::TYPE_HOST_ELECT,
+            'type' => SyncPlayDialect::TYPE_HOST_ELECT,
             'elected_id' => $hostElsewhere,
             'elected_by' => self::SERVER_ID,
         ]);

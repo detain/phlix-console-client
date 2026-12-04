@@ -11,7 +11,7 @@ namespace Phlix\Console\Tests\Unit\Api\SyncPlay;
 
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\SyncPlayPlaybackCommand;
-use Phlix\Console\Api\SyncPlay\Messages;
+use Phlix\Shared\Relay\SyncPlayDialect;
 use Phlix\Console\Api\SyncPlay\SyncPlayService;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
@@ -107,9 +107,9 @@ final class SyncPlayPlaybackCommandDefaultArmTest extends TestCase
         $this->collect($service, $received);
 
         $trio = [
-            Messages::TYPE_PLAYBACK_PLAY,
-            Messages::TYPE_PLAYBACK_PAUSE,
-            Messages::TYPE_PLAYBACK_SEEK,
+            SyncPlayDialect::TYPE_PLAYBACK_PLAY,
+            SyncPlayDialect::TYPE_PLAYBACK_PAUSE,
+            SyncPlayDialect::TYPE_PLAYBACK_SEEK,
         ];
         foreach ($trio as $frameType) {
             $this->dispatch($service, [

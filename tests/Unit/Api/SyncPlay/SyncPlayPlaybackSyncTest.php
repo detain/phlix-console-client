@@ -11,7 +11,7 @@ namespace Phlix\Console\Tests\Unit\Api\SyncPlay;
 
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\SyncPlay\Framing;
-use Phlix\Console\Api\SyncPlay\Messages;
+use Phlix\Shared\Relay\SyncPlayDialect;
 use Phlix\Console\Api\SyncPlay\SyncPlayService;
 use Phlix\Console\Tests\Api\FakeClockLoop;
 use Phlix\Console\Tests\Api\FakeTransport;
@@ -149,7 +149,7 @@ final class SyncPlayPlaybackSyncTest extends TestCase
         $this->service->joinRoom(self::GROUP)->then(null, static fn (): null => null);
 
         $this->dispatch([
-            'type' => Messages::TYPE_GROUP_STATE,
+            'type' => SyncPlayDialect::TYPE_GROUP_STATE,
             'your_id' => self::SELF_ID,
             'group' => [
                 'host_id' => 'member_host',
@@ -177,7 +177,7 @@ final class SyncPlayPlaybackSyncTest extends TestCase
         $frames = [];
         foreach ($this->connection->sent as $raw) {
             $decoded = json_decode($raw, true);
-            if (is_array($decoded) && ($decoded['type'] ?? null) === Messages::TYPE_PLAYBACK_SYNC) {
+            if (is_array($decoded) && ($decoded['type'] ?? null) === SyncPlayDialect::TYPE_PLAYBACK_SYNC) {
                 $frames[] = $decoded;
             }
         }
@@ -226,12 +226,16 @@ final class SyncPlayPlaybackSyncTest extends TestCase
         $this->assertCount($before + 1, $this->connection->sent, 'the tick must write exactly one ping frame');
         $decoded = json_decode((string) $this->connection->sent[$before], true);
         $this->assertIsArray($decoded);
-        $this->assertSame(Messages::TYPE_TIME_PING, $decoded['type'] ?? null, 'the written frame must be a time_ping');
+        $this->assertSame(
+            SyncPlayDialect::TYPE_TIME_PING,
+            $decoded['type'] ?? null,
+            'the written frame must be a time_ping'
+        );
         $this->assertIsInt($decoded['client_time'] ?? null, 'the ping must stamp an integer-ms client_time');
 
         $stamp = $decoded['client_time'];
         $this->dispatch([
-            'type' => Messages::TYPE_TIME_PONG,
+            'type' => SyncPlayDialect::TYPE_TIME_PONG,
             'client_time' => $stamp,
             'server_time' => $stamp + 20,
         ]);
@@ -247,7 +251,7 @@ final class SyncPlayPlaybackSyncTest extends TestCase
      */
     private function playbackSyncFrame(array $fields, ?array $nudge = null): array
     {
-        $frame = array_merge(['type' => Messages::TYPE_PLAYBACK_SYNC], $fields);
+        $frame = array_merge(['type' => SyncPlayDialect::TYPE_PLAYBACK_SYNC], $fields);
         if ($nudge !== null) {
             $frame['nudge'] = $nudge;
         }
@@ -264,8 +268,8 @@ final class SyncPlayPlaybackSyncTest extends TestCase
         $source = (string) file_get_contents(\dirname(__DIR__, 4) . '/src/Api/SyncPlay/SyncPlayService.php');
 
         self::assertGreaterThanOrEqual(1, substr_count($source, 'TYPE_PLAYBACK_SYNC'), 'the S416-registered vocabulary must gain real senders/consumers in the service');
-        self::assertStringContainsString('Framing::frame(Messages::TYPE_PLAYBACK_SYNC', $source, 'the report leg frames the type outbound');
-        self::assertStringContainsString('case Messages::TYPE_PLAYBACK_SYNC:', $source, 'the consume leg dispatches the type inbound');
+        self::assertStringContainsString('Framing::frame(SyncPlayDialect::TYPE_PLAYBACK_SYNC', $source, 'the report leg frames the type outbound');
+        self::assertStringContainsString('case SyncPlayDialect::TYPE_PLAYBACK_SYNC:', $source, 'the consume leg dispatches the type inbound');
     }
 
     // ------------------------------------------------------------------
@@ -477,7 +481,7 @@ final class SyncPlayPlaybackSyncTest extends TestCase
 
         // INF/NAN cannot ride json_encode; send the wire form a hostile peer
         // could: a raw string number that is not finite.
-        $raw = '{"type":"' . Messages::TYPE_PLAYBACK_SYNC . '","group":{},"nudge":{"suggested_rate":1e999}}';
+        $raw = '{"type":"' . SyncPlayDialect::TYPE_PLAYBACK_SYNC . '","group":{},"nudge":{"suggested_rate":1e999}}';
         (new \ReflectionMethod($this->service, 'handleMessage'))->invoke($this->service, $raw);
         self::assertSame(1.07, $this->service->getPlaybackRate(), 'a non-finite rate is dropped as fabricated, rate unchanged');
 
@@ -578,7 +582,7 @@ final class SyncPlayPlaybackSyncTest extends TestCase
 
     public function testFramingEncodesTheReportWithProtocolVersionEnvelope(): void
     {
-        $raw = Framing::frame(Messages::TYPE_PLAYBACK_SYNC, [
+        $raw = Framing::frame(SyncPlayDialect::TYPE_PLAYBACK_SYNC, [
             'group_id' => self::GROUP,
             'member_id' => self::SELF_ID,
             'position' => 123450,
@@ -587,8 +591,8 @@ final class SyncPlayPlaybackSyncTest extends TestCase
         $decoded = json_decode((string) $raw, true);
 
         self::assertIsArray($decoded);
-        self::assertSame(Messages::TYPE_PLAYBACK_SYNC, $decoded['type']);
-        self::assertSame(Messages::PROTOCOL_VERSION, $decoded['protocol_version'], 'the report rides the SAME versioned envelope as every other console frame (S426 seam)');
+        self::assertSame(SyncPlayDialect::TYPE_PLAYBACK_SYNC, $decoded['type']);
+        self::assertSame(Framing::PROTOCOL_VERSION, $decoded['protocol_version'], 'the report rides the SAME versioned envelope as every other console frame (S426 seam)');
         self::assertArrayNotHasKey('server_time', $decoded);
     }
 }

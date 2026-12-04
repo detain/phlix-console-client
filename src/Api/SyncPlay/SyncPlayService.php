@@ -17,6 +17,7 @@ use Phlix\Console\Api\Dto\SyncPlayUser;
 use Phlix\Console\Api\Dto\Coerce;
 use Phlix\Console\I18n\ExceptionSentences;
 use Phlix\Console\I18n\Lang;
+use Phlix\Shared\Relay\SyncPlayDialect;
 use React\EventLoop\LoopInterface;
 use React\EventLoop\TimerInterface;
 use React\Promise\Deferred;
@@ -620,7 +621,7 @@ final class SyncPlayService
             $fields['server_time'] = $this->timeSync->getSynchronizedTime();
         }
 
-        $message = Framing::frame(Messages::TYPE_PLAYBACK_SYNC, $fields);
+        $message = Framing::frame(SyncPlayDialect::TYPE_PLAYBACK_SYNC, $fields);
 
         return $this->wsConnection?->send($message) === true;
     }
@@ -913,7 +914,7 @@ final class SyncPlayService
         // Send leave message if connected
         $leftOverSocket = false;
         if ($this->connected && $this->wsConnection !== null) {
-            $leaveMessage = Framing::frame(Messages::TYPE_GROUP_LEAVE, [
+            $leaveMessage = Framing::frame(SyncPlayDialect::TYPE_GROUP_LEAVE, [
                 'group_id' => $roomId,
                 'member_id' => $this->memberId ?? '',
             ]);
@@ -992,7 +993,7 @@ final class SyncPlayService
 
         $serverTime = $this->timeSync->getSynchronizedTime();
 
-        $message = Framing::frame(Messages::TYPE_PLAYBACK_PLAY, [
+        $message = Framing::frame(SyncPlayDialect::TYPE_PLAYBACK_PLAY, [
             'group_id' => $this->session->roomId ?? '',
             'member_id' => $this->memberId ?? '',
             'position' => $position,
@@ -1023,7 +1024,7 @@ final class SyncPlayService
 
         $serverTime = $this->timeSync->getSynchronizedTime();
 
-        $message = Framing::frame(Messages::TYPE_PLAYBACK_PAUSE, [
+        $message = Framing::frame(SyncPlayDialect::TYPE_PLAYBACK_PAUSE, [
             'group_id' => $this->session->roomId ?? '',
             'member_id' => $this->memberId ?? '',
             'position' => $position,
@@ -1055,7 +1056,7 @@ final class SyncPlayService
 
         $serverTime = $this->timeSync->getSynchronizedTime();
 
-        $message = Framing::frame(Messages::TYPE_PLAYBACK_SEEK, [
+        $message = Framing::frame(SyncPlayDialect::TYPE_PLAYBACK_SEEK, [
             'group_id' => $this->session->roomId ?? '',
             'member_id' => $this->memberId ?? '',
             'from_position' => $fromPosition,
@@ -1166,7 +1167,7 @@ final class SyncPlayService
                 $joinPayload['password'] = $this->groupPassword;
             }
 
-            $joinMessage = Framing::frame(Messages::TYPE_GROUP_JOIN, $joinPayload);
+            $joinMessage = Framing::frame(SyncPlayDialect::TYPE_GROUP_JOIN, $joinPayload);
 
             $this->wsConnection?->send($joinMessage);
             $deferred->resolve($session);
@@ -1600,54 +1601,54 @@ final class SyncPlayService
         $type = $message['type'] ?? '';
 
         switch ($type) {
-            case Messages::TYPE_GROUP_STATE:
+            case SyncPlayDialect::TYPE_GROUP_STATE:
                 $this->handleGroupState($message);
                 break;
 
-            case Messages::TYPE_TIME_PONG:
+            case SyncPlayDialect::TYPE_TIME_PONG:
                 $this->handleTimePong($message);
                 break;
 
-            case Messages::TYPE_TIME_SYNC:
+            case SyncPlayDialect::TYPE_TIME_SYNC:
                 $this->handleTimeSync($message);
                 break;
 
-            case Messages::TYPE_PLAYBACK_PLAY:
-            case Messages::TYPE_PLAYBACK_PAUSE:
-            case Messages::TYPE_PLAYBACK_SEEK:
+            case SyncPlayDialect::TYPE_PLAYBACK_PLAY:
+            case SyncPlayDialect::TYPE_PLAYBACK_PAUSE:
+            case SyncPlayDialect::TYPE_PLAYBACK_SEEK:
                 $this->handlePlaybackCommand($message);
                 break;
 
-            case Messages::TYPE_ERROR:
-            case Messages::LEGACY_TYPE_ERROR:
+            case SyncPlayDialect::TYPE_ERROR:
+            case Framing::LEGACY_TYPE_ERROR:
                 $this->handleError($message);
                 break;
 
-            case Messages::TYPE_INFO:
+            case SyncPlayDialect::TYPE_INFO:
                 $this->handleInfo($message);
                 break;
 
-            case Messages::TYPE_HOST_ELECT:
+            case SyncPlayDialect::TYPE_HOST_ELECT:
                 $this->handleHostElect($message);
                 break;
 
-            case Messages::TYPE_PLAYBACK_SYNC:
+            case SyncPlayDialect::TYPE_PLAYBACK_SYNC:
                 $this->handlePlaybackSync($message);
                 break;
 
-            case Messages::TYPE_PLAYBACK_QUEUE:
+            case SyncPlayDialect::TYPE_PLAYBACK_QUEUE:
                 $this->handlePlaybackQueue($message);
                 break;
 
-            case Messages::TYPE_CHAT_MESSAGE:
+            case SyncPlayDialect::TYPE_CHAT_MESSAGE:
                 $this->handleChatMessage($message);
                 break;
 
-            case Messages::TYPE_CHAT_TYPING:
+            case SyncPlayDialect::TYPE_CHAT_TYPING:
                 $this->handleChatTyping($message);
                 break;
 
-            case Messages::TYPE_GROUP_LIST:
+            case SyncPlayDialect::TYPE_GROUP_LIST:
                 $this->handleGroupList($message);
                 break;
 
@@ -1655,7 +1656,7 @@ final class SyncPlayService
                 // The envelope gate (SPEC §2, S-console-once-31) guarantees
                 // a string type but deliberately owns no vocabulary — that is
                 // the dispatcher's domain. Any type reaching no arm above
-                // (a future server feature, or a declared-in-Messages type
+                // (a future server feature, or a declared-in-dialect type
                 // this client never grew a handler for: host_transfer/
                 // group_create/group_join/group_leave...) is dropped,
                 // never silently (S-playback-02): one line per frame names
@@ -2050,9 +2051,9 @@ final class SyncPlayService
         // casts blind mixed into a log line).
         $rawType = $message['type'] ?? null;
         $type = match ($rawType) {
-            Messages::TYPE_PLAYBACK_PLAY => 'play',
-            Messages::TYPE_PLAYBACK_PAUSE => 'pause',
-            Messages::TYPE_PLAYBACK_SEEK => 'seek',
+            SyncPlayDialect::TYPE_PLAYBACK_PLAY => 'play',
+            SyncPlayDialect::TYPE_PLAYBACK_PAUSE => 'pause',
+            SyncPlayDialect::TYPE_PLAYBACK_SEEK => 'seek',
             default => null,
         };
 
@@ -2086,7 +2087,7 @@ final class SyncPlayService
      * Handle an error frame.
      *
      * Per SPEC.md read-order doctrine, server `syncplay_error` frames carry
-     * `error_code` (via Messages::error()) while legacy sendError() frames
+     * `error_code` (via the server-side Messages::error()) while legacy sendError() frames
      * carry `code` — so `error_code` wins, `code` is the fallback. An empty
      * string is passed when no text is present so the presentation layer can
      * localize the generic fallback.
@@ -2476,7 +2477,7 @@ final class SyncPlayService
         $this->lastPingSendTime = $this->timeSync->stampPing();
         $this->pingEpoch = $this->connectionEpoch;
 
-        $pingMessage = Framing::frame(Messages::TYPE_TIME_PING, [
+        $pingMessage = Framing::frame(SyncPlayDialect::TYPE_TIME_PING, [
             'client_time' => $this->lastPingSendTime,
         ]);
 

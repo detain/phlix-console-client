@@ -7,7 +7,7 @@ namespace Phlix\Console\Tests\Unit\Api\SyncPlay;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\SyncPlaySession;
 use Phlix\Console\Api\SyncPlay\Framing;
-use Phlix\Console\Api\SyncPlay\Messages;
+use Phlix\Shared\Relay\SyncPlayDialect;
 use Phlix\Console\Api\SyncPlay\SyncPlayService;
 use Phlix\Console\Tests\Api\FakeClockLoop;
 use Phlix\Console\Tests\Api\FakeTransport;
@@ -166,7 +166,7 @@ final class SyncPlayAccessVocabularyWireTest extends TestCase
         $onConnect($connection);
 
         $join = (array) json_decode($connection->sent[0] ?? '', true, 512, JSON_THROW_ON_ERROR);
-        self::assertSame(Messages::TYPE_GROUP_JOIN, $join['type'] ?? null);
+        self::assertSame(SyncPlayDialect::TYPE_GROUP_JOIN, $join['type'] ?? null);
         self::assertSame('secret-pass', $join['password'] ?? null, 'the creator of a locked group must present the password on the socket join too');
     }
 
@@ -190,7 +190,7 @@ final class SyncPlayAccessVocabularyWireTest extends TestCase
         $onConnect($connection);
 
         $join = Framing::decode((string) ($connection->sent[0] ?? ''));
-        self::assertSame(Messages::TYPE_GROUP_JOIN, $join['type'] ?? null);
+        self::assertSame(SyncPlayDialect::TYPE_GROUP_JOIN, $join['type'] ?? null);
         self::assertSame(self::GROUP_ID, $join['group_id'] ?? null);
         self::assertSame('secret-pass', $join['password'] ?? null, 'a password-gated group must present the legacy plaintext password the server gate admits');
     }
@@ -213,7 +213,7 @@ final class SyncPlayAccessVocabularyWireTest extends TestCase
         $onConnect($connection);
 
         $join = Framing::decode((string) ($connection->sent[0] ?? ''));
-        self::assertSame(Messages::TYPE_GROUP_JOIN, $join['type'] ?? null);
+        self::assertSame(SyncPlayDialect::TYPE_GROUP_JOIN, $join['type'] ?? null);
         self::assertArrayNotHasKey('password', $join, 'an open join must not invent an empty credential — the server gate reads a present-but-malformed value as a refusal');
     }
 
@@ -256,7 +256,7 @@ final class SyncPlayAccessVocabularyWireTest extends TestCase
         $onConnect($second);
 
         $rejoin = Framing::decode((string) ($second->sent[0] ?? ''));
-        self::assertSame(Messages::TYPE_GROUP_JOIN, $rejoin['type'] ?? null, 'the first frame on a reconnected socket is the join again');
+        self::assertSame(SyncPlayDialect::TYPE_GROUP_JOIN, $rejoin['type'] ?? null, 'the first frame on a reconnected socket is the join again');
         self::assertSame(
             'secret-pass',
             $rejoin['password'] ?? null,
@@ -296,7 +296,7 @@ final class SyncPlayAccessVocabularyWireTest extends TestCase
 
         self::assertGreaterThanOrEqual(3, count($connection->sent));
         $rejoin = Framing::decode((string) $connection->sent[count($connection->sent) - 1]);
-        self::assertSame(Messages::TYPE_GROUP_JOIN, $rejoin['type'] ?? null);
+        self::assertSame(SyncPlayDialect::TYPE_GROUP_JOIN, $rejoin['type'] ?? null);
         self::assertArrayNotHasKey('password', $rejoin, 'the hold is room-scoped: leaving clears it, a later open join carries no credential');
     }
 
@@ -359,7 +359,7 @@ final class SyncPlayAccessVocabularyWireTest extends TestCase
         $onConnect($second);
 
         $rejoin = Framing::decode((string) ($second->sent[0] ?? ''));
-        self::assertSame(Messages::TYPE_GROUP_JOIN, $rejoin['type'] ?? null);
+        self::assertSame(SyncPlayDialect::TYPE_GROUP_JOIN, $rejoin['type'] ?? null);
         self::assertSame(
             'pwA',
             $rejoin['password'] ?? null,
@@ -422,7 +422,7 @@ final class SyncPlayAccessVocabularyWireTest extends TestCase
         $onConnect($second);
 
         $rejoin = Framing::decode((string) ($second->sent[0] ?? ''));
-        self::assertSame(Messages::TYPE_GROUP_JOIN, $rejoin['type'] ?? null);
+        self::assertSame(SyncPlayDialect::TYPE_GROUP_JOIN, $rejoin['type'] ?? null);
         self::assertSame(
             'pwA',
             $rejoin['password'] ?? null,

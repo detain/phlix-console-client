@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Tests\Unit\Api\SyncPlay;
 
 use Phlix\Console\Api\ApiClient;
-use Phlix\Console\Api\SyncPlay\Messages;
+use Phlix\Shared\Relay\SyncPlayDialect;
 use Phlix\Console\Api\SyncPlay\SyncPlayService;
 use Phlix\Console\Api\SyncPlay\WorkermanEventBridge;
 use Phlix\Console\Config\TokenBundle;
@@ -128,13 +128,13 @@ final class SyncPlayBearerCarrierHandshakeTest extends TestCase
             // receiving it here proves the vendor client accepted the response.
             $joinPayload = $this->readClientFrame($client);
             $join = json_decode($joinPayload, true, 512, JSON_THROW_ON_ERROR);
-            $this->assertSame(Messages::TYPE_GROUP_JOIN, $join['type'] ?? null, 'first post-101 frame must be the buffered join');
+            $this->assertSame(SyncPlayDialect::TYPE_GROUP_JOIN, $join['type'] ?? null, 'first post-101 frame must be the buffered join');
             $this->assertSame(self::GROUP_ID, $join['group_id'] ?? null);
             $this->assertSame($memberId, $join['member_id'] ?? null);
 
             // --- child-side sentinel: production message path over the socket
             $state = json_encode([
-                'type' => Messages::TYPE_GROUP_STATE,
+                'type' => SyncPlayDialect::TYPE_GROUP_STATE,
                 'group' => [
                     'group_id' => self::GROUP_ID,
                     'host_id' => $memberId,

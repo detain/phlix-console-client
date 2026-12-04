@@ -6,7 +6,7 @@ namespace Phlix\Console\Tests\Unit\Api\SyncPlay;
 
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\SyncPlay\Framing;
-use Phlix\Console\Api\SyncPlay\Messages;
+use Phlix\Shared\Relay\SyncPlayDialect;
 use Phlix\Console\Api\SyncPlay\SyncPlayControlResult;
 use Phlix\Console\Api\SyncPlay\SyncPlayService;
 use Phlix\Console\I18n\Lang;
@@ -75,7 +75,7 @@ final class SyncPlayHostGateRefusalTest extends TestCase
     private function groupState(string $hostId, array $extra = []): array
     {
         return [
-            'type' => Messages::TYPE_GROUP_STATE,
+            'type' => SyncPlayDialect::TYPE_GROUP_STATE,
             'group' => $extra + [
                 'host_id' => $hostId,
                 'members' => [
@@ -158,7 +158,7 @@ final class SyncPlayHostGateRefusalTest extends TestCase
     {
         $onMessage = $connection->onMessage;
         self::assertIsCallable($onMessage);
-        $onMessage($connection, Framing::frame(Messages::TYPE_GROUP_STATE, [
+        $onMessage($connection, Framing::frame(SyncPlayDialect::TYPE_GROUP_STATE, [
             'group' => [
                 'host_id' => 'member_host',
                 'members' => [
@@ -235,7 +235,7 @@ final class SyncPlayHostGateRefusalTest extends TestCase
         self::assertCount($before + 1, $harness['connection']->sent, 'the host command reaches the wire exactly once');
 
         $frame = json_decode($harness['connection']->sent[$before], true);
-        self::assertSame(Messages::TYPE_PLAYBACK_PLAY, $frame['type'] ?? null);
+        self::assertSame(SyncPlayDialect::TYPE_PLAYBACK_PLAY, $frame['type'] ?? null);
         self::assertSame('member_host', $frame['member_id'] ?? null, 'outbound stamps carry the adopted identity');
         self::assertSame(self::ROOM_ID, $frame['group_id'] ?? null);
         self::assertSame(9000, $frame['position'] ?? null);
@@ -249,13 +249,13 @@ final class SyncPlayHostGateRefusalTest extends TestCase
 
         self::assertSame(SyncPlayControlResult::SENT, $harness['service']->sendPause(500));
         $pause = json_decode(end($connection->sent), true);
-        self::assertSame(Messages::TYPE_PLAYBACK_PAUSE, $pause['type'] ?? null);
+        self::assertSame(SyncPlayDialect::TYPE_PLAYBACK_PAUSE, $pause['type'] ?? null);
         self::assertSame(500, $pause['position'] ?? null);
         self::assertSame('member_host', $pause['member_id'] ?? null);
 
         self::assertSame(SyncPlayControlResult::SENT, $harness['service']->sendSeek(100, 200));
         $seek = json_decode(end($connection->sent), true);
-        self::assertSame(Messages::TYPE_PLAYBACK_SEEK, $seek['type'] ?? null);
+        self::assertSame(SyncPlayDialect::TYPE_PLAYBACK_SEEK, $seek['type'] ?? null);
         self::assertSame(100, $seek['from_position'] ?? null);
         self::assertSame(200, $seek['to_position'] ?? null);
     }
@@ -294,7 +294,7 @@ final class SyncPlayHostGateRefusalTest extends TestCase
         });
 
         $this->dispatch($service, [
-            'type' => Messages::TYPE_HOST_ELECT,
+            'type' => SyncPlayDialect::TYPE_HOST_ELECT,
             'elected_id' => "member\x07-one",
             'elected_by' => 'member_host',
         ]);
@@ -320,7 +320,7 @@ final class SyncPlayHostGateRefusalTest extends TestCase
         self::assertFalse($service->isHost());
 
         $this->dispatch($service, [
-            'type' => Messages::TYPE_HOST_ELECT,
+            'type' => SyncPlayDialect::TYPE_HOST_ELECT,
             'elected_id' => "host\x1b[0m-42",
         ]);
 
@@ -342,7 +342,7 @@ final class SyncPlayHostGateRefusalTest extends TestCase
         });
 
         $this->dispatch($service, [
-            'type' => Messages::TYPE_HOST_ELECT,
+            'type' => SyncPlayDialect::TYPE_HOST_ELECT,
             'elected_id' => 4242,
         ]);
 
@@ -360,8 +360,8 @@ final class SyncPlayHostGateRefusalTest extends TestCase
             $fired++;
         });
 
-        $this->dispatch($service, ['type' => Messages::TYPE_HOST_ELECT, 'elected_by' => 'member_host']);
-        $this->dispatch($service, ['type' => Messages::TYPE_HOST_ELECT, 'elected_id' => null]);
+        $this->dispatch($service, ['type' => SyncPlayDialect::TYPE_HOST_ELECT, 'elected_by' => 'member_host']);
+        $this->dispatch($service, ['type' => SyncPlayDialect::TYPE_HOST_ELECT, 'elected_id' => null]);
 
         self::assertSame(0, $fired, 'no identity, no election event');
     }

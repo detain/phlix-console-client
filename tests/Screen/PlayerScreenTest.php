@@ -12,7 +12,7 @@ use Phlix\Console\Api\Dto\Rendition;
 use Phlix\Console\Api\Dto\TranscodeJob;
 use Phlix\Console\Api\MediaQuery;
 use Phlix\Console\Api\SyncPlay\Framing;
-use Phlix\Console\Api\SyncPlay\Messages;
+use Phlix\Shared\Relay\SyncPlayDialect;
 use Phlix\Console\Api\SyncPlay\SyncPlayService;
 use Phlix\Console\Api\Transport;
 use Phlix\Console\Msg\AudioTracksLoadedMsg;
@@ -3361,7 +3361,7 @@ final class PlayerScreenTest extends TestCase
         if ($asHost) {
             $onMessage = $connection->onMessage;
             self::assertIsCallable($onMessage);
-            $onMessage($connection, Framing::frame(Messages::TYPE_GROUP_STATE, [
+            $onMessage($connection, Framing::frame(SyncPlayDialect::TYPE_GROUP_STATE, [
                 'group' => [
                     'host_id' => 'member_host',
                     'members' => [
@@ -3420,7 +3420,7 @@ final class PlayerScreenTest extends TestCase
         self::assertFalse($paused->isPlaying(), 'the local toggle still happens');
         self::assertCount($before + 1, $connection->sent, 'the host pause emits exactly one frame');
         $frame = $this->lastSentFrame($connection);
-        self::assertSame(Messages::TYPE_PLAYBACK_PAUSE, $frame['type']);
+        self::assertSame(SyncPlayDialect::TYPE_PLAYBACK_PAUSE, $frame['type']);
         self::assertSame(self::SYNCPLAY_ROOM, $frame['group_id']);
         self::assertSame('member_host', $frame['member_id'], 'frames carry the adopted your_id');
         self::assertSame(0, $frame['position'], 'paused at the start: 0 ms');
@@ -3437,7 +3437,7 @@ final class PlayerScreenTest extends TestCase
 
         self::assertTrue($playing->isPlaying());
         $frame = $this->lastSentFrame($connection);
-        self::assertSame(Messages::TYPE_PLAYBACK_PLAY, $frame['type']);
+        self::assertSame(SyncPlayDialect::TYPE_PLAYBACK_PLAY, $frame['type']);
         self::assertSame(0, $frame['position']);
         self::assertGreaterThan(0, $frame['server_time']);
     }
@@ -3477,7 +3477,7 @@ final class PlayerScreenTest extends TestCase
         self::assertSame(10.0, $seeked->position());
         self::assertCount($before + 1, $connection->sent, 'the host seek emits exactly one frame');
         $frame = $this->lastSentFrame($connection);
-        self::assertSame(Messages::TYPE_PLAYBACK_SEEK, $frame['type']);
+        self::assertSame(SyncPlayDialect::TYPE_PLAYBACK_SEEK, $frame['type']);
         self::assertSame(0, $frame['from_position']);
         self::assertSame(10000, $frame['to_position']);
         self::assertGreaterThan(0, $frame['server_time']);
@@ -3494,7 +3494,7 @@ final class PlayerScreenTest extends TestCase
         self::assertSame(0.0, $over->position());
         self::assertCount($before + 1, $connection->sent);
         $frame = $this->lastSentFrame($connection);
-        self::assertSame(Messages::TYPE_PLAYBACK_SEEK, $frame['type']);
+        self::assertSame(SyncPlayDialect::TYPE_PLAYBACK_SEEK, $frame['type']);
         self::assertSame(10000, $frame['from_position']);
         self::assertSame(0, $frame['to_position']);
     }
@@ -3531,7 +3531,7 @@ final class PlayerScreenTest extends TestCase
     {
         $onMessage = $connection->onMessage;
         self::assertIsCallable($onMessage, 'connecting must install the message handler');
-        $onMessage($connection, Framing::frame(Messages::TYPE_GROUP_STATE, ['group' => $group]));
+        $onMessage($connection, Framing::frame(SyncPlayDialect::TYPE_GROUP_STATE, ['group' => $group]));
 
         return $screen->update(new ProgressTickMsg());
     }
@@ -3578,7 +3578,7 @@ final class PlayerScreenTest extends TestCase
         [$paused] = $ready->update(new KeyMsg(KeyType::Space));
         self::assertFalse($paused->isPlaying());
 
-        [$synced] = $this->deliverPlayback($paused, $connection, Messages::TYPE_PLAYBACK_PLAY, [
+        [$synced] = $this->deliverPlayback($paused, $connection, SyncPlayDialect::TYPE_PLAYBACK_PLAY, [
             'group_id' => self::SYNCPLAY_ROOM,
             'member_id' => 'member_other',
             'position' => 30_000,
@@ -3598,7 +3598,7 @@ final class PlayerScreenTest extends TestCase
     {
         [$ready, $connection, $service] = $this->readyInSyncPlayRoom(asHost: false);
 
-        [$paused] = $this->deliverPlayback($ready, $connection, Messages::TYPE_PLAYBACK_PAUSE, [
+        [$paused] = $this->deliverPlayback($ready, $connection, SyncPlayDialect::TYPE_PLAYBACK_PAUSE, [
             'group_id' => self::SYNCPLAY_ROOM,
             'member_id' => 'member_other',
             'position' => 20_000,
@@ -3620,7 +3620,7 @@ final class PlayerScreenTest extends TestCase
         // 5_000 ms in the group's past: the §5 law advances the 25_000 ms
         // anchor by the elapsed span to 30_000 ms — 30.0 s, not 25 s.
         $this->seedSyncOffsetMs($service, 5_000);
-        [$seeked] = $this->deliverPlayback($ready, $connection, Messages::TYPE_PLAYBACK_SEEK, [
+        [$seeked] = $this->deliverPlayback($ready, $connection, SyncPlayDialect::TYPE_PLAYBACK_SEEK, [
             'group_id' => self::SYNCPLAY_ROOM,
             'member_id' => 'member_other',
             'to_position' => 25_000,
@@ -3638,7 +3638,7 @@ final class PlayerScreenTest extends TestCase
         // SPEC §4 calls it untrusted. TimeSync::getAdjustedPosition would
         // otherwise add (now_ms - 5e9) ≈ 56 years of phantom elapsed to the
         // anchor; the untrusted lane must adopt the position verbatim.
-        [$seeked] = $this->deliverPlayback($ready, $connection, Messages::TYPE_PLAYBACK_SEEK, [
+        [$seeked] = $this->deliverPlayback($ready, $connection, SyncPlayDialect::TYPE_PLAYBACK_SEEK, [
             'group_id' => self::SYNCPLAY_ROOM,
             'member_id' => 'member_other',
             'to_position' => 42_000,
@@ -3655,7 +3655,7 @@ final class PlayerScreenTest extends TestCase
         // A :8097 seconds-scale stamp (epoch ~1.7e9) consumed as milliseconds
         // makes elapsed ≈ 1.78e12 ms in the §5 law: without the x1000 leg the
         // target clamps to end-of-media (100 s here, then pinned by progress).
-        [$played] = $this->deliverPlayback($ready, $connection, Messages::TYPE_PLAYBACK_PLAY, [
+        [$played] = $this->deliverPlayback($ready, $connection, SyncPlayDialect::TYPE_PLAYBACK_PLAY, [
             'group_id' => self::SYNCPLAY_ROOM,
             'member_id' => 'member_other',
             'position' => 30_000,

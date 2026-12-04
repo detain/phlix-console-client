@@ -49,7 +49,7 @@ namespace Phlix\Console\Tests\Unit\Api\SyncPlay;
 
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\SyncPlayPlaybackCommand;
-use Phlix\Console\Api\SyncPlay\Messages;
+use Phlix\Shared\Relay\SyncPlayDialect;
 use Phlix\Console\Api\SyncPlay\SyncPlayControlResult;
 use Phlix\Console\Api\SyncPlay\SyncPlayService;
 use Phlix\Console\Api\SyncPlay\TimeSync;
@@ -94,7 +94,7 @@ final class SpecConformanceTest extends TestCase
     private function groupState(string $hostId, array $extra = []): array
     {
         return [
-            'type' => Messages::TYPE_GROUP_STATE,
+            'type' => SyncPlayDialect::TYPE_GROUP_STATE,
             'group' => $extra + [
                 'host_id' => $hostId,
                 'members' => [
@@ -226,9 +226,9 @@ final class SpecConformanceTest extends TestCase
     public static function commandFrameProvider(): array
     {
         return [
-            'play' => [Messages::TYPE_PLAYBACK_PLAY, ['position' => 1234]],
-            'pause' => [Messages::TYPE_PLAYBACK_PAUSE, ['position' => 2222]],
-            'seek' => [Messages::TYPE_PLAYBACK_SEEK, ['to_position' => 3333]],
+            'play' => [SyncPlayDialect::TYPE_PLAYBACK_PLAY, ['position' => 1234]],
+            'pause' => [SyncPlayDialect::TYPE_PLAYBACK_PAUSE, ['position' => 2222]],
+            'seek' => [SyncPlayDialect::TYPE_PLAYBACK_SEEK, ['to_position' => 3333]],
         ];
     }
 
@@ -278,7 +278,7 @@ final class SpecConformanceTest extends TestCase
         $this->dispatch($service, $frame);
 
         $this->dispatch($service, [
-            'type' => Messages::TYPE_PLAYBACK_SYNC,
+            'type' => SyncPlayDialect::TYPE_PLAYBACK_SYNC,
             'member_id' => $adopted,
             'position' => 9000,
             'is_playing' => true,
@@ -461,7 +461,7 @@ final class SpecConformanceTest extends TestCase
             $this->property($service, 'pingEpoch')->setValue($service, $generation - 1);
         }
 
-        $message = ['type' => Messages::TYPE_TIME_PONG];
+        $message = ['type' => SyncPlayDialect::TYPE_TIME_PONG];
         if ($row['echo'] === 'match') {
             $message['client_time'] = $stamped;
         } elseif ($row['echo'] === 'mismatch') {
@@ -490,7 +490,7 @@ final class SpecConformanceTest extends TestCase
         $nowMs = (int) (microtime(true) * 1000);
 
         $this->dispatch($service, [
-            'type' => Messages::TYPE_TIME_PONG,
+            'type' => SyncPlayDialect::TYPE_TIME_PONG,
             'client_time' => $nowMs,
             'server_time' => $nowMs + 10,
         ]);
@@ -570,7 +570,7 @@ final class SpecConformanceTest extends TestCase
     ): void {
         $service = $this->service();
 
-        $message = ['type' => Messages::TYPE_TIME_SYNC];
+        $message = ['type' => SyncPlayDialect::TYPE_TIME_SYNC];
         $message['server_time'] = $serverTime;
         if ($offsetMs !== null) {
             $message['offset_ms'] = $offsetMs;

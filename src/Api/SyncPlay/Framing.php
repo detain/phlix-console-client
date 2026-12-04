@@ -13,9 +13,29 @@ namespace Phlix\Console\Api\SyncPlay;
  * SyncPlay protocol message framing and encoding/decoding.
  *
  * Mirrors the TypeScript `framing.ts` implementation.
+ *
+ * The sendable message-type vocabulary is NOT defined here: it comes from the
+ * estate SSOT `Phlix\Shared\Relay\SyncPlayDialect` (detain/phlix-shared,
+ * S-playback-14). This class carries the two console-local envelope members the
+ * dialect deliberately excludes (its charter is types only): the integer
+ * protocol version the encoder stamps, and the dispatch-only legacy error
+ * type the dispatcher arms on.
  */
 final class Framing
 {
+    /** Wire protocol version, sent as an integer per SPEC.md §2. */
+    public const PROTOCOL_VERSION = 1;
+
+    /**
+     * Deprecated Tizen-style envelope type still emitted by the server's
+     * Connection::sendMessage() error paths (MessageHandler JSON-parse
+     * failure and handler-error catch). Carries `{type: 'error', data: {message}, timestamp}`
+     * with no error_code. Dispatch-only: deliberately absent from the SSOT
+     * sendable vocabulary (SyncPlayDialect::all()), so it is never sent or
+     * treated as a current wire type.
+     */
+    public const LEGACY_TYPE_ERROR = 'error';
+
     /**
      * Encode a message object into a JSON wire format.
      *
@@ -23,7 +43,7 @@ final class Framing
      */
     public static function encode(array $message): string
     {
-        $message['protocol_version'] = Messages::PROTOCOL_VERSION;
+        $message['protocol_version'] = self::PROTOCOL_VERSION;
 
         return (string) json_encode($message, JSON_THROW_ON_ERROR);
     }
@@ -66,13 +86,13 @@ final class Framing
      *   `{type, data}` envelope is the server's no-version BC lane and is
      *   exempt even if a stale `protocol_version` rides along;
      * - a PRESENT `protocol_version` must be an integer in
-     *   `[1, Messages::PROTOCOL_VERSION]`, else the frame is refused;
+     *   `[1, self::PROTOCOL_VERSION]`, else the frame is refused;
      * - an ABSENT `protocol_version` falls through accepted (pre-1 peers —
      *   the same tolerance the server's deprecated lane ships).
      *
      * Type vocabulary is deliberately NOT checked here: the server and hub
      * dispatchers key inbound handling on `type` alone, unknown types simply
-     * reach no dispatch arm, and the dispatch-only `Messages::LEGACY_TYPE_ERROR`
+     * reach no dispatch arm, and the dispatch-only `Framing::LEGACY_TYPE_ERROR`
      * is intentionally absent from the sendable vocabulary — membership is the
      * dispatcher's domain, not the envelope's. Refusal posture is a silent
      * drop (the library's `onFrameDropped` mirror): the server's
@@ -93,7 +113,7 @@ final class Framing
             if (
                 !is_int($protocolVersion)
                 || $protocolVersion < 1
-                || $protocolVersion > Messages::PROTOCOL_VERSION
+                || $protocolVersion > self::PROTOCOL_VERSION
             ) {
                 return false;
             }

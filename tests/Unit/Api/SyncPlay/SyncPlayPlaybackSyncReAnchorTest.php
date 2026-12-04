@@ -10,7 +10,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Tests\Unit\Api\SyncPlay;
 
 use Phlix\Console\Api\ApiClient;
-use Phlix\Console\Api\SyncPlay\Messages;
+use Phlix\Shared\Relay\SyncPlayDialect;
 use Phlix\Console\Api\SyncPlay\SyncPlayService;
 use Phlix\Console\Tests\Api\FakeClockLoop;
 use Phlix\Console\Tests\Api\FakeTransport;
@@ -147,7 +147,7 @@ final class SyncPlayPlaybackSyncReAnchorTest extends TestCase
         $this->service->joinRoom(self::GROUP)->then(null, static fn (): null => null);
 
         $this->dispatch([
-            'type' => Messages::TYPE_GROUP_STATE,
+            'type' => SyncPlayDialect::TYPE_GROUP_STATE,
             'your_id' => self::SELF_ID,
             'group' => [
                 'host_id' => 'member_host',
@@ -182,12 +182,12 @@ final class SyncPlayPlaybackSyncReAnchorTest extends TestCase
         $this->assertCount($before + 1, $this->connection->sent, 'the tick must write exactly one ping frame');
         $decoded = json_decode((string) $this->connection->sent[$before], true);
         $this->assertIsArray($decoded);
-        $this->assertSame(Messages::TYPE_TIME_PING, $decoded['type'] ?? null);
+        $this->assertSame(SyncPlayDialect::TYPE_TIME_PING, $decoded['type'] ?? null);
         $this->assertIsInt($decoded['client_time'] ?? null);
 
         $stamp = $decoded['client_time'];
         $this->dispatch([
-            'type' => Messages::TYPE_TIME_PONG,
+            'type' => SyncPlayDialect::TYPE_TIME_PONG,
             'client_time' => $stamp,
             'server_time' => $stamp + 20,
         ]);
@@ -203,7 +203,7 @@ final class SyncPlayPlaybackSyncReAnchorTest extends TestCase
         $frames = [];
         foreach ($this->connection->sent as $raw) {
             $decoded = json_decode($raw, true);
-            if (is_array($decoded) && ($decoded['type'] ?? null) === Messages::TYPE_PLAYBACK_SYNC) {
+            if (is_array($decoded) && ($decoded['type'] ?? null) === SyncPlayDialect::TYPE_PLAYBACK_SYNC) {
                 $frames[] = $decoded;
             }
         }
@@ -236,7 +236,7 @@ final class SyncPlayPlaybackSyncReAnchorTest extends TestCase
      */
     private function playbackSyncFrame(array $fields): array
     {
-        return array_merge(['type' => Messages::TYPE_PLAYBACK_SYNC], $fields);
+        return array_merge(['type' => SyncPlayDialect::TYPE_PLAYBACK_SYNC], $fields);
     }
 
     // ------------------------------------------------------------------

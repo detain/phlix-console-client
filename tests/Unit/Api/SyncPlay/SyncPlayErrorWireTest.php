@@ -6,7 +6,7 @@ namespace Phlix\Console\Tests\Unit\Api\SyncPlay;
 
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\SyncPlay\Framing;
-use Phlix\Console\Api\SyncPlay\Messages;
+use Phlix\Shared\Relay\SyncPlayDialect;
 use Phlix\Console\Api\SyncPlay\SyncPlayService;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
@@ -74,19 +74,19 @@ final class SyncPlayErrorWireTest extends TestCase
 
     public function testConstantsMirrorServerWireStrings(): void
     {
-        self::assertSame('syncplay_error', Messages::TYPE_ERROR);
-        self::assertSame('syncplay_info', Messages::TYPE_INFO);
-        self::assertSame('syncplay_group_state', Messages::TYPE_GROUP_STATE);
-        self::assertSame('syncplay_host_elect', Messages::TYPE_HOST_ELECT);
-        self::assertSame('syncplay_time_sync', Messages::TYPE_TIME_SYNC);
-        self::assertSame(1, Messages::PROTOCOL_VERSION);
+        self::assertSame('syncplay_error', SyncPlayDialect::TYPE_ERROR);
+        self::assertSame('syncplay_info', SyncPlayDialect::TYPE_INFO);
+        self::assertSame('syncplay_group_state', SyncPlayDialect::TYPE_GROUP_STATE);
+        self::assertSame('syncplay_host_elect', SyncPlayDialect::TYPE_HOST_ELECT);
+        self::assertSame('syncplay_time_sync', SyncPlayDialect::TYPE_TIME_SYNC);
+        self::assertSame(1, Framing::PROTOCOL_VERSION);
     }
 
     public function testLegacyErrorTypeIsDispatchOnly(): void
     {
-        self::assertSame('error', Messages::LEGACY_TYPE_ERROR);
-        self::assertTrue(Messages::isValid('syncplay_error'));
-        self::assertFalse(Messages::isValid('error'));
+        self::assertSame('error', Framing::LEGACY_TYPE_ERROR);
+        self::assertTrue(SyncPlayDialect::isValidType('syncplay_error'));
+        self::assertFalse(SyncPlayDialect::isValidType('error'));
     }
 
     public function testErrorCodeKeyWinsOverCodeKey(): void
@@ -310,9 +310,9 @@ final class SyncPlayErrorWireTest extends TestCase
 
     public function testOutboundFramesStampIntegerProtocolVersion(): void
     {
-        $decoded = Framing::decode(Framing::frame(Messages::TYPE_TIME_PING, ['client_time' => 1]));
+        $decoded = Framing::decode(Framing::frame(SyncPlayDialect::TYPE_TIME_PING, ['client_time' => 1]));
 
-        self::assertSame(Messages::TYPE_TIME_PING, $decoded['type']);
+        self::assertSame(SyncPlayDialect::TYPE_TIME_PING, $decoded['type']);
         self::assertSame(1, $decoded['protocol_version']);
     }
 
@@ -396,9 +396,9 @@ final class SyncPlayErrorWireTest extends TestCase
         // law is asserted here and re-asserted at the LIVE shape (slot armed)
         // in SyncPlayPongValidationTest.
         $diagnostics = $this->collectDiagnostics(function () use ($service): void {
-            $this->dispatch($service, ['type' => Messages::TYPE_TIME_PONG, 'server_time' => 1_700_000_000_000]);
-            $this->dispatch($service, ['type' => Messages::TYPE_TIME_PONG, 'client_time' => 1_700_000_000_000]);
-            $this->dispatch($service, ['type' => Messages::TYPE_TIME_PONG]);
+            $this->dispatch($service, ['type' => SyncPlayDialect::TYPE_TIME_PONG, 'server_time' => 1_700_000_000_000]);
+            $this->dispatch($service, ['type' => SyncPlayDialect::TYPE_TIME_PONG, 'client_time' => 1_700_000_000_000]);
+            $this->dispatch($service, ['type' => SyncPlayDialect::TYPE_TIME_PONG]);
         });
 
         self::assertSame([], $diagnostics, 'a short pong must never surface Undefined array key warnings');
@@ -418,7 +418,7 @@ final class SyncPlayErrorWireTest extends TestCase
         (new \ReflectionProperty(SyncPlayService::class, 'lastPingSendTime'))->setValue($service, $stamp);
 
         $this->dispatch($service, [
-            'type' => Messages::TYPE_TIME_PONG,
+            'type' => SyncPlayDialect::TYPE_TIME_PONG,
             'client_time' => $stamp,
             'server_time' => $stamp + 5000,
         ]);
@@ -440,10 +440,10 @@ final class SyncPlayErrorWireTest extends TestCase
         // the offset to -200.0, (1000, 0) drags it to +400.0, the string
         // leg coerces to 0 and lands on -100.0. Refusal keeps 0.0 exactly.
         $diagnostics = $this->collectDiagnostics(function () use ($service): void {
-            $this->dispatch($service, ['type' => Messages::TYPE_TIME_SYNC, 'client_time' => 400]);
-            $this->dispatch($service, ['type' => Messages::TYPE_TIME_SYNC, 'server_time' => 1000]);
-            $this->dispatch($service, ['type' => Messages::TYPE_TIME_SYNC]);
-            $this->dispatch($service, ['type' => Messages::TYPE_TIME_SYNC, 'server_time' => '1000', 'client_time' => 400]);
+            $this->dispatch($service, ['type' => SyncPlayDialect::TYPE_TIME_SYNC, 'client_time' => 400]);
+            $this->dispatch($service, ['type' => SyncPlayDialect::TYPE_TIME_SYNC, 'server_time' => 1000]);
+            $this->dispatch($service, ['type' => SyncPlayDialect::TYPE_TIME_SYNC]);
+            $this->dispatch($service, ['type' => SyncPlayDialect::TYPE_TIME_SYNC, 'server_time' => '1000', 'client_time' => 400]);
         });
 
         self::assertSame([], $diagnostics, 'a short sync frame must never surface Undefined array key warnings');
@@ -455,7 +455,7 @@ final class SyncPlayErrorWireTest extends TestCase
         $service = $this->service();
 
         $this->dispatch($service, [
-            'type' => Messages::TYPE_TIME_SYNC,
+            'type' => SyncPlayDialect::TYPE_TIME_SYNC,
             'server_time' => 1000,
             'client_time' => 400,
         ]);
@@ -494,7 +494,7 @@ final class SyncPlayErrorWireTest extends TestCase
         $serverTimeSec = intdiv((int) (microtime(true) * 1000) + $offsetMs, 1000);
 
         $this->dispatch($service, [
-            'type' => Messages::TYPE_TIME_SYNC,
+            'type' => SyncPlayDialect::TYPE_TIME_SYNC,
             'server_time' => $serverTimeSec,
             'offset_ms' => $offsetMs,
             'latency_ms' => 20,
@@ -525,7 +525,7 @@ final class SyncPlayErrorWireTest extends TestCase
         // whole rather than scale-divided into the estimator.
         $diagnostics = $this->collectDiagnostics(function () use ($service): void {
             $this->dispatch($service, [
-                'type' => Messages::TYPE_TIME_SYNC,
+                'type' => SyncPlayDialect::TYPE_TIME_SYNC,
                 'server_time' => 1_700_000_000_000,
                 'offset_ms' => 5000,
                 'is_stable' => true,
@@ -552,7 +552,7 @@ final class SyncPlayErrorWireTest extends TestCase
         // frame carrying a real offset must be refused while it cannot attest
         // stability: only this client's ping/pong measures its own clock.
         $this->dispatch($service, [
-            'type' => Messages::TYPE_TIME_SYNC,
+            'type' => SyncPlayDialect::TYPE_TIME_SYNC,
             'server_time' => $serverTimeSec,
             'offset_ms' => $offsetMs,
             'latency_ms' => 0,
@@ -572,7 +572,7 @@ final class SyncPlayErrorWireTest extends TestCase
         // itself denies the sample — the advisory path inherits the
         // estimator's admission law instead of growing a new staleness knob.
         $this->dispatch($service, [
-            'type' => Messages::TYPE_TIME_SYNC,
+            'type' => SyncPlayDialect::TYPE_TIME_SYNC,
             'server_time' => time() - 30,
             'offset_ms' => 5000,
             'drift_rate' => 1.0,
@@ -596,25 +596,25 @@ final class SyncPlayErrorWireTest extends TestCase
         $liveSec = intdiv((int) (microtime(true) * 1000) + 5000, 1000);
         $diagnostics = $this->collectDiagnostics(function () use ($service, $liveSec): void {
             $this->dispatch($service, [
-                'type' => Messages::TYPE_TIME_SYNC,
+                'type' => SyncPlayDialect::TYPE_TIME_SYNC,
                 'server_time' => $liveSec,
                 'offset_ms' => 5000.5,
                 'is_stable' => true,
             ]);
             $this->dispatch($service, [
-                'type' => Messages::TYPE_TIME_SYNC,
+                'type' => SyncPlayDialect::TYPE_TIME_SYNC,
                 'server_time' => $liveSec,
                 'offset_ms' => '5000',
                 'is_stable' => true,
             ]);
             $this->dispatch($service, [
-                'type' => Messages::TYPE_TIME_SYNC,
+                'type' => SyncPlayDialect::TYPE_TIME_SYNC,
                 'server_time' => $liveSec,
                 'offset_ms' => 5000,
                 'is_stable' => 1,
             ]);
             $this->dispatch($service, [
-                'type' => Messages::TYPE_TIME_SYNC,
+                'type' => SyncPlayDialect::TYPE_TIME_SYNC,
                 'server_time' => $liveSec,
                 'offset_ms' => 5000,
                 'drift_rate' => 'fast',
@@ -638,14 +638,17 @@ final class SyncPlayErrorWireTest extends TestCase
         // callbacks fire).
         $received = null;
         $written = $this->captureErrorLog(function () use ($service, &$received): void {
-            $received = $this->dispatch($service, ['type' => Messages::TYPE_HOST_TRANSFER, 'group_id' => 'g-1']);
+            $received = $this->dispatch($service, ['type' => SyncPlayDialect::TYPE_HOST_TRANSFER, 'group_id' => 'g-1']);
             $received = $received ?? $this->dispatch($service, ['type' => 'syncplay_quantum_leap']);
         });
 
         self::assertNull($received, 'an unhandled frame must not surface on the error lane');
         self::assertSame(
             1,
-            substr_count($written, 'SyncPlay inbound frame type has no handler: ' . Messages::TYPE_HOST_TRANSFER),
+            substr_count(
+                $written,
+                'SyncPlay inbound frame type has no handler: ' . SyncPlayDialect::TYPE_HOST_TRANSFER
+            ),
             'the dropped host-transfer frame must be named exactly once'
         );
         self::assertSame(
@@ -665,13 +668,13 @@ final class SyncPlayErrorWireTest extends TestCase
         // any, belong to the handler under test, never to this gate).
         $written = $this->captureErrorLog(function () use ($service): void {
             $this->dispatch($service, [
-                'type' => Messages::TYPE_TIME_SYNC,
+                'type' => SyncPlayDialect::TYPE_TIME_SYNC,
                 'server_time' => 1000,
                 'client_time' => 400,
             ]);
             $nowMs = (int) (microtime(true) * 1000);
             $this->dispatch($service, [
-                'type' => Messages::TYPE_TIME_PONG,
+                'type' => SyncPlayDialect::TYPE_TIME_PONG,
                 'client_time' => $nowMs,
                 'server_time' => $nowMs + 1,
             ]);

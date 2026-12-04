@@ -10,7 +10,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Tests\Unit\Api\SyncPlay;
 
 use Phlix\Console\Api\ApiClient;
-use Phlix\Console\Api\SyncPlay\Messages;
+use Phlix\Shared\Relay\SyncPlayDialect;
 use Phlix\Console\Api\SyncPlay\SyncPlayService;
 use Phlix\Console\Tests\Api\FakeClockLoop;
 use Phlix\Console\Tests\Api\FakeTransport;
@@ -58,7 +58,11 @@ final class SyncPlayLeaveRoomTest extends TestCase
 
         self::assertFalse($harness['service']->isInRoom());
         $leave = json_decode((string) ($socket->sent[1] ?? ''), true);
-        self::assertSame(Messages::TYPE_GROUP_LEAVE, $leave['type'] ?? null, 'the goodbye frame rides the live socket');
+        self::assertSame(
+            SyncPlayDialect::TYPE_GROUP_LEAVE,
+            $leave['type'] ?? null,
+            'the goodbye frame rides the live socket'
+        );
         self::assertSame(self::GROUP_ID, $leave['group_id'] ?? null);
         self::assertSame([30.0, 5.0], $harness['clock']->cancelledDelays, 'leave cancels the ping and the position report [S-console-once-32]');
         self::assertSame(0, $harness['clock']->pendingOneShotCount());

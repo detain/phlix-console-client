@@ -8,7 +8,7 @@ use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\SyncPlayGroup;
 use Phlix\Console\Api\Dto\SyncPlaySession;
 use Phlix\Console\Api\SyncPlay\Framing;
-use Phlix\Console\Api\SyncPlay\Messages;
+use Phlix\Shared\Relay\SyncPlayDialect;
 use Phlix\Console\Api\SyncPlay\SyncPlayService;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Tests\Api\FakeTransport;
@@ -232,7 +232,7 @@ final class SyncPlayEnvelopeWireShapeTest extends TestCase
         self::assertNotEmpty($frames, 'onConnect must send the join frame');
 
         $join = json_decode($frames[0], true, 512, JSON_THROW_ON_ERROR);
-        self::assertSame(Messages::TYPE_GROUP_JOIN, $join['type'] ?? null);
+        self::assertSame(SyncPlayDialect::TYPE_GROUP_JOIN, $join['type'] ?? null);
         self::assertSame(
             self::REAL_GROUP_ID,
             $join['group_id'] ?? null,
@@ -242,7 +242,7 @@ final class SyncPlayEnvelopeWireShapeTest extends TestCase
         // The leave frame rides the same session field.
         $service->leaveRoom();
         $leave = json_decode((string) ($sinkRef->sent[1] ?? ''), true, 512, JSON_THROW_ON_ERROR);
-        self::assertSame(Messages::TYPE_GROUP_LEAVE, $leave['type'] ?? null);
+        self::assertSame(SyncPlayDialect::TYPE_GROUP_LEAVE, $leave['type'] ?? null);
         self::assertSame(self::REAL_GROUP_ID, $leave['group_id'] ?? null);
 
         self::assertSame($transport->requestCount(), 1, 'createRoom issued exactly one REST call');
@@ -287,10 +287,10 @@ final class SyncPlayEnvelopeWireShapeTest extends TestCase
         $envelope = self::createEnvelope();
         self::assertSame(self::REAL_GROUP_ID, $envelope['group']['group_id']);
 
-        $frame = Framing::frame(Messages::TYPE_GROUP_JOIN, ['group_id' => SyncPlaySession::fromArray($envelope, 'https://srv')->roomId]);
+        $frame = Framing::frame(SyncPlayDialect::TYPE_GROUP_JOIN, ['group_id' => SyncPlaySession::fromArray($envelope, 'https://srv')->roomId]);
         $decoded = Framing::decode($frame);
 
-        self::assertSame(Messages::TYPE_GROUP_JOIN, $decoded['type'] ?? null);
+        self::assertSame(SyncPlayDialect::TYPE_GROUP_JOIN, $decoded['type'] ?? null);
         self::assertSame(self::REAL_GROUP_ID, $decoded['group_id'] ?? null);
     }
 
@@ -306,24 +306,29 @@ final class SyncPlayEnvelopeWireShapeTest extends TestCase
      * constants themselves (ReflectionClass::getConstants filtered by the
      * TYPE_ name prefix), so every declared type — including any a future
      * step adds — must pass this way. The census is pinned from the measured
-     * value at tip: this build declares 19 TYPE_ constants (S-playback-14's
-     * SSOT swap has not landed, so the local Messages vocabulary governs;
-     * when it does, the pin rotates from its own measured red, per law).
+     * value at tip: since S-playback-14 the vocabulary is the estate SSOT
+     * SyncPlayDialect (detain/phlix-shared), which declares exactly the same
+     * 19 TYPE_ constants with byte-identical wire strings; the pin re-derived
+     * from its own measured value at the swap, unchanged at 19.
      */
     public function testEveryDeclaredMessageTypeCarriesTheWireShapeLaw(): void
     {
         $wireTypes = [];
 
-        foreach ((new \ReflectionClass(Messages::class))->getConstants() as $name => $value) {
+        foreach ((new \ReflectionClass(SyncPlayDialect::class))->getConstants() as $name => $value) {
             if (preg_match('/^TYPE_/', $name) !== 1) {
-                // PROTOCOL_VERSION and the dispatch-only LEGACY_TYPE_ERROR
-                // sit outside the sendable wire vocabulary by law.
+                // WIRE_PREFIX sits outside the vocabulary; the envelope
+                // members PROTOCOL_VERSION and the dispatch-only
+                // LEGACY_TYPE_ERROR live on Framing, not the dialect.
                 continue;
             }
 
             self::assertIsString($value, $name . ' must stay a string wire type');
             self::assertStringStartsWith('syncplay_', $value, $name . ' must carry the syncplay_ namespace on the wire (SPEC §4 type discipline)');
-            self::assertTrue(Messages::isValid($value), $name . ' must sit in the sendable VALID_TYPES vocabulary');
+            self::assertTrue(
+                SyncPlayDialect::isValidType($value),
+                $name . ' must sit in the sendable SSOT vocabulary (SyncPlayDialect::isValidType)'
+            );
 
             $wireTypes[$name] = $value;
         }
@@ -342,7 +347,7 @@ final class SyncPlayEnvelopeWireShapeTest extends TestCase
 
             self::assertSame('type', array_keys($decoded)[0], $name . ' frames must keep the type-first key law');
             self::assertSame($value, $decoded['type'] ?? null, $name . ' must round-trip its wire string through Framing verbatim');
-            self::assertSame(Messages::PROTOCOL_VERSION, $decoded['protocol_version'] ?? null, $name . ' frames must carry the framed protocol version');
+            self::assertSame(Framing::PROTOCOL_VERSION, $decoded['protocol_version'] ?? null, $name . ' frames must carry the framed protocol version');
             self::assertTrue(Framing::validateEnvelope($decoded), $name . ' frames from our own framer must pass the receive gate');
         }
     }

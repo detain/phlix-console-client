@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Tests\Unit\Api\SyncPlay;
 
 use Phlix\Console\Api\ApiClient;
-use Phlix\Console\Api\SyncPlay\Messages;
+use Phlix\Shared\Relay\SyncPlayDialect;
 use Phlix\Console\Api\SyncPlay\SyncPlayService;
 use Phlix\Console\Msg\SyncPlayRoomContextMsg;
 use Phlix\Console\Tests\Api\FakeTransport;
@@ -53,7 +53,7 @@ final class SyncPlayQueueChatDispatchTest extends TestCase
     private function groupState(array $members, string $hostId = 'm1'): array
     {
         return [
-            'type' => Messages::TYPE_GROUP_STATE,
+            'type' => SyncPlayDialect::TYPE_GROUP_STATE,
             'group' => [
                 'host_id' => $hostId,
                 'members' => $members,
@@ -107,21 +107,21 @@ final class SyncPlayQueueChatDispatchTest extends TestCase
         });
 
         $written = $this->dispatch($service, [
-            'type' => Messages::TYPE_PLAYBACK_QUEUE,
+            'type' => SyncPlayDialect::TYPE_PLAYBACK_QUEUE,
             'queue' => [['media_id' => 'a'], ['media_id' => 'b']],
         ]);
         $written .= $this->dispatch($service, [
-            'type' => Messages::TYPE_CHAT_MESSAGE,
+            'type' => SyncPlayDialect::TYPE_CHAT_MESSAGE,
             'member_id' => 'm1',
             'message' => 'hello world',
         ]);
         $written .= $this->dispatch($service, [
-            'type' => Messages::TYPE_CHAT_TYPING,
+            'type' => SyncPlayDialect::TYPE_CHAT_TYPING,
             'member_id' => 'm1',
             'is_typing' => true,
         ]);
         $written .= $this->dispatch($service, [
-            'type' => Messages::TYPE_GROUP_LIST,
+            'type' => SyncPlayDialect::TYPE_GROUP_LIST,
             'groups' => [[], [], []],
             'count' => 3,
         ]);
@@ -145,7 +145,7 @@ final class SyncPlayQueueChatDispatchTest extends TestCase
         $this->dispatch($service, $this->groupState($this->roster()));
 
         $this->dispatch($service, [
-            'type' => Messages::TYPE_CHAT_MESSAGE,
+            'type' => SyncPlayDialect::TYPE_CHAT_MESSAGE,
             'member_id' => "\x07evil",
             'message' => "\x1b[31mred\x1b[0m",
         ]);
@@ -168,7 +168,7 @@ final class SyncPlayQueueChatDispatchTest extends TestCase
         });
 
         $written = $this->dispatch($service, [
-            'type' => Messages::TYPE_CHAT_MESSAGE,
+            'type' => SyncPlayDialect::TYPE_CHAT_MESSAGE,
             'member_id' => 'm1',
         ]);
 
@@ -189,7 +189,7 @@ final class SyncPlayQueueChatDispatchTest extends TestCase
         });
 
         $this->dispatch($service, [
-            'type' => Messages::TYPE_CHAT_TYPING,
+            'type' => SyncPlayDialect::TYPE_CHAT_TYPING,
             'member_id' => 'm2',
             'is_typing' => true,
         ]);
@@ -208,14 +208,14 @@ final class SyncPlayQueueChatDispatchTest extends TestCase
         $this->dispatch($service, $this->groupState($this->roster()));
 
         $this->dispatch($service, [
-            'type' => Messages::TYPE_CHAT_TYPING,
+            'type' => SyncPlayDialect::TYPE_CHAT_TYPING,
             'member_id' => 'm1',
             'is_typing' => true,
         ]);
         self::assertSame(['Alice'], $service->getTypingNames());
 
         $this->dispatch($service, [
-            'type' => Messages::TYPE_CHAT_TYPING,
+            'type' => SyncPlayDialect::TYPE_CHAT_TYPING,
             'member_id' => 'm1',
             'is_typing' => false,
         ]);
@@ -227,21 +227,21 @@ final class SyncPlayQueueChatDispatchTest extends TestCase
         $service = $this->service();
         $this->dispatch($service, $this->groupState($this->roster()));
 
-        $written = $this->dispatch($service, ['type' => Messages::TYPE_PLAYBACK_QUEUE, 'queue' => 'nope']);
+        $written = $this->dispatch($service, ['type' => SyncPlayDialect::TYPE_PLAYBACK_QUEUE, 'queue' => 'nope']);
         self::assertSame(0, $service->getQueueCount(), 'a non-array queue reads as empty, never a crash');
 
-        $written .= $this->dispatch($service, ['type' => Messages::TYPE_GROUP_LIST, 'count' => '7']);
+        $written .= $this->dispatch($service, ['type' => SyncPlayDialect::TYPE_GROUP_LIST, 'count' => '7']);
         self::assertSame(0, $service->getGroupListCount(), 'a string count is not an int count; absent groups stay 0');
 
         $written .= $this->dispatch($service, [
-            'type' => Messages::TYPE_CHAT_TYPING,
+            'type' => SyncPlayDialect::TYPE_CHAT_TYPING,
             'member_id' => ['m1'],
             'is_typing' => true,
         ]);
         self::assertSame([], $service->getTypingNames(), 'an array member_id is absent, not hostile');
 
         $written .= $this->dispatch($service, [
-            'type' => Messages::TYPE_CHAT_TYPING,
+            'type' => SyncPlayDialect::TYPE_CHAT_TYPING,
             'member_id' => 'm1',
             'is_typing' => 'yes',
         ]);
@@ -254,10 +254,18 @@ final class SyncPlayQueueChatDispatchTest extends TestCase
     {
         $service = $this->service();
         $this->dispatch($service, $this->groupState($this->roster()));
-        $this->dispatch($service, ['type' => Messages::TYPE_PLAYBACK_QUEUE, 'queue' => [['media_id' => 'a']]]);
-        $this->dispatch($service, ['type' => Messages::TYPE_CHAT_MESSAGE, 'member_id' => 'm1', 'message' => 'hi']);
-        $this->dispatch($service, ['type' => Messages::TYPE_CHAT_TYPING, 'member_id' => 'm1', 'is_typing' => true]);
-        $this->dispatch($service, ['type' => Messages::TYPE_GROUP_LIST, 'count' => 5]);
+        $this->dispatch($service, ['type' => SyncPlayDialect::TYPE_PLAYBACK_QUEUE, 'queue' => [['media_id' => 'a']]]);
+        $this->dispatch($service, [
+            'type' => SyncPlayDialect::TYPE_CHAT_MESSAGE,
+            'member_id' => 'm1',
+            'message' => 'hi',
+        ]);
+        $this->dispatch($service, [
+            'type' => SyncPlayDialect::TYPE_CHAT_TYPING,
+            'member_id' => 'm1',
+            'is_typing' => true,
+        ]);
+        $this->dispatch($service, ['type' => SyncPlayDialect::TYPE_GROUP_LIST, 'count' => 5]);
 
         $clear = new \ReflectionMethod($service, 'clearRoomContext');
         $clear->setAccessible(true);
@@ -290,7 +298,7 @@ final class SyncPlayQueueChatDispatchTest extends TestCase
         // Both carriers stamp member_name (SPEC §4.3, server/hub chat
         // broadcasts) — a pre-roster chat must show the wire name, not the id.
         $this->dispatch($service, [
-            'type' => Messages::TYPE_CHAT_MESSAGE,
+            'type' => SyncPlayDialect::TYPE_CHAT_MESSAGE,
             'member_id' => 'm1',
             'member_name' => 'Mallory',
             'message' => 'hi from the wire',
@@ -309,7 +317,7 @@ final class SyncPlayQueueChatDispatchTest extends TestCase
         $this->dispatch($service, $this->groupState($this->roster()));
 
         $this->dispatch($service, [
-            'type' => Messages::TYPE_CHAT_MESSAGE,
+            'type' => SyncPlayDialect::TYPE_CHAT_MESSAGE,
             'member_id' => 'm1',
             'member_name' => '',
             'message' => 'empty name leg',
@@ -319,7 +327,7 @@ final class SyncPlayQueueChatDispatchTest extends TestCase
         self::assertSame('Alice', $emptyName['sender'], 'an empty wire name must not mask the roster name');
 
         $this->dispatch($service, [
-            'type' => Messages::TYPE_CHAT_MESSAGE,
+            'type' => SyncPlayDialect::TYPE_CHAT_MESSAGE,
             'member_id' => 'm9',
             'message' => 'no name leg at all',
         ]);
@@ -328,7 +336,7 @@ final class SyncPlayQueueChatDispatchTest extends TestCase
         self::assertSame('m9', $noName['sender'], 'roster-unknown sender falls back to the sanitized id');
 
         $this->dispatch($service, [
-            'type' => Messages::TYPE_CHAT_MESSAGE,
+            'type' => SyncPlayDialect::TYPE_CHAT_MESSAGE,
             'member_id' => 'm1',
             'member_name' => "\x1b[31mGrim",
             'message' => 'hostile name leg',

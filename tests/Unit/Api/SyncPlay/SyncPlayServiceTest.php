@@ -7,7 +7,7 @@ namespace Phlix\Console\Tests\Unit\Api\SyncPlay;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\SyncPlayPlaybackCommand;
 use Phlix\Console\Api\Dto\SyncPlayUser;
-use Phlix\Console\Api\SyncPlay\Messages;
+use Phlix\Shared\Relay\SyncPlayDialect;
 use Phlix\Console\Api\SyncPlay\SyncPlayService;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\I18n\SyncPlayErrors;
@@ -32,7 +32,7 @@ final class SyncPlayServiceTest extends TestCase
     // properties via ReflectionProperty (or invoked handleMessage directly
     // with a hand-rolled json_encode frame) and asserted that "the callback
     // fires when called" — a tautology that stayed green even if the whole
-    // `case Messages::TYPE_PLAYBACK_PLAY` arm or the socket's onMessage
+    // `case SyncPlayDialect::TYPE_PLAYBACK_PLAY` arm or the socket's onMessage
     // dispatch line itself were deleted. Every test below ingests a REAL
     // encoded envelope (built with Framing::frame, the same builder the send
     // side uses) through the connected socket's own onMessage closure — the
@@ -60,7 +60,7 @@ final class SyncPlayServiceTest extends TestCase
             $commands[] = $command;
         });
 
-        $onMessage($conn, \Phlix\Console\Api\SyncPlay\Framing::frame(Messages::TYPE_PLAYBACK_PLAY, [
+        $onMessage($conn, \Phlix\Console\Api\SyncPlay\Framing::frame(SyncPlayDialect::TYPE_PLAYBACK_PLAY, [
             'group_id' => 'sp_cca927fbf4ba11f9',
             'member_id' => 'member_peer',
             'position' => 42_000,
@@ -91,7 +91,7 @@ final class SyncPlayServiceTest extends TestCase
             $commands[] = $command;
         });
 
-        $onMessage($conn, \Phlix\Console\Api\SyncPlay\Framing::frame(Messages::TYPE_PLAYBACK_PAUSE, [
+        $onMessage($conn, \Phlix\Console\Api\SyncPlay\Framing::frame(SyncPlayDialect::TYPE_PLAYBACK_PAUSE, [
             'group_id' => 'sp_cca927fbf4ba11f9',
             'member_id' => 'member_peer',
             'position' => 7_000,
@@ -124,7 +124,7 @@ final class SyncPlayServiceTest extends TestCase
         // The wire seek leg names its target to_position — the DTO's
         // position ?? to_position parse is part of what the framed
         // ingestion proves here (a hand-invoked closure never exercised it).
-        $onMessage($conn, \Phlix\Console\Api\SyncPlay\Framing::frame(Messages::TYPE_PLAYBACK_SEEK, [
+        $onMessage($conn, \Phlix\Console\Api\SyncPlay\Framing::frame(SyncPlayDialect::TYPE_PLAYBACK_SEEK, [
             'group_id' => 'sp_cca927fbf4ba11f9',
             'member_id' => 'member_peer',
             'to_position' => 25_000,
@@ -154,7 +154,7 @@ final class SyncPlayServiceTest extends TestCase
             $hosts[] = $newHostId;
         });
 
-        $onMessage($conn, \Phlix\Console\Api\SyncPlay\Framing::frame(Messages::TYPE_HOST_ELECT, [
+        $onMessage($conn, \Phlix\Console\Api\SyncPlay\Framing::frame(SyncPlayDialect::TYPE_HOST_ELECT, [
             'group_id' => 'sp_cca927fbf4ba11f9',
             'elected_id' => 'member_peer',
         ]));
@@ -175,7 +175,7 @@ final class SyncPlayServiceTest extends TestCase
         self::assertIsCallable($onMessage);
         $onConnect($conn);
 
-        $onMessage($conn, \Phlix\Console\Api\SyncPlay\Framing::frame(Messages::TYPE_ERROR, [
+        $onMessage($conn, \Phlix\Console\Api\SyncPlay\Framing::frame(SyncPlayDialect::TYPE_ERROR, [
             'group_id' => 'sp_cca927fbf4ba11f9',
             'error_code' => 'NOT_HOST',
             'message' => 'Only the host may do that',
@@ -203,7 +203,7 @@ final class SyncPlayServiceTest extends TestCase
             $joined[] = $user;
         });
 
-        $onMessage($conn, \Phlix\Console\Api\SyncPlay\Framing::frame(Messages::TYPE_INFO, [
+        $onMessage($conn, \Phlix\Console\Api\SyncPlay\Framing::frame(SyncPlayDialect::TYPE_INFO, [
             'group_id' => 'sp_cca927fbf4ba11f9',
             'member_id' => 'member_guest',
             'member_name' => 'Guest',
@@ -232,7 +232,7 @@ final class SyncPlayServiceTest extends TestCase
             $left[] = $memberId;
         });
 
-        $state = static fn (array $members): string => \Phlix\Console\Api\SyncPlay\Framing::frame(Messages::TYPE_GROUP_STATE, [
+        $state = static fn (array $members): string => \Phlix\Console\Api\SyncPlay\Framing::frame(SyncPlayDialect::TYPE_GROUP_STATE, [
             'group' => [
                 'host_id' => 'member_host',
                 'members' => $members,
@@ -379,7 +379,11 @@ final class SyncPlayServiceTest extends TestCase
         self::assertNull($socket->onMessage);
         self::assertSame(1, $socket->closeCalls, 'leave closes the current socket explicitly');
         $leave = json_decode($socket->sent[1] ?? '', true);
-        self::assertSame(Messages::TYPE_GROUP_LEAVE, $leave['type'] ?? null, 'a goodbye frame precedes the goodbye');
+        self::assertSame(
+            SyncPlayDialect::TYPE_GROUP_LEAVE,
+            $leave['type'] ?? null,
+            'a goodbye frame precedes the goodbye'
+        );
         self::assertSame('sp_cca927fbf4ba11f9', $leave['group_id'] ?? null);
         self::assertFalse($harness['service']->isInRoom());
         self::assertSame([], $harness['errorCodes'], 'a goodbye must never surface an error');
@@ -628,7 +632,7 @@ final class SyncPlayServiceTest extends TestCase
         $statusBefore = $harness['service']->getSyncStatus();
 
         $staleConnect($first);
-        $staleMessage($first, \Phlix\Console\Api\SyncPlay\Framing::frame(Messages::TYPE_INFO, [
+        $staleMessage($first, \Phlix\Console\Api\SyncPlay\Framing::frame(SyncPlayDialect::TYPE_INFO, [
             'member_id' => 'ghost',
             'member_name' => 'Ghost',
         ]));
@@ -651,12 +655,12 @@ final class SyncPlayServiceTest extends TestCase
         $onConnect($conn);
 
         $info = static fn (string $id, string $name): string => \Phlix\Console\Api\SyncPlay\Framing::frame(
-            Messages::TYPE_INFO,
+            SyncPlayDialect::TYPE_INFO,
             ['member_id' => $id, 'member_name' => $name],
         );
 
         // Seed the roster through the real GROUP_STATE path so the host is in it.
-        $onMessage($conn, \Phlix\Console\Api\SyncPlay\Framing::frame(Messages::TYPE_GROUP_STATE, [
+        $onMessage($conn, \Phlix\Console\Api\SyncPlay\Framing::frame(SyncPlayDialect::TYPE_GROUP_STATE, [
             'group' => [
                 'host_id' => 'member_host',
                 'members' => [['id' => 'member_host', 'name' => 'Host One', 'is_host' => true]],
@@ -709,7 +713,7 @@ final class SyncPlayServiceTest extends TestCase
         ($ping->getCallback())($ping);
 
         $decoded = json_decode($second->sent[1] ?? '', true);
-        self::assertSame(Messages::TYPE_TIME_PING, $decoded['type'] ?? null, 'the surviving ping timer keeps ticking on the new socket');
+        self::assertSame(SyncPlayDialect::TYPE_TIME_PING, $decoded['type'] ?? null, 'the surviving ping timer keeps ticking on the new socket');
     }
 
     public function testErrorThenCloseOnLiveSocketArmsOnlyOneRung(): void
@@ -1156,7 +1160,7 @@ final class SyncPlayServiceTest extends TestCase
             $conn->sent,
         );
         self::assertNotContains(
-            Messages::TYPE_TIME_PING,
+            SyncPlayDialect::TYPE_TIME_PING,
             $joined,
             'connect itself must not ping — the bootstrap rides the position cadence',
         );
@@ -1319,7 +1323,7 @@ final class SyncPlayServiceTest extends TestCase
         self::assertCount($before + 1, $connection->sent, 'the untrained tick ends by writing exactly one frame');
         $decoded = json_decode((string) $connection->sent[$before], true);
         self::assertIsArray($decoded);
-        self::assertSame(Messages::TYPE_TIME_PING, $decoded['type'] ?? null);
+        self::assertSame(SyncPlayDialect::TYPE_TIME_PING, $decoded['type'] ?? null);
         self::assertIsInt($decoded['client_time'] ?? null);
 
         return $decoded['client_time'];
@@ -1369,7 +1373,7 @@ final class SyncPlayServiceTest extends TestCase
 
         self::assertCount($before + 1, $connection->sent, 'the heartbeat tick writes exactly one frame');
         $decoded = json_decode((string) $connection->sent[$before], true);
-        self::assertSame(Messages::TYPE_TIME_PING, $decoded['type'] ?? null);
+        self::assertSame(SyncPlayDialect::TYPE_TIME_PING, $decoded['type'] ?? null);
         self::assertIsInt($decoded['client_time'] ?? null);
 
         return $decoded['client_time'];
@@ -1387,7 +1391,7 @@ final class SyncPlayServiceTest extends TestCase
         $connection = end($harness['connections']);
         $onMessage = $connection->onMessage;
         self::assertIsCallable($onMessage);
-        $onMessage($connection, \Phlix\Console\Api\SyncPlay\Framing::frame(Messages::TYPE_TIME_PONG, [
+        $onMessage($connection, \Phlix\Console\Api\SyncPlay\Framing::frame(SyncPlayDialect::TYPE_TIME_PONG, [
             'client_time' => $echoStamp,
             'server_time' => $echoStamp + $serverOffsetMs,
         ]));
