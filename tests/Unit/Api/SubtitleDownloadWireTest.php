@@ -42,6 +42,8 @@ use React\Promise\PromiseInterface;
  * `track.stream_id`) — a dead read against the real envelope that always yielded
  * an empty serve path. This spec pins the true `track.id` extraction and keeps
  * the legacy `stream_id` fallbacks as explicit tolerance arms.
+ *
+ * [S-console-once-15b] Provenance stamp for landing 0b185123 (token-grammar repair).
  */
 final class SubtitleDownloadWireTest extends TestCase
 {
