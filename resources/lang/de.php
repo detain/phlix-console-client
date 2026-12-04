@@ -158,6 +158,14 @@ return [
     'search.no_results_for' => 'Keine Ergebnisse für "{query}"',
     'search.results_one' => '{count} Ergebnis',
     'search.results_many' => '{count} Ergebnisse',
+    'search.hint' => 'tippen zum Suchen      ↑↓←→  bewegen      ⏎  öffnen      Esc  zurück',
+    'search.filter_hint' => 'tippen zum Suchen      Tab  Feld      ←→  ändern      c  löschen      Esc  fertig',
+    'search.title' => 'Suchen',
+    'search.prompt' => 'Tippen, um alle Medienbibliotheken zu durchsuchen.',
+    'search.searching' => 'Wird gesucht…',
+    'search.run_failed' => 'Deine Suche konnte nicht ausgeführt werden.',
+    'search.press_r_retry' => 'Drücke r für einen erneuten Versuch.',
+    'search.retry_note' => ' — drücke r für erneuten Versuch',
 
 
     // ---- LibraryScreen -----------------------------------------------
@@ -420,6 +428,12 @@ return [
     'theme.plugin_only' => 'Das Theme {id} ist ein Plugin-Theme – die Konsole zeigt nur eingebaute Themes und nutzt daher Nocturne.',
     // ---- Photo viewer decode-failure notice (S-screens-32, finding 056) ----
     'photo_viewer.decode_failed' => 'Dieses Bild kann nicht angezeigt werden.',
+    'photo_viewer.no_photos' => 'Keine Fotos.',
+    'photo_viewer.hint' => '←→  vorher/nächste      i  EXIF      s  Diashow      Esc  zurück',
+    'photo_viewer.slideshow_badge' => '▶ Diashow',
+    'photo_viewer.exif_loading' => 'EXIF wird geladen…',
+    'photo_viewer.exif_none' => 'Keine EXIF-Daten',
+    'photo_viewer.exif_header' => 'EXIF',
     // ---- Boot load-error machine sentences (S-shell-04, findings 015/021/037/047) ----
     'config.load.unreadable' => 'Die Konfigurationsdatei unter {path} ist vorhanden, konnte aber nicht gelesen werden; Standardwerte werden verwendet (die Datei wurde nicht verändert).',
     'config.load.empty' => 'Die Konfigurationsdatei unter {path} ist leer; Standardwerte werden verwendet (die Datei wurde nicht verändert — sie könnte der Rest eines abgeschnittenen Schreibvorgangs sein).',
@@ -443,6 +457,10 @@ return [
     'photos.no_albums' => 'Keine Fotoalben',
     'photos.album_count_line' => '{total} Alben   ·   {position}/{total}',
     'photos.retry_note' => ' — drücke r für erneuten Versuch',
+    // ---- PhotoAlbumScreen (S-screens-23b, finding screens-003) -------------------
+    'photo_album.hint' => '↑↓←→  bewegen      ⏎  ansehen      Esc  zurück',
+    'photo_album.no_photos' => 'Keine Fotos',
+    'photo_album.count_line' => '{total} Fotos   ·   {position}/{total}',
     // ---- ParentalControlsScreen (S-screens-23, finding screens-003) ------------
     'parental.load_failed' => 'Die Kindersicherung konnte nicht geladen werden.',
     'parental.hint' => '←→/Tab  Bereich      ↑↓  auswählen      c  erstellen      E  bearbeiten      x  löschen      u  Limits aktualisieren      r  neu laden      q/Esc  zurück',

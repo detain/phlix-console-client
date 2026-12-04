@@ -985,4 +985,72 @@ final class PhotoViewerScreenTest extends TestCase
 
         return (int) parse_url((string) $this->socket->getAddress(), PHP_URL_PORT);
     }
+    /**
+     * [S-screens-23b / review r1 law] every PhotoViewerScreen rail and notice
+     * rides the catalog: the empty-album label, the hint rail, the slideshow
+     * badge, and both EXIF panel notices. The EXIF header itself is an
+     * international acronym pinned identical by LocaleCatalogsTest's whitelist,
+     * so it carries no render delta to assert. Under German each listed leg must
+     * translate; reverting a leg to its raw literal reddens this pin.
+     */
+    public function testTheViewerNoticesAndRailSpeakTheActiveLocale(): void
+    {
+        \SugarCraft\Core\I18n\T::setLocale('de');
+
+        try {
+            $empty = $this->screen($this->album(0))->view();
+
+            $screen = $this->screen($this->album(1));
+            [$loading] = $screen->update(new KeyMsg(KeyType::Char, 'i'));
+            $loadingView = $loading->view();
+
+            [$nullLoaded] = $screen->update(new PhotoExifLoadedMsg($screen->gen(), null));
+            [$nullShown] = $nullLoaded->update(new KeyMsg(KeyType::Char, 'i'));
+            $nullView = $nullShown->view();
+
+            [$slideshow] = $screen->update(new KeyMsg(KeyType::Char, 's'));
+            self::assertTrue($slideshow->slideshow(), 'precondition: s arms the slideshow');
+            $badgeView = $slideshow->view();
+
+            // 42 columns collapse the EXIF panel (screens-050 layout): the
+            // notice sites in exifPanel() differ from the wide column's, so
+            // they render under German too.
+            $narrow = new PhotoViewerScreen(
+                $this->album(1),
+                0,
+                $this->store(),
+                new PosterLoader(Mosaic::halfBlock()),
+                'https://srv',
+                cols: 42,
+                rows: 40,
+            );
+            [$narrowShown] = $narrow->update(new KeyMsg(KeyType::Char, 'i'));
+            $narrowLoading = $narrowShown->view();
+            [$narrowNull] = $narrowShown->update(new PhotoExifLoadedMsg($narrowShown->gen(), null));
+            $narrowNullView = $narrowNull->view();
+        } finally {
+            \SugarCraft\Core\I18n\T::setLocale('en');
+        }
+
+        self::assertStringContainsString('Keine Fotos.', $empty, 'the empty album label resolves through the catalog');
+        self::assertStringNotContainsString('No photos.', $empty);
+        self::assertStringContainsString('vorher/nächste', $empty, 'the hint rail translates its movement verb');
+        self::assertStringNotContainsString('prev/next', $empty);
+
+        self::assertStringContainsString('EXIF wird geladen', $loadingView, 'the loading notice is a catalog string');
+        self::assertStringNotContainsString('Loading EXIF', $loadingView);
+
+        self::assertStringContainsString('Keine EXIF-Daten', $nullView, 'the no-data notice is a catalog string');
+        self::assertStringNotContainsString('No EXIF data', $nullView);
+
+        self::assertStringContainsString('▶ Diashow', $badgeView, 'the running-slideshow badge translates');
+        self::assertStringNotContainsString('▶ slideshow', $badgeView);
+        self::assertStringContainsString('vorher/nächste' === '' ? '' : 'vorher/nächste', $badgeView, 'the wide frame rail translates at its own site');
+        self::assertStringNotContainsString('prev/next', $badgeView);
+
+        self::assertStringContainsString('EXIF wird geladen', $narrowLoading, 'the collapsed panel notice translates');
+        self::assertStringNotContainsString('Loading EXIF', $narrowLoading);
+        self::assertStringContainsString('Keine EXIF-Daten', $narrowNullView, 'the collapsed no-data notice translates');
+        self::assertStringNotContainsString('No EXIF data', $narrowNullView);
+    }
 }

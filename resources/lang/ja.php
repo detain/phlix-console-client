@@ -158,6 +158,14 @@ return [
     'search.no_results_for' => '{query} の結果はありません',
     'search.results_one' => '{count} 件の結果',
     'search.results_many' => '{count} 件の結果',
+    'search.hint' => '入力すると検索      ↑↓←→  移動      ⏎  開く      Esc  戻る',
+    'search.filter_hint' => '入力すると検索      Tab  項目      ←→  変更      c  クリア      Esc  完了',
+    'search.title' => '検索',
+    'search.prompt' => '入力するとライブラリ全体を検索します。',
+    'search.searching' => '検索中…',
+    'search.run_failed' => '検索を実行できませんでした。',
+    'search.press_r_retry' => 'r を押すと再試行できます。',
+    'search.retry_note' => ' — r を押して再試行',
 
 
     // ---- LibraryScreen -----------------------------------------------
@@ -420,6 +428,12 @@ return [
     'theme.plugin_only' => 'テーマ {id} はプラグインテーマのため、コンソールでは利用できません。代わりに Nocturne を表示します。',
     // ---- Photo viewer decode-failure notice (S-screens-32, finding 056) ----
     'photo_viewer.decode_failed' => 'この画像は表示できません。',
+    'photo_viewer.no_photos' => '写真がありません。',
+    'photo_viewer.hint' => '←→  前へ/次へ      i  EXIF      s  スライドショー      Esc  戻る',
+    'photo_viewer.slideshow_badge' => '▶ スライドショー',
+    'photo_viewer.exif_loading' => 'EXIF読み込み中…',
+    'photo_viewer.exif_none' => 'EXIFデータなし',
+    'photo_viewer.exif_header' => 'EXIF',
     // ---- Boot load-error machine sentences (S-shell-04, findings 015/021/037/047) ----
     'config.load.unreadable' => '設定ファイル {path} は存在しますが読み込めなかったため、既定値を使用します（ファイルは変更されていません）。',
     'config.load.empty' => '設定ファイル {path} は空です。既定値を使用します（ファイルは変更されていません — 途中で切れた書き込みの末尾の可能性があります）。',
@@ -443,6 +457,10 @@ return [
     'photos.no_albums' => 'フォトアルバムなし',
     'photos.album_count_line' => '{total} 枚   ·   {position}/{total}',
     'photos.retry_note' => ' — r キーで再試行',
+    // ---- PhotoAlbumScreen (S-screens-23b, finding screens-003) -------------------
+    'photo_album.hint' => '↑↓←→  移動      ⏎  表示      Esc  戻る',
+    'photo_album.no_photos' => '写真がありません',
+    'photo_album.count_line' => '全{total}点   ·   {position}/{total}',
     // ---- ParentalControlsScreen (S-screens-23, finding screens-003) ------------
     'parental.load_failed' => 'ペアレンタルコントロールを読み込めませんでした。',
     'parental.hint' => '←→/Tab  セクション      ↑↓  選択      c  作成      E  編集      x  削除      u  上限更新      r  再読み込み      q/Esc  戻る',

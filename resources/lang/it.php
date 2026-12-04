@@ -158,6 +158,14 @@ return [
     'search.no_results_for' => 'Nessun risultato per "{query}"',
     'search.results_one' => '{count} risultato',
     'search.results_many' => '{count} risultati',
+    'search.hint' => 'digita per cercare      ↑↓←→  sposta      ⏎  apri      Esc  indietro',
+    'search.filter_hint' => 'digita per cercare      Tab  campo      ←→  cambia      c  pulisci      Esc  fatto',
+    'search.title' => 'Cerca',
+    'search.prompt' => 'Digita per cercare nelle tue raccolte.',
+    'search.searching' => 'Ricerca in corso…',
+    'search.run_failed' => 'Impossibile eseguire la ricerca.',
+    'search.press_r_retry' => 'Premi r per riprovare.',
+    'search.retry_note' => ' — premi r per riprovare',
 
 
     // ---- LibraryScreen -----------------------------------------------
@@ -420,6 +428,12 @@ return [
     'theme.plugin_only' => 'Il tema {id} è un tema plugin; la console mostra solo temi integrati e usa Nocturne.',
     // ---- Photo viewer decode-failure notice (S-screens-32, finding 056) ----
     'photo_viewer.decode_failed' => 'Impossibile visualizzare questa immagine.',
+    'photo_viewer.no_photos' => 'Nessuna foto.',
+    'photo_viewer.hint' => '←→  prec./succ.      i  EXIF      s  presentazione      Esc  indietro',
+    'photo_viewer.slideshow_badge' => '▶ presentazione',
+    'photo_viewer.exif_loading' => 'Caricamento EXIF…',
+    'photo_viewer.exif_none' => 'Nessun dato EXIF',
+    'photo_viewer.exif_header' => 'EXIF',
     // ---- Boot load-error machine sentences (S-shell-04, findings 015/021/037/047) ----
     'config.load.unreadable' => 'Il file di configurazione in {path} esiste ma non è stato possibile leggerlo; vengono usati i valori predefiniti (il file è rimasto intatto).',
     'config.load.empty' => 'Il file di configurazione in {path} è vuoto; vengono usati i valori predefiniti (il file è rimasto intatto — potrebbe essere la fine di una scrittura interrotta).',
@@ -443,6 +457,10 @@ return [
     'photos.no_albums' => 'Nessun album fotografico',
     'photos.album_count_line' => '{total} album   ·   {position}/{total}',
     'photos.retry_note' => ' — premi r per riprovare',
+    // ---- PhotoAlbumScreen (S-screens-23b, finding screens-003) -------------------
+    'photo_album.hint' => '↑↓←→  sposta      ⏎  vedi      Esc  indietro',
+    'photo_album.no_photos' => 'Nessuna foto',
+    'photo_album.count_line' => '{total} foto   ·   {position}/{total}',
     // ---- ParentalControlsScreen (S-screens-23, finding screens-003) ------------
     'parental.load_failed' => 'Impossibile caricare il controllo parentale.',
     'parental.hint' => '←→/Tab  sezione      ↑↓  seleziona      c  crea      E  modifica      x  elimina      u  aggiorna limiti      r  ricarica      q/Esc  indietro',

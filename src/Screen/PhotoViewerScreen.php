@@ -99,7 +99,6 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
     private const NAV_SETTLE_SECONDS = 0.15;
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const DECODE_FAILED_KEY = 'photo_viewer.decode_failed';
-    private const HINT = '←→  prev/next      i  EXIF      s  slideshow      Esc  back';
 
     private int $index;
     private ?string $imageAnsi = null;
@@ -189,7 +188,7 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
     {
         $photo = $this->currentPhoto();
         if ($photo === null) {
-            return Chrome::frame($this->album->date, "\n  No photos.", self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+            return Chrome::frame($this->album->date, "\n  " . Lang::t('photo_viewer.no_photos'), Lang::t('photo_viewer.hint'), $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
         $caption = Width::truncate($this->captionText($photo), max(1, $this->cols - 4));
@@ -205,7 +204,7 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
             $body = Layout::joinHorizontalWithSpacing(0.0, self::COL_GAP, $image, $this->exifColumn());
         }
 
-        return Chrome::frame($photo->name, $caption . "\n\n" . $body, self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame($photo->name, $caption . "\n\n" . $body, Lang::t('photo_viewer.hint'), $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     /** The photo at the current index, or null when the album is empty. */
@@ -444,7 +443,7 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
     {
         $caption = $photo->name . '   ·   ' . ($this->index + 1) . '/' . count($this->album->photos);
         if ($this->slideshow) {
-            $caption .= '   ·   ▶ slideshow';
+            $caption .= '   ·   ' . Lang::t('photo_viewer.slideshow_badge');
         }
 
         return $caption;
@@ -470,14 +469,14 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
         $dim = Style::new()->faint();
 
         if (!$this->exifLoaded) {
-            return $dim->render(Width::truncate('Loading EXIF…', self::EXIF_WIDTH));
+            return $dim->render(Width::truncate(Lang::t('photo_viewer.exif_loading'), self::EXIF_WIDTH));
         }
         if ($this->exif === null || $this->exif->isEmpty()) {
-            return $dim->render(Width::truncate('No EXIF data', self::EXIF_WIDTH));
+            return $dim->render(Width::truncate(Lang::t('photo_viewer.exif_none'), self::EXIF_WIDTH));
         }
 
         $bold = Style::new()->bold();
-        $lines = [$bold->render(Width::truncate('EXIF', self::EXIF_WIDTH))];
+        $lines = [$bold->render(Width::truncate(Lang::t('photo_viewer.exif_header'), self::EXIF_WIDTH))];
         foreach ($this->exif->displayPairs() as [$label, $value]) {
             $lines[] = $bold->render(Width::truncate($label, self::EXIF_WIDTH));
             foreach (explode("\n", Width::wrap($value, self::EXIF_WIDTH - 2)) as $valueLine) {
@@ -502,14 +501,14 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
         $dim = Style::new()->faint();
 
         if (!$this->exifLoaded) {
-            return $dim->render(Width::truncate('Loading EXIF…', $width));
+            return $dim->render(Width::truncate(Lang::t('photo_viewer.exif_loading'), $width));
         }
         if ($this->exif === null || $this->exif->isEmpty()) {
-            return $dim->render(Width::truncate('No EXIF data', $width));
+            return $dim->render(Width::truncate(Lang::t('photo_viewer.exif_none'), $width));
         }
 
         $bold = Style::new()->bold();
-        $lines = [$bold->render(Width::truncate('EXIF', $width))];
+        $lines = [$bold->render(Width::truncate(Lang::t('photo_viewer.exif_header'), $width))];
         foreach ($this->exif->displayPairs() as [$label, $value]) {
             $lines[] = Width::truncate($label . ': ' . $value, $width);
         }

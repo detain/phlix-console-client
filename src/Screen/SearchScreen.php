@@ -67,8 +67,6 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
     private const PAGE_LIMIT = 50;
     private const SEARCH_DEBOUNCE = 0.3;
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
-    private const HINT = 'type to search      ↑↓←→  move      ⏎  open      Esc  back';
-    private const FILTER_HINT = 'type to search      Tab  field      ←→  change      c  clear      Esc  done';
     /** @var list<string> the TYPE chip's cycle: the empty string means "no type filter" */
     private const TYPE_CYCLE = ['', 'movie', 'series'];
     /** @var list<string|null> the MATCH chip's cycle: null means "no metadata filter" */
@@ -193,31 +191,31 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
         // rides its own line under the input [phlix-console-once-029]; the
         // width law says render(cols-2) keeps it inside the cols-4 panel.
         $filter = $this->filtering ? "\n" . $this->filterLine() : '';
-        $hint = $this->filtering ? self::FILTER_HINT : self::HINT;
+        $hint = $this->filtering ? Lang::t('search.filter_hint') : Lang::t('search.hint');
 
         if ($this->error !== null) {
             // Same law for the wire reason (capped at 160 cells upstream, still
             // wider than a 40-col panel): 2-space indent, budget cols - 6.
             // The retry arm is published right under it [review console__screens-019].
             $body = $inputLine . $filter . "\n\n  " . Truncate::withEllipsis($this->error, $this->cols - 6)
-                . "\n  Press r to retry.";
+                . "\n  " . Lang::t('search.press_r_retry');
 
-            return Chrome::frame('Search', $body, $hint, $this->cols, $this->rows, $this->crumbs, $this->theme());
+            return Chrome::frame(Lang::t('search.title'), $body, $hint, $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
         if (!$this->hasSearched) {
-            $body = $inputLine . $filter . "\n\n  Type to search across your libraries.";
+            $body = $inputLine . $filter . "\n\n  " . Lang::t('search.prompt');
 
-            return Chrome::frame('Search', $body, $hint, $this->cols, $this->rows, $this->crumbs, $this->theme());
+            return Chrome::frame(Lang::t('search.title'), $body, $hint, $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
         if (!$this->loaded) {
             // A query is in flight: keep the live input + "Searching…" lines, but
             // show a shimmer skeleton (animated by the App's gated shimmer tick via
             // $this->shimmerPhase) where the results grid will land.
-            $body = $inputLine . $filter . "\n" . 'Searching…' . "\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 2), $this->shimmerPhase(), $this->theme());
+            $body = $inputLine . $filter . "\n" . Lang::t('search.searching') . "\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 2), $this->shimmerPhase(), $this->theme());
 
-            return Chrome::frame('Search', $body, $hint, $this->cols, $this->rows, $this->crumbs, $this->theme());
+            return Chrome::frame(Lang::t('search.title'), $body, $hint, $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
         $total = $this->grid->total();
@@ -238,13 +236,13 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
         // steals a viewport row from the grid; the 'r' hint only rides along when
         // a retry window is actually queued.
         if ($this->partialError !== null) {
-            $note = $this->partialError . ($this->sweep->retryWindow() !== null ? ' — press r to retry' : '');
+            $note = $this->partialError . ($this->sweep->retryWindow() !== null ? Lang::t('search.retry_note') : '');
             $count = Truncate::withEllipsis($count . '   ·   ' . $note, $this->cols - 4);
         }
 
         $body = $inputLine . $filter . "\n" . $count . "\n" . $this->grid->render(true);
 
-        return Chrome::frame('Search', $body, $hint, $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame(Lang::t('search.title'), $body, $hint, $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     // ---- input ---------------------------------------------------------
@@ -757,7 +755,7 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
                 static fn (MediaPage $page): Msg => new MediaRangeLoadedMsg(new MediaRange($page->items, $page->total), $generation),
                 static fn (\Throwable $e): Msg => $e instanceof AuthError
                     ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                    : new LibraryFailedMsg('Could not run your search.', $generation, [$start, $end]),
+                    : new LibraryFailedMsg(Lang::t('search.run_failed'), $generation, [$start, $end]),
             ));
         }
 
@@ -768,7 +766,7 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
             // [review console__screens-019].
             static fn (\Throwable $e): Msg => $e instanceof AuthError
                 ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new LibraryFailedMsg('Could not run your search.', $generation, [$start, $end]),
+                : new LibraryFailedMsg(Lang::t('search.run_failed'), $generation, [$start, $end]),
         ));
     }
 
@@ -945,7 +943,7 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
 
     public function crumbLabel(): string
     {
-        return 'Search';
+        return Lang::t('search.title');
     }
 
     public function withCrumbs(array $trail): static

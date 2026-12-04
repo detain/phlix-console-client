@@ -65,6 +65,10 @@ final class LocaleCatalogsTest extends TestCase
             // 'No' — Spanish negation is spelled identically to English
             // (S-screens-23 active-toggle option; same class as es 'Error').
             'parental.no',
+            // 'EXIF' — international protocol acronym (Exchangeable Image File
+            // Format), used verbatim by Spanish media software (S-screens-23b;
+            // same class as the CON-S19 product/protocol terms).
+            'photo_viewer.exif_header',
         ],
         'fr' => [
             'adminmenu.dlna', 'adminmenu.webhooks',
@@ -73,6 +77,13 @@ final class LocaleCatalogsTest extends TestCase
             // 'Navigation' — spelling-identical loanword in French software UI
             // (same class as palette.collections; S-shell-18 key reference).
             'keys.section.navigation',
+            // '{total} photos · ...' — the French noun is spelled identically
+            // to English (les photos, n.f.p.), so the whole count line mirrors
+            // en byte-for-byte (S-screens-23b; same class as palette.photos).
+            'photo_album.count_line',
+            // 'EXIF' — international protocol acronym used verbatim by French
+            // media software (S-screens-23b; same class as adminmenu.dlna).
+            'photo_viewer.exif_header',
         ],
         'de' => [
             'adminmenu.dashboard', 'adminmenu.plugins', 'adminmenu.dlna', 'adminmenu.webhooks',
@@ -81,6 +92,9 @@ final class LocaleCatalogsTest extends TestCase
             // 'Navigation' — established German loanword, spelled identically
             // (Duden: die Navigation); S-shell-18 key reference.
             'keys.section.navigation',
+            // 'EXIF' — international protocol acronym used verbatim by German
+            // media software (S-screens-23b; same class as adminmenu.dlna).
+            'photo_viewer.exif_header',
         ],
         'it' => [
             'adminmenu.dashboard', 'adminmenu.backup', 'adminmenu.dlna',
@@ -89,12 +103,18 @@ final class LocaleCatalogsTest extends TestCase
             // 'No' — Italian negation is spelled identically to English
             // (S-screens-23 active-toggle option; same class as es 'Error').
             'parental.no',
+            // 'EXIF' — international protocol acronym (dati EXIF), used verbatim
+            // by Italian media software (S-screens-23b; adminmenu.dlna class).
+            'photo_viewer.exif_header',
         ],
         'pt-br' => [
             'adminmenu.plugins', 'adminmenu.logs', 'adminmenu.backup', 'adminmenu.dlna', 'adminmenu.webhooks',
             'detail.item', 'filter.order_asc', 'filter.order_desc', 'library.items_one', 'player.hint_sleep',
+            // 'EXIF' — international protocol acronym used verbatim in Brazilian
+            // Portuguese software (S-screens-23b; same class as adminmenu.dlna).
+            'photo_viewer.exif_header',
         ],
-        'ja' => ['player.hint_sleep'],
+        'ja' => ['photo_viewer.exif_header', 'player.hint_sleep'],
     ];
 
     /**
@@ -300,11 +320,13 @@ final class LocaleCatalogsTest extends TestCase
      * ja values that are translation-free glyph/whitespace tokens (the sleep
      * countdown is '  z ⏰ ' + a number in every locale, review M-CONSOLE-64)
      * — exempt from the "contains CJK" law, same family as the EN-identity
-     * whitelist above.
+     * whitelist above. 'photo_viewer.exif_header' joins it as the international
+     * protocol acronym EXIF, rendered as Latin initials by Japanese media
+     * software (S-screens-23b; the sentence around it still carries CJK).
      *
      * @var list<string>
      */
-    private const JA_GLYPH_ONLY_KEYS = ['player.hint_sleep'];
+    private const JA_GLYPH_ONLY_KEYS = ['photo_viewer.exif_header', 'player.hint_sleep'];
 
     public function testJapaneseCatalogContainsJapanese(): void
     {

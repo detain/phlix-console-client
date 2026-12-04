@@ -158,6 +158,14 @@ return [
     'search.no_results_for' => 'No results for "{query}"',
     'search.results_one' => '{count} result',
     'search.results_many' => '{count} results',
+    'search.hint' => 'type to search      ↑↓←→  move      ⏎  open      Esc  back',
+    'search.filter_hint' => 'type to search      Tab  field      ←→  change      c  clear      Esc  done',
+    'search.title' => 'Search',
+    'search.prompt' => 'Type to search across your libraries.',
+    'search.searching' => 'Searching…',
+    'search.run_failed' => 'Could not run your search.',
+    'search.press_r_retry' => 'Press r to retry.',
+    'search.retry_note' => ' — press r to retry',
 
 
     // ---- LibraryScreen -----------------------------------------------
@@ -420,6 +428,12 @@ return [
     'theme.plugin_only' => 'Theme {id} is a plugin theme — the console shows built-in themes only, so it uses Nocturne.',
     // ---- Photo viewer decode-failure notice (S-screens-32, finding 056) ----
     'photo_viewer.decode_failed' => 'This image cannot be displayed.',
+    'photo_viewer.no_photos' => 'No photos.',
+    'photo_viewer.hint' => '←→  prev/next      i  EXIF      s  slideshow      Esc  back',
+    'photo_viewer.slideshow_badge' => '▶ slideshow',
+    'photo_viewer.exif_loading' => 'Loading EXIF…',
+    'photo_viewer.exif_none' => 'No EXIF data',
+    'photo_viewer.exif_header' => 'EXIF',
     // ---- Boot load-error machine sentences (S-shell-04, findings 015/021/037/047) ----
     'config.load.unreadable' => 'Config file at {path} exists but could not be read; using defaults (the file was left untouched).',
     'config.load.empty' => 'Config file at {path} is empty; using defaults (the file was left untouched — it may be the tail of a truncated write).',
@@ -443,6 +457,10 @@ return [
     'photos.no_albums' => 'No photo albums',
     'photos.album_count_line' => '{total} albums   ·   {position}/{total}',
     'photos.retry_note' => ' — press r to retry',
+    // ---- PhotoAlbumScreen (S-screens-23b, finding screens-003) -------------------
+    'photo_album.hint' => '↑↓←→  move      ⏎  view      Esc  back',
+    'photo_album.no_photos' => 'No photos',
+    'photo_album.count_line' => '{total} photos   ·   {position}/{total}',
     // ---- ParentalControlsScreen (S-screens-23, finding screens-003) ------------
     'parental.load_failed' => 'Could not load the parental controls.',
     'parental.hint' => '←→/Tab  section      ↑↓  select      c  create      E  edit      x  delete      u  update-limits      r  refresh      q/Esc  back',

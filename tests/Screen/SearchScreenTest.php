@@ -1289,4 +1289,76 @@ final class SearchScreenTest extends TestCase
         self::assertSame(['movie'], $params['types']);
         self::assertSame('unmatched', $params['match']);
     }
+    /**
+     * [S-screens-23b / review r1 law] every SearchScreen string rides the catalog:
+     * chrome title and crumb, prompt, hint rail (plain AND filter mode), the
+     * in-flight label, the real producer's run-failure frame with its retry chord,
+     * and the scroll-gap note. Rendered under German each leg must speak it;
+     * reverting any leg to its raw English literal turns this pin red.
+     */
+    public function testEverySearchScreenStringSpeaksTheActiveLocale(): void
+    {
+        \SugarCraft\Core\I18n\T::setLocale('de');
+
+        try {
+            // Real failing producer: the fetch closure builds the LibraryFailedMsg
+            // (run_failed text) while the German locale is active.
+            $screen = $this->screenWith((new FakeTransport())->fail(new \RuntimeException('blip')));
+            $initial = $screen->view();
+
+            [$filtered] = $screen->update(new KeyMsg(KeyType::Tab)); // entering filter mode never fetches
+            $filterView = $filtered->view();
+
+            [$typed] = $screen->update(new KeyMsg(KeyType::Char, 'm'));
+            [$applied, $fetch] = $typed->update(new SearchDebouncedMsg(1));
+            self::assertInstanceOf(\Closure::class, $fetch);
+            $pending = $applied->view(); // in flight: the searching label renders
+            $msg = $this->runCmd($fetch);
+            self::assertInstanceOf(LibraryFailedMsg::class, $msg);
+            [$errored] = $applied->update($msg);
+            $errorView = $errored->view();
+            $crumb = $errored->crumbLabel();
+
+            // Partial gap over a loaded grid: the retry note joins the disclosure.
+            $loaded = $this->runSearch('matrix', 200);
+            [$moved, $endCmd] = $loaded->update(new KeyMsg(KeyType::End));
+            self::assertInstanceOf(\Closure::class, $endCmd);
+            $hole = $moved->requestedRange();
+            [$gap] = $moved->update(new LibraryFailedMsg('Could not run your search.', 1, $hole));
+            $gapView = $gap->view();
+        } finally {
+            \SugarCraft\Core\I18n\T::setLocale('en');
+        }
+
+        // The chrome title lives on its own header line ('Phlix  ·  <title>');
+        // assert that form so the translated hint word cannot mask a raw title.
+        self::assertStringContainsString('Phlix  ·  Suchen', $initial, 'the chrome title resolves through the catalog');
+        self::assertStringNotContainsString('Phlix  ·  Search', $initial);
+        self::assertStringContainsString('Phlix  ·  Suchen', $filterView, 'the filter-mode frame carries the translated title');
+        self::assertStringNotContainsString('Phlix  ·  Search', $filterView);
+        self::assertStringContainsString('Phlix  ·  Suchen', $pending, 'the in-flight frame carries the translated title');
+        self::assertStringNotContainsString('Phlix  ·  Search', $pending);
+        self::assertStringContainsString('Phlix  ·  Suchen', $errorView, 'the error frame carries the translated title');
+        self::assertStringNotContainsString('Phlix  ·  Search', $errorView);
+        self::assertStringContainsString('Phlix  ·  Suchen', $gapView, 'the gap-disclosure frame carries the translated title');
+        self::assertStringNotContainsString('Phlix  ·  Search', $gapView);
+        self::assertStringContainsString('Tippen, um alle Medienbibliotheken zu durchsuchen.', $initial);
+        self::assertStringNotContainsString('Type to search across', $initial, 'the English prompt must not leak');
+        self::assertStringContainsString('tippen zum Suchen', $initial, 'the hint rail translates its own lead');
+        self::assertStringNotContainsString('⏎  open', $initial, 'the English hint leg must not leak');
+
+        self::assertStringContainsString('Tab  Feld', $filterView, 'filter mode swaps in the translated filter grammar');
+        self::assertStringNotContainsString('Tab  field', $filterView);
+
+        self::assertStringContainsString('Wird gesucht', $pending, 'the in-flight label is a catalog string');
+        self::assertStringNotContainsString('Searching', $pending);
+
+        self::assertSame('Deine Suche konnte nicht ausgeführt werden.', $errored->error(), 'the producer stamps the localized failure text');
+        self::assertStringContainsString('Drücke r für einen erneuten Versuch.', $errorView, 'the retry chord rides the catalog');
+        self::assertStringNotContainsString('Press r to retry.', $errorView);
+        self::assertSame('Suchen', $crumb, 'the breadcrumb label resolves through the catalog');
+
+        self::assertStringContainsString(' — drücke r für erneuten Versuch', $gapView, 'the gap note translates beside its injected partial error');
+        self::assertStringNotContainsString(' press r to retry', $gapView);
+    }
 }

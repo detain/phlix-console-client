@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Screen;
 
 use Phlix\Console\Api\Dto\PhotoAlbum;
+use Phlix\Console\I18n\Lang;
 use Phlix\Console\Media\PhotoCardFactory;
 use Phlix\Console\Media\PosterLoadResult;
 use Phlix\Console\Media\PosterLoader;
@@ -50,8 +51,6 @@ final class PhotoAlbumScreen implements Breadcrumbed, Themed
     use ThemedScreen;
     use PosterFetchPolicy;
     use ResolvesUrls;
-
-    private const HINT = '↑↓←→  move      ⏎  view      Esc  back';
 
     private PosterGrid $grid;
     /** The sweep/ownership protocol state: digests [phlix-console-screens-012]. */
@@ -105,14 +104,14 @@ final class PhotoAlbumScreen implements Breadcrumbed, Themed
     {
         $total = $this->grid->total();
         if ($total === 0) {
-            $header = 'No photos';
+            $header = Lang::t('photo_album.no_photos');
         } else {
-            $header = $total . ' photos   ·   ' . ($this->grid->cursorIndex() + 1) . '/' . $total;
+            $header = Lang::t('photo_album.count_line', ['total' => $total, 'position' => $this->grid->cursorIndex() + 1]);
         }
 
         $body = $header . "\n\n" . $this->grid->render(true);
 
-        return Chrome::frame($this->album->date, $body, self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame($this->album->date, $body, Lang::t('photo_album.hint'), $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     // ---- input ---------------------------------------------------------

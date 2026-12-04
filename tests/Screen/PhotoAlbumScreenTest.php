@@ -412,4 +412,29 @@ final class PhotoAlbumScreenTest extends TestCase
 
         return (int) parse_url((string) $this->socket->getAddress(), PHP_URL_PORT);
     }
+    /**
+     * [S-screens-23b / review r1 law] the album header count line, the empty
+     * label and the hint rail all ride the catalog: German declines its own
+     * noun and translates the rail. Reverting any leg to the old concat/raw
+     * literal turns the matching assertion red.
+     */
+    public function testTheAlbumHeaderAndRailSpeakTheActiveLocale(): void
+    {
+        \SugarCraft\Core\I18n\T::setLocale('de');
+
+        try {
+            $grid = $this->screen($this->album(12, null))->view();
+            $empty = $this->screen($this->album(0))->view();
+        } finally {
+            \SugarCraft\Core\I18n\T::setLocale('en');
+        }
+
+        self::assertStringContainsString('12 Fotos   ·   1/12', $grid, 'the count line interpolates through the catalog');
+        self::assertStringNotContainsString('12 photos', $grid);
+        self::assertStringContainsString('⏎  ansehen', $grid, 'the hint rail translates its action verb');
+        self::assertStringNotContainsString('⏎  view', $grid);
+
+        self::assertStringContainsString('Keine Fotos', $empty, 'the empty-album label resolves through the catalog');
+        self::assertStringNotContainsString('No photos', $empty);
+    }
 }
