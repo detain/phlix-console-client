@@ -115,4 +115,43 @@ final class LogTailTest extends TestCase
         self::assertSame("x\ny", $scrub->invoke(null, "x\r\ny"));
         self::assertSame("x\ny", $scrub->invoke(null, "x\ry"));
     }
+
+    /**
+     * [S-admin-13b, r1 INFO decision row] The belt widened over the C1 class:
+     * U+0080-U+009F reaches the belt as the UTF-8 pair \xc2\x80-\xc2\x9f (CSI
+     * \xc2\x9b is the cursor-move introducer, decoded and honored on any UTF-8
+     * mode terminal) or, in a broken/legacy context, as a raw 0x80-0x9F byte.
+     * Both forms are convicted; a pair embedded in an otherwise-invalid run
+     * still cannot survive. The preservation half of the bargain: well-formed
+     * multibyte text whose continuation bytes legally sit inside the 80-9F
+     * window (€ = E2 82 AC, 𝄞 = F0 9D 84 9E) must pass byte-identical — a
+     * belt that strips those is the mangling it exists to prevent.
+     */
+    public function testTheScrubBeltStripsC1AndPreservesWellFormedMultibyte(): void
+    {
+        $scrub = new \ReflectionMethod(LogTail::class, 'scrub');
+
+        foreach (range(0x80, 0x9F) as $cp) {
+            $pair = "\xc2" . chr($cp);
+            self::assertSame('ab', $scrub->invoke(null, 'a' . $pair . 'b'), sprintf('belt strips U+%04X', $cp));
+        }
+
+        // Raw stray C1 bytes (the subject cannot decode as UTF-8 anyway) are
+        // the same cursor-move family on an 8-bit terminal — stripped too.
+        self::assertSame('ab', $scrub->invoke(null, "a\x9bb"), 'belt strips raw 0x9B');
+        self::assertSame('xy', $scrub->invoke(null, "x\x9by"));
+
+        // Preservation: every byte of a well-formed character stays, including
+        // continuation bytes inside the 0x80-0x9F window.
+        $glyphs = ['À', 'ß', '€', 'あ', '你', '🎉', '𝄞'];
+        foreach ($glyphs as $glyph) {
+            $hex = bin2hex($glyph);
+            self::assertSame($glyph, $scrub->invoke(null, $glyph), sprintf('belt preserves %s intact', $hex));
+        }
+        $text = 'Ünïcödé—€あ你𝄞🎉 ok';
+        self::assertSame($text, $scrub->invoke(null, $text));
+
+        // A pair inside an otherwise broken sequence still loses its C1.
+        self::assertStringNotContainsString("\xc2\x9b", $scrub->invoke(null, "x\xe4\xc2\x9by"));
+    }
 }

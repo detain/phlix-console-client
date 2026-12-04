@@ -525,6 +525,32 @@ final class AdminLogsScreenTest extends TestCase
         self::assertStringContainsString('okkeep', $view);
     }
 
+    public function testTheViewportStripsC1AndKeepsMultibyteText(): void
+    {
+        $screen = $this->withFiles((new FakeTransport())->json(200, $this->fileListPayload()));
+
+        // [S-admin-13b, r1 INFO decision row] Public construction hands the
+        // screen lines the wire Coerce never saw; a UTF-8 mode terminal decodes
+        // \xc2\x9b to CSI, so the display belt must strip the pair (and a raw
+        // stray C1 byte) — while the same belt leaves real multibyte text,
+        // continuation bytes inside the 80-9F window included, legible.
+        $tail = new LogTail('app.log', [], [
+            "re\xc2\x9b[31mcSI",
+            "\xc3\x9cber \xe2\x82\xac \xf0\x9d\x84\x9e \xe3\x81\x82 raw\x9bdone",
+        ], false);
+        [$viewed] = $screen->update(new AdminLogTailLoadedMsg($tail));
+        $view = $viewed->view();
+
+        self::assertStringNotContainsString("\xc2\x9b", $view);
+        self::assertStringNotContainsString("\x9b", $view, 'no C1 of either form reaches the frame');
+        self::assertStringContainsString('re[31mcSI', $view);
+        self::assertStringContainsString('Über', $view);
+        self::assertStringContainsString('€', $view);
+        self::assertStringContainsString('𝄞', $view);
+        self::assertStringContainsString('あ', $view);
+        self::assertStringContainsString('rawdone', $view);
+    }
+
     public function testTheFileListScrubbsControlBytesBeforeRendering(): void
     {
         $screen = $this->screenWith((new FakeTransport())->json(200, $this->fileListPayload()));
