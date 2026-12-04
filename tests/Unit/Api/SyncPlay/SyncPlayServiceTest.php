@@ -24,148 +24,244 @@ use Workerman\Connection\AsyncTcpConnection;
  */
 final class SyncPlayServiceTest extends TestCase
 {
-    public function testOnPlaybackCommandCallbackIsInvoked(): void
-    {
-        $api = new ApiClient('https://srv', new FakeTransport());
-        $service = new SyncPlayService($api);
+    // ------------------------------------------------------------------
+    // S-playback-15 (finding phlix-console-playback-010): receive dispatch is
+    // proven on the path production actually walks.
+    //
+    // The pre-step versions of these pins pulled the private callback
+    // properties via ReflectionProperty (or invoked handleMessage directly
+    // with a hand-rolled json_encode frame) and asserted that "the callback
+    // fires when called" — a tautology that stayed green even if the whole
+    // `case Messages::TYPE_PLAYBACK_PLAY` arm or the socket's onMessage
+    // dispatch line itself were deleted. Every test below ingests a REAL
+    // encoded envelope (built with Framing::frame, the same builder the send
+    // side uses) through the connected socket's own onMessage closure — the
+    // exact wiring the service installs on the live connection — so decode,
+    // the Framing::validateEnvelope gate, the dispatch switch, the handler,
+    // and the subscriber callback all execute for every assertion: deleting
+    // any dispatch arm reddens the pin that names its type.
+    // ------------------------------------------------------------------
 
-        $receivedCommand = null;
-        $service->onPlaybackCommand(function (SyncPlayPlaybackCommand $cmd) use (&$receivedCommand): void {
-            $receivedCommand = $cmd;
+    public function testInboundPlayFrameDispatchesToThePlaybackCommandCallback(): void
+    {
+        $harness = $this->createLadderHarness();
+        $harness['join']();
+        /** @var RecordingConnection $conn */
+        $conn = $harness['connections'][0];
+        $onConnect = $conn->onConnect;
+        $onMessage = $conn->onMessage;
+        self::assertIsCallable($onConnect, 'dialing must install the connect handler');
+        self::assertIsCallable($onMessage, 'dialing must install the message handler');
+        $onConnect($conn);
+
+        /** @var list<SyncPlayPlaybackCommand> $commands */
+        $commands = [];
+        $harness['service']->onPlaybackCommand(static function (SyncPlayPlaybackCommand $command) use (&$commands): void {
+            $commands[] = $command;
         });
 
-        // Simulate the callback being invoked with a playback command
-        $command = SyncPlayPlaybackCommand::fromArray([
-            'type' => 'play',
-            'position' => 5000,
-            'server_time' => time() * 1000,
+        $onMessage($conn, \Phlix\Console\Api\SyncPlay\Framing::frame(Messages::TYPE_PLAYBACK_PLAY, [
+            'group_id' => 'sp_cca927fbf4ba11f9',
+            'member_id' => 'member_peer',
+            'position' => 42_000,
+            'server_time' => 1_788_300_111_000,
+        ]));
+
+        self::assertCount(1, $commands, 'a peer PLAY frame reaches the subscriber through decode -> gate -> dispatch');
+        self::assertSame('play', $commands[0]->type, 'the envelope type maps to the DTO verb');
+        self::assertSame(42_000, $commands[0]->position);
+        self::assertSame('member_peer', $commands[0]->memberId);
+    }
+
+    public function testInboundPauseFrameDispatchesToThePlaybackCommandCallback(): void
+    {
+        $harness = $this->createLadderHarness();
+        $harness['join']();
+        /** @var RecordingConnection $conn */
+        $conn = $harness['connections'][0];
+        $onConnect = $conn->onConnect;
+        $onMessage = $conn->onMessage;
+        self::assertIsCallable($onConnect);
+        self::assertIsCallable($onMessage);
+        $onConnect($conn);
+
+        /** @var list<SyncPlayPlaybackCommand> $commands */
+        $commands = [];
+        $harness['service']->onPlaybackCommand(static function (SyncPlayPlaybackCommand $command) use (&$commands): void {
+            $commands[] = $command;
+        });
+
+        $onMessage($conn, \Phlix\Console\Api\SyncPlay\Framing::frame(Messages::TYPE_PLAYBACK_PAUSE, [
+            'group_id' => 'sp_cca927fbf4ba11f9',
+            'member_id' => 'member_peer',
+            'position' => 7_000,
+            'server_time' => 1_788_300_111_000,
+        ]));
+
+        self::assertCount(1, $commands, 'a peer PAUSE frame reaches the subscriber through the real receive path');
+        self::assertSame('pause', $commands[0]->type, 'the PAUSE arm dispatches the pause verb, never the play default');
+        self::assertSame(7_000, $commands[0]->position);
+    }
+
+    public function testInboundSeekFrameDispatchesTargetPositionToThePlaybackCommandCallback(): void
+    {
+        $harness = $this->createLadderHarness();
+        $harness['join']();
+        /** @var RecordingConnection $conn */
+        $conn = $harness['connections'][0];
+        $onConnect = $conn->onConnect;
+        $onMessage = $conn->onMessage;
+        self::assertIsCallable($onConnect);
+        self::assertIsCallable($onMessage);
+        $onConnect($conn);
+
+        /** @var list<SyncPlayPlaybackCommand> $commands */
+        $commands = [];
+        $harness['service']->onPlaybackCommand(static function (SyncPlayPlaybackCommand $command) use (&$commands): void {
+            $commands[] = $command;
+        });
+
+        // The wire seek leg names its target to_position — the DTO's
+        // position ?? to_position parse is part of what the framed
+        // ingestion proves here (a hand-invoked closure never exercised it).
+        $onMessage($conn, \Phlix\Console\Api\SyncPlay\Framing::frame(Messages::TYPE_PLAYBACK_SEEK, [
+            'group_id' => 'sp_cca927fbf4ba11f9',
+            'member_id' => 'member_peer',
+            'to_position' => 25_000,
+            'server_time' => 1_788_300_111_000,
+        ]));
+
+        self::assertCount(1, $commands, 'a peer SEEK frame reaches the subscriber through the real receive path');
+        self::assertSame('seek', $commands[0]->type);
+        self::assertSame(25_000, $commands[0]->position, 'the seek target is parsed at the DTO boundary');
+    }
+
+    public function testInboundHostElectFrameDispatchesToTheHostChangedCallback(): void
+    {
+        $harness = $this->createLadderHarness();
+        $harness['join']();
+        /** @var RecordingConnection $conn */
+        $conn = $harness['connections'][0];
+        $onConnect = $conn->onConnect;
+        $onMessage = $conn->onMessage;
+        self::assertIsCallable($onConnect);
+        self::assertIsCallable($onMessage);
+        $onConnect($conn);
+
+        /** @var list<string> $hosts */
+        $hosts = [];
+        $harness['service']->onHostChanged(static function (string $newHostId) use (&$hosts): void {
+            $hosts[] = $newHostId;
+        });
+
+        $onMessage($conn, \Phlix\Console\Api\SyncPlay\Framing::frame(Messages::TYPE_HOST_ELECT, [
+            'group_id' => 'sp_cca927fbf4ba11f9',
+            'elected_id' => 'member_peer',
+        ]));
+
+        self::assertSame(['member_peer'], $hosts, 'the HOST_ELECT arm delivers the elected id through the real receive path');
+        self::assertFalse($harness['service']->isHost(), 'electing a peer does not make this connection the host');
+    }
+
+    public function testInboundErrorFrameDispatchesToTheErrorCallback(): void
+    {
+        $harness = $this->createLadderHarness();
+        $harness['join']();
+        /** @var RecordingConnection $conn */
+        $conn = $harness['connections'][0];
+        $onConnect = $conn->onConnect;
+        $onMessage = $conn->onMessage;
+        self::assertIsCallable($onConnect);
+        self::assertIsCallable($onMessage);
+        $onConnect($conn);
+
+        $onMessage($conn, \Phlix\Console\Api\SyncPlay\Framing::frame(Messages::TYPE_ERROR, [
+            'group_id' => 'sp_cca927fbf4ba11f9',
+            'error_code' => 'NOT_HOST',
+            'message' => 'Only the host may do that',
+        ]));
+
+        self::assertSame(['NOT_HOST'], $harness['errorCodes'], 'the ERROR arm reaches the subscriber with the wire error_code');
+        self::assertSame(['Only the host may do that'], $harness['errorMessages']);
+    }
+
+    public function testInboundMemberInfoFrameDispatchesToTheMemberJoinedCallback(): void
+    {
+        $harness = $this->createLadderHarness();
+        $harness['join']();
+        /** @var RecordingConnection $conn */
+        $conn = $harness['connections'][0];
+        $onConnect = $conn->onConnect;
+        $onMessage = $conn->onMessage;
+        self::assertIsCallable($onConnect);
+        self::assertIsCallable($onMessage);
+        $onConnect($conn);
+
+        /** @var list<SyncPlayUser> $joined */
+        $joined = [];
+        $harness['service']->onMemberJoined(static function (SyncPlayUser $user) use (&$joined): void {
+            $joined[] = $user;
+        });
+
+        $onMessage($conn, \Phlix\Console\Api\SyncPlay\Framing::frame(Messages::TYPE_INFO, [
+            'group_id' => 'sp_cca927fbf4ba11f9',
+            'member_id' => 'member_guest',
+            'member_name' => 'Guest',
+        ]));
+
+        self::assertCount(1, $joined, 'the INFO arm builds the join DTO and dispatches it');
+        self::assertSame('member_guest', $joined[0]->sessionId);
+        self::assertSame('Guest', $joined[0]->displayName);
+    }
+
+    public function testGroupStateRosterShrinkDispatchesToTheMemberLeftCallback(): void
+    {
+        $harness = $this->createLadderHarness();
+        $harness['join']();
+        /** @var RecordingConnection $conn */
+        $conn = $harness['connections'][0];
+        $onConnect = $conn->onConnect;
+        $onMessage = $conn->onMessage;
+        self::assertIsCallable($onConnect);
+        self::assertIsCallable($onMessage);
+        $onConnect($conn);
+
+        /** @var list<string> $left */
+        $left = [];
+        $harness['service']->onMemberLeft(static function (string $memberId) use (&$left): void {
+            $left[] = $memberId;
+        });
+
+        $state = static fn (array $members): string => \Phlix\Console\Api\SyncPlay\Framing::frame(Messages::TYPE_GROUP_STATE, [
+            'group' => [
+                'host_id' => 'member_host',
+                'members' => $members,
+            ],
         ]);
 
-        // Access the private onPlaybackCommand property and invoke it
-        $reflection = new \ReflectionClass($service);
-        $property = $reflection->getProperty('onPlaybackCommand');
-        $property->setAccessible(true);
-        /** @var \Closure $callback */
-        $callback = $property->getValue($service);
-        $callback($command);
+        $onMessage($conn, $state([
+            ['id' => 'member_host', 'name' => 'Host One', 'is_host' => true],
+            ['id' => 'member_guest', 'name' => 'Guest', 'is_host' => false],
+        ]));
+        self::assertSame([], $left, 'a first-seen roster observes no departures');
 
-        $this->assertInstanceOf(SyncPlayPlaybackCommand::class, $receivedCommand);
-        $this->assertSame('play', $receivedCommand->type);
-        $this->assertSame(5000, $receivedCommand->position);
+        $onMessage($conn, $state([
+            ['id' => 'member_host', 'name' => 'Host One', 'is_host' => true],
+        ]));
+        self::assertSame(['member_guest'], $left, 'the wire has no member-left frame: the GROUP_STATE roster diff is the dispatch');
     }
 
-    public function testOnMemberJoinedCallbackIsInvoked(): void
+    public function testSocketTeardownDispatchesToTheDisconnectCallback(): void
     {
-        $api = new ApiClient('https://srv', new FakeTransport());
-        $service = new SyncPlayService($api);
+        // The old pin invoked the private closure with a hand-picked bool.
+        // This drives the socket's own onClose wiring (the Workerman-arity
+        // call the harness documents), so the teardown path — hygiene first,
+        // subscriber second — is what is actually asserted.
+        $harness = $this->createLadderHarness();
+        $harness['join']();
+        $harness['closeLive']();
 
-        $receivedUser = null;
-        $service->onMemberJoined(function (SyncPlayUser $user) use (&$receivedUser): void {
-            $receivedUser = $user;
-        });
-
-        $user = new SyncPlayUser('member-123', 'Alice', false);
-
-        // Access the private onMemberJoined property and invoke it
-        $reflection = new \ReflectionClass($service);
-        $property = $reflection->getProperty('onMemberJoined');
-        $property->setAccessible(true);
-        /** @var \Closure $callback */
-        $callback = $property->getValue($service);
-        $callback($user);
-
-        $this->assertInstanceOf(SyncPlayUser::class, $receivedUser);
-        $this->assertSame('member-123', $receivedUser->sessionId);
-        $this->assertSame('Alice', $receivedUser->displayName);
-    }
-
-    public function testOnMemberLeftCallbackIsInvoked(): void
-    {
-        $api = new ApiClient('https://srv', new FakeTransport());
-        $service = new SyncPlayService($api);
-
-        $receivedMemberId = null;
-        $service->onMemberLeft(function (string $memberId) use (&$receivedMemberId): void {
-            $receivedMemberId = $memberId;
-        });
-
-        $handle = new \ReflectionMethod($service, 'handleMessage');
-        $handle->setAccessible(true);
-        $frame = static fn (array $ids): string => json_encode([
-            'type' => 'syncplay_group_state',
-            'group' => ['members' => array_map(static fn (string $id): array => ['id' => $id, 'name' => $id], $ids)],
-        ], JSON_THROW_ON_ERROR);
-        $handle->invoke($service, $frame(['member-123', 'member-456']));
-        $this->assertNull($receivedMemberId);
-        $handle->invoke($service, $frame(['member-123']));
-
-        $this->assertSame('member-456', $receivedMemberId);
-    }
-
-    public function testOnHostChangedCallbackIsInvoked(): void
-    {
-        $api = new ApiClient('https://srv', new FakeTransport());
-        $service = new SyncPlayService($api);
-
-        $receivedHostId = null;
-        $service->onHostChanged(function (string $newHostId) use (&$receivedHostId): void {
-            $receivedHostId = $newHostId;
-        });
-
-        // Access the private onHostChanged property and invoke it
-        $reflection = new \ReflectionClass($service);
-        $property = $reflection->getProperty('onHostChanged');
-        $property->setAccessible(true);
-        /** @var \Closure $callback */
-        $callback = $property->getValue($service);
-        $callback('new-host-789');
-
-        $this->assertSame('new-host-789', $receivedHostId);
-    }
-
-    public function testOnDisconnectCallbackIsInvoked(): void
-    {
-        $api = new ApiClient('https://srv', new FakeTransport());
-        $service = new SyncPlayService($api);
-
-        $receivedWasIntentional = null;
-        $service->onDisconnect(function (bool $wasIntentional) use (&$receivedWasIntentional): void {
-            $receivedWasIntentional = $wasIntentional;
-        });
-
-        // Access the private onDisconnect property and invoke it
-        $reflection = new \ReflectionClass($service);
-        $property = $reflection->getProperty('onDisconnect');
-        $property->setAccessible(true);
-        /** @var \Closure $callback */
-        $callback = $property->getValue($service);
-        $callback(true);
-
-        $this->assertTrue($receivedWasIntentional);
-    }
-
-    public function testOnErrorCallbackIsInvoked(): void
-    {
-        $api = new ApiClient('https://srv', new FakeTransport());
-        $service = new SyncPlayService($api);
-
-        $receivedCode = null;
-        $receivedMessage = null;
-        $service->onError(function (string $code, string $message) use (&$receivedCode, &$receivedMessage): void {
-            $receivedCode = $code;
-            $receivedMessage = $message;
-        });
-
-        // Access the private onError property and invoke it
-        $reflection = new \ReflectionClass($service);
-        $property = $reflection->getProperty('onError');
-        $property->setAccessible(true);
-        /** @var \Closure $callback */
-        $callback = $property->getValue($service);
-        $callback('test_error', 'Something went wrong');
-
-        $this->assertSame('test_error', $receivedCode);
-        $this->assertSame('Something went wrong', $receivedMessage);
+        self::assertSame([false], $harness['disconnects'], 'an unscheduled drop echoes exactly one wasReconnecting=false disconnect');
     }
 
     // ---- C6 reconnect ladder (fake-clock pins) ------------------------------

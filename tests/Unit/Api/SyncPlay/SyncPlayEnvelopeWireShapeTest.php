@@ -293,4 +293,57 @@ final class SyncPlayEnvelopeWireShapeTest extends TestCase
         self::assertSame(Messages::TYPE_GROUP_JOIN, $decoded['type'] ?? null);
         self::assertSame(self::REAL_GROUP_ID, $decoded['group_id'] ?? null);
     }
+
+    /**
+     * S-playback-15 (finding phlix-console-playback-010, R-007): the wire
+     * guard iterates the WHOLE vocabulary.
+     *
+     * The pre-existing mirror guard
+     * (SyncPlayErrorWireTest::testConstantsMirrorServerWireStrings) compares
+     * hand-typed literals against constants for 6 of the 19 declared types,
+     * so 13 constants could drift to any wire string at all and nothing
+     * would redden. This guard carries no literal list: it enumerates the
+     * constants themselves (ReflectionClass::getConstants filtered by the
+     * TYPE_ name prefix), so every declared type — including any a future
+     * step adds — must pass this way. The census is pinned from the measured
+     * value at tip: this build declares 19 TYPE_ constants (S-playback-14's
+     * SSOT swap has not landed, so the local Messages vocabulary governs;
+     * when it does, the pin rotates from its own measured red, per law).
+     */
+    public function testEveryDeclaredMessageTypeCarriesTheWireShapeLaw(): void
+    {
+        $wireTypes = [];
+
+        foreach ((new \ReflectionClass(Messages::class))->getConstants() as $name => $value) {
+            if (preg_match('/^TYPE_/', $name) !== 1) {
+                // PROTOCOL_VERSION and the dispatch-only LEGACY_TYPE_ERROR
+                // sit outside the sendable wire vocabulary by law.
+                continue;
+            }
+
+            self::assertIsString($value, $name . ' must stay a string wire type');
+            self::assertStringStartsWith('syncplay_', $value, $name . ' must carry the syncplay_ namespace on the wire (SPEC §4 type discipline)');
+            self::assertTrue(Messages::isValid($value), $name . ' must sit in the sendable VALID_TYPES vocabulary');
+
+            $wireTypes[$name] = $value;
+        }
+
+        self::assertCount(19, $wireTypes, 'this build declares 19 message types — census pinned from the measured value at tip');
+        self::assertSame($wireTypes, array_unique($wireTypes), 'two constants must not collide on one wire string');
+
+        // Round-trip EVERY type through the real framer: the encoder stamps
+        // the type as the FIRST key with the protocol version, the decoder
+        // reads it back verbatim, and the receive gate the live dispatch path
+        // runs (handleMessage -> validateEnvelope) accepts what we ourselves
+        // would send.
+        foreach ($wireTypes as $name => $value) {
+            $frame = Framing::frame($value, ['group_id' => 'g-' . $name]);
+            $decoded = Framing::decode($frame);
+
+            self::assertSame('type', array_keys($decoded)[0], $name . ' frames must keep the type-first key law');
+            self::assertSame($value, $decoded['type'] ?? null, $name . ' must round-trip its wire string through Framing verbatim');
+            self::assertSame(Messages::PROTOCOL_VERSION, $decoded['protocol_version'] ?? null, $name . ' frames must carry the framed protocol version');
+            self::assertTrue(Framing::validateEnvelope($decoded), $name . ' frames from our own framer must pass the receive gate');
+        }
+    }
 }
