@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\Config;
 
+use Phlix\Console\Config\AtomicJsonPublisher;
 use Phlix\Console\Config\Config;
 use Phlix\Console\Config\ServerEntry;
 use PHPUnit\Framework\TestCase;
@@ -26,6 +27,8 @@ final class ConfigTest extends TestCase
             foreach (glob($this->dir . '/*') ?: [] as $f) {
                 @unlink($f);
             }
+            // sidecar lock is dot-prefixed: invisible to glob('*'), swept here
+            @unlink($this->dir . '/.config.json.lock');
             @rmdir($this->dir);
         }
         parent::tearDown();
@@ -619,5 +622,90 @@ final class ConfigTest extends TestCase
     public function testIsInsecureUrlFlagsOnlyTheHttpSchemePrefix(string $url, bool $expected): void
     {
         self::assertSame($expected, Config::isInsecureUrl($url));
+    }
+
+    // [review console__shell #009] An unencodable payload aborts BEFORE any
+    // temp exists — the old shape handed json_encode()'s false to
+    // file_put_contents(), publishing a 0-byte document over the good file.
+
+    public function testSaveEncodesBeforePublishing(): void
+    {
+        $path = $this->dir . '/config.json';
+
+        try {
+            (new Config(servers: [new ServerEntry(id: 's1', label: "\xB3bad", url: 'https://srv')]))->save($path);
+            self::fail('an unencodable document must abort the write');
+        } catch (\RuntimeException $e) {
+            self::assertStringContainsString('Cannot encode config file payload', $e->getMessage());
+        }
+
+        self::assertFileDoesNotExist($path);
+        self::assertSame([], glob($this->dir . '/*.tmp') ?: [], 'no temp debris survives the abort');
+    }
+
+    // [review console__shell #010] A positive short byte count (ENOSPC / EIO
+    // mid-stream) aborts and discards the temp; the '=== false' check alone
+    // would have renamed a truncated document over the good file.
+
+    public function testSaveShortWriteAbortsAndLeavesTheGoodFileIntact(): void
+    {
+        $path = $this->dir . '/config.json';
+        (new Config(servers: [new ServerEntry(id: 's1', label: 'Server', url: 'https://srv')], activeServerId: 's1'))
+            ->save($path);
+        $before = (string) file_get_contents($path);
+
+        $shortWriter = new Config(
+            servers: [new ServerEntry(id: 's2', label: 'Second', url: 'https://two')],
+            activeServerId: 's2',
+            publisher: new AtomicJsonPublisher(
+                static fn ($handle, string $payload): int => strlen($payload) - 1,
+            ),
+        );
+
+        try {
+            $shortWriter->save($path);
+            self::fail('a short write must abort the publish');
+        } catch (\RuntimeException $e) {
+            self::assertStringContainsString('Cannot write config file', $e->getMessage());
+        }
+
+        self::assertSame($before, file_get_contents($path), 'the good file survives a short write');
+        self::assertSame([], glob($this->dir . '/*.tmp') ?: [], 'the discarded temp leaves no debris behind');
+    }
+
+    // [review console__shell #036] Crash leftovers from the config's own name
+    // family are swept at load; foreign files are untouchable.
+
+    public function testLoadSweepsOwnTempDebrisAndIgnoresForeignNames(): void
+    {
+        $path = $this->dir . '/config.json';
+        (new Config(servers: [new ServerEntry(id: 's1', label: 'Server', url: 'https://srv')], activeServerId: 's1'))
+            ->save($path);
+
+        file_put_contents($path . '.cafebabe.tmp', 'our own leftover');
+        file_put_contents($this->dir . '/config.json.tmp', 'deterministic-era leftover');
+        file_put_contents($this->dir . '/unrelated.tmp', 'foreign');
+
+        $loaded = Config::load($path);
+
+        self::assertSame('https://srv', $loaded->activeServer()?->url ?? null);
+        self::assertFileDoesNotExist($path . '.cafebabe.tmp');
+        self::assertFileDoesNotExist($this->dir . '/config.json.tmp');
+        self::assertFileExists($this->dir . '/unrelated.tmp', 'the sweep only ever touches our own family');
+    }
+
+    // Hygiene law: the sidecar lock is dot-prefixed, so a directory that holds
+    // "only config.json" stays true for every glob('*') assertion in the suite.
+
+    public function testTheSidecarLockSitsDotHiddenBesideTheConfig(): void
+    {
+        $path = $this->dir . '/config.json';
+        (new Config())->save($path);
+
+        self::assertSame(['config.json'], array_map('basename', glob($this->dir . '/*') ?: []));
+        self::assertFileExists(
+            $this->dir . '/.config.json.lock',
+            'the lock is real - just dot-hidden from hygiene globs',
+        );
     }
 }

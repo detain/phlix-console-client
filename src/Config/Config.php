@@ -46,6 +46,17 @@ namespace Phlix\Console\Config;
  * The local JSON file always holds the union of both buckets; server values
  * are merged over local defaults at boot so the device-local roster is
  * preserved even when the server has never been contacted.
+ *
+ * Writes go through {@see AtomicJsonPublisher}: a lock-serialized, whole-
+ * document atomic publish — the Config document IS the unit, so there is no
+ * key merge (merging would resurrect the legacy server_url fossil the
+ * migration in load() deliberately consumes, breaking its "runs once" law).
+ * The same discipline the token store follows protects this file: the temp is
+ * born 0600 and its exclusive 'x' open failing is a hard error, never a
+ * fall-through to a non-exclusive write [review console__shell #002]; the
+ * payload must encode fully and write its full byte length, with fsync of
+ * payload and directory before the rename [#009, #010]; crash leftovers from
+ * this file's own name family are swept at load [#036].
  */
 final class Config
 {
@@ -54,6 +65,8 @@ final class Config
     private const SLIDESHOW_MAX = 300;
     private const SLIDESHOW_DEFAULT = 4;
 
+    private readonly AtomicJsonPublisher $publisher;
+
     /**
      * @param array<int, ServerEntry>|list<ServerEntry> $servers
      * @param string|null $loadError diagnostic sentence when a config file on disk
@@ -61,6 +74,11 @@ final class Config
      *                               JSON); null means defaults come from absence or
      *                               a clean read. The file itself is NEVER clobbered
      *                               on this path — only an explicit save() rewrites it.
+     * @param AtomicJsonPublisher|null $publisher write-protocol seam (tests convict
+     *                                            the abort paths); defaults to the
+     *                                            real writer. The with* copy helpers
+     *                                            never forward it: derived copies
+     *                                            always write through the real writer.
      */
     public function __construct(
         public readonly array $servers = [],
@@ -70,7 +88,9 @@ final class Config
         /** 'ws'|'wss' forcing the SyncPlay dial scheme; null → infer from https/http (S-playback-11). */
         public readonly ?string $syncPlayWsScheme = null,
         public readonly ?string $loadError = null,
+        ?AtomicJsonPublisher $publisher = null,
     ) {
+        $this->publisher = $publisher ?? new AtomicJsonPublisher();
     }
 
     /** The config directory (`$XDG_CONFIG_HOME/phlix` or `~/.config/phlix`). */
@@ -135,6 +155,11 @@ final class Config
     public static function load(?string $path = null): self
     {
         $path ??= self::path();
+
+        // Crash leftovers between write and rename must not accumulate: our
+        // own name family is swept (best-effort, lock-guarded) at load
+        // [review console__shell #036].
+        AtomicJsonPublisher::sweep($path);
 
         $raw = @file_get_contents($path);
         if ($raw === false) {
@@ -242,6 +267,15 @@ final class Config
     /**
      * Persist this config to disk (0600), creating the directory if needed.
      *
+     * The write is a lock-serialized whole-document publish through
+     * {@see AtomicJsonPublisher}: concurrent instances serialize on the
+     * sidecar lock instead of interleaving temp publishes, and the document
+     * itself is the unit — Config does NOT key-merge (a merge would resurrect
+     * the legacy server_url fossil the migration in load() consumes, breaking
+     * its "runs once" law). Temp is born 0600 under a hard 'x' open, the
+     * payload must encode fully and write its full length (fsync of payload
+     * and directory before the rename) [review console__shell #002, #009, #010].
+     *
      * @throws \RuntimeException  if the directory or file cannot be written
      */
     public function save(?string $path = null): void
@@ -253,48 +287,31 @@ final class Config
             throw new \RuntimeException("Cannot create config directory: {$dir}");
         }
 
-        $json = json_encode(
-            [
-                'servers' => array_map(
-                    static fn (ServerEntry $s): array => [
-                        'id' => $s->id,
-                        'label' => $s->label,
-                        'url' => $s->url,
-                        'hub_id' => $s->hubId,
-                        'ws_port' => $s->wsPort,
-                    ],
-                    $this->servers,
-                ),
-                'active_server_id' => $this->activeServerId,
-                'theme' => $this->theme,
-                'slideshow_interval' => $this->slideshowInterval,
-                'syncplay_ws_scheme' => $this->syncPlayWsScheme,
-            ],
-            JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES,
-        );
+        $document = $this->document();
+        AtomicJsonPublisher::locked($path, function () use ($path, $document): void {
+            $this->publisher->publishJson($path, $document, 'config');
+        });
+    }
 
-        $tmp = $path . '.' . bin2hex(random_bytes(4)) . '.tmp';
-        // Create the temp file under a 0o077 umask so its inode is born 0600:
-        // file_put_contents alone creates 0666 & ~umask (commonly 0644, world
-        // readable) and could only chmod after the fact - the plaintext window
-        // this closes. If pre-creation fails, the write below surfaces the same
-        // error it always did.
-        $previousUmask = umask(0o077);
-        $handle = @fopen($tmp, 'x');
-        umask($previousUmask);
-        if (is_resource($handle)) {
-            fclose($handle);
-        }
-        if (@file_put_contents($tmp, $json) === false) {
-            @unlink($tmp);
-            throw new \RuntimeException("Cannot write config file: {$path}");
-        }
-
-        if (!@rename($tmp, $path)) {
-            @unlink($tmp);
-            throw new \RuntimeException("Cannot write config file: {$path}");
-        }
-        @chmod($path, 0o600);
+    /** @return array<string, mixed> */
+    private function document(): array
+    {
+        return [
+            'servers' => array_map(
+                static fn (ServerEntry $s): array => [
+                    'id' => $s->id,
+                    'label' => $s->label,
+                    'url' => $s->url,
+                    'hub_id' => $s->hubId,
+                    'ws_port' => $s->wsPort,
+                ],
+                $this->servers,
+            ),
+            'active_server_id' => $this->activeServerId,
+            'theme' => $this->theme,
+            'slideshow_interval' => $this->slideshowInterval,
+            'syncplay_ws_scheme' => $this->syncPlayWsScheme,
+        ];
     }
 
     /** Return the active server entry, or null if none is selected. */

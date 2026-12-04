@@ -14,9 +14,26 @@ namespace Phlix\Console\Config;
  * `~/.config/phlix/token.json`). Tokens are keyed by server id so multiple
  * servers can each have their own token set.
  *
+ * Every write is a lock-serialized read-merge-write through
+ * {@see AtomicJsonPublisher}: the merge base is the file's CURRENT
+ * valid-bundle map, never this instance's possibly stale cache. A second
+ * writer — an async token refresh landing after a logout, or another console
+ * process sharing the config directory — can no longer promote a whole stale
+ * cache over the disk, so a revoked entry stays revoked and concurrent
+ * sign-ins keep their own tokens [review console__shell #001].
+ *
  * The token file is written 0600 (owner-only): the temp file is created under
- * a 0o077 umask so it is born 0600 - never even momentarily world-readable -
- * and renamed into place atomically.
+ * a 0o077 umask so it is born 0600 — never even momentarily world-readable —
+ * and its inode travels into place atomically through the rename. The temp's
+ * exclusive 'x' open is load-bearing: its failure aborts the write as a hard
+ * error instead of falling through to a non-exclusive path that would follow
+ * a planted symlink or land with default permissions, and there is no
+ * post-rename chmod (none is needed once the mode is set at creation)
+ * [review console__shell #002]. The payload must encode fully and write its
+ * full byte length — an unencodable document or a positive short count
+ * (ENOSPC / EIO mid-stream) aborts and discards the temp rather than rename a
+ * 0-byte or truncated document over the good file [#009, #010]. Crash
+ * leftovers from this file's own name family are swept at load [#036].
  *
  * Migration: on load, if the legacy flat TokenBundle format is detected (a
  * single `access_token` key without `by_server` wrapper), the existing bundle
@@ -53,10 +70,18 @@ final class TokenStore
     private array $cache = [];
     private bool $loaded = false;
     private ?string $loadError = null;
+    private readonly AtomicJsonPublisher $publisher;
 
+    /**
+     * @param AtomicJsonPublisher|null $publisher write-protocol seam (tests
+     *                                            convict the abort paths);
+     *                                            defaults to the real writer
+     */
     public function __construct(
         private readonly string $path,
+        ?AtomicJsonPublisher $publisher = null,
     ) {
+        $this->publisher = $publisher ?? new AtomicJsonPublisher();
     }
 
     /** Store at the default location (`Config::dir()/token.json`). */
@@ -116,18 +141,30 @@ final class TokenStore
     public function save(TokenBundle $bundle): void
     {
         $this->ensureLoaded();
-        $this->cache[self::LEGACY_SERVER_ID] = ['token' => $bundle, 'migrated' => false];
-        $this->persist();
+        $this->persist(static function (array $map) use ($bundle): array {
+            $map[self::LEGACY_SERVER_ID] = $bundle->toArray();
+
+            return $map;
+        });
     }
 
     /**
      * Remove all stored tokens (no-op if absent).
+     *
+     * "Absent" is honoured literally: nothing in memory and no file on disk
+     * means nothing is created — the old shape persisted an empty store into
+     * fresh installs, manufacturing the very file absence means lacks
+     * [review console__shell #001].
      */
     public function clear(): void
     {
         $this->ensureLoaded();
-        $this->cache = [];
-        $this->persist();
+
+        if ($this->cache === [] && !is_file($this->path)) {
+            return;
+        }
+
+        $this->persist(static fn (array $map): array => []);
     }
 
     /**
@@ -163,8 +200,11 @@ final class TokenStore
     {
         $this->ensureLoaded();
 
-        $this->cache[$serverId] = ['token' => $bundle, 'migrated' => false];
-        $this->persist();
+        $this->persist(static function (array $map) use ($serverId, $bundle): array {
+            $map[$serverId] = $bundle->toArray();
+
+            return $map;
+        });
     }
 
     /**
@@ -180,8 +220,11 @@ final class TokenStore
             return;
         }
 
-        unset($this->cache[$serverId]);
-        $this->persist();
+        $this->persist(static function (array $map) use ($serverId): array {
+            unset($map[$serverId]);
+
+            return $map;
+        });
     }
 
     /**
@@ -200,8 +243,11 @@ final class TokenStore
             return;
         }
 
-        unset($this->cache[self::LEGACY_SERVER_ID]);
-        $this->persist();
+        $this->persist(static function (array $map): array {
+            unset($map[self::LEGACY_SERVER_ID]);
+
+            return $map;
+        });
     }
 
     private function ensureLoaded(): void
@@ -215,106 +261,170 @@ final class TokenStore
 
     private function loadFromDisk(): void
     {
-        $raw = @file_get_contents($this->path);
+        // Crash leftovers between write and rename must not accumulate: our
+        // own name family is swept (best-effort, lock-guarded) at load
+        // [review console__shell #036].
+        AtomicJsonPublisher::sweep($this->path);
+
+        $interpretation = $this->interpret(@file_get_contents($this->path));
+        $this->cache = $interpretation['entries'];
+        $this->loadError = $interpretation['error'];
+    }
+
+    /**
+     * Interpret the bytes on disk: the CON-36 loudness law plus the two
+     * accepted shapes (legacy flat, per-server map). A broken read yields
+     * silence-or-error with an EMPTY base — loading never rewrites the broken
+     * file, and the next successful persist replaces it.
+     *
+     * @return array{
+     *     entries: array<string, array{token: TokenBundle, migrated: bool}>,
+     *     map: array<string, array<string, mixed>>,
+     *     error: string|null,
+     * }
+     */
+    private function interpret(string|false $raw): array
+    {
         if ($raw === false) {
             if (file_exists($this->path)) {
                 // The file is there but we cannot read it - never silent.
-                $this->loadError = "Token file at {$this->path} exists but could not be read; "
-                    . 'signed out (the file was left untouched).';
+                return self::broken("Token file at {$this->path} exists but could not be read; "
+                    . 'signed out (the file was left untouched).');
             }
 
-            return;
+            return self::blank();
         }
 
         $data = json_decode($raw, true);
         if (!is_array($data)) {
             if (trim($raw) === '') {
-                $this->loadError = "Token file at {$this->path} is empty; signed out "
-                    . '(the file was left untouched - it may be the tail of a truncated write).';
-
-                return;
+                return self::broken("Token file at {$this->path} is empty; signed out "
+                    . '(the file was left untouched - it may be the tail of a truncated write).');
             }
 
             $reason = json_last_error() === JSON_ERROR_NONE ? 'not a JSON object' : json_last_error_msg();
-            $this->loadError = "Token file at {$this->path} is not valid JSON ({$reason}); "
-                . 'signed out (the file was left untouched).';
 
-            return;
+            return self::broken("Token file at {$this->path} is not valid JSON ({$reason}); "
+                . 'signed out (the file was left untouched).');
         }
 
         // Legacy migration: flat TokenBundle format (no `by_server` wrapper)
         if (isset($data['access_token']) && !isset($data['by_server'])) {
             $bundle = TokenBundle::fromArray($data);
-            if ($bundle->isValid()) {
-                $this->cache[self::LEGACY_SERVER_ID] = ['token' => $bundle, 'migrated' => true];
+            if (!$bundle->isValid()) {
+                return self::blank();
             }
 
-            return;
+            return [
+                'entries' => [self::LEGACY_SERVER_ID => ['token' => $bundle, 'migrated' => true]],
+                'map' => [self::LEGACY_SERVER_ID => $bundle->toArray()],
+                'error' => null,
+            ];
         }
 
         // New per-server format
         if (array_key_exists('by_server', $data) && !is_array($data['by_server'])) {
-            $this->loadError = "Token file at {$this->path} has a malformed by_server map; "
-                . 'signed out (the file was left untouched).';
-
-            return;
+            return self::broken("Token file at {$this->path} has a malformed by_server map; "
+                . 'signed out (the file was left untouched).');
         }
+
+        $map = self::bundleMap($data);
+
+        return ['entries' => self::entriesFromMap($map), 'map' => $map, 'error' => null];
+    }
+
+    /**
+     * @return array{
+     *     entries: array<string, array{token: TokenBundle, migrated: bool}>,
+     *     map: array<string, array<string, mixed>>,
+     *     error: string|null,
+     * }
+     */
+    private static function blank(): array
+    {
+        return ['entries' => [], 'map' => [], 'error' => null];
+    }
+
+    /**
+     * @return array{
+     *     entries: array<string, array{token: TokenBundle, migrated: bool}>,
+     *     map: array<string, array<string, mixed>>,
+     *     error: string|null,
+     * }
+     */
+    private static function broken(string $error): array
+    {
+        return ['entries' => [], 'map' => [], 'error' => $error];
+    }
+
+    /**
+     * Reduce a stored `by_server` map to the bundles this client can honour.
+     *
+     * @param array<array-key, mixed> $data
+     * @return array<string, array<string, mixed>>
+     */
+    private static function bundleMap(array $data): array
+    {
+        $map = [];
         foreach (self::array($data['by_server'] ?? null) as $serverId => $entry) {
             if (!is_array($entry)) {
                 continue;
             }
             $bundle = TokenBundle::fromArray(self::array($entry));
             if ($bundle->isValid()) {
-                $this->cache[(string) $serverId] = ['token' => $bundle, 'migrated' => false];
+                $map[(string) $serverId] = $bundle->toArray();
             }
         }
+
+        return $map;
     }
 
     /**
-     * Persist the cache to disk (0600), creating the directory if needed.
+     * @param array<string, array<string, mixed>> $map
+     * @return array<string, array{token: TokenBundle, migrated: bool}>
+     */
+    private static function entriesFromMap(array $map): array
+    {
+        $entries = [];
+        foreach ($map as $serverId => $bundle) {
+            $entries[$serverId] = ['token' => TokenBundle::fromArray($bundle), 'migrated' => false];
+        }
+
+        return $entries;
+    }
+
+    /**
+     * Lock-serialized read-merge-write through {@see AtomicJsonPublisher}.
+     * The merge base is the DISK's current valid-bundle map — never this
+     * instance's possibly stale cache — so a second writer's concurrent
+     * sign-in is never clobbered and an entry another writer revoked is never
+     * resurrected [review console__shell #001]. On success the cache is
+     * refreshed from the MERGED state and the CON-36 load error (a broken
+     * file just replaced by a good one) clears.
+     *
+     * @param \Closure(array<string, array<string, mixed>>): array<string, array<string, mixed>> $merge
      *
      * @throws \RuntimeException  if the directory or file cannot be written
      */
-    private function persist(): void
+    private function persist(\Closure $merge): void
     {
         $dir = dirname($this->path);
         if (!is_dir($dir) && !@mkdir($dir, 0o700, true) && !is_dir($dir)) {
             throw new \RuntimeException("Cannot create token directory: {$dir}");
         }
 
-        $out = [
-            'by_server' => [],
-        ];
-        foreach ($this->cache as $serverId => $entry) {
-            $out['by_server'][(string) $serverId] = $entry['token']->toArray();
-        }
+        $map = AtomicJsonPublisher::locked($this->path, function () use ($merge): array {
+            $base = $this->interpret(@file_get_contents($this->path))['map'];
+            $merged = $merge($base);
+            $this->publisher->publishJson($this->path, ['by_server' => $merged], 'token');
 
-        $json = json_encode($out, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+            return $merged;
+        });
 
-        $tmp = $this->path . '.' . bin2hex(random_bytes(4)) . '.tmp';
-        // Create the temp file under a 0o077 umask so its inode is born 0600:
-        // file_put_contents alone creates 0666 & ~umask (commonly 0644, world
-        // readable) and could only chmod after the fact - the plaintext window
-        // this closes. If pre-creation fails, the write below surfaces the same
-        // error it always did.
-        $previousUmask = umask(0o077);
-        $handle = @fopen($tmp, 'x');
-        umask($previousUmask);
-        if (is_resource($handle)) {
-            fclose($handle);
-        }
-        if (@file_put_contents($tmp, $json) === false) {
-            @unlink($tmp);
-            throw new \RuntimeException("Cannot write token file: {$this->path}");
-        }
-
-        if (!@rename($tmp, $this->path)) {
-            @unlink($tmp);
-            throw new \RuntimeException("Cannot write token file: {$this->path}");
-        }
-        @chmod($this->path, 0o600);
+        $this->cache = self::entriesFromMap($map);
         // The broken file (if any) has just been replaced by a good one.
         $this->loadError = null;
+        $this->loaded = true;
     }
 
     /** @return array<mixed> */

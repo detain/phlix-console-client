@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\Config;
 
+use Phlix\Console\Config\AtomicJsonPublisher;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Config\TokenStore;
 use PHPUnit\Framework\TestCase;
@@ -28,6 +29,8 @@ final class TokenStoreTest extends TestCase
             foreach (glob($this->dir . '/*') ?: [] as $f) {
                 @unlink($f);
             }
+            // sidecar lock is dot-prefixed: invisible to glob('*'), swept here
+            @unlink($this->dir . '/.token.json.lock');
             @rmdir($this->dir);
         }
         parent::tearDown();
@@ -240,5 +243,164 @@ final class TokenStoreTest extends TestCase
         self::assertNotNull($bundle);
         self::assertTrue($bundle->isExpired());
         self::assertSame('r', $bundle->refreshToken);
+    }
+
+    // [review console__shell #001] Writes are lock-serialized read-merge-writes:
+    // the merge base is the DISK's current map, never this instance's possibly
+    // stale cache. A stale second writer can neither clobber a concurrent
+    // sign-in nor resurrect an entry another writer cleared.
+
+    public function testMergePreservesAConcurrentWriterSSignIn(): void
+    {
+        $a = new TokenStore($this->path);
+        $a->setForServer('s1', new TokenBundle('a1', 'r1'));
+
+        $b = new TokenStore($this->path);
+        self::assertTrue($b->exists()); // b's cache snapshots {s1} — about to go stale
+
+        $a->setForServer('s2', new TokenBundle('a2', 'r2')); // lands while b holds the stale view
+        $b->setForServer('s3', new TokenBundle('a3', 'r3'));
+
+        $onDisk = json_decode((string) file_get_contents($this->path), true);
+        $keys = array_keys($onDisk['by_server']);
+        sort($keys);
+        self::assertSame(['s1', 's2', 's3'], $keys, 'b must not persist a stale map over a concurrent write');
+        self::assertNotNull(
+            $b->getForServer('s2'),
+            'a successful persist refreshes the cache from the MERGED state, not the request',
+        );
+    }
+
+    public function testStaleWriterCannotResurrectAClearedToken(): void
+    {
+        $a = new TokenStore($this->path);
+        $a->setForServer('s1', new TokenBundle('a1', 'r1'));
+
+        $stale = new TokenStore($this->path);
+        self::assertTrue($stale->exists()); // snapshots {s1}
+
+        $a->clear(); // a logout revokes s1 on disk
+        $stale->setForServer('late', new TokenBundle('l', 'lr')); // async writer with the stale view
+
+        $onDisk = json_decode((string) file_get_contents($this->path), true);
+        self::assertSame(
+            ['late'],
+            array_keys($onDisk['by_server']),
+            'a revoked entry stays revoked - the stale writer merges onto the disk, not its cache',
+        );
+    }
+
+    // [review console__shell #009] An unencodable payload aborts BEFORE any temp
+    // exists - nothing is renamed over a good (or absent) file.
+
+    public function testUnencodablePayloadAbortsBeforeTheFileIsPublished(): void
+    {
+        try {
+            (new TokenStore($this->path))->setForServer('s1', new TokenBundle("\xB3bad", 'r'));
+            self::fail('an unencodable bundle must abort the write');
+        } catch (\RuntimeException $e) {
+            self::assertStringContainsString('Cannot encode token file payload', $e->getMessage());
+        }
+
+        self::assertFileDoesNotExist($this->path, 'the encode check fires before any publish');
+        self::assertSame([], glob($this->dir . '/*.tmp') ?: [], 'no temp debris survives the abort');
+    }
+
+    // [review console__shell #010] A positive short byte count (ENOSPC / EIO
+    // mid-stream) is an abort, not a success - '=== false' would have renamed a
+    // truncated document over the good file.
+
+    public function testShortWriteAbortsAndLeavesTheGoodFileIntact(): void
+    {
+        (new TokenStore($this->path))->setForServer('s1', new TokenBundle('a1', 'r1'));
+        $before = (string) file_get_contents($this->path);
+
+        $shortWriter = new TokenStore($this->path, new AtomicJsonPublisher(
+            // fake the ENOSPC/EIO mid-stream shape: a write that returns short
+            static fn ($handle, string $payload): int => strlen($payload) - 1,
+        ));
+
+        try {
+            $shortWriter->setForServer('s2', new TokenBundle('a2', 'r2'));
+            self::fail('a short write must abort the publish');
+        } catch (\RuntimeException $e) {
+            self::assertStringContainsString('Cannot write token file', $e->getMessage());
+        }
+
+        self::assertSame($before, file_get_contents($this->path), 'the good file survives a short write');
+        self::assertSame([], glob($this->dir . '/*.tmp') ?: [], 'the discarded temp leaves no debris behind');
+    }
+
+    // [review console__shell #002] A temp that cannot be exclusively created (or,
+    // one step earlier, a lock that cannot be taken) is a hard error: there is no
+    // fall-through to a non-exclusive write that would follow a symlink or land
+    // with default permissions.
+
+    public function testWritesAreRefusedWhenTheLockCannotBeTaken(): void
+    {
+        if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+            self::markTestSkipped('root writes a 0500 directory; the refusal cannot be staged');
+        }
+        @mkdir($this->dir, 0o700, true);
+        chmod($this->dir, 0o500);
+
+        try {
+            try {
+                (new TokenStore($this->path))->setForServer('s1', new TokenBundle('a', 'r'));
+                self::fail('the write must be refused when the lock file cannot be opened');
+            } catch (\RuntimeException $e) {
+                self::assertStringContainsString('Cannot open lock file', $e->getMessage());
+            }
+
+            self::assertFileDoesNotExist($this->path);
+        } finally {
+            chmod($this->dir, 0o700);
+        }
+    }
+
+    // [review console__shell #001] clear() honors its own 'no-op if absent'
+    // docblock literally: an absent store stays absent - no manufactured file.
+
+    public function testClearWithoutAFileCreatesNothing(): void
+    {
+        $store = new TokenStore($this->path);
+        $store->clear();
+
+        self::assertFileDoesNotExist($this->path);
+        self::assertFalse(is_dir($this->dir), 'absence means absence: no directory, no file, no error');
+    }
+
+    // [review console__shell #036] Crash leftovers from the store's own name
+    // family are swept at load; foreign files are untouchable.
+
+    public function testLoadSweepsOwnTempDebrisAndIgnoresForeignNames(): void
+    {
+        (new TokenStore($this->path))->setForServer('s1', new TokenBundle('a', 'r'));
+
+        file_put_contents($this->path . '.deadbeef.tmp', 'our own leftover');
+        file_put_contents($this->dir . '/token.json.tmp', 'deterministic-era leftover');
+        file_put_contents($this->dir . '/other.txt.tmp', 'foreign');
+        file_put_contents($this->dir . '/token.json.keep', 'foreign');
+
+        self::assertTrue((new TokenStore($this->path))->exists()); // load triggers the sweep
+
+        self::assertFileDoesNotExist($this->path . '.deadbeef.tmp');
+        self::assertFileDoesNotExist($this->dir . '/token.json.tmp');
+        self::assertFileExists($this->dir . '/other.txt.tmp', 'the sweep only ever touches our own family');
+        self::assertFileExists($this->dir . '/token.json.keep');
+    }
+
+    // Hygiene law: the sidecar lock is dot-prefixed, so the no-temp-left-behind
+    // view of the store directory keeps naming the token file alone.
+
+    public function testTheSidecarLockSitsDotHiddenBesideTheStore(): void
+    {
+        (new TokenStore($this->path))->save(new TokenBundle('a', 'r'));
+
+        self::assertSame(['token.json'], array_map('basename', glob($this->dir . '/*') ?: []));
+        self::assertFileExists(
+            $this->dir . '/.token.json.lock',
+            'the lock is real - just dot-hidden from hygiene globs',
+        );
     }
 }
