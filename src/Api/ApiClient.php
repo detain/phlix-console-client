@@ -1010,7 +1010,10 @@ final class ApiClient
      * @param string $language ISO 639-1 language code
      * @param string|null $format Optional format hint (e.g. 'srt', 'ass')
      *
-     * @return PromiseInterface<string> The URL to access the downloaded subtitle
+     * @return PromiseInterface<string> Path-form serve URL for the attached track;
+     *                                  fetch it with the session bearer token (the
+     *                                  external route sits under the server's signed-URL
+     *                                  gate, which admits an existing session) [S-console-once-15b]
      */
     public function downloadSubtitle(
         string $mediaId,
@@ -1030,10 +1033,12 @@ final class ApiClient
 
         return $this->authed('POST', '/api/v1/media/' . rawurlencode($mediaId) . '/subtitles/download', [], $body)
             ->then(static function (array $data) use ($mediaId): string {
-                // The server returns the downloaded track with a stream_id.
-                // The serve URL follows the pattern: /api/v1/media/{id}/subtitles/external/{stream_id}
+                // Success envelope is {"track": {...}} shaped by StreamTrackShaper
+                // (RemoteSubtitleController::mapDownloadResult) — the stream-row id
+                // key is `id`; the `stream_id` arms below stay as legacy tolerance.
+                // The serve URL follows: /api/v1/media/{id}/subtitles/external/{streamId}
                 $trackData = Coerce::map($data['track'] ?? null);
-                $streamId = Coerce::str($data['stream_id'] ?? ($trackData['stream_id'] ?? ''));
+                $streamId = Coerce::str($trackData['id'] ?? ($data['stream_id'] ?? ($trackData['stream_id'] ?? '')));
 
                 return '/api/v1/media/' . rawurlencode($mediaId) . '/subtitles/external/' . rawurlencode($streamId);
             });
