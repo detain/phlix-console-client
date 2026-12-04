@@ -2830,9 +2830,11 @@ final class App implements Model
      * SettingsScreen — a server plugin slug the catalogue could not show,
      * preserved verbatim. Unknown slugs ride untouched into both the local
      * config and the PUT: they are never silently rewritten to 'nocturne' over
-     * the user's server-side choice, and the local render still degrades to
-     * Nocturne with the 'plugin theme' disclosure. [phlix-console-once-026,
-     * S-console-once-19]
+     * the user's server-side choice. The local render degrades to Nocturne for
+     * such a slug; Theme's fallback recorder holds the id, but the console
+     * currently exposes no surface that shows it (truthful prose per
+     * S-console-once-19-r1 M-2 — wiring a disclosure is a separate call).
+     * [phlix-console-once-026, S-console-once-19]
      *
      * @return array{App, ?\Closure}
      */

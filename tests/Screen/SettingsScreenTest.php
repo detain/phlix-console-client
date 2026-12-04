@@ -248,6 +248,28 @@ final class SettingsScreenTest extends TestCase
         self::assertSame('emerald-abyss', $msg->themeId, 'the catalogued slug round-trips its canonical id');
     }
 
+    public function testAnUntouchedSubmitRoundTripsACatalogueRowNamedLikeABuiltIn(): void
+    {
+        // [S-console-once-19 fix1, phlix-console-once-026] The name-collision
+        // seal: server plugin theme names are free-form, so a catalogue row may
+        // carry a BUILT-IN's display name ('Nocturne' with id 'acme-nocturne').
+        // The picker would show two indistinguishable rows; an untouched submit
+        // from the 'acme-nocturne' seed must round-trip the SEED'S OWN id — the
+        // first-by-name built-in match silently rewrites it to 'nocturne',
+        // exactly the clobber this law exists to forbid.
+        Theme::setServerCatalog([['id' => 'acme-nocturne', 'name' => 'Nocturne']]);
+
+        $screen = SettingsScreen::create($this->makeAuthStore(), $this->makeConfig('acme-nocturne', 8));
+        self::assertSame('Nocturne', $screen->currentTheme, 'the seed display collides with the built-in label');
+        self::assertSame('acme-nocturne', $screen->wireTheme, 'the wire rides untouched');
+
+        $screen = $this->toInterval($screen);
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Enter));
+        $msg = $cmd();
+        self::assertInstanceOf(SettingsSavedMsg::class, $msg);
+        self::assertSame('acme-nocturne', $msg->themeId, 'an untouched submit round-trips the seed own id, never the collision-matched built-in');
+    }
+
     public function testSubmitWithAnEditedIntervalSavesTheNewValue(): void
     {
         $screen = SettingsScreen::create($this->makeAuthStore(), $this->makeConfig('Midnight', 4));

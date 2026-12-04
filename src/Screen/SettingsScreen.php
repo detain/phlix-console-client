@@ -369,11 +369,13 @@ final class SettingsScreen implements Model, Themed, HostsTextInput
     /**
      * The submitted selection's [display, wire] pair. The Select hands a DISPLAY
      * name; it maps to the canonical id via the merged built-in ∪ catalog list —
-     * EXCEPT the never-clobber arm: when the picker was seeded from a raw wire
-     * value no theme knows AND the user submits that seed untouched, the RAW
-     * SLUG rides on — saving 'nocturne' back over a server-side plugin theme
-     * the catalog fetch could not see (offline/failing/older server) would
-     * silently overwrite the user's choice. [phlix-console-once-026, S-console-once-19]
+     * EXCEPT the never-clobber arm: when the user submits the SEEDED selection
+     * untouched, the seed's OWN wire value rides on. A raw slug no theme knows
+     (offline/failing/older server) is kept verbatim rather than overwritten
+     * with a built-in id, and a catalog row that collides with a built-in
+     * DISPLAY NAME (plugin names are free-form) still round-trips its own id
+     * instead of losing to the first-by-name built-in match.
+     * [phlix-console-once-026, S-console-once-19, S-console-once-19 fix1]
      *
      * @return array{string, string}
      */
@@ -383,8 +385,8 @@ final class SettingsScreen implements Model, Themed, HostsTextInput
 
         foreach (Theme::all() as $theme) {
             if ($theme->name === $submitted) {
-                if ($submitted === $this->currentTheme && !$this->isKnownWire($wire)) {
-                    return [$theme->name, $wire !== '' ? $wire : $theme->id];
+                if ($submitted === $this->currentTheme) {
+                    return [$theme->name, $wire === '' ? $theme->id : ($this->isKnownWire($wire) ? Theme::byName($wire)->id : $wire)];
                 }
 
                 return [$theme->name, $theme->id];
