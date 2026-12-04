@@ -1045,7 +1045,7 @@ final class PhotoViewerScreenTest extends TestCase
 
         self::assertStringContainsString('▶ Diashow', $badgeView, 'the running-slideshow badge translates');
         self::assertStringNotContainsString('▶ slideshow', $badgeView);
-        self::assertStringContainsString('vorher/nächste' === '' ? '' : 'vorher/nächste', $badgeView, 'the wide frame rail translates at its own site');
+        self::assertStringContainsString('vorher/nächste', $badgeView, 'the wide frame rail translates at its own site');
         self::assertStringNotContainsString('prev/next', $badgeView);
 
         self::assertStringContainsString('EXIF wird geladen', $narrowLoading, 'the collapsed panel notice translates');
