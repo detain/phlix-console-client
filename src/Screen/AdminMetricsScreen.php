@@ -43,7 +43,8 @@ use SugarCraft\Core\Util\Width;
  * budget so no server-authored string can push a row past the border.
  *
  * The client is injected (built locally by the App from its shared ApiClient, so
- * the App holds no AdminMetricsClient field). Stable collaborators are readonly; the
+ * the App holds no AdminClient god-client field — the sub-client is local too).
+ * Stable collaborators are readonly; the
  * loaded data + flags are private mutable view state set via clone-mutate (the
  * established screen idiom).
  */

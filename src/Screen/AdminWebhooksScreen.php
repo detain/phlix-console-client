@@ -34,14 +34,14 @@ use SugarCraft\Forms\Form;
  * subscriptions with their URL, events, and enabled status, each row a
  * parsed {@see WebhookSubscription}.
  *
- * `n` opens the inline add form (URL + comma-separated events; the create
- * rail enforces the https law before any request is made), `x` arms a y/n
- * confirm for the selected subscription, `r` refetches; Esc/q go back. A
- * fetch failure shows a line plus a retry hint; an auth failure surfaces a
- * session expiry. On a successful create or delete the list refetches in
- * place and the updated rows are the confirmation — the same no-toast shape
- * the auth-providers toggle uses; a mutation failure replaces the table with
- * the failure line exactly like a failed load.
+ * `n` opens the inline add form (URL + comma-separated events — the server
+ * enforces the https law and a refusal surfaces as the failure line below),
+ * `x` arms a y/n confirm for the selected subscription, `r` refetches; Esc/q go
+ * back. A fetch failure shows a line plus a retry hint; an auth failure
+ * surfaces a session expiry. On a successful create or delete the list
+ * refetches in place and the updated rows are the confirmation — the same
+ * no-toast shape the auth-providers toggle uses; a mutation failure replaces
+ * the table with the failure line exactly like a failed load.
  *
  * The client is injected (built locally by the App from its shared ApiClient,
  * so the App holds no AdminWebhooksClient field). Stable collaborators are readonly;
