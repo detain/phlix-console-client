@@ -216,6 +216,29 @@ final class PhotosScreenTest extends TestCase
         self::assertStringContainsString('No photo albums', $loaded->view());
     }
 
+    /**
+     * [S-screens-23 fix1 / review r1 MINOR-2] The empty-albums header must come
+     * from the catalog in the active locale — a silent English re-hardcode of
+     * the photos.* conversion (parts 2-4 regression class) reddens this pin.
+     */
+    public function testTheEmptyAlbumsHeaderSpeaksTheActiveLocale(): void
+    {
+        $transport = (new FakeTransport())->json(200, ['albums' => []]);
+        $screen = $this->screenWith($transport);
+        $msgs = $this->runBatch($screen->init());
+        [$loaded] = $screen->update($msgs[0]);
+
+        \SugarCraft\Core\I18n\T::setLocale('de');
+        try {
+            $view = $loaded->view();
+        } finally {
+            \SugarCraft\Core\I18n\T::setLocale('en');
+        }
+
+        self::assertStringContainsString('Keine Fotoalben', $view, 'in the German locale the empty header renders the catalog label');
+        self::assertStringNotContainsString('No photo albums', $view, 'the English literal must not survive into a localized render');
+    }
+
     public function testNavigationMovesTheCursor(): void
     {
         $loaded = $this->loadedScreen(30);

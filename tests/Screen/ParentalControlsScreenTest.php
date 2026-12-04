@@ -184,6 +184,29 @@ final class ParentalControlsScreenTest extends TestCase
         self::assertStringContainsString('Loading schedules', $screen->view());
     }
 
+    /**
+     * [S-screens-23 fix1 / review r1 MINOR-2] The loading panel, the section
+     * tab labels and the breadcrumb must come from the catalog in the active
+     * locale — a silent English re-hardcode of the parental.* conversion
+     * (parts 2-4 regression class) reddens this pin.
+     */
+    public function testTheLoadingStateAndCrumbSpeakTheActiveLocale(): void
+    {
+        $screen = $this->screenWith((new FakeTransport())->json(200, ['schedules' => []]));
+
+        \SugarCraft\Core\I18n\T::setLocale('de');
+        try {
+            $view = $screen->view();
+            $crumb = $screen->crumbLabel();
+        } finally {
+            \SugarCraft\Core\I18n\T::setLocale('en');
+        }
+
+        self::assertStringContainsString('Zeitpläne', $view, 'in the German locale the section tab and loading prose render the catalog label');
+        self::assertStringNotContainsString('Schedules', $view, 'the English literal must not survive into a localized render');
+        self::assertSame('Jugendschutz', $crumb, 'the breadcrumb reuses the catalog adminmenu label in the active locale');
+    }
+
     public function testTagsTabFetchesTags(): void
     {
         $transport = (new FakeTransport())

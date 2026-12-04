@@ -367,6 +367,31 @@ final class BrowseScreenTest extends TestCase
         self::assertSame(1, $next->railCursor(), 'the advertised ↑↓ arms move rails');
     }
 
+    /**
+     * [S-screens-23 fix1 / review r1 MINOR-2] The rails hint badge must render
+     * through the catalog in the ACTIVE locale, convicting the localized leg of
+     * BrowseScreen::watchFilterLabel() (raw-label revert must redden this pin).
+     */
+    public function testTheFilterBadgeInflectsInTheActiveLocale(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, ['libraries' => [$this->library('lib-a', 'Movies')]]);
+
+        [$screen] = $this->screenWith($transport, cols: 168)->update(new LibrariesLoadedMsg([$this->library('lib-a', 'Movies')]));
+        [$screen] = $screen->update(new KeyMsg(KeyType::Char, 'a'));   // All → Watched
+        [$screen] = $screen->update(new KeyMsg(KeyType::Char, 'a'));   // Watched → Unwatched
+
+        \SugarCraft\Core\I18n\T::setLocale('de');
+        try {
+            $view = $screen->view();
+        } finally {
+            \SugarCraft\Core\I18n\T::setLocale('en');
+        }
+
+        self::assertStringContainsString('a  filter(Ungesehen)', $view, 'in the German locale the badge renders the catalog label');
+        self::assertStringNotContainsString('a  filter(Unwatched)', $view, 'the English literal must not survive into a localized render');
+    }
+
     public function testFavoritesFocusDeliversAAndRAndMovesOnToTheHonestEmptyState(): void
     {
         // The sibling state of the conviction: same favorites rail, focus
