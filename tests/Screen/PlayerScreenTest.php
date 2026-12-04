@@ -8,6 +8,7 @@ use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\ContinueWatchingItem;
 use Phlix\Console\Api\Dto\MediaItem;
 use Phlix\Console\Api\Dto\MediaPage;
+use Phlix\Console\Api\Dto\Rendition;
 use Phlix\Console\Api\Dto\TranscodeJob;
 use Phlix\Console\Api\MediaQuery;
 use Phlix\Console\Api\SyncPlay\Framing;
@@ -3663,5 +3664,211 @@ final class PlayerScreenTest extends TestCase
         ]);
 
         self::assertSame(0.0, $adopted->position(), 'the group sitting at the start IS an anchor — the getter value 0 is adopted, not mistaken for "no anchor"');
+    }
+
+    /**
+     * Seed the shared transport exactly as the readyWithSession callers do
+     * (markers, continue-watching, the playback ladder, then ONE session ack
+     * — all queued BEFORE any command runs, FakeTransport answers in queue
+     * order) and drive the screen through init + first-ready, returning the
+     * session-bearing screen plus its decoder and captured spawn urls.
+     * [S-playback-15]
+     */
+    private function seededSessionScreen(FakeTransport $transport, array &$captured): array
+    {
+        $transport
+            ->json(200, $this->markersResponse())
+            ->json(200, $this->continueWatching())
+            ->json(200, $this->playbackResponse())
+            ->json(201, ['session_id' => 'sess-1']);
+
+        [$screen, $decoder] = $this->screen(captured: $captured, transport: $transport);
+        $current = $screen;
+        foreach ($this->runBatch($current->init()) as $message) {
+            [$current, $command] = $current->update($message);
+            foreach ($this->runBatch($command) as $inner) {
+                [$current, $nested] = $current->update($inner);
+                // One nesting level deeper than the readyWithSession driver:
+                // the first ready's batch carries the session POST, whose
+                // SessionStarted reply can itself return a follow-up cmd.
+                foreach ($this->runBatch($nested) as $deepest) {
+                    [$current] = $current->update($deepest);
+                }
+            }
+        }
+        self::assertTrue($current->isReady(), 'the session-bearing path reaches ready');
+        self::assertSame(1, $this->countRequests($transport, 'api/v1/sessions'), 'exactly one session POST during setup');
+
+        return [$current, $decoder];
+    }
+
+    private function completedLadderJob(): TranscodeJob
+    {
+        return new TranscodeJob(
+            'job-1',
+            'completed',
+            '/hls/job-1/master.m3u8',
+            100.0,
+            true,
+            [new Rendition('720p', '720p', 1280, 720, 3000000, 'avc1.4d401f', '/hls/job-1/media_v720p.m3u8', false, false, 2500000)]
+        );
+    }
+
+    /**
+     * The rebuild mechanics of a quality rung switch, pinned end-to-end:
+     * the OLD inner is STOPPED before the new player is spawned (stop-before-
+     * spawn), the surface shows 'Preparing playback' while inner is null, the
+     * pre-switch position survives as the one-shot pendingSeek, and re-apply
+     * lands on the freshly spawned player at the same seconds. The session
+     * dup-guard (S-playback-04 era law) must not re-open a second session on
+     * the rebuild ready. [S-playback-15 / phlix-console-playback-010 R-003]
+     */
+    public function testQualityRungSwitchStopsBeforeRespawnAndReSeeks(): void
+    {
+        $transport = new FakeTransport();
+        $captured = [];
+        [$current, $decoder] = $this->seededSessionScreen($transport, $captured);
+        self::assertCount(1, $captured, 'the shared factory spawned exactly one player');
+
+        // Move off zero: a +10s arrow seek rides the playhead.
+        [$current] = $current->update(new KeyMsg(KeyType::Right));
+        self::assertSame(10.0, $current->position(), 'the +10s arrow moved the playhead');
+
+        // Plant the ladder without running the returned spawn cmd (promise
+        // is lazy — discarding it keeps exactly one player alive).
+        [$current, $plant] = $current->update(new TranscodeStatusMsg($this->completedLadderJob()));
+        self::assertNotNull($plant);
+        self::assertCount(1, $captured, 'the discarded plant cmd must not spawn');
+
+        // Open the quality menu and select the 720p rung (Down from Auto).
+        [$current] = $current->update(new KeyMsg(KeyType::Char, 'v'));
+        [$current] = $current->update(new KeyMsg(KeyType::Down));
+        [$switched, $command] = $current->update(new KeyMsg(KeyType::Enter));
+
+        // Stop-before-spawn: old inner closed, NO respawn has happened yet.
+        self::assertSame(1, $decoder->closeCount(), 'the old inner must stop at apply time');
+        self::assertCount(1, $captured);
+        self::assertStringContainsString('Preparing playback', $switched->view());
+
+        $pending = (new \ReflectionProperty(PlayerScreen::class, 'pendingSeek'));
+        $pending->setAccessible(true);
+        self::assertSame(10.0, $pending->getValue($switched), 'the pre-switch position rides the rebuild');
+
+        // Run the deferred spawn: factory fires, PlayerReady re-applies the seek.
+        $messages = $this->runBatch($command);
+        $ready = $this->firstOfType($messages, PlayerReadyMsg::class);
+        self::assertInstanceOf(PlayerReadyMsg::class, $ready);
+        [$after, $afterCmd] = $switched->update($ready);
+
+        self::assertCount(2, $captured, 'the factory spawned the rebuild player');
+        self::assertSame(10.0, $after->position(), 'the re-applied one-shot seek lands the fresh player at the pre-switch position');
+        self::assertSame('https://srv/hls/job-1/media_v720p.m3u8', $captured[1] ?? null);
+        self::assertNull($pending->getValue($after), 'the one-shot seek cleared');
+        $selected = (new \ReflectionProperty(PlayerScreen::class, 'selectedQuality'));
+        $selected->setAccessible(true);
+        self::assertSame('720p', $selected->getValue($after));
+
+        // The rebuild ready carries ticks only — no second session POST ever.
+        $this->runBatch($afterCmd);
+        self::assertSame(1, $this->countRequests($transport, 'api/v1/sessions'), 'the session dup-guard holds across the rebuild');
+    }
+
+    /**
+     * Below the resume floor the rebuild starts fresh: pendingSeek stays null
+     * and the new player never re-rolls a seek. [S-playback-15]
+     */
+    public function testQualitySwitchBelowResumeFloorRestartsFresh(): void
+    {
+        $transport = new FakeTransport();
+        $captured = [];
+        [$current, $decoder] = $this->seededSessionScreen($transport, $captured);
+
+        [$current, $plant] = $current->update(new TranscodeStatusMsg($this->completedLadderJob()));
+        self::assertNotNull($plant);
+
+        [$current] = $current->update(new KeyMsg(KeyType::Char, 'v'));
+        [$current] = $current->update(new KeyMsg(KeyType::Down));
+        [$switched, $command] = $current->update(new KeyMsg(KeyType::Enter));
+
+        self::assertSame(1, $decoder->closeCount());
+        $pending = (new \ReflectionProperty(PlayerScreen::class, 'pendingSeek'));
+        $pending->setAccessible(true);
+        self::assertNull($pending->getValue($switched), 'position 0 is below the floor — no re-anchor');
+
+        $ready = $this->firstOfType($this->runBatch($command), PlayerReadyMsg::class);
+        self::assertInstanceOf(PlayerReadyMsg::class, $ready);
+        [$after, $afterCmd] = $switched->update($ready);
+        $this->runBatch($afterCmd);
+
+        self::assertCount(2, $captured);
+        self::assertSame(0, $decoder->reopenCount(), 'the fresh rung starts at zero, unseeked');
+        self::assertSame(1, $this->countRequests($transport, 'api/v1/sessions'));
+    }
+
+    /**
+     * Auto resolves to the transcode master ladder — switching back to Auto
+     * rebuilds from the stored master URL, not the rung. [S-playback-15]
+     */
+    public function testQualityAutoResolvesToTheTranscodeMasterLadder(): void
+    {
+        $transport = new FakeTransport();
+        $captured = [];
+        [$current, $decoder] = $this->seededSessionScreen($transport, $captured);
+
+        [$current, $plant] = $current->update(new TranscodeStatusMsg($this->completedLadderJob()));
+        self::assertNotNull($plant);
+
+        // The plant's own spawn cmd would re-point the screen at the master;
+        // discard it so the only rebuild under test is the menu's.
+        [$current] = $current->update(new KeyMsg(KeyType::Char, 'v'));
+        [$switched, $command] = $current->update(new KeyMsg(KeyType::Enter)); // cursor 0 = Auto
+
+        self::assertSame(1, $decoder->closeCount());
+        $ready = $this->firstOfType($this->runBatch($command), PlayerReadyMsg::class);
+        self::assertInstanceOf(PlayerReadyMsg::class, $ready);
+        [$after, $afterCmd] = $switched->update($ready);
+        $this->runBatch($afterCmd);
+
+        self::assertSame('https://srv/hls/job-1/master.m3u8', $captured[1] ?? null);
+        $selected = (new \ReflectionProperty(PlayerScreen::class, 'selectedQuality'));
+        $selected->setAccessible(true);
+        self::assertNull($selected->getValue($after), 'Auto is the selected quality again');
+        self::assertSame(1, $this->countRequests($transport, 'api/v1/sessions'));
+    }
+
+    /**
+     * When nothing resolves as a target (no master, url-less rungs dropped by
+     * the menu), selecting closes the menu ONLY: the inner is never stopped and
+     * no respawn is queued. [S-playback-15]
+     */
+    public function testQualityMenuClosesWithoutRespawnWhenNoTargetResolves(): void
+    {
+        $transport = new FakeTransport();
+        $captured = [];
+        [$current, $decoder] = $this->seededSessionScreen($transport, $captured);
+
+        // A failed job with a url-less rung: rememberLadder stores the rung
+        // list, the menu drops the url-less entry, Auto has no master.
+        [$current, $plant] = $current->update(new TranscodeStatusMsg(new TranscodeJob(
+            'job-x',
+            'failed',
+            '',
+            0.0,
+            false,
+            [new Rendition('x', 'X', 0, 0, 0, '', '', false, false, 0)]
+        )));
+        // The plant returns no spawn cmd (job is not playable).
+        self::assertNull($plant);
+
+        [$current] = $current->update(new KeyMsg(KeyType::Char, 'v'));
+        [$closed, $command] = $current->update(new KeyMsg(KeyType::Enter)); // Auto, empty master
+
+        self::assertNull($command, 'close-menu-only carries no rebuild cmd');
+        self::assertSame(0, $decoder->closeCount(), 'nothing was stopped');
+        self::assertCount(1, $captured, 'nothing was spawned');
+        self::assertStringNotContainsString('Preparing playback', $closed->view());
+        $menu = (new \ReflectionProperty(PlayerScreen::class, 'qualityMenu'));
+        $menu->setAccessible(true);
+        self::assertNull($menu->getValue($closed), 'the menu closed');
     }
 }
