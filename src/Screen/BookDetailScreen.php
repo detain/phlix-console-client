@@ -19,6 +19,7 @@ use Phlix\Console\Msg\BookLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Store\BooksStore;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\Skeleton;
 use SugarCraft\Core\Cmd;
 use SugarCraft\Core\ImageOverlay;
 use SugarCraft\Core\KeyType;
@@ -47,10 +48,12 @@ use SugarCraft\Style\Style;
  * clone-mutate (the established screen idiom). A leaf screen: there is nothing to
  * play, so `p`/Enter do nothing special.
  */
-final class BookDetailScreen implements Breadcrumbed, Themed
+final class BookDetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
 {
     use SubscriptionCapable;
     use ThemedScreen;
+    use LoadState;
+    use ShimmeringScreen;
     use ResolvesUrls;
     use TranslatesAuthErrors;
 
@@ -60,7 +63,6 @@ final class BookDetailScreen implements Breadcrumbed, Themed
 
     private ?Book $book = null;
     private bool $loaded = false;
-    private ?string $error = null;
     private ?string $heroAnsi = null;
     /** The hero's image-layer window digest (overlay mode), recovered at accept time, for release. */
     private ?string $heroDigest = null;
@@ -125,7 +127,7 @@ final class BookDetailScreen implements Breadcrumbed, Themed
             return Chrome::frame($this->headerTitle(), "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()), Lang::t('book_detail.hint'), $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
         if (!$this->loaded || $this->book === null) {
-            return Chrome::frame($this->headerTitle(), "\n  Loading…", Lang::t('book_detail.hint'), $this->cols, $this->rows, $this->crumbs, $this->theme());
+            return Chrome::frame($this->headerTitle(), "\n  " . Lang::t('detail.loading') . "\n\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 4), $this->shimmerPhase(), $this->theme()), Lang::t('book_detail.hint'), $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
         $hero = $this->heroAnsi ?? $this->heroPlaceholder();
@@ -151,6 +153,7 @@ final class BookDetailScreen implements Breadcrumbed, Themed
         $next = clone $this;
         $next->book = $book;
         $next->loaded = true;
+        $next->loading = false;
 
         // Load the hero cover (if the detail minted a signed one).
         $cmd = ($book->coverUrl !== null && $book->coverUrl !== '') ? $next->fetchHero($this->resolveUrl($book->coverUrl)) : null;
@@ -261,13 +264,6 @@ final class BookDetailScreen implements Breadcrumbed, Themed
         return null;
     }
 
-    private function withError(string $error): self
-    {
-        $next = clone $this;
-        $next->error = $error;
-
-        return $next;
-    }
 
     // ---- breadcrumb ----------------------------------------------------
 
@@ -296,10 +292,6 @@ final class BookDetailScreen implements Breadcrumbed, Themed
         return $this->book;
     }
 
-    public function error(): ?string
-    {
-        return $this->error;
-    }
 
     public function hasHero(): bool
     {

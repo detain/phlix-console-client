@@ -59,6 +59,7 @@ final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
     use PosterAccept;
     use SubscriptionCapable;
     use ThemedScreen;
+    use LoadState;
     use ShimmeringScreen;
     use ResolvesUrls;
     use PosterFetchPolicy;
@@ -71,7 +72,6 @@ final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
     private bool $loaded = false;
     /** The sweep/ownership protocol state: window dedup, digests [phlix-console-screens-012]. */
     private GridSweep $sweep;
-    private ?string $error = null;
     /** @var list<string> */
     private array $crumbs = [];
 
@@ -161,6 +161,7 @@ final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
             // Failed load: 'r' is the retry the error hint publishes [CON-44].
             $next = clone $this;
             $next->error = null;
+            $next->loading = true;
             $next->sweep = $this->sweep->withFreshWindow($this->grid);
 
             return [$next, $this->init()];
@@ -250,6 +251,7 @@ final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         $next = clone $this;
         $next->grid = $grid;
         $next->loaded = true;
+        $next->loading = false;
 
         return [$next, $next->loadVisibleCovers($grid)];
     }
@@ -360,13 +362,6 @@ final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         return $next;
     }
 
-    private function withError(string $error): self
-    {
-        $next = clone $this;
-        $next->error = $error;
-
-        return $next;
-    }
 
     // ---- breadcrumb ----------------------------------------------------
 
@@ -401,13 +396,5 @@ final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
     }
 
     /** True exactly while the screen shows its first-load shimmer body. */
-    public function isLoading(): bool
-    {
-        return !$this->loaded && $this->error === null;
-    }
 
-    public function error(): ?string
-    {
-        return $this->error;
-    }
 }

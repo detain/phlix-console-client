@@ -126,6 +126,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
 {
     use SubscriptionCapable;
     use ThemedScreen;
+    use LoadState;
     use ResolvesUrls;
     use TranslatesAuthErrors;
 
@@ -172,7 +173,6 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     private const MAX_SESSION_CREATE_ATTEMPTS = 3;
 
     private ?Player $inner = null;
-    private ?string $error = null;
     private bool $chromeHidden = false;
     private bool $tornDown = false;
     private ?PlaybackMarkers $markers = null;
@@ -3488,13 +3488,6 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         return Cmd::tick(1.0 / $fps, static fn (): Msg => new VideoTickMsg());
     }
 
-    private function withError(string $error): self
-    {
-        $next = clone $this;
-        $next->error = $error;
-
-        return $next;
-    }
 
     /**
      * Fold the retained first prepare-failure sentence ahead of a
@@ -3530,10 +3523,6 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         return $this->inner?->position() ?? 0.0;
     }
 
-    public function error(): ?string
-    {
-        return $this->error;
-    }
 
     public function isChromeHidden(): bool
     {

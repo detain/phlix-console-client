@@ -63,6 +63,7 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
     use PosterAccept;
     use SubscriptionCapable;
     use ThemedScreen;
+    use LoadState;
     use ShimmeringScreen;
     use PosterFetchPolicy;
     use ResolvesUrls;
@@ -80,7 +81,6 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
     /** The sweep/ownership protocol state: window dedup, digests [phlix-console-screens-012]. */
     private GridSweep $sweep;
     private ?LetterIndex $letterIndex = null;
-    private ?string $error = null;
     private FilterBar $filterBar;
     private bool $filtering = false;
     private int $searchSeq = 0;
@@ -418,6 +418,7 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
         $next->query = $this->buildQuery($bar);
         $next->grid = $this->grid->reset(0);
         $next->loaded = false;
+        $next->loading = true;
         $next->letterIndex = null;
         // New query generation: in-flight results from the old one are dropped
         // by the isCurrent gates. The reset grid holds none of the old cards'
@@ -446,6 +447,7 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
         $next = clone $this;
         $next->grid = $this->grid->reset(0);
         $next->loaded = false;
+        $next->loading = true;
         // [review console__enduser CONSOLIDATED M18] a retry must be able to
         // escape the error frame: view() short-circuits on a non-null error,
         // so an un-cleared one strands the screen on stale prose forever —
@@ -540,6 +542,7 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
         $next->sweep = $this->sweep->withoutDigests(array_keys($cards));
         $next->grid = $grid;
         $next->loaded = true;
+        $next->loading = false;
         // [CONSOLIDATED M18] data arriving is the definition of "the error is
         // no longer current" — search/filter refetches escape the frame too.
         $next->error = null;
@@ -665,13 +668,6 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
         return $next;
     }
 
-    private function withError(string $error): self
-    {
-        $next = clone $this;
-        $next->error = $error;
-
-        return $next;
-    }
 
     /**
      * Apply the loaded facets to the filter bar.
@@ -722,15 +718,7 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
      * True exactly while the screen shows its shimmer body — the first load AND
      * a re-fetch after a filter/sort change (which resets `loaded` to false).
      */
-    public function isLoading(): bool
-    {
-        return !$this->loaded && $this->error === null;
-    }
 
-    public function error(): ?string
-    {
-        return $this->error;
-    }
 
     public function letterIndex(): ?LetterIndex
     {

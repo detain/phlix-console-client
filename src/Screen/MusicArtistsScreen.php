@@ -18,6 +18,7 @@ use Phlix\Console\Msg\OpenMusicForArtistMsg;
 use Phlix\Console\Store\MusicArtistsRange;
 use Phlix\Console\Store\MusicArtistsStore;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\Skeleton;
 use Phlix\Console\Ui\Table;
 use SugarCraft\Core\Cmd;
 use SugarCraft\Core\KeyType;
@@ -37,10 +38,12 @@ use SugarCraft\Core\SubscriptionCapable;
  * scrolls smoothly. Stable collaborators are readonly; the mutable view state
  * is private and copied via clone-mutate (the established screen idiom).
  */
-final class MusicArtistsScreen implements Breadcrumbed, Themed
+final class MusicArtistsScreen implements Breadcrumbed, Loadable, Shimmering, Themed
 {
     use SubscriptionCapable;
     use ThemedScreen;
+    use LoadState;
+    use ShimmeringScreen;
     use ResizesTo;
     use TranslatesAuthErrors;
 
@@ -66,8 +69,7 @@ final class MusicArtistsScreen implements Breadcrumbed, Themed
     private int $loadedMax = 0;
     private int $total = 0;
     private int $selected = 0;
-    private bool $loaded = false;
-    private ?string $error = null;
+
     private int $generation = 0;
     /** @var array{0:int,1:int} the last absolute window requested (dedups fetches) */
     private array $requestedRange;
@@ -202,7 +204,7 @@ final class MusicArtistsScreen implements Breadcrumbed, Themed
             $next->artists[$index] = $artist;
         }
         $next->total = $range->total;
-        $next->loaded = true;
+        $next->loading = false;
         $next->error = null;
 
         // Clamp selection to valid range.
@@ -231,8 +233,8 @@ final class MusicArtistsScreen implements Breadcrumbed, Themed
 
     private function body(): string
     {
-        if (!$this->loaded) {
-            return "\n  Loading artists…";
+        if ($this->isLoading()) {
+            return "\n  " . Lang::t('music_artists.loading') . "\n\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 2), $this->shimmerPhase(), $this->theme());
         }
         if ($this->error !== null) {
             return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme());
@@ -285,15 +287,6 @@ final class MusicArtistsScreen implements Breadcrumbed, Themed
 
     // ---- immutable copies (clone-mutate) -------------------------------
 
-    private function withError(string $error): self
-    {
-        $next = clone $this;
-        $next->error = $error;
-        $next->loaded = true;
-
-        return $next;
-    }
-
     // ---- breadcrumb ----------------------------------------------------
 
     public function crumbLabel(): string
@@ -313,12 +306,7 @@ final class MusicArtistsScreen implements Breadcrumbed, Themed
 
     public function isLoaded(): bool
     {
-        return $this->loaded;
-    }
-
-    public function error(): ?string
-    {
-        return $this->error;
+        return !$this->loading;
     }
 
     public function selectedArtist(): ?MusicArtist

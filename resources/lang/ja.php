@@ -48,18 +48,22 @@ return [
     'recommendations.error_hint' => 'r  再試行      q/Esc  戻る',
     'recommendations.load_failed' => 'おすすめを読み込めませんでした。',
     'recommendations.loading' => 'おすすめを読み込み中…',
-    'recommendations.empty' => "まだおすすめはありません。\n  視聴を始めると、あなた向けの提案が表示されます！",
+    'recommendations.empty' => "まだおすすめはありません。 視聴を始めると、あなた向けの提案が表示されます！",
     'recommendations.dismiss_failed' => 'おすすめを非表示にできませんでした。',
     'recommendations.crumb' => 'おすすめ',
     // ---- WatchHistory / Favorites list writes [S-console-once-21] --
     'history.hint' => 'q/Esc  戻る      ↑↓  移動      ⏎  開く      d  削除      D  クリア',
     'history.error_hint' => 'r  再試行      q/Esc  戻る',
+    'history.loading' => '視聴履歴を読み込み中…',
+    'history.empty' => '視聴履歴はまだありません。視聴して履歴を作りましょう！',
     'history.remove_failed' => '視聴履歴からアイテムを削除できませんでした。',
     'history.clear_failed' => '視聴履歴をクリアできませんでした。',
     'history.clear_prompt' => "すべての視聴履歴をクリアしますか？この操作は元に戻せません。'clear' と入力して確認: ",
     'history.clear_cancelled' => 'クリアを取り消しました。',
     'favorites.hint' => 'q/Esc  戻る      ↑↓  移動      ⏎  開く      f  解除',
     'favorites.error_hint' => 'r  再試行      q/Esc  戻る',
+    'favorites.loading' => 'お気に入りを読み込み中…',
+    'favorites.empty' => 'お気に入りはまだありません。項目を開いて F を押すと追加できます。',
     'favorites.remove_failed' => 'お気に入りを解除できませんでした。',
 
     // ---- DetailScreen -------------------------------------------------
@@ -626,6 +630,7 @@ return [
     'album.track_count_many' => '{count} トラック',
     // ---- ArtistAlbums screen (S-screens-23d, finding screens-003) -----------------------------------------------------------
     'artist_albums.hint' => '↑↓  選択      ⏎  開く      q/Esc  戻る',
+    'artist_albums.loading' => 'アルバムを読み込み中…',
     // ---- BookDetail screen (S-screens-23d, finding screens-003) -------------------------------------------------------------
     'book_detail.download_hint' => 'この URL をブラウザやリーダーで開してダウンロードしてください：',
     'book_detail.no_download' => 'この本のダウンロードは利用できません。',
@@ -644,6 +649,7 @@ return [
     'collections.unnamed_collection' => '無名のコレクション',
     'collections.delete_failed' => 'コレクションを削除できませんでした',
     'collections.unnamed' => '無名',
+    'collections.loading' => 'コレクションを読み込み中…',
     // ---- Pending actions (S-screens-23d, finding screens-003) ---------------------------------------------------------------
     'pending.this_item' => 'この項目',
     'pending.item_one' => '1 項目',
@@ -679,6 +685,7 @@ return [
     'music_artists.hint' => '↑↓  アーティスト      ⏎  開く      q/Esc  戻る',
     'music_artists.col_albums' => 'アルバム',
     'music_artists.artists' => 'アーティスト',
+    'music_artists.loading' => 'アーティストを読み込み中…',
     // ---- Player screen (S-screens-23d, finding screens-003) -----------------------------------------------------------------
     'player.no_playable_source' => 'このタイトルには再生可能なソースがありません。',
     'player.prepare_failed' => 'このタイトルを再生用に準備できませんでした。',
@@ -705,12 +712,14 @@ return [
     'playlist_detail.title' => 'プレイリスト',
     'playlist_detail.remove_failed' => '削除に失敗しました',
     'playlist_detail.unnamed' => '無名',
+    'playlist_detail.loading' => 'プレイリストを読み込み中…',
     // ---- Playlists screen (S-screens-23d, finding screens-003) --------------------------------------------------------------
     'playlists.load_failed' => 'プレイリストを読み込めませんでした。',
     'playlists.delete_cancelled' => '削除を取り消しました。',
     'playlists.unnamed_playlist' => '無名のプレイリスト',
     'playlists.delete_failed' => 'プレイリストを削除できませんでした',
     'playlists.unnamed' => '無名',
+    'playlists.loading' => 'プレイリストを読み込み中…',
     // ---- Server screens (S-screens-23d, finding screens-003) ----------------------------------------------------------------
     'server.url_prompt' => 'サーバー URL を入力してください。',
     'servers.remove_active_refused' => 'アクティブなサーバーは削除できません。',
@@ -743,6 +752,8 @@ return [
     'stats.title' => 'サーバー統計',
     'stats.admin_required' => 'サーバー統計には管理者アカウントが必要です。',
     'stats.load_failed' => 'サーバー統計を読み込めませんでした。',
+    'stats.loading' => '統計を読み込み中…',
+    'stats.press_r_retry' => 'r キーで再試行してください。',
     'stats.used_label' => '    使用中: ',
     'stats.cache_label' => '    キャッシュ: ',
     'stats.section_playback' => '  再生:',

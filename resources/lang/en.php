@@ -45,18 +45,22 @@ return [
     'recommendations.error_hint' => 'r  retry      q/Esc  back',
     'recommendations.load_failed' => 'Could not load the recommendations.',
     'recommendations.loading' => 'Loading recommendations…',
-    'recommendations.empty' => "No recommendations yet.\n  Start watching to get personalized suggestions!",
+    'recommendations.empty' => "No recommendations yet. Start watching to get personalized suggestions!",
     'recommendations.dismiss_failed' => 'Could not dismiss the recommendation.',
     'recommendations.crumb' => 'For You',
     // ---- WatchHistory / Favorites list writes [S-console-once-21] --
     'history.hint' => 'q/Esc  back      ↑↓  navigate      ⏎  open      d  remove      D  clear',
     'history.error_hint' => 'r  retry      q/Esc  back',
+    'history.loading' => 'Loading watch history…',
+    'history.empty' => 'No watch history yet. Start watching to build your history!',
     'history.remove_failed' => 'Could not remove the item from your watch history.',
     'history.clear_failed' => 'Could not clear the watch history.',
     'history.clear_prompt' => "Clear ALL watch history? This cannot be undone. Type 'clear' to confirm: ",
     'history.clear_cancelled' => 'Clear cancelled.',
     'favorites.hint' => 'q/Esc  back      ↑↓  navigate      ⏎  open      f  unfavorite',
     'favorites.error_hint' => 'r  retry      q/Esc  back',
+    'favorites.loading' => 'Loading favorites…',
+    'favorites.empty' => 'No favorites yet. Open an item and press F to add it here!',
     'favorites.remove_failed' => 'Could not remove the favorite.',
 
     // ---- DetailScreen -------------------------------------------------
@@ -626,6 +630,7 @@ return [
     'album.track_count_many' => '{count} tracks',
     // ---- ArtistAlbums screen (S-screens-23d, finding screens-003) -----------------------------------------------------------
     'artist_albums.hint' => '↑↓  select      ⏎  open      q/Esc  back',
+    'artist_albums.loading' => 'Loading albums…',
     // ---- BookDetail screen (S-screens-23d, finding screens-003) -------------------------------------------------------------
     'book_detail.download_hint' => 'Open this URL in a browser or e-reader to download:',
     'book_detail.no_download' => 'No download is available for this book.',
@@ -644,6 +649,7 @@ return [
     'collections.unnamed_collection' => 'Unnamed Collection',
     'collections.delete_failed' => 'Could not delete the collection',
     'collections.unnamed' => 'Unnamed',
+    'collections.loading' => 'Loading collections…',
     // ---- Pending actions (S-screens-23d, finding screens-003) ---------------------------------------------------------------
     'pending.this_item' => 'this item',
     'pending.item_one' => '1 item',
@@ -679,6 +685,7 @@ return [
     'music_artists.hint' => '↑↓  artists      ⏎  open      q/Esc  back',
     'music_artists.col_albums' => 'Albums',
     'music_artists.artists' => 'Artists',
+    'music_artists.loading' => 'Loading artists…',
     // ---- Player screen (S-screens-23d, finding screens-003) -----------------------------------------------------------------
     'player.no_playable_source' => 'This title has no playable source.',
     'player.prepare_failed' => 'Could not prepare this title for playback.',
@@ -705,12 +712,14 @@ return [
     'playlist_detail.title' => 'Playlist',
     'playlist_detail.remove_failed' => 'Remove failed',
     'playlist_detail.unnamed' => 'Unnamed',
+    'playlist_detail.loading' => 'Loading playlist…',
     // ---- Playlists screen (S-screens-23d, finding screens-003) --------------------------------------------------------------
     'playlists.load_failed' => 'Could not load the playlists.',
     'playlists.delete_cancelled' => 'Delete cancelled.',
     'playlists.unnamed_playlist' => 'Unnamed Playlist',
     'playlists.delete_failed' => 'Could not delete the playlist',
     'playlists.unnamed' => 'Unnamed',
+    'playlists.loading' => 'Loading playlists…',
     // ---- Server screens (S-screens-23d, finding screens-003) ----------------------------------------------------------------
     'server.url_prompt' => 'Enter a server URL.',
     'servers.remove_active_refused' => 'Cannot remove the active server.',
@@ -743,6 +752,8 @@ return [
     'stats.title' => 'Server Statistics',
     'stats.admin_required' => 'Server statistics need an admin account.',
     'stats.load_failed' => 'Could not load the server statistics.',
+    'stats.loading' => 'Loading stats…',
+    'stats.press_r_retry' => 'Press r to retry.',
     'stats.used_label' => '    Used: ',
     'stats.cache_label' => '    Cache: ',
     'stats.section_playback' => '  Playback:',

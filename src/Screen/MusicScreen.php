@@ -43,6 +43,7 @@ final class MusicScreen implements Breadcrumbed, Themed, Loadable, Shimmering
 {
     use SubscriptionCapable;
     use ThemedScreen;
+    use LoadState;
     use ShimmeringScreen;
     use ResizesTo;
     use TranslatesAuthErrors;
@@ -70,8 +71,6 @@ final class MusicScreen implements Breadcrumbed, Themed, Loadable, Shimmering
     private int $loadedMax = 0;
     private int $total = 0;
     private int $selected = 0;
-    private bool $loaded = false;
-    private ?string $error = null;
     private int $generation = 0;
     /** @var array{0:int,1:int} the last absolute window requested (dedups fetches) */
     private array $requestedRange;
@@ -189,7 +188,7 @@ final class MusicScreen implements Breadcrumbed, Themed, Loadable, Shimmering
      */
     private function onFailed(MusicFailedMsg $msg): array
     {
-        if (!$this->loaded) {
+        if ($this->loading) {
             return [$this->withError($msg->reason), null];
         }
 
@@ -224,7 +223,7 @@ final class MusicScreen implements Breadcrumbed, Themed, Loadable, Shimmering
     {
         $next = clone $this;
         $next->error = null;
-        $next->loaded = false;
+        $next->loading = true;
         $next->partialError = null;
         $next->retryWindow = null;
         $next->rewindTarget = [0, 0];
@@ -316,7 +315,7 @@ final class MusicScreen implements Breadcrumbed, Themed, Loadable, Shimmering
             $next->albums[$index] = $album;
         }
         $next->total = $range->total;
-        $next->loaded = true;
+        $next->loading = false;
         $next->error = null;
         $next->partialError = null;
         $next->retryWindow = null;
@@ -347,7 +346,7 @@ final class MusicScreen implements Breadcrumbed, Themed, Loadable, Shimmering
 
     private function body(): string
     {
-        if (!$this->loaded) {
+        if ($this->loading) {
             // M-CONSOLE-76: a live shimmer skeleton (the App's gated tick drives
             // it while isLoading() holds), not a static line that reads like a freeze.
             return "\n  " . Lang::t('music.loading') . "\n\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 3), $this->shimmerPhase(), $this->theme());
@@ -407,15 +406,6 @@ final class MusicScreen implements Breadcrumbed, Themed, Loadable, Shimmering
 
     // ---- immutable copies (clone-mutate) -------------------------------
 
-    private function withError(string $error): self
-    {
-        $next = clone $this;
-        $next->error = $error;
-        $next->loaded = true;
-
-        return $next;
-    }
-
     // ---- breadcrumb ----------------------------------------------------
 
     public function crumbLabel(): string
@@ -438,19 +428,9 @@ final class MusicScreen implements Breadcrumbed, Themed, Loadable, Shimmering
      * the App gates its shimmer tick on this, and a failed first page lands on
      * the error screen with loaded set — no free-running tick.
      */
-    public function isLoading(): bool
-    {
-        return !$this->loaded;
-    }
-
     public function isLoaded(): bool
     {
-        return $this->loaded;
-    }
-
-    public function error(): ?string
-    {
-        return $this->error;
+        return !$this->loading;
     }
 
     public function selectedAlbum(): ?Album

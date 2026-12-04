@@ -22,6 +22,7 @@ use Phlix\Console\Msg\PlayAudiobookMsg;
 use Phlix\Console\Msg\ToggleAudioMsg;
 use Phlix\Console\Store\AudiobooksStore;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\Skeleton;
 use Phlix\Console\Ui\Clock;
 use Phlix\Console\Ui\Table;
 use React\Promise\PromiseInterface;
@@ -62,10 +63,12 @@ use SugarCraft\Core\Util\Width;
  * ↑/↓ move the chapter selection. Stable collaborators are readonly; mutable
  * view state is private and copied via clone-mutate.
  */
-final class AudiobookDetailScreen implements Breadcrumbed, Themed
+final class AudiobookDetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
 {
     use SubscriptionCapable;
     use ThemedScreen;
+    use LoadState;
+    use ShimmeringScreen;
     use ResizesTo;
     use RowMemoized;
     use TranslatesAuthErrors;
@@ -75,11 +78,9 @@ final class AudiobookDetailScreen implements Breadcrumbed, Themed
     private const PART_SEPARATOR = '   ·   ';
 
     private ?Audiobook $audiobook = null;
-    private bool $loaded = false;
     /** @var list<AudiobookChapter> */
     private array $chapters = [];
     private int $selected = 0;
-    private ?string $error = null;
     /** @var list<string> */
     private array $crumbs = [];
 
@@ -134,8 +135,8 @@ final class AudiobookDetailScreen implements Breadcrumbed, Themed
         if ($this->error !== null) {
             return Chrome::frame($this->headerTitle(), "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()), Lang::t('audiobook_detail.hint'), $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
-        if (!$this->loaded || $this->audiobook === null) {
-            return Chrome::frame($this->headerTitle(), "\n  " . Lang::t('detail.loading'), Lang::t('audiobook_detail.hint'), $this->cols, $this->rows, $this->crumbs, $this->theme());
+        if ($this->isLoading() || $this->audiobook === null) {
+            return Chrome::frame($this->headerTitle(), "\n  " . Lang::t('detail.loading') . "\n\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 4), $this->shimmerPhase(), $this->theme()), Lang::t('audiobook_detail.hint'), $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
         // M-CONSOLE-75: chapter lists are exactly the long windowed tables the
@@ -377,7 +378,7 @@ final class AudiobookDetailScreen implements Breadcrumbed, Themed
     {
         $next = clone $this;
         $next->audiobook = $audiobook;
-        $next->loaded = true;
+        $next->loading = false;
         $next->selected = $this->clampSelected();
 
         return $next;
@@ -415,15 +416,6 @@ final class AudiobookDetailScreen implements Breadcrumbed, Themed
         return $next;
     }
 
-    private function withError(string $error): self
-    {
-        $next = clone $this;
-        $next->error = $error;
-        $next->loaded = true;
-
-        return $next;
-    }
-
     /** Clamp the selection into the current chapter count (0 when empty). */
     private function clampSelected(): int
     {
@@ -449,7 +441,7 @@ final class AudiobookDetailScreen implements Breadcrumbed, Themed
 
     public function isLoaded(): bool
     {
-        return $this->loaded;
+        return !$this->loading;
     }
 
     public function audiobook(): ?Audiobook
@@ -461,11 +453,6 @@ final class AudiobookDetailScreen implements Breadcrumbed, Themed
     public function chapters(): array
     {
         return $this->chapters;
-    }
-
-    public function error(): ?string
-    {
-        return $this->error;
     }
 
     public function selectedIndex(): int

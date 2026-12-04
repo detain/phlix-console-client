@@ -149,11 +149,7 @@ $ratchetKeeps = [
         "\n\n  No tracks on this album." => 'state scaffold: loading/empty frame — catalog conversion is a follow-on wave [screens-032]',
     ],
     'ArtistAlbumsScreen.php' => [
-        "\n  Loading albums…" => 'state scaffold: loading/empty frame — catalog conversion is a follow-on wave [screens-032]',
         "\n  No albums by " => 'state scaffold: loading/empty frame — catalog conversion is a follow-on wave [screens-032]',
-    ],
-    'BookDetailScreen.php' => [
-        "\n  Loading…" => 'state scaffold: loading/empty frame — catalog conversion is a follow-on wave [screens-032]',
     ],
     'BooksScreen.php' => [
         'Could not load more books.' => 'load-more failure toast — screen-local by design [S-screens-24 era]',
@@ -188,7 +184,6 @@ $ratchetKeeps = [
     'CollectionsScreen.php' => [
         'q/Esc  back      ↑↓  navigate      ⏎  open      d  delete      n  new' => 'reflection-pinned HINT/ERROR_HINT constants',
         'r  retry      q/Esc  back' => 'reflection-pinned HINT/ERROR_HINT constants',
-        "\n\n  Loading collections…\n\n" => 'state scaffold: loading/empty frame — catalog conversion is a follow-on wave [screens-032]',
         "\n\n  No collections yet." => 'state scaffold: loading/empty frame — catalog conversion is a follow-on wave [screens-032]',
     ],
     'ComposesHintBars.php' => [
@@ -207,10 +202,6 @@ $ratchetKeeps = [
         ' subtitle candidate(s)' => 'composed half of interpolated display sentence (download/subtitle/shuffle notifications, built around variables)',
         'Subtitle search failed: ' => 'composed half of interpolated display sentence (download/subtitle/shuffle notifications, built around variables)',
         ' as ' => 'composed half of interpolated display sentence (download/subtitle/shuffle notifications, built around variables)',
-    ],
-    'FavoritesScreen.php' => [
-        "\n\n  Loading favorites…\n\n" => 'state scaffold: loading/empty frame — catalog conversion is a follow-on wave [screens-032]',
-        "\n\n  No favorites yet.\n  Open an item and press F to add it here!" => 'state scaffold: loading/empty frame — catalog conversion is a follow-on wave [screens-032]',
     ],
     'FederationSharesScreen.php' => [
         '↑↓  navigate' => 'reflection-pinned navigate hint segment',
@@ -240,7 +231,6 @@ $ratchetKeeps = [
     ],
     'MusicArtistsScreen.php' => [
         'Could not load more artists.' => 'load-more failure toast — screen-local by design [S-screens-24 era]',
-        "\n  Loading artists…" => 'state scaffold: loading/empty frame — catalog conversion is a follow-on wave [screens-032]',
         "\n  No artists in this library." => 'state scaffold: loading/empty frame — catalog conversion is a follow-on wave [screens-032]',
     ],
     'ParentalControlsScreen.php' => [
@@ -262,9 +252,6 @@ $ratchetKeeps = [
         'Could not load rooms' => 'ExceptionSentences::composed() tail noun — the localized prefix comes from Lang::t syncplay ctx keys',
         'Could not create room' => 'ExceptionSentences::composed() tail noun — the localized prefix comes from Lang::t syncplay ctx keys',
     ],
-    'PlaylistDetailScreen.php' => [
-        "\n\n  Loading playlist…\n\n" => 'state scaffold: loading/empty frame — catalog conversion is a follow-on wave [screens-032]',
-    ],
     'PlaylistPendingAction.php' => [
         'DELETE playlist \'' => 'type-to-confirm prompt scaffold — multi-line confirm frames, catalog conversion is a follow-on wave [screens-032]',
         '\'? This action cannot be undone. Type \'delete\' to confirm: ' => 'type-to-confirm prompt scaffold — multi-line confirm frames, catalog conversion is a follow-on wave [screens-032]',
@@ -273,7 +260,6 @@ $ratchetKeeps = [
     'PlaylistsScreen.php' => [
         'q/Esc  back      ↑↓  navigate      ⏎  open      d  delete      n  new' => 'reflection-pinned HINT/ERROR_HINT constants',
         'r  retry      q/Esc  back' => 'reflection-pinned HINT/ERROR_HINT constants',
-        "\n\n  Loading playlists…\n\n" => 'state scaffold: loading/empty frame — catalog conversion is a follow-on wave [screens-032]',
         "\n\n  No playlists yet." => 'state scaffold: loading/empty frame — catalog conversion is a follow-on wave [screens-032]',
     ],
     'ServerScreen.php' => [
@@ -294,12 +280,8 @@ $ratchetKeeps = [
     ],
     'StatsScreen.php' => [
         'stats overview' => 'error_log context noun (log-only surface)',
-        "\n\n  Loading stats…" => 'state scaffold: loading/empty/retry frame — catalog conversion is a follow-on wave [screens-032]',
-        "\n\n  Press r to retry." => 'state scaffold: loading/empty/retry frame — catalog conversion is a follow-on wave [screens-032]',
     ],
     'WatchHistoryScreen.php' => [
-        "\n\n  Loading watch history…\n\n" => 'state scaffold: loading/empty frame — catalog conversion is a follow-on wave [screens-032]',
-        "\n\n  No watch history yet.\n  Start watching to build your history!" => 'state scaffold: loading/empty frame — catalog conversion is a follow-on wave [screens-032]',
         "\n  Esc  cancel" => 'composed overlay prompt line (built around the rendered item list)',
     ],
 ];

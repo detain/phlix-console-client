@@ -48,18 +48,22 @@ return [
     'recommendations.error_hint' => 'r  erneut versuchen      q/Esc  zurück',
     'recommendations.load_failed' => 'Empfehlungen konnten nicht geladen werden.',
     'recommendations.loading' => 'Empfehlungen werden geladen…',
-    'recommendations.empty' => "Noch keine Empfehlungen.\n  Fange an zu schauen, um personalisierte Vorschläge zu erhalten!",
+    'recommendations.empty' => "Noch keine Empfehlungen. Fange an zu schauen, um personalisierte Vorschläge zu erhalten!",
     'recommendations.dismiss_failed' => 'Empfehlung konnte nicht verworfen werden.',
     'recommendations.crumb' => 'Für dich',
     // ---- WatchHistory / Favorites list writes [S-console-once-21] --
     'history.hint' => 'q/Esc  zurück      ↑↓  navigieren      ⏎  öffnen      d  entfernen      D  leeren',
     'history.error_hint' => 'r  erneut versuchen      q/Esc  zurück',
+    'history.loading' => 'Verlauf wird geladen…',
+    'history.empty' => 'Noch kein Verlauf. Schau weiter, um deinen Verlauf zu füllen!',
     'history.remove_failed' => 'Der Eintrag konnte nicht aus dem Wiedergabeverlauf entfernt werden.',
     'history.clear_failed' => 'Der Wiedergabeverlauf konnte nicht geleert werden.',
     'history.clear_prompt' => "GESAMTEN Wiedergabeverlauf leeren? Das lässt sich nicht rückgängig machen. Tippe 'clear', um zu bestätigen: ",
     'history.clear_cancelled' => 'Leeren abgebrochen.',
     'favorites.hint' => 'q/Esc  zurück      ↑↓  navigieren      ⏎  öffnen      f  entfernen',
     'favorites.error_hint' => 'r  erneut versuchen      q/Esc  zurück',
+    'favorites.loading' => 'Favoriten werden geladen…',
+    'favorites.empty' => 'Noch keine Favoriten. Öffne einen Eintrag und drücke F, um ihn hier hinzuzufügen!',
     'favorites.remove_failed' => 'Der Favorit konnte nicht entfernt werden.',
 
     // ---- DetailScreen -------------------------------------------------
@@ -626,6 +630,7 @@ return [
     'album.track_count_many' => '{count} Titel',
     // ---- ArtistAlbums screen (S-screens-23d, finding screens-003) -----------------------------------------------------------
     'artist_albums.hint' => '↑↓  auswählen      ⏎  öffnen      q/Esc  zurück',
+    'artist_albums.loading' => 'Alben werden geladen…',
     // ---- BookDetail screen (S-screens-23d, finding screens-003) -------------------------------------------------------------
     'book_detail.download_hint' => 'Öffne diese URL in einem Browser oder E-Reader, um herunterzuladen:',
     'book_detail.no_download' => 'Für dieses Buch steht kein Download zur Verfügung.',
@@ -644,6 +649,7 @@ return [
     'collections.unnamed_collection' => 'Unbenannte Sammlung',
     'collections.delete_failed' => 'Sammlung konnte nicht gelöscht werden',
     'collections.unnamed' => 'Unbenannt',
+    'collections.loading' => 'Sammlungen werden geladen…',
     // ---- Pending actions (S-screens-23d, finding screens-003) ---------------------------------------------------------------
     'pending.this_item' => 'diesen Eintrag',
     'pending.item_one' => '1 Eintrag',
@@ -679,6 +685,7 @@ return [
     'music_artists.hint' => '↑↓  Künstler      ⏎  öffnen      q/Esc  zurück',
     'music_artists.col_albums' => 'Alben',
     'music_artists.artists' => 'Künstler',
+    'music_artists.loading' => 'Künstler werden geladen…',
     // ---- Player screen (S-screens-23d, finding screens-003) -----------------------------------------------------------------
     'player.no_playable_source' => 'Dieser Titel hat keine abspielbare Quelle.',
     'player.prepare_failed' => 'Dieser Titel konnte nicht für die Wiedergabe vorbereitet werden.',
@@ -705,12 +712,14 @@ return [
     'playlist_detail.title' => 'Wiedergabeliste',
     'playlist_detail.remove_failed' => 'Entfernen fehlgeschlagen',
     'playlist_detail.unnamed' => 'Unbenannt',
+    'playlist_detail.loading' => 'Wiedergabeliste wird geladen…',
     // ---- Playlists screen (S-screens-23d, finding screens-003) --------------------------------------------------------------
     'playlists.load_failed' => 'Die Wiedergabelisten konnten nicht geladen werden.',
     'playlists.delete_cancelled' => 'Löschen abgebrochen.',
     'playlists.unnamed_playlist' => 'Unbenannte Wiedergabeliste',
     'playlists.delete_failed' => 'Wiedergabeliste konnte nicht gelöscht werden',
     'playlists.unnamed' => 'Unbenannt',
+    'playlists.loading' => 'Wiedergabelisten werden geladen…',
     // ---- Server screens (S-screens-23d, finding screens-003) ----------------------------------------------------------------
     'server.url_prompt' => 'Gib eine Server-URL ein.',
     'servers.remove_active_refused' => 'Der aktive Server kann nicht entfernt werden.',
@@ -743,6 +752,8 @@ return [
     'stats.title' => 'Serverstatistiken',
     'stats.admin_required' => 'Serverstatistiken benötigen ein Admin-Konto.',
     'stats.load_failed' => 'Die Serverstatistiken konnten nicht geladen werden.',
+    'stats.loading' => 'Statistiken werden geladen…',
+    'stats.press_r_retry' => 'Drücke r für einen erneuten Versuch.',
     'stats.used_label' => '    Belegt: ',
     'stats.cache_label' => '    Cache: ',
     'stats.section_playback' => '  Wiedergabe:',

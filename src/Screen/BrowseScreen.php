@@ -77,6 +77,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
     use PosterAccept;
     use SubscriptionCapable;
     use ThemedScreen;
+    use LoadState;
     use ResizesTo;
     use ResolvesUrls;
     use TranslatesAuthErrors;
@@ -109,7 +110,6 @@ final class BrowseScreen implements Breadcrumbed, Themed
     private int $mostWatchedOffset = 0;
     /** Rail cursor/scroll viewport — the extracted RailStack value object (S-screens-18). */
     private RailStack $railStack;
-    private ?string $error = null;
     /** CU-049: the libraries request has been ANSWERED (even with nothing). */
     private bool $librariesLoaded = false;
     private FocusRing $focus;
@@ -1321,13 +1321,6 @@ final class BrowseScreen implements Breadcrumbed, Themed
         return $next;
     }
 
-    private function withError(string $error): self
-    {
-        $next = clone $this;
-        $next->error = $error;
-
-        return $next;
-    }
 
     private function withWatchFilter(int $filter): self
     {

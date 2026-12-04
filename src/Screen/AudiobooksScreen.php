@@ -18,6 +18,7 @@ use Phlix\Console\Msg\OpenAudiobookMsg;
 use Phlix\Console\Store\AudiobookRange;
 use Phlix\Console\Store\AudiobooksStore;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\Skeleton;
 use Phlix\Console\Ui\Table;
 use SugarCraft\Core\Cmd;
 use SugarCraft\Core\KeyType;
@@ -48,10 +49,12 @@ use SugarCraft\Core\SubscriptionCapable;
  * bookkeeping (generation / requested window) rides the instance that issued
  * the fetch, mirroring {@see MusicScreen}.
  */
-final class AudiobooksScreen implements Breadcrumbed, Themed
+final class AudiobooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
 {
     use SubscriptionCapable;
     use ThemedScreen;
+    use LoadState;
+    use ShimmeringScreen;
     use ResizesTo;
     use RowMemoized;
     use TranslatesAuthErrors;
@@ -73,8 +76,6 @@ final class AudiobooksScreen implements Breadcrumbed, Themed
     /** Unknown-total bookkeeping: a short arrival means nothing lives beyond it. */
     private bool $exhausted = false;
     private int $selected = 0;
-    private bool $loaded = false;
-    private ?string $error = null;
     private int $generation = 0;
     /** @var array{int, int} inclusive absolute window the screen is covering */
     private array $requestedRange = [0, -1];
@@ -187,7 +188,7 @@ final class AudiobooksScreen implements Breadcrumbed, Themed
             }
         }
 
-        $next->loaded = true;
+        $next->loading = false;
         $next->error = null;
         $count = $next->totalCount();
         if ($count > 0 && $next->selected >= $count) {
@@ -263,8 +264,8 @@ final class AudiobooksScreen implements Breadcrumbed, Themed
 
     private function body(): string
     {
-        if (!$this->loaded) {
-            return "\n  " . Lang::t('audiobooks.loading');
+        if ($this->isLoading()) {
+            return "\n  " . Lang::t('audiobooks.loading') . "\n\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 2), $this->shimmerPhase(), $this->theme());
         }
         if ($this->error !== null) {
             return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme());
@@ -352,15 +353,6 @@ final class AudiobooksScreen implements Breadcrumbed, Themed
 
     // ---- immutable copies (clone-mutate) -------------------------------
 
-    private function withError(string $error): self
-    {
-        $next = clone $this;
-        $next->error = $error;
-        $next->loaded = true;
-
-        return $next;
-    }
-
     // ---- breadcrumb ----------------------------------------------------
 
     public function crumbLabel(): string
@@ -380,12 +372,7 @@ final class AudiobooksScreen implements Breadcrumbed, Themed
 
     public function isLoaded(): bool
     {
-        return $this->loaded;
-    }
-
-    public function error(): ?string
-    {
-        return $this->error;
+        return !$this->loading;
     }
 
     public function selectedAudiobook(): ?Audiobook

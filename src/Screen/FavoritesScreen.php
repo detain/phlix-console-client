@@ -232,13 +232,13 @@ final class FavoritesScreen implements Model, Teardownable, Breadcrumbed, Themed
     private function body(): string
     {
         if ($this->loading) {
-            return "\n\n  Loading favorites…\n\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 4), $this->shimmerPhase(), $this->theme());
+            return "\n\n  " . Lang::t('favorites.loading') . "\n\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 4), $this->shimmerPhase(), $this->theme());
         }
         if ($this->error !== null) {
             return "\n\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme());
         }
         if ($this->items === []) {
-            return "\n\n  No favorites yet.\n  Open an item and press F to add it here!";
+            return "\n\n  " . Lang::t('favorites.empty');
         }
 
         [$visible, $offset] = $this->listWindow($this->items);

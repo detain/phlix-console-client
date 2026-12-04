@@ -56,6 +56,7 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
     use PosterAccept;
     use SubscriptionCapable;
     use ThemedScreen;
+    use LoadState;
     use ShimmeringScreen;
     use PosterFetchPolicy;
     use ResolvesUrls;
@@ -103,7 +104,6 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
     private int $searchSeq = 0;
     /** @var ?string reason of a scroll-page failure shown over the loaded grid (the partial-error state) */
     private ?string $partialError = null;
-    private ?string $error = null;
     /** @var list<string> */
     private array $crumbs = [];
 
@@ -539,6 +539,7 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
         $next->query = $next->buildQuery();
         $next->grid = $this->grid->reset(0);
         $next->loaded = false;
+        $next->loading = true;
         $next->error = null;
         // Bump the generation so in-flight replies to the old query are refused
         // [review console__screens-019], and drop the digest map with the grid
@@ -618,6 +619,7 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
         $next->sweep = $this->sweep->withoutDigests(array_keys($cards))->withRetryDispatched();
         $next->grid = $grid;
         $next->loaded = true;
+        $next->loading = false;
         // [CONSOLIDATED M18] data arriving is the definition of "the error is
         // no longer current" — search/filter refetches escape the frame too.
         $next->error = null;
@@ -680,6 +682,7 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
     {
         $next = clone $this;
         $next->error = null;
+        $next->loading = true;
 
         if (!$next->hasSearched || $next->searchText === '') {
             return [$next, null];
@@ -925,13 +928,6 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
         return $next->hasSearched ? $next->afterGridChange($grid) : [$next, null];
     }
 
-    private function withError(string $error): self
-    {
-        $next = clone $this;
-        $next->error = $error;
-
-        return $next;
-    }
 
     // ---- breadcrumb ----------------------------------------------------
 
@@ -980,10 +976,6 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
         return $this->query;
     }
 
-    public function error(): ?string
-    {
-        return $this->error;
-    }
 
     /** The partial-error disclosure reason, or null while no scroll page has failed. */
     public function partialError(): ?string

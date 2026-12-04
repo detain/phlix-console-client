@@ -187,6 +187,29 @@ use RuntimeException;
  * Loading screens' motion-fallback busy pattern, the ERROR_HINT const trio and
  * the baked-newline lang reflow. src/Screen/Concerns/ was already gone at
  * dispatch (the Mutable deletion landed before this lane).
+ *
+ * [S-screens-45b, this leg]: the 14 content private clones adopted the
+ * LoadState concern. The five deec2cb39eeb hosts (Music, ArtistAlbums,
+ * MusicArtists, Audiobooks, AudiobookDetail) flipped $loaded-polarity reads
+ * onto the canonical flag — their isLoaded bodies became one new family,
+ * isLoaded:b96095d5f5b3 x5. The eight 41a7477e3aeb hosts (BookDetail, Books,
+ * Browse, Detail, Library, Photos, Player, Search) keep their $loaded render
+ * reads for now but take the shared $error property, withError() and
+ * error(), syncing $loading wherever $loaded flips; only the lone
+ * AdminPluginUpdateScreen copy survives that shape, so
+ * withError:41a7477e3aeb leaves the map and the admin sweep (45c) re-pins
+ * its families on adoption. CastScreen keeps its mode-reset withError as a
+ * class override. [CON-58]: the six static-Loading busy lines (Music,
+ * MusicArtists, ArtistAlbums, Audiobooks, AudiobookDetail, BookDetail,
+ * Stats) now share the Lang::t + Skeleton::bars motion-fallback pattern
+ * (frozen phase under NO_MOTION), and StatsScreen publishes its
+ * fetchState gate through Loadable so the App ticker drives it. The six
+ * part-1 baked 'Loading X…' literals were reflowed to lang keys. [CON-60]:
+ * recommendations.empty lost its baked newline and the Favorites/History
+ * baked-newline empty states moved into lang (favorites.empty,
+ * history.empty). Measured rotations via the walker: error:3beed84b7ad0
+ * 36 -> 23, isLoaded:4f7293604f52 24 -> 19, isLoading:397ff32d7077 5 -> 2,
+ * withError:deec2cb39eeb 7 -> 2.
  */
 final class ScreenConcernSingleSourceTest extends TestCase
 {
@@ -231,7 +254,7 @@ final class ScreenConcernSingleSourceTest extends TestCase
         'crumbLabel:d5115694604e' => 3,
         'editingKey:c8c0a39d4bcf' => 2,
         'entries:3e32494a5a8d' => 2,
-        'error:3beed84b7ad0' => 36,
+        'error:3beed84b7ad0' => 23,
         'executeCreate:d7a7572c7106' => 2,
         'fetchAhead:fee10b3c9dfb' => 4,
         'formError:dec963054647' => 2,
@@ -261,9 +284,10 @@ final class ScreenConcernSingleSourceTest extends TestCase
         'isEditingText:90427f1d6794' => 2,
         'isEditingText:cabd08374f49' => 2,
         'isFiltering:3cc4fdab72f6' => 2,
-        'isLoaded:4f7293604f52' => 24,
+        'isLoaded:4f7293604f52' => 19,
+        'isLoaded:b96095d5f5b3' => 5,
         'isLoading:0b9adf92891c' => 7,
-        'isLoading:397ff32d7077' => 5,
+        'isLoading:397ff32d7077' => 2,
         'isRetryKey:b35fb0a5e491' => 2,
         'items:149b6d301cf3' => 9,
         'listCommand:9ced0a14f67d' => 2,
@@ -300,10 +324,9 @@ final class ScreenConcernSingleSourceTest extends TestCase
         'viewportRows:9330f2634e3d' => 5,
         'viewportRows:ce5064a54ecb' => 6,
         'withCrumbs:1c62c2ce3e24' => 50,
-        'withError:41a7477e3aeb' => 9,
         'withError:5a4c9bf589c3' => 5,
         'withError:8d3aaa6a1ae5' => 2,
-        'withError:deec2cb39eeb' => 7,
+        'withError:deec2cb39eeb' => 2,
         'withError:ea1ba9d4d04a' => 3,
         'withGrid:618a99b61c5d' => 4,
         'withHero:ced471cbb73c' => 2,

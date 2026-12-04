@@ -520,7 +520,7 @@ final class CollectionsScreen implements Model, Teardownable, Breadcrumbed, Them
             // Same affordance as the grid screens [review console__uxdesign,
             // M-CONSOLE-76]: a live shimmer skeleton the App's gated tick drives,
             // not a static line that reads like a freeze.
-            return "\n\n  Loading collections…\n\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 4), $this->shimmerPhase(), $this->theme());
+            return "\n\n  " . Lang::t('collections.loading') . "\n\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 4), $this->shimmerPhase(), $this->theme());
         }
         if ($this->error !== null) {
             return "\n\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme());

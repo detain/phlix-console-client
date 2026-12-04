@@ -20,6 +20,7 @@ use Phlix\Console\Msg\StatsFailedMsg;
 use Phlix\Console\Msg\StatsLoadedMsg;
 use Phlix\Console\Ui\Bytes;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\Skeleton;
 use React\Promise\PromiseInterface;
 use SugarCraft\Core\Cmd;
 use SugarCraft\Core\KeyType;
@@ -63,10 +64,11 @@ use SugarCraft\Core\SubscriptionCapable;
  * the runner never dispatches — so the newest fetch always owns the frame
  * regardless of arrival order (last-writer-wins).
  */
-final class StatsScreen implements Model, Breadcrumbed, Themed
+final class StatsScreen implements Model, Breadcrumbed, Loadable, Shimmering, Themed
 {
     use SubscriptionCapable;
     use ThemedScreen;
+    use ShimmeringScreen;
     use ResizesTo;
     use TranslatesAuthErrors;
 
@@ -234,14 +236,25 @@ final class StatsScreen implements Model, Breadcrumbed, Themed
 
     // ---- rendering ---------------------------------------------------------
 
+    /**
+     * [phlix-console-screens-058]: the busy state is published through the
+     * shared Loadable contract so the App shimmer ticker drives this screen
+     * like every other list surface; the fetch generation machine below the
+     * fold stays the single writer of the flag.
+     */
+    public function isLoading(): bool
+    {
+        return (bool) $this->fetchState['loading'];
+    }
+
     private function body(): string
     {
-        if ((bool) $this->fetchState['loading']) {
-            return "\n\n  Loading stats…";
+        if ($this->isLoading()) {
+            return "\n\n  " . Lang::t('stats.loading') . "\n\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 4), $this->shimmerPhase(), $this->theme());
         }
 
         if ($this->error !== null) {
-            return "\n\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  Press r to retry.";
+            return "\n\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  " . Lang::t('stats.press_r_retry');
         }
 
         $playback = is_array($this->stats['playback'] ?? null) ? $this->stats['playback'] : [];

@@ -53,6 +53,7 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
     use PosterAccept;
     use SubscriptionCapable;
     use ThemedScreen;
+    use LoadState;
     use ShimmeringScreen;
     use PosterFetchPolicy;
     use ResolvesUrls;
@@ -69,7 +70,6 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
     private int $total = 0;
     private int $selected = 0;
     private bool $loaded = false;
-    private ?string $error = null;
     /** The sweep/ownership protocol state: window dedup, digests [phlix-console-screens-012]. */
     private GridSweep $sweep;
     /** @var ?string reason of a scroll-page failure shown over the loaded grid (the partial-error state) */
@@ -256,6 +256,7 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         $next = clone $this;
         $next->error = null;
         $next->loaded = false;
+        $next->loading = true;
         $next->partialError = null;
         // Fresh first window: the retry parks nothing — the whole frame is
         // starting over [the Books retry-arm shape from S-screens-17].
@@ -366,6 +367,7 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         }
         $next->total = $range->total;
         $next->loaded = true;
+        $next->loading = false;
         $next->error = null;
         $next->partialError = null;   // data on the wire: the partial disclosure is stale
 
@@ -533,13 +535,6 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         return $next;
     }
 
-    private function withError(string $error): self
-    {
-        $next = clone $this;
-        $next->error = $error;
-
-        return $next;
-    }
 
     private function viewportRows(): int
     {
@@ -579,15 +574,7 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
     }
 
     /** True exactly while the screen shows its first-load shimmer body. */
-    public function isLoading(): bool
-    {
-        return !$this->loaded && $this->error === null;
-    }
 
-    public function error(): ?string
-    {
-        return $this->error;
-    }
 
     /** @return array<int, \Phlix\Console\Api\Dto\PhotoAlbum> */
     public function albums(): array

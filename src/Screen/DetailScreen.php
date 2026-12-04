@@ -110,6 +110,7 @@ final class DetailScreen implements Breadcrumbed, Themed
     use PosterAccept;
     use SubscriptionCapable;
     use ThemedScreen;
+    use LoadState;
     use PosterFetchPolicy;
     use ResolvesUrls;
     use TranslatesAuthErrors;
@@ -135,7 +136,6 @@ final class DetailScreen implements Breadcrumbed, Themed
 
     private ?MediaItem $item = null;
     private bool $loaded = false;
-    private ?string $error = null;
     /** @var list<string> */
     private array $crumbs = [];
 
@@ -1511,6 +1511,7 @@ final class DetailScreen implements Breadcrumbed, Themed
         $next = clone $this;
         $next->item = $item;
         $next->loaded = true;
+        $next->loading = false;
         $next->isFavorited = $item->isFavorite;
         $next->isWatched = $item->watched;
         $next->likeLevel = $item->likeLevel;
@@ -2178,13 +2179,6 @@ final class DetailScreen implements Breadcrumbed, Themed
         return $next;
     }
 
-    private function withError(string $error): self
-    {
-        $next = clone $this;
-        $next->error = $error;
-
-        return $next;
-    }
 
     /**
      * Retry a failed load [review m47]: drop the error frame (the loading
@@ -2197,6 +2191,7 @@ final class DetailScreen implements Breadcrumbed, Themed
     {
         $next = clone $this;
         $next->error = null;
+        $next->loading = true;
 
         return [$next, $this->fetchItem()];
     }
@@ -2300,10 +2295,6 @@ final class DetailScreen implements Breadcrumbed, Themed
         return $this->item;
     }
 
-    public function error(): ?string
-    {
-        return $this->error;
-    }
 
     public function hasHero(): bool
     {

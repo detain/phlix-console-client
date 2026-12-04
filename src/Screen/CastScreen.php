@@ -81,6 +81,7 @@ final class CastScreen implements Breadcrumbed, Themed
 {
     use SubscriptionCapable;
     use ThemedScreen;
+    use LoadState;
     use ResizesTo;
     use ResolvesUrls;
     use TranslatesAuthErrors;
@@ -105,7 +106,6 @@ final class CastScreen implements Breadcrumbed, Themed
     /** @var list<CastDevice> */
     private array $devices = [];
     private bool $loaded = false;
-    private ?string $error = null;
     private int $selected = 0;
 
     /** The device Transport is bound to, or null while discovering / picking. */
@@ -309,6 +309,7 @@ final class CastScreen implements Breadcrumbed, Themed
         $next->mode = self::MODE_DISCOVERING;
         $next->devices = [];
         $next->loaded = false;
+        $next->loading = true;
         $next->error = null;
         $next->selected = 0;
 
@@ -533,6 +534,7 @@ final class CastScreen implements Breadcrumbed, Themed
         $next->mode = self::MODE_PICKER;
         $next->devices = $devices;
         $next->loaded = true;
+        $next->loading = false;
         $next->error = null;
         $next->selected = $devices === [] ? 0 : min($this->selected, count($devices) - 1);
 
@@ -545,6 +547,7 @@ final class CastScreen implements Breadcrumbed, Themed
         $next->mode = self::MODE_PICKER;
         $next->error = $error;
         $next->loaded = false;
+        $next->loading = false;
 
         return $next;
     }
@@ -793,10 +796,6 @@ final class CastScreen implements Breadcrumbed, Themed
         return $this->devices;
     }
 
-    public function error(): ?string
-    {
-        return $this->error;
-    }
 
     public function selectedIndex(): int
     {

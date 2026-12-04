@@ -360,7 +360,7 @@ final class PlaylistDetailScreen implements Model, Teardownable, Breadcrumbed, T
         if ($this->loading) {
             // Same affordance as the grid screens [review console__uxdesign,
             // M-CONSOLE-76]: a live shimmer skeleton, not a static line.
-            return "\n\n  Loading playlist…\n\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 4), $this->shimmerPhase(), $this->theme());
+            return "\n\n  " . Lang::t('playlist_detail.loading') . "\n\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 4), $this->shimmerPhase(), $this->theme());
         }
         if ($this->error !== null) {
             return "\n\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme());
