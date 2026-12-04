@@ -49,6 +49,9 @@ final class SyncPlayOverlay
      *                                 blob (see {@see \Phlix\Console\Screen\LineAligned}) — the box is
      *                                 grafted at the same top-right anchor with absolute cursor
      *                                 moves instead of line-spliced
+     * @param string|null $infoLine    Optional room-context line (queue depth,
+     *                                 typing peers) shown under the status [finding phlix-console-once-034]
+     * @param string|null $chatLine    Optional latest-chat line shown under the context
      */
     public static function render(
         string $base,
@@ -59,6 +62,8 @@ final class SyncPlayOverlay
         int $rows,
         ?Theme $theme = null,
         bool $opaqueFrame = false,
+        ?string $infoLine = null,
+        ?string $chatLine = null,
     ): string {
         // If not in a room, render nothing.
         if ($roomName === null) {
@@ -75,6 +80,14 @@ final class SyncPlayOverlay
         $statusLine = "  {$syncStatus}";
 
         $lines = [$roomLine, $statusLine];
+        // Room-context legs (queue/typing + latest chat) ride under the
+        // status line when present [finding phlix-console-once-034].
+        if ($infoLine !== null && $infoLine !== '') {
+            $lines[] = "  {$infoLine}";
+        }
+        if ($chatLine !== null && $chatLine !== '') {
+            $lines[] = "  {$chatLine}";
+        }
 
         // Widest content line bounds the inner width.
         $maxContent = $cols - 2 - (2 * self::INNER_PAD);

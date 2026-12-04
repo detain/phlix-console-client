@@ -300,6 +300,9 @@ return [
     'syncplay.ctx_create_failed' => 'ウォッチグループを作成できませんでした',
     'syncplay.ctx_join_failed' => 'ウォッチグループに参加できませんでした',
     'syncplay.default_group_name' => 'ウォッチグループ',
+    'syncplay.overlay_queue' => 'キュー: {count}',
+    'syncplay.overlay_typing' => '入力中: {names}',
+    'syncplay.overlay_chat' => 'チャット {name}: {message}',
     'keys.title' => 'キーボードショートカット',
     'keys.hint' => 'Esc  戻る      ↑/↓  スクロール',
     // ---- KeyReference catalog (S-shell-18, finding 006) --------------------

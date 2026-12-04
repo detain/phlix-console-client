@@ -300,6 +300,9 @@ return [
     'syncplay.ctx_create_failed' => 'No se pudo crear el grupo de visionado',
     'syncplay.ctx_join_failed' => 'No se pudo unir al grupo de visionado',
     'syncplay.default_group_name' => 'Grupo de visionado',
+    'syncplay.overlay_queue' => 'Cola: {count}',
+    'syncplay.overlay_typing' => 'Escribe: {names}',
+    'syncplay.overlay_chat' => 'Mensaje de {name}: {message}',
     'keys.title' => 'Atajos de teclado',
     'keys.hint' => 'Esc  volver      ↑/↓  desplazar',
     // ---- KeyReference catalog (S-shell-18, finding 006) --------------------

@@ -14,6 +14,7 @@ use Phlix\Console\Api\Dto\SyncPlayGroup;
 use Phlix\Console\Api\Dto\SyncPlaySession;
 use Phlix\Console\Api\Dto\SyncPlayPlaybackCommand;
 use Phlix\Console\Api\Dto\SyncPlayUser;
+use Phlix\Console\Api\Dto\Coerce;
 use Phlix\Console\I18n\ExceptionSentences;
 use Phlix\Console\I18n\Lang;
 use React\EventLoop\LoopInterface;
@@ -186,6 +187,25 @@ final class SyncPlayService
     private ?TimerInterface $pingTimer = null;
     private ?TimerInterface $positionTimer = null;
 
+    /**
+     * Room-scoped overlay context from frames that used to die dark on the
+     * default arm (finding phlix-console-once-034): queue depth, the latest
+     * chat leg, and the live typing set. Every leg is display-sanitized at
+     * write time and re-set to zero when a room is entered or left.
+     */
+    private int $queueCount = 0;
+    private int $chatCount = 0;
+    private ?string $lastChatSender = null;
+    private ?string $lastChatMessage = null;
+    /**
+     * Members holding a live typing indicator, keyed by member id.
+     *
+     * @var array<string, string>
+     */
+    private array $typingMembers = [];
+    /** Group-list size from the last GROUP_LIST reply (browse-scoped). */
+    private int $groupListCount = 0;
+
     /** @var \Closure(SyncPlayPlaybackCommand): void */
     private \Closure $onPlaybackCommand;
 
@@ -209,6 +229,9 @@ final class SyncPlayService
 
     /** @var \Closure(float): void */
     private \Closure $onNudge;
+
+    /** @var \Closure(): void */
+    private \Closure $onRoomContext;
 
     private ?LoopInterface $loop = null;
 
@@ -664,6 +687,59 @@ final class SyncPlayService
         $this->onGroupState = $callback;
     }
 
+    /**
+     * Register callback for room-context frames (playback queue, chat,
+     * typing indicators, group list) [finding phlix-console-once-034].
+     *
+     * @param \Closure(): void $callback
+     */
+    public function onRoomContext(\Closure $callback): void
+    {
+        $this->onRoomContext = $callback;
+    }
+
+    /** Queue depth from the last PLAYBACK_QUEUE broadcast (0 until seen). */
+    public function getQueueCount(): int
+    {
+        return $this->queueCount;
+    }
+
+    /** Chat messages surfaced in the current room since the last join. */
+    public function getChatCount(): int
+    {
+        return $this->chatCount;
+    }
+
+    /**
+     * The latest room chat, display-sanitized, or null when none arrived.
+     *
+     * @return ?array{sender: string, message: string}
+     */
+    public function getLatestChat(): ?array
+    {
+        if ($this->lastChatMessage === null) {
+            return null;
+        }
+
+        return ['sender' => (string) $this->lastChatSender, 'message' => $this->lastChatMessage];
+    }
+
+    /**
+     * Display names of the members currently typing.
+     *
+     * @return list<string>
+     */
+    public function getTypingNames(): array
+    {
+        return array_values($this->typingMembers);
+    }
+
+    /** Group-list size from the last GROUP_LIST reply (0 until seen). */
+    public function getGroupListCount(): int
+    {
+        return $this->groupListCount;
+    }
+
     // ---- Room Management ------------------------------------------------
 
     /**
@@ -703,6 +779,7 @@ final class SyncPlayService
             ];
             $this->playbackState = 'stopped';
             $this->playbackRate = 1.0;
+            $this->clearRoomContext();
             $this->startFreshLadder();
 
             return $this->connectWebSocket($session);
@@ -758,6 +835,7 @@ final class SyncPlayService
             $this->isHost = false;
             $this->playbackState = 'stopped';
             $this->playbackRate = 1.0;
+            $this->clearRoomContext();
             $this->startFreshLadder();
 
             return $this->connectWebSocket($session);
@@ -820,6 +898,7 @@ final class SyncPlayService
         $this->playbackPosition = 0;
         $this->playbackRate = 1.0;
         $this->currentMediaId = '';
+        $this->clearRoomContext();
 
         if (!$leftOverSocket) {
             $this->api->leaveSyncPlayGroup($roomId)
@@ -1472,13 +1551,29 @@ final class SyncPlayService
                 $this->handlePlaybackSync($message);
                 break;
 
+            case Messages::TYPE_PLAYBACK_QUEUE:
+                $this->handlePlaybackQueue($message);
+                break;
+
+            case Messages::TYPE_CHAT_MESSAGE:
+                $this->handleChatMessage($message);
+                break;
+
+            case Messages::TYPE_CHAT_TYPING:
+                $this->handleChatTyping($message);
+                break;
+
+            case Messages::TYPE_GROUP_LIST:
+                $this->handleGroupList($message);
+                break;
+
             default:
                 // The envelope gate (SPEC §2, S-console-once-31) guarantees
                 // a string type but deliberately owns no vocabulary — that is
                 // the dispatcher's domain. Any type reaching no arm above
                 // (a future server feature, or a declared-in-Messages type
-                // this client never grew a handler for: queue/chat/typing/
-                // host_transfer/group_list...) is dropped,
+                // this client never grew a handler for: host_transfer/
+                // group_create/group_join/group_leave...) is dropped,
                 // never silently (S-playback-02): one line per frame names
                 // the type on the off-tty sink so server-side contract
                 // drift is observable instead of dark. The is_string guard is
@@ -1554,6 +1649,7 @@ final class SyncPlayService
             // roster has left (the wire has no explicit member-left frame).
             $currentIds = array_map(static fn (SyncPlayUser $u): string => $u->sessionId, $this->members);
             foreach (array_diff($previousIds, $currentIds) as $leftId) {
+                unset($this->typingMembers[$leftId]);
                 ($this->onMemberLeft ?? fn () => null)($leftId);
             }
         }
@@ -1574,6 +1670,114 @@ final class SyncPlayService
         }
 
         ($this->onGroupState ?? fn () => null)();
+    }
+
+    /**
+     * Handle PLAYBACK_QUEUE broadcast - record the queue depth so the
+     * player overlay can surface it [finding phlix-console-once-034].
+     *
+     * @param array<string, mixed> $message
+     */
+    private function handlePlaybackQueue(array $message): void
+    {
+        $queue = $message['queue'] ?? null;
+        $this->queueCount = is_array($queue) ? count($queue) : 0;
+
+        ($this->onRoomContext ?? fn () => null)();
+    }
+
+    /**
+     * Handle CHAT_MESSAGE broadcast - keep the latest sender and text,
+     * display-sanitized, for the overlay chat line. The server stamps
+     * member_id only (no member_name on the wire), so the sender is
+     * resolved through the roster and falls back to the sanitized id.
+     *
+     * @param array<string, mixed> $message
+     */
+    private function handleChatMessage(array $message): void
+    {
+        $text = Coerce::str($message['message'] ?? null, '');
+        if ($text === '') {
+            return;
+        }
+
+        $memberId = Coerce::nstr($message['member_id'] ?? null);
+        $this->lastChatSender = $memberId === null ? '' : $this->displayNameFor($memberId);
+        $this->lastChatMessage = $text;
+        $this->chatCount++;
+
+        ($this->onRoomContext ?? fn () => null)();
+    }
+
+    /**
+     * Handle CHAT_TYPING broadcast - maintain the live typing set. A
+     * member vanishing from the roster prunes its indicator in
+     * handleGroupState's diff, so a lost is_typing:false leg cannot strand.
+     *
+     * @param array<string, mixed> $message
+     */
+    private function handleChatTyping(array $message): void
+    {
+        $memberId = Coerce::nstr($message['member_id'] ?? null);
+        if ($memberId === null) {
+            return;
+        }
+
+        if (($message['is_typing'] ?? false) === true) {
+            $this->typingMembers[$memberId] = $this->displayNameFor($memberId);
+        } else {
+            unset($this->typingMembers[$memberId]);
+        }
+
+        ($this->onRoomContext ?? fn () => null)();
+    }
+
+    /**
+     * Handle GROUP_LIST reply - record how many groups the server listed.
+     * The REST reply carries the browse data itself; this leg existed only
+     * as dark vocabulary until the finding phlix-console-once-034 pass.
+     *
+     * @param array<string, mixed> $message
+     */
+    private function handleGroupList(array $message): void
+    {
+        $count = $message['count'] ?? null;
+        $groups = $message['groups'] ?? null;
+        $this->groupListCount = is_int($count)
+            ? $count
+            : (is_array($groups) ? count($groups) : 0);
+
+        ($this->onRoomContext ?? fn () => null)();
+    }
+
+    /**
+     * Resolve a member id to its roster display name; unknown ids fall back
+     * to the id itself (already sanitized by the wire parser).
+     */
+    private function displayNameFor(string $memberId): string
+    {
+        foreach ($this->members as $member) {
+            if ($member->sessionId === $memberId) {
+                return $member->displayName;
+            }
+        }
+
+        return $memberId;
+    }
+
+    /**
+     * Drop the room-scoped overlay context (queue, chat, typing) on every
+     * join and leave so the next room never paints the last one's state
+     * [finding phlix-console-once-034]. The group-list count is
+     * browse-scoped and survives.
+     */
+    private function clearRoomContext(): void
+    {
+        $this->queueCount = 0;
+        $this->chatCount = 0;
+        $this->lastChatSender = null;
+        $this->lastChatMessage = null;
+        $this->typingMembers = [];
     }
 
     /**

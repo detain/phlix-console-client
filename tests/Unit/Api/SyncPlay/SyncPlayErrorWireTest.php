@@ -632,20 +632,21 @@ final class SyncPlayErrorWireTest extends TestCase
 
         // playback-018's "dark drop" fold: an envelope the gate accepts but
         // the dispatcher has no arm for — a declared-but-unhandled vocabulary
-        // member (syncplay_chat) and a type this build has never heard of —
-        // must each fall through to the default arm and log exactly once,
-        // naming the type, while still being dropped (no callbacks fire).
+        // member (syncplay_host_transfer) and a type this build has never
+        // heard of — must each fall through to the default arm and log
+        // exactly once, naming the type, while still being dropped (no
+        // callbacks fire).
         $received = null;
         $written = $this->captureErrorLog(function () use ($service, &$received): void {
-            $received = $this->dispatch($service, ['type' => Messages::TYPE_CHAT_MESSAGE, 'message' => 'hello']);
+            $received = $this->dispatch($service, ['type' => Messages::TYPE_HOST_TRANSFER, 'group_id' => 'g-1']);
             $received = $received ?? $this->dispatch($service, ['type' => 'syncplay_quantum_leap']);
         });
 
         self::assertNull($received, 'an unhandled frame must not surface on the error lane');
         self::assertSame(
             1,
-            substr_count($written, 'SyncPlay inbound frame type has no handler: ' . Messages::TYPE_CHAT_MESSAGE),
-            'the dropped chat frame must be named exactly once'
+            substr_count($written, 'SyncPlay inbound frame type has no handler: ' . Messages::TYPE_HOST_TRANSFER),
+            'the dropped host-transfer frame must be named exactly once'
         );
         self::assertSame(
             1,

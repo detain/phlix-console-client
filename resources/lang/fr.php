@@ -300,6 +300,9 @@ return [
     'syncplay.ctx_create_failed' => 'Impossible de créer le groupe synchronisé',
     'syncplay.ctx_join_failed' => 'Impossible de rejoindre le groupe synchronisé',
     'syncplay.default_group_name' => 'Groupe synchronisé',
+    'syncplay.overlay_queue' => 'File : {count}',
+    'syncplay.overlay_typing' => 'Écrit : {names}',
+    'syncplay.overlay_chat' => 'Discussion {name} : {message}',
     'keys.title' => 'Raccourcis clavier',
     'keys.hint' => 'Échap  retour      ↑/↓  défiler',
     // ---- KeyReference catalog (S-shell-18, finding 006) --------------------

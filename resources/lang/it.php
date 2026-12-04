@@ -300,6 +300,9 @@ return [
     'syncplay.ctx_create_failed' => 'Impossibile creare il gruppo di visione',
     'syncplay.ctx_join_failed' => 'Impossibile unirsi al gruppo di visione',
     'syncplay.default_group_name' => 'Gruppo di visione',
+    'syncplay.overlay_queue' => 'Coda: {count}',
+    'syncplay.overlay_typing' => 'Scrive: {names}',
+    'syncplay.overlay_chat' => 'Messaggio di {name}: {message}',
     'keys.title' => 'Scorciatoie da tastiera',
     'keys.hint' => 'Esc  indietro      ↑/↓  scorri',
     // ---- KeyReference catalog (S-shell-18, finding 006) --------------------

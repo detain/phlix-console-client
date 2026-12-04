@@ -300,6 +300,9 @@ return [
     'syncplay.ctx_create_failed' => 'Could not create watch group',
     'syncplay.ctx_join_failed' => 'Could not join watch group',
     'syncplay.default_group_name' => 'Watch group',
+    'syncplay.overlay_queue' => 'Queue: {count}',
+    'syncplay.overlay_typing' => 'Typing: {names}',
+    'syncplay.overlay_chat' => 'Chat {name}: {message}',
     'keys.title' => 'Keyboard shortcuts',
     'keys.hint' => 'Esc  back      ↑/↓  scroll',
     // ---- KeyReference catalog (S-shell-18, finding 006) --------------------

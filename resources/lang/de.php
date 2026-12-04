@@ -300,6 +300,9 @@ return [
     'syncplay.ctx_create_failed' => 'Synchronisierte Gruppe konnte nicht erstellt werden',
     'syncplay.ctx_join_failed' => 'Synchronisierter Gruppe konnte nicht beigetreten werden',
     'syncplay.default_group_name' => 'Synchronisierte Gruppe',
+    'syncplay.overlay_queue' => 'Warteschlange: {count}',
+    'syncplay.overlay_typing' => 'Schreibt: {names}',
+    'syncplay.overlay_chat' => 'Nachricht von {name}: {message}',
     'keys.title' => 'Tastenkürzel',
     'keys.hint' => 'Esc  zurück      ↑/↓  scrollen',
     // ---- KeyReference catalog (S-shell-18, finding 006) --------------------

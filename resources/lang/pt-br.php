@@ -305,6 +305,9 @@ return [
     'syncplay.ctx_create_failed' => 'Não foi possível criar o grupo de exibição',
     'syncplay.ctx_join_failed' => 'Não foi possível entrar no grupo de exibição',
     'syncplay.default_group_name' => 'Grupo de exibição',
+    'syncplay.overlay_queue' => 'Fila: {count}',
+    'syncplay.overlay_typing' => 'Digitando: {names}',
+    'syncplay.overlay_chat' => 'Mensagem de {name}: {message}',
     'keys.title' => 'Atalhos de teclado',
     'keys.hint' => 'Esc  voltar      ↑/↓  rolar',
     // ---- KeyReference catalog (S-shell-18, finding 006) --------------------

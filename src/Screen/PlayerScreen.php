@@ -60,6 +60,7 @@ use Phlix\Console\Msg\SyncPlayMemberLeftMsg;
 use Phlix\Console\Msg\SyncPlayNudgeMsg;
 use Phlix\Console\Msg\SyncPlayPlaybackCommandMsg;
 use Phlix\Console\Msg\SyncPlayGroupsLoadedMsg;
+use Phlix\Console\Msg\SyncPlayRoomContextMsg;
 use Phlix\Console\Msg\SyncPlayGroupStateMsg;
 use Phlix\Console\Msg\TranscodePollMsg;
 use Phlix\Console\Msg\TranscodeStartedMsg;
@@ -306,6 +307,10 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     private int $syncPlayMemberCount = 0;
     /** The current SyncPlay sync status for overlay display. */
     private string $syncPlayStatus = '';
+    /** Queue/typing room-context line for the SyncPlay overlay, null when empty [finding phlix-console-once-034]. */
+    private ?string $syncPlayOverlayInfo = null;
+    /** The latest room chat line for the SyncPlay overlay, null when none. */
+    private ?string $syncPlayOverlayChat = null;
     /**
      * The last applied SyncPlay nudge rate ([S-console-once-32], finding
      * phlix-console-once-039). The SPEC's correction policy is a rate-limited
@@ -529,6 +534,12 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
                 ];
             },
         );
+
+        $this->syncPlayService->onRoomContext(
+            function (): void {
+                $this->queueSyncPlayEvent(new SyncPlayRoomContextMsg());
+            },
+        );
     }
 
     public function init(): \Closure
@@ -711,6 +722,9 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         if ($msg instanceof SyncPlayNudgeMsg) {
             return $this->onSyncPlayNudge($msg->rate);
         }
+        if ($msg instanceof SyncPlayRoomContextMsg) {
+            return $this->onSyncPlayRoomContext();
+        }
         if ($msg instanceof SyncPlayDisconnectedMsg) {
             return $this->onSyncPlayDisconnected($msg->wasIntentional);
         }
@@ -805,6 +819,8 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
                 $this->rows,
                 $this->theme(),
                 $opaqueFrame,
+                $this->syncPlayOverlayInfo,
+                $this->syncPlayOverlayChat,
             );
 
             return $this->syncPlayModal->render($withOverlay, $opaqueFrame);
@@ -821,6 +837,8 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
                 $this->rows,
                 $this->theme(),
                 $opaqueFrame,
+                $this->syncPlayOverlayInfo,
+                $this->syncPlayOverlayChat,
             );
         }
 
@@ -2881,6 +2899,9 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         // New room, new correction state: nudges of the previous room do not
         // carry over ([S-console-once-32]).
         $next->syncPlayRate = 1.0;
+        // Previous room's queue/chat/typing legs must not paint the new overlay.
+        $next->syncPlayOverlayInfo = null;
+        $next->syncPlayOverlayChat = null;
 
         // The socket join is async and its rejection used to be discarded —
         // every failed join vanished silently. Route it through the Cmd
@@ -2989,6 +3010,9 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         $next->syncPlayAnchorAdopted = false;
         // No room, no correction either ([S-console-once-32]).
         $next->syncPlayRate = 1.0;
+        // The departed room's queue/chat/typing legs die with it.
+        $next->syncPlayOverlayInfo = null;
+        $next->syncPlayOverlayChat = null;
 
         return [$next, null];
     }
@@ -3162,6 +3186,39 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
             $next->inner = $this->inner->seekToSeconds($this->syncPlayService->getPlaybackPosition() / 1000.0);
             $next->syncPlayAnchorAdopted = true;
         }
+
+        return [$next, null];
+    }
+
+    /**
+     * Handle a room-context frame (queue/chat/typing/group list) - repaint
+     * the overlay context lines from the service getters [finding
+     * phlix-console-once-034]. Count-then-show floor: queue depth and typing
+     * peers share one line, latest chat gets its own.
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function onSyncPlayRoomContext(): array
+    {
+        $next = clone $this;
+        $next->syncPlayMemberCount = $this->syncPlayService->getMemberCount();
+        $next->syncPlayStatus = $this->syncPlayService->getSyncStatus();
+
+        $parts = [];
+        $queue = $this->syncPlayService->getQueueCount();
+        if ($queue > 0) {
+            $parts[] = Lang::t('syncplay.overlay_queue', ['count' => (string) $queue]);
+        }
+        $typing = $this->syncPlayService->getTypingNames();
+        if ($typing !== []) {
+            $parts[] = Lang::t('syncplay.overlay_typing', ['names' => implode(', ', $typing)]);
+        }
+        $next->syncPlayOverlayInfo = $parts === [] ? null : implode('  ·  ', $parts);
+
+        $chat = $this->syncPlayService->getLatestChat();
+        $next->syncPlayOverlayChat = $chat === null
+            ? null
+            : Lang::t('syncplay.overlay_chat', ['name' => $chat['sender'], 'message' => $chat['message']]);
 
         return [$next, null];
     }
