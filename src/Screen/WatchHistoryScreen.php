@@ -312,7 +312,8 @@ final class WatchHistoryScreen implements Model, Teardownable, Breadcrumbed, The
                 $lines[] = $prefix . $this->renderItem($item);
             }
 
-            return $prompt . implode("\n", $lines) . "\n  Esc: Cancel";
+            // Colon dialect extinct [S-screens-21]: house space form.
+            return $prompt . implode("\n", $lines) . "\n  Esc  cancel";
         }
 
         [$visible, $offset] = $this->listWindow($this->items);

@@ -381,13 +381,14 @@ final class FederationSharesScreen implements Model, Breadcrumbed, Themed, Loada
         }
 
         // [phlix-console-screens-006] Armed gate: donor-shaped prompt header,
-        // the list still visible behind it, Esc: Cancel footer. Each physical
-        // line is short enough that Chrome::frame never wraps mid-prompt.
+        // the list still visible behind it, cancel footer in the house space
+        // form — the colon cancel dialect is extinct [S-screens-21].
+        // Each physical line is short enough that Chrome::frame never wraps mid-prompt.
         if ($this->pendingRevoke !== null) {
             $prompt = "\n\n  ⚠ REVOKE outgoing share '{$this->pendingRevoke['label']}'?\n"
                 . "  This action cannot be undone.\n"
                 . "  Type 'revoke' to confirm: {$this->pendingRevokeTyped}";
-            $cancelHint = "\n  Esc: Cancel";
+            $cancelHint = "\n  Esc  cancel";
 
             return $prompt . implode("\n", $lines) . $cancelHint;
         }

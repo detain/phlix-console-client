@@ -1219,7 +1219,7 @@ final class CastScreenTest extends TestCase
     {
         $tp = $this->transport(CastBackend::Chromecast);
 
-        self::assertStringContainsString('Esc/q  back', $tp->view());
+        self::assertStringContainsString('q/Esc  back', $tp->view());
     }
 
     public function testStatusPollAuthErrorSurfacesSessionExpiry(): void

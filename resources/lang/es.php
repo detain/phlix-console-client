@@ -41,22 +41,22 @@ return [
 
     // ---- RecommendationsScreen ----------------------------------------
     'recommendations.title' => 'Para ti',
-    'recommendations.hint' => 'q  atrás      ↑↓  navegar      ⏎  abrir      x  descartar',
-    'recommendations.error_hint' => 'r  reintentar      q  volver',
+    'recommendations.hint' => 'q/Esc  atrás      ↑↓  navegar      ⏎  abrir      x  descartar',
+    'recommendations.error_hint' => 'r  reintentar      q/Esc  volver',
     'recommendations.load_failed' => 'No se pudieron cargar las recomendaciones.',
     'recommendations.loading' => 'Cargando recomendaciones…',
     'recommendations.empty' => "Aún no hay recomendaciones.\n  ¡Empieza a ver para recibir sugerencias personalizadas!",
     'recommendations.dismiss_failed' => 'No se pudo descartar la recomendación.',
     'recommendations.crumb' => 'Para ti',
     // ---- WatchHistory / Favorites list writes [S-console-once-21] --
-    'history.hint' => 'q  atrás      ↑↓  navegar      ⏎  abrir      d  quitar      D  vaciar',
-    'history.error_hint' => 'r  reintentar      q  volver',
+    'history.hint' => 'q/Esc  atrás      ↑↓  navegar      ⏎  abrir      d  quitar      D  vaciar',
+    'history.error_hint' => 'r  reintentar      q/Esc  volver',
     'history.remove_failed' => 'No se pudo quitar el elemento del historial de reproducción.',
     'history.clear_failed' => 'No se pudo vaciar el historial de reproducción.',
     'history.clear_prompt' => "¿VACIAR todo el historial de reproducción? No se puede deshacer. Escribe 'clear' para confirmar: ",
     'history.clear_cancelled' => 'Vaciado cancelado.',
-    'favorites.hint' => 'q  atrás      ↑↓  navegar      ⏎  abrir      f  quitar',
-    'favorites.error_hint' => 'r  reintentar      q  volver',
+    'favorites.hint' => 'q/Esc  atrás      ↑↓  navegar      ⏎  abrir      f  quitar',
+    'favorites.error_hint' => 'r  reintentar      q/Esc  volver',
     'favorites.remove_failed' => 'No se pudo quitar el favorito.',
 
     // ---- DetailScreen -------------------------------------------------

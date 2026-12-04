@@ -41,22 +41,22 @@ return [
 
     // ---- RecommendationsScreen ----------------------------------------
     'recommendations.title' => 'Per te',
-    'recommendations.hint' => 'q  indietro      ↑↓  sfoglia      ⏎  apri      x  ignora',
-    'recommendations.error_hint' => 'r  riprova      q  indietro',
+    'recommendations.hint' => 'q/Esc  indietro      ↑↓  sfoglia      ⏎  apri      x  ignora',
+    'recommendations.error_hint' => 'r  riprova      q/Esc  indietro',
     'recommendations.load_failed' => 'Impossibile caricare i consigli.',
     'recommendations.loading' => 'Caricamento consigli…',
     'recommendations.empty' => "Ancora nessun consiglio.\n  Inizia a guardare per ricevere suggerimenti personalizzati!",
     'recommendations.dismiss_failed' => 'Impossibile ignorare il consiglio.',
     'recommendations.crumb' => 'Per te',
     // ---- WatchHistory / Favorites list writes [S-console-once-21] --
-    'history.hint' => 'q  indietro      ↑↓  sfoglia      ⏎  apri      d  rimuovi      D  svuota',
-    'history.error_hint' => 'r  riprova      q  indietro',
+    'history.hint' => 'q/Esc  indietro      ↑↓  sfoglia      ⏎  apri      d  rimuovi      D  svuota',
+    'history.error_hint' => 'r  riprova      q/Esc  indietro',
     'history.remove_failed' => 'Impossibile rimuovere la voce dalla cronologia visualizzazioni.',
     'history.clear_failed' => 'Impossibile svuotare la cronologia visualizzazioni.',
     'history.clear_prompt' => "SVUOTARE tutta la cronologia visualizzazioni? Non è possibile annullare. Digita 'clear' per confermare: ",
     'history.clear_cancelled' => 'Svuotamento annullato.',
-    'favorites.hint' => 'q  indietro      ↑↓  sfoglia      ⏎  apri      f  rimuovere',
-    'favorites.error_hint' => 'r  riprova      q  indietro',
+    'favorites.hint' => 'q/Esc  indietro      ↑↓  sfoglia      ⏎  apri      f  rimuovere',
+    'favorites.error_hint' => 'r  riprova      q/Esc  indietro',
     'favorites.remove_failed' => 'Impossibile rimuovere il preferito.',
 
     // ---- DetailScreen -------------------------------------------------

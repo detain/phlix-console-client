@@ -612,7 +612,7 @@ final class LocaleCatalogsTest extends TestCase
                     . ' (a colon form or a drifted gap reopens CU-013 — review console__copywriter #6/#8).'
             );
 
-            foreach (['q', '↑↓', '⏎', 'x'] as $index => $glyph) {
+            foreach (['q/Esc', '↑↓', '⏎', 'x'] as $index => $glyph) {
                 self::assertStringStartsWith(
                     $glyph . '  ',
                     $tokens[$index],

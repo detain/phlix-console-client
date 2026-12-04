@@ -59,7 +59,7 @@ final class PlaylistDetailScreen implements Model, Teardownable, Breadcrumbed, T
     use SelectsPrevious;
     use WindowedList;
 
-    private const HINT = 'q  back      ↑↓  navigate      ⏎  open      a  add      r  remove';
+    private const HINT = 'q/Esc  back      ↑↓  navigate      ⏎  open      a  add      r  remove';
     /** Failed-load hint: names only keys the error state arms [CON-44]. */
     private const ERROR_HINT = 'r  retry      q/Esc  back';
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';

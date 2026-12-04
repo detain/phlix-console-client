@@ -41,22 +41,22 @@ return [
 
     // ---- RecommendationsScreen ----------------------------------------
     'recommendations.title' => 'Pour vous',
-    'recommendations.hint' => 'q  retour      ↑↓  naviguer      ⏎  ouvrir      x  ignorer',
-    'recommendations.error_hint' => 'r  réessayer      q  retour',
+    'recommendations.hint' => 'q/Esc  retour      ↑↓  naviguer      ⏎  ouvrir      x  ignorer',
+    'recommendations.error_hint' => 'r  réessayer      q/Esc  retour',
     'recommendations.load_failed' => 'Impossible de charger les recommandations.',
     'recommendations.loading' => 'Chargement des recommandations…',
     'recommendations.empty' => "Pas encore de recommandations.\n  Regardez des titres pour recevoir des suggestions personnalisées !",
     'recommendations.dismiss_failed' => "Impossible d’ignorer la recommandation.",
     'recommendations.crumb' => 'Pour vous',
     // ---- WatchHistory / Favorites list writes [S-console-once-21] --
-    'history.hint' => 'q  retour      ↑↓  naviguer      ⏎  ouvrir      d  retirer      D  effacer',
-    'history.error_hint' => 'r  réessayer      q  retour',
+    'history.hint' => 'q/Esc  retour      ↑↓  naviguer      ⏎  ouvrir      d  retirer      D  effacer',
+    'history.error_hint' => 'r  réessayer      q/Esc  retour',
     'history.remove_failed' => "Impossible de retirer l'élément de l'historique de lecture.",
     'history.clear_failed' => "Impossible d'effacer l'historique de lecture.",
     'history.clear_prompt' => "EFFACER TOUT l'historique de lecture ? Action irréversible. Tapez 'clear' pour confirmer : ",
     'history.clear_cancelled' => 'Effacement annulé.',
-    'favorites.hint' => 'q  retour      ↑↓  naviguer      ⏎  ouvrir      f  retirer',
-    'favorites.error_hint' => 'r  réessayer      q  retour',
+    'favorites.hint' => 'q/Esc  retour      ↑↓  naviguer      ⏎  ouvrir      f  retirer',
+    'favorites.error_hint' => 'r  réessayer      q/Esc  retour',
     'favorites.remove_failed' => "Impossible de retirer le favori.",
 
     // ---- DetailScreen -------------------------------------------------

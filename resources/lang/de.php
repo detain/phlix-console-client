@@ -41,22 +41,22 @@ return [
 
     // ---- RecommendationsScreen ----------------------------------------
     'recommendations.title' => 'Für dich',
-    'recommendations.hint' => 'q  zurück      ↑↓  navigieren      ⏎  öffnen      x  verwerfen',
-    'recommendations.error_hint' => 'r  erneut versuchen      q  zurück',
+    'recommendations.hint' => 'q/Esc  zurück      ↑↓  navigieren      ⏎  öffnen      x  verwerfen',
+    'recommendations.error_hint' => 'r  erneut versuchen      q/Esc  zurück',
     'recommendations.load_failed' => 'Empfehlungen konnten nicht geladen werden.',
     'recommendations.loading' => 'Empfehlungen werden geladen…',
     'recommendations.empty' => "Noch keine Empfehlungen.\n  Fange an zu schauen, um personalisierte Vorschläge zu erhalten!",
     'recommendations.dismiss_failed' => 'Empfehlung konnte nicht verworfen werden.',
     'recommendations.crumb' => 'Für dich',
     // ---- WatchHistory / Favorites list writes [S-console-once-21] --
-    'history.hint' => 'q  zurück      ↑↓  navigieren      ⏎  öffnen      d  entfernen      D  leeren',
-    'history.error_hint' => 'r  erneut versuchen      q  zurück',
+    'history.hint' => 'q/Esc  zurück      ↑↓  navigieren      ⏎  öffnen      d  entfernen      D  leeren',
+    'history.error_hint' => 'r  erneut versuchen      q/Esc  zurück',
     'history.remove_failed' => 'Der Eintrag konnte nicht aus dem Wiedergabeverlauf entfernt werden.',
     'history.clear_failed' => 'Der Wiedergabeverlauf konnte nicht geleert werden.',
     'history.clear_prompt' => "GESAMTEN Wiedergabeverlauf leeren? Das lässt sich nicht rückgängig machen. Tippe 'clear', um zu bestätigen: ",
     'history.clear_cancelled' => 'Leeren abgebrochen.',
-    'favorites.hint' => 'q  zurück      ↑↓  navigieren      ⏎  öffnen      f  entfernen',
-    'favorites.error_hint' => 'r  erneut versuchen      q  zurück',
+    'favorites.hint' => 'q/Esc  zurück      ↑↓  navigieren      ⏎  öffnen      f  entfernen',
+    'favorites.error_hint' => 'r  erneut versuchen      q/Esc  zurück',
     'favorites.remove_failed' => 'Der Favorit konnte nicht entfernt werden.',
 
     // ---- DetailScreen -------------------------------------------------

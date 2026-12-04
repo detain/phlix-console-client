@@ -64,8 +64,8 @@ final class InviteLinksScreen implements Model, Breadcrumbed, Themed, Loadable, 
     use RetriesFailedLoad;
 
     private const HINT = 'q/Esc  back      ↑↓  navigate      c  create      r  revoke';
-    /** Failed-load hint: names only keys the error state arms [CON-44]. */
-    private const ERROR_HINT = 'r  retry      Esc  back';
+    /** Failed-load hint: names only keys the error state arms [CON-44]; both back keys are armed there [S-screens-21]. */
+    private const ERROR_HINT = 'r  retry      q/Esc  back';
 
     /**
      * [phlix-console-screens-006] Confirm word for the revoke gate — exactly
@@ -464,13 +464,14 @@ final class InviteLinksScreen implements Model, Breadcrumbed, Themed, Loadable, 
         }
 
         // [phlix-console-screens-006] Armed gate: donor-shaped prompt header,
-        // the list still visible behind it, Esc: Cancel footer. Each physical
-        // line is short enough that Chrome::frame never wraps mid-prompt.
+        // the list still visible behind it, cancel footer in the house space
+        // form — the colon cancel dialect is extinct [S-screens-21].
+        // Each physical line is short enough that Chrome::frame never wraps mid-prompt.
         if ($this->pendingRevoke !== null) {
             $prompt = "\n\n  ⚠ REVOKE invite link '{$this->pendingRevoke['label']}'?\n"
                 . "  This action cannot be undone.\n"
                 . "  Type 'revoke' to confirm: {$this->pendingRevokeTyped}";
-            $cancelHint = "\n  Esc: Cancel";
+            $cancelHint = "\n  Esc  cancel";
 
             return $prompt . implode("\n", $lines) . $cancelHint;
         }

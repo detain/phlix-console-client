@@ -95,7 +95,7 @@ final class CastScreen implements Breadcrumbed, Themed
 
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
 
-    private const PICKER_HINT = '↑↓  select      ⏎  cast      r  rescan      Esc  back';
+    private const PICKER_HINT = '↑↓  select      ⏎  cast      r  rescan      q/Esc  back';
     /**
      * The one rescan sentence, shared by the empty-list placeholder and the
      * error state so both arms carry identical voice [review console__writer
@@ -731,7 +731,7 @@ final class CastScreen implements Breadcrumbed, Themed
             ? '      ←→  ±10s      Shift+←→  ±60s'
             : '';
 
-        return $space . $stop . $seek . '      r  refresh      Esc/q  back';
+        return $space . $stop . $seek . '      r  refresh      q/Esc  back';
     }
 
     private function viewportRows(): int

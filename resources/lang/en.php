@@ -38,22 +38,22 @@ return [
 
     // ---- RecommendationsScreen ----------------------------------------
     'recommendations.title' => 'For You',
-    'recommendations.hint' => 'q  back      ↑↓  navigate      ⏎  open      x  dismiss',
-    'recommendations.error_hint' => 'r  retry      q  back',
+    'recommendations.hint' => 'q/Esc  back      ↑↓  navigate      ⏎  open      x  dismiss',
+    'recommendations.error_hint' => 'r  retry      q/Esc  back',
     'recommendations.load_failed' => 'Could not load the recommendations.',
     'recommendations.loading' => 'Loading recommendations…',
     'recommendations.empty' => "No recommendations yet.\n  Start watching to get personalized suggestions!",
     'recommendations.dismiss_failed' => 'Could not dismiss the recommendation.',
     'recommendations.crumb' => 'For You',
     // ---- WatchHistory / Favorites list writes [S-console-once-21] --
-    'history.hint' => 'q  back      ↑↓  navigate      ⏎  open      d  remove      D  clear',
-    'history.error_hint' => 'r  retry      q  back',
+    'history.hint' => 'q/Esc  back      ↑↓  navigate      ⏎  open      d  remove      D  clear',
+    'history.error_hint' => 'r  retry      q/Esc  back',
     'history.remove_failed' => 'Could not remove the item from your watch history.',
     'history.clear_failed' => 'Could not clear the watch history.',
     'history.clear_prompt' => "Clear ALL watch history? This cannot be undone. Type 'clear' to confirm: ",
     'history.clear_cancelled' => 'Clear cancelled.',
-    'favorites.hint' => 'q  back      ↑↓  navigate      ⏎  open      f  unfavorite',
-    'favorites.error_hint' => 'r  retry      q  back',
+    'favorites.hint' => 'q/Esc  back      ↑↓  navigate      ⏎  open      f  unfavorite',
+    'favorites.error_hint' => 'r  retry      q/Esc  back',
     'favorites.remove_failed' => 'Could not remove the favorite.',
 
     // ---- DetailScreen -------------------------------------------------

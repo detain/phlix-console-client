@@ -45,6 +45,7 @@ use Phlix\Console\Store\FavoritesStore;
 use Phlix\Console\Store\LibrariesStore;
 use Phlix\Console\Store\MediaStore;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\Help;
 use Phlix\Console\Ui\Sidebar;
 use Phlix\Console\Ui\Truncate;
 use SugarCraft\Core\Cmd;
@@ -1214,7 +1215,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
             ['q  quit', true],
         ];
 
-        [$allLive, $live] = self::hintSegments($segments);
+        [$allLive, $live] = Help::segments($segments);
         if ($allLive) {
             return self::SIDEBAR_HINT;
         }
@@ -1261,7 +1262,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
             ['q  quit', true],
         ];
 
-        [$allLive, $live] = self::hintSegments($segments);
+        [$allLive, $live] = Help::segments($segments);
 
         // The FULL row is the first literal return of this body BY PIN: the
         // docs census (GridKeysDocsTest / WatchStateLoopDocsTest) parses it
@@ -1275,27 +1276,10 @@ final class BrowseScreen implements Breadcrumbed, Themed
     }
 
     /**
-     * Shared hint-composition footer [w13L8-R6]: whether every segment is
-     * live, and the live segments joined with the house six-space gap.
-     *
-     * @param list<array{0: string, 1: bool}> $segments
-     *
-     * @return array{0: bool, 1: string}
+     * Hint-segment composition now lives in the shared composer
+     * {@see \Phlix\Console\Ui\Help::segments()} [S-screens-21] — the
+     * all-live literal returns above are byte-identical to its join.
      */
-    private static function hintSegments(array $segments): array
-    {
-        $allLive = true;
-        $live = [];
-        foreach ($segments as [$label, $isLive]) {
-            if ($isLive) {
-                $live[] = $label;
-            } else {
-                $allLive = false;
-            }
-        }
-
-        return [$allLive, implode('      ', $live)];
-    }
 
     /**
      * Whether the given media item matches the current watch-filter setting.

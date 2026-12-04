@@ -134,7 +134,7 @@ final class WatchHistoryScreenDeleteTest extends TestCase
 
         $view = Ansi::strip($armed->view());
         self::assertStringContainsString("Type 'clear' to confirm", $view);
-        self::assertStringContainsString('Esc: Cancel', $view);
+        self::assertStringContainsString('Esc  cancel', $view);
         self::assertSame(0, $transport->requestCount(), 'the destructive verb waits for the word');
     }
 

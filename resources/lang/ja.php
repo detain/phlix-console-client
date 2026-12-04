@@ -41,22 +41,22 @@ return [
 
     // ---- RecommendationsScreen ----------------------------------------
     'recommendations.title' => 'おすすめ',
-    'recommendations.hint' => 'q  戻る      ↑↓  移動      ⏎  開く      x  非表示',
-    'recommendations.error_hint' => 'r  再試行      q  戻る',
+    'recommendations.hint' => 'q/Esc  戻る      ↑↓  移動      ⏎  開く      x  非表示',
+    'recommendations.error_hint' => 'r  再試行      q/Esc  戻る',
     'recommendations.load_failed' => 'おすすめを読み込めませんでした。',
     'recommendations.loading' => 'おすすめを読み込み中…',
     'recommendations.empty' => "まだおすすめはありません。\n  視聴を始めると、あなた向けの提案が表示されます！",
     'recommendations.dismiss_failed' => 'おすすめを非表示にできませんでした。',
     'recommendations.crumb' => 'おすすめ',
     // ---- WatchHistory / Favorites list writes [S-console-once-21] --
-    'history.hint' => 'q  戻る      ↑↓  移動      ⏎  開く      d  削除      D  クリア',
-    'history.error_hint' => 'r  再試行      q  戻る',
+    'history.hint' => 'q/Esc  戻る      ↑↓  移動      ⏎  開く      d  削除      D  クリア',
+    'history.error_hint' => 'r  再試行      q/Esc  戻る',
     'history.remove_failed' => '視聴履歴からアイテムを削除できませんでした。',
     'history.clear_failed' => '視聴履歴をクリアできませんでした。',
     'history.clear_prompt' => "すべての視聴履歴をクリアしますか？この操作は元に戻せません。'clear' と入力して確認: ",
     'history.clear_cancelled' => 'クリアを取り消しました。',
-    'favorites.hint' => 'q  戻る      ↑↓  移動      ⏎  開く      f  解除',
-    'favorites.error_hint' => 'r  再試行      q  戻る',
+    'favorites.hint' => 'q/Esc  戻る      ↑↓  移動      ⏎  開く      f  解除',
+    'favorites.error_hint' => 'r  再試行      q/Esc  戻る',
     'favorites.remove_failed' => 'お気に入りを解除できませんでした。',
 
     // ---- DetailScreen -------------------------------------------------

@@ -46,22 +46,22 @@ return [
 
     // ---- RecommendationsScreen ----------------------------------------
     'recommendations.title' => 'Para você',
-    'recommendations.hint' => 'q  voltar      ↑↓  navegar      ⏎  abrir      x  dispensar',
-    'recommendations.error_hint' => 'r  tentar de novo      q  voltar',
+    'recommendations.hint' => 'q/Esc  voltar      ↑↓  navegar      ⏎  abrir      x  dispensar',
+    'recommendations.error_hint' => 'r  tentar de novo      q/Esc  voltar',
     'recommendations.load_failed' => 'Não foi possível carregar as recomendações.',
     'recommendations.loading' => 'Carregando recomendações…',
     'recommendations.empty' => "Ainda não há recomendações.\n  Comece a assistir para receber sugestões personalizadas!",
     'recommendations.dismiss_failed' => 'Não foi possível dispensar a recomendação.',
     'recommendations.crumb' => 'Para você',
     // ---- WatchHistory / Favorites list writes [S-console-once-21] --
-    'history.hint' => 'q  voltar      ↑↓  navegar      ⏎  abrir      d  remover      D  limpar',
-    'history.error_hint' => 'r  tentar de novo      q  voltar',
+    'history.hint' => 'q/Esc  voltar      ↑↓  navegar      ⏎  abrir      d  remover      D  limpar',
+    'history.error_hint' => 'r  tentar de novo      q/Esc  voltar',
     'history.remove_failed' => 'Não foi possível remover o item do histórico de reprodução.',
     'history.clear_failed' => 'Não foi possível limpar o histórico de reprodução.',
     'history.clear_prompt' => "LIMPAR TODO o histórico de reprodução? Isso não pode ser desfeito. Digite 'clear' para confirmar: ",
     'history.clear_cancelled' => 'Limpeza cancelada.',
-    'favorites.hint' => 'q  voltar      ↑↓  navegar      ⏎  abrir      f  remover',
-    'favorites.error_hint' => 'r  tentar de novo      q  voltar',
+    'favorites.hint' => 'q/Esc  voltar      ↑↓  navegar      ⏎  abrir      f  remover',
+    'favorites.error_hint' => 'r  tentar de novo      q/Esc  voltar',
     'favorites.remove_failed' => 'Não foi possível remover o favorito.',
 
     // ---- DetailScreen -------------------------------------------------
