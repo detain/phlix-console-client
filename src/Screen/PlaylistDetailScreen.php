@@ -9,7 +9,6 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
-use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\MediaItem;
 use Phlix\Console\Api\Dto\MediaPage;
 use Phlix\Console\Api\MediaQuery;
@@ -58,8 +57,8 @@ final class PlaylistDetailScreen implements Model, Teardownable, Breadcrumbed, T
     use SelectsNext;
     use SelectsPrevious;
     use WindowedList;
+    use TranslatesAuthErrors;
 
-    private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const ADD_LOAD_FAILED_KEY = 'playlist.add_load_failed';
 
     /** @var list<MediaItem> */
@@ -94,9 +93,7 @@ final class PlaylistDetailScreen implements Model, Teardownable, Breadcrumbed, T
                 return new PlaylistDetailLoadedMsg($items);
             },
             static function (\Throwable $e): PlaylistDetailFailedMsg|SessionExpiredMsg {
-                return $e instanceof AuthError
-                    ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                    : new PlaylistDetailFailedMsg(Lang::t('playlist_detail.load_failed'));
+                return self::isSessionExpired($e) ? self::sessionExpired() : new PlaylistDetailFailedMsg(Lang::t('playlist_detail.load_failed'));
             },
         );
     }
@@ -251,14 +248,10 @@ final class PlaylistDetailScreen implements Model, Teardownable, Breadcrumbed, T
 
                     return $this->api->media(MediaQuery::forLibrary($libraryId))->then(
                         static fn (MediaPage $page): PlaylistAddChoicesLoadedMsg => new PlaylistAddChoicesLoadedMsg($page->items),
-                        fn (\Throwable $e): Msg => $e instanceof AuthError
-                            ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                            : ShowToastMsg::error(Lang::t(self::ADD_LOAD_FAILED_KEY)),
+                        fn (\Throwable $e): Msg => self::expiredOr($e, ShowToastMsg::error(Lang::t(self::ADD_LOAD_FAILED_KEY))),
                     );
                 },
-                static fn (\Throwable $e): Msg => $e instanceof AuthError
-                    ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                    : ShowToastMsg::error(Lang::t(self::ADD_LOAD_FAILED_KEY)),
+                static fn (\Throwable $e): Msg => self::expiredOr($e, ShowToastMsg::error(Lang::t(self::ADD_LOAD_FAILED_KEY))),
             );
         })];
     }
@@ -311,9 +304,9 @@ final class PlaylistDetailScreen implements Model, Teardownable, Breadcrumbed, T
                 Cmd::promise(function () use ($choice): \React\Promise\PromiseInterface {
                     return $this->api->addPlaylistItem($this->playlistId, $choice->id)->then(
                         static fn (bool $_): PlaylistItemAddedMsg => new PlaylistItemAddedMsg($choice->name),
-                        static fn (\Throwable $e): Msg => $e instanceof AuthError
-                            ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                            : new PlaylistDetailFailedMsg(ExceptionSentences::composed(Lang::t('playlist_detail.add_failed'), $e, 'playlist')),
+                        static fn (\Throwable $e): Msg => self::expiredOr(
+                            $e,
+                            new PlaylistDetailFailedMsg(ExceptionSentences::composed(Lang::t('playlist_detail.add_failed'), $e, 'playlist'))),
                     );
                 }),
             ];
@@ -344,9 +337,7 @@ final class PlaylistDetailScreen implements Model, Teardownable, Breadcrumbed, T
                         return $reload();
                     },
                     static function (\Throwable $e): PlaylistDetailFailedMsg|SessionExpiredMsg {
-                        return $e instanceof AuthError
-                            ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                            : new PlaylistDetailFailedMsg(ExceptionSentences::composed(Lang::t('playlist_detail.remove_failed'), $e, 'playlist'));
+                        return self::isSessionExpired($e) ? self::sessionExpired() : new PlaylistDetailFailedMsg(ExceptionSentences::composed(Lang::t('playlist_detail.remove_failed'), $e, 'playlist'));
                     },
                 );
             }),

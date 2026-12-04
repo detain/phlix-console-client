@@ -10,7 +10,6 @@ declare(strict_types=1);
 namespace Phlix\Console\Screen;
 
 use Phlix\Console\Api\Admin\AdminClient;
-use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\Admin\Backup;
 use Phlix\Console\Api\Dto\Admin\BackupSchedule;
 use Phlix\Console\I18n\ExceptionSentences;
@@ -21,7 +20,6 @@ use Phlix\Console\Msg\AdminBackupFailedMsg;
 use Phlix\Console\Msg\AdminBackupScheduleUpdatedMsg;
 use Phlix\Console\Msg\AdminBackupsLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
-use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\ConfirmGate;
@@ -66,8 +64,8 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
     use SubscriptionCapable;
     use ThemedScreen;
     use ResizesTo;
+    use TranslatesAuthErrors;
 
-    private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const LOAD_FAILED = 'Could not load the backups.';
     private const HINT = 'c  create      x  delete      R  restore      s  upload-S3      e  schedule      r  refresh      q/Esc  back';
     private const LABEL_HINT = '⏎  create      Esc  cancel';
@@ -133,9 +131,7 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
             ),
         )->then(
             static fn (Msg $msg): Msg => $msg,
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new AdminBackupFailedMsg(self::LOAD_FAILED),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminBackupFailedMsg(self::LOAD_FAILED)),
         ));
     }
 
@@ -150,9 +146,9 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
     {
         return Cmd::promise(static fn () => $mutation()->then(
             static fn (string $message): Msg => new AdminBackupActionDoneMsg($message === '' ? $fallback : $message),
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new AdminBackupActionFailedMsg(ExceptionSentences::sentence($e, 'admin-backup-screen')),
+            static fn (\Throwable $e): Msg => self::expiredOr(
+                $e,
+                new AdminBackupActionFailedMsg(ExceptionSentences::sentence($e, 'admin-backup-screen'))),
         ));
     }
 
@@ -348,9 +344,9 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
 
             return [$this->closeSchedule()->working(), Cmd::promise(fn () => $this->admin->updateBackupSchedule($interval, $retention)->then(
                 static fn (BackupSchedule $schedule): Msg => new AdminBackupScheduleUpdatedMsg($schedule),
-                static fn (\Throwable $e): Msg => $e instanceof AuthError
-                    ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                    : new AdminBackupActionFailedMsg(ExceptionSentences::sentence($e, 'admin-backup-screen')),
+                static fn (\Throwable $e): Msg => self::expiredOr(
+                    $e,
+                    new AdminBackupActionFailedMsg(ExceptionSentences::sentence($e, 'admin-backup-screen'))),
             ))];
         }
 

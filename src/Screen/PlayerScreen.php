@@ -11,7 +11,6 @@ namespace Phlix\Console\Screen;
 
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\ApiError;
-use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\Chapter;
 use Phlix\Console\Api\Dto\MediaItem;
 use Phlix\Console\Api\Dto\MediaPage;
@@ -45,7 +44,6 @@ use Phlix\Console\Msg\ProgressTickMsg;
 use Phlix\Console\Msg\ResumeInfoMsg;
 use Phlix\Console\Msg\SleepTimerFireMsg;
 use Phlix\Console\Msg\SleepTimerTickMsg;
-use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\SessionStartedMsg;
 use Phlix\Console\Msg\StreamLimitExceededMsg;
 use Phlix\Console\Msg\SiblingsLoadedMsg;
@@ -129,10 +127,10 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     use SubscriptionCapable;
     use ThemedScreen;
     use ResolvesUrls;
+    use TranslatesAuthErrors;
 
     /** Rows reserved below the video: caption + scrubber + status line + 1 slack for the inner player's own status line. */
     private const CHROME_ROWS = 4;
-    private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     /**
      * The one "nothing to play" sentence. Its catalog mirror (`detail.play_notice`,
      * presentation-prefixed `▶ `) is pinned against this const by
@@ -946,9 +944,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
 
         return Cmd::promise(fn (): PromiseInterface => $this->api->playbackMarkers($id)->then(
             static fn (PlaybackMarkers $markers): Msg => new PlaybackMarkersLoadedMsg($markers),
-            static fn (\Throwable $e): ?Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : null,
+            static fn (\Throwable $e): ?Msg => self::expiredOrNull($e, null),
         ));
     }
 
@@ -963,9 +959,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
 
         return Cmd::promise(fn (): PromiseInterface => $this->api->playbackInfo($id)->then(
             static fn ($info): Msg => new AudioTracksLoadedMsg($info->audioTracks, $info->subtitleTracks),
-            static fn (\Throwable $e): ?Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : null,
+            static fn (\Throwable $e): ?Msg => self::expiredOrNull($e, null),
         ));
     }
 
@@ -1442,9 +1436,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     {
         return Cmd::promise(fn (): PromiseInterface => $this->api->getPlaybackPreferences()->then(
             static fn (array $prefs): Msg => new PlaybackPrefsLoadedMsg($prefs),
-            static fn (\Throwable $e): ?Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : null,
+            static fn (\Throwable $e): ?Msg => self::expiredOrNull($e, null),
         ));
     }
 

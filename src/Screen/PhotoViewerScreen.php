@@ -22,7 +22,6 @@ use Phlix\Console\Msg\PhotoImageFailedMsg;
 use Phlix\Console\Msg\PhotoImageLoadedMsg;
 use Phlix\Console\Msg\PhotoSlideTickMsg;
 use Phlix\Console\Msg\PhotoViewerSettleMsg;
-use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Store\PhotosStore;
 use Phlix\Console\Ui\Chrome;
 use SugarCraft\Core\Cmd;
@@ -80,6 +79,7 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
     use ThemedScreen;
     use ResolvesUrls;
     use PosterFetchPolicy;
+    use TranslatesAuthErrors;
 
     private const EXIF_WIDTH = 30;
     private const COL_GAP = 2;
@@ -97,7 +97,6 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
      * coarse position action, not a query keystroke.
      */
     private const NAV_SETTLE_SECONDS = 0.15;
-    private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const DECODE_FAILED_KEY = 'photo_viewer.decode_failed';
 
     private int $index;
@@ -410,9 +409,7 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
 
         $cmds[] = Cmd::promise(fn () => $this->store->photo($photo->id)->then(
             static fn (Photo $p): Msg => new PhotoExifLoadedMsg($gen, $p->exif),
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new PhotoExifLoadedMsg($gen, null),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new PhotoExifLoadedMsg($gen, null)),
         ));
 
         return $cmds;

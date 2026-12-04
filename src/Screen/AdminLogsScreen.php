@@ -10,7 +10,6 @@ declare(strict_types=1);
 namespace Phlix\Console\Screen;
 
 use Phlix\Console\Api\Admin\AdminClient;
-use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\Admin\LogFile;
 use Phlix\Console\Api\Dto\Admin\LogTail;
 use Phlix\Console\I18n\Lang;
@@ -19,7 +18,6 @@ use Phlix\Console\Msg\AdminLogFilesLoadedMsg;
 use Phlix\Console\Msg\AdminLogsFollowTickMsg;
 use Phlix\Console\Msg\AdminLogTailLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
-use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Ui\Chrome;
 use SugarCraft\Core\Cmd;
 use SugarCraft\Core\KeyType;
@@ -69,8 +67,8 @@ final class AdminLogsScreen implements Breadcrumbed, Themed
     use SubscriptionCapable;
     use ThemedScreen;
     use ResizesTo;
+    use TranslatesAuthErrors;
 
-    private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const LIST_FAILED = 'Could not load the log files.';
     private const TAIL_FAILED = 'Could not read the log.';
     private const HINT = 'Tab  focus     ↑↓/PgUp/PgDn  move     ⏎  open     r  refresh     f  follow     q/Esc  back';
@@ -165,9 +163,7 @@ final class AdminLogsScreen implements Breadcrumbed, Themed
 
     private static function failure(\Throwable $e, string $message): Msg
     {
-        return $e instanceof AuthError
-            ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-            : new AdminLogFailedMsg($message);
+        return self::expiredOr($e, new AdminLogFailedMsg($message));
     }
 
     /** @return array{self, ?\Closure} */
@@ -346,9 +342,7 @@ final class AdminLogsScreen implements Breadcrumbed, Themed
 
         return Cmd::promise(fn () => $fetch()->then(
             static fn (LogTail $tail): Msg => new AdminLogTailLoadedMsg($tail),
-            static fn (\Throwable $e): ?Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : null,
+            static fn (\Throwable $e): ?Msg => self::expiredOrNull($e, null),
         ));
     }
 

@@ -10,13 +10,11 @@ declare(strict_types=1);
 namespace Phlix\Console\Screen;
 
 use Phlix\Console\Api\Admin\AdminClient;
-use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\Admin\WebhookSubscription;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\AdminWebhooksFailedMsg;
 use Phlix\Console\Msg\AdminWebhooksLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
-use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\Skeleton;
 use Phlix\Console\Ui\Table;
@@ -48,8 +46,8 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, Loadable, Shimm
     use ShimmeringScreen;
     use ResizesTo;
     use SelectsPrevious;
+    use TranslatesAuthErrors;
 
-    private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const LOAD_FAILED = 'Could not load the webhooks.';
     private const HINT = 'r  refresh      q/Esc  back';
 
@@ -85,9 +83,7 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, Loadable, Shimm
         return Cmd::promise(fn (): \React\Promise\PromiseInterface => $this->admin->webhooks()
             ->then(
                 static fn (array $webhooks): AdminWebhooksLoadedMsg => new AdminWebhooksLoadedMsg($webhooks),
-                static fn (\Throwable $e): Msg => $e instanceof AuthError
-                    ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                    : new AdminWebhooksFailedMsg(self::LOAD_FAILED),
+                static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminWebhooksFailedMsg(self::LOAD_FAILED)),
             ));
     }
 

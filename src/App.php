@@ -11,7 +11,6 @@ namespace Phlix\Console;
 
 use Phlix\Console\Api\Admin\AdminClient;
 use Phlix\Console\Api\ApiClient;
-use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\AuthResult;
 use Phlix\Console\Api\ServerAuthority;
 use Phlix\Console\Api\Cast\CastClient;
@@ -172,6 +171,7 @@ use Phlix\Console\Screen\CollectionsScreen;
 use Phlix\Console\Screen\Teardownable;
 use Phlix\Console\Screen\Themed;
 use Phlix\Console\Screen\LineAligned;
+use Phlix\Console\Screen\TranslatesAuthErrors;
 use Phlix\Console\Store\AudiobooksStore;
 use Phlix\Console\Store\AuthStore;
 use Phlix\Console\Store\BooksStore;
@@ -223,6 +223,7 @@ use SugarCraft\Toast\Toast;
 final class App implements Model
 {
     use SubscriptionCapable;
+    use TranslatesAuthErrors;
 
     /** Seconds a toast stays up before it auto-dismisses. */
     private const TOAST_DURATION = 4.0;
@@ -3159,9 +3160,7 @@ final class App implements Model
 
                 return new TrackResolvedMsg($album, $index, $resolved);
             },
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t('auth.session_expired'))
-                : ShowToastMsg::error(self::PLAY_TRACK_FAILED),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, ShowToastMsg::error(self::PLAY_TRACK_FAILED)),
         ));
     }
 

@@ -10,13 +10,11 @@ declare(strict_types=1);
 namespace Phlix\Console\Screen;
 
 use Phlix\Console\Api\Admin\AdminClient;
-use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\Admin\ToneMappingSettings;
 use Phlix\Console\Api\Dto\Admin\TranscodingAccelerators;
 use Phlix\Console\I18n\ExceptionSentences;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\NavigateBackMsg;
-use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Msg\TranscodingLoadedMsg;
 use Phlix\Console\Msg\TranscodingFailedMsg;
@@ -48,8 +46,8 @@ final class AdminTranscodingScreen implements Breadcrumbed, Themed
     use SubscriptionCapable;
     use ThemedScreen;
     use ResizesTo;
+    use TranslatesAuthErrors;
 
-    private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const LOAD_FAILED = 'Could not load the transcoding settings.';
     private const HINT = '↑↓  select      e/⏎  edit tone-mapping      r  refresh      q/Esc  back';
     private const EDIT_HINT = '⏎  save      Esc  cancel';
@@ -102,9 +100,7 @@ final class AdminTranscodingScreen implements Breadcrumbed, Themed
 
                     return new TranscodingLoadedMsg($accel, $tone);
                 },
-                static fn (\Throwable $e): Msg => $e instanceof AuthError
-                    ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                    : new TranscodingFailedMsg(self::LOAD_FAILED),
+                static fn (\Throwable $e): Msg => self::expiredOr($e, new TranscodingFailedMsg(self::LOAD_FAILED)),
             );
         });
     }
@@ -278,9 +274,9 @@ final class AdminTranscodingScreen implements Breadcrumbed, Themed
             static function (ToneMappingSettings $s): Msg {
                 return new TranscodingActionDoneMsg('Tone-mapping settings updated');
             },
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new TranscodingActionFailedMsg(ExceptionSentences::sentence($e, 'admin-transcoding-screen')),
+            static fn (\Throwable $e): Msg => self::expiredOr(
+                $e,
+                new TranscodingActionFailedMsg(ExceptionSentences::sentence($e, 'admin-transcoding-screen'))),
         ));
     }
 

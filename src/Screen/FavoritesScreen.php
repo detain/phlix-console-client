@@ -9,7 +9,6 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
-use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\MediaItem;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\FavoriteRemoveDoneMsg;
@@ -47,8 +46,8 @@ final class FavoritesScreen implements Model, Teardownable, Breadcrumbed, Themed
     use SelectsNext;
     use SelectsPrevious;
     use WindowedList;
+    use TranslatesAuthErrors;
 
-    private const SESSION_EXPIRED_KEY = 'auth.session_expired';
 
     /** @var list<MediaItem> */
     private array $items = [];
@@ -72,9 +71,7 @@ final class FavoritesScreen implements Model, Teardownable, Breadcrumbed, Themed
                 return new FavoritesLoadedMsg($page->items);
             },
             static function (\Throwable $e): FavoritesFailedMsg|SessionExpiredMsg {
-                return $e instanceof AuthError
-                    ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                    : new FavoritesFailedMsg(Lang::t('favorites.load_failed'));
+                return self::isSessionExpired($e) ? self::sessionExpired() : new FavoritesFailedMsg(Lang::t('favorites.load_failed'));
             },
         ));
     }
@@ -183,9 +180,7 @@ final class FavoritesScreen implements Model, Teardownable, Breadcrumbed, Themed
             fn (): \React\Promise\PromiseInterface => $this->favorites->api()->removeFavorite($id)->then(
                 fn (bool $_): FavoriteRemoveDoneMsg => new FavoriteRemoveDoneMsg($id),
                 static function (\Throwable $e): FavoriteRemoveFailedMsg|SessionExpiredMsg {
-                    return $e instanceof AuthError
-                        ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                        : new FavoriteRemoveFailedMsg(Lang::t('favorites.remove_failed'));
+                    return self::isSessionExpired($e) ? self::sessionExpired() : new FavoriteRemoveFailedMsg(Lang::t('favorites.remove_failed'));
                 },
             ),
         )];

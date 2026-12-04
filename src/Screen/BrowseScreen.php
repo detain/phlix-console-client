@@ -9,7 +9,6 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
-use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\AuthUser;
 use Phlix\Console\Api\Dto\ContinueWatchingItem;
 use Phlix\Console\Api\Dto\Library;
@@ -80,6 +79,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
     use ThemedScreen;
     use ResizesTo;
     use ResolvesUrls;
+    use TranslatesAuthErrors;
 
     private const CONTINUE_ID = 'continue';
     private const MOST_WATCHED_ID = 'most-watched';
@@ -87,7 +87,6 @@ final class BrowseScreen implements Breadcrumbed, Themed
     private const SIDEBAR = 'sidebar';
     private const RAILS = 'rails';
     private const PER_LIBRARY_LIMIT = 18;
-    private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const FILTER_ALL = 0;
     private const FILTER_WATCHED = 1;
     private const FILTER_UNWATCHED = 2;
@@ -276,9 +275,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
     {
         return Cmd::promise(fn () => $this->libraries->all()->then(
             static fn (array $libs): Msg => new LibrariesLoadedMsg($libs),
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new LibrariesFailedMsg(Lang::t('browse.load_failed_libraries')),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new LibrariesFailedMsg(Lang::t('browse.load_failed_libraries'))),
         ));
     }
 
@@ -289,9 +286,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
             // [S-screens-09] non-auth rejections used to resolve to null —
             // silence. The App-level ShowToastMsg consumer now surfaces them,
             // matching the sibling failure sentences in this file.
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : ShowToastMsg::error(Lang::t('browse.load_failed_continue_watching')),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, ShowToastMsg::error(Lang::t('browse.load_failed_continue_watching'))),
         ));
     }
 
@@ -299,9 +294,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
     {
         return Cmd::promise(fn (): \React\Promise\PromiseInterface => $this->favorites->page()->then(
             static fn (\Phlix\Console\Api\Dto\MediaPage $page): BrowseFavoritesLoadedMsg => new BrowseFavoritesLoadedMsg($page->items),
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new FavoritesFailedMsg(Lang::t('browse.load_failed_favorites')),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new FavoritesFailedMsg(Lang::t('browse.load_failed_favorites'))),
         ));
     }
 
@@ -309,9 +302,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
     {
         return Cmd::promise(fn (): \React\Promise\PromiseInterface => $this->media->api()->mostWatched(offset: $offset)->then(
             static fn (array $items): BrowseMostWatchedLoadedMsg => new BrowseMostWatchedLoadedMsg($items),
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new BrowseMostWatchedFailedMsg(Lang::t('browse.load_failed_most_watched')),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new BrowseMostWatchedFailedMsg(Lang::t('browse.load_failed_most_watched'))),
         ));
     }
 
@@ -319,9 +310,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
     {
         return Cmd::promise(fn (): \React\Promise\PromiseInterface => $this->media->api()->nextUp()->then(
             static fn (array $items): NextUpLoadedMsg => new NextUpLoadedMsg($items),
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new NextUpFailedMsg(Lang::t('browse.load_failed_up_next')),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new NextUpFailedMsg(Lang::t('browse.load_failed_up_next'))),
         ));
     }
 
@@ -333,9 +322,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
             static fn (MediaPage $page): Msg => new LibraryMediaLoadedMsg($libraryId, $page),
             // [S-screens-09] same silent-null class as the continue-watching
             // leg: a non-auth rejection now toasts through the App consumer.
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : ShowToastMsg::error(Lang::t('browse.load_failed_library_contents')),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, ShowToastMsg::error(Lang::t('browse.load_failed_library_contents'))),
         ));
     }
 
@@ -922,9 +909,9 @@ final class BrowseScreen implements Breadcrumbed, Themed
                     $result,
                     ShufflePlayMode::fromWire($result->mode)
                 ),
-                static fn (\Throwable $e): Msg => $e instanceof AuthError
-                    ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                    : new ShufflePlayFailedMsg($mediaId, ExceptionSentences::sentence($e, 'browse-screen')),
+                static fn (\Throwable $e): Msg => self::expiredOr(
+                    $e,
+                    new ShufflePlayFailedMsg($mediaId, ExceptionSentences::sentence($e, 'browse-screen'))),
             ))];
         }
         return null;

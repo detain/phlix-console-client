@@ -10,7 +10,6 @@ declare(strict_types=1);
 namespace Phlix\Console\Screen;
 
 use Phlix\Console\Api\Admin\AdminClient;
-use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\Admin\CatalogPlugin;
 use Phlix\Console\Api\Dto\Admin\PluginCatalogResult;
 use Phlix\Console\I18n\ExceptionSentences;
@@ -20,7 +19,6 @@ use Phlix\Console\Msg\AdminPluginCatalogActionFailedMsg;
 use Phlix\Console\Msg\AdminPluginCatalogFailedMsg;
 use Phlix\Console\Msg\AdminPluginCatalogLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
-use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\Table;
@@ -65,8 +63,8 @@ final class AdminPluginCatalogScreen implements Breadcrumbed, Themed, HostsTextI
     use SubscriptionCapable;
     use ThemedScreen;
     use ResizesTo;
+    use TranslatesAuthErrors;
 
-    private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const LOAD_FAILED = 'Could not load the plugin catalog.';
     private const HINT = '↑↓  select      ⏎/i  install      a  add source      x  remove source      r  refresh      q/Esc  back';
     private const ADD_HINT = '⏎  add      Esc  cancel';
@@ -116,9 +114,7 @@ final class AdminPluginCatalogScreen implements Breadcrumbed, Themed, HostsTextI
     {
         return Cmd::promise(fn () => $this->admin->pluginCatalog()->then(
             static fn (PluginCatalogResult $result): Msg => new AdminPluginCatalogLoadedMsg($result),
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new AdminPluginCatalogFailedMsg(self::LOAD_FAILED),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminPluginCatalogFailedMsg(self::LOAD_FAILED)),
         ));
     }
 
@@ -133,9 +129,9 @@ final class AdminPluginCatalogScreen implements Breadcrumbed, Themed, HostsTextI
     {
         return Cmd::promise(static fn () => $mutation()->then(
             static fn (mixed $_): Msg => new AdminPluginCatalogActionDoneMsg($success),
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new AdminPluginCatalogActionFailedMsg(ExceptionSentences::sentence($e, 'admin-plugin-catalog-screen')),
+            static fn (\Throwable $e): Msg => self::expiredOr(
+                $e,
+                new AdminPluginCatalogActionFailedMsg(ExceptionSentences::sentence($e, 'admin-plugin-catalog-screen'))),
         ));
     }
 

@@ -9,7 +9,6 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
-use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\Audiobook;
 use Phlix\Console\Api\Dto\AudiobookChapter;
 use Phlix\Console\Api\Dto\AudiobookProgress;
@@ -20,7 +19,6 @@ use Phlix\Console\Msg\AudiobookLoadedMsg;
 use Phlix\Console\Msg\AudiobookProgressLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\PlayAudiobookMsg;
-use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ToggleAudioMsg;
 use Phlix\Console\Store\AudiobooksStore;
 use Phlix\Console\Ui\Chrome;
@@ -70,8 +68,8 @@ final class AudiobookDetailScreen implements Breadcrumbed, Themed
     use ThemedScreen;
     use ResizesTo;
     use RowMemoized;
+    use TranslatesAuthErrors;
 
-    private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const NUM_WIDTH = 5;
     private const DURATION_WIDTH = 10;
     private const PART_SEPARATOR = '   ·   ';
@@ -151,9 +149,7 @@ final class AudiobookDetailScreen implements Breadcrumbed, Themed
     {
         return Cmd::promise(fn () => $this->store->audiobook($this->id)->then(
             static fn (Audiobook $audiobook): Msg => new AudiobookLoadedMsg($audiobook),
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new AudiobookFailedMsg(Lang::t('audiobook_detail.load_failed')),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new AudiobookFailedMsg(Lang::t('audiobook_detail.load_failed'))),
         ));
     }
 
@@ -163,9 +159,7 @@ final class AudiobookDetailScreen implements Breadcrumbed, Themed
             static fn (array $chapters): Msg => new AudiobookChaptersLoadedMsg($chapters),
             // A non-auth chapters error degrades to an empty chapter list (the
             // meta still shows); an auth failure still re-authenticates.
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new AudiobookChaptersLoadedMsg([]),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new AudiobookChaptersLoadedMsg([])),
         ));
     }
 
@@ -179,9 +173,7 @@ final class AudiobookDetailScreen implements Breadcrumbed, Themed
     {
         return Cmd::promise(fn (): PromiseInterface => $this->store->progress($this->id)->then(
             static fn (AudiobookProgress $progress): Msg => new AudiobookProgressLoadedMsg($progress),
-            static fn (\Throwable $e): ?Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : null,
+            static fn (\Throwable $e): ?Msg => self::expiredOrNull($e, null),
         ));
     }
 

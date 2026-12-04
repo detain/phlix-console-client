@@ -10,12 +10,10 @@ declare(strict_types=1);
 namespace Phlix\Console\Screen;
 
 use Phlix\Console\Api\Admin\AdminClient;
-use Phlix\Console\Api\AuthError;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\AdminFilesystemFailedMsg;
 use Phlix\Console\Msg\AdminFilesystemLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
-use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\Table;
 use SugarCraft\Core\Cmd;
@@ -78,8 +76,8 @@ final class AdminFilesystemScreen implements Breadcrumbed, Themed
     use SubscriptionCapable;
     use ThemedScreen;
     use ResizesTo;
+    use TranslatesAuthErrors;
 
-    private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const LIST_FAILED = 'Could not load the filesystem.';
     private const HINT = '↑↓  select      ⏎  enter dir      ←  parent      r  refresh      q/Esc  back';
 
@@ -140,9 +138,7 @@ final class AdminFilesystemScreen implements Breadcrumbed, Themed
             function (array $entries) use ($path): Msg {
                 return new AdminFilesystemLoadedMsg($entries, $path ?? '/');
             },
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new AdminFilesystemFailedMsg(self::LIST_FAILED),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminFilesystemFailedMsg(self::LIST_FAILED)),
         ));
     }
 

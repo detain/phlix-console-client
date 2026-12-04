@@ -10,13 +10,11 @@ declare(strict_types=1);
 namespace Phlix\Console\Screen;
 
 use Phlix\Console\Api\Admin\AdminClient;
-use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\Admin\WatchHistoryEntry;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\AdminWatchHistoryFailedMsg;
 use Phlix\Console\Msg\AdminWatchHistoryLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
-use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\Skeleton;
 use Phlix\Console\Ui\Table;
@@ -51,8 +49,8 @@ final class AdminWatchHistoryScreen implements Breadcrumbed, Themed, Loadable, S
     use ShimmeringScreen;
     use ResizesTo;
     use SelectsPrevious;
+    use TranslatesAuthErrors;
 
-    private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const LOAD_FAILED = 'Could not load the watch history.';
     private const HINT = 'u  filter-user      r  refresh      q/Esc  back';
 
@@ -92,9 +90,7 @@ final class AdminWatchHistoryScreen implements Breadcrumbed, Themed, Loadable, S
         return Cmd::promise(fn (): \React\Promise\PromiseInterface => $this->admin->watchHistory($userId, self::PAGE_SIZE)
             ->then(
                 static fn (array $entries): AdminWatchHistoryLoadedMsg => new AdminWatchHistoryLoadedMsg($entries),
-                static fn (\Throwable $e): Msg => $e instanceof AuthError
-                    ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                    : new AdminWatchHistoryFailedMsg(self::LOAD_FAILED),
+                static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminWatchHistoryFailedMsg(self::LOAD_FAILED)),
             ));
     }
 

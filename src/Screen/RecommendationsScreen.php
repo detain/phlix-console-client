@@ -10,7 +10,6 @@ declare(strict_types=1);
 namespace Phlix\Console\Screen;
 
 use Phlix\Console\Api\ApiClient;
-use Phlix\Console\Api\AuthError;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\OpenDetailMsg;
@@ -18,7 +17,6 @@ use Phlix\Console\Msg\RecommendationDismissFailedMsg;
 use Phlix\Console\Msg\RecommendationDismissedMsg;
 use Phlix\Console\Msg\RecommendationsFailedMsg;
 use Phlix\Console\Msg\RecommendationsLoadedMsg;
-use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\Skeleton;
 use Phlix\Console\Ui\RecommendationCard;
@@ -46,8 +44,8 @@ final class RecommendationsScreen implements Model, Teardownable, CapturesSlash,
     use SelectsNext;
     use SelectsPrevious;
     use WindowedList;
+    use TranslatesAuthErrors;
 
-    private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const LOAD_FAILED_KEY = 'recommendations.load_failed';
 
     /** @var list<RecommendationCard> */
@@ -82,9 +80,7 @@ final class RecommendationsScreen implements Model, Teardownable, CapturesSlash,
 
                     return new RecommendationsLoadedMsg($recommendations);
                 },
-                static fn (\Throwable $e): Msg => $e instanceof AuthError
-                    ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                    : new \Phlix\Console\Msg\RecommendationsFailedMsg(Lang::t(self::LOAD_FAILED_KEY)),
+                static fn (\Throwable $e): Msg => self::expiredOr($e, new \Phlix\Console\Msg\RecommendationsFailedMsg(Lang::t(self::LOAD_FAILED_KEY))),
             );
         });
     }
@@ -199,9 +195,7 @@ final class RecommendationsScreen implements Model, Teardownable, CapturesSlash,
                 },
                 static function (\Throwable $e): \Phlix\Console\Msg\RecommendationDismissFailedMsg {
                     return new RecommendationDismissFailedMsg(
-                        $e instanceof AuthError
-                            ? Lang::t(self::SESSION_EXPIRED_KEY)
-                            : Lang::t('recommendations.dismiss_failed'),
+                        self::expiredSentenceOr($e, 'recommendations.dismiss_failed'),
                     );
                 },
             );

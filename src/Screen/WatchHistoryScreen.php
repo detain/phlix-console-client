@@ -10,7 +10,6 @@ declare(strict_types=1);
 namespace Phlix\Console\Screen;
 
 use Phlix\Console\Api\ApiClient;
-use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\RecentlyWatchedItem;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\HistoryClearDoneMsg;
@@ -50,8 +49,8 @@ final class WatchHistoryScreen implements Model, Teardownable, Breadcrumbed, The
     use SelectsNext;
     use SelectsPrevious;
     use WindowedList;
+    use TranslatesAuthErrors;
 
-    private const SESSION_EXPIRED_KEY = 'auth.session_expired';
 
     /** @var list<RecentlyWatchedItem> */
     private array $items = [];
@@ -86,9 +85,7 @@ final class WatchHistoryScreen implements Model, Teardownable, Breadcrumbed, The
                 return new WatchHistoryLoadedMsg($items);
             },
             static function (\Throwable $e): WatchHistoryFailedMsg|SessionExpiredMsg {
-                return $e instanceof AuthError
-                    ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                    : new WatchHistoryFailedMsg(Lang::t('history.load_failed'));
+                return self::isSessionExpired($e) ? self::sessionExpired() : new WatchHistoryFailedMsg(Lang::t('history.load_failed'));
             },
         );
     }
@@ -215,9 +212,7 @@ final class WatchHistoryScreen implements Model, Teardownable, Breadcrumbed, The
         return [$this, Cmd::promise(fn (): \React\Promise\PromiseInterface => $this->api->removeFromHistory($id)->then(
             fn (bool $_): HistoryRemoveDoneMsg => new HistoryRemoveDoneMsg($id),
             static function (\Throwable $e): HistoryRemoveFailedMsg|SessionExpiredMsg {
-                return $e instanceof AuthError
-                    ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                    : new HistoryRemoveFailedMsg(Lang::t('history.remove_failed'));
+                return self::isSessionExpired($e) ? self::sessionExpired() : new HistoryRemoveFailedMsg(Lang::t('history.remove_failed'));
             },
         ))];
     }
@@ -269,9 +264,7 @@ final class WatchHistoryScreen implements Model, Teardownable, Breadcrumbed, The
         return [$next, Cmd::promise(fn (): \React\Promise\PromiseInterface => $this->api->clearHistory()->then(
             static fn (bool $_): HistoryClearDoneMsg => new HistoryClearDoneMsg(),
             static function (\Throwable $e): HistoryClearFailedMsg|SessionExpiredMsg {
-                return $e instanceof AuthError
-                    ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                    : new HistoryClearFailedMsg(Lang::t('history.clear_failed'));
+                return self::isSessionExpired($e) ? self::sessionExpired() : new HistoryClearFailedMsg(Lang::t('history.clear_failed'));
             },
         ))];
     }

@@ -10,7 +10,6 @@ declare(strict_types=1);
 namespace Phlix\Console\Screen;
 
 use Phlix\Console\Api\Admin\AdminClient;
-use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\Admin\DuplicateGroup;
 use Phlix\Console\I18n\ExceptionSentences;
 use Phlix\Console\I18n\Lang;
@@ -18,7 +17,6 @@ use Phlix\Console\Msg\AdminDuplicatesFailedMsg;
 use Phlix\Console\Msg\AdminDuplicatesLoadedMsg;
 use Phlix\Console\Msg\AdminMergeDoneMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
-use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\Skeleton;
@@ -52,8 +50,8 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
     use ShimmeringScreen;
     use ResizesTo;
     use SelectsPrevious;
+    use TranslatesAuthErrors;
 
-    private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const LOAD_FAILED = 'Could not load the duplicate groups.';
     private const HINT = '⏎  view      r  refresh      q/Esc  back';
     private const GROUP_HINT = 'm  arm-merge      Esc  close';
@@ -95,9 +93,7 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
         return Cmd::promise(fn (): \React\Promise\PromiseInterface => $this->admin->duplicates($libraryId)
             ->then(
                 static fn (array $groups) => new AdminDuplicatesLoadedMsg($libraryId, $groups),
-                static fn (\Throwable $e): Msg => $e instanceof AuthError
-                    ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                    : new AdminDuplicatesFailedMsg(self::LOAD_FAILED),
+                static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminDuplicatesFailedMsg(self::LOAD_FAILED)),
             ));
     }
 
@@ -256,9 +252,9 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
             ->then(
                 /** @param array{moved: int, deleted: int} $result */
                 static fn (array $result): Msg => new AdminMergeDoneMsg($result['moved'], $result['deleted']),
-                static fn (\Throwable $e): Msg => $e instanceof AuthError
-                    ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                    : ShowToastMsg::error(ExceptionSentences::composed('Merge failed', $e, 'admin-duplicates')),
+                static fn (\Throwable $e): Msg => self::expiredOr(
+                    $e,
+                    ShowToastMsg::error(ExceptionSentences::composed('Merge failed', $e, 'admin-duplicates'))),
             ));
     }
 

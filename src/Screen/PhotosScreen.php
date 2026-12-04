@@ -9,7 +9,6 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
-use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\PhotoAlbum;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Media\PhotoCardFactory;
@@ -20,7 +19,6 @@ use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\OpenPhotoAlbumMsg;
 use Phlix\Console\Msg\PhotoRangeLoadedMsg;
 use Phlix\Console\Msg\PhotosFailedMsg;
-use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Store\PhotoRange;
 use Phlix\Console\Store\PhotosStore;
 use Phlix\Console\Ui\Chrome;
@@ -58,6 +56,7 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
     use ShimmeringScreen;
     use PosterFetchPolicy;
     use ResolvesUrls;
+    use TranslatesAuthErrors;
 
     private const PAGE_LIMIT = 100;
 
@@ -402,9 +401,7 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
             self::PAGE_LIMIT,
         )->then(
             static fn (PhotoRange $range): Msg => new PhotoRangeLoadedMsg($range, $generation),
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t('auth.session_expired'))
-                : new PhotosFailedMsg(Lang::t('photos.load_more_failed')),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new PhotosFailedMsg(Lang::t('photos.load_more_failed'))),
         ));
     }
 

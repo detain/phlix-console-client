@@ -10,14 +10,12 @@ declare(strict_types=1);
 namespace Phlix\Console\Screen;
 
 use Phlix\Console\Api\Admin\AdminClient;
-use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\Admin\AuthProviderState;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\AdminAuthProvidersFailedMsg;
 use Phlix\Console\Msg\AdminAuthProvidersLoadedMsg;
 use Phlix\Console\Msg\AdminAuthProvidersToggledMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
-use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\Skeleton;
 use Phlix\Console\Ui\Table;
@@ -54,8 +52,8 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
     use ShimmeringScreen;
     use ResizesTo;
     use SelectsPrevious;
+    use TranslatesAuthErrors;
 
-    private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const LOAD_FAILED = 'Could not load the auth providers.';
     private const HINT = 'e  toggle      r  refresh      q/Esc  back';
 
@@ -98,9 +96,7 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
                 // live/supports_authentication fallback resolved at the DTO
                 // boundary (see AuthProviderState::fromArray).
                 static fn (array $providers): AdminAuthProvidersLoadedMsg => new AdminAuthProvidersLoadedMsg($providers),
-                static fn (\Throwable $e): Msg => $e instanceof AuthError
-                    ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                    : new AdminAuthProvidersFailedMsg(self::LOAD_FAILED),
+                static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminAuthProvidersFailedMsg(self::LOAD_FAILED)),
             ));
     }
 
@@ -289,9 +285,7 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
                     // the table re-reads the authoritative state in place
                     // instead of blanking on an empty LoadedMsg.
                     static fn (): Msg => new AdminAuthProvidersToggledMsg(),
-                    static fn (\Throwable $e): Msg => $e instanceof AuthError
-                        ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                        : new AdminAuthProvidersFailedMsg(self::LOAD_FAILED),
+                    static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminAuthProvidersFailedMsg(self::LOAD_FAILED)),
                 ),
         );
     }

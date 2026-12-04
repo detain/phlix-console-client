@@ -9,14 +9,12 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
-use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\Audiobook;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\AudiobooksFailedMsg;
 use Phlix\Console\Msg\AudiobooksRangeLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\OpenAudiobookMsg;
-use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Store\AudiobookRange;
 use Phlix\Console\Store\AudiobooksStore;
 use Phlix\Console\Ui\Chrome;
@@ -56,8 +54,8 @@ final class AudiobooksScreen implements Breadcrumbed, Themed
     use ThemedScreen;
     use ResizesTo;
     use RowMemoized;
+    use TranslatesAuthErrors;
 
-    private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     // Fixed columns; the flex Title column fills whatever is left.
     private const AUTHOR_WIDTH = 24;
     private const NARRATOR_WIDTH = 20;
@@ -145,9 +143,7 @@ final class AudiobooksScreen implements Breadcrumbed, Themed
 
         return Cmd::promise(fn () => $this->store->ensureRange($this->libraryId, $this->total, $start, $end, self::PAGE_LIMIT)->then(
             fn (AudiobookRange $range): Msg => new AudiobooksRangeLoadedMsg($range->audiobooks, $generation, $end),
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new AudiobooksFailedMsg(Lang::t('audiobooks.load_failed')),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new AudiobooksFailedMsg(Lang::t('audiobooks.load_failed'))),
         ));
     }
 

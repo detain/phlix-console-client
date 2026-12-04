@@ -11,7 +11,6 @@ namespace Phlix\Console\Screen;
 
 use Phlix\Console\Api\Admin\AdminClient;
 use Phlix\Console\Api\ApiError;
-use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\Admin\PortForwardCandidate;
 use Phlix\Console\Api\Dto\Admin\RemoteAccessStatus;
 use Phlix\Console\I18n\ExceptionSentences;
@@ -26,7 +25,6 @@ use Phlix\Console\Msg\HubPairingDoneMsg;
 use Phlix\Console\Msg\HubPairingExpiredMsg;
 use Phlix\Console\Msg\HubPairingPollDoneMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
-use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\Table;
@@ -80,8 +78,8 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     use SubscriptionCapable;
     use ThemedScreen;
     use ResizesTo;
+    use TranslatesAuthErrors;
 
-    private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const LOAD_FAILED = 'Could not load the remote-access status.';
     private const CANDIDATES_FAILED = 'Could not load the port-forward candidates.';
     private const CANDIDATES_HINT = '↑/↓  scroll      r  refresh      c/Esc  close';
@@ -166,9 +164,7 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
 
         return Cmd::promise(static fn () => $admin->remoteStatus()->then(
             static fn (RemoteAccessStatus $status): Msg => new AdminRemoteStatusLoadedMsg($status),
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new AdminRemoteFailedMsg(self::LOAD_FAILED),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminRemoteFailedMsg(self::LOAD_FAILED)),
         ));
     }
 
@@ -184,9 +180,9 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     {
         return Cmd::promise(static fn () => $mutation()->then(
             static fn (string $message): Msg => new AdminRemoteActionDoneMsg($message),
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new AdminRemoteActionFailedMsg(ExceptionSentences::sentence($e, 'admin-remote-access-screen')),
+            static fn (\Throwable $e): Msg => self::expiredOr(
+                $e,
+                new AdminRemoteActionFailedMsg(ExceptionSentences::sentence($e, 'admin-remote-access-screen'))),
         ));
     }
 
@@ -202,9 +198,7 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
         return Cmd::promise(static fn () => $admin->portForwardCandidates()->then(
             /** @param list<PortForwardCandidate> $candidates */
             static fn (array $candidates): Msg => new AdminPortForwardCandidatesLoadedMsg($candidates),
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new AdminPortForwardCandidatesFailedMsg(self::CANDIDATES_FAILED),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminPortForwardCandidatesFailedMsg(self::CANDIDATES_FAILED)),
         ));
     }
 
@@ -746,9 +740,9 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
                     self::MAX_POLLS,
                     $attempt,
                 ),
-                static fn (\Throwable $e): Msg => $e instanceof AuthError
-                    ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                    : new HubPairingExpiredMsg($attempt, ExceptionSentences::sentence($e, 'admin-remote-access-screen')),
+                static fn (\Throwable $e): Msg => self::expiredOr(
+                    $e,
+                    new HubPairingExpiredMsg($attempt, ExceptionSentences::sentence($e, 'admin-remote-access-screen'))),
             );
         });
     }
@@ -808,9 +802,9 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
                 static function (\Throwable $e) use ($remaining, $poll, $attempt): PromiseInterface {
                     // Checked first: the session-expired text can contain "expired", which
                     // isClaimExpiry() would otherwise read as the claim lapsing.
-                    if ($e instanceof AuthError) {
+                    if (self::isSessionExpired($e)) {
                         return \React\Promise\Timer\sleep(0)->then(
-                            static fn (): Msg => new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
+                            static fn (): Msg => self::sessionExpired()
                         );
                     }
 

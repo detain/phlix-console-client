@@ -9,14 +9,12 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
-use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\Album;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\MusicFailedMsg;
 use Phlix\Console\Msg\MusicRangeLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\OpenAlbumMsg;
-use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Store\MusicRange;
 use Phlix\Console\Store\MusicStore;
 use Phlix\Console\Ui\Chrome;
@@ -47,8 +45,8 @@ final class MusicScreen implements Breadcrumbed, Themed, Loadable, Shimmering
     use ThemedScreen;
     use ShimmeringScreen;
     use ResizesTo;
+    use TranslatesAuthErrors;
 
-    private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     // Fixed columns; the flex Album column fills whatever is left.
     private const ARTIST_WIDTH = 22;
     private const YEAR_WIDTH = 6;
@@ -298,9 +296,7 @@ final class MusicScreen implements Breadcrumbed, Themed, Loadable, Shimmering
 
         return Cmd::promise(fn () => $this->music->ensureRange($start, $end, self::PAGE_LIMIT)->then(
             static fn (MusicRange $range): Msg => new MusicRangeLoadedMsg($range, $generation),
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new MusicFailedMsg(Lang::t('music.load_more_failed')),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new MusicFailedMsg(Lang::t('music.load_more_failed'))),
         ));
     }
 

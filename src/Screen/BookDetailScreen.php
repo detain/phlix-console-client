@@ -9,7 +9,6 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
-use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\Book;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Media\PosterLoadResult;
@@ -18,7 +17,6 @@ use Phlix\Console\Msg\BookDetailPosterLoadedMsg;
 use Phlix\Console\Msg\BookFailedMsg;
 use Phlix\Console\Msg\BookLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
-use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Store\BooksStore;
 use Phlix\Console\Ui\Chrome;
 use SugarCraft\Core\Cmd;
@@ -54,11 +52,11 @@ final class BookDetailScreen implements Breadcrumbed, Themed
     use SubscriptionCapable;
     use ThemedScreen;
     use ResolvesUrls;
+    use TranslatesAuthErrors;
 
     private const HERO_WIDTH = 26;
     private const HERO_HEIGHT = 16;
     private const COL_GAP = 3;
-    private const SESSION_EXPIRED_KEY = 'auth.session_expired';
 
     private ?Book $book = null;
     private bool $loaded = false;
@@ -143,9 +141,7 @@ final class BookDetailScreen implements Breadcrumbed, Themed
     {
         return Cmd::promise(fn () => $this->books->book($this->id)->then(
             static fn (Book $book): Msg => new BookLoadedMsg($book),
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new BookFailedMsg(Lang::t('book_detail.load_failed')),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new BookFailedMsg(Lang::t('book_detail.load_failed'))),
         ));
     }
 

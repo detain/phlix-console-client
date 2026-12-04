@@ -9,7 +9,6 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
-use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\Book;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Media\BookCardFactory;
@@ -20,7 +19,6 @@ use Phlix\Console\Msg\BooksRangeLoadedMsg;
 use Phlix\Console\Msg\GridPosterLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\OpenBookMsg;
-use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Store\BooksStore;
 use Phlix\Console\Ui\Chrome;
@@ -64,9 +62,9 @@ final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
     use ShimmeringScreen;
     use ResolvesUrls;
     use PosterFetchPolicy;
+    use TranslatesAuthErrors;
 
     private const PAGE_LIMIT = 50;
-    private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const LOAD_MORE_FAILED = "Could not load more books.";
 
     private PosterGrid $grid;
@@ -277,9 +275,7 @@ final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
 
         return Cmd::promise(fn () => $this->books->ensureRange($this->libraryId, $this->total, $start, $end, self::PAGE_LIMIT)->then(
             static fn (array $books): Msg => new BooksRangeLoadedMsg($books, $generation),
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new BooksFailedMsg(Lang::t('books.load_failed')),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new BooksFailedMsg(Lang::t('books.load_failed'))),
         ));
     }
 

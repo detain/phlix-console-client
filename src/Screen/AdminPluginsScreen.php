@@ -10,7 +10,6 @@ declare(strict_types=1);
 namespace Phlix\Console\Screen;
 
 use Phlix\Console\Api\Admin\AdminClient;
-use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\Admin\Plugin;
 use Phlix\Console\I18n\ExceptionSentences;
 use Phlix\Console\I18n\Lang;
@@ -21,7 +20,6 @@ use Phlix\Console\Msg\AdminPluginsLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\OpenAdminPluginCatalogMsg;
 use Phlix\Console\Msg\OpenAdminPluginDetailMsg;
-use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\Table;
@@ -60,8 +58,8 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
     use SubscriptionCapable;
     use ThemedScreen;
     use ResizesTo;
+    use TranslatesAuthErrors;
 
-    private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const LOAD_FAILED = 'Could not load the plugins.';
     private const HINT = 'e  enable/disable      D  detail/settings      C  catalog      x  uninstall      i  install URL      r  refresh      q/Esc  back';
     private const INSTALL_HINT = '⏎  install      Esc  cancel';
@@ -104,9 +102,7 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
         return Cmd::promise(fn () => $this->admin->plugins()->then(
             /** @param list<Plugin> $plugins */
             static fn (array $plugins): Msg => new AdminPluginsLoadedMsg($plugins),
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new AdminPluginsFailedMsg(self::LOAD_FAILED),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminPluginsFailedMsg(self::LOAD_FAILED)),
         ));
     }
 
@@ -121,9 +117,9 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
     {
         return Cmd::promise(static fn () => $mutation()->then(
             static fn (mixed $_): Msg => new AdminPluginActionDoneMsg($success),
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new AdminPluginActionFailedMsg(ExceptionSentences::sentence($e, 'admin-plugins-screen')),
+            static fn (\Throwable $e): Msg => self::expiredOr(
+                $e,
+                new AdminPluginActionFailedMsg(ExceptionSentences::sentence($e, 'admin-plugins-screen'))),
         ));
     }
 

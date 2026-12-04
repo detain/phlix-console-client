@@ -10,7 +10,6 @@ declare(strict_types=1);
 namespace Phlix\Console\Screen;
 
 use Phlix\Console\Api\Admin\AdminClient;
-use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\Admin\Profile;
 use Phlix\Console\I18n\ExceptionSentences;
 use Phlix\Console\I18n\Lang;
@@ -20,7 +19,6 @@ use Phlix\Console\Msg\AdminProfilesFailedMsg;
 use Phlix\Console\Msg\AdminProfilesLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\OpenAdminParentalControlsMsg;
-use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\Table;
@@ -65,8 +63,8 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
     use SubscriptionCapable;
     use ThemedScreen;
     use ResizesTo;
+    use TranslatesAuthErrors;
 
-    private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const LOAD_FAILED = 'Could not load the profiles.';
     private const HINT = 'c  create      E  edit      x  delete      p  set-PIN      k  clear-PIN      r  refresh      q/Esc  back';
     private const FORM_HINT = 'Tab/↑↓  field      ⏎  save      Esc  cancel';
@@ -131,9 +129,7 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
         return Cmd::promise(fn () => $this->admin->userProfiles($this->userId)->then(
             /** @param list<Profile> $profiles */
             static fn (array $profiles): Msg => new AdminProfilesLoadedMsg($profiles),
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new AdminProfilesFailedMsg(self::LOAD_FAILED),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminProfilesFailedMsg(self::LOAD_FAILED)),
         ));
     }
 
@@ -149,9 +145,9 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
     {
         return Cmd::promise(static fn () => $mutation()->then(
             static fn (string $message): Msg => new AdminProfileActionDoneMsg($message === '' ? $fallback : $message),
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new AdminProfileActionFailedMsg(ExceptionSentences::sentence($e, 'admin-user-profiles-screen')),
+            static fn (\Throwable $e): Msg => self::expiredOr(
+                $e,
+                new AdminProfileActionFailedMsg(ExceptionSentences::sentence($e, 'admin-user-profiles-screen'))),
         ));
     }
 

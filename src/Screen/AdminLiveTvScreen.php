@@ -10,7 +10,6 @@ declare(strict_types=1);
 namespace Phlix\Console\Screen;
 
 use Phlix\Console\Api\Admin\AdminClient;
-use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\Admin\Channel;
 use Phlix\Console\Api\Dto\Admin\GuideProgram;
 use Phlix\Console\Api\Dto\Admin\Recording;
@@ -27,7 +26,6 @@ use Phlix\Console\Msg\AdminLiveTvRecordingsLoadedMsg;
 use Phlix\Console\Msg\AdminLiveTvSeriesRulesLoadedMsg;
 use Phlix\Console\Msg\AdminLiveTvTunersLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
-use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\Table;
@@ -93,8 +91,8 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
     use SubscriptionCapable;
     use ThemedScreen;
     use ResizesTo;
+    use TranslatesAuthErrors;
 
-    private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const LOAD_FAILED = 'Could not load this section.';
     private const HINT = 'Tab/←→  section      ↑↓  select      action keys below      r  refresh      q/Esc  back';
     private const FORM_HINT = '⏎  save      Esc  cancel';
@@ -174,9 +172,7 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
 
         return Cmd::promise(static fn (): PromiseInterface => self::fetchPromise($admin, $section, $upcoming)->then(
             static fn (Msg $msg): Msg => $msg,
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new AdminLiveTvFailedMsg(self::LOAD_FAILED),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminLiveTvFailedMsg(self::LOAD_FAILED)),
         ));
     }
 
@@ -222,9 +218,9 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
             static fn (mixed $resolved): Msg => new AdminLiveTvActionDoneMsg(
                 is_string($resolved) && $resolved !== '' ? $resolved : $fallback,
             ),
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new AdminLiveTvActionFailedMsg(ExceptionSentences::sentence($e, 'admin-live-tv-screen')),
+            static fn (\Throwable $e): Msg => self::expiredOr(
+                $e,
+                new AdminLiveTvActionFailedMsg(ExceptionSentences::sentence($e, 'admin-live-tv-screen'))),
         ));
     }
 
@@ -420,9 +416,9 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
         if ($rune === 'g') {
             return [$this->working(), Cmd::promise(fn (): PromiseInterface => $this->admin->refreshGuide()->then(
                 static fn (int $count): Msg => new AdminLiveTvActionDoneMsg(self::programsImportedLine($count)),
-                static fn (\Throwable $e): Msg => $e instanceof AuthError
-                    ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                    : new AdminLiveTvActionFailedMsg(ExceptionSentences::sentence($e, 'admin-live-tv-screen')),
+                static fn (\Throwable $e): Msg => self::expiredOr(
+                    $e,
+                    new AdminLiveTvActionFailedMsg(ExceptionSentences::sentence($e, 'admin-live-tv-screen'))),
             ))];
         }
         $program = $this->selectedProgram();

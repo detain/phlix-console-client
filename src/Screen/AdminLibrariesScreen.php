@@ -10,7 +10,6 @@ declare(strict_types=1);
 namespace Phlix\Console\Screen;
 
 use Phlix\Console\Api\Admin\AdminClient;
-use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\Admin\ScanJob;
 use Phlix\Console\Api\Dto\Library;
 use Phlix\Console\Api\Dto\MediaItemType;
@@ -25,7 +24,6 @@ use Phlix\Console\Msg\AdminLibraryScanHistoryLoadedMsg;
 use Phlix\Console\Msg\AdminScanStatusLoadedMsg;
 use Phlix\Console\Msg\AdminScanStatusTickMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
-use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Store\LibrariesStore;
 use Phlix\Console\Store\MediaStore;
@@ -83,6 +81,7 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
     use SubscriptionCapable;
     use ThemedScreen;
     use ResizesTo;
+    use TranslatesAuthErrors;
 
     /** Seconds between scan-status polls while the selected job is active. */
     private const STATUS_INTERVAL = 2.0;
@@ -90,7 +89,6 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
     /** How many recent scan jobs to request for the history sub-view. */
     private const HISTORY_LIMIT = 20;
 
-    private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const LOAD_FAILED = 'Could not load the libraries.';
     private const HISTORY_FAILED = 'Could not load the scan history.';
     private const HINT = 'c  create      u  update      d  delete      p  prune      M  clear-metadata      A  clear-artwork      D  delete-all      s  scan      R  rescan      m  match      h  history      r  refresh      q/Esc  back';
@@ -182,9 +180,7 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
         return Cmd::promise(fn () => $this->admin->libraries()->then(
             /** @param list<Library> $libraries */
             static fn (array $libraries): Msg => new AdminLibrariesLoadedMsg($libraries),
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new AdminLibrariesFailedMsg(self::LOAD_FAILED),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminLibrariesFailedMsg(self::LOAD_FAILED)),
         ));
     }
 
@@ -200,9 +196,7 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
             static fn (?ScanJob $job): Msg => new AdminScanStatusLoadedMsg($libraryId, $job, $epoch),
             // A failed status poll is best-effort — keep the last-known readout,
             // never crash; surface only an auth failure.
-            static fn (\Throwable $e): ?Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : null,
+            static fn (\Throwable $e): ?Msg => self::expiredOrNull($e, null),
         ));
     }
 
@@ -223,9 +217,7 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
         return Cmd::promise(fn (): PromiseInterface => $this->admin->libraryScanHistory($libraryId, self::HISTORY_LIMIT)->then(
             /** @param list<ScanJob> $history */
             static fn (array $history): Msg => new AdminLibraryScanHistoryLoadedMsg($libraryId, $history),
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new AdminLibraryScanHistoryFailedMsg(self::HISTORY_FAILED),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminLibraryScanHistoryFailedMsg(self::HISTORY_FAILED)),
         ));
     }
 
@@ -248,9 +240,9 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
 
                 return new AdminLibraryActionDoneMsg($message);
             },
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new AdminLibraryActionFailedMsg(ExceptionSentences::sentence($e, 'admin-libraries-screen')),
+            static fn (\Throwable $e): Msg => self::expiredOr(
+                $e,
+                new AdminLibraryActionFailedMsg(ExceptionSentences::sentence($e, 'admin-libraries-screen'))),
         ));
     }
 

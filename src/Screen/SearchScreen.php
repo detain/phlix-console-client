@@ -9,7 +9,6 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
-use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\MediaPage;
 use Phlix\Console\Api\MediaQuery;
 use Phlix\Console\I18n\Lang;
@@ -22,7 +21,6 @@ use Phlix\Console\Msg\MediaRangeLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\OpenDetailMsg;
 use Phlix\Console\Msg\SearchDebouncedMsg;
-use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Store\MediaRange;
 use Phlix\Console\Store\MediaStore;
 use Phlix\Console\Ui\Chrome;
@@ -61,12 +59,12 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
     use ShimmeringScreen;
     use PosterFetchPolicy;
     use ResolvesUrls;
+    use TranslatesAuthErrors;
 
     // The card geometry (CARD_WIDTH & friends) is the planner's alone
     // [phlix-console-screens-012] — see GridSweep.
     private const PAGE_LIMIT = 50;
     private const SEARCH_DEBOUNCE = 0.3;
-    private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     /** @var list<string> the TYPE chip's cycle: the empty string means "no type filter" */
     private const TYPE_CYCLE = ['', 'movie', 'series'];
     /** @var list<string|null> the MATCH chip's cycle: null means "no metadata filter" */
@@ -753,9 +751,7 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
         if ($start === 0 && $this->searchText !== '' && !$this->facetsActive()) {
             return Cmd::promise(fn () => $this->media->api()->mediaSearch($this->searchText, self::PAGE_LIMIT)->then(
                 static fn (MediaPage $page): Msg => new MediaRangeLoadedMsg(new MediaRange($page->items, $page->total), $generation),
-                static fn (\Throwable $e): Msg => $e instanceof AuthError
-                    ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                    : new LibraryFailedMsg(Lang::t('search.run_failed'), $generation, [$start, $end]),
+                static fn (\Throwable $e): Msg => self::expiredOr($e, new LibraryFailedMsg(Lang::t('search.run_failed'), $generation, [$start, $end])),
             ));
         }
 
@@ -764,9 +760,7 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
             // The failure carries its generation and window so the screen can
             // refuse a superseded one and rewind the right hole
             // [review console__screens-019].
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new LibraryFailedMsg(Lang::t('search.run_failed'), $generation, [$start, $end]),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new LibraryFailedMsg(Lang::t('search.run_failed'), $generation, [$start, $end])),
         ));
     }
 

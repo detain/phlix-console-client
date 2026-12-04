@@ -10,13 +10,11 @@ declare(strict_types=1);
 namespace Phlix\Console\Screen;
 
 use Phlix\Console\Api\Admin\AdminClient;
-use Phlix\Console\Api\AuthError;
 use Phlix\Console\I18n\ExceptionSentences;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\AdminServerRestartDoneMsg;
 use Phlix\Console\Msg\AdminServerRestartFailedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
-use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
 use SugarCraft\Core\Cmd;
@@ -54,8 +52,8 @@ final class AdminServerRestartScreen implements Breadcrumbed, Themed
     use SubscriptionCapable;
     use ThemedScreen;
     use ResizesTo;
+    use TranslatesAuthErrors;
 
-    private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const RESTART_FAILED = 'Server restart failed.';
     private const RESTART_CONFIRM = "Type 'restart' and press Enter to confirm";
     // A rejected word names the expected token, not the instruction repeated
@@ -100,9 +98,9 @@ final class AdminServerRestartScreen implements Breadcrumbed, Themed
                 static fn (string $message): Msg => new AdminServerRestartDoneMsg($message),
                 static function (\Throwable $e): \React\Promise\PromiseInterface {
                     return \React\Promise\resolve(
-                        $e instanceof AuthError
-                            ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                            : new AdminServerRestartFailedMsg(self::RESTART_FAILED . ' ' . ExceptionSentences::sentence($e, 'admin-server-restart-screen')),
+                        self::expiredOr(
+                            $e,
+                            new AdminServerRestartFailedMsg(self::RESTART_FAILED . ' ' . ExceptionSentences::sentence($e, 'admin-server-restart-screen'))),
                     );
                 },
             );

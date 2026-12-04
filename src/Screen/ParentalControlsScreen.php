@@ -10,7 +10,6 @@ declare(strict_types=1);
 namespace Phlix\Console\Screen;
 
 use Phlix\Console\Api\Admin\AdminClient;
-use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\Admin\Parental\AccessSchedule;
 use Phlix\Console\Api\Dto\Admin\Parental\ProfileStreamLimit;
 use Phlix\Console\Api\Dto\Admin\Parental\ProfileTag;
@@ -21,7 +20,6 @@ use Phlix\Console\Msg\ParentalActionDoneMsg;
 use Phlix\Console\Msg\ParentalSchedulesLoadedMsg;
 use Phlix\Console\Msg\ParentalStreamLimitsLoadedMsg;
 use Phlix\Console\Msg\ParentalTagsLoadedMsg;
-use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\Table;
@@ -71,8 +69,8 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
     use SubscriptionCapable;
     use ThemedScreen;
     use ResizesTo;
+    use TranslatesAuthErrors;
 
-    private const SESSION_EXPIRED_KEY = 'auth.session_expired';
 
     /** Confirmable actions that arm an inline (y/n) prompt before firing. */
     private const ACTION_DELETE_SCHEDULE = 'delete-schedule';
@@ -157,8 +155,8 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
             return $promise->then(
                 static fn (Msg $msg): Msg => $msg,
                 static function (\Throwable $e) use ($loadFailed): Msg {
-                    if ($e instanceof AuthError) {
-                        return new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY));
+                    if (self::isSessionExpired($e)) {
+                        return self::sessionExpired();
                     }
                     $msg = ExceptionSentences::sentence($e, 'parental controls load', $loadFailed);
 
@@ -180,9 +178,9 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
     {
         return [$this, Cmd::promise(static fn (): PromiseInterface => $promise->then(
             static fn (mixed $message): Msg => new ParentalActionDoneMsg(is_string($message) ? ($message === '' ? $fallback : $message) : $fallback),
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : ShowToastMsg::error(ExceptionSentences::sentence($e, 'parental controls action', Lang::t('parental.update_failed'))),
+            static fn (\Throwable $e): Msg => self::expiredOr(
+                $e,
+                ShowToastMsg::error(ExceptionSentences::sentence($e, 'parental controls action', Lang::t('parental.update_failed')))),
         ))];
     }
 

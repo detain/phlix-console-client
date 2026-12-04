@@ -10,7 +10,6 @@ declare(strict_types=1);
 namespace Phlix\Console\Screen;
 
 use Phlix\Console\Api\Admin\AdminClient;
-use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\Admin\DlnaServerStatus;
 use Phlix\Console\I18n\ExceptionSentences;
 use Phlix\Console\I18n\Lang;
@@ -19,7 +18,6 @@ use Phlix\Console\Msg\AdminDlnaActionFailedMsg;
 use Phlix\Console\Msg\AdminDlnaFailedMsg;
 use Phlix\Console\Msg\AdminDlnaStatusLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
-use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
 use React\Promise\PromiseInterface;
@@ -53,8 +51,8 @@ final class AdminDlnaScreen implements Breadcrumbed, Themed
     use SubscriptionCapable;
     use ThemedScreen;
     use ResizesTo;
+    use TranslatesAuthErrors;
 
-    private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const LOAD_FAILED = 'Could not load the DLNA server status.';
 
     private ?DlnaServerStatus $status = null;
@@ -87,9 +85,7 @@ final class AdminDlnaScreen implements Breadcrumbed, Themed
 
         return Cmd::promise(static fn () => $admin->dlnaStatus()->then(
             static fn (DlnaServerStatus $status): Msg => new AdminDlnaStatusLoadedMsg($status),
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new AdminDlnaFailedMsg(self::LOAD_FAILED),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminDlnaFailedMsg(self::LOAD_FAILED)),
         ));
     }
 
@@ -105,9 +101,9 @@ final class AdminDlnaScreen implements Breadcrumbed, Themed
     {
         return Cmd::promise(static fn () => $mutation()->then(
             static fn (string $message): Msg => new AdminDlnaActionDoneMsg($message),
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new AdminDlnaActionFailedMsg(ExceptionSentences::sentence($e, 'admin-dlna-screen')),
+            static fn (\Throwable $e): Msg => self::expiredOr(
+                $e,
+                new AdminDlnaActionFailedMsg(ExceptionSentences::sentence($e, 'admin-dlna-screen'))),
         ));
     }
 

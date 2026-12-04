@@ -9,7 +9,6 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
-use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Cast\CastClient;
 use Phlix\Console\Api\Dto\Cast\CastDevice;
 use Phlix\Console\Api\Dto\Cast\CastStatus;
@@ -26,7 +25,6 @@ use Phlix\Console\Msg\CastStartedMsg;
 use Phlix\Console\Msg\CastStatusLoadedMsg;
 use Phlix\Console\Msg\CastStatusTickMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
-use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\Clock;
@@ -85,6 +83,7 @@ final class CastScreen implements Breadcrumbed, Themed
     use ThemedScreen;
     use ResizesTo;
     use ResolvesUrls;
+    use TranslatesAuthErrors;
 
     private const MODE_DISCOVERING = 'discovering';
     private const MODE_PICKER = 'picker';
@@ -93,7 +92,6 @@ final class CastScreen implements Breadcrumbed, Themed
     /** Seconds between status polls while in Transport mode. */
     private const STATUS_INTERVAL = 2.5;
 
-    private const SESSION_EXPIRED_KEY = 'auth.session_expired';
 
     /**
      * The one rescan sentence, shared by the empty-list placeholder and the
@@ -392,9 +390,7 @@ final class CastScreen implements Breadcrumbed, Themed
 
         return Cmd::promise(static fn () => $promise->then(
             static fn (string $sessionId): Msg => new CastStartedMsg($device),
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new CastFailedMsg(ExceptionSentences::sentence($e, 'cast-screen')),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new CastFailedMsg(ExceptionSentences::sentence($e, 'cast-screen'))),
         ));
     }
 
@@ -497,9 +493,7 @@ final class CastScreen implements Breadcrumbed, Themed
     {
         return Cmd::promise(static fn () => $promise->then(
             static fn (string $state): Msg => new CastActionDoneMsg($state),
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new CastActionFailedMsg(ExceptionSentences::sentence($e, 'cast-screen')),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new CastActionFailedMsg(ExceptionSentences::sentence($e, 'cast-screen'))),
         ));
     }
 
@@ -526,9 +520,7 @@ final class CastScreen implements Breadcrumbed, Themed
         return Cmd::promise(fn (): PromiseInterface => $this->cast->status($device)->then(
             static fn (CastStatus $status): Msg => new CastStatusLoadedMsg($epoch, $status),
             // A failed status poll is best-effort — keep the last-known line, never crash.
-            static fn (\Throwable $e): ?Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : null,
+            static fn (\Throwable $e): ?Msg => self::expiredOrNull($e, null),
         ));
     }
 

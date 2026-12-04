@@ -16,7 +16,6 @@ use Phlix\Console\Api\Dto\Coerce;
 use Phlix\Console\I18n\ExceptionSentences;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\NavigateBackMsg;
-use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\StatsFailedMsg;
 use Phlix\Console\Msg\StatsLoadedMsg;
 use Phlix\Console\Ui\Bytes;
@@ -69,6 +68,7 @@ final class StatsScreen implements Model, Breadcrumbed, Themed
     use SubscriptionCapable;
     use ThemedScreen;
     use ResizesTo;
+    use TranslatesAuthErrors;
 
 
     /**
@@ -167,25 +167,23 @@ final class StatsScreen implements Model, Breadcrumbed, Themed
         return Cmd::promise(fn (): PromiseInterface => $this->doFetchCmd($generation));
     }
 
-    private const SESSION_EXPIRED_KEY = 'auth.session_expired';
 
     /** @return PromiseInterface<Msg|null> */
     private function doFetchCmd(int $generation): PromiseInterface
     {
         return $this->adminClient->statsOverview()
             ->then(static fn (array $stats): Msg => new StatsLoadedMsg($stats))
-            ->catch(fn (\Throwable $e): Msg => match (true) {
-                // 401 already arrives as the typed AuthError (ApiClient maps it);
-                // a 403 ApiError means the account lost admin rights mid-session
-                // — say so in the frame instead of a generic wire sentence
-                // [CU-021: review console__enduser #3].
-                $e instanceof AuthError => new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY)),
+            ->catch(fn (\Throwable $e): Msg => self::expiredOr($e, match (true) {
+                // [CU-021: review console__enduser #3] a 403 ApiError means the
+                // account lost admin rights mid-session — say so in the frame
+                // instead of a generic wire sentence (a 401 already arrives as
+                // the typed AuthError the choke point above intercepts).
                 $e instanceof ApiError && $e->statusCode === 403
                     => new StatsFailedMsg(Lang::t('stats.admin_required')),
                 default => new StatsFailedMsg(
                     ExceptionSentences::sentence($e, 'stats overview', Lang::t('stats.load_failed')),
                 ),
-            })
+            }))
             // Attribution [phlix-console-screens-048]: a response settling for
             // a superseded generation resolves to null, which the runner never
             // dispatches — the newest fetch armed always owns the frame, no

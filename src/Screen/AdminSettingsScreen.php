@@ -10,7 +10,6 @@ declare(strict_types=1);
 namespace Phlix\Console\Screen;
 
 use Phlix\Console\Api\Admin\AdminClient;
-use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\Admin\ServerSetting;
 use Phlix\Console\Api\Dto\Admin\ServerSettings;
 use Phlix\Console\I18n\ExceptionSentences;
@@ -20,7 +19,6 @@ use Phlix\Console\Msg\AdminSettingActionFailedMsg;
 use Phlix\Console\Msg\AdminSettingsFailedMsg;
 use Phlix\Console\Msg\AdminSettingsLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
-use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\Skeleton;
@@ -74,8 +72,8 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput,
     use ThemedScreen;
     use ResizesTo;
     use ShimmeringScreen;
+    use TranslatesAuthErrors;
 
-    private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const LOAD_FAILED = 'Could not load the settings.';
     private const HINT = '↑↓  select      e/⏎  edit      r  refresh      q/Esc  back';
     private const EDIT_HINT = '⏎  save      Esc  cancel';
@@ -117,9 +115,7 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput,
     {
         return Cmd::promise(fn () => $this->admin->serverSettings()->then(
             static fn (ServerSettings $settings): Msg => new AdminSettingsLoadedMsg($settings),
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new AdminSettingsFailedMsg(self::LOAD_FAILED),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminSettingsFailedMsg(self::LOAD_FAILED)),
         ));
     }
 
@@ -135,9 +131,9 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput,
     {
         return Cmd::promise(static fn () => $mutation()->then(
             static fn (string $message): Msg => new AdminSettingActionDoneMsg($message === '' ? 'Settings updated' : $message),
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new AdminSettingActionFailedMsg(ExceptionSentences::sentence($e, 'admin-settings-screen')),
+            static fn (\Throwable $e): Msg => self::expiredOr(
+                $e,
+                new AdminSettingActionFailedMsg(ExceptionSentences::sentence($e, 'admin-settings-screen'))),
         ));
     }
 

@@ -10,7 +10,6 @@ declare(strict_types=1);
 namespace Phlix\Console\Screen;
 
 use Phlix\Console\Api\Admin\AdminClient;
-use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\Admin\ConnectionStat;
 use Phlix\Console\Api\Dto\Admin\MetricBucket;
 use Phlix\Console\Api\Dto\Admin\MetricsSnapshot;
@@ -19,7 +18,6 @@ use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\AdminMetricsFailedMsg;
 use Phlix\Console\Msg\AdminMetricsLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
-use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\Panel;
 use SugarCraft\Core\Cmd;
@@ -54,8 +52,8 @@ final class AdminMetricsScreen implements Breadcrumbed, Themed
     use SubscriptionCapable;
     use ThemedScreen;
     use ResizesTo;
+    use TranslatesAuthErrors;
 
-    private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const LOAD_FAILED = 'Could not load the metrics.';
     private const HINT = 'r  refresh      q/Esc  back';
 
@@ -87,9 +85,7 @@ final class AdminMetricsScreen implements Breadcrumbed, Themed
     {
         return Cmd::promise(fn () => $this->admin->metricsSnapshot()->then(
             static fn (MetricsSnapshot $snapshot): Msg => new AdminMetricsLoadedMsg($snapshot, [], [], []),
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new AdminMetricsFailedMsg(self::LOAD_FAILED),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminMetricsFailedMsg(self::LOAD_FAILED)),
         ));
     }
 

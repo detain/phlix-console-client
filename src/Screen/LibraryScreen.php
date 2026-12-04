@@ -9,7 +9,6 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
-use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\LetterIndex;
 use Phlix\Console\Api\Dto\ShuffleResult;
 use Phlix\Console\Api\MediaQuery;
@@ -26,7 +25,6 @@ use Phlix\Console\Msg\MediaRangeLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\OpenDetailMsg;
 use Phlix\Console\Msg\SearchDebouncedMsg;
-use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShufflePlayDoneMsg;
 use Phlix\Console\Msg\ShufflePlayFailedMsg;
 use Phlix\Console\Msg\ShufflePlayMode;
@@ -68,10 +66,10 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
     use ShimmeringScreen;
     use PosterFetchPolicy;
     use ResolvesUrls;
+    use TranslatesAuthErrors;
 
     private const PAGE_LIMIT = 50;
     private const SEARCH_DEBOUNCE = 0.3;
-    private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const LOAD_MORE_FAILED = "Could not load more items.";
     private const LETTER_JUMP_NEEDS_ASCENDING_KEY = 'library.letter_needs_name_ascending';
     private const HINT = '↑↓←→  move      A–Z  jump      /  filter      c  clear      s  shuffle      R  refresh      Esc  back';
@@ -270,9 +268,9 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
                     $result,
                     ShufflePlayMode::fromWire($result->mode)
                 ),
-                static fn (\Throwable $e): Msg => $e instanceof AuthError
-                    ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                    : new ShufflePlayFailedMsg($mediaId, ExceptionSentences::sentence($e, 'library-screen')),
+                static fn (\Throwable $e): Msg => self::expiredOr(
+                    $e,
+                    new ShufflePlayFailedMsg($mediaId, ExceptionSentences::sentence($e, 'library-screen'))),
             ))];
         }
         // '/' opens the filter/sort bar; other letters (and # / digit) jump A–Z.
@@ -572,9 +570,7 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
 
         return Cmd::promise(fn () => $this->media->ensureRange($this->query, $start, $end)->then(
             static fn (MediaRange $range): Msg => new MediaRangeLoadedMsg($range, $generation),
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new LibraryFailedMsg(Lang::t('library.load_failed')),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new LibraryFailedMsg(Lang::t('library.load_failed'))),
         ));
     }
 

@@ -112,6 +112,7 @@ final class DetailScreen implements Breadcrumbed, Themed
     use ThemedScreen;
     use PosterFetchPolicy;
     use ResolvesUrls;
+    use TranslatesAuthErrors;
 
     private const HERO_WIDTH = 26;
     private const HERO_HEIGHT = 16;
@@ -119,7 +120,6 @@ final class DetailScreen implements Breadcrumbed, Themed
     /** Below this many columns the hero poster is dropped and the metadata column takes the full panel width. */
     private const NARROW_COLS = 55;
     private const PAGE_LIMIT = 50;
-    private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const PLAY_NOTICE_KEY = 'detail.play_notice';
     private const DOWNLOAD_BUSY_KEY = 'detail.download_busy';
     private const DOWNLOAD_PROGRESS_KEY = 'detail.download_progress';
@@ -764,9 +764,9 @@ final class DetailScreen implements Breadcrumbed, Themed
                     $result,
                     ShufflePlayMode::fromWire($result->mode)
                 ),
-                static fn (\Throwable $e): Msg => $e instanceof AuthError
-                    ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                    : new ShufflePlayFailedMsg($mediaId, ExceptionSentences::sentence($e, 'detail-screen')),
+                static fn (\Throwable $e): Msg => self::expiredOr(
+                    $e,
+                    new ShufflePlayFailedMsg($mediaId, ExceptionSentences::sentence($e, 'detail-screen'))),
             ))];
         }
         // Leaf: Cast → send the signed stream to a discovered device (mirrors `p`).
@@ -947,9 +947,9 @@ final class DetailScreen implements Breadcrumbed, Themed
                 static function (array $candidates) use ($mediaId): Msg {
                     return new SubtitleSearchLoadedMsg($mediaId, $candidates);
                 },
-                static fn (\Throwable $e): Msg => $e instanceof AuthError
-                    ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                    : new SubtitleSearchFailedMsg($mediaId, ExceptionSentences::sentence($e, 'detail-screen')),
+                static fn (\Throwable $e): Msg => self::expiredOr(
+                    $e,
+                    new SubtitleSearchFailedMsg($mediaId, ExceptionSentences::sentence($e, 'detail-screen'))),
             ))];
         }
         return null;
@@ -1014,9 +1014,9 @@ final class DetailScreen implements Breadcrumbed, Themed
                     $result,
                     ShufflePlayMode::fromWire($result->mode)
                 ),
-                static fn (\Throwable $e): Msg => $e instanceof AuthError
-                    ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                    : new ShufflePlayFailedMsg($mediaId, ExceptionSentences::sentence($e, 'detail-screen')),
+                static fn (\Throwable $e): Msg => self::expiredOr(
+                    $e,
+                    new ShufflePlayFailedMsg($mediaId, ExceptionSentences::sentence($e, 'detail-screen'))),
             ))];
         }
 
@@ -1073,7 +1073,7 @@ final class DetailScreen implements Breadcrumbed, Themed
     {
         return [$this, Cmd::promise(fn (): \React\Promise\PromiseInterface => $this->media->api()->getPlaylists()->then(
             static fn (array $playlists): Msg => new PlaylistChoicesLoadedMsg($playlists),
-            static fn (\Throwable $e): Msg => ShowToastMsg::error(Lang::t($e instanceof AuthError ? self::SESSION_EXPIRED_KEY : 'detail.playlist_load_failed')),
+            static fn (\Throwable $e): Msg => ShowToastMsg::error(self::expiredSentenceOr($e, 'detail.playlist_load_failed')),
         ))];
     }
 
@@ -1131,7 +1131,7 @@ final class DetailScreen implements Breadcrumbed, Themed
 
                             return ShowToastMsg::success(str_replace('{name}', $label, Lang::t('detail.added_to_playlist')));
                         },
-                        static fn (\Throwable $e): Msg => ShowToastMsg::error(Lang::t($e instanceof AuthError ? self::SESSION_EXPIRED_KEY : 'detail.add_to_playlist_failed')),
+                        static fn (\Throwable $e): Msg => ShowToastMsg::error(self::expiredSentenceOr($e, 'detail.add_to_playlist_failed')),
                     );
                 }),
             ];
@@ -1501,9 +1501,7 @@ final class DetailScreen implements Breadcrumbed, Themed
     {
         return Cmd::promise(fn () => $this->media->item($this->id)->then(
             static fn (MediaItem $item): Msg => new DetailLoadedMsg($item),
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new DetailFailedMsg(Lang::t('detail.load_failed')),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new DetailFailedMsg(Lang::t('detail.load_failed'))),
         ));
     }
 
@@ -1599,7 +1597,7 @@ final class DetailScreen implements Breadcrumbed, Themed
             },
             static fn (\Throwable $e): Msg => new SimilarFailedMsg(
                 $id,
-                $e instanceof AuthError ? Lang::t(self::SESSION_EXPIRED_KEY) : Lang::t('detail.similar_load_failed'),
+                self::expiredSentenceOr($e, 'detail.similar_load_failed'),
             ),
         ));
     }
@@ -1619,9 +1617,7 @@ final class DetailScreen implements Breadcrumbed, Themed
             },
             static fn (\Throwable $e): Msg => new MissingEpisodesFailedMsg(
                 $id,
-                $e instanceof AuthError
-                    ? Lang::t(self::SESSION_EXPIRED_KEY)
-                    : Lang::t('detail.missing_episodes_load_failed'),
+                self::expiredSentenceOr($e, 'detail.missing_episodes_load_failed'),
             ),
         ));
     }
@@ -1635,9 +1631,7 @@ final class DetailScreen implements Breadcrumbed, Themed
 
         return Cmd::promise(fn () => $this->media->ensureRange($query, $start, $end)->then(
             static fn (MediaRange $range): Msg => new ChildrenLoadedMsg($parentId, $range),
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new ChildrenFailedMsg($parentId, Lang::t('detail.children_load_failed')),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new ChildrenFailedMsg($parentId, Lang::t('detail.children_load_failed'))),
         ));
     }
 
@@ -2402,12 +2396,13 @@ final class DetailScreen implements Breadcrumbed, Themed
      */
     private function downloadTerminalMsg(string $mediaId, \Throwable $e): Msg
     {
-        if ($e instanceof AuthError) {
-            // The guard SessionExpiredCopyTest scans source for: every
-            // SessionExpiredMsg site must inline its Lang::t() translation.
+        if (self::isSessionExpired($e)) {
+            // The choke point sessionExpired() inlines exactly the Lang::t()
+            // translation SessionExpiredCopyTest scans every SessionExpiredMsg
+            // construction for.
             return new SequenceMsg([
-                Cmd::send(new DownloadFailedMsg($mediaId, Lang::t(self::SESSION_EXPIRED_KEY))),
-                Cmd::send(new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))),
+                Cmd::send(new DownloadFailedMsg($mediaId, self::expiredSentence())),
+                Cmd::send(self::sessionExpired()),
             ]);
         }
 

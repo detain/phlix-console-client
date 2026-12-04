@@ -9,7 +9,6 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
-use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\MediaItem;
 use Phlix\Console\I18n\ExceptionSentences;
 use Phlix\Console\I18n\Lang;
@@ -50,11 +49,11 @@ final class PlaylistsScreen implements Model, Teardownable, Breadcrumbed, Themed
     use SelectsPrevious;
     use WindowedList;
     use ComposesHintBars;
+    use TranslatesAuthErrors;
 
     private const HINT = 'q/Esc  back      ↑↓  navigate      ⏎  open      d  delete      n  new';
     /** Failed-load hint: names only keys the error state arms [CON-44]. */
     private const ERROR_HINT = 'r  retry      q/Esc  back';
-    private const SESSION_EXPIRED_KEY = 'auth.session_expired';
 
     /** @var list<MediaItem> */
     private array $items = [];
@@ -107,9 +106,7 @@ final class PlaylistsScreen implements Model, Teardownable, Breadcrumbed, Themed
                 return new PlaylistsLoadedMsg($items);
             },
             static function (\Throwable $e): PlaylistsFailedMsg|SessionExpiredMsg {
-                return $e instanceof AuthError
-                    ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                    : new PlaylistsFailedMsg(Lang::t('playlists.load_failed'));
+                return self::isSessionExpired($e) ? self::sessionExpired() : new PlaylistsFailedMsg(Lang::t('playlists.load_failed'));
             },
         );
     }
@@ -319,9 +316,7 @@ final class PlaylistsScreen implements Model, Teardownable, Breadcrumbed, Themed
                         return $reload();
                     },
                     static function (\Throwable $e): PlaylistsFailedMsg|SessionExpiredMsg {
-                        return $e instanceof AuthError
-                            ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                            : new PlaylistsFailedMsg(ExceptionSentences::composed(Lang::t('playlists.delete_failed'), $e, 'playlists'));
+                        return self::isSessionExpired($e) ? self::sessionExpired() : new PlaylistsFailedMsg(ExceptionSentences::composed(Lang::t('playlists.delete_failed'), $e, 'playlists'));
                     },
                 );
             }),
@@ -369,9 +364,7 @@ final class PlaylistsScreen implements Model, Teardownable, Breadcrumbed, Themed
                     return new CreateLibrariesLoadedMsg($rows);
                 },
                 static function (\Throwable $e): PlaylistCreateFailedMsg|SessionExpiredMsg {
-                    return $e instanceof AuthError
-                        ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                        : new PlaylistCreateFailedMsg(Lang::t('playlist.create_libraries_failed'), PlaylistCreateFailedMsg::STAGE_LIBRARIES);
+                    return self::isSessionExpired($e) ? self::sessionExpired() : new PlaylistCreateFailedMsg(Lang::t('playlist.create_libraries_failed'), PlaylistCreateFailedMsg::STAGE_LIBRARIES);
                 },
             )),
         ];
@@ -466,9 +459,7 @@ final class PlaylistsScreen implements Model, Teardownable, Breadcrumbed, Themed
                 return $this->api->createPlaylist($name, $libraryId)->then(
                     fn (): PlaylistCreatedMsg => new PlaylistCreatedMsg($name),
                     static function (\Throwable $e): PlaylistCreateFailedMsg|SessionExpiredMsg {
-                        return $e instanceof AuthError
-                            ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                            : new PlaylistCreateFailedMsg(Lang::t('playlist.create_failed'), PlaylistCreateFailedMsg::STAGE_CREATE);
+                        return self::isSessionExpired($e) ? self::sessionExpired() : new PlaylistCreateFailedMsg(Lang::t('playlist.create_failed'), PlaylistCreateFailedMsg::STAGE_CREATE);
                     },
                 );
             }),

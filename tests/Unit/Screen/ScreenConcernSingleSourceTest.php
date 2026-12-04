@@ -136,6 +136,23 @@ use RuntimeException;
  * carriers remain; the PENDING roster in GridSweepParityTest is empty and the
  * CARD_WIDTH literal lives in exactly one place. Music and the admin grid
  * carriers are separate follow-up consolidation lanes, not part of S-screens-17.
+ *
+ * S-screens-29 AuthError-translation choke point (measured rotation, this
+ * lane): 110 auth-reject arms across src/Screen/ + src/App.php collapsed onto
+ * TranslatesAuthErrors (expiredOr/expiredOrNull/expiredSentenceOr), deleting
+ * 44 per-screen SESSION_EXPIRED_KEY const copies. The arms themselves live in
+ * unnamed closures the walker skips, so only two named-method families changed
+ * bytes: PlaylistsScreen/CollectionsScreen armCreate/executeCreate — those two
+ * methods already carried identical auth arms at tip (each pair's reject
+ * closure is inline code, not a skipped anonymous fn), so the sweep rewrote
+ * the bodies in place and rotated both census hashes (armCreate
+ * 05376474e53a -> f128d393d79a, executeCreate 21ec42dcc884 -> d7a7572c7106,
+ * both still x2 — the pairs' byte-identity itself predates this lane).
+ * Re-pinned from this tree's measured red via the regen walker, never
+ * hand-edited. Named follow-up debt: the Playlists/Collections create-flow
+ * quartet is a genuine byte-identical duplicate family (standing at tip)
+ * begging a concern trait — owned by the next consolidation lane, not this
+ * fix.
  */
 final class ScreenConcernSingleSourceTest extends TestCase
 {
@@ -168,7 +185,7 @@ final class ScreenConcernSingleSourceTest extends TestCase
         '__construct:b26a51baffce' => 16,
         'afterGridChange:21343209dc0a' => 2,
         'albumsByIndex:4243b72bcb43' => 2,
-        'armCreate:05376474e53a' => 2,
+        'armCreate:f128d393d79a' => 2,
         'cancelPending:d8b7acf66da9' => 2,
         'closeEdit:3d3de328ffc8' => 2,
         'closeForm:d34a890eb71f' => 3,
@@ -181,7 +198,7 @@ final class ScreenConcernSingleSourceTest extends TestCase
         'editingKey:c8c0a39d4bcf' => 2,
         'entries:3e32494a5a8d' => 2,
         'error:3beed84b7ad0' => 41,
-        'executeCreate:21ec42dcc884' => 2,
+        'executeCreate:d7a7572c7106' => 2,
         'fetchAhead:fee10b3c9dfb' => 4,
         'formError:dec963054647' => 2,
         'grid:fb0b34ba4cae' => 5,

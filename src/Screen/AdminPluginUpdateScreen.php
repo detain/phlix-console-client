@@ -10,7 +10,6 @@ declare(strict_types=1);
 namespace Phlix\Console\Screen;
 
 use Phlix\Console\Api\Admin\AdminClient;
-use Phlix\Console\Api\AuthError;
 use Phlix\Console\I18n\ExceptionSentences;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\AdminPluginUpdateActionDoneMsg;
@@ -18,7 +17,6 @@ use Phlix\Console\Msg\AdminPluginUpdateActionFailedMsg;
 use Phlix\Console\Msg\AdminPluginUpdateFailedMsg;
 use Phlix\Console\Msg\AdminPluginUpdateLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
-use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\Skeleton;
@@ -61,8 +59,8 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
     use ThemedScreen;
     use ResizesTo;
     use ShimmeringScreen;
+    use TranslatesAuthErrors;
 
-    private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const LOAD_FAILED = 'Could not load the plugin updates.';
     private const HINT = 'a  toggle auto-update   c  set channel   u  apply updates   r  refresh   Esc  back';
     // A rejected word names the expected token, not the instruction repeated
@@ -122,9 +120,7 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
 
                     return new AdminPluginUpdateLoadedMsg($channel, $autoUpdate, $updates);
                 },
-                static fn (\Throwable $e): Msg => $e instanceof AuthError
-                    ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                    : new AdminPluginUpdateFailedMsg(self::LOAD_FAILED),
+                static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminPluginUpdateFailedMsg(self::LOAD_FAILED)),
             );
         });
     }
@@ -294,12 +290,12 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
                 // [review phlix-console-admin-030] server prose rides first; the
                 // curated sentence carries the action only when it is silent.
                 fn (string $server): Msg => new AdminPluginUpdateActionDoneMsg($server !== '' ? $server : 'Plugin updates applied'),
-                static fn (\Throwable $e): Msg => $e instanceof AuthError
-                    ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
+                static fn (\Throwable $e): Msg => self::expiredOr(
+                    $e,
                     // [review phlix-console-admin-030] verb+object context: the
                     // shared bare 'Failed' could not tell this action from the
                     // auto-update toggle or the channel switch.
-                    : new AdminPluginUpdateActionFailedMsg(ExceptionSentences::composed('Plugin updates apply failed', $e, 'admin-plugin-update')),
+                    new AdminPluginUpdateActionFailedMsg(ExceptionSentences::composed('Plugin updates apply failed', $e, 'admin-plugin-update'))),
             );
         });
     }
@@ -314,10 +310,10 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
                 fn (string $server): Msg => new AdminPluginUpdateActionDoneMsg(
                     $server !== '' ? $server : 'Auto-update ' . (!$autoUpdate ? 'enabled' : 'disabled'),
                 ),
-                static fn (\Throwable $e): Msg => $e instanceof AuthError
-                    ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
+                static fn (\Throwable $e): Msg => self::expiredOr(
+                    $e,
                     // [review phlix-console-admin-030] verb+object context (was bare 'Failed').
-                    : new AdminPluginUpdateActionFailedMsg(ExceptionSentences::composed('Auto-update toggle failed', $e, 'admin-plugin-update')),
+                    new AdminPluginUpdateActionFailedMsg(ExceptionSentences::composed('Auto-update toggle failed', $e, 'admin-plugin-update'))),
             );
         });
     }
@@ -328,11 +324,11 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
             return $this->admin->setPluginCatalogChannel($channel)->then(
                 // [review phlix-console-admin-030] server prose first, curated derivation on silence.
                 fn (string $server): Msg => new AdminPluginUpdateActionDoneMsg($server !== '' ? $server : 'Channel set to ' . $channel),
-                static fn (\Throwable $e): Msg => $e instanceof AuthError
-                    ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
+                static fn (\Throwable $e): Msg => self::expiredOr(
+                    $e,
                     // [review phlix-console-admin-030] per-action verb+object context, like the
                     // estate's 'Delete failed'/'Merge failed' voice — not a bare 'Failed'.
-                    : new AdminPluginUpdateActionFailedMsg(ExceptionSentences::composed('Update channel set failed', $e, 'admin-plugin-update')),
+                    new AdminPluginUpdateActionFailedMsg(ExceptionSentences::composed('Update channel set failed', $e, 'admin-plugin-update'))),
             );
         });
     }

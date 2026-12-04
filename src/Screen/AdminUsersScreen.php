@@ -10,7 +10,6 @@ declare(strict_types=1);
 namespace Phlix\Console\Screen;
 
 use Phlix\Console\Api\Admin\AdminClient;
-use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\Admin\AdminUser;
 use Phlix\Console\I18n\ExceptionSentences;
 use Phlix\Console\I18n\Lang;
@@ -20,7 +19,6 @@ use Phlix\Console\Msg\AdminUsersFailedMsg;
 use Phlix\Console\Msg\AdminUsersLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\OpenAdminUserProfilesMsg;
-use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\Skeleton;
@@ -79,8 +77,8 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
     use ThemedScreen;
     use ShimmeringScreen;
     use ResizesTo;
+    use TranslatesAuthErrors;
 
-    private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const LOAD_FAILED = 'Could not load the users.';
     private const HINT = 'c  create      E  edit      P  profiles      f  filter      a  approve      d  disable      x  delete      j  reject      m  admin      p  reset-pw      r  refresh      Esc  back';
     private const FORM_HINT = 'Tab/↑↓  field      ⏎  save      Esc  cancel';
@@ -168,9 +166,7 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
         return Cmd::promise(fn () => $this->admin->users($status)->then(
             /** @param list<AdminUser> $users */
             static fn (array $users): Msg => new AdminUsersLoadedMsg($users),
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new AdminUsersFailedMsg(self::LOAD_FAILED),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminUsersFailedMsg(self::LOAD_FAILED)),
         ));
     }
 
@@ -206,9 +202,9 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
 
                 return new AdminUserActionDoneMsg($sentence);
             },
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new AdminUserActionFailedMsg(ExceptionSentences::sentence($e, 'admin-users-screen')),
+            static fn (\Throwable $e): Msg => self::expiredOr(
+                $e,
+                new AdminUserActionFailedMsg(ExceptionSentences::sentence($e, 'admin-users-screen'))),
         ));
     }
 
@@ -323,9 +319,9 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
     {
         return Cmd::promise(static fn () => $promise->then(
             static fn (string $message): Msg => new AdminUserActionDoneMsg($message === '' ? $fallback : $message),
-            static fn (\Throwable $e): Msg => $e instanceof AuthError
-                ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new AdminUserActionFailedMsg(ExceptionSentences::sentence($e, 'admin-users-screen')),
+            static fn (\Throwable $e): Msg => self::expiredOr(
+                $e,
+                new AdminUserActionFailedMsg(ExceptionSentences::sentence($e, 'admin-users-screen'))),
         ));
     }
 
