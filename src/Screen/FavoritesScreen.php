@@ -49,7 +49,6 @@ final class FavoritesScreen implements Model, Teardownable, Breadcrumbed, Themed
     use WindowedList;
 
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
-    private const LOAD_FAILED = 'Could not load the favorites.';
 
     /** @var list<MediaItem> */
     private array $items = [];
@@ -75,7 +74,7 @@ final class FavoritesScreen implements Model, Teardownable, Breadcrumbed, Themed
             static function (\Throwable $e): FavoritesFailedMsg|SessionExpiredMsg {
                 return $e instanceof AuthError
                     ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                    : new FavoritesFailedMsg(self::LOAD_FAILED);
+                    : new FavoritesFailedMsg(Lang::t('favorites.load_failed'));
             },
         ));
     }
@@ -114,7 +113,7 @@ final class FavoritesScreen implements Model, Teardownable, Breadcrumbed, Themed
     public function view(): string
     {
         return Chrome::frame(
-            'Favorites',
+            Lang::t('palette.favorites'),
             $this->body(),
             $this->error !== null ? Lang::t('favorites.error_hint') : Lang::t('favorites.hint'),
             $this->cols,
@@ -131,7 +130,7 @@ final class FavoritesScreen implements Model, Teardownable, Breadcrumbed, Themed
 
     public function crumbLabel(): string
     {
-        return 'Favorites';
+        return Lang::t('palette.favorites');
     }
 
     /** @return array{self, ?\Closure} */

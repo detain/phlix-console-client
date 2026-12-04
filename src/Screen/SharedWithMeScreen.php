@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
+use Phlix\Console\I18n\Lang;
 use Phlix\Console\Api\Dto\Coerce;
 use Phlix\Console\Api\Hub\HubClient;
 use Phlix\Console\I18n\ExceptionSentences;
@@ -64,9 +65,6 @@ final class SharedWithMeScreen implements Model, Breadcrumbed, Themed, Loadable,
     use SelectsPrevious;
     use HubListWindow;
 
-    private const HINT = 'q/Esc  back      ↑↓  navigate      a  accept      r  reject';
-    /** Failed-load hint: names only keys the error state arms [CON-44]. */
-    private const ERROR_HINT = 'r  retry      q/Esc  back';
 
     /** @var list<array<string, mixed>> */
     private array $items = [];
@@ -145,9 +143,9 @@ final class SharedWithMeScreen implements Model, Breadcrumbed, Themed, Loadable,
     public function view(): string
     {
         return Chrome::frame(
-            'Shared With Me',
+            Lang::t('palette.shared_with_me'),
             $this->body(),
-            $this->error !== null ? self::ERROR_HINT : self::HINT,
+            $this->error !== null ? Lang::t('shared_with_me.error_hint') : Lang::t('shared_with_me.hint'),
             $this->cols,
             $this->rows,
             $this->crumbs,
@@ -157,7 +155,7 @@ final class SharedWithMeScreen implements Model, Breadcrumbed, Themed, Loadable,
 
     public function crumbLabel(): string
     {
-        return 'Shared With Me';
+        return Lang::t('palette.shared_with_me');
     }
 
     /** @param list<string> $trail */
@@ -284,7 +282,7 @@ final class SharedWithMeScreen implements Model, Breadcrumbed, Themed, Loadable,
 
         if ($this->items === []) {
             return "\n\n  Nothing is waiting for you here.\n"
-                . '  When another hub offers you a library, it lands here to accept or reject.';
+                . Lang::t('shared_with_me.empty_notice');
         }
 
         // [S-screens-34/phlix-console-screens-029] Windowed, memoized body:
@@ -331,9 +329,9 @@ final class SharedWithMeScreen implements Model, Breadcrumbed, Themed, Loadable,
     private function actionSentence(string $action): string
     {
         return match ($action) {
-            'accepted' => 'Share accepted',
-            'rejected' => 'Share rejected',
-            default => 'Done',
+            'accepted' => Lang::t('shared_with_me.accepted'),
+            'rejected' => Lang::t('shared_with_me.rejected'),
+            default => Lang::t('shared_with_me.done'),
         };
     }
 

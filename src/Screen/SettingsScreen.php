@@ -118,11 +118,11 @@ final class SettingsScreen implements Model, Themed, HostsTextInput
     {
         return Form::new(
             Select::new('theme')
-                ->withTitle('Theme')
+                ->withTitle(Lang::t('settings.theme_label'))
                 ->withOptions(...array_map(static fn (Theme $t): string => $t->name, Theme::all()))
                 ->withSelected($currentTheme),
             Input::new('slideshow')
-                ->withTitle('Photo slideshow interval (seconds)')
+                ->withTitle(Lang::t('settings.slideshow_label'))
                 ->withValue((string) $currentInterval),
         );
     }
@@ -261,7 +261,7 @@ final class SettingsScreen implements Model, Themed, HostsTextInput
                 $fresh = self::buildForm($displayTheme, $this->currentInterval);
 
                 return [
-                    new self($fresh, $displayTheme, $this->currentInterval, $this->authStore, $this->config, 'Enter a slideshow interval between 1 and 300 seconds.', $this->cols, $this->rows, $this->playbackPrefs, $this->api, $themeId),
+                    new self($fresh, $displayTheme, $this->currentInterval, $this->authStore, $this->config, Lang::t('settings.slideshow_invalid'), $this->cols, $this->rows, $this->playbackPrefs, $this->api, $themeId),
                     $fresh->init(),
                 ];
             }

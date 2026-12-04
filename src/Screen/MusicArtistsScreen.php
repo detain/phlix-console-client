@@ -46,7 +46,6 @@ final class MusicArtistsScreen implements Breadcrumbed, Themed
     use ResizesTo;
 
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
-    private const HINT = '↑↓  artists      ⏎  open      q/Esc  back';
     // Fixed columns; the flex Artist column fills whatever is left.
     private const ALBUMS_WIDTH = 8;
     private const PAGE_LIMIT = 100;
@@ -111,7 +110,7 @@ final class MusicArtistsScreen implements Breadcrumbed, Themed
 
     public function view(): string
     {
-        return Chrome::frame('Music Artists', $this->body(), $this->hint(), $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame(Lang::t('palette.music_artists'), $this->body(), $this->hint(), $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     /** The M-CONSOLE-75 position tail, on the width-managed hint line (as in MusicScreen). */
@@ -119,7 +118,7 @@ final class MusicArtistsScreen implements Breadcrumbed, Themed
     {
         $count = $this->total > 0 ? $this->total : count($this->artists);
 
-        return self::HINT . Table::positionIndicator($count, $this->selected);
+        return Lang::t('music_artists.hint') . Table::positionIndicator($count, $this->selected);
     }
 
     // ---- input ---------------------------------------------------------
@@ -268,8 +267,8 @@ final class MusicArtistsScreen implements Breadcrumbed, Themed
         $relativeSelected = $this->selected - $start;
 
         return Table::render([
-            ['title' => 'Artist', 'width' => 0],
-            ['title' => 'Albums', 'width' => self::ALBUMS_WIDTH, 'align' => 'right'],
+            ['title' => Lang::t('music.col_artist'), 'width' => 0],
+            ['title' => Lang::t('music_artists.col_albums'), 'width' => self::ALBUMS_WIDTH, 'align' => 'right'],
         ], $rows, $relativeSelected, $this->cols - 4, $vRows);
     }
 
@@ -303,7 +302,7 @@ final class MusicArtistsScreen implements Breadcrumbed, Themed
 
     public function crumbLabel(): string
     {
-        return 'Artists';
+        return Lang::t('music_artists.artists');
     }
 
     public function withCrumbs(array $trail): static

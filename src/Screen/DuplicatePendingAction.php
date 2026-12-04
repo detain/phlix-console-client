@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
+use Phlix\Console\I18n\Lang;
 use Phlix\Console\Ui\DisplayCells;
 use SugarCraft\Style\Style;
 
@@ -60,8 +61,8 @@ final readonly class DuplicatePendingAction
     public function prompt(): string
     {
         $count = count($this->duplicateIds);
-        $item = $this->primaryName === '' ? 'this item' : "'{$this->primaryName}'";
-        $label = $count === 1 ? '1 item' : "{$count} items";
+        $item = $this->primaryName === '' ? Lang::t('pending.this_item') : "'{$this->primaryName}'";
+        $label = $count === 1 ? Lang::t('pending.item_one') : Lang::t('library.items_many', ['count' => $count]);
 
         // The word is a single-quoted literal wrapped in the family's bold
         // style [review phlix-console-admin-054]; the CU-030 quoting law is

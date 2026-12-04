@@ -75,7 +75,6 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
     private const LOAD_MORE_FAILED = "Could not load more items.";
     private const LETTER_JUMP_NEEDS_ASCENDING_KEY = 'library.letter_needs_name_ascending';
     private const HINT = '↑↓←→  move      A–Z  jump      /  filter      c  clear      s  shuffle      R  refresh      Esc  back';
-    private const FILTER_HINT = 'type to search      Tab  field      ←→  change      c  clear      Esc  done';
 
     private MediaQuery $query;
     private PosterGrid $grid;
@@ -196,7 +195,7 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
             // until the first window (and the A–Z index) arrives.
             $body = Lang::t('detail.loading') . "\n\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 2), $this->shimmerPhase(), $this->theme());
 
-            return Chrome::frame($this->name, $body, $this->filtering ? self::FILTER_HINT : self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+            return Chrome::frame($this->name, $body, $this->filtering ? Lang::t('search.filter_hint') : self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
         $total = $this->grid->total();
@@ -209,7 +208,7 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
                 . '   ·   ' . ($this->grid->cursorIndex() + 1) . '/' . $total;
         }
         if ($this->hasActiveFilters()) {
-            $header .= '   (filtered)';
+            $header .= Lang::t('library.filtered_suffix');
         }
 
         // Second line: the filter bar when filtering, else the A–Z rail.
@@ -230,7 +229,7 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
             ? $header . "\n" . $secondLine . "\n" . $this->grid->render(true)
             : $header . "\n\n" . $this->grid->render(true);
 
-        return Chrome::frame($this->name, $body, $this->filtering ? self::FILTER_HINT : self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame($this->name, $body, $this->filtering ? Lang::t('search.filter_hint') : self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     // ---- input ---------------------------------------------------------
@@ -575,7 +574,7 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
             static fn (MediaRange $range): Msg => new MediaRangeLoadedMsg($range, $generation),
             static fn (\Throwable $e): Msg => $e instanceof AuthError
                 ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new LibraryFailedMsg('Could not load this library.'),
+                : new LibraryFailedMsg(Lang::t('library.load_failed')),
         ));
     }
 

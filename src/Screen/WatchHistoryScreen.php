@@ -52,7 +52,6 @@ final class WatchHistoryScreen implements Model, Teardownable, Breadcrumbed, The
     use WindowedList;
 
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
-    private const LOAD_FAILED = 'Could not load the watch history.';
 
     /** @var list<RecentlyWatchedItem> */
     private array $items = [];
@@ -89,7 +88,7 @@ final class WatchHistoryScreen implements Model, Teardownable, Breadcrumbed, The
             static function (\Throwable $e): WatchHistoryFailedMsg|SessionExpiredMsg {
                 return $e instanceof AuthError
                     ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                    : new WatchHistoryFailedMsg(self::LOAD_FAILED);
+                    : new WatchHistoryFailedMsg(Lang::t('history.load_failed'));
             },
         );
     }
@@ -136,7 +135,7 @@ final class WatchHistoryScreen implements Model, Teardownable, Breadcrumbed, The
     public function view(): string
     {
         return Chrome::frame(
-            'Recently Watched',
+            Lang::t('history.recently_watched'),
             $this->body(),
             $this->error !== null ? Lang::t('history.error_hint') : Lang::t('history.hint'),
             $this->cols,
@@ -153,7 +152,7 @@ final class WatchHistoryScreen implements Model, Teardownable, Breadcrumbed, The
 
     public function crumbLabel(): string
     {
-        return 'History';
+        return Lang::t('history.frame_title');
     }
 
     /** @return array{self, ?\Closure} */

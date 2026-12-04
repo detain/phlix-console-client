@@ -95,13 +95,12 @@ final class CastScreen implements Breadcrumbed, Themed
 
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
 
-    private const PICKER_HINT = '↑↓  select      ⏎  cast      r  rescan      q/Esc  back';
     /**
      * The one rescan sentence, shared by the empty-list placeholder and the
      * error state so both arms carry identical voice [review console__writer
      * #12 / CU-040].
      */
-    private const RESCAN_PROMPT = 'Press r to rescan.';
+    public const RESCAN_PROMPT = 'Press r to rescan.';
 
     private string $mode = self::MODE_DISCOVERING;
 
@@ -197,7 +196,7 @@ final class CastScreen implements Breadcrumbed, Themed
 
     public function view(): string
     {
-        return Chrome::frame('Cast', $this->body(), $this->hint(), $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame(Lang::t('cast.title'), $this->body(), $this->hint(), $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     // ---- input ---------------------------------------------------------
@@ -298,7 +297,7 @@ final class CastScreen implements Breadcrumbed, Themed
                     ExceptionSentences::sentence(
                         $e,
                         'cast-screen',
-                        'Cast discovery failed — no cast backend answered.',
+                        Lang::t('cast.discovery_failed'),
                     ),
                 ),
             );
@@ -348,7 +347,7 @@ final class CastScreen implements Breadcrumbed, Themed
         // (AirPlay audio targets) is refused locally — no lock, no POST, a toast.
         // Unknown capability (null) still casts; only false blocks.
         if ($device->refusesVideo()) {
-            return [$this, Cmd::send(new CastFailedMsg('That device does not support video playback.'))];
+            return [$this, Cmd::send(new CastFailedMsg(Lang::t('cast.device_no_video')))];
         }
 
         $next = clone $this;
@@ -367,12 +366,12 @@ final class CastScreen implements Breadcrumbed, Themed
             // [S-playback-29 / playback-048] an empty source is not castable at
             // all — the old gate only fired on the foreign-host arm, so the
             // console POSTed media_url:'' and let the device sort it out.
-            return Cmd::send(new CastFailedMsg('This item has no streamable source to cast.'));
+            return Cmd::send(new CastFailedMsg(Lang::t('cast.no_streamable_source')));
         }
 
         $mediaUrl = $this->resolveMediaUrl($rawStream);
         if ($mediaUrl === '') {
-            return Cmd::send(new CastFailedMsg('The cast source points outside your configured server.'));
+            return Cmd::send(new CastFailedMsg(Lang::t('cast.foreign_source')));
         }
 
         // [S-playback-29 / playback-023] announce the container the item really
@@ -638,10 +637,10 @@ final class CastScreen implements Breadcrumbed, Themed
             return "\n  Searching for devices…";
         }
         if ($this->error !== null) {
-            return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  " . self::RESCAN_PROMPT;
+            return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  " . Lang::t('cast.rescan_prompt');
         }
         if ($this->devices === []) {
-            return "\n  No cast devices found on the network.\n\n  " . self::RESCAN_PROMPT;
+            return "\n  No cast devices found on the network.\n\n  " . Lang::t('cast.rescan_prompt');
         }
 
         return "\n" . $this->castingLine() . "\n" . $this->deviceTable();
@@ -649,7 +648,7 @@ final class CastScreen implements Breadcrumbed, Themed
 
     private function castingLine(): string
     {
-        return '  Cast "' . $this->item->name . '" to:' . Table::positionIndicator(count($this->devices), $this->selected);
+        return Lang::t('cast.launch_prompt', ['name' => $this->item->name]) . Table::positionIndicator(count($this->devices), $this->selected);
     }
 
     private function deviceTable(): string
@@ -660,10 +659,10 @@ final class CastScreen implements Breadcrumbed, Themed
             // silently, and Enter can re-enter it [phlix-console-playback-035].
             $name = $device->name === '' ? '(unnamed)' : $device->name;
             if ($this->isLive($device)) {
-                $name .= '  · live';
+                $name .= Lang::t('cast.badge_live');
             }
             if ($device->refusesVideo()) {
-                $name .= '  · no video';
+                $name .= Lang::t('cast.badge_no_video');
             }
             $rows[] = [
                 $name,
@@ -673,9 +672,9 @@ final class CastScreen implements Breadcrumbed, Themed
         }
 
         return Table::render([
-            ['title' => 'Device', 'width' => 0],
-            ['title' => 'Type', 'width' => 14],
-            ['title' => 'Detail', 'width' => 28],
+            ['title' => Lang::t('cast.col_device'), 'width' => 0],
+            ['title' => Lang::t('cast.col_type'), 'width' => 14],
+            ['title' => Lang::t('cast.col_detail'), 'width' => 28],
         ], $rows, $this->selected, $this->cols - 4, $this->viewportRows());
     }
 
@@ -683,7 +682,7 @@ final class CastScreen implements Breadcrumbed, Themed
     {
         $glyph = $this->paused ? '⏸' : '▶';
         $state = $this->state !== null && $this->state !== '' ? $this->state : ($this->paused ? 'paused' : 'playing');
-        $header = sprintf('  Casting to %s', $device->label());
+        $header = Lang::t('cast.casting_to', ['device' => $device->label()]);
         $now = sprintf('  %s %s · %s', $glyph, $this->item->name, $state);
 
         return "\n" . $header . "\n\n" . $now . "\n  " . $this->clockLine();
@@ -717,7 +716,7 @@ final class CastScreen implements Breadcrumbed, Themed
             return $this->transportHint();
         }
 
-        return self::PICKER_HINT;
+        return Lang::t('cast.picker_hint');
     }
 
     private function transportHint(): string
@@ -763,7 +762,7 @@ final class CastScreen implements Breadcrumbed, Themed
 
     public function crumbLabel(): string
     {
-        return 'Cast';
+        return Lang::t('cast.title');
     }
 
     public function withCrumbs(array $trail): static

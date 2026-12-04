@@ -56,8 +56,6 @@ final class CollectionsScreen implements Model, Teardownable, Breadcrumbed, Them
     /** Failed-load hint: names only keys the error state arms [CON-44]; both back keys are armed there [S-screens-21]. */
     private const ERROR_HINT = 'r  retry      q/Esc  back';
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
-    private const LOAD_FAILED = 'Could not load the collections.';
-    private const DELETE_CONFIRM_CANCELLED = 'Delete cancelled.';
 
     /** @var list<MediaItem> */
     private array $items = [];
@@ -102,7 +100,7 @@ final class CollectionsScreen implements Model, Teardownable, Breadcrumbed, Them
                 foreach ($collections as $collection) {
                     $items[] = MediaItem::fromArray([
                         'id' => $collection['id'],
-                        'name' => $collection['name'] ?: 'Unnamed Collection',
+                        'name' => $collection['name'] ?: Lang::t('collections.unnamed_collection'),
                         'type' => 'collection',
                     ]);
                 }
@@ -112,7 +110,7 @@ final class CollectionsScreen implements Model, Teardownable, Breadcrumbed, Them
             static function (\Throwable $e): CollectionsFailedMsg|SessionExpiredMsg {
                 return $e instanceof AuthError
                     ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                    : new CollectionsFailedMsg(self::LOAD_FAILED);
+                    : new CollectionsFailedMsg(Lang::t('collections.load_failed'));
             },
         );
     }
@@ -190,7 +188,7 @@ final class CollectionsScreen implements Model, Teardownable, Breadcrumbed, Them
     public function view(): string
     {
         return Chrome::frame(
-            'Collections',
+            Lang::t('palette.collections'),
             $this->body(),
             $this->hintBar(),
             $this->cols,
@@ -275,7 +273,7 @@ final class CollectionsScreen implements Model, Teardownable, Breadcrumbed, Them
 
         // Escape cancels the pending delete
         if ($msg->type === KeyType::Escape) {
-            return [$this->withPendingDelete(null), Cmd::send(ShowToastMsg::info(self::DELETE_CONFIRM_CANCELLED))];
+            return [$this->withPendingDelete(null), Cmd::send(ShowToastMsg::info(Lang::t('collections.delete_cancelled')))];
         }
 
         // Accumulate typed characters for typed "delete" confirmation.
@@ -328,7 +326,7 @@ final class CollectionsScreen implements Model, Teardownable, Breadcrumbed, Them
                         return $e instanceof AuthError
                             ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
                             : new CollectionsFailedMsg(
-                                ExceptionSentences::composed('Delete failed', $e, 'collections')
+                                ExceptionSentences::composed(Lang::t('collections.delete_failed'), $e, 'collections')
                             );
                     },
                 );
@@ -584,7 +582,7 @@ final class CollectionsScreen implements Model, Teardownable, Breadcrumbed, Them
 
     private function renderItem(MediaItem $item): string
     {
-        $name = Width::truncate($item->name ?: 'Unnamed', $this->cols - 4);
+        $name = Width::truncate($item->name ?: Lang::t('collections.unnamed'), $this->cols - 4);
 
         return "{$name}";
     }
@@ -622,7 +620,7 @@ final class CollectionsScreen implements Model, Teardownable, Breadcrumbed, Them
 
     public function crumbLabel(): string
     {
-        return 'Collections';
+        return Lang::t('palette.collections');
     }
 
     /** @return list<MediaItem> */

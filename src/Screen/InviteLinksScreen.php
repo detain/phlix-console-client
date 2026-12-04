@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
+use Phlix\Console\I18n\Lang;
 use Phlix\Console\Api\Dto\Coerce;
 use Phlix\Console\Api\Hub\HubClient;
 use Phlix\Console\I18n\ExceptionSentences;
@@ -81,7 +82,6 @@ final class InviteLinksScreen implements Model, Breadcrumbed, Themed, Loadable, 
      * 6 characters, the donor {@see PlaylistPendingAction} typing cap.
      */
     private const REVOKE_CONFIRM_WORD = 'revoke';
-    private const REVOKE_CONFIRM_CANCELLED = 'Revoke cancelled.';
 
     /** @var list<array<string, mixed>> */
     private array $items = [];
@@ -162,7 +162,7 @@ final class InviteLinksScreen implements Model, Breadcrumbed, Themed, Loadable, 
             return [
                 $this->pending(),
                 Cmd::batch(
-                    Cmd::send(ShowToastMsg::success('Invite link created')),
+                    Cmd::send(ShowToastMsg::success(Lang::t('invite_links.created'))),
                     $this->fetchCmd(),
                 ),
             ];
@@ -172,7 +172,7 @@ final class InviteLinksScreen implements Model, Breadcrumbed, Themed, Loadable, 
             return [
                 $this->pending(),
                 Cmd::batch(
-                    Cmd::send(ShowToastMsg::info('Invite link revoked.')),
+                    Cmd::send(ShowToastMsg::info(Lang::t('invite_links.revoked'))),
                     $this->fetchCmd(),
                 ),
             ];
@@ -184,7 +184,7 @@ final class InviteLinksScreen implements Model, Breadcrumbed, Themed, Loadable, 
     public function view(): string
     {
         return Chrome::frame(
-            'Invite Links',
+            Lang::t('palette.invite_links'),
             $this->body(),
             $this->hintBar(),
             $this->cols,
@@ -228,7 +228,7 @@ final class InviteLinksScreen implements Model, Breadcrumbed, Themed, Loadable, 
 
     public function crumbLabel(): string
     {
-        return 'Invite Links';
+        return Lang::t('palette.invite_links');
     }
 
     /** @param list<string> $trail */
@@ -359,21 +359,20 @@ final class InviteLinksScreen implements Model, Breadcrumbed, Themed, Loadable, 
     {
         if ($servers === []) {
             return resolve(new InviteLinksFailedMsg(
-                'This hub has no servers registered — pair a server before creating an invite.',
+                Lang::t('invite_links.no_servers_pair'),
             ));
         }
 
         if (count($servers) > 1) {
             return resolve(new InviteLinksFailedMsg(
-                'This hub hosts ' . count($servers) . ' servers; the console creates invites only for '
-                . 'a single-server hub — mint it from the web portal instead.',
+                Lang::t('invite_links.multi_server_hub', ['count' => count($servers)]),
             ));
         }
 
         $serverId = Coerce::str($servers[0]['serverId'] ?? '');
         if ($serverId === '') {
             return resolve(new InviteLinksFailedMsg(
-                'The hub server row carries no serverId — cannot create an invite.',
+                Lang::t('invite_links.no_server_id'),
             ));
         }
 
@@ -428,7 +427,7 @@ final class InviteLinksScreen implements Model, Breadcrumbed, Themed, Loadable, 
     private function handleRevokeConfirmKey(KeyMsg $msg): array
     {
         if ($msg->type === KeyType::Escape) {
-            return [$this->withPendingRevoke(null, ''), Cmd::send(ShowToastMsg::info(self::REVOKE_CONFIRM_CANCELLED))];
+            return [$this->withPendingRevoke(null, ''), Cmd::send(ShowToastMsg::info(Lang::t('invite_links.revoke_cancelled')))];
         }
 
         if ($msg->type !== KeyType::Char || $msg->rune === '' || $msg->ctrl || $msg->alt) {
@@ -499,7 +498,7 @@ final class InviteLinksScreen implements Model, Breadcrumbed, Themed, Loadable, 
 
         if ($this->items === []) {
             return "\n\n  No invite links yet.\n"
-                . '  Press c to create one — anyone with its URL can join the shared library.';
+                . Lang::t('invite_links.empty_notice');
         }
 
         $lines = $this->windowedRowLines($this->pendingRevoke === null ? 2 : 5);

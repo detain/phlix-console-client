@@ -9,6 +9,8 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
+use Phlix\Console\I18n\Lang;
+
 /**
  * The five tabbed sections of {@see AdminLiveTvScreen}, in display (tab) order.
  * The backing string value keys the screen's per-section loading / error /
@@ -26,11 +28,11 @@ enum LiveTvSection: string
     public function label(): string
     {
         return match ($this) {
-            self::Tuners => 'Tuners',
-            self::Channels => 'Channels',
-            self::Guide => 'Guide',
-            self::Recordings => 'Recordings',
-            self::Rules => 'Series Rules',
+            self::Tuners => Lang::t('livetv.section_tuners'),
+            self::Channels => Lang::t('livetv.section_channels'),
+            self::Guide => Lang::t('livetv.section_guide'),
+            self::Recordings => Lang::t('livetv.section_recordings'),
+            self::Rules => Lang::t('livetv.section_series_rules'),
         };
     }
 }

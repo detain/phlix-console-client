@@ -68,9 +68,9 @@ final class RegisterScreen implements Model, Themed, CapturesSlash, TakesModifie
         $width = self::inputWidth($cols);
 
         return Form::new(
-            Input::new('username')->withTitle('Username')->withWidth($width)->required(),
-            Input::new('email')->withTitle('Email')->withWidth($width)->required(),
-            Input::new('password')->withTitle('Password')->withPassword()->withWidth($width)->required(),
+            Input::new('username')->withTitle(Lang::t('auth.field_username'))->withWidth($width)->required(),
+            Input::new('email')->withTitle(Lang::t('auth.field_email'))->withWidth($width)->required(),
+            Input::new('password')->withTitle(Lang::t('auth.field_password'))->withPassword()->withWidth($width)->required(),
         );
     }
 

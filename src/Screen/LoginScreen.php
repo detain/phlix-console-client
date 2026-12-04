@@ -70,7 +70,7 @@ final class LoginScreen implements Model, Themed, CapturesSlash, TakesModifierCh
     private static function buildForm(int $cols, string $prefillUsername = ''): Form
     {
         $width    = self::inputWidth($cols);
-        $username = Input::new('username')->withTitle('Username')->withWidth($width);
+        $username = Input::new('username')->withTitle(Lang::t('auth.field_username'))->withWidth($width);
         if ($prefillUsername !== '') {
             // [review console m49] a failed sign-in must not make the user
             // retype the part they got right — the username is not secret.
@@ -79,7 +79,7 @@ final class LoginScreen implements Model, Themed, CapturesSlash, TakesModifierCh
 
         return Form::new(
             $username->required(),
-            Input::new('password')->withTitle('Password')->withPassword()->withWidth($width)->required(),
+            Input::new('password')->withTitle(Lang::t('auth.field_password'))->withPassword()->withWidth($width)->required(),
         );
     }
 

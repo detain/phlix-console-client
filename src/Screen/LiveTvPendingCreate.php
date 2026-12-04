@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
+use Phlix\Console\I18n\Lang;
 use Phlix\Console\Api\Dto\Admin\GuideProgram;
 
 /**
@@ -34,7 +35,7 @@ final readonly class LiveTvPendingCreate
     /** The confirm prompt, e.g. "Record 'The News'? (y/n)". */
     public function prompt(): string
     {
-        $title = $this->program->title === '' ? 'this program' : $this->program->title;
+        $title = $this->program->title === '' ? Lang::t('livetv.pending_this_program') : $this->program->title;
 
         return $this->kind === self::SERIES
             ? "Record the whole series for '{$title}'? (y/n)"

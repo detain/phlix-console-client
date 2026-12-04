@@ -1811,7 +1811,7 @@ final class App implements Model
     {
         $url = Config::normalizeUrl($url);
         if ($url === '') {
-            return $this->goServerSetup(ServerScreen::EMPTY_URL_ERROR);
+            return $this->goServerSetup(Lang::t('server.url_prompt'));
         }
 
         // Pre-seeded so the catch arm keeps the last known-good config when the
@@ -2678,7 +2678,7 @@ final class App implements Model
     {
         // Don't remove the active server
         if ($serverId === $this->config->activeServerId) {
-            $toast = ShowToastMsg::warning(ServersScreen::CANNOT_REMOVE_ACTIVE);
+            $toast = ShowToastMsg::warning(Lang::t('servers.remove_active_refused'));
 
             return [$this, Cmd::send($toast)];
         }

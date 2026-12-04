@@ -10,7 +10,10 @@ declare(strict_types=1);
 namespace Phlix\Console\Tests\I18n;
 
 use Phlix\Console\I18n\Lang;
+use Phlix\Console\Screen\CastScreen;
 use Phlix\Console\Screen\PlayerScreen;
+use Phlix\Console\Screen\ServerScreen;
+use Phlix\Console\Screen\ServersScreen;
 use PHPUnit\Framework\TestCase;
 use SugarCraft\Core\I18n\T;
 
@@ -154,5 +157,43 @@ final class TranslatorTest extends TestCase
         self::assertSame('Order: ', Lang::t('filter.order_label'));
         self::assertSame('asc', Lang::t('filter.order_asc'));
         self::assertSame('desc', Lang::t('filter.order_desc'));
+    }
+
+    public function testTheScreensPart4SentenceConstsPairWithTheirCatalogKeys(): void
+    {
+        // Drift triplets [S-screens-23d, finding screens-003]: these five
+        // sentences keep a single raw src home (the UserSentenceSingleSource
+        // law pins the occurrence count at exactly one); every display use
+        // site now resolves through the catalog key paired here. If the const
+        // or the catalog value moves alone, this reddens.
+        self::assertSame(ServerScreen::EMPTY_URL_ERROR, Lang::t('server.url_prompt'));
+        self::assertSame(ServersScreen::CANNOT_REMOVE_ACTIVE, Lang::t('servers.remove_active_refused'));
+        self::assertSame(PlayerScreen::NO_PLAYABLE_SOURCE, Lang::t('player.no_playable_source'));
+        self::assertSame(PlayerScreen::PREPARE_FAILED, Lang::t('player.prepare_failed'));
+        self::assertSame(CastScreen::RESCAN_PROMPT, Lang::t('cast.rescan_prompt'));
+    }
+
+    public function testTheScreensPart4TokenKeysInterpolateTheirDeclaredPlaceholders(): void
+    {
+        // [S-screens-23d] The interpolated prose minted by this step resolves
+        // every declared placeholder in the ACTIVE locale's value — a locale
+        // file that drops or renames a token falls back to the raw {brace}.
+        foreach (['en', 'de', 'es', 'fr', 'it', 'ja', 'pt-br'] as $locale) {
+            T::reset();
+            T::setLocale($locale);
+
+            self::assertStringNotContainsString('{name}', Lang::t('cast.launch_prompt', ['name' => 'X']));
+            self::assertStringNotContainsString('{device}', Lang::t('cast.casting_to', ['device' => 'Y']));
+            self::assertStringNotContainsString(
+                '{count}',
+                Lang::t('invite_links.multi_server_hub', ['count' => 3]),
+            );
+            $banner = Lang::t('player.up_next_banner', ['title' => 'T', 'seconds' => 7]);
+            self::assertStringNotContainsString('{title}', $banner);
+            self::assertStringNotContainsString('{seconds}', $banner);
+            self::assertStringNotContainsString('{position}', Lang::t('player.resumed_from', ['position' => '1:02']));
+        }
+
+        T::reset();
     }
 }

@@ -59,9 +59,6 @@ final class BookDetailScreen implements Breadcrumbed, Themed
     private const HERO_HEIGHT = 16;
     private const COL_GAP = 3;
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
-    private const DOWNLOAD_HINT = 'Open this URL in a browser or e-reader to download:';
-    private const NO_DOWNLOAD = 'No download is available for this book.';
-    private const HINT = 'Esc  back';
 
     private ?Book $book = null;
     private bool $loaded = false;
@@ -127,17 +124,17 @@ final class BookDetailScreen implements Breadcrumbed, Themed
     public function view(): string
     {
         if ($this->error !== null) {
-            return Chrome::frame($this->headerTitle(), "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()), self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+            return Chrome::frame($this->headerTitle(), "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()), Lang::t('book_detail.hint'), $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
         if (!$this->loaded || $this->book === null) {
-            return Chrome::frame($this->headerTitle(), "\n  Loading…", self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+            return Chrome::frame($this->headerTitle(), "\n  Loading…", Lang::t('book_detail.hint'), $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
         $hero = $this->heroAnsi ?? $this->heroPlaceholder();
         $column = $this->metadataColumn($this->book);
         $body = Layout::joinHorizontalWithSpacing(0.0, self::COL_GAP, $hero, $column);
 
-        return Chrome::frame($this->headerTitle(), $body, self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame($this->headerTitle(), $body, Lang::t('book_detail.hint'), $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     // ---- data ----------------------------------------------------------
@@ -148,7 +145,7 @@ final class BookDetailScreen implements Breadcrumbed, Themed
             static fn (Book $book): Msg => new BookLoadedMsg($book),
             static fn (\Throwable $e): Msg => $e instanceof AuthError
                 ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new BookFailedMsg('Could not load this book.'),
+                : new BookFailedMsg(Lang::t('book_detail.load_failed')),
         ));
     }
 
@@ -182,7 +179,7 @@ final class BookDetailScreen implements Breadcrumbed, Themed
 
         $lines = [$accent->render(Width::truncate($book->title, $width))];
         if ($book->author !== null && $book->author !== '') {
-            $lines[] = Width::truncate('by ' . $book->author, $width);
+            $lines[] = Width::truncate(Lang::t('book_detail.by_prefix') . $book->author, $width);
         }
         if ($book->format !== null && $book->format !== '') {
             $lines[] = Width::truncate(strtoupper($book->format), $width);
@@ -190,7 +187,7 @@ final class BookDetailScreen implements Breadcrumbed, Themed
 
         $lines[] = '';
         if ($book->downloadUrl !== null && $book->downloadUrl !== '') {
-            $lines[] = Width::truncate(self::DOWNLOAD_HINT, $width);
+            $lines[] = Width::truncate(Lang::t('book_detail.download_hint'), $width);
             // WRAP the (long, signed) URL across column lines rather than
             // truncating it — a cut-off URL is useless, and this is the only way
             // to fetch the book. Wrapping in the column (beside the hero) adds no
@@ -199,7 +196,7 @@ final class BookDetailScreen implements Breadcrumbed, Themed
                 $lines[] = $urlLine;
             }
         } else {
-            $lines[] = Width::truncate(self::NO_DOWNLOAD, $width);
+            $lines[] = Width::truncate(Lang::t('book_detail.no_download'), $width);
         }
         if ($book->readUrl !== null && $book->readUrl !== '') {
             // The detail also mints a signed in-browser read URL [review

@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
+use Phlix\Console\I18n\Lang;
 use Phlix\Console\Api\Dto\Album;
 use Phlix\Console\Api\Dto\Track;
 use Phlix\Console\Msg\AudioSkipMsg;
@@ -52,7 +53,6 @@ final class AlbumScreen implements Breadcrumbed, Themed
     use ResizesTo;
     use RowMemoized;
 
-    private const HINT = '↑↓  select      ⏎  play      space  pause · n/p  next/prev      q/Esc  back';
     private const NUM_WIDTH = 4;
     private const DURATION_WIDTH = 10;
 
@@ -87,7 +87,7 @@ final class AlbumScreen implements Breadcrumbed, Themed
 
     public function view(): string
     {
-        return Chrome::frame($this->album->name, $this->body(), self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame($this->album->name, $this->body(), Lang::t('album.hint'), $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     // ---- input ---------------------------------------------------------
@@ -205,8 +205,8 @@ final class AlbumScreen implements Breadcrumbed, Themed
 
         return Table::render([
             ['title' => '#', 'width' => self::NUM_WIDTH, 'align' => 'right'],
-            ['title' => 'Title', 'width' => 0],
-            ['title' => 'Duration', 'width' => self::DURATION_WIDTH, 'align' => 'right'],
+            ['title' => Lang::t('album.col_title'), 'width' => 0],
+            ['title' => Lang::t('album.col_duration'), 'width' => self::DURATION_WIDTH, 'align' => 'right'],
         ], $rows, $this->selected, $this->cols - 4, $this->viewportRows());
     }
 

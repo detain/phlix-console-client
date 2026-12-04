@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
+use Phlix\Console\I18n\Lang;
 use Phlix\Console\Api\Dto\Coerce;
 use Phlix\Console\Api\Hub\HubClient;
 use Phlix\Console\I18n\ExceptionSentences;
@@ -76,15 +77,12 @@ final class FederationSharesScreen implements Model, Breadcrumbed, Themed, Loada
      * gated frames; {@see hintBar()} advertises it only where armed.
      */
     private const HINT = Help::BACK_DUAL . Help::ENTRY_GAP . '↑↓  navigate' . Help::ENTRY_GAP . Help::REVOKE;
-    /** Failed-load hint: names only keys the error state arms [CON-44]. */
-    private const ERROR_HINT = 'r  retry      q/Esc  back';
 
     /**
      * [phlix-console-screens-006] Confirm word for the revoke gate — exactly
      * 6 characters, the donor {@see PlaylistPendingAction} typing cap.
      */
     private const REVOKE_CONFIRM_WORD = 'revoke';
-    private const REVOKE_CONFIRM_CANCELLED = 'Revoke cancelled.';
 
     /** @var list<array<string, mixed>> */
     private array $items = [];
@@ -176,7 +174,7 @@ final class FederationSharesScreen implements Model, Breadcrumbed, Themed, Loada
     public function view(): string
     {
         return Chrome::frame(
-            'Federation Shares',
+            Lang::t('palette.federation_shares'),
             $this->body(),
             $this->hintBar(),
             $this->cols,
@@ -200,7 +198,7 @@ final class FederationSharesScreen implements Model, Breadcrumbed, Themed, Loada
         }
 
         if ($this->error !== null) {
-            return self::ERROR_HINT;
+            return Lang::t('federation_shares.error_hint');
         }
 
         [$allLive, $live] = Help::segments([
@@ -218,7 +216,7 @@ final class FederationSharesScreen implements Model, Breadcrumbed, Themed, Loada
 
     public function crumbLabel(): string
     {
-        return 'Federation Shares';
+        return Lang::t('palette.federation_shares');
     }
 
     /** @param list<string> $trail */
@@ -343,7 +341,7 @@ final class FederationSharesScreen implements Model, Breadcrumbed, Themed, Loada
     private function handleRevokeConfirmKey(KeyMsg $msg): array
     {
         if ($msg->type === KeyType::Escape) {
-            return [$this->withPendingRevoke(null, ''), Cmd::send(ShowToastMsg::info(self::REVOKE_CONFIRM_CANCELLED))];
+            return [$this->withPendingRevoke(null, ''), Cmd::send(ShowToastMsg::info(Lang::t('federation_shares.revoke_cancelled')))];
         }
 
         if ($msg->type !== KeyType::Char || $msg->rune === '' || $msg->ctrl || $msg->alt) {
@@ -413,7 +411,7 @@ final class FederationSharesScreen implements Model, Breadcrumbed, Themed, Loada
 
         if ($this->items === []) {
             return "\n\n  You have not shared any library with another hub.\n"
-                . '  Outgoing shares you create appear here so you can revoke them.';
+                . Lang::t('federation_shares.empty_notice');
         }
 
         $lines = $this->windowedRowLines($this->pendingRevoke === null ? 2 : 5);
@@ -475,8 +473,8 @@ final class FederationSharesScreen implements Model, Breadcrumbed, Themed, Loada
     private function actionSentence(string $action): string
     {
         return match ($action) {
-            'revoked' => 'Share revoked',
-            default => 'Done',
+            'revoked' => Lang::t('federation_shares.revoked'),
+            default => Lang::t('federation_shares.done'),
         };
     }
 

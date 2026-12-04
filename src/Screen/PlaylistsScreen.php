@@ -55,8 +55,6 @@ final class PlaylistsScreen implements Model, Teardownable, Breadcrumbed, Themed
     /** Failed-load hint: names only keys the error state arms [CON-44]. */
     private const ERROR_HINT = 'r  retry      q/Esc  back';
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
-    private const LOAD_FAILED = 'Could not load the playlists.';
-    private const DELETE_CONFIRM_CANCELLED = 'Delete cancelled.';
 
     /** @var list<MediaItem> */
     private array $items = [];
@@ -101,7 +99,7 @@ final class PlaylistsScreen implements Model, Teardownable, Breadcrumbed, Themed
                 foreach ($playlists as $playlist) {
                     $items[] = MediaItem::fromArray([
                         'id' => $playlist['id'],
-                        'name' => $playlist['name'] ?: 'Unnamed Playlist',
+                        'name' => $playlist['name'] ?: Lang::t('playlists.unnamed_playlist'),
                         'type' => 'playlist',
                     ]);
                 }
@@ -111,7 +109,7 @@ final class PlaylistsScreen implements Model, Teardownable, Breadcrumbed, Themed
             static function (\Throwable $e): PlaylistsFailedMsg|SessionExpiredMsg {
                 return $e instanceof AuthError
                     ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                    : new PlaylistsFailedMsg(self::LOAD_FAILED);
+                    : new PlaylistsFailedMsg(Lang::t('playlists.load_failed'));
             },
         );
     }
@@ -189,7 +187,7 @@ final class PlaylistsScreen implements Model, Teardownable, Breadcrumbed, Themed
     public function view(): string
     {
         return Chrome::frame(
-            'Playlists',
+            Lang::t('palette.playlists'),
             $this->body(),
             $this->hintBar(),
             $this->cols,
@@ -271,7 +269,7 @@ final class PlaylistsScreen implements Model, Teardownable, Breadcrumbed, Themed
 
         // Escape cancels the pending delete
         if ($msg->type === KeyType::Escape) {
-            return [$this->withPendingDelete(null), Cmd::send(ShowToastMsg::info(self::DELETE_CONFIRM_CANCELLED))];
+            return [$this->withPendingDelete(null), Cmd::send(ShowToastMsg::info(Lang::t('playlists.delete_cancelled')))];
         }
 
         // Accumulate typed characters for typed "delete" confirmation.
@@ -323,7 +321,7 @@ final class PlaylistsScreen implements Model, Teardownable, Breadcrumbed, Themed
                     static function (\Throwable $e): PlaylistsFailedMsg|SessionExpiredMsg {
                         return $e instanceof AuthError
                             ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                            : new PlaylistsFailedMsg(ExceptionSentences::composed('Delete failed', $e, 'playlists'));
+                            : new PlaylistsFailedMsg(ExceptionSentences::composed(Lang::t('playlists.delete_failed'), $e, 'playlists'));
                     },
                 );
             }),
@@ -575,7 +573,7 @@ final class PlaylistsScreen implements Model, Teardownable, Breadcrumbed, Themed
 
     private function renderItem(MediaItem $item): string
     {
-        $name = Width::truncate($item->name ?: 'Unnamed', $this->cols - 4);
+        $name = Width::truncate($item->name ?: Lang::t('playlists.unnamed'), $this->cols - 4);
 
         return "{$name}";
     }
@@ -613,7 +611,7 @@ final class PlaylistsScreen implements Model, Teardownable, Breadcrumbed, Themed
 
     public function crumbLabel(): string
     {
-        return 'Playlists';
+        return Lang::t('palette.playlists');
     }
 
     /** @return list<MediaItem> */

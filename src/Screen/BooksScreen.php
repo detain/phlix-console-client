@@ -68,9 +68,6 @@ final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
     private const PAGE_LIMIT = 50;
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
     private const LOAD_MORE_FAILED = "Could not load more books.";
-    private const HINT = '↑↓←→  move      ⏎  open      Esc  back';
-    /** Failed-load hint: names only keys the error state arms [CON-44]. */
-    private const ERROR_HINT = 'r  retry      Esc  back';
 
     private PosterGrid $grid;
     private bool $loaded = false;
@@ -130,7 +127,7 @@ final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
     public function view(): string
     {
         if ($this->error !== null) {
-            return Chrome::frame($this->name, "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()), self::ERROR_HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+            return Chrome::frame($this->name, "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()), Lang::t('books.error_hint'), $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
         if (!$this->loaded) {
@@ -139,19 +136,19 @@ final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
             // replacing the empty grid until the first window arrives.
             $body = Lang::t('detail.loading') . "\n\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 2), $this->shimmerPhase(), $this->theme());
 
-            return Chrome::frame($this->name, $body, self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+            return Chrome::frame($this->name, $body, Lang::t('books.hint'), $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
         $total = $this->grid->total();
         if ($total === 0) {
-            $header = 'No books';
+            $header = Lang::t('books.none');
         } else {
             $header = $total . ' books   ·   ' . ($this->grid->cursorIndex() + 1) . '/' . $total;
         }
 
         $body = $header . "\n\n" . $this->grid->render(true);
 
-        return Chrome::frame($this->name, $body, self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame($this->name, $body, Lang::t('books.hint'), $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     // ---- input ---------------------------------------------------------
@@ -282,7 +279,7 @@ final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
             static fn (array $books): Msg => new BooksRangeLoadedMsg($books, $generation),
             static fn (\Throwable $e): Msg => $e instanceof AuthError
                 ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                : new BooksFailedMsg('Could not load this library.'),
+                : new BooksFailedMsg(Lang::t('books.load_failed')),
         ));
     }
 

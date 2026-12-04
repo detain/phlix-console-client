@@ -145,7 +145,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
      * the rejected transcode start and a job that reaches `failed` — the two
      * arms of one outcome, phrased once [review console__writer #11 / CU-036].
      */
-    private const PREPARE_FAILED = 'Could not prepare this title for playback.';
+    public const PREPARE_FAILED = 'Could not prepare this title for playback.';
     /** Jellyfin-style 100ns ticks per second (the server's progress unit). */
     private const TICKS_PER_SECOND = 10_000_000;
     /** Seconds between throttled progress reports. */
@@ -492,7 +492,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         $this->syncPlayService->onError(
             function (string $code, string $message): void {
                 $this->queueSyncPlayEvent(ShowToastMsg::error(
-                    'SyncPlay: ' . SyncPlayErrors::localize($code, $message),
+                    Lang::t('player.syncplay_prefix') . SyncPlayErrors::localize($code, $message),
                 ));
             },
         );
@@ -669,7 +669,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
             $next->currentIndex = $msg->currentIndex;
 
             if ($msg->currentIndex === -1) {
-                return [$next, Cmd::send(ShowToastMsg::error('Could not locate this episode in its series.'))];
+                return [$next, Cmd::send(ShowToastMsg::error(Lang::t('player.episode_locate_failed')))];
             }
 
             return [$next, null];
@@ -849,7 +849,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     {
         if ($this->error !== null) {
             // Budget the wire reason to the content panel [review M-CONSOLE-70/M15].
-            return Chrome::frame($this->item->name, "\n  " . Truncate::withEllipsis($this->error, $this->cols - 6), 'Esc  back', $this->cols, $this->rows, theme: $this->theme());
+            return Chrome::frame($this->item->name, "\n  " . Truncate::withEllipsis($this->error, $this->cols - 6), Lang::t('player.esc_back'), $this->cols, $this->rows, theme: $this->theme());
         }
         if ($this->inner === null) {
             $body = $this->transcoding
@@ -861,11 +861,11 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
                 $body .= "\n  " . Truncate::withEllipsis($this->prepareFailureReason, $this->cols - 6);
             }
 
-            return Chrome::frame($this->item->name, $body, 'Esc  back', $this->cols, $this->rows, theme: $this->theme());
+            return Chrome::frame($this->item->name, $body, Lang::t('player.esc_back'), $this->cols, $this->rows, theme: $this->theme());
         }
 
         if ($this->inner->mode->isGraphics() && !$this->graphicsActive()) {
-            return Chrome::frame($this->item->name, '', 'Esc  back', $this->cols, $this->rows, theme: $this->theme());
+            return Chrome::frame($this->item->name, '', Lang::t('player.esc_back'), $this->cols, $this->rows, theme: $this->theme());
         }
 
         $frame = $this->inner->view();
@@ -923,7 +923,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     private function buildPlayer(string $url): PromiseInterface
     {
         if ($url === '') {
-            return resolve(new PlayerPrepareFailedMsg(self::NO_PLAYABLE_SOURCE));
+            return resolve(new PlayerPrepareFailedMsg(Lang::t('player.no_playable_source')));
         }
 
         try {
@@ -931,7 +931,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
 
             return resolve(new PlayerReadyMsg($player));
         } catch (\Throwable $e) {
-            return resolve(new PlayerPrepareFailedMsg(ExceptionSentences::contextOnly('Could not start playback', $e)));
+            return resolve(new PlayerPrepareFailedMsg(ExceptionSentences::contextOnly(Lang::t('player.start_failed'), $e)));
         }
     }
 
@@ -1342,10 +1342,10 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
                             try {
                                 return new SubtitleVttLoadedMsg(\SugarCraft\Video\Subtitle\WebVtt::parse($vttBody));
                             } catch (\Throwable $e) {
-                                return ShowToastMsg::error('Could not load the subtitles.');
+                                return ShowToastMsg::error(Lang::t('player.subtitles_load_failed'));
                             }
                         },
-                        static fn (): Msg => ShowToastMsg::error('Could not load the subtitles.'),
+                        static fn (): Msg => ShowToastMsg::error(Lang::t('player.subtitles_load_failed')),
                     );
             },
             static fn (): Msg => new SubtitleVttLoadedMsg(null),
@@ -1597,10 +1597,10 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
                         ? $e->body['code']
                         : '';
                     if ($e->statusCode === 403 && ($code === 'access.scheduled' || str_contains($e->getMessage(), 'AccessSchedule'))) {
-                        return new AccessScheduleDeniedMsg('Playback blocked by access schedule. Try again during allowed hours.');
+                        return new AccessScheduleDeniedMsg(Lang::t('player.access_schedule_denied'));
                     }
                     if ($e->statusCode === 429 && ($code === 'stream.limit_exceeded' || str_contains($e->getMessage(), 'StreamLimit'))) {
-                        return new StreamLimitExceededMsg('Stream limit reached. Stop another stream to continue watching.');
+                        return new StreamLimitExceededMsg(Lang::t('player.stream_limit_denied'));
                     }
                 }
 
@@ -1768,7 +1768,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
                     $watch['sessionId'] = null;
                 }
 
-                return Cmd::batch($following, Cmd::send(ShowToastMsg::error('Could not mark as watched.')))();
+                return Cmd::batch($following, Cmd::send(ShowToastMsg::error(Lang::t('player.mark_watched_failed'))))();
             },
         );
 
@@ -1809,7 +1809,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
 
         return Cmd::promise(fn (): PromiseInterface => $this->api->startTranscode($id)->then(
             static fn (TranscodeJob $job): Msg => new TranscodeStartedMsg($job),
-            static fn (\Throwable $e): Msg => new PlayerPrepareFailedMsg(self::PREPARE_FAILED),
+            static fn (\Throwable $e): Msg => new PlayerPrepareFailedMsg(Lang::t('player.prepare_failed')),
         ));
     }
 
@@ -1859,7 +1859,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
 
         return [$this, Cmd::promise(fn (): PromiseInterface => $this->api->transcodeStatus($jobId)->then(
             static fn (TranscodeJob $job): Msg => new TranscodeStatusMsg($job),
-            static fn (\Throwable $e): Msg => new PlayerPrepareFailedMsg('The transcode failed.'),
+            static fn (\Throwable $e): Msg => new PlayerPrepareFailedMsg(Lang::t('player.transcode_failed')),
         ))];
     }
 
@@ -1867,7 +1867,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     private function onTranscodeStatus(TranscodeJob $job): array
     {
         if ($job->isFailed()) {
-            return [$this->withError($this->withPrepareFailure(self::PREPARE_FAILED)), null];
+            return [$this->withError($this->withPrepareFailure(Lang::t('player.prepare_failed'))), null];
         }
 
         $next = clone $this;
@@ -2914,7 +2914,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
             fn (): PromiseInterface => $this->syncPlayService->joinRoom($room->id, $room)->then(
                 static fn (): ?Msg => null,
                 static fn (\Throwable $e): Msg => new SyncPlayFailedMsg(
-                    ExceptionSentences::composed('SyncPlay socket join failed', $e),
+                    ExceptionSentences::composed(Lang::t('player.socket_join_failed'), $e),
                 ),
             ),
         )];
@@ -3034,7 +3034,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         // Modal closed (the join was kicked off from the accepted-room path):
         // a silent drop here hid every socket failure. Toast it — App::update
         // renders ShowToastMsg over the live player.
-        return [$this, Cmd::send(ShowToastMsg::error('SyncPlay: ' . $reason))];
+        return [$this, Cmd::send(ShowToastMsg::error(Lang::t('player.syncplay_prefix') . $reason))];
     }
 
     /**
@@ -3420,7 +3420,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     {
         $next = $this->nextItem();
         $title = $next !== null ? $this->episodeLabel($next) : '';
-        $line = sprintf('▶ Up next: %s · starting in %d…   n play now   Esc back', $title, $this->upNext ?? 0);
+        $line = Lang::t('player.up_next_banner', ['title' => $title, 'seconds' => (int) ($this->upNext ?? 0)]);
 
         // CU-054: these lines ride the full frame width and lead with ▶/⏸, so
         // truncate by conservative cells — a ⏸ the scorer calls 1 cell is
@@ -3462,7 +3462,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
             return null;
         }
 
-        return '   ↺ Resumed from ' . self::clock($this->resumeSeconds) . ' · o start over';
+        return Lang::t('player.resumed_from', ['position' => self::clock($this->resumeSeconds)]);
     }
 
     /** Seconds → "m:ss" (or "h:mm:ss" past an hour). */

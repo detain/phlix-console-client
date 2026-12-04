@@ -41,7 +41,6 @@ final class ArtistAlbumsScreen implements Breadcrumbed, Themed
     use ResizesTo;
 
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
-    private const HINT = '↑↓  select      ⏎  open      q/Esc  back';
     private const YEAR_WIDTH = 6;
     private const TRACKS_WIDTH = 7;
     private const PAGE_LIMIT = 100;
@@ -107,7 +106,7 @@ final class ArtistAlbumsScreen implements Breadcrumbed, Themed
 
     public function view(): string
     {
-        return Chrome::frame($this->artistName, $this->body(), self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame($this->artistName, $this->body(), Lang::t('artist_albums.hint'), $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     // ---- input ---------------------------------------------------------
@@ -250,9 +249,9 @@ final class ArtistAlbumsScreen implements Breadcrumbed, Themed
         $relativeSelected = $this->selected - $start;
 
         return Table::render([
-            ['title' => 'Album', 'width' => 0],
-            ['title' => 'Year', 'width' => self::YEAR_WIDTH, 'align' => 'right'],
-            ['title' => 'Tracks', 'width' => self::TRACKS_WIDTH, 'align' => 'right'],
+            ['title' => Lang::t('music.col_album'), 'width' => 0],
+            ['title' => Lang::t('music.col_year'), 'width' => self::YEAR_WIDTH, 'align' => 'right'],
+            ['title' => Lang::t('music.col_tracks'), 'width' => self::TRACKS_WIDTH, 'align' => 'right'],
         ], $rows, $relativeSelected, $this->cols - 4, $vRows);
     }
 

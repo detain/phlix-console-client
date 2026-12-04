@@ -70,7 +70,6 @@ final class StatsScreen implements Model, Breadcrumbed, Themed
     use ThemedScreen;
     use ResizesTo;
 
-    private const HINT = 'Esc  back      r  refresh';
 
     /**
      * Fetch state as an ArrayObject on purpose [phlix-console-screens-048]:
@@ -123,9 +122,9 @@ final class StatsScreen implements Model, Breadcrumbed, Themed
     public function view(): string
     {
         return Chrome::frame(
-            'Server Statistics',
+            Lang::t('stats.title'),
             $this->body(),
-            self::HINT,
+            Lang::t('stats.hint'),
             $this->cols,
             $this->rows,
             $this->crumbs,
@@ -135,7 +134,7 @@ final class StatsScreen implements Model, Breadcrumbed, Themed
 
     public function crumbLabel(): string
     {
-        return 'Server Statistics';
+        return Lang::t('stats.title');
     }
 
     /** @param list<string> $trail */
@@ -182,9 +181,9 @@ final class StatsScreen implements Model, Breadcrumbed, Themed
                 // [CU-021: review console__enduser #3].
                 $e instanceof AuthError => new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY)),
                 $e instanceof ApiError && $e->statusCode === 403
-                    => new StatsFailedMsg('Server statistics need an admin account.'),
+                    => new StatsFailedMsg(Lang::t('stats.admin_required')),
                 default => new StatsFailedMsg(
-                    ExceptionSentences::sentence($e, 'stats overview', 'Could not load the server statistics.'),
+                    ExceptionSentences::sentence($e, 'stats overview', Lang::t('stats.load_failed')),
                 ),
             })
             // Attribution [phlix-console-screens-048]: a response settling for
@@ -276,7 +275,7 @@ final class StatsScreen implements Model, Breadcrumbed, Themed
             . "\n"
             . "  Storage:\n"
             . "    Items: {$items}\n"
-            . '    Used: ' . Bytes::human($usedBytes) . "\n"
-            . '    Cache: ' . Bytes::human($cacheBytes) . "\n";
+            . Lang::t('stats.used_label') . Bytes::human($usedBytes) . "\n"
+            . Lang::t('stats.cache_label') . Bytes::human($cacheBytes) . "\n";
     }
 }

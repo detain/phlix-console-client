@@ -99,7 +99,6 @@ final class ServersScreen implements Model, Themed, CapturesSlash
      * characters, the donor {@see PlaylistPendingAction} typing cap.
      */
     private const REMOVE_CONFIRM_WORD = 'remove';
-    private const REMOVE_CONFIRM_CANCELLED = 'Remove cancelled.';
 
     /**
      * @param array<ServerEntry> $servers
@@ -347,7 +346,7 @@ final class ServersScreen implements Model, Themed, CapturesSlash
                 $this->activeServerId,
                 $this->selectedIndex,
                 false,
-                self::CANNOT_REMOVE_ACTIVE,
+                Lang::t('servers.remove_active_refused'),
                 $this->cols,
                 $this->rows,
             ), null];
@@ -381,7 +380,7 @@ final class ServersScreen implements Model, Themed, CapturesSlash
         }
 
         if ($msg->type === KeyType::Escape) {
-            return [$this->withPendingRemove(null), Cmd::send(ShowToastMsg::info(self::REMOVE_CONFIRM_CANCELLED))];
+            return [$this->withPendingRemove(null), Cmd::send(ShowToastMsg::info(Lang::t('servers.remove_cancelled')))];
         }
 
         if ($msg->type !== KeyType::Char || $msg->rune === '' || $msg->ctrl || $msg->alt) {
@@ -457,7 +456,7 @@ final class ServersScreen implements Model, Themed, CapturesSlash
             $label = trim($form->getString('label'));
             if ($label === '') {
                 $host = parse_url($url, PHP_URL_HOST);
-                $label = is_string($host) && $host !== '' ? $host : 'Server';
+                $label = is_string($host) && $host !== '' ? $host : Lang::t('servers.row_title');
             }
 
             return [
@@ -533,12 +532,12 @@ final class ServersScreen implements Model, Themed, CapturesSlash
         // where a sentence cannot fit — a full-width form row always can.
         return Form::new(
             Input::new('server_url')
-                ->withTitle('Server URL')
+                ->withTitle(Lang::t('servers.field_url'))
                 ->withPlaceholder('https://host:8096')
                 ->required(),
             Input::new('label')
-                ->withTitle('Label')
-                ->withPlaceholder('leave blank to use the server URL'),
+                ->withTitle(Lang::t('servers.field_label'))
+                ->withPlaceholder(Lang::t('servers.field_label_hint')),
         );
     }
 
@@ -561,7 +560,7 @@ final class ServersScreen implements Model, Themed, CapturesSlash
      */
     private function viewAddForm(Form $form): string
     {
-        $lines = ['Add a server', ''];
+        $lines = [Lang::t('servers.add_title'), ''];
         if ($this->error !== null) {
             $lines[] = '  ' . Chrome::errorLine($this->error, $this->cols, $this->theme());
             $lines[] = '';
@@ -578,9 +577,9 @@ final class ServersScreen implements Model, Themed, CapturesSlash
         $formBody = implode("\n", $lines) . $form->view();
 
         return Chrome::frame(
-            'Servers',
+            Lang::t('palette.servers'),
             $formBody,
-            '⏎  next field      ⏎  on label = add      Esc  cancel',
+            Lang::t('servers.form_hint'),
             $this->cols,
             $this->rows,
             theme: $this->theme(),
@@ -594,10 +593,10 @@ final class ServersScreen implements Model, Themed, CapturesSlash
      */
     private function viewServerList(): string
     {
-        $lines = ['Servers', ''];
+        $lines = [Lang::t('palette.servers'), ''];
 
         if ($this->loading) {
-            $lines[] = '  Refreshing…';
+            $lines[] = Lang::t('servers.refreshing');
             $lines[] = '';
         }
 
@@ -607,8 +606,8 @@ final class ServersScreen implements Model, Themed, CapturesSlash
         }
 
         if ($this->servers === []) {
-            $lines[] = '  No servers configured.';
-            $lines[] = '  Press a to add one manually.';
+            $lines[] = Lang::t('servers.none');
+            $lines[] = Lang::t('servers.add_manually');
             $lines[] = '';
         } else {
             foreach ($this->servers as $index => $server) {
@@ -628,7 +627,7 @@ final class ServersScreen implements Model, Themed, CapturesSlash
         }
 
         return Chrome::frame(
-            'Servers',
+            Lang::t('palette.servers'),
             $body,
             $this->listHintBar(),
             $this->cols,
@@ -675,8 +674,8 @@ final class ServersScreen implements Model, Themed, CapturesSlash
     private function serverListRow(ServerEntry $server, bool $isSelected): string
     {
         $prefix = $isSelected ? '>' : ' ';
-        $active = $server->id === $this->activeServerId ? ' [active]' : '';
-        $hub = $server->hubId !== null ? ' [hub]' : '';
+        $active = $server->id === $this->activeServerId ? Lang::t('servers.badge_active') : '';
+        $hub = $server->hubId !== null ? Lang::t('servers.badge_hub') : '';
         // A saved http:// server stays visible as what it is [review
         // console__secaudit, M-CONSOLE-52].
         $insecure = Config::isInsecureUrl($server->url) ? ' ⚠' : '';

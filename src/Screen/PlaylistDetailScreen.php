@@ -59,15 +59,8 @@ final class PlaylistDetailScreen implements Model, Teardownable, Breadcrumbed, T
     use SelectsPrevious;
     use WindowedList;
 
-    private const HINT = 'q/Esc  back      ↑↓  navigate      ⏎  open      a  add      r  remove';
-    /** Failed-load hint: names only keys the error state arms [CON-44]. */
-    private const ERROR_HINT = 'r  retry      q/Esc  back';
     private const SESSION_EXPIRED_KEY = 'auth.session_expired';
-    /** Composed context for a failed add — same shape as the remove sentence [CON-44]. */
-    private const ADD_FAILED_CONTEXT = 'Add failed';
     private const ADD_LOAD_FAILED_KEY = 'playlist.add_load_failed';
-    private const LOAD_FAILED = 'Could not load the playlist.';
-    private const EMPTY = 'This playlist is empty.';
 
     /** @var list<MediaItem> */
     private array $items = [];
@@ -103,7 +96,7 @@ final class PlaylistDetailScreen implements Model, Teardownable, Breadcrumbed, T
             static function (\Throwable $e): PlaylistDetailFailedMsg|SessionExpiredMsg {
                 return $e instanceof AuthError
                     ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                    : new PlaylistDetailFailedMsg(self::LOAD_FAILED);
+                    : new PlaylistDetailFailedMsg(Lang::t('playlist_detail.load_failed'));
             },
         );
     }
@@ -160,14 +153,14 @@ final class PlaylistDetailScreen implements Model, Teardownable, Breadcrumbed, T
     public function view(): string
     {
         $hint = match (true) {
-            $this->error !== null => self::ERROR_HINT,
+            $this->error !== null => Lang::t('playlist_detail.error_hint'),
             // The open picker speaks for itself [S-console-once-14c].
             $this->addChoices !== null => Lang::t('playlist.add_picker_hint'),
-            default => self::HINT,
+            default => Lang::t('playlist_detail.hint'),
         };
 
         return Chrome::frame(
-            $this->playlistName !== '' ? $this->playlistName : 'Playlist',
+            $this->playlistName !== '' ? $this->playlistName : Lang::t('playlist_detail.title'),
             $this->body(),
             $hint,
             $this->cols,
@@ -320,7 +313,7 @@ final class PlaylistDetailScreen implements Model, Teardownable, Breadcrumbed, T
                         static fn (bool $_): PlaylistItemAddedMsg => new PlaylistItemAddedMsg($choice->name),
                         static fn (\Throwable $e): Msg => $e instanceof AuthError
                             ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                            : new PlaylistDetailFailedMsg(ExceptionSentences::composed(self::ADD_FAILED_CONTEXT, $e, 'playlist')),
+                            : new PlaylistDetailFailedMsg(ExceptionSentences::composed(Lang::t('playlist_detail.add_failed'), $e, 'playlist')),
                     );
                 }),
             ];
@@ -353,7 +346,7 @@ final class PlaylistDetailScreen implements Model, Teardownable, Breadcrumbed, T
                     static function (\Throwable $e): PlaylistDetailFailedMsg|SessionExpiredMsg {
                         return $e instanceof AuthError
                             ? new SessionExpiredMsg(Lang::t(self::SESSION_EXPIRED_KEY))
-                            : new PlaylistDetailFailedMsg(ExceptionSentences::composed('Remove failed', $e, 'playlist'));
+                            : new PlaylistDetailFailedMsg(ExceptionSentences::composed(Lang::t('playlist_detail.remove_failed'), $e, 'playlist'));
                     },
                 );
             }),
@@ -386,7 +379,7 @@ final class PlaylistDetailScreen implements Model, Teardownable, Breadcrumbed, T
             return $this->addPickerBody();
         }
         if ($this->items === []) {
-            return "\n\n  " . self::EMPTY;
+            return "\n\n  " . Lang::t('playlist_detail.empty');
         }
 
         [$visible, $offset] = $this->listWindow($this->items);
@@ -402,7 +395,7 @@ final class PlaylistDetailScreen implements Model, Teardownable, Breadcrumbed, T
 
     private function renderItem(MediaItem $item): string
     {
-        $name = Width::truncate($item->name ?: 'Unnamed', $this->cols - 4);
+        $name = Width::truncate($item->name ?: Lang::t('playlist_detail.unnamed'), $this->cols - 4);
 
         return "{$name}";
     }
@@ -422,7 +415,7 @@ final class PlaylistDetailScreen implements Model, Teardownable, Breadcrumbed, T
 
         foreach ($choices as $index => $choice) {
             $prefix = $index === $this->addChoice ? '▶ ' : '  ';
-            $lines[] = $prefix . Width::truncate($choice->name ?: 'Unnamed', $this->cols - 6);
+            $lines[] = $prefix . Width::truncate($choice->name ?: Lang::t('playlist_detail.unnamed'), $this->cols - 6);
         }
 
         return "\n\n  " . implode("\n  ", $lines);
@@ -461,7 +454,7 @@ final class PlaylistDetailScreen implements Model, Teardownable, Breadcrumbed, T
 
     public function crumbLabel(): string
     {
-        return 'Playlist';
+        return Lang::t('playlist_detail.title');
     }
 
     /** @return list<MediaItem> */

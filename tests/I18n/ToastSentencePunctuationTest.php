@@ -130,9 +130,13 @@ final class ToastSentencePunctuationTest extends TestCase
             // [S-screens-23] the parental success fallback moved into the
             // catalog ('parental.done'); pin the period-less word on its
             // new carrier instead of the (now Lang::t-wrapped) screen.
-            'resources/lang/en.php' => ['Done'],
-            'src/Screen/SharedWithMeScreen.php' => ['Share accepted', 'Share rejected', 'Done'],
-            'src/Screen/FederationSharesScreen.php' => ['Share revoked', 'Done'],
+            // [S-screens-23d, 2026-12] the same rotation for the shares
+            // trio: accept/reject/revoke acks and the 'Done' frame word
+            // now live as catalog values (shared_with_me.accepted/
+            // rejected/done, federation_shares.revoked/done) with the
+            // screens resolving them at runtime — en.php carries the
+            // period-less law for all of them.
+            'resources/lang/en.php' => ['Done', 'Share accepted', 'Share rejected', 'Share revoked'],
         ];
         foreach ($pins as $relative => $sentences) {
             $source = (string) file_get_contents(__DIR__ . '/../../' . $relative);

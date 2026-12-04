@@ -69,6 +69,12 @@ final class LocaleCatalogsTest extends TestCase
             // Format), used verbatim by Spanish media software (S-screens-23b;
             // same class as the CON-S19 product/protocol terms).
             'photo_viewer.exif_header',
+            // 'SyncPlay:' — product brand prefix, mirrored byte-for-byte
+            // (same class as player.hint_sleep; S-screens-23d 2026-12).
+            'player.syncplay_prefix',
+            // 'hub' — international federation term, spelled identically in
+            // Spanish UI (misma clase que adminmenu.dlna; S-screens-23d 2026-12).
+            'servers.badge_hub',
         ],
         'fr' => [
             'adminmenu.dlna', 'adminmenu.webhooks',
@@ -87,6 +93,18 @@ final class LocaleCatalogsTest extends TestCase
             // 'Album' — spelling-identical loanword in French UI (l'album, n.m.);
             // the column header mirrors en byte-for-byte (S-screens-23c).
             'music.col_album',
+            // 'Type' — the French noun is spelled identically (le type, n.m.;
+            // same class as filter.sort_genre; S-screens-23d 2026-12).
+            'cast.col_type',
+            // 'Tuner'/'Guide' — established French loanwords for the LiveTV
+            // rail (le tuner, le guide; S-screens-23d 2026-12).
+            'livetv.section_tuners', 'livetv.section_guide',
+            // 'Albums' — French plural keeps the English spelling (les albums;
+            // same class as music.col_album; S-screens-23d 2026-12).
+            'music_artists.col_albums',
+            // 'hub' — international federation term, spelled identically in
+            // French UI (S-screens-23d 2026-12).
+            'servers.badge_hub',
         ],
         'de' => [
             'adminmenu.dashboard', 'adminmenu.plugins', 'adminmenu.dlna', 'adminmenu.webhooks',
@@ -101,6 +119,15 @@ final class LocaleCatalogsTest extends TestCase
             // 'Album' — spelling-identical loanword in German (das Album); the
             // column header mirrors en byte-for-byte (S-screens-23c).
             'music.col_album',
+            // 'SyncPlay:' — product brand prefix, mirrored byte-for-byte
+            // (S-screens-23d 2026-12).
+            'player.syncplay_prefix',
+            // 'Server' — the German plural is spelled identically (die Server;
+            // same class as settings.server_line; S-screens-23d 2026-12).
+            'servers.row_title',
+            // 'Cache' — established German technical loanword (der Cache;
+            // S-screens-23d 2026-12).
+            'stats.cache_label',
         ],
         'it' => [
             'adminmenu.dashboard', 'adminmenu.backup', 'adminmenu.dlna',
@@ -115,6 +142,13 @@ final class LocaleCatalogsTest extends TestCase
             // 'Album' — spelling-identical loanword in Italian (l'album); the
             // column header mirrors en byte-for-byte (S-screens-23c).
             'music.col_album',
+            // 'Password'/'Playlist'/'Server'/'Cache'/'hub' — the Italian UI
+            // words are spelled identically (la password, la playlist, i
+            // server, la cache, l'hub; S-screens-23d 2026-12).
+            'auth.field_password', 'playlist_detail.title', 'servers.row_title',
+            'stats.cache_label', 'servers.badge_hub',
+            // 'SyncPlay:' — product brand prefix (S-screens-23d 2026-12).
+            'player.syncplay_prefix',
         ],
         'pt-br' => [
             'adminmenu.plugins', 'adminmenu.logs', 'adminmenu.backup', 'adminmenu.dlna', 'adminmenu.webhooks',
@@ -122,8 +156,19 @@ final class LocaleCatalogsTest extends TestCase
             // 'EXIF' — international protocol acronym used verbatim in Brazilian
             // Portuguese software (S-screens-23b; same class as adminmenu.dlna).
             'photo_viewer.exif_header',
+            // 'item'/'Playlist'/'hub'/'Cache' — registered loanwords keeping the
+            // English spelling (o item, a playlist, o hub, o cache; the count
+            // row mirrors detail.item's class; S-screens-23d 2026-12).
+            'pending.item_one', 'playlist_detail.title', 'servers.badge_hub',
+            'stats.cache_label',
+            // 'SyncPlay:' — product brand prefix (S-screens-23d 2026-12).
+            'player.syncplay_prefix',
         ],
-        'ja' => ['photo_viewer.exif_header', 'player.hint_sleep'],
+        'ja' => ['photo_viewer.exif_header', 'player.hint_sleep',
+            // 'SyncPlay:' — product brand prefix carried verbatim into the
+            // kana-heavy catalog (S-screens-23d 2026-12).
+            'player.syncplay_prefix',
+        ],
     ];
 
     /**
@@ -335,7 +380,11 @@ final class LocaleCatalogsTest extends TestCase
      *
      * @var list<string>
      */
-    private const JA_GLYPH_ONLY_KEYS = ['photo_viewer.exif_header', 'player.hint_sleep'];
+    private const JA_GLYPH_ONLY_KEYS = ['photo_viewer.exif_header', 'player.hint_sleep',
+        // 'SyncPlay: ' — brand prefix mirrored byte-for-byte into ja; the same
+        // reasoning as player.hint_sleep (S-screens-23d 2026-12).
+        'player.syncplay_prefix',
+    ];
 
     public function testJapaneseCatalogContainsJapanese(): void
     {
