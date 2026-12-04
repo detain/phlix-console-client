@@ -714,12 +714,6 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
         return $this->loaded;
     }
 
-    /**
-     * True exactly while the screen shows its shimmer body — the first load AND
-     * a re-fetch after a filter/sort change (which resets `loaded` to false).
-     */
-
-
     public function letterIndex(): ?LetterIndex
     {
         return $this->letterIndex;

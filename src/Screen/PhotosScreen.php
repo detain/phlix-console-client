@@ -573,9 +573,6 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         return $this->loaded;
     }
 
-    /** True exactly while the screen shows its first-load shimmer body. */
-
-
     /** @return array<int, \Phlix\Console\Api\Dto\PhotoAlbum> */
     public function albums(): array
     {
