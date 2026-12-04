@@ -130,6 +130,16 @@ final class SyncPlayService
     private const NUDGE_RATE_MAX = 1.1;
 
     /**
+     * SPEC §4 delivery-policy lower bound of the epoch-MILLISECOND band:
+     * a stamp at or above this magnitude is an epoch-ms as-of instant
+     * (the hub's playback_sync shape) and is trusted verbatim. Shared
+     * law with {@see \Phlix\Console\Api\Dto\SyncPlayPlaybackCommand}'s
+     * command-path normalization; the numbers are the §4 bands, not a
+     * carrier-specific quirk.
+     */
+    private const EPOCH_MS_FLOOR = 1_000_000_000_000;
+
+    /**
      * LW-050 consumer-bound trust window (§4 delivery policy): the :8097
      * `server_time` advisory leg arrives as UNIX SECONDS — §4's named unit
      * exception (the hub's same leg is ms, and the hub has no producer) —
@@ -454,15 +464,22 @@ final class SyncPlayService
     }
 
     /**
-     * The group's current anchor playhead in milliseconds, exactly as the
-     * last group_state carried it (SPEC §10.2 adoption input; finding
-     * phlix-console-once-044, step S-console-once-36).
+     * The group's current anchor playhead in milliseconds (SPEC §10.2
+     * adoption input; finding phlix-console-once-044, step S-console-once-36,
+     * re-anchor law from finding phlix-console-playback-002, step
+     * S-playback-04).
      *
-     * The wire gives this value NO as-of stamp, so it is the group position
-     * at the instant the server emitted the frame — adoption is verbatim and
-     * delay compensation would be invented precision. 0 means no anchor has
-     * arrived this session (start of content, or the field was absent);
-     * callers must treat 0 as "begin at the beginning", not "no data".
+     * Written by two frame kinds with different stamp laws. A group_state
+     * `playback_position` leg carries NO as-of stamp on the wire, so that
+     * adoption is verbatim — the value is the group position at the instant
+     * the server emitted the frame and delay compensation would be invented
+     * precision. A playback_sync echo carries `server_time` as its as-of
+     * instant, so while the room is playing the anchor is stored ADVANCED
+     * to "now" via the §5 adjusted-position formula (and held verbatim
+     * while paused); a playback_sync without a trustworthy stamp folds
+     * verbatim like group_state. 0 means no anchor has arrived this session
+     * (start of content, or the field was absent); callers must treat 0 as
+     * "begin at the beginning", not "no data".
      */
     public function getPlaybackPosition(): int
     {
@@ -2193,16 +2210,36 @@ final class SyncPlayService
      * partial arms (absent/non-typed legs leave the stored value alone);
      * the position band law is the command path's: an is_int leg only.
      *
+     * Offset-adjusted re-anchor (finding phlix-console-playback-002, step
+     * S-playback-04): unlike group_state's as-of-less `playback_position`,
+     * a playback_sync frame pairs its position with `server_time` — the
+     * as-of instant the §5 adjusted-position formula interpolates from.
+     * The echo is the group's LIVE anchor (S294: "the only re-anchor
+     * source" for the host), and a raw fold re-anchors to where the group
+     * WAS when the server sampled, so every consumption drags the anchor
+     * back by one report cadence. When the stamp is trustworthy (§4
+     * delivery bands, normalized at parse exactly like the command DTO)
+     * AND the frame's own is_playing leg is true, the anchor advances by
+     * the synchronized elapsed time; while paused the position is HELD
+     * verbatim — the §5 consumer law the command path's pause arm
+     * already obeys ("interpolate ONLY while playing"). An absent,
+     * unparseable or out-of-band stamp folds verbatim like group_state:
+     * absence is legal per §4.2 and interpolation from a bogus magnitude
+     * is the mis-seek this law exists to kill.
+     *
      * @param array<string, mixed> $message
      */
     private function handlePlaybackSync(array $message): void
     {
         $position = $message['position'] ?? null;
+        $isPlaying = $message['is_playing'] ?? null;
         if (is_int($position)) {
-            $this->playbackPosition = $position;
+            $stampMs = self::normalizeWireStamp($message['server_time'] ?? null);
+            $this->playbackPosition = $stampMs > 0 && $isPlaying === true
+                ? $this->getAdjustedPlaybackPosition($position, $stampMs)
+                : $position;
         }
 
-        $isPlaying = $message['is_playing'] ?? null;
         if (is_bool($isPlaying)) {
             $this->playbackState = $isPlaying ? 'playing' : 'paused';
         }
@@ -2270,6 +2307,37 @@ final class SyncPlayService
             'tolerance_ms' => self::nonnegIntOrNull($nudge['tolerance_ms'] ?? null),
             'cooldown_ms' => self::nonnegIntOrNull($nudge['cooldown_ms'] ?? null),
         ];
+    }
+
+    /**
+     * Normalize a raw wire stamp to milliseconds per the SPEC §4 delivery
+     * bands: a stamp at or above {@see self::EPOCH_MS_FLOOR} is an epoch-ms
+     * as-of instant (the hub's playback_sync shape) and is trusted verbatim;
+     * a stamp inside [1e9, 4e9) seconds is the :8097 UNIX-seconds shape
+     * (§4's named unit exception) and is converted x1000. Anything else —
+     * relative uptime, junk, a float leg the §4.2 int law rejects — yields
+     * 0, meaning "no trustworthy as-of instant arrived", and the consumer
+     * folds the paired position verbatim instead of interpolating garbage.
+     *
+     * Same band law the command DTO applies to playback_command server_time
+     * (SyncPlayPlaybackCommand's private normalization); restated on the
+     * service side because the playback_sync fold owns its own parse.
+     */
+    private static function normalizeWireStamp(mixed $raw): int
+    {
+        if (!is_int($raw)) {
+            return 0;
+        }
+
+        if ($raw >= self::EPOCH_MS_FLOOR) {
+            return $raw;
+        }
+
+        if ($raw >= self::ADVISORY_SERVER_TIME_MIN_SEC && $raw < self::ADVISORY_SERVER_TIME_MAX_SEC) {
+            return $raw * 1000;
+        }
+
+        return 0;
     }
 
     /**
