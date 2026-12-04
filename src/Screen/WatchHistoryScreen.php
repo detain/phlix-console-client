@@ -152,7 +152,7 @@ final class WatchHistoryScreen implements Model, Teardownable, Breadcrumbed, The
 
     public function crumbLabel(): string
     {
-        return Lang::t('history.frame_title');
+        return Lang::t('history.recently_watched');
     }
 
     /** @return array{self, ?\Closure} */

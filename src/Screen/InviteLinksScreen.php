@@ -172,7 +172,7 @@ final class InviteLinksScreen implements Model, Breadcrumbed, Themed, Loadable, 
             return [
                 $this->pending(),
                 Cmd::batch(
-                    Cmd::send(ShowToastMsg::info(Lang::t('invite_links.revoked'))),
+                    Cmd::send(ShowToastMsg::success(Lang::t('invite_links.revoked'))),
                     $this->fetchCmd(),
                 ),
             ];

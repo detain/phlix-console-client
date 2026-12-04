@@ -136,7 +136,11 @@ final class ToastSentencePunctuationTest extends TestCase
             // rejected/done, federation_shares.revoked/done) with the
             // screens resolving them at runtime — en.php carries the
             // period-less law for all of them.
-            'resources/lang/en.php' => ['Done', 'Share accepted', 'Share rejected', 'Share revoked'],
+            // [S-screens-26] the playlist create/add acks and the invite
+            // revoke ack joined the period-less success family (revoke now
+            // emits as success too, matching the shares trio voice).
+            'resources/lang/en.php' => ['Done', 'Share accepted', 'Share rejected', 'Share revoked',
+                'Invite link revoked', 'Playlist "{name}" created', 'Added "{name}" to the playlist'],
         ];
         foreach ($pins as $relative => $sentences) {
             $source = (string) file_get_contents(__DIR__ . '/../../' . $relative);

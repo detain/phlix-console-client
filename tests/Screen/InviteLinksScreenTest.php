@@ -315,7 +315,9 @@ final class InviteLinksScreenTest extends TestCase
         $msg = $this->await($outcome->promise);
 
         self::assertInstanceOf(InviteLinksFailedMsg::class, $msg);
-        self::assertStringContainsString('serverId', $msg->reason);
+        // [S-screens-26] the user-facing sentence no longer leaks the
+        // wire field name; pin the loud plain-voice copy instead.
+        self::assertStringContainsString('has not assigned a server id', $msg->reason);
         self::assertSame(1, $transport->requestCount());
     }
 

@@ -110,12 +110,12 @@ return [
     'playlist.create_submitting' => 'プレイリスト「{name}」を作成中…',
     'playlist.create_cancelled' => '作成をキャンセルしました。',
     'playlist.create_failed' => 'プレイリストを作成できませんでした。',
-    'playlist.created' => 'プレイリスト「{name}」を作成しました。',
+    'playlist.created' => 'プレイリスト「{name}」を作成しました',
     'playlist.add_picker_title' => 'タイトルを追加 — ライブラリから選択:',
     'playlist.add_picker_hint' => '↑↓  選択      ⏎  追加      Esc  キャンセル',
     'playlist.add_empty_notice' => 'このプレイリストのライブラリにタイトルが見つかりません。',
     'playlist.add_load_failed' => '追加するタイトルを読み込めませんでした。',
-    'playlist.added' => '「{name}」をプレイリストに追加しました。',
+    'playlist.added' => '「{name}」をプレイリストに追加しました',
 
     // ---- Player -------------------------------------------------------
     'player.hint_main' => 'Space ⏯  ←→ ±10s  [ ] 再生速度  m モード',
@@ -172,7 +172,7 @@ return [
     'library.no_items' => 'アイテムはありません',
     'library.items_one' => '{count} 個のアイテム',
     'library.items_many' => '{count} 個のアイテム',
-    'library.letter_needs_name_ascending' => 'A–Z は名前・昇順で並べ替えているときだけ使えます — / を押してから Tab で「並び替え」または「順序」に移動し、←→で変更してください。',
+    'library.letter_needs_name_ascending' => 'A–Z ジャンプは名前順（A から Z）のときだけ使えます — / を押してから Tab で並び替えに移動し、←→で設定してください。',
 
 
     // ---- SyncPlay errors ----------------------------------------------
@@ -603,7 +603,7 @@ return [
     'collections.load_failed' => 'コレクションを読み込めませんでした。',
     'collections.delete_cancelled' => '削除を取り消しました。',
     'collections.unnamed_collection' => '無名のコレクション',
-    'collections.delete_failed' => '削除に失敗しました',
+    'collections.delete_failed' => 'コレクションを削除できませんでした',
     'collections.unnamed' => '無名',
     // ---- Pending actions (S-screens-23d, finding screens-003) ---------------------------------------------------------------
     'pending.this_item' => 'この項目',
@@ -619,10 +619,10 @@ return [
     // ---- InviteLinks screen (S-screens-23d, finding screens-003) ------------------------------------------------------------
     'invite_links.revoke_cancelled' => '取り消しをやめました。',
     'invite_links.created' => '招待リンクを作成しました',
-    'invite_links.revoked' => '招待リンクを取り消しました。',
+    'invite_links.revoked' => '招待リンクを取り消しました',
     'invite_links.no_servers_pair' => 'このハブにはサーバーが登録されていません — 招待を作成する前にサーバーと接続してください。',
     'invite_links.multi_server_hub' => 'このハブには {count} 台のサーバーがあります。コンソールは単一サーバーのハブのみ招待を作成できます。代わりに Web ポータルから作成してください。',
-    'invite_links.no_server_id' => 'ハブのサーバー行に serverId がありません — 招待を作成できません。',
+    'invite_links.no_server_id' => 'このハブはサーバーIDを割り当てていません — 招待を作成できません。',
     'invite_links.empty_notice' => '  c キーで作成できます。URL を持つ誰でも共有ライブラリに参加できます。',
     // ---- Library screen (S-screens-23d, finding screens-003) ----------------------------------------------------------------
     'library.filtered_suffix' => '   (絞り込み済み)',
@@ -670,7 +670,7 @@ return [
     'playlists.load_failed' => 'プレイリストを読み込めませんでした。',
     'playlists.delete_cancelled' => '削除を取り消しました。',
     'playlists.unnamed_playlist' => '無名のプレイリスト',
-    'playlists.delete_failed' => '削除に失敗しました',
+    'playlists.delete_failed' => 'プレイリストを削除できませんでした',
     'playlists.unnamed' => '無名',
     // ---- Server screens (S-screens-23d, finding screens-003) ----------------------------------------------------------------
     'server.url_prompt' => 'サーバー URL を入力してください。',
@@ -694,7 +694,8 @@ return [
     // ---- SharedWithMe screen (S-screens-23d, finding screens-003) -----------------------------------------------------------
     'shared_with_me.hint' => 'q/Esc  戻る      ↑↓  移動      a  承認      r  却下',
     'shared_with_me.error_hint' => 'r  再試行      q/Esc  戻る',
-    'shared_with_me.empty_notice' => '  他のハブがライブラリを提供すると、ここに表示され承認か拒否ができます。',
+    'shared_with_me.empty_heading' => '待っているものはまだありません。',
+    'shared_with_me.empty_notice' => '  他のハブがライブラリを共有すると、ここに表示されます — a で承認、r で拒否できます。',
     'shared_with_me.accepted' => '共有を承認しました',
     'shared_with_me.rejected' => '共有を拒否しました',
     'shared_with_me.done' => '完了',
@@ -705,8 +706,12 @@ return [
     'stats.load_failed' => 'サーバー統計を読み込めませんでした。',
     'stats.used_label' => '    使用中: ',
     'stats.cache_label' => '    キャッシュ: ',
+    'stats.section_playback' => '  再生:',
+    'stats.plays_label' => '    再生回数: ',
+    'stats.completed_label' => '    完了: ',
+    'stats.section_storage' => '  ストレージ:',
+    'stats.items_label' => '    項目: ',
     // ---- WatchHistory screen (S-screens-23d, finding screens-003) -----------------------------------------------------------
     'history.load_failed' => '視聴履歴を読み込めませんでした。',
     'history.recently_watched' => '最近視聴した作品',
-    'history.frame_title' => '履歴',
 ];

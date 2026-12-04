@@ -281,7 +281,7 @@ final class SharedWithMeScreen implements Model, Breadcrumbed, Themed, Loadable,
         }
 
         if ($this->items === []) {
-            return "\n\n  Nothing is waiting for you here.\n"
+            return "\n\n  " . Lang::t('shared_with_me.empty_heading') . "\n"
                 . Lang::t('shared_with_me.empty_notice');
         }
 

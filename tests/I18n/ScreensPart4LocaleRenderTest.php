@@ -94,9 +94,11 @@ final class ScreensPart4LocaleRenderTest extends TestCase
         // the bare sentences from the conversion manifest.
         self::assertSame('  Cast "TV" to:', Lang::t('cast.launch_prompt', ['name' => 'TV']));
         self::assertSame('  Casting to Kitchen', Lang::t('cast.casting_to', ['device' => 'Kitchen']));
+        // [S-screens-26] re-pinned: the 'mint it' jargon retired, so the
+        // byte-golden follows the reworded en value (disclosed golden move).
         self::assertSame(
-            'This hub hosts 3 servers; the console creates invites only for a single-server hub'
-                . ' — mint it from the web portal instead.',
+            'This hub hosts 3 servers — the console creates invites only for a single-server hub.'
+                . ' Create one from the web portal instead.',
             Lang::t('invite_links.multi_server_hub', ['count' => 3]),
         );
         self::assertSame(

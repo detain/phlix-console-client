@@ -107,12 +107,12 @@ return [
     'playlist.create_submitting' => 'Creating "{name}"…',
     'playlist.create_cancelled' => 'Create cancelled.',
     'playlist.create_failed' => 'Could not create the playlist.',
-    'playlist.created' => 'Playlist "{name}" created.',
+    'playlist.created' => 'Playlist "{name}" created',
     'playlist.add_picker_title' => 'Add a title — choose from the library:',
     'playlist.add_picker_hint' => '↑↓  choose      ⏎  add      Esc  cancel',
     'playlist.add_empty_notice' => 'No titles found in this playlist library.',
     'playlist.add_load_failed' => 'Could not load the titles to add.',
-    'playlist.added' => 'Added "{name}" to the playlist.',
+    'playlist.added' => 'Added "{name}" to the playlist',
 
     // ---- Player -------------------------------------------------------
     // Fragments compose PlayerScreen's status-line hints: leading double
@@ -172,7 +172,7 @@ return [
     'library.no_items' => 'No items',
     'library.items_one' => '{count} item',
     'library.items_many' => '{count} items',
-    'library.letter_needs_name_ascending' => 'A–Z needs the name sort in ascending order — press / then Tab to the sort/order field and change it with ←→.',
+    'library.letter_needs_name_ascending' => 'A–Z jumps need the library sorted by name, A to Z — press / then Tab to the sort field and set it with ←→.',
 
 
     // ---- SyncPlay errors ----------------------------------------------
@@ -603,7 +603,7 @@ return [
     'collections.load_failed' => 'Could not load the collections.',
     'collections.delete_cancelled' => 'Delete cancelled.',
     'collections.unnamed_collection' => 'Unnamed Collection',
-    'collections.delete_failed' => 'Delete failed',
+    'collections.delete_failed' => 'Could not delete the collection',
     'collections.unnamed' => 'Unnamed',
     // ---- Pending actions (S-screens-23d, finding screens-003) ---------------------------------------------------------------
     'pending.this_item' => 'this item',
@@ -619,10 +619,10 @@ return [
     // ---- InviteLinks screen (S-screens-23d, finding screens-003) ------------------------------------------------------------
     'invite_links.revoke_cancelled' => 'Revoke cancelled.',
     'invite_links.created' => 'Invite link created',
-    'invite_links.revoked' => 'Invite link revoked.',
+    'invite_links.revoked' => 'Invite link revoked',
     'invite_links.no_servers_pair' => 'This hub has no servers registered — pair a server before creating an invite.',
-    'invite_links.multi_server_hub' => 'This hub hosts {count} servers; the console creates invites only for a single-server hub — mint it from the web portal instead.',
-    'invite_links.no_server_id' => 'The hub server row carries no serverId — cannot create an invite.',
+    'invite_links.multi_server_hub' => 'This hub hosts {count} servers — the console creates invites only for a single-server hub. Create one from the web portal instead.',
+    'invite_links.no_server_id' => 'This hub has not assigned a server id — cannot create an invite.',
     'invite_links.empty_notice' => '  Press c to create one — anyone with its URL can join the shared library.',
     // ---- Library screen (S-screens-23d, finding screens-003) ----------------------------------------------------------------
     'library.filtered_suffix' => '   (filtered)',
@@ -670,7 +670,7 @@ return [
     'playlists.load_failed' => 'Could not load the playlists.',
     'playlists.delete_cancelled' => 'Delete cancelled.',
     'playlists.unnamed_playlist' => 'Unnamed Playlist',
-    'playlists.delete_failed' => 'Delete failed',
+    'playlists.delete_failed' => 'Could not delete the playlist',
     'playlists.unnamed' => 'Unnamed',
     // ---- Server screens (S-screens-23d, finding screens-003) ----------------------------------------------------------------
     'server.url_prompt' => 'Enter a server URL.',
@@ -694,7 +694,8 @@ return [
     // ---- SharedWithMe screen (S-screens-23d, finding screens-003) -----------------------------------------------------------
     'shared_with_me.hint' => 'q/Esc  back      ↑↓  navigate      a  accept      r  reject',
     'shared_with_me.error_hint' => 'r  retry      q/Esc  back',
-    'shared_with_me.empty_notice' => '  When another hub offers you a library, it lands here to accept or reject.',
+    'shared_with_me.empty_heading' => 'Nothing is waiting for you here.',
+    'shared_with_me.empty_notice' => '  When someone shares a library with you, it appears here — press a to accept or r to reject.',
     'shared_with_me.accepted' => 'Share accepted',
     'shared_with_me.rejected' => 'Share rejected',
     'shared_with_me.done' => 'Done',
@@ -705,8 +706,12 @@ return [
     'stats.load_failed' => 'Could not load the server statistics.',
     'stats.used_label' => '    Used: ',
     'stats.cache_label' => '    Cache: ',
+    'stats.section_playback' => '  Playback:',
+    'stats.plays_label' => '    Plays: ',
+    'stats.completed_label' => '    Completed: ',
+    'stats.section_storage' => '  Storage:',
+    'stats.items_label' => '    Items: ',
     // ---- WatchHistory screen (S-screens-23d, finding screens-003) -----------------------------------------------------------
     'history.load_failed' => 'Could not load the watch history.',
     'history.recently_watched' => 'Recently Watched',
-    'history.frame_title' => 'History',
 ];

@@ -31,6 +31,9 @@ use PHPUnit\Framework\TestCase;
  */
 final class UserSentenceSingleSourceTest extends TestCase
 {
+    /** @var list<string> every shipped catalog, in the pinned order. */
+    private const LOCALES = ['en', 'de', 'es', 'fr', 'it', 'ja', 'pt-br'];
+
     /**
      * sentence => expected count across src/ (1 = the single const home).
      *
@@ -55,6 +58,16 @@ final class UserSentenceSingleSourceTest extends TestCase
         'The server response cannot be streamed.' => 1,
         // CU-041: the only user-facing 'colour' spelling retired.
         'Unknown widget colour' => 0,
+        // [S-screens-26] the mint-it jargon and the raw empty-state sentence
+        // retire into catalog values; the StatsScreen body labels moved onto
+        // keys (render byte-identical), so the raw label stems are dead.
+        'Nothing is waiting for you here.' => 0,
+        'mint it' => 0,
+        '  Playback:' => 0,
+        '    Plays: ' => 0,
+        '    Completed: ' => 0,
+        '  Storage:' => 0,
+        '    Items: ' => 0,
     ];
 
     public function testEachSentenceHasExactlyOneHomeInSrc(): void
@@ -86,6 +99,70 @@ final class UserSentenceSingleSourceTest extends TestCase
         self::assertSame('Enter a server URL.', ServerScreen::EMPTY_URL_ERROR);
         self::assertSame('Cannot remove the active server.', ServersScreen::CANNOT_REMOVE_ACTIVE);
         self::assertSame('This title has no playable source.', PlayerScreen::NO_PLAYABLE_SOURCE);
+    }
+
+    /**
+     * [S-screens-26] the jargon and insider vocabulary the copy pass retired
+     * must not seep back into any user-facing catalog: 'serverId' and the
+     * clipped 'Delete failed' stem were wire/dev voice, 'mint it' insider
+     * slang, 'ascending order' a field-name leak. (The two docblock mentions
+     * of ascending order in src/ are accurate developer prose about the
+     * sort contract and stay — this census binds the catalogs, not comments.)
+     */
+    public function testTheUserCatalogsCarryNoRetiredJargon(): void
+    {
+        foreach (self::LOCALES as $locale) {
+            $source = (string) file_get_contents(
+                dirname(__DIR__, 2) . '/resources/lang/' . $locale . '.php'
+            );
+            foreach (['serverId', 'mint it', 'ascending order'] as $jargon) {
+                self::assertSame(
+                    0,
+                    substr_count($source, $jargon),
+                    "retired jargon '{$jargon}' resurfaced in {$locale}.php"
+                );
+            }
+        }
+
+        $en = (string) file_get_contents(dirname(__DIR__, 2) . '/resources/lang/en.php');
+        self::assertSame(0, substr_count($en, "'Delete failed'"),
+            "the clipped delete stem must stay retired from en.php");
+    }
+
+    /**
+     * [S-screens-26] each canonical sentence the copy pass settled on has
+     * exactly one home in en.php; the success-ack family stays period-less,
+     * so the period-carrying variants must be absent, not merely rare.
+     */
+    public function testTheCanonicalCopyHasOneHomeInTheCatalog(): void
+    {
+        $source = (string) file_get_contents(dirname(__DIR__, 2) . '/resources/lang/en.php');
+        foreach ([
+            'Playlist "{name}" created',
+            'Added "{name}" to the playlist',
+            'Invite link revoked',
+            'Could not delete the collection',
+            'Could not delete the playlist',
+            'Nothing is waiting for you here.',
+        ] as $sentence) {
+            self::assertSame(
+                1,
+                substr_count($source, "'" . $sentence . "'"),
+                "canonical copy '{$sentence}' must have exactly one catalog home"
+            );
+        }
+
+        foreach ([
+            'Playlist "{name}" created.',
+            'Added "{name}" to the playlist.',
+            'Invite link revoked.',
+        ] as $perioded) {
+            self::assertStringNotContainsString(
+                "'" . $perioded . "'",
+                $source,
+                "success ack '{$perioded}' must stay period-less"
+            );
+        }
     }
 
     /**

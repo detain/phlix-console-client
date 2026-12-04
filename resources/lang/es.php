@@ -110,12 +110,12 @@ return [
     'playlist.create_submitting' => 'Creando "{name}"…',
     'playlist.create_cancelled' => 'Creación cancelada.',
     'playlist.create_failed' => 'No se pudo crear la lista.',
-    'playlist.created' => 'Lista "{name}" creada.',
+    'playlist.created' => 'Lista "{name}" creada',
     'playlist.add_picker_title' => 'Añadir un título — elige de la biblioteca:',
     'playlist.add_picker_hint' => '↑↓  elegir      ⏎  añadir      Esc  cancelar',
     'playlist.add_empty_notice' => 'No se encontraron títulos en la biblioteca de esta lista.',
     'playlist.add_load_failed' => 'No se pudieron cargar los títulos para añadir.',
-    'playlist.added' => 'Título "{name}" añadido a la lista.',
+    'playlist.added' => 'Título "{name}" añadido a la lista',
 
     // ---- Player -------------------------------------------------------
     'player.hint_main' => 'Space ⏯  ←→ ±10s  [ ] velocidad  m modo',
@@ -172,7 +172,7 @@ return [
     'library.no_items' => 'Sin elementos',
     'library.items_one' => '{count} elemento',
     'library.items_many' => '{count} elementos',
-    'library.letter_needs_name_ascending' => 'A–Z necesita ordenar por nombre en orden ascendente — pulsa / y usa Tab para ir al campo Ordenar u Orden y cámbialo con ←→.',
+    'library.letter_needs_name_ascending' => 'Los saltos A–Z necesitan la biblioteca ordenada por nombre, de A a Z — pulsa / y usa Tab hasta el campo de orden y cámbialo con ←→.',
 
 
     // ---- SyncPlay errors ----------------------------------------------
@@ -603,7 +603,7 @@ return [
     'collections.load_failed' => 'No se pudieron cargar las colecciones.',
     'collections.delete_cancelled' => 'Borrado cancelado.',
     'collections.unnamed_collection' => 'Colección sin nombre',
-    'collections.delete_failed' => 'Borrado fallido',
+    'collections.delete_failed' => 'No se pudo eliminar la colección',
     'collections.unnamed' => 'Sin nombre',
     // ---- Pending actions (S-screens-23d, finding screens-003) ---------------------------------------------------------------
     'pending.this_item' => 'este elemento',
@@ -619,10 +619,10 @@ return [
     // ---- InviteLinks screen (S-screens-23d, finding screens-003) ------------------------------------------------------------
     'invite_links.revoke_cancelled' => 'Revocación cancelada.',
     'invite_links.created' => 'Enlace de invitación creado',
-    'invite_links.revoked' => 'Enlace de invitación revocado.',
+    'invite_links.revoked' => 'Enlace de invitación revocado',
     'invite_links.no_servers_pair' => 'Este hub no tiene servidores registrados: empareja un servidor antes de crear una invitación.',
     'invite_links.multi_server_hub' => 'Este hub alberga {count} servidores; la consola crea invitaciones solo para un hub con un servidor — créala desde el portal web.',
-    'invite_links.no_server_id' => 'La fila de servidor del hub no lleva serverId: no se puede crear la invitación.',
+    'invite_links.no_server_id' => 'Este hub no ha asignado una id de servidor — no se puede crear la invitación.',
     'invite_links.empty_notice' => '  Pulsa c para crear una: cualquiera con su URL puede unirse a la biblioteca compartida.',
     // ---- Library screen (S-screens-23d, finding screens-003) ----------------------------------------------------------------
     'library.filtered_suffix' => '   (filtrado)',
@@ -670,7 +670,7 @@ return [
     'playlists.load_failed' => 'No se pudieron cargar las listas de reproducción.',
     'playlists.delete_cancelled' => 'Borrado cancelado.',
     'playlists.unnamed_playlist' => 'Lista de reproducción sin nombre',
-    'playlists.delete_failed' => 'Borrado fallido',
+    'playlists.delete_failed' => 'No se pudo eliminar la lista de reproducción',
     'playlists.unnamed' => 'Sin nombre',
     // ---- Server screens (S-screens-23d, finding screens-003) ----------------------------------------------------------------
     'server.url_prompt' => 'Introduce una URL de servidor.',
@@ -694,7 +694,8 @@ return [
     // ---- SharedWithMe screen (S-screens-23d, finding screens-003) -----------------------------------------------------------
     'shared_with_me.hint' => 'q/Esc  atrás      ↑↓  navegar      a  aceptar      r  rechazar',
     'shared_with_me.error_hint' => 'r  reintentar      q/Esc  atrás',
-    'shared_with_me.empty_notice' => '  Cuando otro hub te ofrece una biblioteca, aparece aquí para aceptar o rechazar.',
+    'shared_with_me.empty_heading' => 'Aquí no hay nada pendiente.',
+    'shared_with_me.empty_notice' => '  Cuando alguien comparte una biblioteca contigo, aparece aquí — pulsa a para aceptar o r para rechazar.',
     'shared_with_me.accepted' => 'Compartación aceptada',
     'shared_with_me.rejected' => 'Compartación rechazada',
     'shared_with_me.done' => 'Hecho',
@@ -705,8 +706,12 @@ return [
     'stats.load_failed' => 'No se pudieron cargar las estadísticas del servidor.',
     'stats.used_label' => '    Usado: ',
     'stats.cache_label' => '    Caché: ',
+    'stats.section_playback' => '  Reproducción:',
+    'stats.plays_label' => '    Reproducciones: ',
+    'stats.completed_label' => '    Completadas: ',
+    'stats.section_storage' => '  Almacenamiento:',
+    'stats.items_label' => '    Elementos: ',
     // ---- WatchHistory screen (S-screens-23d, finding screens-003) -----------------------------------------------------------
     'history.load_failed' => 'No se pudo cargar el historial de reproducción.',
     'history.recently_watched' => 'Visto recientemente',
-    'history.frame_title' => 'Historial',
 ];

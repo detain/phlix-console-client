@@ -269,12 +269,12 @@ final class StatsScreen implements Model, Breadcrumbed, Themed
             }
         }
 
-        return "\n\n  Playback:\n"
-            . "    Plays: {$plays}\n"
-            . "    Completed: {$completed}\n"
+        return "\n\n" . Lang::t('stats.section_playback') . "\n"
+            . Lang::t('stats.plays_label') . "{$plays}\n"
+            . Lang::t('stats.completed_label') . "{$completed}\n"
             . "\n"
-            . "  Storage:\n"
-            . "    Items: {$items}\n"
+            . Lang::t('stats.section_storage') . "\n"
+            . Lang::t('stats.items_label') . "{$items}\n"
             . Lang::t('stats.used_label') . Bytes::human($usedBytes) . "\n"
             . Lang::t('stats.cache_label') . Bytes::human($cacheBytes) . "\n";
     }

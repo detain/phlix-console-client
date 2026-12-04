@@ -346,7 +346,7 @@ final class CollectionsScreenTest extends TestCase
         $this->assertInstanceOf(CollectionsFailedMsg::class, $msg);
 
         [$final] = $inFlight->update($msg);
-        $this->assertSame('Delete failed: Collection not empty', $final->error(), 'the server sentence survives composition into the failure line');
+        $this->assertSame('Could not delete the collection: Collection not empty', $final->error(), 'the server sentence survives composition into the failure line');
         $this->assertFalse($final->isLoading());
         $this->assertSame(1, $transport->requestCount(), 'a failed delete must not chain the reload GET');
     }
