@@ -2346,7 +2346,9 @@ final class DetailScreenTest extends TestCase
         self::assertNull(self::privatePropOf($after, 'likeRevert'));
         self::assertSame($levelBefore, self::privatePropOf($after, 'likeLevel'), 'with no armed slot the displayed state is left alone');
         self::assertInstanceOf(\Closure::class, $cmd, 'the toast is unconditional for the own id');
-        self::assertSame(ToastType::Error, $this->runBatch($cmd)[0]->type);
+        [$lateToast] = $this->runBatch($cmd);
+        self::assertInstanceOf(ShowToastMsg::class, $lateToast);
+        self::assertSame(ToastType::Error, $lateToast->type);
     }
 
     /**
@@ -2441,6 +2443,8 @@ final class DetailScreenTest extends TestCase
         $msgs = $this->runBatch($batchCmd);
         $classes = array_map('get_class', $msgs);
         self::assertContains(MissingEpisodesFailedMsg::class, $classes, 'the failing report leg emits its silent carrier');
-        self::assertSame('m1', $msgs[array_search(MissingEpisodesFailedMsg::class, $classes, true)]->mediaId);
+        $carrier = $msgs[array_search(MissingEpisodesFailedMsg::class, $classes, true)];
+        self::assertInstanceOf(MissingEpisodesFailedMsg::class, $carrier);
+        self::assertSame('m1', $carrier->mediaId);
     }
 }
