@@ -82,6 +82,8 @@ src/
 │   ├── ThemedScreen.php    # Trait: implements Themed (clone-mutate)
 │   ├── Shimmering.php      # Interface: App may hand the shimmer phase over
 │   ├── ShimmeringScreen.php # Trait: implements Shimmering (clone-mutate)
+│   ├── HostsConfirmGate.php # Trait: screens holding an armed Ui/ConfirmGate
+│   ├── GateBusyStates.php   # Trait: busy/error rotations for gate hosts
 │   ├── Breadcrumbed.php    # Interface: screen joins the header crumb trail
 │   ├── Teardownable.php    # Interface: screen releases external resources
 │   ├── CapturesSlash.php   # Marker: screen keeps its own `/` key

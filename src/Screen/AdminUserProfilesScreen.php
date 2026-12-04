@@ -65,6 +65,8 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
     use ThemedScreen;
     use ResizesTo;
     use TranslatesAuthErrors;
+    use HostsConfirmGate;
+    use GateBusyStates;
 
     private const LOAD_FAILED = 'Could not load the profiles.';
     private const HINT = 'c  create      E  edit      x  delete      p  set-PIN      k  clear-PIN      r  refresh      q/Esc  back';
@@ -86,9 +88,6 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
 
     /** A fetch / action is in flight (mutating input is ignored while busy). */
     private bool $busy = false;
-
-    /** An armed confirmation (delete / clear-PIN), or null when none is pending. */
-    private ?ConfirmGate $pending = null;
 
     /** The embedded create / edit form while open, else null. */
     private ?Form $form = null;
@@ -502,17 +501,6 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
         return [$this->working(), Cmd::batch(Cmd::send($toast), $this->fetchCmd())];
     }
 
-    /** @return array{self, ?\Closure} */
-    private function refresh(): array
-    {
-        $next = clone $this;
-        $next->loaded = false;
-        $next->error = null;
-        $next->pending = null;
-
-        return [$next, $next->fetchCmd()];
-    }
-
     // ---- clone-mutate copies -------------------------------------------
 
     /** @param list<Profile> $profiles */
@@ -529,49 +517,10 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
         return $next;
     }
 
-    private function withError(string $error): self
-    {
-        $next = clone $this;
-        $next->error = $error;
-        $next->loaded = false;
-        $next->busy = false;
-        $next->pending = null;
-
-        return $next;
-    }
-
-    /** Enter the busy (in-flight) state, clearing any armed confirm. */
-    private function working(): self
-    {
-        $next = clone $this;
-        $next->busy = true;
-        $next->pending = null;
-
-        return $next;
-    }
-
-    /** Leave the busy state (after a failed action) without touching the list. */
-    private function idle(): self
-    {
-        $next = clone $this;
-        $next->busy = false;
-        $next->pending = null;
-
-        return $next;
-    }
-
     private function arm(string $action, Profile $profile): self
     {
         $next = clone $this;
         $next->pending = ConfirmGate::yesNo($action, $this->confirmQuestion($action, $profile), $profile);
-
-        return $next;
-    }
-
-    private function cancelPending(): self
-    {
-        $next = clone $this;
-        $next->pending = null;
 
         return $next;
     }
@@ -838,11 +787,6 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
     public function pendingActionLabel(): ?string
     {
         return $this->pending?->label;
-    }
-
-    public function pendingAction(): ?ConfirmGate
-    {
-        return $this->pending;
     }
 
     public function isCreating(): bool

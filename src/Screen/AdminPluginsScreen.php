@@ -60,6 +60,8 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
     use ThemedScreen;
     use ResizesTo;
     use TranslatesAuthErrors;
+    use HostsConfirmGate;
+    use GateBusyStates;
 
     private const LOAD_FAILED = 'Could not load the plugins.';
     private const HINT = 'e  enable/disable      D  detail/settings      C  catalog      x  uninstall      i  install URL      r  refresh      q/Esc  back';
@@ -74,9 +76,6 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
 
     /** A fetch / action is in flight (input that mutates is ignored while busy). */
     private bool $busy = false;
-
-    /** An armed uninstall awaiting a y/n confirm, or null when none is pending. */
-    private ?ConfirmGate $pending = null;
 
     /** The embedded install-URL form while the install input is open, else null. */
     private ?Form $installForm = null;
@@ -340,17 +339,6 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
         return [$this->working(), Cmd::batch(Cmd::send(ShowToastMsg::success($msg->message)), $this->fetchCmd())];
     }
 
-    /** @return array{self, ?\Closure} */
-    private function refresh(): array
-    {
-        $next = clone $this;
-        $next->loaded = false;
-        $next->error = null;
-        $next->pending = null;
-
-        return [$next, $next->fetchCmd()];
-    }
-
     // ---- clone-mutate copies -------------------------------------------
 
     /** @param list<Plugin> $plugins */
@@ -367,37 +355,6 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
         return $next;
     }
 
-    private function withError(string $error): self
-    {
-        $next = clone $this;
-        $next->error = $error;
-        $next->loaded = false;
-        $next->busy = false;
-        $next->pending = null;
-
-        return $next;
-    }
-
-    /** Enter the busy (in-flight) state, clearing any armed confirm. */
-    private function working(): self
-    {
-        $next = clone $this;
-        $next->busy = true;
-        $next->pending = null;
-
-        return $next;
-    }
-
-    /** Leave the busy state (after a failed action) without touching the list. */
-    private function idle(): self
-    {
-        $next = clone $this;
-        $next->busy = false;
-        $next->pending = null;
-
-        return $next;
-    }
-
     private function arm(Plugin $plugin): self
     {
         $next = clone $this;
@@ -408,14 +365,6 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
             "Uninstall plugin '{$plugin->name}'? The plugin files and its database entry are removed.",
             $plugin,
         );
-
-        return $next;
-    }
-
-    private function cancelPending(): self
-    {
-        $next = clone $this;
-        $next->pending = null;
 
         return $next;
     }
@@ -588,11 +537,6 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
         $gate = $this->pending;
 
         return $gate !== null && $gate->payload instanceof Plugin ? $gate->payload : null;
-    }
-
-    public function pendingAction(): ?ConfirmGate
-    {
-        return $this->pending;
     }
 
     public function isInstalling(): bool

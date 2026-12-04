@@ -65,6 +65,7 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
     use ThemedScreen;
     use ResizesTo;
     use TranslatesAuthErrors;
+    use HostsConfirmGate;
 
     private const LOAD_FAILED = 'Could not load the backups.';
     private const HINT = 'c  create      x  delete      R  restore      s  upload-S3      e  schedule      r  refresh      q/Esc  back';
@@ -89,9 +90,6 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
 
     /** A fetch / action is in flight (input that mutates is ignored while busy). */
     private bool $busy = false;
-
-    /** The armed confirmation gate, or null when none is pending. */
-    private ?ConfirmGate $pending = null;
 
     /** The embedded create-label form while the label input is open, else null. */
     private ?Form $labelForm = null;
@@ -499,15 +497,6 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
         return $next;
     }
 
-    /** Swap in a new immutable version of the armed confirm (typed-word growth). */
-    private function withPending(ConfirmGate $pending): self
-    {
-        $next = clone $this;
-        $next->pending = $pending;
-
-        return $next;
-    }
-
     private function cancelPending(): self
     {
         $next = clone $this;
@@ -733,11 +722,6 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
     public function isBusy(): bool
     {
         return $this->busy;
-    }
-
-    public function pendingAction(): ?ConfirmGate
-    {
-        return $this->pending;
     }
 
     public function isCreating(): bool

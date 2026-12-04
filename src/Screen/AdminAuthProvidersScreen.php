@@ -54,6 +54,7 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
     use ResizesTo;
     use SelectsPrevious;
     use TranslatesAuthErrors;
+    use HostsConfirmGate;
 
     private const LOAD_FAILED = 'Could not load the auth providers.';
     private const HINT = 'e  toggle      r  refresh      q/Esc  back';
@@ -71,8 +72,6 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
     private bool $loading = true;
     /** A toggle (or its authoritative refetch) is in flight — `e` is gated. */
     private bool $toggling = false;
-    /** The armed y/n disable confirm, or null. */
-    private ?ConfirmGate $pending = null;
     private ?string $error = null;
     /** @var list<string> */
     private array $crumbs = [];
@@ -264,14 +263,6 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
         return $this->fireToggle($name, false);
     }
 
-    private function cancelPending(): self
-    {
-        $next = clone $this;
-        $next->pending = null;
-
-        return $next;
-    }
-
     /**
      * Arm the busy state and return the deferred toggle command — the HTTP
      * request is only started when the Program runs the closure, never during
@@ -454,11 +445,6 @@ final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, 
     public function pendingDisable(): ?string
     {
         return $this->pending !== null && is_string($this->pending->payload) ? $this->pending->payload : null;
-    }
-
-    public function pendingAction(): ?ConfirmGate
-    {
-        return $this->pending;
     }
 
     public function error(): ?string

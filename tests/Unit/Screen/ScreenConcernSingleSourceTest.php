@@ -153,6 +153,22 @@ use RuntimeException;
  * quartet is a genuine byte-identical duplicate family (standing at tip)
  * begging a concern trait — owned by the next consolidation lane, not this
  * fix.
+ * S-admin-18b r1 confirm-gate concern extraction (measured rotation, this
+ * lane): the pendingAction()/withPending()/cancelPending()/refresh() copies the
+ * 18b migration spread across the gate screens are single-sourced in
+ * src/Screen/HostsConfirmGate.php, and the Plugins/UserProfiles busy/error
+ * rotations in src/Screen/GateBusyStates.php. The trait bodies of
+ * cancelPending/idle/working/withError are COMPOSED (through withPending/
+ * cancelPending) rather than verbatim, so the pinned Backup/Users pairs of
+ * cancelPending:d8b7acf66da9, idle:ad3349890c3a, withError:8d3aaa6a1ae5 and
+ * working:0ccdf20fbb06 hold at their pin of 2; the Parental working copy is
+ * reordered (observable-identical) instead of left as a third verbatim copy.
+ * withTyped:5b9f56916867 dissolves: both members' typed buffers were absorbed
+ * into Ui/ConfirmGate::withTyped, outside this src/Screen census, so the entry
+ * drops from the map. Re-pinned from this tree's measured red via the regen
+ * walker, never hand-edited; the three NEW families that aborted this guard
+ * (the gate-copy pendingAction/refresh/withPending cohorts) are gone through
+ * extraction, not blessing.
  */
 final class ScreenConcernSingleSourceTest extends TestCase
 {
@@ -278,7 +294,6 @@ final class ScreenConcernSingleSourceTest extends TestCase
         'withPendingRevoke:6a4d757d484c' => 2,
         'withSelectedIndex:415180d2cb34' => 4,
         'withSelectedIndex:e2cbfac9d35f' => 9,
-        'withTyped:5b9f56916867' => 2,
         'working:0ccdf20fbb06' => 2,
         'working:0d0f93489d35' => 2,
         'working:2574aa17e123' => 6,

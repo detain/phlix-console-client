@@ -54,6 +54,7 @@ final class AdminServerRestartScreen implements Breadcrumbed, Themed
     use ThemedScreen;
     use ResizesTo;
     use TranslatesAuthErrors;
+    use HostsConfirmGate;
 
     private const RESTART_FAILED = 'Server restart failed.';
     private const RESTART_CONFIRM = "Type 'restart' and press Enter to confirm";
@@ -65,8 +66,6 @@ final class AdminServerRestartScreen implements Breadcrumbed, Themed
     /** The server's ack message once the restart resolves ('' never; null = no ack yet). */
     private ?string $ack = null;
     private ?string $error = null;
-    /** The armed typed-confirm gate ("Type 'restart' and press Enter"), or null. */
-    private ?ConfirmGate $pending = null;
     private bool $restarting = false;
     /** @var list<string> */
     private array $crumbs = [];
@@ -252,14 +251,6 @@ final class AdminServerRestartScreen implements Breadcrumbed, Themed
         return $next;
     }
 
-    private function withPending(?ConfirmGate $pending): self
-    {
-        $next = clone $this;
-        $next->pending = $pending;
-
-        return $next;
-    }
-
     // ---- breadcrumb ----------------------------------------------------
 
     public function crumbLabel(): string
@@ -285,11 +276,6 @@ final class AdminServerRestartScreen implements Breadcrumbed, Themed
     public function isConfirming(): bool
     {
         return $this->pending !== null;
-    }
-
-    public function pendingAction(): ?ConfirmGate
-    {
-        return $this->pending;
     }
 
     public function isRestarting(): bool

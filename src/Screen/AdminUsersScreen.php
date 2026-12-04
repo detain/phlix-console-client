@@ -79,6 +79,7 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
     use ShimmeringScreen;
     use ResizesTo;
     use TranslatesAuthErrors;
+    use HostsConfirmGate;
 
     private const LOAD_FAILED = 'Could not load the users.';
     private const HINT = 'c  create      E  edit      P  profiles      f  filter      a  approve      d  disable      x  delete      j  reject      m  admin      p  reset-pw      r  refresh      Esc  back';
@@ -123,9 +124,6 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
 
     /** A fetch / action is in flight (input that mutates is ignored while busy). */
     private bool $busy = false;
-
-    /** An armed destructive confirmation, or null when none is pending. */
-    private ?ConfirmGate $pending = null;
 
     /**
      * A transient status-line note, or null. A revealed reset password lives
@@ -934,11 +932,6 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
     public function isBusy(): bool
     {
         return $this->busy;
-    }
-
-    public function pendingAction(): ?ConfirmGate
-    {
-        return $this->pending;
     }
 
     public function note(): ?string

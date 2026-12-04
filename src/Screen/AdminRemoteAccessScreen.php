@@ -80,6 +80,7 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     use ThemedScreen;
     use ResizesTo;
     use TranslatesAuthErrors;
+    use HostsConfirmGate;
 
     private const LOAD_FAILED = 'Could not load the remote-access status.';
     private const CANDIDATES_FAILED = 'Could not load the port-forward candidates.';
@@ -108,7 +109,6 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
      * y/n confirm is pending, else null. cancelOnStray mirrors the old posture:
      * any non-y key disarms without issuing a request.
      */
-    private ?ConfirmGate $pending = null;
 
     /** Whether the read-only port-forward candidates sub-view is overlaid. */
     private bool $candidatesOpen = false;
@@ -1181,11 +1181,6 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     public function pendingConfirm(): ?string
     {
         return $this->pending?->label;
-    }
-
-    public function pendingAction(): ?ConfirmGate
-    {
-        return $this->pending;
     }
 
     public function isCandidatesOpen(): bool

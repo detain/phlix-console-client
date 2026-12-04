@@ -71,7 +71,7 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
     use ThemedScreen;
     use ResizesTo;
     use TranslatesAuthErrors;
-
+    use HostsConfirmGate;
 
     /** Confirmable actions that arm an inline (y/n) prompt before firing. */
     private const ACTION_DELETE_SCHEDULE = 'delete-schedule';
@@ -99,9 +99,6 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
 
     /** A fetch / action is in flight (mutating input is ignored while busy). */
     private bool $busy = false;
-
-    /** An armed confirmation (delete), or null when none is pending. */
-    private ?ConfirmGate $pending = null;
 
     /** The embedded create/edit form while open, else null. */
     private ?Form $form = null;
@@ -728,8 +725,8 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
     private function working(): self
     {
         $next = clone $this;
-        $next->busy = true;
         $next->pending = null;
+        $next->busy = true;
 
         return $next;
     }
@@ -753,14 +750,6 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
 
         $next = clone $this;
         $next->pending = ConfirmGate::yesNo($action, $question, $id);
-
-        return $next;
-    }
-
-    private function cancelPending(): self
-    {
-        $next = clone $this;
-        $next->pending = null;
 
         return $next;
     }

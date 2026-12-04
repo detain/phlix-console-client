@@ -93,6 +93,7 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
     use ThemedScreen;
     use ResizesTo;
     use TranslatesAuthErrors;
+    use HostsConfirmGate;
 
     private const LOAD_FAILED = 'Could not load this section.';
     private const HINT = 'Tab/←→  section      ↑↓  select      action keys below      r  refresh      q/Esc  back';
@@ -134,9 +135,6 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
 
     /** An action is in flight (input that mutates is ignored while busy). */
     private bool $busy = false;
-
-    /** The armed y/n confirm (delete, or create-from-guide R / S), or null. */
-    private ?ConfirmGate $pending = null;
 
     /** The open edit/rename session (form + its target), else null. */
     private ?LiveTvEditSession $edit = null;
@@ -828,14 +826,6 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
         return $next;
     }
 
-    private function cancelPending(): self
-    {
-        $next = clone $this;
-        $next->pending = null;
-
-        return $next;
-    }
-
     private function openRename(string $kind, string $id, string $name): self
     {
         return $this->withEditForm(new LiveTvEditSession($kind, $id, $this->buildRenameForm($name)));
@@ -1266,11 +1256,6 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
         $gate = $this->pending;
 
         return $gate !== null && $gate->payload instanceof LiveTvPendingCreate ? $gate->payload : null;
-    }
-
-    public function pendingAction(): ?ConfirmGate
-    {
-        return $this->pending;
     }
 
     public function isEditing(): bool

@@ -61,6 +61,7 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
     use ResizesTo;
     use ShimmeringScreen;
     use TranslatesAuthErrors;
+    use HostsConfirmGate;
 
     private const LOAD_FAILED = 'Could not load the plugin updates.';
     private const HINT = 'a  toggle auto-update   c  set channel   u  apply updates   r  refresh   Esc  back';
@@ -81,8 +82,6 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
     private bool $busy = false;
     private bool $autoUpdate = false;
     private string $channel = 'stable';
-    /** The armed typed-word apply confirm ("Type 'update' and press Enter"), or null. */
-    private ?ConfirmGate $pending = null;
     private ?string $pendingChannel = null;
 
     /** @var list<string> */
@@ -348,14 +347,6 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
     {
         $next = clone $this;
         $next->error = $error;
-
-        return $next;
-    }
-
-    private function withPending(?ConfirmGate $pending): self
-    {
-        $next = clone $this;
-        $next->pending = $pending;
 
         return $next;
     }
