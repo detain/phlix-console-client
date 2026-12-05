@@ -128,6 +128,11 @@ final class LocaleCatalogsTest extends TestCase
             // (les photos, le total; same class as palette.photos); the padded
             // storage labels mirror en byte-for-byte (S-admin-31d 2026-12).
             'admin.dashboard.storage_photos', 'admin.dashboard.storage_total',
+            // 'Type'/'Active' — the French column words are spelled identically
+            // (le type, la rule est active; same class as cast.col_type); the
+            // series-rule table headers mirror en byte-for-byte (S-admin-31bb
+            // 2026-12).
+            'admin.livetv.col_active', 'admin.livetv.col_type',
             // '{brand}' pass-through — the product brand rides in as a
             // parameter, never baked prose (S-shell-20 · shell-052).
             'syncplay.modal_title',
@@ -164,6 +169,17 @@ final class LocaleCatalogsTest extends TestCase
             // class as stats.cache_label); the padded status label mirrors en
             // byte-for-byte (S-admin-31d 2026-12).
             'admin.dlna.label_port',
+            // 'Start'/'Status'/'Name' — established German nouns spelled
+            // identically (der Start, der Status, der Name); the Live-TV table
+            // headers and the rename-field label mirror en byte-for-byte
+            // (S-admin-31bb 2026-12).
+            'admin.livetv.col_start', 'admin.livetv.col_status', 'admin.livetv.label_name',
+            // 'Status'/'Filter'/'Administrator' — the same German spelling-
+            // identical nouns in the users table; the padded filter line rides
+            // as a scaffold with its {filter}/{count} parameters
+            // (S-admin-31bb 2026-12).
+            'admin.users.col_status', 'admin.users.filter_line',
+            'admin.users.label_administrator',
             // '{brand}' pass-through — the product brand rides in as a
             // parameter, never baked prose (S-shell-20 · shell-052).
             'syncplay.modal_title',
@@ -193,6 +209,9 @@ final class LocaleCatalogsTest extends TestCase
             // server, la cache, l'hub; S-screens-23d 2026-12).
             'auth.field_password', 'playlist_detail.title', 'servers.row_title',
             'stats.cache_label', 'servers.badge_hub',
+            // 'Password' — the same invariable loanword in the create-user
+            // form label (la password; S-admin-31bb 2026-12).
+            'admin.users.label_password',
             // 'SyncPlay:' — product brand prefix (S-screens-23d 2026-12).
             'player.syncplay_error',
             // '←→ ±10s' hint — key glyphs, arrows, and numbers carry no prose;
@@ -207,6 +226,9 @@ final class LocaleCatalogsTest extends TestCase
             'detail.item_one', 'filter.order_asc', 'filter.order_desc', 'library.items_one', 'player.hint_sleep',
             // 'Status' — established Portuguese UI loanword (S-admin-31 2026-12).
             'admin.menu.status_header',
+            // 'Status' — the same loanword in the live-tv and users recording/
+            // user table headers (o status; S-admin-31bb 2026-12).
+            'admin.livetv.col_status', 'admin.users.col_status',
             // 'Total' — the Portuguese noun is spelled identically (o total;
             // same class as detail.item_one); the padded storage label mirrors
             // en byte-for-byte (S-admin-31d 2026-12).

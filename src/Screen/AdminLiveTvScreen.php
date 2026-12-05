@@ -95,7 +95,6 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
     use TranslatesAuthErrors;
     use HostsConfirmGate;
 
-    private const LOAD_FAILED = 'Could not load this section.';
     private const HINT = 'Tab/←→  section      ↑↓  select      action keys below      r  refresh      q/Esc  back';
     private const FORM_HINT = '⏎  save      Esc  cancel';
 
@@ -167,7 +166,7 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
 
         return Cmd::promise(static fn (): PromiseInterface => self::fetchPromise($admin, $section, $upcoming)->then(
             static fn (Msg $msg): Msg => $msg,
-            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminLiveTvFailedMsg(self::LOAD_FAILED)),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminLiveTvFailedMsg(Lang::t('admin.livetv.load_failed'))),
         ));
     }
 
@@ -222,11 +221,13 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
     /**
      * [review phlix-console-admin-032] count-aware guide-refresh sentence:
      * exactly one program reads singular, every other count (including 0)
-     * plural. Single source for the phrase.
+     * plural. Single source for the phrase. [S-admin-31bb] catalog-routed:
+     * admin.livetv.imported_one/_many carry the plural arms; {count} rides
+     * the interpolation params.
      */
     private static function programsImportedLine(int $count): string
     {
-        return $count === 1 ? 'Imported 1 program' : "Imported {$count} programs";
+        return $count === 1 ? Lang::t('admin.livetv.imported_one') : Lang::t('admin.livetv.imported_many', ['count' => $count]);
     }
 
     // ---- update --------------------------------------------------------
@@ -301,10 +302,10 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
     {
         $edit = $this->edit;
         if ($edit !== null) {
-            return Chrome::frame('Admin · Live TV · ' . self::editTitle($edit->kind), self::formBody($edit), self::FORM_HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+            return Chrome::frame(Lang::t('admin.livetv.title') . ' · ' . self::editTitle($edit->kind), self::formBody($edit), self::FORM_HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
-        return Chrome::frame('Admin · Live TV', $this->body(), self::HINT . Table::positionIndicator($this->currentSectionRows(), $this->selected[$this->section->value] ?? 0), $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame(Lang::t('admin.livetv.title'), $this->body(), self::HINT . Table::positionIndicator($this->currentSectionRows(), $this->selected[$this->section->value] ?? 0), $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     // ---- input ---------------------------------------------------------
@@ -373,14 +374,14 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
     private function tunerAction(string $rune): array
     {
         if ($rune === 's') {
-            return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->scanTuners(), 'Tuners rescanned')];
+            return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->scanTuners(), Lang::t('admin.livetv.rescanned'))];
         }
         $tuner = $this->selectedTuner();
         if ($tuner === null) {
             return [$this, null];
         }
         if ($rune === 'e') {
-            return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->setTunerEnabled($tuner->id, !$tuner->enabled), $tuner->enabled ? 'Tuner disabled' : 'Tuner enabled')];
+            return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->setTunerEnabled($tuner->id, !$tuner->enabled), $tuner->enabled ? Lang::t('admin.livetv.tuner_disabled') : Lang::t('admin.livetv.tuner_enabled'))];
         }
         if ($rune === 'E') {
             return [$this->openRename(self::EDIT_TUNER, $tuner->id, $tuner->name), null];
@@ -400,7 +401,7 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
             return [$this, null];
         }
         if ($rune === 'e') {
-            return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->setChannelEnabled($channel->id, !$channel->enabled), $channel->enabled ? 'Channel disabled' : 'Channel enabled')];
+            return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->setChannelEnabled($channel->id, !$channel->enabled), $channel->enabled ? Lang::t('admin.livetv.channel_disabled') : Lang::t('admin.livetv.channel_enabled'))];
         }
         if ($rune === 'E') {
             return [$this->openRename(self::EDIT_CHANNEL, $channel->id, $channel->name), null];
@@ -505,9 +506,9 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
         // recording, and series-rule removals; each section now names its
         // object (the delete promise resolves null, so this is the ride).
         $sentence = match ($this->section) {
-            LiveTvSection::Tuners => 'Tuner deleted',
-            LiveTvSection::Recordings => 'Recording deleted',
-            default => 'Series rule deleted',
+            LiveTvSection::Tuners => Lang::t('admin.livetv.tuner_deleted'),
+            LiveTvSection::Recordings => Lang::t('admin.livetv.recording_deleted'),
+            default => Lang::t('admin.livetv.rule_deleted'),
         };
 
         return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->deletePromise($id), $sentence)];
@@ -531,7 +532,7 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
             throw new \LogicException('AdminLiveTvScreen: a create gate must carry a LiveTvPendingCreate payload.');
         }
 
-        return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->createPromise($pending), $pending->kind === LiveTvPendingCreate::SERIES ? 'Series rule created' : 'Recording scheduled')];
+        return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->createPromise($pending), $pending->kind === LiveTvPendingCreate::SERIES ? Lang::t('admin.livetv.rule_created') : Lang::t('admin.livetv.recording_scheduled'))];
     }
 
     /**
@@ -602,23 +603,23 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
                 self::optionalInt($form->getString('post_pad')),
                 self::optionalInt($form->getString('max')),
                 self::optionalInt($form->getString('days')),
-            ), 'Series rule updated')];
+            ), Lang::t('admin.livetv.rule_updated'))];
         }
 
         $name = trim($form->getString('name'));
 
         return [$this->closeForm()->working(), $this->actionCmd(fn (): PromiseInterface => $edit->kind === self::EDIT_TUNER
             ? $this->admin->renameTuner($id, $name)
-            : $this->admin->renameChannel($id, $name), $edit->kind === self::EDIT_TUNER ? 'Tuner renamed' : 'Channel renamed')];
+            : $this->admin->renameChannel($id, $name), $edit->kind === self::EDIT_TUNER ? Lang::t('admin.livetv.tuner_renamed') : Lang::t('admin.livetv.channel_renamed'))];
     }
 
     private function buildRenameForm(string $name): Form
     {
         return Form::new(
             Input::new('name')
-                ->withTitle('Name')
+                ->withTitle(Lang::t('admin.livetv.label_name'))
                 ->withValue($name)
-                ->validation(static fn (string $v): bool => trim($v) !== '', 'Enter a name.'),
+                ->validation(static fn (string $v): bool => trim($v) !== '', Lang::t('admin.livetv.err_name')),
         );
     }
 
@@ -638,31 +639,31 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
     {
         return Form::new(
             Input::new('title')
-                ->withTitle('Title')
+                ->withTitle(Lang::t('admin.livetv.label_title'))
                 ->withValue($title),
             Input::new('priority')
-                ->withTitle('Priority')
+                ->withTitle(Lang::t('admin.livetv.label_priority'))
                 ->withValue($priority)
-                ->validation(self::isNonNegativeInt(...), 'Enter a whole number of 0 or more.'),
+                ->validation(self::isNonNegativeInt(...), Lang::t('admin.livetv.err_int')),
             Input::new('pre_pad')
-                ->withTitle('Pre-padding (seconds)')
+                ->withTitle(Lang::t('admin.livetv.label_pre_padding'))
                 ->withValue($prePad)
-                ->withPlaceholder('leave blank to keep the current value')
-                ->validation(self::isNonNegativeIntOrBlank(...), 'Enter a whole number of 0 or more, or leave blank.'),
+                ->withPlaceholder(Lang::t('admin.livetv.placeholder_keep'))
+                ->validation(self::isNonNegativeIntOrBlank(...), Lang::t('admin.livetv.err_int_or_blank')),
             Input::new('post_pad')
-                ->withTitle('Post-padding (seconds)')
+                ->withTitle(Lang::t('admin.livetv.label_post_padding'))
                 ->withValue($postPad)
-                ->withPlaceholder('leave blank to keep the current value')
-                ->validation(self::isNonNegativeIntOrBlank(...), 'Enter a whole number of 0 or more, or leave blank.'),
+                ->withPlaceholder(Lang::t('admin.livetv.placeholder_keep'))
+                ->validation(self::isNonNegativeIntOrBlank(...), Lang::t('admin.livetv.err_int_or_blank')),
             Input::new('max')
-                ->withTitle('Max recordings')
+                ->withTitle(Lang::t('admin.livetv.label_max_recordings'))
                 ->withValue($max)
-                ->withPlaceholder('leave blank to keep the current value')
-                ->validation(self::isNonNegativeIntOrBlank(...), 'Enter a whole number of 0 or more, or leave blank.'),
+                ->withPlaceholder(Lang::t('admin.livetv.placeholder_keep'))
+                ->validation(self::isNonNegativeIntOrBlank(...), Lang::t('admin.livetv.err_int_or_blank')),
             Input::new('days')
-                ->withTitle('Days ahead')
+                ->withTitle(Lang::t('admin.livetv.label_days_ahead'))
                 ->withValue($days)
-                ->validation(self::isNonNegativeInt(...), 'Enter a whole number of 0 or more.'),
+                ->validation(self::isNonNegativeInt(...), Lang::t('admin.livetv.err_int')),
         );
     }
 
@@ -802,9 +803,9 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
         // Per-section verb+object+consequence [review phlix-console-admin-020]:
         // the same sentence used to cover a tuner, a recording and a rule.
         $question = match ($this->section) {
-            LiveTvSection::Tuners => "Delete tuner '{$label}'? The tuner is removed; re-add it to tune with it again.",
-            LiveTvSection::Recordings => "Delete recording '{$label}'? The recorded file is deleted too.",
-            default => "Delete series rule '{$label}'? Future auto-recordings stop; existing recordings stay.",
+            LiveTvSection::Tuners => Lang::t('admin.livetv.confirm_delete_tuner', ['name' => $label]),
+            LiveTvSection::Recordings => Lang::t('admin.livetv.confirm_delete_recording', ['name' => $label]),
+            default => Lang::t('admin.livetv.confirm_delete_rule', ['name' => $label]),
         };
 
         $next = clone $this;
@@ -817,8 +818,8 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
     {
         $title = $program->title === '' ? Lang::t('livetv.pending_this_program') : $program->title;
         $question = $kind === LiveTvPendingCreate::SERIES
-            ? "Record the whole series for '{$title}'?"
-            : "Record '{$title}'?";
+            ? Lang::t('admin.livetv.confirm_record_series', ['name' => $title])
+            : Lang::t('admin.livetv.confirm_record', ['name' => $title]);
 
         $next = clone $this;
         $next->pending = ConfirmGate::yesNo($kind, $question, new LiveTvPendingCreate($kind, $program));
@@ -966,10 +967,10 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
     private function sectionBody(): string
     {
         if (($this->loading[$this->section->value] ?? false) || (!$this->isLoaded($this->section) && !isset($this->errors[$this->section->value]))) {
-            return '  Loading…';
+            return '  ' . Lang::t('admin.livetv.loading');
         }
         if (isset($this->errors[$this->section->value])) {
-            return '  ' . Chrome::errorLine($this->errors[$this->section->value], $this->cols, $this->theme()) . "\n\n  Press r to retry.";
+            return '  ' . Chrome::errorLine($this->errors[$this->section->value], $this->cols, $this->theme()) . "\n\n  " . Lang::t('admin.chrome.retry_hint');
         }
 
         return match ($this->section) {
@@ -985,7 +986,7 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
     {
         $tuners = $this->tuners ?? [];
         if ($tuners === []) {
-            return '  No tuners configured.';
+            return '  ' . Lang::t('admin.livetv.empty_tuners');
         }
         $rows = [];
         foreach ($tuners as $tuner) {
@@ -993,10 +994,10 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
         }
 
         return Table::render([
-            ['title' => 'Name', 'width' => 0],
-            ['title' => 'Type', 'width' => 14],
-            ['title' => 'Status', 'width' => 14],
-            ['title' => 'Enabled', 'width' => 8, 'align' => 'right'],
+            ['title' => Lang::t('admin.livetv.label_name'), 'width' => 0],
+            ['title' => Lang::t('admin.livetv.col_type'), 'width' => 14],
+            ['title' => Lang::t('admin.livetv.col_status'), 'width' => 14],
+            ['title' => Lang::t('admin.livetv.col_enabled'), 'width' => 8, 'align' => 'right'],
         ], $rows, $this->selected[LiveTvSection::Tuners->value] ?? 0, $this->cols - 4, $this->viewportRows());
     }
 
@@ -1004,7 +1005,7 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
     {
         $channels = $this->channels ?? [];
         if ($channels === []) {
-            return '  No channels.';
+            return '  ' . Lang::t('admin.livetv.empty_channels');
         }
         $rows = [];
         foreach ($channels as $channel) {
@@ -1012,10 +1013,10 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
         }
 
         return Table::render([
-            ['title' => 'Number', 'width' => 8],
-            ['title' => 'Name', 'width' => 0],
-            ['title' => 'Callsign', 'width' => 14],
-            ['title' => 'Enabled', 'width' => 8, 'align' => 'right'],
+            ['title' => Lang::t('admin.livetv.col_number'), 'width' => 8],
+            ['title' => Lang::t('admin.livetv.label_name'), 'width' => 0],
+            ['title' => Lang::t('admin.livetv.col_callsign'), 'width' => 14],
+            ['title' => Lang::t('admin.livetv.col_enabled'), 'width' => 8, 'align' => 'right'],
         ], $rows, $this->selected[LiveTvSection::Channels->value] ?? 0, $this->cols - 4, $this->viewportRows());
     }
 
@@ -1023,7 +1024,7 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
     {
         $programs = $this->programs ?? [];
         if ($programs === []) {
-            return '  No guide data.';
+            return '  ' . Lang::t('admin.livetv.empty_guide');
         }
         $rows = [];
         foreach ($programs as $program) {
@@ -1031,9 +1032,9 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
         }
 
         return Table::render([
-            ['title' => 'Time', 'width' => 8],
-            ['title' => 'Channel', 'width' => 12],
-            ['title' => 'Title', 'width' => 0],
+            ['title' => Lang::t('admin.livetv.col_time'), 'width' => 8],
+            ['title' => Lang::t('admin.livetv.col_channel'), 'width' => 12],
+            ['title' => Lang::t('admin.livetv.label_title'), 'width' => 0],
         ], $rows, $this->selected[LiveTvSection::Guide->value] ?? 0, $this->cols - 4, $this->viewportRows());
     }
 
@@ -1041,7 +1042,7 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
     {
         $recordings = $this->recordings ?? [];
         if ($recordings === []) {
-            return $this->upcomingOnly ? '  No upcoming recordings.' : '  No recordings.';
+            return $this->upcomingOnly ? '  ' . Lang::t('admin.livetv.empty_upcoming') : '  ' . Lang::t('admin.livetv.empty_recordings');
         }
         $rows = [];
         foreach ($recordings as $recording) {
@@ -1054,10 +1055,10 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
         }
 
         return Table::render([
-            ['title' => 'Title', 'width' => 0],
-            ['title' => 'Status', 'width' => 12],
-            ['title' => 'Start', 'width' => 14],
-            ['title' => 'Size', 'width' => 10, 'align' => 'right'],
+            ['title' => Lang::t('admin.livetv.label_title'), 'width' => 0],
+            ['title' => Lang::t('admin.livetv.col_status'), 'width' => 12],
+            ['title' => Lang::t('admin.livetv.col_start'), 'width' => 14],
+            ['title' => Lang::t('admin.livetv.col_size'), 'width' => 10, 'align' => 'right'],
         ], $rows, $this->selected[LiveTvSection::Recordings->value] ?? 0, $this->cols - 4, $this->viewportRows());
     }
 
@@ -1065,7 +1066,7 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
     {
         $rules = $this->rules ?? [];
         if ($rules === []) {
-            return '  No series rules.';
+            return '  ' . Lang::t('admin.livetv.empty_rules');
         }
         $rows = [];
         foreach ($rules as $rule) {
@@ -1073,9 +1074,9 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
         }
 
         return Table::render([
-            ['title' => 'Title', 'width' => 0],
-            ['title' => 'Priority', 'width' => 10, 'align' => 'right'],
-            ['title' => 'Active', 'width' => 8, 'align' => 'right'],
+            ['title' => Lang::t('admin.livetv.label_title'), 'width' => 0],
+            ['title' => Lang::t('admin.livetv.label_priority'), 'width' => 10, 'align' => 'right'],
+            ['title' => Lang::t('admin.livetv.col_active'), 'width' => 8, 'align' => 'right'],
         ], $rows, $this->selected[LiveTvSection::Rules->value] ?? 0, $this->cols - 4, $this->viewportRows());
     }
 
@@ -1090,7 +1091,7 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
             return '  ' . $this->pending->prompt();
         }
         if ($this->busy) {
-            return '  Working…';
+            return '  ' . Lang::t('admin.chrome.working');
         }
 
         $hint = self::SECTION_HINTS[$this->section->value];
@@ -1098,7 +1099,7 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
         if ($this->section === LiveTvSection::Guide) {
             $program = $this->selectedProgram();
             if ($program !== null && ($program->seriesId === null || $program->seriesId === '')) {
-                return "  {$hint}\n  (this program is not a series — S unavailable)";
+                return "  {$hint}\n  " . Lang::t('admin.livetv.note_not_series');
             }
         }
 
@@ -1109,17 +1110,17 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
     private static function editTitle(string $kind): string
     {
         return match ($kind) {
-            self::EDIT_TUNER => 'Rename Tuner',
-            self::EDIT_CHANNEL => 'Rename Channel',
-            default => 'Edit Series Rule',
+            self::EDIT_TUNER => Lang::t('admin.livetv.rename_tuner'),
+            self::EDIT_CHANNEL => Lang::t('admin.livetv.rename_channel'),
+            default => Lang::t('admin.livetv.edit_rule'),
         };
     }
 
     private static function formBody(LiveTvEditSession $edit): string
     {
         $intro = $edit->kind === self::EDIT_RULE
-            ? 'Edit the series rule. Numeric fields take a whole number of 0 or more; leave a field blank to keep it.'
-            : 'Enter a new name.';
+            ? Lang::t('admin.livetv.form_intro_rule')
+            : Lang::t('admin.livetv.form_intro_rename');
 
         return $intro . "\n" . $edit->form->view();
     }
@@ -1176,7 +1177,7 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
 
     public function crumbLabel(): string
     {
-        return 'Live TV';
+        return Lang::t('adminmenu.live_tv');
     }
 
     public function withCrumbs(array $trail): static

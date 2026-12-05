@@ -125,7 +125,11 @@ final class ToastSentencePunctuationTest extends TestCase
     public function testNamedSuccessFallbacksCarryNoTrailingPeriod(): void
     {
         $pins = [
-            'src/Screen/AdminUsersScreen.php' => ['User created', 'User updated', 'Done'],
+            // [S-admin-31bb, 2026-12] the create/update acks moved into the
+            // catalog with the users screen wave (admin.users.created /
+            // admin.users.updated) — pinned on en.php below; the screen keeps
+            // only its 'Done' mention (the toast is now the catalog sentence).
+            'src/Screen/AdminUsersScreen.php' => ['Done'],
             'src/Screen/AdminLibrariesScreen.php' => ['Library job queued'],
             'src/Screen/AdminUserProfilesScreen.php' => ['Done'],
             // [S-screens-23] the parental success fallback moved into the
@@ -141,7 +145,17 @@ final class ToastSentencePunctuationTest extends TestCase
             // revoke ack joined the period-less success family (revoke now
             // emits as success too, matching the shares trio voice).
             'resources/lang/en.php' => ['Done', 'Share accepted', 'Share rejected', 'Share revoked',
-                'Invite link revoked', 'Playlist "{name}" created', 'Added "{name}" to the playlist'],
+                'Invite link revoked', 'Playlist "{name}" created', 'Added "{name}" to the playlist',
+                // [S-admin-31bb] the live-tv + users admin wave success acks
+                // now live as catalog values (admin.users.approved / disabled /
+                // deleted / rejected / admins_updated / created / updated and
+                // the admin.livetv.* action family) — period-less law carried.
+                'User approved', 'User disabled', 'User deleted', 'User rejected',
+                'Admin privileges updated', 'User created', 'User updated',
+                'Tuners rescanned', 'Tuner disabled', 'Tuner enabled', 'Channel disabled',
+                'Channel enabled', 'Tuner deleted', 'Recording deleted', 'Series rule deleted',
+                'Series rule created', 'Recording scheduled', 'Series rule updated',
+                'Tuner renamed', 'Channel renamed'],
         ];
         foreach ($pins as $relative => $sentences) {
             $source = (string) file_get_contents(__DIR__ . '/../../' . $relative);

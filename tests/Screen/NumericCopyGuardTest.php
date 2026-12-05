@@ -37,6 +37,20 @@ final class NumericCopyGuardTest extends TestCase
     ];
 
     /**
+     * [S-admin-31bb, 2026-12] three templates retired from the screens into the
+     * catalog with the admin live-tv wave (the rule-edit form's bound copy) —
+     * the sanctioned [S-screens-23] 'parental.done' catalog re-anchor: value
+     * liveness in en.php satisfies this leg, key=>value pinned below.
+     *
+     * @var array<string, string> catalog key => canonical template
+     */
+    private const CATALOG_CARRIED_TEMPLATES = [
+        'admin.livetv.err_int' => 'Enter a whole number of 0 or more.',
+        'admin.livetv.err_int_or_blank' => 'Enter a whole number of 0 or more, or leave blank.',
+        'admin.livetv.form_intro_rule' => 'Edit the series rule. Numeric fields take a whole number of 0 or more; leave a field blank to keep it.',
+    ];
+
+    /**
      * @return list<string> absolute paths of every src/Screen screen
      */
     private function screens(): array
@@ -92,8 +106,20 @@ final class NumericCopyGuardTest extends TestCase
         foreach ($this->literalsIn($this->screens()) as $entry) {
             $present[] = trim($entry['literal'], "'\"");
         }
+        $en = require dirname(__DIR__, 2) . '/resources/lang/en.php';
 
         foreach (self::CANONICAL_TEMPLATES as $template) {
+            $carried = array_search($template, self::CATALOG_CARRIED_TEMPLATES, true);
+            if ($carried !== false) {
+                // [S-admin-31bb] catalog-carried: the exact key holds the exact
+                // canonical value — the template lives, only its carrier moved.
+                self::assertSame(
+                    $template,
+                    $en[$carried] ?? null,
+                    "catalog row $carried must keep the canonical numeric template",
+                );
+                continue;
+            }
             self::assertContains($template, $present, 'a canonical numeric template vanished from src/Screen — retire it deliberately, not silently [M-CONSOLE-13]');
         }
     }

@@ -127,10 +127,12 @@ $adminFiles = [
     'src/Screen/AdminDashboardScreen.php',
     'src/Screen/AdminDlnaScreen.php',
     'src/Screen/AdminFilesystemScreen.php',
+    'src/Screen/AdminLiveTvScreen.php',
     'src/Screen/AdminMenuScreen.php',
     'src/Screen/AdminMetricsScreen.php',
     'src/Screen/AdminPluginUpdateScreen.php',
     'src/Screen/AdminServerRestartScreen.php',
+    'src/Screen/AdminUsersScreen.php',
 ];
 
 /**
@@ -251,6 +253,19 @@ $ratchetKeeps = [
     'AdminFilesystemScreen.php' => [
         '↑↓  select      ⏎  enter dir      ←  parent      r  refresh      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
     ],
+    'AdminLiveTvScreen.php' => [
+        'Tab/←→  section      ↑↓  select      action keys below      r  refresh      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        '⏎  save      Esc  cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        's  scan      e  toggle-enabled      E  rename      x  delete' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        'e  toggle-enabled      E  rename' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        'g  refresh-guide      R  record      S  record-series' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        'x  delete      u  upcoming/all' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        'E  edit      x  delete' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        'AdminLiveTvScreen: a y/n gate never types' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
+        'AdminLiveTvScreen: no fire for gate label \'' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
+        'AdminLiveTvScreen: a delete gate must carry a string id payload.' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
+        'AdminLiveTvScreen: a create gate must carry a LiveTvPendingCreate payload.' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
+    ],
     'AdminMenuScreen.php' => [
         '↑↓  select      ⏎  open      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
     ],
@@ -262,6 +277,13 @@ $ratchetKeeps = [
     ],
     'AdminServerRestartScreen.php' => [
         'r  restart server      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+    ],
+    'AdminUsersScreen.php' => [
+        'c  create      E  edit      P  profiles      f  filter      a  approve      d  disable      x  delete      j  reject      m  admin      p  reset-pw      r  refresh      Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        'Tab/↑↓  field      ⏎  save      Esc  cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        'AdminUsersScreen: a y/n gate never types' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
+        'AdminUsersScreen: a confirm gate must carry an AdminUser payload.' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
+        'AdminUsersScreen: no prompt for action \'' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
     ],
     'AlbumScreen.php' => [
         "\n\n  No tracks on this album." => 'state scaffold: loading/empty frame — catalog conversion is a follow-on wave [screens-032]',
