@@ -34,6 +34,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Tests\Screen;
 
 use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminLibrariesClient;
 use Phlix\Console\Api\Admin\AdminPluginsClient;
 use Phlix\Console\Api\Admin\AdminMetricsClient;
 use Phlix\Console\Api\Admin\AdminWatchHistoryClient;
@@ -86,6 +87,14 @@ final class AdminAuthErrorArmTest extends TestCase
         $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
 
         return new AdminPluginsClient($api);
+    }
+
+    private function librariesWithNoRefresh(FakeTransport $transport): AdminLibrariesClient
+    {
+        $api = new ApiClient('https://srv', $transport);
+        $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
+
+        return new AdminLibrariesClient($api);
     }
 
     private function metricsWithNoRefresh(FakeTransport $transport): AdminMetricsClient
@@ -203,7 +212,7 @@ final class AdminAuthErrorArmTest extends TestCase
     public function testDuplicatesLoad401BecomesSessionExpiry(): void
     {
         $transport = (new FakeTransport())->json(401, []);
-        $screen = new AdminDuplicatesScreen($this->adminWithNoRefresh($transport), 'l1', 100, 30);
+        $screen = new AdminDuplicatesScreen($this->librariesWithNoRefresh($transport), 'l1', 100, 30);
 
         $msg = $this->runCmd($screen->init());
 
@@ -217,7 +226,7 @@ final class AdminAuthErrorArmTest extends TestCase
     /** @param list<DuplicateGroup> $groups Load state injected without any request */
     private function duplicatesLoaded(FakeTransport $transport, array $groups): AdminDuplicatesScreen
     {
-        $screen = new AdminDuplicatesScreen($this->adminWithNoRefresh($transport), 'l1', 100, 30);
+        $screen = new AdminDuplicatesScreen($this->librariesWithNoRefresh($transport), 'l1', 100, 30);
         /** @var AdminDuplicatesScreen $ready */
         [$ready] = $screen->update(new AdminDuplicatesLoadedMsg('l1', $groups));
 

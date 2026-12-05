@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminLibrariesClient;
 use Phlix\Console\Api\Dto\Admin\DuplicateGroup;
 use Phlix\Console\I18n\ExceptionSentences;
 use Phlix\Console\I18n\Lang;
@@ -74,7 +74,7 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
     private ?ConfirmGate $pendingMerge = null;
 
     public function __construct(
-        private readonly AdminClient $admin,
+        private readonly AdminLibrariesClient $admin,
         private readonly string $libraryId,
         private int $cols = 80,
         private int $rows = 24,

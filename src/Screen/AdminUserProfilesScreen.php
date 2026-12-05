@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminUserProfilesClient;
 use Phlix\Console\Api\Dto\Admin\Profile;
 use Phlix\Console\I18n\ExceptionSentences;
 use Phlix\Console\I18n\Lang;
@@ -109,7 +109,7 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
     private array $crumbs = [];
 
     public function __construct(
-        private readonly AdminClient $admin,
+        private readonly AdminUserProfilesClient $admin,
         private readonly string $userId,
         private readonly string $userLabel,
         private int $cols = 80,

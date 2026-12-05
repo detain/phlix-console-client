@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminUsersClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\Admin\AdminUser;
 use Phlix\Console\Config\TokenBundle;
@@ -59,7 +59,7 @@ final class AdminUsersScreenTest extends TestCase
         $api = new ApiClient('https://srv', $transport);
         $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
 
-        return new AdminUsersScreen(new AdminClient($api), cols: 120, rows: 40);
+        return new AdminUsersScreen(new AdminUsersClient($api), cols: 120, rows: 40);
     }
 
     /** Drive init → the loaded Msg, then apply it. */
@@ -138,7 +138,7 @@ final class AdminUsersScreenTest extends TestCase
     {
         $api = new ApiClient('https://srv', (new FakeTransport())->json(401, ['error' => 'expired']));
         $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
-        $screen = new AdminUsersScreen(new AdminClient($api), cols: 120, rows: 40);
+        $screen = new AdminUsersScreen(new AdminUsersClient($api), cols: 120, rows: 40);
 
         $msg = $this->runCmd($screen->init());
 
@@ -542,7 +542,7 @@ final class AdminUsersScreenTest extends TestCase
             ->json(200, $this->usersPayload())
             ->json(401, ['error' => 'expired']));
         $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
-        $screen = new AdminUsersScreen(new AdminClient($api), cols: 120, rows: 40);
+        $screen = new AdminUsersScreen(new AdminUsersClient($api), cols: 120, rows: 40);
         [$loaded] = $screen->update($this->runCmd($screen->init()) ?? new AdminUsersFailedMsg('x'));
 
         [$busy, $cmd] = $loaded->update(new KeyMsg(KeyType::Char, 'a'));
@@ -856,7 +856,7 @@ final class AdminUsersScreenTest extends TestCase
             ->json(200, $this->usersPayload())
             ->json(401, ['error' => 'expired']));
         $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
-        $screen = new AdminUsersScreen(new AdminClient($api), cols: 120, rows: 40);
+        $screen = new AdminUsersScreen(new AdminUsersClient($api), cols: 120, rows: 40);
         $loaded = $screen->update($this->runCmd($screen->init()) ?? new AdminUsersFailedMsg('x'))[0];
 
         $creating = $loaded->update(new KeyMsg(KeyType::Char, 'c'))[0];

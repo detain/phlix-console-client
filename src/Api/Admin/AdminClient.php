@@ -12,28 +12,21 @@ namespace Phlix\Console\Api\Admin;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\ApiError;
 use Phlix\Console\Api\AuthError;
-use Phlix\Console\Api\Dto\Admin\AdminUser;
-use Phlix\Console\Api\Dto\Admin\DlnaServerStatus;
-use Phlix\Console\Api\Dto\Admin\DuplicateGroup;
 use Phlix\Console\Api\Dto\Admin\HubStatus;
 use Phlix\Console\Api\Dto\Admin\Parental\AccessSchedule;
 use Phlix\Console\Api\Dto\Admin\Parental\ProfileStreamLimit;
 use Phlix\Console\Api\Dto\Admin\Parental\ProfileTag;
 use Phlix\Console\Api\Dto\Admin\PortForwardCandidate;
-use Phlix\Console\Api\Dto\Admin\Profile;
 use Phlix\Console\Api\Dto\Admin\PortForwardStatus;
 use Phlix\Console\Api\Dto\Admin\RelayStatus;
 use Phlix\Console\Api\Dto\Admin\RemoteAccessStatus;
-use Phlix\Console\Api\Dto\Admin\ScanJob;
 use Phlix\Console\Api\Dto\Admin\SubdomainStatus;
 use Phlix\Console\Api\Dto\Admin\ToneMappingSettings;
 use Phlix\Console\Api\Dto\Admin\TranscodingAccelerators;
 use Phlix\Console\Api\Dto\Coerce;
-use Phlix\Console\Api\Dto\Library;
 use React\Promise\PromiseInterface;
 
 use function React\Promise\all;
-use function React\Promise\reject;
 
 /**
  * The typed client for the server's admin surfaces, layered over
@@ -48,8 +41,9 @@ use function React\Promise\reject;
  * An admin's token is also a member token, so the narrower route is exactly
  * as authorised for these edits while keeping each request to the principle
  * of least privilege; only the profile-by-id endpoints that truly
- * require admin scope (update/delete/PIN via {@see self::PROFILES}) use the
- * admin group. See the route comments at {@see self::profileSchedules()} et al.
+ * require admin scope (update/delete/PIN — split out in S-admin-21 part 3
+ * to {@see AdminUserProfilesClient}) use the admin group. See the route
+ * comments at {@see self::profileSchedules()} et al.
  *
  * The App holds NO AdminClient field — it is built locally in the App's
  * admin-section handler from the shared {@see ApiClient} (mirroring the
@@ -64,6 +58,17 @@ use function React\Promise\reject;
  * disconnect rails were deleted (zero callers estate-wide); the two GET
  * service-status rails stay as the render-before-mutate read surface
  * (S-console-once-51). Manifest pins re-derived from the measured red.
+ *
+ * S-admin-21 PART 3 (split, continued): the user-management, profile-by-id,
+ * library (scan/CRUD/clears/delete-all) and duplicate/merge rails and the
+ * DLNA-server rails moved to {@see AdminUsersClient},
+ * {@see AdminUserProfilesClient}, {@see AdminLibrariesClient} and
+ * {@see AdminDlnaClient} (bodies byte-ident, base-path consts travelling
+ * with them; the users base-path const is deliberately duplicated across
+ * the two clients whose rails hang off it). The parental schedules/tags/
+ * stream-limits twins stay here as the user-scoped least-privilege rails
+ * until the part 4 Profiles/Parental client. Manifest pins re-derived from
+ * the measured red.
  *
  * MAINTENANCE IS WEB-PORTAL SURFACE. The server exposes eight one-off admin
  * maintenance routes under `/api/v1/admin/maintenance/` — the GETs `tasks`,
@@ -81,34 +86,8 @@ final class AdminClient
 {
     use AdminRailHelpers;
 
-    /** The base path every user-management endpoint hangs off. */
-    private const USERS = '/api/v1/admin/users';
-
-    /**
-     * The base path the profile-by-id endpoints (update/delete/PIN) hang off —
-     * ADMIN scope (AdminMiddleware). The parental schedules/tags/stream-limits
-     * methods below intentionally do NOT use it: they call the user-scoped
-     * `/api/v1/profiles/...` twins by least privilege (see the class docblock).
-     */
-    private const PROFILES = '/api/v1/admin/profiles';
-
-    /** The base path every DLNA-server endpoint hangs off. */
-    private const DLNA = '/api/v1/admin/dlna';
-
     /** The base path every remote-access endpoint hangs off. */
     private const REMOTE = '/api/v1/admin/remote';
-
-    /** The base path every library endpoint hangs off. */
-    private const LIBRARIES = '/api/v1/libraries';
-
-    /**
-     * The base path for the ADMIN-prefixed library rails (S405). Distinct from
-     * {@see self::LIBRARIES}: the duplicate-detection rail is registered under
-     * `/api/v1/admin/libraries`, while the other library rails this client
-     * calls genuinely live under `/api/v1/libraries` — the two bases must not
-     * be collapsed into one const.
-     */
-    private const ADMIN_LIBRARIES = '/api/v1/admin/libraries';
 
     /** The base path every services endpoint hangs off. */
     private const SERVICES = '/api/v1/admin/services';
@@ -118,276 +97,13 @@ final class AdminClient
     ) {
     }
 
-    // ---- users ---------------------------------------------------------
-
-    /**
-     * List the server's users, optionally filtered by account status
-     * (`pending|active|disabled`; null = all). UNLIKE the dashboard endpoints, the
-     * admin `AdminUserController` returns its payload at the TOP LEVEL with NO
-     * `{success, data}` envelope (envelopes are per-controller, and the admin route
-     * group has no response-wrapping middleware), so the list is read straight from
-     * `$body['users']`. A non-list payload yields an empty list.
-     *
-     * @return PromiseInterface<list<AdminUser>>
-     */
-    public function users(?string $status = null): PromiseInterface
-    {
-        $query = $status === null ? [] : ['status' => $status];
-
-        return $this->api->send('GET', self::USERS, $query)->then(static function (array $body): array {
-            return self::mapList(
-                $body['users'] ?? null,
-                static fn (array $row): AdminUser => AdminUser::fromArray($row),
-            );
-        });
-    }
-
-    /**
-     * Approve a pending signup (status → active). Resolves the server `message`;
-     * rejects with the server `error` on 400/404 (the {@see \Phlix\Console\Api\ApiError}
-     * carries it as the exception message).
-     *
-     * @return PromiseInterface<string>
-     */
-    public function approveUser(string $id): PromiseInterface
-    {
-        return $this->userAction('POST', '/' . rawurlencode($id) . '/approve');
-    }
-
-    /**
-     * Disable a user (status → disabled). Resolves the server `message`; rejects
-     * with the server `error` on 400 (self / last admin) or 404.
-     *
-     * @return PromiseInterface<string>
-     */
-    public function disableUser(string $id): PromiseInterface
-    {
-        return $this->userAction('POST', '/' . rawurlencode($id) . '/disable');
-    }
-
-    /**
-     * Reject (delete) a still-pending signup. Resolves the server `message`;
-     * rejects with the server `error` on 400 (already active) or 404.
-     *
-     * @return PromiseInterface<string>
-     */
-    public function rejectUser(string $id): PromiseInterface
-    {
-        return $this->userAction('POST', '/' . rawurlencode($id) . '/reject');
-    }
-
-    /**
-     * Delete a user outright. Resolves the server `message`; rejects with the
-     * server `error` on 400 (last admin) or 404.
-     *
-     * @return PromiseInterface<string>
-     */
-    public function deleteUser(string $id): PromiseInterface
-    {
-        return $this->userAction('DELETE', '/' . rawurlencode($id));
-    }
-
-    /**
-     * Promote/demote a user's admin flag. Resolves the server `message`; rejects
-     * with the server `error` on 400 (self / last admin) or 404.
-     *
-     * @return PromiseInterface<string>
-     */
-    public function setUserAdmin(string $id, bool $isAdmin): PromiseInterface
-    {
-        return $this->userAction('POST', '/' . rawurlencode($id) . '/set-admin', ['is_admin' => $isAdmin]);
-    }
-
-    /**
-     * Reset a user's password to a server-generated value, shown ONCE. Resolves
-     * the `new_password` string (NOT the message — the caller reveals it); rejects
-     * with the server `error` on 404.
-     *
-     * The "ONCE" contract is ENFORCED by the caller-side reveal
-     * ({@see \Phlix\Console\Screen\AdminUsersScreen}): the new password is
-     * painted on the status line with a copy-it-now instruction and the next
-     * keypress retires it, never duplicated into the toast channel
-     * [review phlix-console-admin-035]. A resolve that carries no password (an
-     * empty string) is surfaced as a distinct failure, never a dangling reveal.
-     *
-     * @return PromiseInterface<string>
-     */
-    public function resetUserPassword(string $id): PromiseInterface
-    {
-        return $this->api->send('POST', self::USERS . '/' . rawurlencode($id) . '/reset-password')
-            ->then(static fn (array $body): string => Coerce::str($body['new_password'] ?? ''));
-    }
-
-    /**
-     * Create a new user. The body is `{username, email, password, is_admin}`; on
-     * 201 the server returns `{user_id, message}` and this resolves the `message`.
-     * Rejects with the server `error` on a 400 (validation / duplicate email) —
-     * the {@see \Phlix\Console\Api\ApiError} carries it as the exception message.
-     * (A `field_errors` map also rides the 400 body but only `error` is surfaced.)
-     *
-     * @return PromiseInterface<string>
-     */
-    public function createUser(string $username, string $email, string $password, bool $isAdmin): PromiseInterface
-    {
-        return $this->api->send('POST', self::USERS, [], [
-            'username' => $username,
-            'email' => $email,
-            'password' => $password,
-            'is_admin' => $isAdmin,
-        ])->then(static fn (array $resp): string => Coerce::str($resp['message'] ?? ''));
-    }
-
-    /**
-     * Update a user. Every field is optional: the PUT body carries ONLY the
-     * non-null fields (a blank/unchanged field is passed as null and omitted), so
-     * an unchanged value is left as-is server-side. On 200 the server returns
-     * `{message}` and this resolves it. Rejects with the server `error` on a 400
-     * (per-field validation) or 404 (unknown user).
-     *
-     * @return PromiseInterface<string>
-     */
-    public function updateUser(string $id, ?string $username, ?string $email, ?string $password): PromiseInterface
-    {
-        $body = [];
-        if ($username !== null) {
-            $body['username'] = $username;
-        }
-        if ($email !== null) {
-            $body['email'] = $email;
-        }
-        if ($password !== null) {
-            $body['password'] = $password;
-        }
-
-        return $this->api->send('PUT', self::USERS . '/' . rawurlencode($id), [], $body === [] ? null : $body)
-            ->then(static fn (array $resp): string => Coerce::str($resp['message'] ?? ''));
-    }
-
-    /**
-     * Fire one mutating user action and resolve the server `message`. The shared
-     * {@see ApiClient::send()} rejects non-2xx with the server `error` carried on
-     * the {@see \Phlix\Console\Api\ApiError}, so this never has to inspect status.
-     *
-     * @param array<string,mixed>|null $body
-     * @return PromiseInterface<string>
-     */
-    private function userAction(string $method, string $suffix, ?array $body = null): PromiseInterface
-    {
-        return $this->api->send($method, self::USERS . $suffix, [], $body)
-            ->then(static fn (array $resp): string => Coerce::str($resp['message'] ?? ''));
-    }
-
-    // ---- user profiles -------------------------------------------------
-
-    /**
-     * List a user's viewer profiles. Like the user endpoints (and UNLIKE the
-     * dashboard), {@see \Phlix\Server\Http\Controllers\Admin\AdminProfileController}
-     * returns its payload at the TOP LEVEL with NO `{success, data}` envelope
-     * (admin envelopes are per-controller), so the list is read straight from
-     * `$body['profiles']` — a `{data:{profiles}}` wrapper therefore yields the
-     * tolerant empty list. Rejects with the server `error` on a 404 (unknown user).
-     *
-     * @return PromiseInterface<list<Profile>>
-     */
-    public function userProfiles(string $userId): PromiseInterface
-    {
-        return $this->api->send('GET', self::USERS . '/' . rawurlencode($userId) . '/profiles')
-            ->then(static function (array $body): array {
-                return self::mapList(
-                    $body['profiles'] ?? null,
-                    static fn (array $row): Profile => Profile::fromArray($row),
-                );
-            });
-    }
-
-    /**
-     * Create a profile under a user. The body is `{name}` plus an optional
-     * `{rating}` (the 0-6 content-rating index, omitted when null so the server
-     * applies its default). On 201 the server returns `{profile_id, message}` and
-     * this resolves the `message`. Rejects with the server `error` on a 400
-     * (name length / rating range / max-profiles reached) — the
-     * {@see \Phlix\Console\Api\ApiError} carries it as the exception message.
-     *
-     * @return PromiseInterface<string>
-     */
-    public function createProfile(string $userId, string $name, ?int $rating): PromiseInterface
-    {
-        $body = ['name' => $name];
-        if ($rating !== null) {
-            $body['rating'] = $rating;
-        }
-
-        return $this->api->send('POST', self::USERS . '/' . rawurlencode($userId) . '/profiles', [], $body)
-            ->then(static fn (array $resp): string => Coerce::str($resp['message'] ?? ''));
-    }
-
-    /**
-     * Update a profile. Both fields are optional: the PUT body carries ONLY the
-     * provided (non-null) fields — `{name}` and/or `{rating}` (the 0-6 index) — so an
-     * unchanged value is left as-is server-side. On 200 the server returns
-     * `{message}` and this resolves it. Rejects with the server `error` on a 400 or
-     * 404 (unknown profile).
-     *
-     * @return PromiseInterface<string>
-     */
-    public function updateProfile(string $profileId, ?string $name, ?int $rating): PromiseInterface
-    {
-        $body = [];
-        if ($name !== null) {
-            $body['name'] = $name;
-        }
-        if ($rating !== null) {
-            $body['rating'] = $rating;
-        }
-
-        return $this->api->send('PUT', self::PROFILES . '/' . rawurlencode($profileId), [], $body === [] ? null : $body)
-            ->then(static fn (array $resp): string => Coerce::str($resp['message'] ?? ''));
-    }
-
-    /**
-     * Delete a profile. Resolves the server `message`; rejects with the server
-     * `error` on a 404 (unknown profile).
-     *
-     * @return PromiseInterface<string>
-     */
-    public function deleteProfile(string $profileId): PromiseInterface
-    {
-        return $this->api->send('DELETE', self::PROFILES . '/' . rawurlencode($profileId))
-            ->then(static fn (array $resp): string => Coerce::str($resp['message'] ?? ''));
-    }
-
-    /**
-     * Set (or change) a profile's admin PIN. The body is `{pin}` (4 OR 6 digits —
-     * the caller client-validates so a guaranteed-400 never round-trips). Resolves
-     * the server `message`; rejects with the server `error` on a 400 (PIN length /
-     * non-digit) or 404.
-     *
-     * @return PromiseInterface<string>
-     */
-    public function setProfilePin(string $profileId, string $pin): PromiseInterface
-    {
-        return $this->api->send('POST', self::PROFILES . '/' . rawurlencode($profileId) . '/pin', [], ['pin' => $pin])
-            ->then(static fn (array $resp): string => Coerce::str($resp['message'] ?? ''));
-    }
-
-    /**
-     * Clear a profile's admin PIN (DELETE). Resolves the server `message`; rejects
-     * with the server `error` on a 404.
-     *
-     * @return PromiseInterface<string>
-     */
-    public function clearProfilePin(string $profileId): PromiseInterface
-    {
-        return $this->api->send('DELETE', self::PROFILES . '/' . rawurlencode($profileId) . '/pin')
-            ->then(static fn (array $resp): string => Coerce::str($resp['message'] ?? ''));
-    }
-
     // ---- parental controls (schedules) ---------------------------------
     //
     // These routes, and the tags/stream-limits siblings below, are the
-    // user-scoped '/api/v1/profiles/...' twins — NOT self::PROFILES admin
-    // rails — by least privilege: the server accepts the admin's member token
-    // on them and enforces owner-or-admin per profile (ProfileAccessPolicy).
+    // user-scoped '/api/v1/profiles/...' twins — NOT the profile-by-id admin
+    // rails ({@see AdminUserProfilesClient}) — by least privilege: the server
+    // accepts the admin's member token on them and enforces owner-or-admin
+    // per profile (ProfileAccessPolicy).
 
     /**
      * List a profile's access schedules. UNLIKE the user/plugins endpoints (and
@@ -526,67 +242,6 @@ final class AdminClient
 
         return $this->api->send('PUT', '/api/v1/profiles/' . $profileId . '/stream-limits', [], $body)
             ->then(static fn (array $resp): string => Coerce::str($resp['message'] ?? ''));
-    }
-
-    // ---- DLNA server ---------------------------------------------------
-
-    /**
-     * Fetch the DLNA media-server status. Like the users / plugins endpoints
-     * (and UNLIKE the dashboard / backup / settings), the
-     * {@see \Phlix\Server\Http\Controllers\Admin\AdminDlnaServerController}
-     * returns its payload at the TOP LEVEL with NO `{success, data}` envelope, so
-     * the status is read straight from `$body` (not `$body['data']`). A
-     * `{data:{...}}` wrapper therefore yields the tolerant not-configured default.
-     *
-     * @return PromiseInterface<DlnaServerStatus>
-     */
-    public function dlnaStatus(): PromiseInterface
-    {
-        return $this->api->send('GET', self::DLNA . '/status')
-            ->then(static fn (array $body): DlnaServerStatus => DlnaServerStatus::fromArray($body));
-    }
-
-    /**
-     * Start the DLNA server. Resolves a confirmation string on a 200; on a 409
-     * (not configured / already running) or 500 the failure body carries the
-     * human text in `message`, NOT `error`, so {@see ApiClient::decode()} would
-     * surface the generic "Request failed (HTTP …)". This maps the
-     * {@see ApiError::$body}['message'] back onto the rejection so the screen
-     * toasts e.g. "DLNA server is already running".
-     *
-     * @return PromiseInterface<string>
-     */
-    public function startDlna(): PromiseInterface
-    {
-        return $this->dlnaAction('/start', 'DLNA server started');
-    }
-
-    /**
-     * Stop the DLNA server. Resolves a confirmation string on a 200; on a 409
-     * (not configured / not running) or 500 the friendly `message` is surfaced
-     * (see {@see startDlna()} for the message-not-error landmine).
-     *
-     * @return PromiseInterface<string>
-     */
-    public function stopDlna(): PromiseInterface
-    {
-        return $this->dlnaAction('/stop', 'DLNA server stopped');
-    }
-
-    /**
-     * Fire one DLNA start/stop POST and resolve the given confirmation string.
-     * On rejection, prefer the server's friendly `message` (carried on the
-     * {@see ApiError::$body}) over the generic HTTP message — the start/stop
-     * failure bodies put their human text in `message`, not `error`.
-     *
-     * @return PromiseInterface<string>
-     */
-    private function dlnaAction(string $suffix, string $confirmation): PromiseInterface
-    {
-        return $this->api->send('POST', self::DLNA . $suffix)->then(
-            static fn (array $resp): string => $confirmation,
-            self::reThrowFriendly(...),
-        );
     }
 
     // ---- remote access -------------------------------------------------
@@ -822,258 +477,6 @@ final class AdminClient
             static fn (array $resp): string => $confirm($resp),
             self::reThrowFriendly(...),
         );
-    }
-
-    // ---- libraries -----------------------------------------------------
-
-    /**
-     * List the media libraries (each row + the router-added `item_count`). Like
-     * the users / plugins endpoints (and UNLIKE the dashboard / backup / settings),
-     * {@see \Phlix\Server\Http\Controllers\LibraryController} returns its payload at
-     * the TOP LEVEL with NO `{success, data}` envelope, so the list is read straight
-     * from `$body['libraries']`. A non-list payload yields an empty list.
-     *
-     * @return PromiseInterface<list<Library>>
-     */
-    public function libraries(): PromiseInterface
-    {
-        return $this->api->send('GET', self::LIBRARIES)->then(static function (array $body): array {
-            return self::mapList(
-                $body['libraries'] ?? null,
-                static fn (array $row): Library => Library::fromArray($row),
-            );
-        });
-    }
-
-    /**
-     * Enqueue a scan of a library (add new items). The server returns 202 with
-     * `{job_id, status, message}`; this resolves the `message`. Rejects with the
-     * server `error` on 404 (the {@see \Phlix\Console\Api\ApiError} carries it as
-     * the exception message).
-     *
-     * @return PromiseInterface<string>
-     */
-    public function scanLibrary(string $id): PromiseInterface
-    {
-        return $this->enqueue('/' . rawurlencode($id) . '/scan');
-    }
-
-    /**
-     * Enqueue a rescan of a library — DESTRUCTIVE-ish: purges then rescans. The
-     * server returns 202 with `{job_id, status, message}`; this resolves the
-     * `message`. Rejects with the server `error` on 404.
-     *
-     * @return PromiseInterface<string>
-     */
-    public function rescanLibrary(string $id): PromiseInterface
-    {
-        return $this->enqueue('/' . rawurlencode($id) . '/rescan');
-    }
-
-    /**
-     * Enqueue a metadata re-match of a library (reuses the scan-job queue, so
-     * scan-status shows its progress too). The server returns 202 with
-     * `{job_id, status, message}`; this resolves the `message`. Rejects with the
-     * server `error` on 404.
-     *
-     * @return PromiseInterface<string>
-     */
-    public function matchLibraryMetadata(string $id): PromiseInterface
-    {
-        return $this->enqueue('/' . rawurlencode($id) . '/match-metadata');
-    }
-
-    /**
-     * Fetch a library's latest scan-job status. Read TOP-LEVEL from
-     * `$body['scan_status']`; a null (or non-array) value means no job has run yet
-     * and resolves null. Rejects (via {@see ApiClient::send()}) on a non-2xx.
-     *
-     * @return PromiseInterface<?ScanJob>
-     */
-    public function libraryScanStatus(string $id): PromiseInterface
-    {
-        return $this->api->send('GET', self::LIBRARIES . '/' . rawurlencode($id) . '/scan-status')
-            ->then(static function (array $body): ?ScanJob {
-                $status = $body['scan_status'] ?? null;
-
-                return is_array($status) ? ScanJob::fromArray($status) : null;
-            });
-    }
-
-    /**
-     * Fetch a library's recent scan-job history (newest first; the server clamps
-     * `limit` to `[1,100]`, default 20). Read TOP-LEVEL from `$body['history']` via
-     * {@see mapList} — like the other LibraryController endpoints there is NO
-     * `{success, data}` envelope, so a `{data:{history}}` wrapper yields an empty
-     * list. The rows are the SAME shape as scan-status, so each is mapped to a
-     * {@see ScanJob}. Rejects (via {@see ApiClient::send()}) with the server `error`
-     * on a 404.
-     *
-     * @return PromiseInterface<list<ScanJob>>
-     */
-    public function libraryScanHistory(string $id, int $limit = 20): PromiseInterface
-    {
-        return $this->api->send('GET', self::LIBRARIES . '/' . rawurlencode($id) . '/scan-history', ['limit' => $limit])
-            ->then(static function (array $body): array {
-                return self::mapList(
-                    $body['history'] ?? null,
-                    static fn (array $row): ScanJob => ScanJob::fromArray($row),
-                );
-            });
-    }
-
-    /**
-     * Fire one scan-enqueue POST (scan / rescan / match-metadata) and resolve the
-     * server `message`. The server returns 202 (a success in the 2xx range that
-     * {@see ApiClient::send()} accepts); a non-2xx rejects with the server `error`.
-     *
-     * @return PromiseInterface<string>
-     */
-    private function enqueue(string $suffix): PromiseInterface
-    {
-        return $this->api->send('POST', self::LIBRARIES . $suffix)
-            ->then(static fn (array $resp): string => Coerce::str($resp['message'] ?? ''));
-    }
-
-    /**
-     * Create a new library. The server returns 201 with `{library_id, job_id,
-     * status, message}`; this resolves the `message`. Rejects with the server
-     * `error` on validation failure (400) or 404.
-     *
-     * @param string                $name       The library name
-     * @param string                $type       One of MediaItemType::validLibraryTypes()
-     * @param list<string>          $paths      One or more filesystem paths to scan
-     * @param array<string, mixed>  $options    Optional library options
-     * @return PromiseInterface<string>
-     */
-    public function createLibrary(string $name, string $type, array $paths, array $options = []): PromiseInterface
-    {
-        return $this->api->send('POST', self::LIBRARIES, [], [
-            'name' => $name,
-            'type' => $type,
-            'paths' => $paths,
-            'options' => $options,
-        ])->then(static fn (array $resp): string => Coerce::str($resp['message'] ?? ''));
-    }
-
-    /**
-     * Update an existing library. The server returns 200 with `{message}`; this
-     * resolves the `message`. Rejects with the server `error` on 400/404.
-     *
-     * @param string               $id     The library UUID
-     * @param array<string,mixed>  $data   Partial update: name?, type?, paths?, options?
-     * @return PromiseInterface<string>
-     */
-    public function updateLibrary(string $id, array $data): PromiseInterface
-    {
-        return $this->api->send('PUT', self::LIBRARIES . '/' . rawurlencode($id), [], $data)
-            ->then(static fn (array $resp): string => Coerce::str($resp['message'] ?? ''));
-    }
-
-    /**
-     * Delete a library and all its items. The server returns 200 with `{message}`;
-     * this resolves the `message`. Rejects with the server `error` on 404.
-     *
-     * @return PromiseInterface<string>
-     */
-    public function deleteLibrary(string $id): PromiseInterface
-    {
-        return $this->api->send('DELETE', self::LIBRARIES . '/' . rawurlencode($id))
-            ->then(static fn (array $resp): string => Coerce::str($resp['message'] ?? ''));
-    }
-
-    /**
-     * Enqueue a prune of a library (drop items whose files are gone). The server
-     * returns 202 with `{job_id, status, message}`; this resolves the `message`.
-     *
-     * @return PromiseInterface<string>
-     */
-    public function pruneLibrary(string $id): PromiseInterface
-    {
-        return $this->enqueue('/' . rawurlencode($id) . '/prune');
-    }
-
-    /**
-     * Enqueue a metadata reset for a library (strip fetched metadata, keep items).
-     * The server returns 202 with `{job_id, status, message}`; this resolves the
-     * `message`.
-     *
-     * @return PromiseInterface<string>
-     */
-    public function clearMetadata(string $id): PromiseInterface
-    {
-        return $this->enqueue('/' . rawurlencode($id) . '/clear-metadata');
-    }
-
-    /**
-     * Enqueue an artwork-cache purge for a library (free disk; re-downloads on next
-     * match). The server returns 202 with `{job_id, status, message}`; this
-     * resolves the `message`.
-     *
-     * @return PromiseInterface<string>
-     */
-    public function clearArtwork(string $id): PromiseInterface
-    {
-        return $this->enqueue('/' . rawurlencode($id) . '/clear-artwork');
-    }
-
-    /**
-     * Enqueue a DESTRUCTIVE full item wipe for a library (remove every item, keeping
-     * the library row). Requires `confirm=true` in the request body. The server
-     * returns 202 with `{job_id, status, message}`; this resolves the `message`.
-     * Without confirm it returns 400 with `library.delete_all.confirm_required`.
-     *
-     * @return PromiseInterface<string>
-     */
-    public function deleteAllLibraryItems(string $id): PromiseInterface
-    {
-        return $this->api->send('POST', self::LIBRARIES . '/' . rawurlencode($id) . '/delete-all', ['confirm' => 'true'])
-            ->then(static fn (array $resp): string => Coerce::str($resp['message'] ?? ''));
-    }
-
-    // ---- duplicates & merge --------------------------------------------
-
-    /**
-     * Fetch the duplicate groups for one library. Each group carries a
-     * designated primary + a list of duplicate items, all hydrated from
-     * `media_items` with an added `descendant_count`. Groups with fewer than
-     * two members are excluded. An empty library yields `{groups: []}` (200,
-     * not 404). The controller returns data at the TOP LEVEL with NO
-     * `{success, data}` envelope (admin envelopes are per-controller), so
-     * the list is read straight from `$body['groups']`. S-admin-22c closes
-     * the family's typed-consumption swap: the rows arrive as
-     * {@see DuplicateGroup} DTOs, so every scalar (and the nested
-     * primary/duplicate item fields) is sanitized at the {@see Coerce}
-     * boundary and the screens read typed fields with no per-key
-     * archaeology; non-array group rows are dropped whole.
-     *
-     * @return PromiseInterface<list<DuplicateGroup>>
-     */
-    public function duplicates(string $libraryId): PromiseInterface
-    {
-        return $this->api->send('GET', self::ADMIN_LIBRARIES . '/' . rawurlencode($libraryId) . '/duplicates')
-            ->then(static fn (array $body): array => DuplicateGroup::listFromArray($body['groups'] ?? null));
-    }
-
-    /**
-     * Apply a merge: re-parent every duplicate's children onto the primary
-     * and delete the empty duplicate shells. The POST body is
-     * `{primary_id, duplicate_ids[]}`; the response is `{moved, deleted}`.
-     * Merge is destructive — the server validates all items are in the same
-     * library and of the same type before mutating anything.
-     *
-     * @param list<string> $duplicateIds
-     * @return PromiseInterface<array{moved:int,deleted:int}>
-     */
-    public function merge(string $primaryId, array $duplicateIds): PromiseInterface
-    {
-        return $this->api->send('POST', '/api/v1/admin/media/merge', [], [
-            'primary_id' => $primaryId,
-            'duplicate_ids' => $duplicateIds,
-        ])->then(static fn (array $body): array => [
-            'moved' => Coerce::int($body['moved'] ?? 0),
-            'deleted' => Coerce::int($body['deleted'] ?? 0),
-        ]);
     }
 
     // ---- transcoding ----------------------------------------------------

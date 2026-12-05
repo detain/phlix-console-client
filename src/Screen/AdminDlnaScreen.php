@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminDlnaClient;
 use Phlix\Console\Api\Dto\Admin\DlnaServerStatus;
 use Phlix\Console\I18n\ExceptionSentences;
 use Phlix\Console\I18n\Lang;
@@ -38,7 +38,7 @@ use SugarCraft\Core\SubscriptionCapable;
  * status. Start/stop are immediate state changes, so there is no live poll — on
  * success the confirmation is toasted and the status refetched; on failure the
  * friendly server `message` is toasted (the failure bodies use `message`, not
- * `error`, and the {@see AdminClient} re-surfaces it). An auth failure surfaces a
+ * `error`, and the {@see AdminDlnaClient} re-surfaces it). An auth failure surfaces a
  * session expiry. `r` refreshes.
  *
  * The client is injected (built locally by the App from its shared ApiClient, so
@@ -60,7 +60,7 @@ final class AdminDlnaScreen implements Breadcrumbed, Themed
     private array $crumbs = [];
 
     public function __construct(
-        private readonly AdminClient $admin,
+        private readonly AdminDlnaClient $admin,
         private int $cols = 80,
         private int $rows = 24,
     ) {

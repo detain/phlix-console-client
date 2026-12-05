@@ -17,7 +17,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminLibrariesClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\Admin\DuplicateGroup;
 use Phlix\Console\Api\Dto\Admin\DuplicateItem;
@@ -42,7 +42,7 @@ final class AdminDuplicatesScreenTest extends TestCase
     private function loadedScreen(FakeTransport $transport, array $groups): AdminDuplicatesScreen
     {
         $screen = new AdminDuplicatesScreen(
-            new AdminClient(new ApiClient('https://srv', $transport)),
+            new AdminLibrariesClient(new ApiClient('https://srv', $transport)),
             'l1',
             100,
             30,
@@ -208,7 +208,7 @@ final class AdminDuplicatesScreenTest extends TestCase
     private function driveMerge(FakeTransport $transport, string $word): Model
     {
         $screen = new AdminDuplicatesScreen(
-            new AdminClient(new ApiClient('https://srv', $transport)),
+            new AdminLibrariesClient(new ApiClient('https://srv', $transport)),
             'l1',
         );
 
@@ -296,7 +296,7 @@ final class AdminDuplicatesScreenTest extends TestCase
         $transport->json(200, ['groups' => []]);
 
         $screen = new AdminDuplicatesScreen(
-            new AdminClient(new ApiClient('https://srv', $transport)),
+            new AdminLibrariesClient(new ApiClient('https://srv', $transport)),
             'l1',
         );
         $loop = new StreamSelectLoop();

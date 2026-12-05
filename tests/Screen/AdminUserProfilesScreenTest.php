@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminUserProfilesClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\Admin\Profile;
 use Phlix\Console\Config\TokenBundle;
@@ -56,7 +56,7 @@ final class AdminUserProfilesScreenTest extends TestCase
         $api = new ApiClient('https://srv', $transport);
         $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
 
-        return new AdminUserProfilesScreen(new AdminClient($api), 'u-1', 'bob', cols: 120, rows: 40);
+        return new AdminUserProfilesScreen(new AdminUserProfilesClient($api), 'u-1', 'bob', cols: 120, rows: 40);
     }
 
     private function loaded(FakeTransport $transport): AdminUserProfilesScreen
@@ -132,7 +132,7 @@ final class AdminUserProfilesScreenTest extends TestCase
     {
         $api = new ApiClient('https://srv', (new FakeTransport())->json(401, ['error' => 'expired']));
         $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
-        $screen = new AdminUserProfilesScreen(new AdminClient($api), 'u-1', 'bob', cols: 120, rows: 40);
+        $screen = new AdminUserProfilesScreen(new AdminUserProfilesClient($api), 'u-1', 'bob', cols: 120, rows: 40);
 
         $msg = $this->runCmd($screen->init());
 
@@ -619,7 +619,7 @@ final class AdminUserProfilesScreenTest extends TestCase
             ->json(200, $this->profilesPayload())
             ->json(401, ['error' => 'expired']));
         $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
-        $screen = new AdminUserProfilesScreen(new AdminClient($api), 'u-1', 'bob', cols: 120, rows: 40);
+        $screen = new AdminUserProfilesScreen(new AdminUserProfilesClient($api), 'u-1', 'bob', cols: 120, rows: 40);
         $loaded = $screen->update($this->runCmd($screen->init()) ?? new AdminProfilesFailedMsg('x'))[0];
 
         [$armed] = $loaded->update(new KeyMsg(KeyType::Char, 'x'));

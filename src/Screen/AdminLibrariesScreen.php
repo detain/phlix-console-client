@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminLibrariesClient;
 use Phlix\Console\Api\Dto\Admin\ScanJob;
 use Phlix\Console\Api\Dto\Library;
 use Phlix\Console\Api\Dto\MediaItemType;
@@ -138,7 +138,7 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
     private array $crumbs = [];
 
     public function __construct(
-        private readonly AdminClient $admin,
+        private readonly AdminLibrariesClient $admin,
         private readonly LibrariesStore $librariesStore,
         private readonly MediaStore $mediaStore,
         private int $cols = 80,

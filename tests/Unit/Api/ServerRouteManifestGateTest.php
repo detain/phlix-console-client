@@ -105,12 +105,23 @@ final class ServerRouteManifestGateTest extends TestCase
         // the disposition (match/apply, posters GET, poster PUT, the trakt and
         // lastfm disconnects). No endpoint entered or left the estate besides
         // those deletions. Measured red, rotated.
-        'src/Api/Admin/AdminClient.php' => 45,
+        // [S-admin-21] split part 3: 45 → 23 — 22 anchor sites re-home to
+        // AdminUsersClient (4), AdminUserProfilesClient (6),
+        // AdminLibrariesClient (10) and AdminDlnaClient (2) with the rails
+        // moved byte-identical (the USERS const deliberately appears in BOTH
+        // user-facing clients — self:: resolves per-file; PROFILES, LIBRARIES,
+        // ADMIN_LIBRARIES and DLNA re-home with their callers). No endpoint
+        // entered or left the estate. Measured red, rotated.
+        'src/Api/Admin/AdminClient.php' => 23,
         'src/Api/Admin/AdminDashboardClient.php' => 8,
+        'src/Api/Admin/AdminDlnaClient.php' => 2,
+        'src/Api/Admin/AdminLibrariesClient.php' => 10,
         'src/Api/Admin/AdminLiveTvClient.php' => 18,
         'src/Api/Admin/AdminMetricsClient.php' => 8,
         'src/Api/Admin/AdminPluginsClient.php' => 16,
         'src/Api/Admin/AdminServerSettingsClient.php' => 2,
+        'src/Api/Admin/AdminUserProfilesClient.php' => 6,
+        'src/Api/Admin/AdminUsersClient.php' => 4,
         'src/Api/Admin/AdminWatchHistoryClient.php' => 1,
         'src/Api/Admin/AdminWebhooksClient.php' => 3,
         // S-console-once-23: 67 → 65 — the dead singular album/track music rails
@@ -213,12 +224,21 @@ final class ServerRouteManifestGateTest extends TestCase
         // consts; live-tv, plugins and settings one each) and the MEDIA const
         // literal left the estate with the deleted match/poster rails.
         // Measured red, rotated.
-        'src/Api/Admin/AdminClient.php' => 18,
+        // [S-admin-21] split part 3: 18 → 12 — the USERS, PROFILES, LIBRARIES,
+        // ADMIN_LIBRARIES and DLNA const literals re-homed with their rails
+        // (USERS counts once per file: it appears in both user-facing clients
+        // by design), and the inline '/api/v1/admin/media/merge' literal left
+        // with the duplicates rails. Measured red, rotated.
+        'src/Api/Admin/AdminClient.php' => 12,
         'src/Api/Admin/AdminDashboardClient.php' => 2,
+        'src/Api/Admin/AdminDlnaClient.php' => 1,
+        'src/Api/Admin/AdminLibrariesClient.php' => 3,
         'src/Api/Admin/AdminLiveTvClient.php' => 1,
         'src/Api/Admin/AdminMetricsClient.php' => 2,
         'src/Api/Admin/AdminPluginsClient.php' => 1,
         'src/Api/Admin/AdminServerSettingsClient.php' => 1,
+        'src/Api/Admin/AdminUserProfilesClient.php' => 2,
+        'src/Api/Admin/AdminUsersClient.php' => 1,
         'src/Api/Admin/AdminWatchHistoryClient.php' => 1,
         'src/Api/Admin/AdminWebhooksClient.php' => 1,
         // S-console-once-23: 68 → 66 — the pruned singular album/track music rails

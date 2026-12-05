@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminDlnaClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\Admin\DlnaServerStatus;
 use Phlix\Console\Config\TokenBundle;
@@ -76,7 +76,7 @@ final class AdminDlnaScreenTest extends TestCase
         $api = new ApiClient('https://srv', $transport);
         $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
 
-        return new AdminDlnaScreen(new AdminClient($api), cols: 120, rows: 40);
+        return new AdminDlnaScreen(new AdminDlnaClient($api), cols: 120, rows: 40);
     }
 
     /** A screen whose token has NO refresh token, so a 401 is not retried. */
@@ -85,7 +85,7 @@ final class AdminDlnaScreenTest extends TestCase
         $api = new ApiClient('https://srv', $transport);
         $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
 
-        return new AdminDlnaScreen(new AdminClient($api), cols: 120, rows: 40);
+        return new AdminDlnaScreen(new AdminDlnaClient($api), cols: 120, rows: 40);
     }
 
     /** Drive init → the loaded Msg, then apply it. */

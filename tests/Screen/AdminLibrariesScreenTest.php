@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminLibrariesClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\Admin\ScanJob;
 use Phlix\Console\Api\Dto\Library;
@@ -121,7 +121,7 @@ final class AdminLibrariesScreenTest extends TestCase
         $this->mediaStore = new MediaStore($api);
 
         return new AdminLibrariesScreen(
-            new AdminClient($api),
+            new AdminLibrariesClient($api),
             $this->librariesStore,
             $this->mediaStore,
             cols: 120,
