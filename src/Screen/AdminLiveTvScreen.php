@@ -29,6 +29,7 @@ use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\ConfirmGate;
+use Phlix\Console\Ui\EmbeddedForm;
 use Phlix\Console\Ui\Table;
 use Phlix\Console\Ui\Truncate;
 use React\Promise\PromiseInterface;
@@ -95,6 +96,7 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
     use TracksActionBusy;
     use TranslatesAuthErrors;
     use HostsConfirmGate;
+    use EmbeddedForm;
 
     private const HINT = 'Tab/←→  section      ↑↓  select      action keys below      r  refresh      q/Esc  back';
     private const FORM_HINT = '⏎  save      Esc  cancel';
@@ -290,13 +292,14 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
     }
 
     /**
-     * [review console__a11y, CU-007] While the open rename/edit session focuses
-     * a text field, printable keys belong to the field: the App's global
-     * `/`/`:` gate asks this through {@see HostsTextInput}.
+     * The open rename / edit session's form — the embedded surface the
+     * {@see EmbeddedForm} concern drives and the `/`/`:` gate must watch.
+     *
+     * @return list<?Form>
      */
-    public function isEditingText(): bool
+    protected function embeddedForms(): array
     {
-        return $this->edit?->form->focusedField() instanceof Input;
+        return [$this->edit?->form];
     }
 
     public function view(): string
@@ -568,14 +571,12 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
      */
     private function updateEditForm(Msg $msg, LiveTvEditSession $edit): array
     {
-        /** @var array{0: Form, 1: ?\Closure} $result sugar-forms' Form::update returns Model's loose `:array`; narrow it. */
-        $result = $edit->form->update($msg);
-        [$next, $cmd] = $result;
+        [$state, $next, $cmd] = $this->updateEmbeddedForm($msg, $edit->form);
 
-        if ($next->isAborted()) {
+        if ($state === 'abort') {
             return [$this->closeForm(), null];
         }
-        if ($next->isSubmitted()) {
+        if ($state === 'submit') {
             return $this->submitEditForm($edit, $next);
         }
 

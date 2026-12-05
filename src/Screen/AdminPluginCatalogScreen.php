@@ -21,6 +21,7 @@ use Phlix\Console\Msg\AdminPluginCatalogLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\EmbeddedForm;
 use Phlix\Console\Ui\Table;
 use React\Promise\PromiseInterface;
 use SugarCraft\Core\Cmd;
@@ -64,6 +65,7 @@ final class AdminPluginCatalogScreen implements Breadcrumbed, Themed, HostsTextI
     use ThemedScreen;
     use ResizesTo;
     use TranslatesAuthErrors;
+    use EmbeddedForm;
 
     private const HINT = '↑↓  select      ⏎/i  install      a  add source      x  remove source      r  refresh      q/Esc  back';
     private const ADD_HINT = '⏎  add      Esc  cancel';
@@ -166,13 +168,13 @@ final class AdminPluginCatalogScreen implements Breadcrumbed, Themed, HostsTextI
     }
 
     /**
-     * [review console__a11y, CU-007] While the embedded form focuses a text
-     * field, printable keys belong to the field: the App's global `/`/`:` gate
-     * asks this through {@see HostsTextInput} instead of hijacking them.
+     * The add-source form — the one embedded surface the {@see EmbeddedForm} concern drives and the `/`/`:` gate must watch.
+     *
+     * @return list<?Form>
      */
-    public function isEditingText(): bool
+    protected function embeddedForms(): array
     {
-        return $this->sourceForm?->focusedField() instanceof Input;
+        return [$this->sourceForm];
     }
 
     public function view(): string
@@ -320,15 +322,13 @@ final class AdminPluginCatalogScreen implements Breadcrumbed, Themed, HostsTextI
      */
     private function updateAddSource(Msg $msg, Form $form): array
     {
-        /** @var array{0: Form, 1: ?\Closure} $result sugar-forms' Form::update returns Model's loose `:array`; narrow it. */
-        $result = $form->update($msg);
-        [$next, $cmd] = $result;
+        [$state, $next, $cmd] = $this->updateEmbeddedForm($msg, $form);
 
-        if ($next->isAborted()) {
+        if ($state === 'abort') {
             return [$this->closeAddSource(), null];
         }
 
-        if ($next->isSubmitted()) {
+        if ($state === 'submit') {
             $url = trim($next->getString('url'));
             if ($url === '') {
                 $fresh = self::buildAddSourceForm();

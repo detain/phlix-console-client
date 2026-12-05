@@ -21,6 +21,7 @@ use Phlix\Console\Msg\TranscodingFailedMsg;
 use Phlix\Console\Msg\TranscodingActionDoneMsg;
 use Phlix\Console\Msg\TranscodingActionFailedMsg;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\EmbeddedForm;
 use Phlix\Console\Ui\Table;
 use SugarCraft\Core\Cmd;
 use SugarCraft\Core\KeyType;
@@ -48,6 +49,7 @@ final class AdminTranscodingScreen implements Breadcrumbed, Themed
     use ResizesTo;
     use TranslatesAuthErrors;
     use BusyRotationStates;
+    use EmbeddedForm;
 
     private const HINT = '↑↓  select      e/⏎  edit tone-mapping      r  refresh      q/Esc  back';
     private const EDIT_HINT = '⏎  save      Esc  cancel';
@@ -208,19 +210,27 @@ final class AdminTranscodingScreen implements Breadcrumbed, Themed
     {
         $form = $this->editForm;
         assert($form !== null);
-        /** @var array{0: Form, 1: ?\Closure} $result */
-        $result = $form->update($msg);
-        [$next, $cmd] = $result;
+        [$state, $next, $cmd] = $this->updateEmbeddedForm($msg, $form);
 
-        if ($next->isAborted()) {
+        if ($state === 'abort') {
             return [$this->closeEdit(), null];
         }
 
-        if ($next->isSubmitted()) {
+        if ($state === 'submit') {
             return $this->submitEdit($next);
         }
 
         return [$this->withEditForm($next), $cmd];
+    }
+
+    /**
+     * The value-edit form — the embedded surface the {@see EmbeddedForm} concern drives.
+     *
+     * @return list<?Form>
+     */
+    protected function embeddedForms(): array
+    {
+        return [$this->editForm];
     }
 
     /**

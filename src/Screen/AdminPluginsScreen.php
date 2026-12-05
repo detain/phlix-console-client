@@ -23,6 +23,7 @@ use Phlix\Console\Msg\OpenAdminPluginDetailMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\ConfirmGate;
+use Phlix\Console\Ui\EmbeddedForm;
 use Phlix\Console\Ui\Table;
 use React\Promise\PromiseInterface;
 use SugarCraft\Core\Cmd;
@@ -63,6 +64,7 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
     use TranslatesAuthErrors;
     use HostsConfirmGate;
     use GateBusyStates;
+    use EmbeddedForm;
 
     private const HINT = 'e  enable/disable      D  detail/settings      C  catalog      x  uninstall      i  install URL      r  refresh      q/Esc  back';
     private const INSTALL_HINT = '⏎  install      Esc  cancel';
@@ -155,13 +157,13 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
     }
 
     /**
-     * [review console__a11y, CU-007] While the embedded form focuses a text
-     * field, printable keys belong to the field: the App's global `/`/`:` gate
-     * asks this through {@see HostsTextInput} instead of hijacking them.
+     * The install form — the one embedded surface the {@see EmbeddedForm} concern drives and the `/`/`:` gate must watch.
+     *
+     * @return list<?Form>
      */
-    public function isEditingText(): bool
+    protected function embeddedForms(): array
     {
-        return $this->installForm?->focusedField() instanceof Input;
+        return [$this->installForm];
     }
 
     public function view(): string
@@ -272,15 +274,13 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
      */
     private function updateInstall(Msg $msg, Form $form): array
     {
-        /** @var array{0: Form, 1: ?\Closure} $result sugar-forms' Form::update returns Model's loose `:array`; narrow it. */
-        $result = $form->update($msg);
-        [$next, $cmd] = $result;
+        [$state, $next, $cmd] = $this->updateEmbeddedForm($msg, $form);
 
-        if ($next->isAborted()) {
+        if ($state === 'abort') {
             return [$this->closeInstall(), null];
         }
 
-        if ($next->isSubmitted()) {
+        if ($state === 'submit') {
             $url = trim($next->getString('url'));
             if ($url === '') {
                 // Re-open a fresh input rather than installing an empty URL.

@@ -17,6 +17,7 @@ use Phlix\Console\Msg\AdminWebhooksLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\ConfirmGate;
+use Phlix\Console\Ui\EmbeddedForm;
 use Phlix\Console\Ui\Skeleton;
 use Phlix\Console\Ui\Table;
 use Phlix\Console\Ui\Truncate;
@@ -61,6 +62,7 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, HostsTextInput,
     use LoadState;
     use RetriesFailedLoad;
     use HostsConfirmGate;
+    use EmbeddedForm;
 
     private const HINT = 'n  add      x  delete      r  refresh      q/Esc  back';
     private const ADD_HINT = '⏎  add      Esc  cancel';
@@ -133,13 +135,13 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, HostsTextInput,
     }
 
     /**
-     * [review console__a11y, CU-007] While the embedded add form focuses a text
-     * field, printable keys belong to the field: the App's global `/`/`:` gate
-     * asks this through {@see HostsTextInput} instead of hijacking them.
+     * The add form — the one embedded surface the {@see EmbeddedForm} concern drives and the `/`/`:` gate must watch.
+     *
+     * @return list<?Form>
      */
-    public function isEditingText(): bool
+    protected function embeddedForms(): array
     {
-        return $this->createForm?->focusedField() instanceof Input;
+        return [$this->createForm];
     }
 
     public function view(): string
@@ -233,15 +235,13 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, HostsTextInput,
      */
     private function updateForm(Msg $msg, Form $form): array
     {
-        /** @var array{0: Form, 1: ?\Closure} $result sugar-forms' Form::update returns Model's loose `:array`; narrow it. */
-        $result = $form->update($msg);
-        [$next, $cmd] = $result;
+        [$state, $next, $cmd] = $this->updateEmbeddedForm($msg, $form);
 
-        if ($next->isAborted()) {
+        if ($state === 'abort') {
             return [$this->withCreateForm(null), null];
         }
 
-        if ($next->isSubmitted()) {
+        if ($state === 'submit') {
             $url = trim($next->getString('url'));
             $events = self::parseEvents($next->getString('events'));
 

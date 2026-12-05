@@ -21,6 +21,7 @@ use Phlix\Console\Msg\AdminPluginSettingSavedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\EmbeddedForm;
 use Phlix\Console\Ui\Table;
 use React\Promise\PromiseInterface;
 use SugarCraft\Core\Cmd;
@@ -71,6 +72,7 @@ final class AdminPluginDetailScreen implements Breadcrumbed, Themed, HostsTextIn
     use TracksActionBusy;
     use TranslatesAuthErrors;
     use BusyRotationStates;
+    use EmbeddedForm;
 
     private const HINT = '↑↓  select      e/⏎  edit      r  refresh      q/Esc  back';
     private const EDIT_HINT = '⏎  save      Esc  cancel';
@@ -162,13 +164,13 @@ final class AdminPluginDetailScreen implements Breadcrumbed, Themed, HostsTextIn
     }
 
     /**
-     * [review console__a11y, CU-007] While the embedded form focuses a text
-     * field, printable keys belong to the field: the App's global `/`/`:` gate
-     * asks this through {@see HostsTextInput} instead of hijacking them.
+     * The value-edit form — the one embedded surface the {@see EmbeddedForm} concern drives and the `/`/`:` gate must watch.
+     *
+     * @return list<?Form>
      */
-    public function isEditingText(): bool
+    protected function embeddedForms(): array
     {
-        return $this->editForm?->focusedField() instanceof Input;
+        return [$this->editForm];
     }
 
     public function view(): string
@@ -244,15 +246,13 @@ final class AdminPluginDetailScreen implements Breadcrumbed, Themed, HostsTextIn
      */
     private function updateEdit(Msg $msg, Form $form, PluginSettingField $field): array
     {
-        /** @var array{0: Form, 1: ?\Closure} $result sugar-forms' Form::update returns Model's loose `:array`; narrow it. */
-        $result = $form->update($msg);
-        [$next, $cmd] = $result;
+        [$state, $next, $cmd] = $this->updateEmbeddedForm($msg, $form);
 
-        if ($next->isAborted()) {
+        if ($state === 'abort') {
             return [$this->closeEdit(), null];
         }
 
-        if ($next->isSubmitted()) {
+        if ($state === 'submit') {
             return $this->submitEdit($next->getString('value'), $field);
         }
 

@@ -22,6 +22,7 @@ use Phlix\Console\Msg\OpenAdminParentalControlsMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\ConfirmGate;
+use Phlix\Console\Ui\EmbeddedForm;
 use Phlix\Console\Ui\Table;
 use React\Promise\PromiseInterface;
 use SugarCraft\Core\Cmd;
@@ -68,6 +69,7 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
     use TranslatesAuthErrors;
     use HostsConfirmGate;
     use GateBusyStates;
+    use EmbeddedForm;
 
     // [review phlix-console-admin-005] the load failure routes through Lang::t at the
     // call site — a const would freeze the English sentence at class-load time.
@@ -188,13 +190,14 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
     }
 
     /**
-     * [review console__a11y, CU-007] While either embedded form focuses a text
-     * field, printable keys belong to the field: the App's global `/`/`:` gate
-     * asks this through {@see HostsTextInput} instead of hijacking them.
+     * The create / edit form and the PIN input — the two embedded surfaces
+     * the {@see EmbeddedForm} concern drives and the `/`/`:` gate must watch.
+     *
+     * @return list<?Form>
      */
-    public function isEditingText(): bool
+    protected function embeddedForms(): array
     {
-        return $this->form?->focusedField() instanceof Input || $this->pinForm?->focusedField() instanceof Input;
+        return [$this->form, $this->pinForm];
     }
 
     public function view(): string
@@ -311,14 +314,12 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
      */
     private function updateForm(Msg $msg, Form $form): array
     {
-        /** @var array{0: Form, 1: ?\Closure} $result sugar-forms' Form::update returns Model's loose `:array`; narrow it. */
-        $result = $form->update($msg);
-        [$next, $cmd] = $result;
+        [$state, $next, $cmd] = $this->updateEmbeddedForm($msg, $form);
 
-        if ($next->isAborted()) {
+        if ($state === 'abort') {
             return [$this->closeForm(), null];
         }
-        if ($next->isSubmitted()) {
+        if ($state === 'submit') {
             return $this->editing !== null
                 ? $this->submitEdit($next, $this->editing)
                 : $this->submitCreate($next);
@@ -444,14 +445,12 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
      */
     private function updatePin(Msg $msg, Form $form, Profile $profile): array
     {
-        /** @var array{0: Form, 1: ?\Closure} $result sugar-forms' Form::update returns Model's loose `:array`; narrow it. */
-        $result = $form->update($msg);
-        [$next, $cmd] = $result;
+        [$state, $next, $cmd] = $this->updateEmbeddedForm($msg, $form);
 
-        if ($next->isAborted()) {
+        if ($state === 'abort') {
             return [$this->closePin(), null];
         }
-        if ($next->isSubmitted()) {
+        if ($state === 'submit') {
             return $this->submitPin($next->getString('pin'), $profile);
         }
 

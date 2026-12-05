@@ -254,6 +254,26 @@ use RuntimeException;
  * and viewportRows:28e3db0f1f7e 4 -> 3 count drifts are rails-split/ADMIN-31
  * era movement, adopted per the S-screens-17 stale-map precedent. Re-pinned
  * from this tree's measured walker red, never hand-edited.
+ *
+ * S-admin-17 EmbeddedForm extraction (measured rotation, this lane): the
+ * CU-007 follow-up debt named above is retired — src/Ui/EmbeddedForm.php now
+ * carries the one isEditingText() and the quit-intercept/rebuild-on-invalid
+ * skeleton (updateEmbeddedForm), adopted by the ten embedded-form admin
+ * screens. Both pinned isEditingText cohorts left the src/Screen census (the
+ * trait lives in src/Ui, where this walker does not look; the trait-side copy
+ * is the single definition, mirroring the S-admin-18b Ui/ConfirmGate placement
+ * law); the AdminUsersScreen copy of the cabd08374f49 cohort peeled, leaving
+ * its non-admin twin a singleton (absent by construction); and the
+ * Users/UserProfiles updateForm pair re-hashed to 11e9af7ad69c at its x2 pin —
+ * the wrappers stay byte-identical because the skeleton they call is now
+ * single-sourced, which is exactly the drift-stopping shape 37 wants. The new
+ * embeddedForms:70bea107ba7f x3 cohort (PluginDetail + Settings + Transcoding
+ * — the accessors name the same property, so they hash together) is pinned
+ * here as named follow-up debt for the long-term sugar-forms seam (Form::onSubmit /
+ * onAbort / embedded() proposed upstream on sugarcraft/sugar-forms; this repo
+ * only vendors it — external-target ask, not a blocker), which would retire
+ * the accessors and the wrappers alike. Re-pinned from this tree's measured
+ * walker red, never hand-edited.
  */
 final class ScreenConcernSingleSourceTest extends TestCase
 {
@@ -301,6 +321,14 @@ final class ScreenConcernSingleSourceTest extends TestCase
         'crumbLabel:a26cf16aa513' => 3,
         'crumbLabel:d5115694604e' => 3,
         'editingKey:c8c0a39d4bcf' => 2,
+        // [S-admin-17]: the EmbeddedForm extraction retired both isEditingText
+        // cohorts (the concern now lives in src/Ui, outside this census) and
+        // re-hashed the Users/UserProfiles updateForm pair; the three
+        // [$this->editForm] accessors (PluginDetail, Settings, Transcoding)
+        // name the same property, so they hash into this cohort — pinned here
+        // as named follow-up debt the long-term sugar-forms Form::embedded()
+        // seam retires. Measured walker red, never hand-edited.
+        'embeddedForms:70bea107ba7f' => 3,
         'entries:3e32494a5a8d' => 2,
         // [S-console-once-18]: 15 → 16 — DeviceSessionsScreen's error() accessor joins.
         'error:3beed84b7ad0' => 16,
@@ -330,8 +358,6 @@ final class ScreenConcernSingleSourceTest extends TestCase
         'isCreating:b364a5cd3ed2' => 2,
         'isEditing:4b72f14022a8' => 2,
         'isEditing:7de7a84db62b' => 2,
-        'isEditingText:90427f1d6794' => 2,
-        'isEditingText:cabd08374f49' => 2,
         'isFiltering:3cc4fdab72f6' => 2,
         'isLoaded:4f7293604f52' => 14,
         'isLoaded:b96095d5f5b3' => 7,
@@ -363,7 +389,7 @@ final class ScreenConcernSingleSourceTest extends TestCase
         'teardown:145ee1b308bc' => 6,
         'total:86673e3933c3' => 3,
         'update:b40497285a79' => 2,
-        'updateForm:4d71c619238d' => 2,
+        'updateForm:11e9af7ad69c' => 2,
         'viewportRows:28e3db0f1f7e' => 3,
         'viewportRows:6c964e2db665' => 3,
         'viewportRows:7619a6bc8349' => 2,

@@ -23,6 +23,7 @@ use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\ConfirmGate;
+use Phlix\Console\Ui\EmbeddedForm;
 use Phlix\Console\Ui\Table;
 use React\Promise\PromiseInterface;
 use SugarCraft\Core\Cmd;
@@ -68,6 +69,7 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
     use TracksActionBusy;
     use TranslatesAuthErrors;
     use HostsConfirmGate;
+    use EmbeddedForm;
 
     // [review phlix-console-admin-005] the load failure routes through Lang::t at the
     // call site — a const would freeze the English sentence at class-load time.
@@ -192,13 +194,14 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
     }
 
     /**
-     * [review console__a11y, CU-007] While either embedded form focuses a text
-     * field, printable keys belong to the field: the App's global `/`/`:` gate
-     * asks this through {@see HostsTextInput} instead of hijacking them.
+     * The create-label and schedule forms — the two embedded surfaces the
+     * {@see EmbeddedForm} concern drives and the `/`/`:` gate must watch.
+     *
+     * @return list<?Form>
      */
-    public function isEditingText(): bool
+    protected function embeddedForms(): array
     {
-        return $this->labelForm?->focusedField() instanceof Input || $this->scheduleForm?->focusedField() instanceof Input;
+        return [$this->labelForm, $this->scheduleForm];
     }
 
     public function view(): string
@@ -288,15 +291,13 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
      */
     private function updateLabel(Msg $msg, Form $form): array
     {
-        /** @var array{0: Form, 1: ?\Closure} $result sugar-forms' Form::update returns Model's loose `:array`; narrow it. */
-        $result = $form->update($msg);
-        [$next, $cmd] = $result;
+        [$state, $next, $cmd] = $this->updateEmbeddedForm($msg, $form);
 
-        if ($next->isAborted()) {
+        if ($state === 'abort') {
             return [$this->closeLabel(), null];
         }
 
-        if ($next->isSubmitted()) {
+        if ($state === 'submit') {
             $label = trim($next->getString('label'));
 
             return [$this->closeLabel()->working()->withAction(), $this->actionCmd(
@@ -328,15 +329,13 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
      */
     private function updateSchedule(Msg $msg, Form $form): array
     {
-        /** @var array{0: Form, 1: ?\Closure} $result sugar-forms' Form::update returns Model's loose `:array`; narrow it. */
-        $result = $form->update($msg);
-        [$next, $cmd] = $result;
+        [$state, $next, $cmd] = $this->updateEmbeddedForm($msg, $form);
 
-        if ($next->isAborted()) {
+        if ($state === 'abort') {
             return [$this->closeSchedule(), null];
         }
 
-        if ($next->isSubmitted()) {
+        if ($state === 'submit') {
             // sugar-forms gates submit on field validation, so both fields are
             // guaranteed whole numbers > 0 here (see their isPositiveInt
             // validators): an invalid value keeps the form open with an inline

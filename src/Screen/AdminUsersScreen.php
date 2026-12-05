@@ -22,6 +22,7 @@ use Phlix\Console\Msg\OpenAdminUserProfilesMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\ConfirmGate;
+use Phlix\Console\Ui\EmbeddedForm;
 use Phlix\Console\Ui\Skeleton;
 use Phlix\Console\Ui\Table;
 use React\Promise\PromiseInterface;
@@ -81,6 +82,7 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
     use ResizesTo;
     use TranslatesAuthErrors;
     use HostsConfirmGate;
+    use EmbeddedForm;
 
     private const HINT = 'c  create      E  edit      P  profiles      f  filter      a  approve      d  disable      x  delete      j  reject      m  admin      p  reset-pw      r  refresh      Esc  back';
     private const FORM_HINT = 'Tab/↑↓  field      ⏎  save      Esc  cancel';
@@ -240,14 +242,12 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
      */
     private function updateForm(Msg $msg, Form $form): array
     {
-        /** @var array{0: Form, 1: ?\Closure} $result sugar-forms' Form::update returns Model's loose `:array`; narrow it. */
-        $result = $form->update($msg);
-        [$next, $cmd] = $result;
+        [$state, $next, $cmd] = $this->updateEmbeddedForm($msg, $form);
 
-        if ($next->isAborted()) {
+        if ($state === 'abort') {
             return [$this->closeForm(), null];
         }
-        if ($next->isSubmitted()) {
+        if ($state === 'submit') {
             return $this->editing !== null
                 ? $this->submitEdit($next, $this->editing)
                 : $this->submitCreate($next);
@@ -435,13 +435,14 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
     }
 
     /**
-     * [review console__a11y, CU-007] While the embedded form focuses a text
-     * field, printable keys belong to the field: the App's global `/`/`:` gate
-     * asks this through {@see HostsTextInput} instead of hijacking them.
+     * The create / edit session form — the one embedded surface the
+     * {@see EmbeddedForm} concern drives and the `/`/`:` gate must watch.
+     *
+     * @return list<?Form>
      */
-    public function isEditingText(): bool
+    protected function embeddedForms(): array
     {
-        return $this->form?->focusedField() instanceof Input;
+        return [$this->form];
     }
 
     public function view(): string
