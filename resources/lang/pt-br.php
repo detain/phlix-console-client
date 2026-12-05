@@ -802,4 +802,23 @@ return [
     // ---- WatchHistory screen (S-screens-23d, finding screens-003) -----------------------------------------------------------
     'history.load_failed' => 'Não foi possível carregar o histórico de reprodução.',
     'history.recently_watched' => 'Assistidos recentemente',
+
+    // ---- App shell display prose (S-shell-19, findings shell-004/005) --------------------------------------------------------
+    'boot.connecting' => 'Conectando',
+    'boot.connecting_body' => 'Conectando ao seu servidor Phlix…',
+    'boot.settings_merge_failed' => 'Não foi possível mesclar as configurações do servidor, usando a configuração local',
+    'boot.settings_fetch_failed' => 'Não foi possível obter as configurações do servidor, usando a configuração local',
+    'boot.revocation_pending_one' => '1 revogação de sessão do servidor ainda está pendente - será tentada novamente no próximo início.',
+    'boot.revocation_pending_many' => '{count} revogações de sessões do servidor ainda estão pendentes - serão tentadas novamente no próximo início.',
+    'servers.not_found' => 'Servidor não encontrado: {server_id}',
+    'servers.select_save_failed' => 'Não foi possível salvar a seleção do servidor',
+    'servers.add_failed' => 'Não foi possível adicionar o servidor',
+    'servers.remove_failed' => 'Não foi possível remover o servidor',
+    'servers.removed' => 'Servidor removido.',
+    'server.save_url_failed' => 'Não foi possível salvar a URL do servidor',
+    'settings.save_failed' => 'Não foi possível salvar as configurações',
+    'settings.sync_failed' => 'Configurações salvas localmente, mas a sincronização com o servidor falhou',
+    'admin.gate_refusal' => 'A área administrativa precisa de uma conta de administrador.',
+    'audio.play_track_failed' => 'Não foi possível reproduzir esta faixa.',
+    'audio.play_audiobook_failed' => 'Não foi possível reproduzir este audiobook.',
 ];

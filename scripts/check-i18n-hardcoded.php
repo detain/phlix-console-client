@@ -124,6 +124,20 @@ $adminFiles = [
 ];
 
 /**
+ * [S-shell-19] converted NON-screen core files enter guard scope as their
+ * display prose lands in the catalog: the application shell itself
+ * (src/App.php) — boot chrome, roster/settings/revocation toasts, the
+ * admin-gate refusal, and the playback failure acks. What the scan still
+ * flags there (log-only lines, developer exception prose, debug HUD labels)
+ * is disclosed row-by-row in docs/i18n.md ("Guard Keeps").
+ *
+ * @var list<string>
+ */
+$coreFiles = [
+    'src/App.php',
+];
+
+/**
  * Technical strings that are not user-facing prose (array keys, sort
  * directions, single-key chords, HTTP verbs, encoding names, ...). Key
  * glyphs in src/Ui/KeyReference.php column 0 land here deliberately.
@@ -169,6 +183,29 @@ $ratchetKeeps = [
     ],
     'AlbumScreen.php' => [
         "\n\n  No tracks on this album." => 'state scaffold: loading/empty frame — catalog conversion is a follow-on wave [screens-032]',
+    ],
+    'App.php' => [
+        'App::copyWith(): unknown override key ' => 'internal invariant message (InvalidArgumentException throw arm) — developer-facing, never rendered display prose [S-shell-19]',
+        'a config directory refused by its trust gate' => 'log-only context noun (error_log) — never rendered display prose [S-shell-19]',
+        'exit-report drain: ' => 'log-only prefix (error_log) — never rendered display prose [S-shell-19]',
+        'phlix-console: exit teardown aborted with ' => 'log-only prefix (error_log) — never rendered display prose [S-shell-19]',
+        'Mem' => 'debug HUD metric label — diagnostics overlay, not catalog display prose [S-shell-19]',
+        'Term' => 'debug HUD metric label — diagnostics overlay, not catalog display prose [S-shell-19]',
+        'Route' => 'debug HUD metric label — diagnostics overlay, not catalog display prose [S-shell-19]',
+        'Depth' => 'debug HUD metric label — diagnostics overlay, not catalog display prose [S-shell-19]',
+        'Theme' => 'debug HUD metric label — diagnostics overlay, not catalog display prose [S-shell-19]',
+        'Audio' => 'debug HUD metric label — diagnostics overlay, not catalog display prose [S-shell-19]',
+        ' (paused)' => 'composed HUD fragment on the debug status line — diagnostics overlay keep class [S-shell-19]',
+        'save server URL to ' => 'log-context noun slot (ExceptionSentences::contextOnly third argument) — never rendered display prose [S-shell-19]',
+        'phlix-console: could not queue revocation retry: ' => 'log-only prefix (error_log) — never rendered display prose [S-shell-19]',
+        'phlix-console: could not settle the revocation queue: ' => 'log-only prefix (error_log) — never rendered display prose [S-shell-19]',
+        'No admin screen is wired for section %s.' => 'internal invariant message (RuntimeException throw arm naming an unwired route) — developer-facing [S-shell-19]',
+        'save settings to ' => 'log-context noun slot (ExceptionSentences::contextOnly third argument) — never rendered display prose [S-shell-19]',
+        'stack replace' => "log-only path label argument to reportTeardownFailures() — never rendered display prose [S-shell-19]",
+        '::teardown(): ' => 'log-only class-message joiner (error_log) — never rendered display prose [S-shell-19]',
+        'phlix-console: ' => 'log-only prefix (error_log) — never rendered display prose [S-shell-19]',
+        ' teardown reported ' => 'log-only joiner (error_log) — never rendered display prose [S-shell-19]',
+        ' failure(s): ' => 'log-only joiner (error_log) — never rendered display prose [S-shell-19]',
     ],
     'ArtistAlbumsScreen.php' => [
         "\n  No albums by " => 'state scaffold: loading/empty frame — catalog conversion is a follow-on wave [screens-032]',
@@ -462,7 +499,7 @@ $problems = [];
 $keepHits = [];
 $disclosed = 0;
 
-foreach ([...$files, ...$adminFiles] as $relative) {
+foreach ([...$files, ...$adminFiles, ...$coreFiles] as $relative) {
     $file = $repoRoot . '/' . $relative;
     if (!is_file($file)) {
         fwrite(STDERR, "ERROR: guard file-list entry does not exist: $relative\n");
@@ -548,6 +585,6 @@ if ($failed) {
 
 printf(
     "No hardcoded strings found. Check passed. (%d files, %d disclosed ratchet keeps)\n",
-    count($files) + count($adminFiles),
+    count($files) + count($adminFiles) + count($coreFiles),
     $disclosed
 );

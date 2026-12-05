@@ -797,4 +797,23 @@ return [
     // ---- WatchHistory screen (S-screens-23d, finding screens-003) -----------------------------------------------------------
     'history.load_failed' => 'Could not load the watch history.',
     'history.recently_watched' => 'Recently Watched',
+
+    // ---- App shell display prose (S-shell-19, findings shell-004/005) --------------------------------------------------------
+    'boot.connecting' => 'Connecting',
+    'boot.connecting_body' => 'Connecting to your Phlix server…',
+    'boot.settings_merge_failed' => 'Could not merge server settings, using local config',
+    'boot.settings_fetch_failed' => 'Could not fetch server settings, using local config',
+    'boot.revocation_pending_one' => '1 server session revocation is still pending - it will be retried at next launch.',
+    'boot.revocation_pending_many' => '{count} server session revocations are still pending - they will be retried at next launch.',
+    'servers.not_found' => 'Server not found: {server_id}',
+    'servers.select_save_failed' => 'Could not save server selection',
+    'servers.add_failed' => 'Could not add server',
+    'servers.remove_failed' => 'Could not remove server',
+    'servers.removed' => 'Server removed.',
+    'server.save_url_failed' => 'Could not save server URL',
+    'settings.save_failed' => 'Could not save settings',
+    'settings.sync_failed' => 'Settings saved locally, but server sync failed',
+    'admin.gate_refusal' => 'The admin area needs an admin account.',
+    'audio.play_track_failed' => 'Could not play this track.',
+    'audio.play_audiobook_failed' => 'Could not play this audiobook.',
 ];

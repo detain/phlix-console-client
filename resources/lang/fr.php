@@ -797,4 +797,23 @@ return [
     // ---- WatchHistory screen (S-screens-23d, finding screens-003) -----------------------------------------------------------
     'history.load_failed' => 'Impossible de charger l’historique de lecture.',
     'history.recently_watched' => 'Regardés récemment',
+
+    // ---- App shell display prose (S-shell-19, findings shell-004/005) --------------------------------------------------------
+    'boot.connecting' => 'Connexion',
+    'boot.connecting_body' => 'Connexion à votre serveur Phlix…',
+    'boot.settings_merge_failed' => 'Impossible de fusionner les paramètres du serveur ; configuration locale utilisée',
+    'boot.settings_fetch_failed' => 'Impossible de récupérer les paramètres du serveur ; configuration locale utilisée',
+    'boot.revocation_pending_one' => '1 révocation de session serveur est encore en attente - elle sera réessayée au prochain lancement.',
+    'boot.revocation_pending_many' => '{count} révocations de sessions serveur sont encore en attente - elles seront réessayées au prochain lancement.',
+    'servers.not_found' => 'Serveur introuvable : {server_id}',
+    'servers.select_save_failed' => 'Impossible d’enregistrer la sélection de serveur',
+    'servers.add_failed' => 'Impossible d’ajouter le serveur',
+    'servers.remove_failed' => 'Impossible de retirer le serveur',
+    'servers.removed' => 'Serveur supprimé.',
+    'server.save_url_failed' => 'Impossible d’enregistrer l’URL du serveur',
+    'settings.save_failed' => 'Impossible d’enregistrer les paramètres',
+    'settings.sync_failed' => 'Paramètres enregistrés localement, mais la synchronisation avec le serveur a échoué',
+    'admin.gate_refusal' => 'L’espace d’administration nécessite un compte administrateur.',
+    'audio.play_track_failed' => 'Impossible de lire cette piste.',
+    'audio.play_audiobook_failed' => 'Impossible de lire ce livre audio.',
 ];

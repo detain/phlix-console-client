@@ -797,4 +797,23 @@ return [
     // ---- WatchHistory screen (S-screens-23d, finding screens-003) -----------------------------------------------------------
     'history.load_failed' => '視聴履歴を読み込めませんでした。',
     'history.recently_watched' => '最近視聴した作品',
+
+    // ---- App shell display prose (S-shell-19, findings shell-004/005) --------------------------------------------------------
+    'boot.connecting' => '接続中',
+    'boot.connecting_body' => 'Phlix サーバーに接続しています…',
+    'boot.settings_merge_failed' => 'サーバー設定を統合できなかったため、ローカル設定を使用しています',
+    'boot.settings_fetch_failed' => 'サーバー設定を取得できなかったため、ローカル設定を使用しています',
+    'boot.revocation_pending_one' => 'サーバーセッションの取り消し保留が 1 件あります - 次回起動時に再試行されます。',
+    'boot.revocation_pending_many' => 'サーバーセッションの取り消し保留が {count} 件あります - 次回起動時に再試行されます。',
+    'servers.not_found' => 'サーバーが見つかりません: {server_id}',
+    'servers.select_save_failed' => 'サーバーの選択を保存できませんでした',
+    'servers.add_failed' => 'サーバーを追加できませんでした',
+    'servers.remove_failed' => 'サーバーを削除できませんでした',
+    'servers.removed' => 'サーバーを削除しました。',
+    'server.save_url_failed' => 'サーバー URL を保存できませんでした',
+    'settings.save_failed' => '設定を保存できませんでした',
+    'settings.sync_failed' => '設定はローカルに保存されましたが、サーバーとの同期に失敗しました',
+    'admin.gate_refusal' => '管理画面には管理者アカウントが必要です。',
+    'audio.play_track_failed' => 'このトラックを再生できませんでした。',
+    'audio.play_audiobook_failed' => 'このオーディオブックを再生できませんでした。',
 ];

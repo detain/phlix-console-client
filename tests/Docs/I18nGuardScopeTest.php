@@ -17,6 +17,10 @@
  *    screens only, every entry is in the derived admin census, and the two
  *    lists stay disjoint — the S-admin-31 chain grows $adminFiles screen by
  *    screen while docs/i18n.md states the measured pending-admin flag counts.
+ *    [S-shell-19] added a third group, $coreFiles: converted NON-screen core
+ *    files (src/App.php) pulled into the net so display prose cannot hide
+ *    outside every screen census; its entries must exist like the other
+ *    groups' and its ratchet keeps face the same basename/reason laws.
  * 2. Every $ratchetKeeps entry names a guard-listed file, and every kept
  *    value carries a non-empty reason. Keeps ratchet the guard down only
  *    with an explicit disclosure, and the guard itself fails on stale
@@ -81,9 +85,42 @@ final class I18nGuardScopeTest extends TestCase
         }
     }
 
+    /**
+     * [S-shell-19] Third group: non-screen core files pinned one by one.
+     * App.php's display prose is catalog-converted and the shell enters the
+     * net through $coreFiles so it cannot sit outside both screen censuses;
+     * additions are deliberate and its ratchet keeps face the same basename
+     * and reason laws tested below.
+     */
+    public function testCoreFilesEnterGuardScopeOnlyViaTheCoreGroup(): void
+    {
+        $core = self::coreGuardFiles();
+        self::assertNotEmpty(
+            $core,
+            'the core guard group is empty — [S-shell-19] pulled src/App.php into scope with '
+            . 'the App shell display-prose conversion; core files must not fall outside the net.'
+        );
+
+        foreach (array_merge(self::guardFiles(), self::adminGuardFiles()) as $file) {
+            self::assertNotContains(
+                $file,
+                $core,
+                'the core guard group duplicates a screen file — a file belongs to exactly one group.'
+            );
+        }
+
+        foreach ($core as $file) {
+            self::assertStringNotContainsString(
+                'src/Screen/',
+                $file,
+                '$coreFiles is for NON-screen core files — screens belong in the census-pinned groups.'
+            );
+        }
+    }
+
     public function testEveryGuardListedFileExists(): void
     {
-        foreach ([...self::guardFiles(), ...self::adminGuardFiles()] as $file) {
+        foreach ([...self::guardFiles(), ...self::adminGuardFiles(), ...self::coreGuardFiles()] as $file) {
             self::assertFileExists(self::repoRoot() . '/' . $file, "guard lists $file but it is gone");
         }
     }
@@ -107,7 +144,7 @@ final class I18nGuardScopeTest extends TestCase
 
     public function testEveryRatchetKeepNamesAGuardedListedFile(): void
     {
-        $listed = array_map('basename', [...self::guardFiles(), ...self::adminGuardFiles()]);
+        $listed = array_map('basename', [...self::guardFiles(), ...self::adminGuardFiles(), ...self::coreGuardFiles()]);
 
         foreach (self::keeps() as $file => $entries) {
             self::assertContains(
@@ -204,6 +241,18 @@ final class I18nGuardScopeTest extends TestCase
         }
         if (count(array_unique($files)) !== count($files)) {
             throw new RuntimeException('guard $adminFiles list contains duplicates');
+        }
+        sort($files);
+
+        return $files;
+    }
+
+    /** @return list<string> guard $coreFiles entries, sorted */
+    private static function coreGuardFiles(): array
+    {
+        $files = self::depth1Strings('$coreFiles');
+        if (count(array_unique($files)) !== count($files)) {
+            throw new RuntimeException('guard $coreFiles list contains duplicates');
         }
         sort($files);
 

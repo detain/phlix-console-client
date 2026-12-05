@@ -12,7 +12,7 @@ namespace Phlix\Console\Tests\I18n;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
-use ReflectionClass;
+
 
 /**
  * Toast punctuation law, in two ratified halves:
@@ -97,22 +97,22 @@ final class ToastSentencePunctuationTest extends TestCase
     }
 
     /**
-     * The two App-level playback failure consts feed ShowToastMsg through
-     * `self::CONST` — invisible to the literal scan, so their RUNTIME value
-     * is pinned here.
+     * [S-shell-19] the two App-level playback failure sentences retired their
+     * `self::CONST` carriers into the catalog — re-anchored to the en.php
+     * values the Lang::t calls now render (the sanctioned [S-screens-23]
+     * 'parental.done' rotation precedent): the terminated-shape law survives,
+     * only its carrier moved.
      */
-    public function testAppPlaybackFailureConstsAreTerminatedSentences(): void
+    public function testAppPlaybackFailureSentencesStayTerminated(): void
     {
-        $reflector = new ReflectionClass(\Phlix\Console\App::class);
-        foreach (['PLAY_TRACK_FAILED', 'PLAY_AUDIOBOOK_FAILED'] as $name) {
-            $constant = $reflector->getReflectionConstant($name);
-            $this->assertNotFalse($constant, "App::{$name} must exist");
-            $value = $constant->getValue();
-            $this->assertIsString($value);
+        $catalog = require dirname(__DIR__, 2) . '/resources/lang/en.php';
+        foreach (['audio.play_track_failed', 'audio.play_audiobook_failed'] as $key) {
+            $value = $catalog[$key] ?? null;
+            $this->assertIsString($value, "en catalog must carry $key [S-shell-19]");
             $this->assertSame(
                 1,
                 preg_match(self::TERMINATED, $value),
-                "App::{$name} ('{$value}') must end its sentence",
+                "the App playback failure sentence for $key ('$value') must end its sentence",
             );
         }
     }

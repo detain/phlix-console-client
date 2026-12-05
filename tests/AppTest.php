@@ -642,13 +642,13 @@ final class AppTest extends TestCase
     {
         [$insecure] = $this->makeApp('http://lab.local:8096', new FakeTransport());
 
-        self::assertStringStartsWith('╭ ⚠ insecure http', $insecure->view(), 'the top border carries the warning');
+        self::assertStringStartsWith('╭ ⚠ This server uses an insecure connection', $insecure->view(), 'the top border carries the warning');
 
         [$secure] = $this->makeApp('https://good.tld', new FakeTransport());
 
         $view = $secure->view();
         self::assertStringStartsWith('╭', $view, 'the frame is still framed');
-        self::assertStringNotContainsString('insecure http', $view, 'TLS gets no banner');
+        self::assertStringNotContainsString('insecure connection', $view, 'TLS gets no banner');
     }
 
     public function testEmptyServerSubmissionReturnsToWizardWithError(): void

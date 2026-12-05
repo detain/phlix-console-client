@@ -1326,7 +1326,7 @@ final class App implements Model
         }
 
         // Loading: no active screen.
-        return Chrome::frame('Connecting', "\n  Connecting to your Phlix server…", '', $this->cols, $this->rows, theme: $this->theme);
+        return Chrome::frame(Lang::t('boot.connecting'), "\n  " . Lang::t('boot.connecting_body'), '', $this->cols, $this->rows, theme: $this->theme);
     }
 
     /**
@@ -1410,13 +1410,6 @@ final class App implements Model
         return $top instanceof Loadable && $top->isLoading();
     }
 
-    /**
-     * Banner sentence for a plain-http active server [review console__secaudit,
-     * M-CONSOLE-52]. Kept short so it survives narrow terminals; the full
-     * sentence rides the save-time warning toast.
-     */
-    private const INSECURE_SERVER_BANNER = '⚠ insecure http — password + tokens unprotected';
-
     private function insecureActiveServer(): bool
     {
         $url = $this->config->activeServer()?->url;
@@ -1425,11 +1418,12 @@ final class App implements Model
     }
 
     /**
-     * Splice {@see INSECURE_SERVER_BANNER} into the rendered frame's top border
-     * at the same display width — rebuilding the rounded rule so every screen
-     * keeps its chrome. Frames that do not open with a rounded border (a
-     * bespoke layout) are left untouched rather than mangled; the entry-screen
-     * warnings and the save-time toast still cover the choice.
+     * Splice the `auth.insecure_warning` catalog sentence into the rendered
+     * frame's top border — rebuilding the rounded rule at the same display
+     * width so every screen keeps its chrome. Frames that do not open with a
+     * rounded border (a bespoke layout) are left untouched rather than
+     * mangled; the entry-screen warnings and the save-time toast still cover
+     * the choice.
      */
     private function withInsecureBanner(string $view): string
     {
@@ -1439,7 +1433,7 @@ final class App implements Model
         }
 
         $cols = max(1, $this->cols);
-        $label = Width::truncate(self::INSECURE_SERVER_BANNER, max(4, $cols - 6));
+        $label = Width::truncate(Lang::t('auth.insecure_warning'), max(4, $cols - 6));
         $dashes = $cols - 4 - Width::string($label);
         if ($dashes < 1) {
             return $view; // Degenerate width: the shape check above already saved the frame.
@@ -1828,7 +1822,7 @@ final class App implements Model
             $newConfig->save();
         } catch (\Throwable $e) {
             $toast = ShowToastMsg::warning(ExceptionSentences::contextOnly(
-                'Could not save server URL',
+                Lang::t('server.save_url_failed'),
                 $e,
                 'save server URL to ' . self::safeConfigPathLabel(),
             ));
@@ -1853,7 +1847,7 @@ final class App implements Model
         }
 
         return [$this->withStack([])->withConfig($newConfig), Cmd::batch($restore, Cmd::send(ShowToastMsg::warning(
-            'This server uses an insecure connection — your password and session tokens travel unprotected.',
+            Lang::t('auth.insecure_warning'),
         )))];
     }
 
@@ -2246,7 +2240,7 @@ final class App implements Model
         // LibrariesStore is pre-loaded by the browse home, so cached()
         // returns immediately without a new fetch.
         $libraryId = '';
-        $name = 'Photos';
+        $name = Lang::t('palette.photos');
         $libraries = $this->libraries->cached();
         if ($libraries !== null) {
             foreach ($libraries as $library) {
@@ -2431,7 +2425,7 @@ final class App implements Model
         // OpenStatsMsg cannot mount the screen for a non-admin either; the same
         // honest sentence StatsScreen shows on a server-side 403 explains the refusal.
         if ($this->auth->currentUser()?->isAdmin !== true) {
-            return [$this, Cmd::send(ShowToastMsg::warning('Server statistics need an admin account.'))];
+            return [$this, Cmd::send(ShowToastMsg::warning(Lang::t('stats.admin_required')))];
         }
 
         $screen = new StatsScreen(new AdminMetricsClient($this->api), $this->cols, $this->rows);
@@ -2574,7 +2568,7 @@ final class App implements Model
             // Refusal only: the stack the user is standing on survives [finding
             // console-shell-030]. Clearing it here pushed the App onto no screen
             // at all — a typo'd or stale server id blanked the whole session.
-            $toast = ShowToastMsg::warning("Server not found: {$serverId}");
+            $toast = ShowToastMsg::warning(Lang::t('servers.not_found', ['server_id' => $serverId]));
 
             return [$this, Cmd::send($toast)];
         }
@@ -2584,7 +2578,7 @@ final class App implements Model
         try {
             $newConfig->save();
         } catch (\Throwable $e) {
-            $toast = ShowToastMsg::warning(ExceptionSentences::contextOnly('Could not save server selection', $e));
+            $toast = ShowToastMsg::warning(ExceptionSentences::contextOnly(Lang::t('servers.select_save_failed'), $e));
 
             return [$this, Cmd::send($toast)];
         }
@@ -2666,7 +2660,7 @@ final class App implements Model
 
             return [$this->withConfig($newConfig), null];
         } catch (\Throwable $e) {
-            $toast = ShowToastMsg::warning(ExceptionSentences::contextOnly('Could not add server', $e));
+            $toast = ShowToastMsg::warning(ExceptionSentences::contextOnly(Lang::t('servers.add_failed'), $e));
 
             return [$this, Cmd::send($toast)];
         }
@@ -2706,7 +2700,7 @@ final class App implements Model
             $newConfig = $this->config->withServers($newServers);
             $newConfig->save();
         } catch (\Throwable $e) {
-            $toast = ShowToastMsg::warning(ExceptionSentences::contextOnly('Could not remove server', $e));
+            $toast = ShowToastMsg::warning(ExceptionSentences::contextOnly(Lang::t('servers.remove_failed'), $e));
 
             return [$this, Cmd::send($toast)];
         }
@@ -2732,7 +2726,7 @@ final class App implements Model
             );
         }
 
-        $toast = ShowToastMsg::info('Server removed.');
+        $toast = ShowToastMsg::info(Lang::t('servers.removed'));
         if ($removed === null || $bundle === null) {
             return [$this->withConfig($newConfig), Cmd::send($toast)];
         }
@@ -2867,9 +2861,6 @@ final class App implements Model
         }
     }
 
-    /** Shown when a forced admin message meets a non-admin (or logged-out) session. */
-    private const ADMIN_GATE_REFUSAL = 'The admin area needs an admin account.';
-
     /**
      * Open the admin area's section index (the menu). The {@see AdminMenuScreen}
      * is the scaffolding every later admin surface hangs off; it needs no store,
@@ -2885,7 +2876,7 @@ final class App implements Model
     private function openAdmin(): array
     {
         if ($this->auth->currentUser()?->isAdmin !== true) {
-            return [$this, Cmd::send(ShowToastMsg::warning(self::ADMIN_GATE_REFUSAL))];
+            return [$this, Cmd::send(ShowToastMsg::warning(Lang::t('admin.gate_refusal')))];
         }
 
         $screen = new AdminMenuScreen($this->cols, $this->rows);
@@ -2912,7 +2903,7 @@ final class App implements Model
     private function openAdminSection(Route $section): array
     {
         if ($this->auth->currentUser()?->isAdmin !== true) {
-            return [$this, Cmd::send(ShowToastMsg::warning(self::ADMIN_GATE_REFUSAL))];
+            return [$this, Cmd::send(ShowToastMsg::warning(Lang::t('admin.gate_refusal')))];
         }
 
         // One named lookup in place of twenty sequential arms [finding console-shell-032].
@@ -2961,7 +2952,7 @@ final class App implements Model
     private function openPluginDetail(string $name): array
     {
         if ($this->auth->currentUser()?->isAdmin !== true) {
-            return [$this, Cmd::send(ShowToastMsg::warning(self::ADMIN_GATE_REFUSAL))];
+            return [$this, Cmd::send(ShowToastMsg::warning(Lang::t('admin.gate_refusal')))];
         }
 
         $screen = new AdminPluginDetailScreen(new AdminClient($this->api), $name, $this->cols, $this->rows);
@@ -2984,7 +2975,7 @@ final class App implements Model
     private function openUserProfiles(string $userId, string $userLabel): array
     {
         if ($this->auth->currentUser()?->isAdmin !== true) {
-            return [$this, Cmd::send(ShowToastMsg::warning(self::ADMIN_GATE_REFUSAL))];
+            return [$this, Cmd::send(ShowToastMsg::warning(Lang::t('admin.gate_refusal')))];
         }
 
         $screen = new AdminUserProfilesScreen(new AdminClient($this->api), $userId, $userLabel, $this->cols, $this->rows);
@@ -3006,7 +2997,7 @@ final class App implements Model
     private function openParentalControls(string $profileId, string $profileName): array
     {
         if ($this->auth->currentUser()?->isAdmin !== true) {
-            return [$this, Cmd::send(ShowToastMsg::warning(self::ADMIN_GATE_REFUSAL))];
+            return [$this, Cmd::send(ShowToastMsg::warning(Lang::t('admin.gate_refusal')))];
         }
 
         $screen = new ParentalControlsScreen(new AdminClient($this->api), $profileId, $profileName, $this->cols, $this->rows);
@@ -3029,7 +3020,7 @@ final class App implements Model
     private function openPluginCatalog(): array
     {
         if ($this->auth->currentUser()?->isAdmin !== true) {
-            return [$this, Cmd::send(ShowToastMsg::warning(self::ADMIN_GATE_REFUSAL))];
+            return [$this, Cmd::send(ShowToastMsg::warning(Lang::t('admin.gate_refusal')))];
         }
 
         $screen = new AdminPluginCatalogScreen(new AdminClient($this->api), $this->cols, $this->rows);
@@ -3072,7 +3063,7 @@ final class App implements Model
             $newConfig->save();
         } catch (\Throwable $e) {
             $toast = ShowToastMsg::warning(ExceptionSentences::contextOnly(
-                'Could not save settings',
+                Lang::t('settings.save_failed'),
                 $e,
                 'save settings to ' . self::safeConfigPathLabel(),
             ));
@@ -3102,7 +3093,7 @@ final class App implements Model
         ])->then(
             static fn (mixed $_): ?Msg => null,
             static fn (\Throwable $e): Msg => ShowToastMsg::warning(
-                ExceptionSentences::contextOnly('Settings saved locally, but server sync failed', $e)
+                ExceptionSentences::contextOnly(Lang::t('settings.sync_failed'), $e)
             ),
         ));
 
@@ -3118,8 +3109,6 @@ final class App implements Model
     // of the heartbeat bumps {@see MusicSession::epoch()} so a tick from a
     // superseded chain is dropped as stale — never two heartbeats at once.
 
-    /** A toast shown when a track can't be resolved/played. */
-    private const PLAY_TRACK_FAILED = 'Could not play this track.';
 
     /**
      * Start playing track $index of $album: resolve its signed stream URL
@@ -3153,19 +3142,19 @@ final class App implements Model
             function (MediaItem $item) use ($album, $index): Msg {
                 $url = $item->streamUrl;
                 if ($url === null || $url === '') {
-                    return ShowToastMsg::error(self::PLAY_TRACK_FAILED);
+                    return ShowToastMsg::error(Lang::t('audio.play_track_failed'));
                 }
 
                 // Media-authority gate [M-CONSOLE-55]: a signed URL pointing at
                 // a foreign host must never reach the audio player.
                 $resolved = $this->resolveMediaUrl($url);
                 if ($resolved === '') {
-                    return ShowToastMsg::error(self::PLAY_TRACK_FAILED);
+                    return ShowToastMsg::error(Lang::t('audio.play_track_failed'));
                 }
 
                 return new TrackResolvedMsg($album, $index, $resolved);
             },
-            static fn (\Throwable $e): Msg => self::expiredOr($e, ShowToastMsg::error(self::PLAY_TRACK_FAILED)),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, ShowToastMsg::error(Lang::t('audio.play_track_failed'))),
         ));
     }
 
@@ -3348,9 +3337,6 @@ final class App implements Model
     // a DEDICATED AudiobookTickMsg (never the music NowPlayingTickMsg) under the
     // same epoch discipline relocated VERBATIM from AudiobookDetailScreen.
 
-    /** A toast shown when an audiobook can't be played (missing stream URL). */
-    private const PLAY_AUDIOBOOK_FAILED = 'Could not play this audiobook.';
-
     /**
      * Play (or seek) $audiobook at $startMs (a chapter start, or a resume
      * position): stop any existing session, spawn the player over the ONE signed
@@ -3365,13 +3351,13 @@ final class App implements Model
     private function playAudiobook(Audiobook $audiobook, array $chapters, int $startMs): array
     {
         if ($audiobook->streamUrl === null || $audiobook->streamUrl === '') {
-            return [$this, Cmd::send(ShowToastMsg::error(self::PLAY_AUDIOBOOK_FAILED))];
+            return [$this, Cmd::send(ShowToastMsg::error(Lang::t('audio.play_audiobook_failed')))];
         }
 
         // Media-authority gate [M-CONSOLE-55]: same law as the track path.
         $mediaUrl = $this->resolveMediaUrl($audiobook->streamUrl);
         if ($mediaUrl === '') {
-            return [$this, Cmd::send(ShowToastMsg::error(self::PLAY_AUDIOBOOK_FAILED))];
+            return [$this, Cmd::send(ShowToastMsg::error(Lang::t('audio.play_audiobook_failed')))];
         }
 
         $prevEpoch = $this->nowPlaying?->epoch() ?? 0;
@@ -3660,14 +3646,13 @@ final class App implements Model
 
                 if ($remaining === 1) {
                     return ShowToastMsg::warning(
-                        '1 server session revocation is still pending - it will be retried at next launch.',
+                        Lang::t('boot.revocation_pending_one'),
                     );
                 }
 
                 if ($remaining > 1) {
                     return ShowToastMsg::warning(
-                        $remaining . ' server session revocations are still pending'
-                        . ' - they will be retried at next launch.',
+                        Lang::t('boot.revocation_pending_many', ['count' => $remaining]),
                     );
                 }
 
@@ -3708,7 +3693,7 @@ final class App implements Model
                             // and surface a toast so the user understands why server values
                             // were ignored.
                             $toast = ShowToastMsg::warning(
-                                ExceptionSentences::contextOnly('Could not merge server settings, using local config', $e),
+                                ExceptionSentences::contextOnly(Lang::t('boot.settings_merge_failed'), $e),
                             );
 
                             return new BootResolvedMsg($user, $config, $toast);
@@ -3717,7 +3702,7 @@ final class App implements Model
                     static function (\Throwable $e) use ($user, $config): BootResolvedMsg {
                         // Network/fetch failure → fall back to local config and warn.
                         $toast = ShowToastMsg::warning(
-                            ExceptionSentences::contextOnly('Could not fetch server settings, using local config', $e),
+                            ExceptionSentences::contextOnly(Lang::t('boot.settings_fetch_failed'), $e),
                         );
 
                         return new BootResolvedMsg($user, $config, $toast);

@@ -797,4 +797,23 @@ return [
     // ---- WatchHistory screen (S-screens-23d, finding screens-003) -----------------------------------------------------------
     'history.load_failed' => 'Der Verlauf konnte nicht geladen werden.',
     'history.recently_watched' => 'Kürzlich gesehen',
+
+    // ---- App shell display prose (S-shell-19, findings shell-004/005) --------------------------------------------------------
+    'boot.connecting' => 'Verbinden',
+    'boot.connecting_body' => 'Verbindung zu Ihrem Phlix-Server wird hergestellt…',
+    'boot.settings_merge_failed' => 'Server-Einstellungen konnten nicht zusammengeführt werden, lokale Konfiguration wird verwendet',
+    'boot.settings_fetch_failed' => 'Server-Einstellungen konnten nicht abgerufen werden, lokale Konfiguration wird verwendet',
+    'boot.revocation_pending_one' => '1 Widerruf einer Serversitzung ist noch ausstehend - er wird beim nächsten Start erneut versucht.',
+    'boot.revocation_pending_many' => '{count} Widerrufe von Serversitzungen sind noch ausstehend - sie werden beim nächsten Start erneut versucht.',
+    'servers.not_found' => 'Server nicht gefunden: {server_id}',
+    'servers.select_save_failed' => 'Serverauswahl konnte nicht gespeichert werden',
+    'servers.add_failed' => 'Server konnte nicht hinzugefügt werden',
+    'servers.remove_failed' => 'Server konnte nicht entfernt werden',
+    'servers.removed' => 'Server entfernt.',
+    'server.save_url_failed' => 'Server-URL konnte nicht gespeichert werden',
+    'settings.save_failed' => 'Einstellungen konnten nicht gespeichert werden',
+    'settings.sync_failed' => 'Einstellungen lokal gespeichert, aber die Server-Synchronisierung fehlgeschlagen',
+    'admin.gate_refusal' => 'Der Admin-Bereich benötigt ein Admin-Konto.',
+    'audio.play_track_failed' => 'Dieser Titel konnte nicht wiedergegeben werden.',
+    'audio.play_audiobook_failed' => 'Dieses Hörbuch konnte nicht wiedergegeben werden.',
 ];

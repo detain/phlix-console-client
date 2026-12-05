@@ -797,4 +797,23 @@ return [
     // ---- WatchHistory screen (S-screens-23d, finding screens-003) -----------------------------------------------------------
     'history.load_failed' => 'Impossibile caricare la cronologia di riproduzione.',
     'history.recently_watched' => 'Visti di recente',
+
+    // ---- App shell display prose (S-shell-19, findings shell-004/005) --------------------------------------------------------
+    'boot.connecting' => 'Connessione',
+    'boot.connecting_body' => 'Connessione al server Phlix in corso…',
+    'boot.settings_merge_failed' => 'Impossibile unire le impostazioni del server, viene usata la configurazione locale',
+    'boot.settings_fetch_failed' => 'Impossibile recuperare le impostazioni del server, viene usata la configurazione locale',
+    'boot.revocation_pending_one' => '1 revoca di sessione del server è ancora in sospeso - verrà ritentata al prossimo avvio.',
+    'boot.revocation_pending_many' => '{count} revoche di sessioni del server sono ancora in sospeso - verranno ritentate al prossimo avvio.',
+    'servers.not_found' => 'Server non trovato: {server_id}',
+    'servers.select_save_failed' => 'Impossibile salvare la selezione del server',
+    'servers.add_failed' => 'Impossibile aggiungere il server',
+    'servers.remove_failed' => 'Impossibile rimuovere il server',
+    'servers.removed' => 'Server rimosso.',
+    'server.save_url_failed' => 'Impossibile salvare l’URL del server',
+    'settings.save_failed' => 'Impossibile salvare le impostazioni',
+    'settings.sync_failed' => 'Impostazioni salvate localmente, ma la sincronizzazione con il server è fallita',
+    'admin.gate_refusal' => 'L’area di amministrazione richiede un account amministratore.',
+    'audio.play_track_failed' => 'Impossibile riprodurre questa traccia.',
+    'audio.play_audiobook_failed' => 'Impossibile riprodurre questo audiolibro.',
 ];
