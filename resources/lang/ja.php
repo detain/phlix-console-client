@@ -317,6 +317,7 @@ return [
     'admin.dashboard.title' => '管理者 · ダッシュボード',
     'admin.dashboard.load_failed' => 'ダッシュボードを読み込めませんでした。',
     'admin.dashboard.loading' => 'ダッシュボードを読み込み中…',
+    'admin.dashboard.panel_unavailable' => 'データを利用できません — r キーで再試行。',
     'admin.dashboard.panel_now_playing' => '再生中',
     'admin.dashboard.empty_now_playing' => '視聴中のユーザーはいません。',
     'admin.dashboard.panel_storage' => 'ストレージ',

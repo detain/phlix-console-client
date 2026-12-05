@@ -199,13 +199,36 @@ final class AdminClientTest extends TestCase
         self::assertSame('Bearer access-1', $transport->requestAt(0)['headers']['Authorization'] ?? null);
     }
 
-    public function testRemoteStatusRejectsWhenALegFails(): void
+    public function testRemoteStatusSingleLegFailureFallsBackToThatSubArea(): void
     {
+        // [phlix-console-admin-044] a failed leg must not sink the other three:
+        // the relay leg 500s, everything else still assembles, and the relay
+        // sub-area lands on its tolerant unconnected/inactive default.
         $transport = (new FakeTransport())
-            ->json(200, ['paired' => false])
-            ->json(200, ['claimed' => false])
+            ->json(200, ['paired' => true, 'serverId' => 'srv-9', 'hubUrl' => 'https://hub.example'])
+            ->json(200, ['claimed' => true, 'subdomain' => 'myserver', 'fqdn' => 'myserver.phlix.tv'])
             ->json(500, ['success' => false, 'message' => 'Failed to load relay status.'])
             ->json(200, ['enabled' => false]);
+
+        $status = $this->await($this->clientWith($transport)->remoteStatus());
+
+        self::assertInstanceOf(RemoteAccessStatus::class, $status);
+        self::assertTrue($status->hub->paired, 'the surviving hub leg still renders');
+        self::assertTrue($status->subdomain->claimed);
+        self::assertFalse($status->relay->connected, 'the failed relay leg falls back to its tolerant default');
+        self::assertFalse($status->relay->active);
+        self::assertFalse($status->portForward->enabled);
+    }
+
+    public function testRemoteStatusRejectsWhenEveryLegFails(): void
+    {
+        // Total wipeout still rejects — the screen keeps its single error +
+        // retry + session-expiry path for the dead-server case.
+        $transport = (new FakeTransport())
+            ->json(500, ['success' => false, 'message' => 'nope'])
+            ->json(500, ['success' => false, 'message' => 'nope'])
+            ->json(500, ['success' => false, 'message' => 'nope'])
+            ->json(500, ['success' => false, 'message' => 'nope']);
 
         $error = $this->awaitError($this->clientWith($transport)->remoteStatus());
 
@@ -628,8 +651,60 @@ final class AdminClientTest extends TestCase
         self::assertArrayNotHasKey('max_total_bandwidth_kbps', $body);
     }
 
-    // ---- server control (S406: restart + fs browse) ---------------------
+    public function testParentalRailsUrlEncodeTheProfileIdPathSegment(): void
+    {
+        // [phlix-console-admin-040] profile ids are opaque strings — a '/' must
+        // not splice an extra segment and a ' ' must not split the path. Every
+        // rail below must carry the SAME rawurlencoded segment; the existing
+        // 'p-42' pins are the unchanged-direction belt (encoding is a no-op on
+        // ids that need none).
+        $encoded = 'p%2042%2Fx';
+        $cases = [
+            'profileSchedules' => [
+                (new FakeTransport())->json(200, []),
+                static fn (AdminClient $c) => $c->profileSchedules('p 42/x'),
+            ],
+            'createProfileSchedule' => [
+                (new FakeTransport())->json(201, ['message' => 'Schedule created']),
+                static fn (AdminClient $c) => $c->createProfileSchedule('p 42/x', 'N', '18:00:00', '22:00:00', ['mon'], true),
+            ],
+            'deleteProfileSchedule' => [
+                (new FakeTransport())->json(200, ['message' => 'Schedule deleted']),
+                static fn (AdminClient $c) => $c->deleteProfileSchedule('p 42/x', 1),
+            ],
+            'profileTags' => [
+                (new FakeTransport())->json(200, []),
+                static fn (AdminClient $c) => $c->profileTags('p 42/x'),
+            ],
+            'addProfileTag' => [
+                (new FakeTransport())->json(201, ['message' => 'Tag added']),
+                static fn (AdminClient $c) => $c->addProfileTag('p 42/x', 'restricted', 'blocked'),
+            ],
+            'deleteProfileTag' => [
+                (new FakeTransport())->json(200, ['message' => 'Tag removed']),
+                static fn (AdminClient $c) => $c->deleteProfileTag('p 42/x', 1),
+            ],
+            'profileStreamLimits' => [
+                new FakeTransport(),
+                static fn (AdminClient $c) => $c->profileStreamLimits('p 42/x'),
+            ],
+            'updateProfileStreamLimits' => [
+                (new FakeTransport())->json(200, ['message' => 'Stream limits updated']),
+                static fn (AdminClient $c) => $c->updateProfileStreamLimits('p 42/x', 5, 2000),
+            ],
+        ];
 
+        foreach ($cases as $rail => [$transport, $call]) {
+            /** @var FakeTransport $transport */
+            $this->await($call($this->clientWith($transport)));
+            $url = $transport->requestAt(0)['url'];
+            self::assertStringContainsString('/api/v1/profiles/' . $encoded, $url, $rail . ' must carry the encoded segment');
+            self::assertStringNotContainsString('/api/v1/profiles/p 42', $url, $rail . ' must not leak a raw space');
+            self::assertStringNotContainsString('/api/v1/profiles/p 42/x/', $url, $rail . ' must not splice the slash');
+        }
+    }
+
+    // ---- server control (S406: restart + fs browse) ---------------------
     public function testRestartServerPostsAndResolvesTheAckMessage(): void
     {
         // Real wire shape: 200 with NO `data` key — decode() passes the body
@@ -870,6 +945,47 @@ final class AdminClientTest extends TestCase
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame('Claim is still pending.', $error->getMessage());
         self::assertSame(200, $error->statusCode);
+    }
+
+    public function testHubPollCoercesTheStringFalsePairedFlag(): void
+    {
+        // [phlix-console-admin-039] a real server answers `paired` as the STRING
+        // 'false'; a (bool) cast would call that truthy and report a phantom
+        // pairing. Coerce::bool is the SSOT: 'false'/0/'' are false, 'true'/'1'
+        // are true, and the optional serverId is omitted when absent-or-empty.
+        $transport = (new FakeTransport())->json(200, ['success' => true, 'paired' => 'false']);
+
+        $result = $this->await($this->clientWith($transport)->hubPoll('cl-1', 'https://hub.example'));
+
+        self::assertFalse($result['paired'], "the string 'false' must not cast to true");
+        self::assertArrayNotHasKey('serverId', $result, 'an absent serverId is not advertised as present-and-empty');
+    }
+
+    public function testHubPollCoercesTruthyPairedFlags(): void
+    {
+        // The both-directions belt: 'true' and numeric 1 read as paired.
+        foreach (['true', 1, '1'] as $truthy) {
+            $transport = (new FakeTransport())->json(200, [
+                'success' => true,
+                'paired' => $truthy,
+                'serverId' => 'srv-9',
+            ]);
+
+            $result = $this->await($this->clientWith($transport)->hubPoll('cl-1', 'https://hub.example'));
+
+            self::assertTrue($result['paired'], 'paired=' . var_export($truthy, true) . ' must read as paired');
+            self::assertSame('srv-9', $result['serverId']);
+        }
+    }
+
+    public function testHubPollOmitsServerIdWhenEmpty(): void
+    {
+        $transport = (new FakeTransport())->json(200, ['success' => true, 'paired' => true, 'serverId' => '']);
+
+        $result = $this->await($this->clientWith($transport)->hubPoll('cl-1', 'https://hub.example'));
+
+        self::assertTrue($result['paired']);
+        self::assertArrayNotHasKey('serverId', $result, 'an empty serverId keeps the key genuinely optional');
     }
 
     public function testRestartServerPropagatesAnAuthErrorUntouched(): void

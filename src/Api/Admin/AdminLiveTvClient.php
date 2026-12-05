@@ -102,7 +102,7 @@ final class AdminLiveTvClient
     public function deleteTuner(string $id): PromiseInterface
     {
         return $this->api->send('DELETE', self::LIVETV . '/tuners/' . rawurlencode($id))
-            ->then(static fn (array $body): ?Tuner => null)
+            ->then(static fn (): null => null)
             ->otherwise(self::reThrowFriendly(...));
     }
 
@@ -217,7 +217,7 @@ final class AdminLiveTvClient
     public function deleteRecording(string $id): PromiseInterface
     {
         return $this->api->send('DELETE', self::LIVETV . '/recordings/' . rawurlencode($id))
-            ->then(static fn (array $body): ?Recording => null)
+            ->then(static fn (): null => null)
             ->otherwise(self::reThrowFriendly(...));
     }
 
@@ -246,7 +246,7 @@ final class AdminLiveTvClient
     public function deleteSeriesRule(string $id): PromiseInterface
     {
         return $this->api->send('DELETE', self::LIVETV . '/series-rules/' . rawurlencode($id))
-            ->then(static fn (array $body): ?SeriesRule => null)
+            ->then(static fn (): null => null)
             ->otherwise(self::reThrowFriendly(...));
     }
 
@@ -279,7 +279,7 @@ final class AdminLiveTvClient
         }
 
         return $this->api->send('POST', self::LIVETV . '/recordings', [], $body)->then(
-            static fn (array $resp): string => 'Recording scheduled',
+            static fn (array $resp): string => self::messageOr($resp, 'Recording scheduled'),
             self::reThrowFriendly(...),
         );
     }

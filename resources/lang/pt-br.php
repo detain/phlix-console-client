@@ -322,6 +322,7 @@ return [
     'admin.dashboard.title' => 'Administração · Painel',
     'admin.dashboard.load_failed' => 'Não foi possível carregar o painel.',
     'admin.dashboard.loading' => 'Carregando painel…',
+    'admin.dashboard.panel_unavailable' => 'Dados indisponíveis — pressione r para tentar novamente.',
     'admin.dashboard.panel_now_playing' => 'Reproduzindo agora',
     'admin.dashboard.empty_now_playing' => 'Ninguém está assistindo.',
     'admin.dashboard.panel_storage' => 'Armazenamento',

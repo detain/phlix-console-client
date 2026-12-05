@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Api\Admin;
 
 use Phlix\Console\Api\ApiClient;
+use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\Admin\AdminDashboard;
 use Phlix\Console\Api\Dto\Admin\LogFile;
 use Phlix\Console\Api\Dto\Admin\LogTail;
@@ -43,30 +44,68 @@ final class AdminDashboardClient
      * Fetch all five dashboard panels concurrently and assemble the aggregate.
      * Each endpoint returns the `{success, data, count}` envelope; the `data`
      * payload (a list, or the storage map) is extracted and mapped into the
-     * {@see AdminDashboard} DTO. A rejection of any leg rejects the whole call —
-     * the screen surfaces it as a single failure with a retry.
+     * {@see AdminDashboard} DTO.
+     *
+     * [phlix-console-admin-044] per-leg tolerance law: a failed leg no longer
+     * sinks the whole fan-out — it is recorded in the DTO's `unavailable` panel
+     * list and the screen renders that one panel as unavailable while the other
+     * four still render. Only a total wipeout (every leg failed) rejects, so
+     * the screen's single error + retry path (and its session-expiry handling)
+     * is preserved for the genuinely dead-server case.
      *
      * @return PromiseInterface<AdminDashboard>
      */
     public function dashboard(): PromiseInterface
     {
-        /** @var array<string, PromiseInterface<array<string,mixed>>> $legs */
+        /** @var array<string, PromiseInterface<array{0:bool,1:array<string,mixed>}>> $legs */
+        $errors = [];
+        // NOTE: an explicit closure (not an arrow fn) so $errors binds BY
+        // REFERENCE into the per-leg handlers — arrow capture is by value and
+        // the leg appends would land in a throwaway copy.
+        $guarded = static function (PromiseInterface $leg) use (&$errors): PromiseInterface {
+            return $leg
+                ->then(static fn (mixed $data): array => [true, Coerce::map($data)])
+                ->otherwise(static function (\Throwable $e) use (&$errors): array {
+                    // Session expiry is global, not per-panel: an AuthError on
+                    // ANY leg rejects the whole fan-out untouched so the
+                    // screen's TranslatesAuthErrors choke point still fires.
+                    if ($e instanceof AuthError) {
+                        throw $e;
+                    }
+                    $errors[] = $e;
+                    return [false, []];
+                });
+        };
         $legs = [
-            'nowPlaying' => $this->api->send('GET', self::DASHBOARD . '/now-playing'),
-            'topUsers' => $this->api->send('GET', self::DASHBOARD . '/top-users', ['limit' => 10, 'days' => 30]),
-            'topMedia' => $this->api->send('GET', self::DASHBOARD . '/top-media', ['limit' => 10, 'days' => 30]),
-            'storage' => $this->api->send('GET', self::DASHBOARD . '/storage'),
-            'activity' => $this->api->send('GET', self::DASHBOARD . '/activity', ['limit' => 20]),
+            'nowPlaying' => $guarded($this->api->send('GET', self::DASHBOARD . '/now-playing')),
+            'topUsers' => $guarded($this->api->send('GET', self::DASHBOARD . '/top-users', ['limit' => 10, 'days' => 30])),
+            'topMedia' => $guarded($this->api->send('GET', self::DASHBOARD . '/top-media', ['limit' => 10, 'days' => 30])),
+            'storage' => $guarded($this->api->send('GET', self::DASHBOARD . '/storage')),
+            'activity' => $guarded($this->api->send('GET', self::DASHBOARD . '/activity', ['limit' => 20])),
         ];
 
-        return all($legs)->then(static function (array $results): AdminDashboard {
+        return all($legs)->then(static function (array $results) use (&$errors): AdminDashboard {
+            $payload = [];
+            $unavailable = [];
+            foreach (['nowPlaying', 'topUsers', 'topMedia', 'storage', 'activity'] as $panel) {
+                $leg = $results[$panel] ?? [false, []];
+                if ($leg[0] !== true) {
+                    $unavailable[] = (string) $panel;
+                }
+                $payload[$panel] = Coerce::map($leg[1] ?? []);
+            }
+            if (count($unavailable) === 5) {
+                throw $errors[0] ?? new \RuntimeException('dashboard fan-out failed');
+            }
+
             return AdminDashboard::fromParts(
                 // C1.4: decode() returns unwrapped data directly
-                Coerce::map($results['nowPlaying'] ?? null),
-                Coerce::map($results['topUsers'] ?? null),
-                Coerce::map($results['topMedia'] ?? null),
-                Coerce::map($results['storage'] ?? null),
-                Coerce::map($results['activity'] ?? null),
+                $payload['nowPlaying'],
+                $payload['topUsers'],
+                $payload['topMedia'],
+                $payload['storage'],
+                $payload['activity'],
+                $unavailable,
             );
         });
     }

@@ -317,6 +317,7 @@ return [
     'admin.dashboard.title' => 'Administration · Tableau de bord',
     'admin.dashboard.load_failed' => 'Impossible de charger le tableau de bord.',
     'admin.dashboard.loading' => 'Chargement du tableau de bord…',
+    'admin.dashboard.panel_unavailable' => 'Données indisponibles — appuyez sur r pour réessayer.',
     'admin.dashboard.panel_now_playing' => 'Lecture en cours',
     'admin.dashboard.empty_now_playing' => 'Personne ne regarde.',
     'admin.dashboard.panel_storage' => 'Stockage',

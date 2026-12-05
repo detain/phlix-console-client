@@ -317,6 +317,7 @@ return [
     'admin.dashboard.title' => 'Admin · Dashboard',
     'admin.dashboard.load_failed' => 'Could not load the dashboard.',
     'admin.dashboard.loading' => 'Loading dashboard…',
+    'admin.dashboard.panel_unavailable' => 'Data unavailable — press r to retry.',
     'admin.dashboard.panel_now_playing' => 'Now Playing',
     'admin.dashboard.empty_now_playing' => 'Nobody is watching.',
     'admin.dashboard.panel_storage' => 'Storage',

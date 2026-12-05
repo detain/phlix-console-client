@@ -317,6 +317,7 @@ return [
     'admin.dashboard.title' => 'Administration · Dashboard',
     'admin.dashboard.load_failed' => 'Das Dashboard konnte nicht geladen werden.',
     'admin.dashboard.loading' => 'Dashboard wird geladen…',
+    'admin.dashboard.panel_unavailable' => 'Daten nicht verfügbar — mit r erneut versuchen.',
     'admin.dashboard.panel_now_playing' => 'Läuft gerade',
     'admin.dashboard.empty_now_playing' => 'Niemand schaut gerade.',
     'admin.dashboard.panel_storage' => 'Speicher',

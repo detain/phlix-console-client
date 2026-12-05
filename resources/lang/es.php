@@ -317,6 +317,7 @@ return [
     'admin.dashboard.title' => 'Administración · Panel',
     'admin.dashboard.load_failed' => 'No se pudo cargar el panel.',
     'admin.dashboard.loading' => 'Cargando panel…',
+    'admin.dashboard.panel_unavailable' => 'Datos no disponibles — pulsa r para reintentar.',
     'admin.dashboard.panel_now_playing' => 'Reproduciendo ahora',
     'admin.dashboard.empty_now_playing' => 'Nadie está viendo nada.',
     'admin.dashboard.panel_storage' => 'Almacenamiento',

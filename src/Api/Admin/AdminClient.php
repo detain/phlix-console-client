@@ -103,7 +103,9 @@ final class AdminClient
     // user-scoped '/api/v1/profiles/...' twins — NOT the profile-by-id admin
     // rails ({@see AdminUserProfilesClient}) — by least privilege: the server
     // accepts the admin's member token on them and enforces owner-or-admin
-    // per profile (ProfileAccessPolicy).
+    // per profile (ProfileAccessPolicy). Every $profileId path segment here is
+    // rawurlencoded ([phlix-console-admin-040]) — ids are opaque strings and a
+    // byte like '/' or ' ' must not splice or split the route.
 
     /**
      * List a profile's access schedules. UNLIKE the user/plugins endpoints (and
@@ -115,7 +117,7 @@ final class AdminClient
      */
     public function profileSchedules(string $profileId): PromiseInterface
     {
-        return $this->api->send('GET', '/api/v1/profiles/' . $profileId . '/schedules')
+        return $this->api->send('GET', '/api/v1/profiles/' . rawurlencode($profileId) . '/schedules')
             ->then(static function (array $body): array {
                 return self::mapList(
                     $body['schedules'] ?? null,
@@ -136,7 +138,7 @@ final class AdminClient
      */
     public function createProfileSchedule(string $profileId, string $name, string $startTime, string $endTime, array $daysOfWeek, bool $isActive = true): PromiseInterface
     {
-        return $this->api->send('POST', '/api/v1/profiles/' . $profileId . '/schedules', [], [
+        return $this->api->send('POST', '/api/v1/profiles/' . rawurlencode($profileId) . '/schedules', [], [
             'name' => $name,
             'start_time' => $startTime,
             'end_time' => $endTime,
@@ -153,7 +155,7 @@ final class AdminClient
      */
     public function deleteProfileSchedule(string $profileId, int $scheduleId): PromiseInterface
     {
-        return $this->api->send('DELETE', '/api/v1/profiles/' . $profileId . '/schedules/' . $scheduleId)
+        return $this->api->send('DELETE', '/api/v1/profiles/' . rawurlencode($profileId) . '/schedules/' . $scheduleId)
             ->then(static fn (array $resp): string => Coerce::str($resp['message'] ?? ''));
     }
 
@@ -168,7 +170,7 @@ final class AdminClient
      */
     public function profileTags(string $profileId): PromiseInterface
     {
-        return $this->api->send('GET', '/api/v1/profiles/' . $profileId . '/tags')
+        return $this->api->send('GET', '/api/v1/profiles/' . rawurlencode($profileId) . '/tags')
             ->then(static function (array $body): array {
                 return self::mapList(
                     $body['tags'] ?? null,
@@ -187,7 +189,7 @@ final class AdminClient
      */
     public function addProfileTag(string $profileId, string $tag, string $tagType): PromiseInterface
     {
-        return $this->api->send('POST', '/api/v1/profiles/' . $profileId . '/tags', [], [
+        return $this->api->send('POST', '/api/v1/profiles/' . rawurlencode($profileId) . '/tags', [], [
             'tag' => $tag,
             // S325b: canonical wire key (@phlix/contracts v0.4.4 / server
             // emission). `type` remained accepted additively since S233, but
@@ -204,7 +206,7 @@ final class AdminClient
      */
     public function deleteProfileTag(string $profileId, int $tagId): PromiseInterface
     {
-        return $this->api->send('DELETE', '/api/v1/profiles/' . $profileId . '/tags/' . $tagId)
+        return $this->api->send('DELETE', '/api/v1/profiles/' . rawurlencode($profileId) . '/tags/' . $tagId)
             ->then(static fn (array $resp): string => Coerce::str($resp['message'] ?? ''));
     }
 
@@ -218,7 +220,7 @@ final class AdminClient
      */
     public function profileStreamLimits(string $profileId): PromiseInterface
     {
-        return $this->api->send('GET', '/api/v1/profiles/' . $profileId . '/stream-limits')
+        return $this->api->send('GET', '/api/v1/profiles/' . rawurlencode($profileId) . '/stream-limits')
             ->then(static fn (array $body): ProfileStreamLimit => ProfileStreamLimit::fromArray(
                 Coerce::map($body['stream_limits'] ?? null),
             ));
@@ -240,7 +242,7 @@ final class AdminClient
             $body['max_total_bandwidth_kbps'] = $maxTotalBandwidthKbps;
         }
 
-        return $this->api->send('PUT', '/api/v1/profiles/' . $profileId . '/stream-limits', [], $body)
+        return $this->api->send('PUT', '/api/v1/profiles/' . rawurlencode($profileId) . '/stream-limits', [], $body)
             ->then(static fn (array $resp): string => Coerce::str($resp['message'] ?? ''));
     }
 
@@ -253,27 +255,82 @@ final class AdminClient
      * per-controller TOP-LEVEL), so each leg's body is read straight into its DTO
      * (NOT `$body['data']`); a `{data:{...}}` wrapper therefore yields that
      * sub-area's tolerant unpaired / unclaimed / disconnected / disabled default.
-     * The four GETs return 200 normally, so no per-leg tolerance is applied — a
-     * genuine rejection rejects the whole call (the screen's error + `r` retry).
+     * Per-leg tolerance ([phlix-console-admin-044]): a leg that rejects resolves
+     * `[]` into that same tolerant default, so one failing sub-area no longer
+     * blanks the other three. Only if EVERY leg rejects is the aggregate
+     * meaningless — then the first error is re-thrown and the call rejects,
+     * preserving the screen's single-failure + `r` retry path (and its
+     * session-expiry translation, since an auth failure rejects every leg).
      *
      * @return PromiseInterface<RemoteAccessStatus>
      */
     public function remoteStatus(): PromiseInterface
     {
-        /** @var array<string, PromiseInterface<array<string,mixed>>> $legs */
+        // Collected by the legs' otherwise-handlers; settled before all() joins.
+        $errors = [];
+        /** @var array<string, PromiseInterface<array{0:bool,1:array<string,mixed>}>> $legs */
         $legs = [
-            'hub' => $this->api->send('GET', self::REMOTE . '/hub/status'),
-            'subdomain' => $this->api->send('GET', self::REMOTE . '/subdomain/status'),
-            'relay' => $this->api->send('GET', self::REMOTE . '/relay/status'),
-            'portforward' => $this->api->send('GET', self::REMOTE . '/portforward/status'),
+            'hub' => $this->api->send('GET', self::REMOTE . '/hub/status')
+                ->then(static fn (mixed $body): array => [true, Coerce::map($body)])
+                ->otherwise(static function (\Throwable $e) use (&$errors): array {
+                    // Session expiry is global, not per-sub-area: an AuthError
+                    // on ANY leg rejects the whole fan-out untouched.
+                    if ($e instanceof AuthError) {
+                        throw $e;
+                    }
+                    $errors[] = $e;
+
+                    return [false, []];
+                }),
+            'subdomain' => $this->api->send('GET', self::REMOTE . '/subdomain/status')
+                ->then(static fn (mixed $body): array => [true, Coerce::map($body)])
+                ->otherwise(static function (\Throwable $e) use (&$errors): array {
+                    // Session expiry is global, not per-sub-area: an AuthError
+                    // on ANY leg rejects the whole fan-out untouched.
+                    if ($e instanceof AuthError) {
+                        throw $e;
+                    }
+                    $errors[] = $e;
+
+                    return [false, []];
+                }),
+            'relay' => $this->api->send('GET', self::REMOTE . '/relay/status')
+                ->then(static fn (mixed $body): array => [true, Coerce::map($body)])
+                ->otherwise(static function (\Throwable $e) use (&$errors): array {
+                    // Session expiry is global, not per-sub-area: an AuthError
+                    // on ANY leg rejects the whole fan-out untouched.
+                    if ($e instanceof AuthError) {
+                        throw $e;
+                    }
+                    $errors[] = $e;
+
+                    return [false, []];
+                }),
+            'portforward' => $this->api->send('GET', self::REMOTE . '/portforward/status')
+                ->then(static fn (mixed $body): array => [true, Coerce::map($body)])
+                ->otherwise(static function (\Throwable $e) use (&$errors): array {
+                    // Session expiry is global, not per-sub-area: an AuthError
+                    // on ANY leg rejects the whole fan-out untouched.
+                    if ($e instanceof AuthError) {
+                        throw $e;
+                    }
+                    $errors[] = $e;
+
+                    return [false, []];
+                }),
         ];
 
-        return all($legs)->then(static function (array $results): RemoteAccessStatus {
+        return all($legs)->then(static function (array $results) use (&$errors): RemoteAccessStatus {
+            $down = static fn (string $key): bool => ($results[$key] ?? [false, []])[0] !== true;
+            if ($down('hub') && $down('subdomain') && $down('relay') && $down('portforward')) {
+                throw $errors[0] ?? new \RuntimeException('remote-status fan-out failed');
+            }
+
             return RemoteAccessStatus::fromParts(
-                HubStatus::fromArray($results['hub']),
-                SubdomainStatus::fromArray($results['subdomain']),
-                RelayStatus::fromArray($results['relay']),
-                PortForwardStatus::fromArray($results['portforward']),
+                HubStatus::fromArray($results['hub'][1] ?? []),
+                SubdomainStatus::fromArray($results['subdomain'][1] ?? []),
+                RelayStatus::fromArray($results['relay'][1] ?? []),
+                PortForwardStatus::fromArray($results['portforward'][1] ?? []),
             );
         });
     }
@@ -452,10 +509,17 @@ final class AdminClient
         ])->then(static function (array $body): array {
             // The {success:false} case is now handled centrally in ApiClient::decode(),
             // so any 200 response reaching here is guaranteed to be successful.
-            return [
-                'paired' => (bool) ($body['paired'] ?? false),
-                'serverId' => Coerce::str($body['serverId'] ?? ''),
-            ];
+            // [phlix-console-admin-039] the hub answers `paired` as a JSON boolean OR a
+            // legacy 'true'/'false' string — (bool)'false' is TRUE, so the flag goes
+            // through Coerce::bool. `serverId` is present only when the server sends a
+            // non-empty one, matching the advertised optional shape.
+            $result = ['paired' => Coerce::bool($body['paired'] ?? false)];
+            $serverId = Coerce::nstr($body['serverId'] ?? null);
+            if ($serverId !== null) {
+                $result['serverId'] = $serverId;
+            }
+
+            return $result;
         }, self::reThrowFriendly(...));
     }
 

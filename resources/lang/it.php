@@ -317,6 +317,7 @@ return [
     'admin.dashboard.title' => 'Amministrazione · Panoramica',
     'admin.dashboard.load_failed' => 'Impossibile caricare il pannello.',
     'admin.dashboard.loading' => 'Caricamento pannello…',
+    'admin.dashboard.panel_unavailable' => 'Dati non disponibili — premi r per riprovare.',
     'admin.dashboard.panel_now_playing' => 'In riproduzione',
     'admin.dashboard.empty_now_playing' => 'Nessuno sta guardando.',
     'admin.dashboard.panel_storage' => 'Archiviazione',

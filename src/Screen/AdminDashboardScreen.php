@@ -29,7 +29,9 @@ use SugarCraft\Core\SubscriptionCapable;
  * ({@see AdminDashboardClient::dashboard()} → {@see AdminDashboard}) — Now Playing,
  * Storage (humanized bytes per type + total), Top Users, Top Media, and Recent
  * Activity. `r` refetches; Esc/q go back. A fetch failure shows a line plus a
- * retry hint; an auth failure surfaces a session expiry.
+ * retry hint; an auth failure surfaces a session expiry. A single panel whose
+ * fan-out leg failed renders a per-panel unavailable line while the other panels
+ * still show ([phlix-console-admin-044]).
  *
  * The client is injected (built locally by the App from its shared ApiClient, so
  * the App holds no AdminDashboardClient field). Stable collaborators are readonly; the
@@ -140,8 +142,21 @@ final class AdminDashboardScreen implements Breadcrumbed, Themed
         return "\n" . implode("\n\n", $sections);
     }
 
+    /**
+     * [phlix-console-admin-044] a panel whose fan-out leg failed renders its
+     * title with an unavailable line instead of data — the other panels are
+     * unaffected because the client records failed legs per-panel.
+     */
+    private function unavailablePanel(string $titleKey): string
+    {
+        return Panel::titled(Lang::t($titleKey), [Lang::t('admin.dashboard.panel_unavailable')]);
+    }
+
     private function nowPlayingPanel(AdminDashboard $dashboard): string
     {
+        if (in_array('nowPlaying', $dashboard->unavailable, true)) {
+            return $this->unavailablePanel('admin.dashboard.panel_now_playing');
+        }
         if ($dashboard->nowPlaying === []) {
             return Panel::titled(Lang::t('admin.dashboard.panel_now_playing'), [Lang::t('admin.dashboard.empty_now_playing')]);
         }
@@ -157,6 +172,9 @@ final class AdminDashboardScreen implements Breadcrumbed, Themed
 
     private function storagePanel(AdminDashboard $dashboard): string
     {
+        if (in_array('storage', $dashboard->unavailable, true)) {
+            return $this->unavailablePanel('admin.dashboard.panel_storage');
+        }
         $storage = $dashboard->storage;
         $lines = [
             Lang::t('admin.dashboard.storage_movies') . self::humanBytes($storage->movieBytes),
@@ -172,6 +190,9 @@ final class AdminDashboardScreen implements Breadcrumbed, Themed
 
     private function topUsersPanel(AdminDashboard $dashboard): string
     {
+        if (in_array('topUsers', $dashboard->unavailable, true)) {
+            return $this->unavailablePanel('admin.dashboard.panel_top_users');
+        }
         if ($dashboard->topUsers === []) {
             return Panel::titled(Lang::t('admin.dashboard.panel_top_users'), [Lang::t('admin.dashboard.empty_top_users')]);
         }
@@ -186,6 +207,9 @@ final class AdminDashboardScreen implements Breadcrumbed, Themed
 
     private function topMediaPanel(AdminDashboard $dashboard): string
     {
+        if (in_array('topMedia', $dashboard->unavailable, true)) {
+            return $this->unavailablePanel('admin.dashboard.panel_top_media');
+        }
         if ($dashboard->topMedia === []) {
             return Panel::titled(Lang::t('admin.dashboard.panel_top_media'), [Lang::t('admin.dashboard.empty_top_media')]);
         }
@@ -200,6 +224,9 @@ final class AdminDashboardScreen implements Breadcrumbed, Themed
 
     private function activityPanel(AdminDashboard $dashboard): string
     {
+        if (in_array('activity', $dashboard->unavailable, true)) {
+            return $this->unavailablePanel('admin.dashboard.panel_recent_activity');
+        }
         if ($dashboard->activity === []) {
             return Panel::titled(Lang::t('admin.dashboard.panel_recent_activity'), [Lang::t('admin.dashboard.empty_recent_activity')]);
         }
