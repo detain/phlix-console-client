@@ -808,6 +808,7 @@ return [
     'servers.not_found' => 'Server nicht gefunden: {server_id}',
     'servers.select_save_failed' => 'Serverauswahl konnte nicht gespeichert werden',
     'servers.add_failed' => 'Server konnte nicht hinzugefügt werden',
+    'servers.added' => 'Server hinzugefügt: {url}',
     'servers.remove_failed' => 'Server konnte nicht entfernt werden',
     'servers.removed' => 'Server entfernt.',
     'server.save_url_failed' => 'Server-URL konnte nicht gespeichert werden',

@@ -808,6 +808,7 @@ return [
     'servers.not_found' => 'Serveur introuvable : {server_id}',
     'servers.select_save_failed' => 'Impossible d’enregistrer la sélection de serveur',
     'servers.add_failed' => 'Impossible d’ajouter le serveur',
+    'servers.added' => 'Serveur ajouté : {url}',
     'servers.remove_failed' => 'Impossible de retirer le serveur',
     'servers.removed' => 'Serveur supprimé.',
     'server.save_url_failed' => 'Impossible d’enregistrer l’URL du serveur',

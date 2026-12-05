@@ -5167,10 +5167,124 @@ final class AppTest extends TestCase
         $app = $this->appWithStack([['route' => Route::Browse, 'screen' => new SpyTeardownScreen()]]);
         [$next, $cmd] = $app->update(new AddServerMsg('https://two.example', 'Two'));
 
-        self::assertNull($cmd);
+        // [S-shell-22 / phlix-console-shell-049] The success arm now answers with
+        // an echo toast (golden moved from the silent `assertNull($cmd)`).
+        $toast = $this->runCmd($cmd);
+        self::assertInstanceOf(ShowToastMsg::class, $toast);
         $config = $next->config();
         self::assertCount(2, $config->servers);
         self::assertSame('https://two.example', $config->activeServer()->url);
+    }
+
+    /**
+     * [S-shell-22 / phlix-console-shell-049] The success toast echoes the STORED
+     * (normalized) URL — what the roster actually persisted — not the raw typed
+     * value: 'two.example/' saves as https://two.example and the toast must say
+     * the same string the roster hangs auth off.
+     */
+    public function testAddServerToastEchoesTheNormalizedStoredUrl(): void
+    {
+        $app = $this->appWithStack([['route' => Route::Browse, 'screen' => new SpyTeardownScreen()]]);
+        [$next, $cmd] = $app->update(new AddServerMsg('two.example/', 'Two'));
+
+        $toast = $this->runCmd($cmd);
+        self::assertInstanceOf(ShowToastMsg::class, $toast);
+        self::assertSame(
+            Lang::t('servers.added', ['url' => 'https://two.example']),
+            $toast->message,
+            'the echo is the catalog sentence over the stored normalized form',
+        );
+        self::assertSame('https://two.example', $next->config()->activeServer()->url, 'toast and entry agree');
+    }
+
+    /**
+     * [S-shell-22 / phlix-console-shell-050] Approval-mode registration is the
+     * structured 202 {status:'pending'} wire. Before the code-leg it fell to the
+     * generic ExceptionSentences arm and rendered raw English server prose; the
+     * pin asserts the localized catalog sentence instead.
+     */
+    public function testRegisterPendingApprovalReadsTheStructuredTwoOhTwo(): void
+    {
+        [$app] = $this->makeApp('https://srv', (new FakeTransport())->json(202, [
+            'status' => 'pending',
+            'message' => 'Your account is pending approval.',
+            'user' => null,
+        ]));
+
+        [, $cmd] = $app->update(new SubmitRegisterMsg('newbie', 'n@x.test', 'hunter2'));
+        $msg = $this->runCmd($cmd);
+
+        self::assertInstanceOf(RegisterFailedMsg::class, $msg);
+        self::assertSame(Lang::t('auth.register_pending'), $msg->reason, 'the pending arm wins the 202');
+        self::assertNotSame('Your account is pending approval.', $msg->reason, 'raw server prose must not leak');
+    }
+
+    /**
+     * [S-shell-22 / phlix-console-shell-050] A structured code outranks the
+     * retired prose sniff: this 403 deliberately carries 'approval' in its
+     * English error text (the stripos branch would have mis-routed it to the
+     * pending sentence) while its code says signups are disabled.
+     */
+    public function testRegisterDisabledReadsTheCodeNotTheApprovalProse(): void
+    {
+        [$app] = $this->makeApp('https://srv', (new FakeTransport())->json(403, [
+            'error' => 'Registration requires administrator approval and is disabled.',
+            'code' => 'auth.signups_disabled',
+        ]));
+
+        [, $cmd] = $app->update(new SubmitRegisterMsg('newbie', 'n@x.test', 'hunter2'));
+        $msg = $this->runCmd($cmd);
+
+        self::assertInstanceOf(RegisterFailedMsg::class, $msg);
+        self::assertSame(Lang::t('auth.register_disabled'), $msg->reason);
+    }
+
+    /**
+     * [S-shell-22 / phlix-console-shell-050] The auth.account_* family shares the
+     * 403 envelope (server login-side codes); both land on their sentence.
+     */
+    public function testRegisterAccountFamilyCodesMapByStructure(): void
+    {
+        $cases = [
+            'auth.account_pending' => 'auth.register_pending',
+            'auth.account_disabled' => 'auth.register_disabled',
+        ];
+
+        foreach ($cases as $wireCode => $expectedKey) {
+            [$app] = $this->makeApp('https://srv', (new FakeTransport())->json(403, [
+                'error' => 'Some English server sentence.',
+                'code' => $wireCode,
+            ]));
+
+            [, $cmd] = $app->update(new SubmitRegisterMsg('newbie', 'n@x.test', 'hunter2'));
+            $msg = $this->runCmd($cmd);
+
+            self::assertInstanceOf(RegisterFailedMsg::class, $msg);
+            self::assertSame(Lang::t($expectedKey), $msg->reason, $wireCode . ' routes by code');
+        }
+    }
+
+    /**
+     * [S-shell-22 / phlix-console-shell-050] Fallback leg kept on purpose: a
+     * codeless 403 (legacy server) still sniffs 'approval' prose — present maps
+     * to pending, absent maps to disabled.
+     */
+    public function testRegisterCodelessFourOhThreeKeepsTheProseSniffFallback(): void
+    {
+        $pairs = [
+            'Your account needs approval first.' => 'auth.register_pending',
+            'Registration is closed on this server.' => 'auth.register_disabled',
+        ];
+
+        foreach ($pairs as $error => $expectedKey) {
+            [$app] = $this->makeApp('https://srv', (new FakeTransport())->json(403, ['error' => $error]));
+
+            [, $cmd] = $app->update(new SubmitRegisterMsg('newbie', 'n@x.test', 'hunter2'));
+            $msg = $this->runCmd($cmd);
+
+            self::assertInstanceOf(RegisterFailedMsg::class, $msg);
+            self::assertSame(Lang::t($expectedKey), $msg->reason, 'fallback for ' . $error);
+        }
     }
 
     public function testRemoveServerMsgRefusesTheActiveServerAndForgetsAnother(): void

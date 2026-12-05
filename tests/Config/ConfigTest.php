@@ -975,4 +975,22 @@ final class ConfigTest extends TestCase
         self::assertSame('https://srv', $replaced->activeServer()?->url ?? null, 'replacing the queue keeps the rest');
         self::assertSame('Midnight', $replaced->theme, 'replacing the queue keeps the theme');
     }
+
+    /**
+     * [S-shell-22 / phlix-console-shell-049] withServerUrl persists exactly
+     * normalizeUrl's output — the same string the add-success toast echoes, and
+     * the form the roster (and its pending revocations) key off. Scheme
+     * defaults, slash trims; the raw typed value never reaches the entry.
+     */
+    public function testWithServerUrlStoresTheNormalizedEchoForm(): void
+    {
+        $config = (new Config(servers: [], activeServerId: null))
+            ->withServerUrl('  two.example/  ', 'Two')
+            ->withServerUrl('asdf', 'Junk');
+
+        self::assertSame('https://two.example', $config->servers[0]->url);
+        self::assertSame('https://asdf', $config->servers[1]->url);
+        self::assertSame('https://asdf', $config->activeServer()?->url, 'the last add is active');
+        self::assertNotSame('asdf', $config->servers[1]->url, 'the raw typed token is never stored');
+    }
 }

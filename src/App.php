@@ -1937,11 +1937,23 @@ final class App implements Model
                     ? match (true) {
                         // Username already taken (409 Conflict)
                         $error->statusCode === 409 => Lang::t('auth.register_taken'),
-                        // Account pending approval (403 with "approval" in message) or registration disabled (403)
-                        $error->statusCode === 403
-                            => stripos($error->getMessage(), 'approval') !== false
+                        // [S-shell-22 / phlix-console-shell-050] Read the structured wire code,
+                        // not the prose. The current server answers approval-mode registration
+                        // with 202 {status:'pending'} (ApiClient::register surfaces it as a
+                        // 202-status ApiError) and disabled self-service with 403
+                        // {code:'auth.signups_disabled'}; the auth.account_* family rides the
+                        // same envelope. Server copy is English server-side, so the code is the
+                        // localizable signal — the old 'approval' sniff stays as fallback only.
+                        $error->statusCode === 202
+                            && ($error->body['status'] ?? null) === 'pending' => Lang::t('auth.register_pending'),
+                        $error->statusCode === 403 => match ($error->body['code'] ?? null) {
+                            'auth.account_pending' => Lang::t('auth.register_pending'),
+                            'auth.signups_disabled',
+                            'auth.account_disabled' => Lang::t('auth.register_disabled'),
+                            default => stripos($error->getMessage(), 'approval') !== false
                                 ? Lang::t('auth.register_pending')
                                 : Lang::t('auth.register_disabled'),
+                        },
                         // Password too weak — server message contains "password" hint
                         $error->statusCode === 400 && stripos($error->getMessage(), 'password') !== false
                             => Lang::t('auth.register_weak_password'),
@@ -2658,7 +2670,17 @@ final class App implements Model
             }
             $newConfig->save();
 
-            return [$this->withConfig($newConfig), null];
+            // [S-shell-22 / phlix-console-shell-049] Echo the stored (normalized)
+            // URL in the add-success toast: what was typed may differ from what was
+            // persisted ('host.tld/' saves as https://host.tld), and the roster hangs
+            // auth off exactly this string. The reachability probe is deferred — the
+            // add path never re-points the API client at the new origin, so no async
+            // seam exists to probe without racing the active-server switch.
+            $entry = $newConfig->activeServer();
+
+            return [$this->withConfig($newConfig), Cmd::send(ShowToastMsg::info(
+                Lang::t('servers.added', ['url' => $entry !== null ? $entry->url : $url]),
+            ))];
         } catch (\Throwable $e) {
             $toast = ShowToastMsg::warning(ExceptionSentences::contextOnly(Lang::t('servers.add_failed'), $e));
 

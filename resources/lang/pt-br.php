@@ -813,6 +813,7 @@ return [
     'servers.not_found' => 'Servidor não encontrado: {server_id}',
     'servers.select_save_failed' => 'Não foi possível salvar a seleção do servidor',
     'servers.add_failed' => 'Não foi possível adicionar o servidor',
+    'servers.added' => 'Servidor adicionado: {url}',
     'servers.remove_failed' => 'Não foi possível remover o servidor',
     'servers.removed' => 'Servidor removido.',
     'server.save_url_failed' => 'Não foi possível salvar a URL do servidor',
