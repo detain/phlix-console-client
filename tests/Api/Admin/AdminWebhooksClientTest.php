@@ -107,6 +107,32 @@ final class AdminWebhooksClientTest extends TestCase
         self::assertSame([], $this->await($this->clientWith($transport)->webhooks()));
     }
 
+    /**
+     * [S-admin-21 part 2] the R-011 success-prose seam law (server prose rides
+     * first even when it words the event differently; the curated sentence
+     * appears only on silence — an empty message is silence, not prose) was
+     * pinned here over the AdminClient disconnectTrakt rail, which the split
+     * disposition deleted as an unwired survivor. createWebhook's messageOr
+     * curation now carries the same law.
+     */
+    public function testSuccessProsePrefersTheServerMessageAndCuratesOnlyOnSilence(): void
+    {
+        $spoken = $this->await($this->clientWith(
+            (new FakeTransport())->json(201, ['message' => 'Webhook registered for media changes']),
+        )->createWebhook('https://hook.example', ['media.added']));
+        self::assertSame('Webhook registered for media changes', $spoken);
+
+        $silent = $this->await($this->clientWith(
+            (new FakeTransport())->json(201, ['success' => true]),
+        )->createWebhook('https://hook.example', ['media.added']));
+        self::assertSame('Webhook created', $silent);
+
+        $blank = $this->await($this->clientWith(
+            (new FakeTransport())->json(201, ['message' => '']),
+        )->createWebhook('https://hook.example', ['media.added']));
+        self::assertSame('Webhook created', $blank, 'an empty message is silence, not prose');
+    }
+
     public function testCreateWebhookPostsUrlAndEventsAndPrefersServerProse(): void
     {
         $transport = (new FakeTransport())->json(200, ['message' => 'Subscription created for media.added']);

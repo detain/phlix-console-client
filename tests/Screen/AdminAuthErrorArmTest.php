@@ -34,6 +34,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Tests\Screen;
 
 use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminPluginsClient;
 use Phlix\Console\Api\Admin\AdminMetricsClient;
 use Phlix\Console\Api\Admin\AdminWatchHistoryClient;
 use Phlix\Console\Api\ApiClient;
@@ -77,6 +78,14 @@ final class AdminAuthErrorArmTest extends TestCase
         $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
 
         return new AdminClient($api);
+    }
+
+    private function pluginsWithNoRefresh(FakeTransport $transport): AdminPluginsClient
+    {
+        $api = new ApiClient('https://srv', $transport);
+        $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
+
+        return new AdminPluginsClient($api);
     }
 
     private function metricsWithNoRefresh(FakeTransport $transport): AdminMetricsClient
@@ -182,7 +191,7 @@ final class AdminAuthErrorArmTest extends TestCase
             ->json(401, [])   // GET /plugins/updates
             ->json(401, [])   // GET /plugins/auto-update
             ->json(401, []);  // GET /plugins/catalog/channel
-        $screen = new AdminPluginUpdateScreen($this->adminWithNoRefresh($transport), 120, 40);
+        $screen = new AdminPluginUpdateScreen($this->pluginsWithNoRefresh($transport), 120, 40);
 
         $msg = $this->runCmd($screen->init());
 
@@ -296,7 +305,7 @@ final class AdminAuthErrorArmTest extends TestCase
     public function testPluginAutoUpdateToggle401BecomesSessionExpiry(): void
     {
         $transport = (new FakeTransport())->json(401, []); // PUT /plugins/auto-update (reject)
-        $screen = new AdminPluginUpdateScreen($this->adminWithNoRefresh($transport), 120, 40);
+        $screen = new AdminPluginUpdateScreen($this->pluginsWithNoRefresh($transport), 120, 40);
 
         // 'a' is ungated on this screen — it fires directly (only apply and the
         // channel picker are gated), so a no-refresh 401 must reach SessionExpired.
@@ -313,7 +322,7 @@ final class AdminAuthErrorArmTest extends TestCase
     public function testPluginApplyGateAcceptThen401BecomesSessionExpiry(): void
     {
         $transport = (new FakeTransport())->json(401, []); // POST /plugins/updates/apply (reject)
-        $screen = new AdminPluginUpdateScreen($this->adminWithNoRefresh($transport), 120, 40);
+        $screen = new AdminPluginUpdateScreen($this->pluginsWithNoRefresh($transport), 120, 40);
 
         [$armed] = $screen->update($this->key('u'));
         $typed = $armed;
@@ -335,7 +344,7 @@ final class AdminAuthErrorArmTest extends TestCase
     public function testPluginChannelChoice401BecomesSessionExpiry(): void
     {
         $transport = (new FakeTransport())->json(401, []); // PUT /plugins/catalog/channel (reject)
-        $screen = new AdminPluginUpdateScreen($this->adminWithNoRefresh($transport), 120, 40);
+        $screen = new AdminPluginUpdateScreen($this->pluginsWithNoRefresh($transport), 120, 40);
 
         // [S-admin-15b r1 carry] The channel picker's set-rail was the one arm
         // the split census left without SessionExpired conviction: 'c' arms the

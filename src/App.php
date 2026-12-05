@@ -12,6 +12,10 @@ namespace Phlix\Console;
 use Phlix\Console\Api\Admin\AdminAuthProvidersClient;
 use Phlix\Console\Api\Admin\AdminBackupsClient;
 use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminDashboardClient;
+use Phlix\Console\Api\Admin\AdminLiveTvClient;
+use Phlix\Console\Api\Admin\AdminPluginsClient;
+use Phlix\Console\Api\Admin\AdminServerSettingsClient;
 use Phlix\Console\Api\Admin\AdminMetricsClient;
 use Phlix\Console\Api\Admin\AdminWatchHistoryClient;
 use Phlix\Console\Api\Admin\AdminWebhooksClient;
@@ -2929,22 +2933,23 @@ final class App implements Model
         }
 
         // One named lookup in place of twenty sequential arms [finding console-shell-032].
-        // The admin client is shared by every screen, so it is built once per open.
+        // The aggregate client still serves the un-split domains and is built once per
+        // open; the S-admin-21 sub-clients are built per-arm from the same ApiClient.
         $client = new AdminClient($this->api);
 
         $screen = match ($section) {
-            Route::AdminDashboard => new AdminDashboardScreen($client, $this->cols, $this->rows),
+            Route::AdminDashboard => new AdminDashboardScreen(new AdminDashboardClient($this->api), $this->cols, $this->rows),
             Route::AdminUsers => new AdminUsersScreen($client, $this->cols, $this->rows),
-            Route::AdminPlugins => new AdminPluginsScreen($client, $this->cols, $this->rows),
-            Route::AdminPluginUpdate => new AdminPluginUpdateScreen($client),
-            Route::AdminLogs => new AdminLogsScreen($client, $this->cols, $this->rows),
+            Route::AdminPlugins => new AdminPluginsScreen(new AdminPluginsClient($this->api), $this->cols, $this->rows),
+            Route::AdminPluginUpdate => new AdminPluginUpdateScreen(new AdminPluginsClient($this->api)),
+            Route::AdminLogs => new AdminLogsScreen(new AdminDashboardClient($this->api), $this->cols, $this->rows),
             Route::AdminBackup => new AdminBackupScreen(new AdminBackupsClient($this->api), $this->cols, $this->rows),
-            Route::AdminSettings => new AdminSettingsScreen($client, $this->cols, $this->rows),
+            Route::AdminSettings => new AdminSettingsScreen(new AdminServerSettingsClient($this->api), $this->cols, $this->rows),
             Route::AdminTranscoding => new AdminTranscodingScreen($client, $this->cols, $this->rows),
             Route::AdminLibraries => new AdminLibrariesScreen($client, $this->libraries, $this->media, $this->cols, $this->rows),
             Route::AdminDlna => new AdminDlnaScreen($client, $this->cols, $this->rows),
             Route::AdminRemote => new AdminRemoteAccessScreen($client, $this->cols, $this->rows),
-            Route::AdminLiveTv => new AdminLiveTvScreen($client, $this->cols, $this->rows),
+            Route::AdminLiveTv => new AdminLiveTvScreen(new AdminLiveTvClient($this->api), $this->cols, $this->rows),
             Route::AdminParentalControls => new ParentalControlsScreen($client, '0', '', $this->cols, $this->rows),
             Route::AdminMetrics => new AdminMetricsScreen(new AdminMetricsClient($this->api), $this->cols, $this->rows),
             Route::AdminWatchHistory => new AdminWatchHistoryScreen(new AdminWatchHistoryClient($this->api), $this->cols, $this->rows),
@@ -2977,7 +2982,7 @@ final class App implements Model
             return [$this, Cmd::send(ShowToastMsg::warning(Lang::t('admin.gate_refusal')))];
         }
 
-        $screen = new AdminPluginDetailScreen(new AdminClient($this->api), $name, $this->cols, $this->rows);
+        $screen = new AdminPluginDetailScreen(new AdminPluginsClient($this->api), $name, $this->cols, $this->rows);
 
         return [$this->push(Route::AdminPluginDetail, $screen), $screen->init()];
     }
@@ -3045,7 +3050,7 @@ final class App implements Model
             return [$this, Cmd::send(ShowToastMsg::warning(Lang::t('admin.gate_refusal')))];
         }
 
-        $screen = new AdminPluginCatalogScreen(new AdminClient($this->api), $this->cols, $this->rows);
+        $screen = new AdminPluginCatalogScreen(new AdminPluginsClient($this->api), $this->cols, $this->rows);
 
         return [$this->push(Route::AdminPluginCatalog, $screen), $screen->init()];
     }

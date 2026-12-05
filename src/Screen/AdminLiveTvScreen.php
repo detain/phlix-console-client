@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminLiveTvClient;
 use Phlix\Console\Api\Dto\Admin\Channel;
 use Phlix\Console\Api\Dto\Admin\GuideProgram;
 use Phlix\Console\Api\Dto\Admin\Recording;
@@ -146,7 +146,7 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
     private array $crumbs = [];
 
     public function __construct(
-        private readonly AdminClient $admin,
+        private readonly AdminLiveTvClient $admin,
         private int $cols = 80,
         private int $rows = 24,
     ) {
@@ -172,7 +172,7 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
     }
 
     /** @return PromiseInterface<Msg> */
-    private static function fetchPromise(AdminClient $admin, LiveTvSection $section, bool $upcoming): PromiseInterface
+    private static function fetchPromise(AdminLiveTvClient $admin, LiveTvSection $section, bool $upcoming): PromiseInterface
     {
         return match ($section) {
             LiveTvSection::Tuners => $admin->liveTvTuners()->then(

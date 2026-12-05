@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminDashboardClient;
 use Phlix\Console\Api\Dto\Admin\LogFile;
 use Phlix\Console\Api\Dto\Admin\LogTail;
 use Phlix\Console\I18n\Lang;
@@ -30,9 +30,9 @@ use SugarCraft\Style\Style;
 
 /**
  * The admin Logs viewer: a two-pane log tailer. The left pane lists the server's
- * log files ({@see AdminClient::logFiles()}) with an "All logs (merged)" entry at
- * the top; selecting an entry tails it ({@see AdminClient::tailLog()} for a single
- * file, {@see AdminClient::tailAllLogs()} for the merged view) into the right
+ * log files ({@see AdminDashboardClient::logFiles()}) with an "All logs (merged)" entry at
+ * the top; selecting an entry tails it ({@see AdminDashboardClient::tailLog()} for a single
+ * file, {@see AdminDashboardClient::tailAllLogs()} for the merged view) into the right
  * pane's scrollable viewport.
  *
  * Tab (or ←/→) switches focus between the file list and the viewport: when the
@@ -58,7 +58,7 @@ use SugarCraft\Style\Style;
  * the same belt byte-identical.
  *
  * The client is injected (built locally by the App from its shared ApiClient, so
- * the App holds no AdminClient field). Stable collaborators are readonly; the
+ * the App holds no AdminDashboardClient field). Stable collaborators are readonly; the
  * loaded data, selection, focus, and scroll offset are private mutable view state
  * set via clone-mutate (the established screen idiom).
  */
@@ -113,7 +113,7 @@ final class AdminLogsScreen implements Breadcrumbed, Themed
     private array $crumbs = [];
 
     public function __construct(
-        private readonly AdminClient $admin,
+        private readonly AdminDashboardClient $admin,
         private int $cols = 80,
         private int $rows = 24,
     ) {

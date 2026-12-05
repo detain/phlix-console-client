@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminPluginsClient;
 use Phlix\Console\I18n\ExceptionSentences;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\AdminPluginUpdateActionDoneMsg;
@@ -88,7 +88,7 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
     private array $crumbs = [];
 
     public function __construct(
-        private readonly AdminClient $admin,
+        private readonly AdminPluginsClient $admin,
         private int $cols = 80,
         private int $rows = 24,
     ) {

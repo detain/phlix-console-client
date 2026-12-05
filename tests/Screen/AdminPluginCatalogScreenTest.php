@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminPluginsClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\Admin\CatalogPlugin;
 use Phlix\Console\Config\TokenBundle;
@@ -68,7 +68,7 @@ final class AdminPluginCatalogScreenTest extends TestCase
         $api = new ApiClient('https://srv', $transport);
         $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
 
-        return new AdminPluginCatalogScreen(new AdminClient($api), cols: 120, rows: 40);
+        return new AdminPluginCatalogScreen(new AdminPluginsClient($api), cols: 120, rows: 40);
     }
 
     /** A screen whose token has an empty refresh token (a 401 cannot be retried). */
@@ -77,7 +77,7 @@ final class AdminPluginCatalogScreenTest extends TestCase
         $api = new ApiClient('https://srv', $transport);
         $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
 
-        return new AdminPluginCatalogScreen(new AdminClient($api), cols: 120, rows: 40);
+        return new AdminPluginCatalogScreen(new AdminPluginsClient($api), cols: 120, rows: 40);
     }
 
     /** Drive init → the loaded Msg, then apply it. */

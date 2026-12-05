@@ -18,6 +18,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Tests\Screen;
 
 use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminPluginsClient;
 use Phlix\Console\Api\Admin\AdminBackupsClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\Admin\Backup;
@@ -63,6 +64,11 @@ final class AdminTypedConfirmInputTest extends TestCase
         return new AdminClient(new ApiClient('https://srv', new FakeTransport()));
     }
 
+    private function pluginsClient(): AdminPluginsClient
+    {
+        return new AdminPluginsClient(new ApiClient('https://srv', new FakeTransport()));
+    }
+
     private function backupClient(): AdminBackupsClient
     {
         return new AdminBackupsClient(new ApiClient('https://srv', new FakeTransport()));
@@ -94,7 +100,7 @@ final class AdminTypedConfirmInputTest extends TestCase
 
     public function testTheUpdateConfirmFieldCountsCodepointsNotBytes(): void
     {
-        $screen = new AdminPluginUpdateScreen($this->adminClient());
+        $screen = new AdminPluginUpdateScreen($this->pluginsClient());
 
         // 'u' arms the pending-apply typed-confirm ("Type 'update' and press Enter to confirm").
         [$screen] = $screen->update(new KeyMsg(KeyType::Char, 'u'));
@@ -151,7 +157,7 @@ final class AdminTypedConfirmInputTest extends TestCase
         // default the vertical budget clips the instruction line out of the
         // frame (pre-existing render posture), so the grammar is pinned where
         // the block is fully on screen.
-        $update = new AdminPluginUpdateScreen($this->adminClient(), cols: 120, rows: 40);
+        $update = new AdminPluginUpdateScreen($this->pluginsClient(), cols: 120, rows: 40);
         [$update] = $update->update(new KeyMsg(KeyType::Char, 'u'));
 
         $prompts = [
@@ -193,7 +199,7 @@ final class AdminTypedConfirmInputTest extends TestCase
         $restart = new AdminServerRestartScreen($this->adminClient());
         [$restart] = $restart->update(new KeyMsg(KeyType::Char, 'r'));
 
-        $update = new AdminPluginUpdateScreen($this->adminClient(), cols: 120, rows: 40);
+        $update = new AdminPluginUpdateScreen($this->pluginsClient(), cols: 120, rows: 40);
         [$update] = $update->update(new KeyMsg(KeyType::Char, 'u'));
 
         $texts = [
@@ -241,7 +247,7 @@ final class AdminTypedConfirmInputTest extends TestCase
         // screen: a rejected word must surface "That didn't match 'update'" —
         // naming the expected token and stating nothing was done — instead of
         // re-rendering the instruction as an error.
-        $screen = new AdminPluginUpdateScreen($this->adminClient());
+        $screen = new AdminPluginUpdateScreen($this->pluginsClient());
         [$screen] = $screen->update(new KeyMsg(KeyType::Char, 'u'));
 
         foreach (str_split('wrong') as $rune) {
@@ -273,7 +279,7 @@ final class AdminTypedConfirmInputTest extends TestCase
 
     public function testAltChordsNeverTypeIntoTheUpdateConfirmation(): void
     {
-        $screen = new AdminPluginUpdateScreen($this->adminClient());
+        $screen = new AdminPluginUpdateScreen($this->pluginsClient());
         [$screen] = $screen->update(new KeyMsg(KeyType::Char, 'u'));
 
         foreach (str_split('update') as $rune) {

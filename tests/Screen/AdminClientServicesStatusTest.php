@@ -111,16 +111,24 @@ final class AdminClientServicesStatusTest extends TestCase
         self::assertInstanceOf(AuthError::class, $error);
     }
 
-    public function testDisconnectRailsRemainUnchangedBesideTheStatusReads(): void
+    /**
+     * [S-admin-21 part 2] DISPOSITION PIN: the split deleted the one-way
+     * disconnectTrakt/disconnectLastfm rails (and the never-wired media
+     * match/poster rails) after the estate-wide zero-caller census; the two
+     * GET status rails stay as the render-before-mutate read surface
+     * (S-console-once-51). If a successor part re-homes these rails to a
+     * sub-client, delete this pin with the move, do not restore them here.
+     */
+    public function testDisconnectRailsAreDeletedAndStatusRailsRemain(): void
     {
-        $transport = (new FakeTransport())->json(200, ['message' => 'Trakt disconnected']);
-
-        $message = $this->await($this->clientWith($transport)->disconnectTrakt());
-
-        $request = $transport->requestAt(0);
-        self::assertSame('POST', $request['method']);
-        self::assertStringContainsString('/api/v1/admin/services/trakt/disconnect', $request['url']);
-        self::assertSame('Trakt disconnected', $message);
+        foreach (['disconnectTrakt', 'disconnectLastfm', 'matchMetadata', 'alternatePosters', 'setPoster', 'setAlternatePoster'] as $gone) {
+            self::assertFalse(
+                method_exists(AdminClient::class, $gone),
+                $gone . ' must stay deleted (unwired survivor, S-admin-21 disposition).'
+            );
+        }
+        self::assertTrue(method_exists(AdminClient::class, 'traktStatus'));
+        self::assertTrue(method_exists(AdminClient::class, 'lastfmStatus'));
     }
 
     private function clientWith(FakeTransport $transport): AdminClient

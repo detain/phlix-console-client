@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminPluginsClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Msg\AdminPluginUpdateActionDoneMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
@@ -39,7 +39,7 @@ final class AdminPluginUpdateChannelTest extends TestCase
     public function testCKeyArmsThePickerWithoutDispatchingAnything(): void
     {
         $transport = new FakeTransport();
-        $screen = new AdminPluginUpdateScreen(new AdminClient(new ApiClient('https://srv', $transport)));
+        $screen = new AdminPluginUpdateScreen(new AdminPluginsClient(new ApiClient('https://srv', $transport)));
 
         [$next, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'c'));
 
@@ -53,7 +53,7 @@ final class AdminPluginUpdateChannelTest extends TestCase
     public function testTheDevChoicePutsDevToTheServer(): void
     {
         $transport = (new FakeTransport())->json(200, ['message' => 'ok']);
-        $screen = new AdminPluginUpdateScreen(new AdminClient(new ApiClient('https://srv', $transport)));
+        $screen = new AdminPluginUpdateScreen(new AdminPluginsClient(new ApiClient('https://srv', $transport)));
 
         [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'c'));
         [, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'd'));
@@ -70,7 +70,7 @@ final class AdminPluginUpdateChannelTest extends TestCase
     public function testTheStableChoicePutsStableAndThePickerClosesOnEscape(): void
     {
         $transport = (new FakeTransport())->json(200, ['message' => 'ok']);
-        $screen = new AdminPluginUpdateScreen(new AdminClient(new ApiClient('https://srv', $transport)));
+        $screen = new AdminPluginUpdateScreen(new AdminPluginsClient(new ApiClient('https://srv', $transport)));
 
         [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'c'));
         [$chosen, $cmdS] = $armed->update(new KeyMsg(KeyType::Char, 's'));
@@ -89,7 +89,7 @@ final class AdminPluginUpdateChannelTest extends TestCase
     public function testModifierChordsNeverPickAChannel(): void
     {
         $transport = new FakeTransport();
-        $screen = new AdminPluginUpdateScreen(new AdminClient(new ApiClient('https://srv', $transport)));
+        $screen = new AdminPluginUpdateScreen(new AdminPluginsClient(new ApiClient('https://srv', $transport)));
 
         [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'c'));
         [$still, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'd', ctrl: true));
@@ -112,7 +112,7 @@ final class AdminPluginUpdateChannelTest extends TestCase
     public function testTheApplyConfirmEnterAppliesAndEscapeCancels(): void
     {
         $transport = (new FakeTransport())->json(200, ['message' => 'ok']);
-        $screen = new AdminPluginUpdateScreen(new AdminClient(new ApiClient('https://srv', $transport)));
+        $screen = new AdminPluginUpdateScreen(new AdminPluginsClient(new ApiClient('https://srv', $transport)));
 
         [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'u'));
         foreach (str_split('update') as $rune) {
@@ -135,7 +135,7 @@ final class AdminPluginUpdateChannelTest extends TestCase
 
     public function testEscapeBacksOutWhileIdle(): void
     {
-        $screen = new AdminPluginUpdateScreen(new AdminClient(new ApiClient('https://srv', new FakeTransport())));
+        $screen = new AdminPluginUpdateScreen(new AdminPluginsClient(new ApiClient('https://srv', new FakeTransport())));
 
         [, $cmd] = $screen->update(new KeyMsg(KeyType::Escape));
 

@@ -9,7 +9,8 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminPluginsClient;
+use Phlix\Console\Api\Admin\AdminServerSettingsClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Msg\AdminPluginUpdateActionDoneMsg;
 use Phlix\Console\Msg\AdminPluginUpdateActionFailedMsg;
@@ -51,7 +52,7 @@ final class AdminPluginUpdateScreenTest extends TestCase
     /** A screen already showing the one-row update list (channel stable, auto off). */
     private function loadedScreen(FakeTransport $transport): AdminPluginUpdateScreen
     {
-        $screen = new AdminPluginUpdateScreen(new AdminClient(new ApiClient('https://srv', $transport)));
+        $screen = new AdminPluginUpdateScreen(new AdminPluginsClient(new ApiClient('https://srv', $transport)));
 
         [$loaded] = $screen->update(self::loadedMsg());
 
@@ -115,7 +116,7 @@ final class AdminPluginUpdateScreenTest extends TestCase
 
     public function testAFailedLoadOnAFreshScreenShowsTheErrorWithoutTheSkeleton(): void
     {
-        $screen = new AdminPluginUpdateScreen(new AdminClient(new ApiClient('https://srv', new FakeTransport())));
+        $screen = new AdminPluginUpdateScreen(new AdminPluginsClient(new ApiClient('https://srv', new FakeTransport())));
 
         [$failed] = $screen->update(new AdminPluginUpdateFailedMsg('Could not load the plugin updates.'));
         $view = $failed->view();
@@ -164,7 +165,7 @@ final class AdminPluginUpdateScreenTest extends TestCase
 
     public function testTheFirstFetchBodyShimmersTheSkeleton(): void
     {
-        $screen = new AdminPluginUpdateScreen(new AdminClient(new ApiClient('https://srv', new FakeTransport())));
+        $screen = new AdminPluginUpdateScreen(new AdminPluginsClient(new ApiClient('https://srv', new FakeTransport())));
         $view = $screen->view();
 
         self::assertTrue($screen->isLoading(), 'the screen reports loading exactly while it renders that body');
@@ -177,7 +178,7 @@ final class AdminPluginUpdateScreenTest extends TestCase
 
     public function testTheHintAdvertisesRefresh(): void
     {
-        $screen = new AdminPluginUpdateScreen(new AdminClient(new ApiClient('https://srv', new FakeTransport())));
+        $screen = new AdminPluginUpdateScreen(new AdminPluginsClient(new ApiClient('https://srv', new FakeTransport())));
 
         self::assertStringContainsString('r  refresh', $screen->view(), 'the key is useless unless it is advertised');
     }
@@ -247,7 +248,7 @@ final class AdminPluginUpdateScreenTest extends TestCase
 
     public function testTheSettingsLoadingBodyShimmersToo(): void
     {
-        $screen = new AdminSettingsScreen(new AdminClient(new ApiClient('https://srv', new FakeTransport())));
+        $screen = new AdminSettingsScreen(new AdminServerSettingsClient(new ApiClient('https://srv', new FakeTransport())));
         $view = $screen->view();
 
         self::assertTrue($screen->isLoading());

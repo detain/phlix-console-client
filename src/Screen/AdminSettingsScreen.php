@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminServerSettingsClient;
 use Phlix\Console\Api\Dto\Admin\ServerSetting;
 use Phlix\Console\Api\Dto\Admin\ServerSettings;
 use Phlix\Console\I18n\ExceptionSentences;
@@ -94,7 +94,7 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput,
     private array $crumbs = [];
 
     public function __construct(
-        private readonly AdminClient $admin,
+        private readonly AdminServerSettingsClient $admin,
         private int $cols = 80,
         private int $rows = 24,
     ) {

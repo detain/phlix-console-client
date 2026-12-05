@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminLiveTvClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Msg\AdminLiveTvActionDoneMsg;
@@ -85,7 +85,7 @@ final class AdminLiveTvScreenTest extends TestCase
         $api = new ApiClient('https://srv', $transport);
         $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
 
-        return new AdminLiveTvScreen(new AdminClient($api), cols: 120, rows: 40);
+        return new AdminLiveTvScreen(new AdminLiveTvClient($api), cols: 120, rows: 40);
     }
 
     /**
@@ -97,7 +97,7 @@ final class AdminLiveTvScreenTest extends TestCase
         $api = new ApiClient('https://srv', $transport);
         $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
 
-        return new AdminLiveTvScreen(new AdminClient($api), cols: 120, rows: 40);
+        return new AdminLiveTvScreen(new AdminLiveTvClient($api), cols: 120, rows: 40);
     }
 
     /** Drive a no-refresh screen to the Guide section (auth-error tests). */

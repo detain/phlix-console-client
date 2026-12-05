@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminPluginsClient;
 use Phlix\Console\Api\Dto\Admin\PluginDetail;
 use Phlix\Console\Api\Dto\Admin\PluginSettingField;
 use Phlix\Console\I18n\ExceptionSentences;
@@ -58,7 +58,7 @@ use SugarCraft\Forms\Form;
  * unchanged; an auth failure surfaces a session expiry.
  *
  * The client is injected (built locally by the App from its shared ApiClient, so
- * the App holds no AdminClient field). Stable collaborators are readonly; the
+ * the App holds no AdminPluginsClient field). Stable collaborators are readonly; the
  * loaded detail, selection, busy flag, and the embedded edit form (plus the field
  * it edits) are private mutable view state set via clone-mutate (the established
  * screen idiom).
@@ -90,7 +90,7 @@ final class AdminPluginDetailScreen implements Breadcrumbed, Themed, HostsTextIn
     private array $crumbs = [];
 
     public function __construct(
-        private readonly AdminClient $admin,
+        private readonly AdminPluginsClient $admin,
         private readonly string $pluginName,
         private int $cols = 80,
         private int $rows = 24,

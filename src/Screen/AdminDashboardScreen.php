@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminDashboardClient;
 use Phlix\Console\Api\Dto\Admin\AdminDashboard;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\AdminDashboardFailedMsg;
@@ -26,13 +26,13 @@ use SugarCraft\Core\SubscriptionCapable;
 
 /**
  * The admin Dashboard: read-only panels rendered from one fan-out fetch
- * ({@see AdminClient::dashboard()} → {@see AdminDashboard}) — Now Playing,
+ * ({@see AdminDashboardClient::dashboard()} → {@see AdminDashboard}) — Now Playing,
  * Storage (humanized bytes per type + total), Top Users, Top Media, and Recent
  * Activity. `r` refetches; Esc/q go back. A fetch failure shows a line plus a
  * retry hint; an auth failure surfaces a session expiry.
  *
  * The client is injected (built locally by the App from its shared ApiClient, so
- * the App holds no AdminClient field). Stable collaborators are readonly; the
+ * the App holds no AdminDashboardClient field). Stable collaborators are readonly; the
  * loaded data + flags are private mutable view state set via clone-mutate (the
  * established screen idiom). The panel mirrors {@see StatsScreen}'s read-only
  * style.
@@ -57,7 +57,7 @@ final class AdminDashboardScreen implements Breadcrumbed, Themed
     private array $crumbs = [];
 
     public function __construct(
-        private readonly AdminClient $admin,
+        private readonly AdminDashboardClient $admin,
         private int $cols = 80,
         private int $rows = 24,
     ) {

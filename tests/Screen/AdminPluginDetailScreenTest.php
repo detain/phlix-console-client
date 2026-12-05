@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminPluginsClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Msg\AdminPluginDetailFailedMsg;
@@ -114,7 +114,7 @@ final class AdminPluginDetailScreenTest extends TestCase
         $api = new ApiClient('https://srv', $transport);
         $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
 
-        return new AdminPluginDetailScreen(new AdminClient($api), 'trakt', cols: 120, rows: 40);
+        return new AdminPluginDetailScreen(new AdminPluginsClient($api), 'trakt', cols: 120, rows: 40);
     }
 
     private function screenWithUnrefreshableToken(FakeTransport $transport): AdminPluginDetailScreen
@@ -122,7 +122,7 @@ final class AdminPluginDetailScreenTest extends TestCase
         $api = new ApiClient('https://srv', $transport);
         $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
 
-        return new AdminPluginDetailScreen(new AdminClient($api), 'trakt', cols: 120, rows: 40);
+        return new AdminPluginDetailScreen(new AdminPluginsClient($api), 'trakt', cols: 120, rows: 40);
     }
 
     private function loaded(FakeTransport $transport): AdminPluginDetailScreen

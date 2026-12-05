@@ -99,8 +99,18 @@ final class ServerRouteManifestGateTest extends TestCase
         // the two GET service-status rails added per-class anchor sites; the
         // manifest tuples matched (only this size pin went stale). Measured red
         // at 904823c, green at parent a008d31; rotated with attribution.
-        'src/Api/Admin/AdminClient.php' => 94,
+        // [S-admin-21] split part 2: 94 → 45 — 44 anchor sites re-home to
+        // AdminDashboardClient (8), AdminLiveTvClient (18), AdminPluginsClient
+        // (16) and AdminServerSettingsClient (2); 5 unwired rails deleted with
+        // the disposition (match/apply, posters GET, poster PUT, the trakt and
+        // lastfm disconnects). No endpoint entered or left the estate besides
+        // those deletions. Measured red, rotated.
+        'src/Api/Admin/AdminClient.php' => 45,
+        'src/Api/Admin/AdminDashboardClient.php' => 8,
+        'src/Api/Admin/AdminLiveTvClient.php' => 18,
         'src/Api/Admin/AdminMetricsClient.php' => 8,
+        'src/Api/Admin/AdminPluginsClient.php' => 16,
+        'src/Api/Admin/AdminServerSettingsClient.php' => 2,
         'src/Api/Admin/AdminWatchHistoryClient.php' => 1,
         'src/Api/Admin/AdminWebhooksClient.php' => 3,
         // S-console-once-23: 67 → 65 — the dead singular album/track music rails
@@ -194,8 +204,17 @@ final class ServerRouteManifestGateTest extends TestCase
         // literals entered the estate; none left it. Measured red, rotated.
         'src/Api/Admin/AdminAuthProvidersClient.php' => 1,
         'src/Api/Admin/AdminBackupsClient.php' => 1,
-        'src/Api/Admin/AdminClient.php' => 24,
+        // [S-admin-21] split part 2: 24 → 18 — five literals re-home to the
+        // four new sub-clients (dashboard carries both the DASHBOARD and LOGS
+        // consts; live-tv, plugins and settings one each) and the MEDIA const
+        // literal left the estate with the deleted match/poster rails.
+        // Measured red, rotated.
+        'src/Api/Admin/AdminClient.php' => 18,
+        'src/Api/Admin/AdminDashboardClient.php' => 2,
+        'src/Api/Admin/AdminLiveTvClient.php' => 1,
         'src/Api/Admin/AdminMetricsClient.php' => 2,
+        'src/Api/Admin/AdminPluginsClient.php' => 1,
+        'src/Api/Admin/AdminServerSettingsClient.php' => 1,
         'src/Api/Admin/AdminWatchHistoryClient.php' => 1,
         'src/Api/Admin/AdminWebhooksClient.php' => 1,
         // S-console-once-23: 68 → 66 — the pruned singular album/track music rails
@@ -239,7 +258,11 @@ final class ServerRouteManifestGateTest extends TestCase
     // ApiClient that never reached this pin (disclosure in the anchor block
     // above); the 25 relocated anchors stay counted under the new files.
     // Measured green at this number in the split tree.
-    private const TOTAL_COMPARED = 226;
+    // [S-admin-21 part 2]: 226 → 221 — the unwired-method disposition deleted
+    // five compared rails: media match/apply POST, alternate-posters GET,
+    // poster PUT, and the trakt and lastfm disconnect POSTs (the
+    // setAlternatePoster alias never sent on its own). Measured red, rotated.
+    private const TOTAL_COMPARED = 221;
 
     // ── manifest integrity ─────────────────────────────────────────────
 

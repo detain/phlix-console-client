@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminDashboardClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\Admin\LogFile;
 use Phlix\Console\Api\Dto\Admin\LogTail;
@@ -65,7 +65,7 @@ final class AdminLogsScreenTest extends TestCase
         $api = new ApiClient('https://srv', $transport);
         $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
 
-        return new AdminLogsScreen(new AdminClient($api), cols: 120, rows: 40);
+        return new AdminLogsScreen(new AdminDashboardClient($api), cols: 120, rows: 40);
     }
 
     /** Drive init → the loaded/failed Msg, then apply it. */
@@ -286,7 +286,7 @@ final class AdminLogsScreenTest extends TestCase
     {
         $api = new ApiClient('https://srv', (new FakeTransport())->json(401, ['error' => 'expired']));
         $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
-        $screen = new AdminLogsScreen(new AdminClient($api), cols: 120, rows: 40);
+        $screen = new AdminLogsScreen(new AdminDashboardClient($api), cols: 120, rows: 40);
 
         $msg = $this->runCmd($screen->init());
 
@@ -409,7 +409,7 @@ final class AdminLogsScreenTest extends TestCase
         $api = new ApiClient('https://srv', $transport);
         $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
 
-        return new AdminLogsScreen(new AdminClient($api), cols: 120, rows: $rows);
+        return new AdminLogsScreen(new AdminDashboardClient($api), cols: 120, rows: $rows);
     }
 
     public function testFollowKeyArmsAnImmediateRefetchAndARepeatTick(): void

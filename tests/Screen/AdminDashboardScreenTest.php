@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminDashboardClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Msg\AdminDashboardFailedMsg;
@@ -69,7 +69,7 @@ final class AdminDashboardScreenTest extends TestCase
         $api = new ApiClient('https://srv', $transport);
         $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
 
-        return new AdminDashboardScreen(new AdminClient($api), cols: 120, rows: 50);
+        return new AdminDashboardScreen(new AdminDashboardClient($api), cols: 120, rows: 50);
     }
 
     /** Drive init → the loaded/failed Msg, then apply it. */
@@ -167,7 +167,7 @@ final class AdminDashboardScreenTest extends TestCase
         // an AuthError → SessionExpiredMsg.
         $api = new ApiClient('https://srv', (new FakeTransport())->json(401, ['error' => 'expired']));
         $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
-        $screen = new AdminDashboardScreen(new AdminClient($api), cols: 120, rows: 50);
+        $screen = new AdminDashboardScreen(new AdminDashboardClient($api), cols: 120, rows: 50);
 
         $msg = $this->runCmd($screen->init());
 

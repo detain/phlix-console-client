@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminServerSettingsClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Msg\AdminSettingActionDoneMsg;
@@ -68,7 +68,7 @@ final class AdminSettingsScreenTest extends TestCase
         $api = new ApiClient('https://srv', $transport);
         $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
 
-        return new AdminSettingsScreen(new AdminClient($api), cols: 120, rows: 40);
+        return new AdminSettingsScreen(new AdminServerSettingsClient($api), cols: 120, rows: 40);
     }
 
     /** Drive init → the loaded Msg, then apply it. */
@@ -106,7 +106,7 @@ final class AdminSettingsScreenTest extends TestCase
         // An empty refresh token means a 401 surfaces AuthError (no retry).
         $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
 
-        return new AdminSettingsScreen(new AdminClient($api), cols: 120, rows: 40);
+        return new AdminSettingsScreen(new AdminServerSettingsClient($api), cols: 120, rows: 40);
     }
 
     /** Select the setting whose key matches (the rows are sorted by key). */
