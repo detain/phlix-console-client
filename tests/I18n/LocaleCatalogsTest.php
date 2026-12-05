@@ -66,6 +66,10 @@ final class LocaleCatalogsTest extends TestCase
             // 'No' — Spanish negation is spelled identically to English
             // (S-screens-23 active-toggle option; same class as es 'Error').
             'parental.no', 'admin.chrome.no',
+            // 'Series'/'Total' — the Spanish nouns are spelled identically
+            // (la serie(s), el total; same class as es 'Error'); the padded
+            // storage labels mirror en byte-for-byte (S-admin-31d 2026-12).
+            'admin.dashboard.storage_series', 'admin.dashboard.storage_total',
             // 'EXIF' — international protocol acronym (Exchangeable Image File
             // Format), used verbatim by Spanish media software (S-screens-23b;
             // same class as the CON-S19 product/protocol terms).
@@ -120,6 +124,10 @@ final class LocaleCatalogsTest extends TestCase
             // 'Section' — the French UI word is spelled identically (la section);
             // S-admin-31 2026-12.
             'admin.menu.section_header',
+            // 'Photos'/'Total' — the French UI words are spelled identically
+            // (les photos, le total; same class as palette.photos); the padded
+            // storage labels mirror en byte-for-byte (S-admin-31d 2026-12).
+            'admin.dashboard.storage_photos', 'admin.dashboard.storage_total',
             // '{brand}' pass-through — the product brand rides in as a
             // parameter, never baked prose (S-shell-20 · shell-052).
             'syncplay.modal_title',
@@ -152,6 +160,10 @@ final class LocaleCatalogsTest extends TestCase
             // 'Status'/'Live' — established German UI loanwords (der Status,
             // live), mirrored byte-for-byte (S-admin-31 2026-12).
             'admin.menu.status_header', 'admin.auth_providers.col_live',
+            // 'Port' — established German technical loanword (der Port, same
+            // class as stats.cache_label); the padded status label mirrors en
+            // byte-for-byte (S-admin-31d 2026-12).
+            'admin.dlna.label_port',
             // '{brand}' pass-through — the product brand rides in as a
             // parameter, never baked prose (S-shell-20 · shell-052).
             'syncplay.modal_title',
@@ -195,6 +207,10 @@ final class LocaleCatalogsTest extends TestCase
             'detail.item_one', 'filter.order_asc', 'filter.order_desc', 'library.items_one', 'player.hint_sleep',
             // 'Status' — established Portuguese UI loanword (S-admin-31 2026-12).
             'admin.menu.status_header',
+            // 'Total' — the Portuguese noun is spelled identically (o total;
+            // same class as detail.item_one); the padded storage label mirrors
+            // en byte-for-byte (S-admin-31d 2026-12).
+            'admin.dashboard.storage_total',
             // 'EXIF' — international protocol acronym used verbatim in Brazilian
             // Portuguese software (S-screens-23b; same class as adminmenu.dlna).
             'photo_viewer.exif_header',

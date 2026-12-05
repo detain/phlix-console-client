@@ -54,8 +54,6 @@ final class AdminDlnaScreen implements Breadcrumbed, Themed
     use TranslatesAuthErrors;
     use BusyRotationStates;
 
-    private const LOAD_FAILED = 'Could not load the DLNA server status.';
-
     private ?DlnaServerStatus $status = null;
 
     /** @var list<string> */
@@ -81,7 +79,7 @@ final class AdminDlnaScreen implements Breadcrumbed, Themed
 
         return Cmd::promise(static fn () => $admin->dlnaStatus()->then(
             static fn (DlnaServerStatus $status): Msg => new AdminDlnaStatusLoadedMsg($status),
-            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminDlnaFailedMsg(self::LOAD_FAILED)),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminDlnaFailedMsg(Lang::t('admin.dlna.load_failed'))),
         ));
     }
 
@@ -132,7 +130,7 @@ final class AdminDlnaScreen implements Breadcrumbed, Themed
 
     public function view(): string
     {
-        return Chrome::frame('Admin · DLNA', $this->body(), $this->hint(), $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame(Lang::t('admin.dlna.title'), $this->body(), $this->hint(), $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     // ---- input ---------------------------------------------------------
@@ -233,26 +231,26 @@ final class AdminDlnaScreen implements Breadcrumbed, Themed
     private function body(): string
     {
         if ($this->error !== null) {
-            return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  Press r to retry.";
+            return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  " . Lang::t('admin.chrome.retry_hint');
         }
 
         $status = $this->status;
         if ($status === null) {
-            return "\n  Loading DLNA server status…";
+            return "\n  " . Lang::t('admin.dlna.loading');
         }
 
         $lines = [
             '',
-            '  State:         ' . $status->stateLabel(),
-            '  Enabled:       ' . ($status->enabled ? 'yes' : 'no'),
-            '  Running:       ' . ($status->running ? 'yes' : 'no'),
-            '  Server ID:     ' . ($status->serverId ?? '—'),
-            '  Friendly name: ' . ($status->friendlyName ?? '—'),
-            '  Port:          ' . ($status->port !== null ? (string) $status->port : '—'),
-            '  Base URL:      ' . ($status->baseUrl ?? '—'),
+            Lang::t('admin.dlna.label_state') . $status->stateLabel(),
+            Lang::t('admin.dlna.label_enabled') . ($status->enabled ? 'yes' : 'no'),
+            Lang::t('admin.dlna.label_running') . ($status->running ? 'yes' : 'no'),
+            Lang::t('admin.dlna.label_server_id') . ($status->serverId ?? '—'),
+            Lang::t('admin.dlna.label_friendly_name') . ($status->friendlyName ?? '—'),
+            Lang::t('admin.dlna.label_port') . ($status->port !== null ? (string) $status->port : '—'),
+            Lang::t('admin.dlna.label_base_url') . ($status->baseUrl ?? '—'),
         ];
         if ($status->message !== null) {
-            $lines[] = '  Note:          ' . $status->message;
+            $lines[] = Lang::t('admin.dlna.label_note') . $status->message;
         }
         $lines[] = '';
         $lines[] = '  ' . $this->statusLine($status);
@@ -264,13 +262,13 @@ final class AdminDlnaScreen implements Breadcrumbed, Themed
     private function statusLine(DlnaServerStatus $status): string
     {
         if ($this->busy) {
-            return 'Working…';
+            return Lang::t('admin.chrome.working');
         }
         if ($status->running) {
-            return 'The server is running. Press t to stop it.';
+            return Lang::t('admin.dlna.status_running');
         }
 
-        return 'The server is stopped. Press s to start it.';
+        return Lang::t('admin.dlna.status_stopped');
     }
 
     /** The frame hint reflects which action is sensible for the current status. */
@@ -290,7 +288,7 @@ final class AdminDlnaScreen implements Breadcrumbed, Themed
 
     public function crumbLabel(): string
     {
-        return 'DLNA';
+        return Lang::t('adminmenu.dlna');
     }
 
     public function withCrumbs(array $trail): static

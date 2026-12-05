@@ -124,6 +124,8 @@ $files = [
  */
 $adminFiles = [
     'src/Screen/AdminAuthProvidersScreen.php',
+    'src/Screen/AdminDashboardScreen.php',
+    'src/Screen/AdminDlnaScreen.php',
     'src/Screen/AdminMenuScreen.php',
 ];
 
@@ -207,6 +209,10 @@ $knownTechnical = [
     // never display prose.
     'Authorization', 'Bearer ', 'Location', 'Content-Length', 'Content-Type',
     '.tmp.', 'wrong version', 'unknown protocol', 'packet length',
+    // IEC binary unit symbols [S-admin-31d]: locale-neutral technical tokens
+    // in AdminDashboardScreen::humanBytes() (same class as the protocol
+    // constants above), never display prose.
+    'KiB', 'MiB', 'GiB', 'TiB', 'PiB',
 ];
 
 /**
@@ -224,6 +230,15 @@ $ratchetKeeps = [
         'e  toggle      r  refresh      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
         'AdminAuthProvidersScreen: a y/n gate never types' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
         'AdminAuthProvidersScreen: a disable gate must carry a string name payload.' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
+    ],
+    'AdminDashboardScreen.php' => [
+        'r  refresh      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+    ],
+    'AdminDlnaScreen.php' => [
+        'r  refresh      Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        't  stop' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        's  start' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        '      r  refresh      Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
     ],
     'AdminMenuScreen.php' => [
         '↑↓  select      ⏎  open      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',

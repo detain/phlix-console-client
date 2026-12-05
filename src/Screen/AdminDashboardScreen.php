@@ -46,7 +46,6 @@ final class AdminDashboardScreen implements Breadcrumbed, Themed
     use LoadState;
     use RetriesFailedLoad;
 
-    private const LOAD_FAILED = 'Could not load the dashboard.';
     private const HINT = 'r  refresh      q/Esc  back';
 
     /** How many leaderboard / activity rows each panel shows. */
@@ -72,7 +71,7 @@ final class AdminDashboardScreen implements Breadcrumbed, Themed
     {
         return Cmd::promise(fn () => $this->admin->dashboard()->then(
             static fn (AdminDashboard $dashboard): Msg => new AdminDashboardLoadedMsg($dashboard),
-            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminDashboardFailedMsg(self::LOAD_FAILED)),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminDashboardFailedMsg(Lang::t('admin.dashboard.load_failed'))),
         ));
     }
 
@@ -97,7 +96,7 @@ final class AdminDashboardScreen implements Breadcrumbed, Themed
 
     public function view(): string
     {
-        return Chrome::frame('Admin · Dashboard', $this->body(), self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame(Lang::t('admin.dashboard.title'), $this->body(), self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     // ---- input ---------------------------------------------------------
@@ -120,14 +119,14 @@ final class AdminDashboardScreen implements Breadcrumbed, Themed
     private function body(): string
     {
         if ($this->error !== null) {
-            return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  Press r to retry.";
+            return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  " . Lang::t('admin.chrome.retry_hint');
         }
         // A loaded screen always carries a dashboard (the loaded flag and the DTO
         // are set together); the null check keeps the "still loading" copy and the
         // initial state on the same branch.
         $dashboard = $this->dashboard;
         if ($this->loading || $dashboard === null) {
-            return "\n  Loading dashboard…";
+            return "\n  " . Lang::t('admin.dashboard.loading');
         }
 
         $sections = [
@@ -144,7 +143,7 @@ final class AdminDashboardScreen implements Breadcrumbed, Themed
     private function nowPlayingPanel(AdminDashboard $dashboard): string
     {
         if ($dashboard->nowPlaying === []) {
-            return Panel::titled('Now Playing', ['Nobody is watching.']);
+            return Panel::titled(Lang::t('admin.dashboard.panel_now_playing'), [Lang::t('admin.dashboard.empty_now_playing')]);
         }
 
         $lines = [];
@@ -153,58 +152,56 @@ final class AdminDashboardScreen implements Breadcrumbed, Themed
             $lines[] = $session->watcherLabel() . ' — ' . $session->titleLabel() . ' (' . $pct . '%)';
         }
 
-        return Panel::titled('Now Playing', $lines);
+        return Panel::titled(Lang::t('admin.dashboard.panel_now_playing'), $lines);
     }
 
     private function storagePanel(AdminDashboard $dashboard): string
     {
         $storage = $dashboard->storage;
         $lines = [
-            'Movies          ' . self::humanBytes($storage->movieBytes),
-            'Series          ' . self::humanBytes($storage->seriesBytes),
-            'Music           ' . self::humanBytes($storage->musicBytes),
-            'Photos          ' . self::humanBytes($storage->photoBytes),
-            'Transcode cache ' . self::humanBytes($storage->transcodeCacheBytes),
-            'Total           ' . self::humanBytes($storage->totalBytes()),
+            Lang::t('admin.dashboard.storage_movies') . self::humanBytes($storage->movieBytes),
+            Lang::t('admin.dashboard.storage_series') . self::humanBytes($storage->seriesBytes),
+            Lang::t('admin.dashboard.storage_music') . self::humanBytes($storage->musicBytes),
+            Lang::t('admin.dashboard.storage_photos') . self::humanBytes($storage->photoBytes),
+            Lang::t('admin.dashboard.storage_transcode_cache') . self::humanBytes($storage->transcodeCacheBytes),
+            Lang::t('admin.dashboard.storage_total') . self::humanBytes($storage->totalBytes()),
         ];
 
-        return Panel::titled('Storage', $lines);
+        return Panel::titled(Lang::t('admin.dashboard.panel_storage'), $lines);
     }
 
     private function topUsersPanel(AdminDashboard $dashboard): string
     {
         if ($dashboard->topUsers === []) {
-            return Panel::titled('Top Users', ['No watch activity yet.']);
+            return Panel::titled(Lang::t('admin.dashboard.panel_top_users'), [Lang::t('admin.dashboard.empty_top_users')]);
         }
 
         $lines = [];
         foreach (array_slice($dashboard->topUsers, 0, self::PANEL_ROWS) as $user) {
-            $plays = $user->playCount === 1 ? 'play' : 'plays';
-            $lines[] = $user->label() . ' — ' . $user->playCount . ' ' . $plays;
+            $lines[] = $user->label() . ' — ' . Lang::t($user->playCount === 1 ? 'admin.dashboard.plays_one' : 'admin.dashboard.plays_many', ['count' => $user->playCount]);
         }
 
-        return Panel::titled('Top Users', $lines);
+        return Panel::titled(Lang::t('admin.dashboard.panel_top_users'), $lines);
     }
 
     private function topMediaPanel(AdminDashboard $dashboard): string
     {
         if ($dashboard->topMedia === []) {
-            return Panel::titled('Top Media', ['No play history yet.']);
+            return Panel::titled(Lang::t('admin.dashboard.panel_top_media'), [Lang::t('admin.dashboard.empty_top_media')]);
         }
 
         $lines = [];
         foreach (array_slice($dashboard->topMedia, 0, self::PANEL_ROWS) as $item) {
-            $plays = $item->playCount === 1 ? 'play' : 'plays';
-            $lines[] = $item->label() . ' — ' . $item->playCount . ' ' . $plays;
+            $lines[] = $item->label() . ' — ' . Lang::t($item->playCount === 1 ? 'admin.dashboard.plays_one' : 'admin.dashboard.plays_many', ['count' => $item->playCount]);
         }
 
-        return Panel::titled('Top Media', $lines);
+        return Panel::titled(Lang::t('admin.dashboard.panel_top_media'), $lines);
     }
 
     private function activityPanel(AdminDashboard $dashboard): string
     {
         if ($dashboard->activity === []) {
-            return Panel::titled('Recent Activity', ['No recent activity.']);
+            return Panel::titled(Lang::t('admin.dashboard.panel_recent_activity'), [Lang::t('admin.dashboard.empty_recent_activity')]);
         }
 
         $lines = [];
@@ -212,7 +209,7 @@ final class AdminDashboardScreen implements Breadcrumbed, Themed
             $lines[] = $entry->occurredAt . '  ' . $entry->actorLabel() . '  ' . $entry->eventType;
         }
 
-        return Panel::titled('Recent Activity', $lines);
+        return Panel::titled(Lang::t('admin.dashboard.panel_recent_activity'), $lines);
     }
 
     /**
@@ -254,7 +251,7 @@ final class AdminDashboardScreen implements Breadcrumbed, Themed
 
     public function crumbLabel(): string
     {
-        return 'Dashboard';
+        return Lang::t('adminmenu.dashboard');
     }
 
     public function withCrumbs(array $trail): static
