@@ -9,11 +9,15 @@ declare(strict_types=1);
  * src/Ui/KeyReference.php. Non-admin screens live in $files; [S-admin-31]
  * added $adminFiles, the admin group pulled into scope screen by screen as
  * its conversion chain lands (a migrated screen never leaves prose behind).
- * Both lists are pinned against the directory census by
- * tests/Docs/I18nGuardScopeTest.php: a new screen (or a rename/delete) reddens
- * that test until the lists follow, so the guard can no longer lag the group
- * it protects. The remaining src/Ui widgets stay with their own waves —
- * counted in docs/i18n.md, not scanned here.
+ * [S-shell-19] added $coreFiles (converted non-screen core files);
+ * [S-playback-43] added $playbackFiles, the playback fleet behind the
+ * converted screens (SyncPlay/Cast/Audio/Transport service classes, the
+ * SyncPlay wire-error mapper, and the playback src/Ui widgets). All lists
+ * are pinned against their derived census by
+ * tests/Docs/I18nGuardScopeTest.php: a new screen or playback file (or a
+ * rename/delete) reddens that test until the lists follow, so the guard can
+ * no longer lag the group it protects. The remaining src/Ui widgets stay
+ * with their own waves — counted in docs/i18n.md, not scanned here.
  *
  * Surface: both quote forms. Complete literals (T_CONSTANT_ENCAPSED_STRING,
  * single- and double-quoted) are scanned, and since [S-screens-27] so are the
@@ -138,6 +142,44 @@ $coreFiles = [
 ];
 
 /**
+ * [S-playback-43] the playback fleet enters guard scope as its display prose
+ * lands in the catalog: the SyncPlay/Cast transport-and-service classes, the
+ * Audio sessions and the Download fleet behind PlayerScreen/CastScreen (which
+ * the census already scans), the SyncPlay wire-error mapper, and the three
+ * converted playback src/Ui widgets. The census is the four playback roots
+ * plus the named anchors; new files under those roots are born inside the
+ * net (tests/Docs/I18nGuardScopeTest.php pins the equality). What the scan
+ * still flags here (log-only diagnostics, developer exception prose, wire
+ * payload tokens, brand names) is disclosed row-by-row in docs/i18n.md
+ * ("Guard Keeps").
+ *
+ * @var list<string>
+ */
+$playbackFiles = [
+    'src/Api/SyncPlay/Framing.php',
+    'src/Api/SyncPlay/HubRelayConsumer.php',
+    'src/Api/SyncPlay/PendingPlayMediaCommand.php',
+    'src/Api/SyncPlay/SyncPlayControlResult.php',
+    'src/Api/SyncPlay/SyncPlayService.php',
+    'src/Api/SyncPlay/TimeSync.php',
+    'src/Api/SyncPlay/WebSocketDialer.php',
+    'src/Api/SyncPlay/WorkermanEventBridge.php',
+    'src/Api/Cast/CastBackend.php',
+    'src/Api/Cast/CastClient.php',
+    'src/Audio/AudiobookSession.php',
+    'src/Audio/MusicSession.php',
+    'src/Audio/NowPlayingSession.php',
+    'src/Download/DownloadException.php',
+    'src/Download/DownloadProgress.php',
+    'src/Download/DownloadResult.php',
+    'src/Download/DownloadService.php',
+    'src/I18n/SyncPlayErrors.php',
+    'src/Ui/SyncPlayModal.php',
+    'src/Ui/SyncPlayOverlay.php',
+    'src/Ui/AudioTrackList.php',
+];
+
+/**
  * Technical strings that are not user-facing prose (array keys, sort
  * directions, single-key chords, HTTP verbs, encoding names, ...). Key
  * glyphs in src/Ui/KeyReference.php column 0 land here deliberately.
@@ -160,6 +202,11 @@ $knownTechnical = [
     'PgUp / PgDn', 'Home / End', 'Enter', 'Esc', 'Tab', 'Space',
     'Ctrl-C', 'Ctrl-Z', 'Ctrl-K or :', 'q or Esc',
     'Shift', 'q / Q / Esc', 'Tab / ←→ / c / Esc',
+    // HTTP/wire protocol tokens [S-playback-43]: header names and the TLS
+    // fingerprint needles in carriesTlsSignature() are protocol constants,
+    // never display prose.
+    'Authorization', 'Bearer ', 'Location', 'Content-Length', 'Content-Type',
+    '.tmp.', 'wrong version', 'unknown protocol', 'packet length',
 ];
 
 /**
@@ -232,6 +279,14 @@ $ratchetKeeps = [
         '↑↓  rails      ←→  items      ⏎  open      Tab  menu      a  filter(' => 'docs-parsing law: sidebar/rails hint bars — GridKeysDocsTest and README parse these source literals',
         ')      R  refresh      s  shuffle      u  up-next      [ ]  page      q  quit' => 'docs-parsing law: sidebar/rails hint bars — GridKeysDocsTest and README parse these source literals',
     ],
+    'CastBackend.php' => [
+        'Chromecast' => 'device brand proper noun in label() — locale-invariant brand name shown in the cast device table [S-playback-43]',
+        'Roku' => 'device brand proper noun in label() — locale-invariant brand name shown in the cast device table [S-playback-43]',
+        'AirPlay' => 'device brand proper noun in label() — locale-invariant brand name shown in the cast device table [S-playback-43]',
+    ],
+    'CastClient.php' => [
+        'cast discovery failed on every backend' => 'internal exception prose (RuntimeException rejection reason) — ExceptionSentences composes the user-facing line, this never renders verbatim [S-playback-43]',
+    ],
     'CastScreen.php' => [
         'Press r to rescan.' => 'single-source law: CastScreen::RESCAN_PROMPT pinned against Lang keys by TranslatorTest',
     ],
@@ -258,6 +313,9 @@ $ratchetKeeps = [
         'Subtitle search failed: ' => 'composed half of interpolated display sentence (download/subtitle/shuffle notifications, built around variables)',
         ' as ' => 'composed half of interpolated display sentence (download/subtitle/shuffle notifications, built around variables)',
     ],
+    'DownloadService.php' => [
+        'Downloads' => 'default download directory name — filesystem path segment, not display prose [S-playback-43]',
+    ],
     'FederationSharesScreen.php' => [
         '↑↓  navigate' => 'reflection-pinned navigate hint segment',
         "\n\n  Loading outgoing shares…\n\n" => 'state scaffold: loading/empty frame — catalog conversion is a follow-on wave [screens-032]',
@@ -266,6 +324,14 @@ $ratchetKeeps = [
         "  This action cannot be undone.\n" => 'type-to-confirm prompt scaffold — multi-line confirm frames, catalog conversion is a follow-on wave [screens-032]',
         '  Type \'revoke\' to confirm: ' => 'type-to-confirm prompt scaffold — multi-line confirm frames, catalog conversion is a follow-on wave [screens-032]',
         'to ' => 'composed half of the share-target attribution line',
+    ],
+    'Framing.php' => [
+        'Message must be a JSON object' => 'internal invariant message (JsonException throw arm) — developer-facing, never rendered display prose [S-playback-43]',
+    ],
+    'HubRelayConsumer.php' => [
+        'Hub relay URL has no host: "%s"' => 'internal invariant message (InvalidArgumentException throw arm) — developer-facing, never rendered display prose [S-playback-43]',
+        'Hub relay WS callback error: ' => 'log-only prefix (error_log) — never rendered display prose [S-playback-43]',
+        'Hub relay pending-command handler error: ' => 'log-only prefix (error_log) — never rendered display prose [S-playback-43]',
     ],
     'InviteLinksScreen.php' => [
         '↑↓  navigate' => 'help/error constants composed into the header bar by design',
@@ -333,8 +399,47 @@ $ratchetKeeps = [
     'StatsScreen.php' => [
         'stats overview' => 'error_log context noun (log-only surface)',
     ],
+    'SyncPlayErrors.php' => [
+        'phlix-syncplay: unrecognized error code ' => 'log-only prefix (error_log on unmapped wire codes) — the function returns the localized syncplay.unknown_error line [S-playback-43]',
+        ' message: ' => 'log-only joiner (error_log on unmapped wire codes) — never rendered display prose [S-playback-43]',
+    ],
+    'SyncPlayModal.php' => [
+        'SyncPlay' => 'product brand proper noun in BRAND const — the catalog line syncplay.modal_title carries the {brand} placeholder [S-shell-20 law, enrolled S-playback-43]',
+    ],
+    'SyncPlayService.php' => [
+        'wss:// SyncPlay dial failed — the :8097 worker may be plaintext-only. ' => 'log-only TLS escape-hatch hint fragment (TLS_ESCAPE_HATCH_HINT error_log surface) — the localized toast renders the generic line [S-playback-41 docs, enrolled S-playback-43]',
+        'Set syncplay_ws_scheme (config.json) or ' => 'log-only TLS escape-hatch hint fragment (TLS_ESCAPE_HATCH_HINT error_log surface) — never rendered display prose [S-playback-43]',
+        '=ws to force the scheme.' => 'log-only TLS escape-hatch hint fragment (TLS_ESCAPE_HATCH_HINT error_log surface) — never rendered display prose [S-playback-43]',
+        'environment variable ' => 'internal invariant fragment (InvalidArgumentException source label) — developer-facing [S-playback-43]',
+        'SyncPlay WebSocket scheme from %s must be "ws" or "wss", got "%s".' => 'internal invariant message (InvalidArgumentException throw arm) — developer-facing, never rendered display prose [S-playback-43]',
+        'SyncPlay WS callback error: ' => 'log-only prefix (error_log) — never rendered display prose [S-playback-43]',
+        'Anonymous' => 'wire payload default (join-payload member_name) — server payload, not UI prose [S-playback-41 law]',
+        'WebSocket connection failed: ' => 'internal exception prose (RuntimeException rejection reason) — the display path renders the localized generic line [S-playback-43]',
+        'connect failed' => 'connection diagnostic fragment (describeConnectionError detail, error_log surface) — the toast renders the generic localized line [S-playback-41, enrolled S-playback-43]',
+        'send failed' => 'connection diagnostic fragment (describeConnectionError detail, error_log surface) — the toast renders the generic localized line [S-playback-41, enrolled S-playback-43]',
+        'error ' => 'connection diagnostic fragment (describeConnectionError detail, error_log surface) — the toast renders the generic localized line [S-playback-41, enrolled S-playback-43]',
+        ' detail' => 'connection diagnostic fragment (describeConnectionError detail, error_log surface) — the toast renders the generic localized line [S-playback-41, enrolled S-playback-43]',
+        'SyncPlay reconnect stopped after %d failed attempts' => 'reconnect diagnostic detail (onError second arg) — SyncPlayErrors::localize renders the mapped code\'s generic line [S-playback-43]',
+        ' — a plaintext-only :8097 worker can cause this; see ' => 'reconnect diagnostic detail (onError second arg) — SyncPlayErrors::localize renders the mapped code\'s generic line [S-playback-43]',
+        'SyncPlay server URL has no host: "%s"' => 'internal invariant message (InvalidArgumentException throw arm) — developer-facing, never rendered display prose [S-playback-43]',
+        'SyncPlay inbound frame undecodable: ' => 'log-only prefix (error_log) — never rendered display prose [S-playback-43]',
+        'SyncPlay inbound frame type has no handler: ' => 'log-only prefix (error_log) — never rendered display prose [S-playback-43]',
+        'SyncPlay playback command carries no known action type: ' => 'log-only prefix (error_log) — never rendered display prose [S-playback-43]',
+    ],
     'WatchHistoryScreen.php' => [
         "\n  Esc  cancel" => 'composed overlay prompt line (built around the rendered item list)',
+    ],
+    'WebSocketDialer.php' => [
+        'WebSocketDialer requires a ws(s):// URL with a host, got "%s"' => 'internal invariant message (InvalidArgumentException throw arm) — developer-facing, never rendered display prose [S-playback-43]',
+        'WebSocketDialer received a malformed IPv6 literal host, got "%s"' => 'internal invariant message (InvalidArgumentException throw arm) — developer-facing, never rendered display prose [S-playback-43]',
+    ],
+    'WorkermanEventBridge.php' => [
+        'WorkermanEventBridge watchdog: unhandled error in pump-dispatched callback; draining the bridge. ' => 'log-only prefix (error_log watchdog) — never rendered display prose [S-playback-43]',
+        'SyncPlay WS requires the React-loop event bridge; interactive boot installs it — ' => 'internal invariant message (RuntimeException throw arm) — developer-facing, never rendered display prose [S-playback-43]',
+        'this call site bypassed App boot (no Workerman event pump is set for this process).' => 'internal invariant message (RuntimeException throw arm) — developer-facing, never rendered display prose [S-playback-43]',
+        'WorkermanEventBridge does not own the event loop; the React loop is pumped by the application.' => 'internal invariant message (RuntimeException throw arm) — developer-facing, never rendered display prose [S-playback-43]',
+        'WorkermanEventBridge refuses late ' => 'internal invariant fragment (LogicException throw arm) — developer-facing, never rendered display prose [S-playback-43]',
+        ' after stop(); the event loop is winding down.' => 'internal invariant fragment (LogicException throw arm) — developer-facing, never rendered display prose [S-playback-43]',
     ],
 ];
 
@@ -499,7 +604,7 @@ $problems = [];
 $keepHits = [];
 $disclosed = 0;
 
-foreach ([...$files, ...$adminFiles, ...$coreFiles] as $relative) {
+foreach ([...$files, ...$adminFiles, ...$coreFiles, ...$playbackFiles] as $relative) {
     $file = $repoRoot . '/' . $relative;
     if (!is_file($file)) {
         fwrite(STDERR, "ERROR: guard file-list entry does not exist: $relative\n");
@@ -585,6 +690,6 @@ if ($failed) {
 
 printf(
     "No hardcoded strings found. Check passed. (%d files, %d disclosed ratchet keeps)\n",
-    count($files) + count($adminFiles) + count($coreFiles),
+    count($files) + count($adminFiles) + count($coreFiles) + count($playbackFiles),
     $disclosed
 );

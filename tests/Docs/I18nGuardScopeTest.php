@@ -21,6 +21,12 @@
  *    files (src/App.php) pulled into the net so display prose cannot hide
  *    outside every screen census; its entries must exist like the other
  *    groups' and its ratchet keeps face the same basename/reason laws.
+ *    [S-playback-43] added a fourth group, $playbackFiles: the playback fleet
+ *    (SyncPlay/Cast/Audio/Download service classes, the SyncPlay wire-error
+ *    mapper, and the converted playback src/Ui widgets) behind the already
+ *    census-pinned screens. It is pinned EXACT-equal to its derived census —
+ *    new files under the playback roots are born inside the guard, which is
+ *    the finding's answer to "the pinned list itself is the SPOF".
  * 2. Every $ratchetKeeps entry names a guard-listed file, and every kept
  *    value carries a non-empty reason. Keeps ratchet the guard down only
  *    with an explicit disclosure, and the guard itself fails on stale
@@ -44,6 +50,15 @@ final class I18nGuardScopeTest extends TestCase
 
     /** src/Ui files converted by hand and kept in scope by name. */
     private const UI_ANCHORS = ['src/Ui/FilterBar.php', 'src/Ui/KeyReference.php'];
+
+    /** Playback roots scanned wholesale, plus hand-pinned playback files outside them. */
+    private const PLAYBACK_ROOTS = ['src/Api/SyncPlay', 'src/Api/Cast', 'src/Audio', 'src/Download'];
+    private const PLAYBACK_ANCHORS = [
+        'src/I18n/SyncPlayErrors.php',
+        'src/Ui/SyncPlayModal.php',
+        'src/Ui/SyncPlayOverlay.php',
+        'src/Ui/AudioTrackList.php',
+    ];
 
     public function testGuardFileListEqualsTheDerivedNonAdminScreenCensus(): void
     {
@@ -118,9 +133,46 @@ final class I18nGuardScopeTest extends TestCase
         }
     }
 
+    /**
+     * [S-playback-43] Fourth group: the playback fleet behind the screens.
+     * The guard's $playbackFiles list equals the derived playback census
+     * EXACTLY (every .php under the four playback roots plus the named
+     * anchors), so a new SyncPlay/Cast/Audio/Download file is born inside
+     * the net — the pinned roster can no longer lag the group it protects.
+     */
+    public function testPlaybackFilesEnterGuardScopeOnlyViaThePlaybackCensus(): void
+    {
+        self::assertSame(
+            self::playbackCensus(),
+            self::playbackGuardFiles(),
+            'the playback guard group drifted from the derived playback census — '
+            . 'update scripts/check-i18n-hardcoded.php deliberately (new playback files '
+            . 'are born in the guard; removed ones leave only with the file itself).'
+        );
+
+        $playback = self::playbackGuardFiles();
+        self::assertNotEmpty($playback, 'the playback guard group is empty — [S-playback-43] enrolled the fleet.');
+
+        foreach (array_merge(self::guardFiles(), self::adminGuardFiles(), self::coreGuardFiles()) as $file) {
+            self::assertNotContains(
+                $file,
+                $playback,
+                'the playback guard group duplicates a file from another group — a file belongs to exactly one group.'
+            );
+        }
+
+        foreach ($playback as $file) {
+            self::assertStringNotContainsString(
+                'src/Screen/',
+                $file,
+                '$playbackFiles is for the NON-screen playback fleet — screens belong in the census-pinned groups.'
+            );
+        }
+    }
+
     public function testEveryGuardListedFileExists(): void
     {
-        foreach ([...self::guardFiles(), ...self::adminGuardFiles(), ...self::coreGuardFiles()] as $file) {
+        foreach ([...self::guardFiles(), ...self::adminGuardFiles(), ...self::coreGuardFiles(), ...self::playbackGuardFiles()] as $file) {
             self::assertFileExists(self::repoRoot() . '/' . $file, "guard lists $file but it is gone");
         }
     }
@@ -144,7 +196,7 @@ final class I18nGuardScopeTest extends TestCase
 
     public function testEveryRatchetKeepNamesAGuardedListedFile(): void
     {
-        $listed = array_map('basename', [...self::guardFiles(), ...self::adminGuardFiles(), ...self::coreGuardFiles()]);
+        $listed = array_map('basename', [...self::guardFiles(), ...self::adminGuardFiles(), ...self::coreGuardFiles(), ...self::playbackGuardFiles()]);
 
         foreach (self::keeps() as $file => $entries) {
             self::assertContains(
@@ -253,6 +305,38 @@ final class I18nGuardScopeTest extends TestCase
         $files = self::depth1Strings('$coreFiles');
         if (count(array_unique($files)) !== count($files)) {
             throw new RuntimeException('guard $coreFiles list contains duplicates');
+        }
+        sort($files);
+
+        return $files;
+    }
+
+    /** @return list<string> derived playback census (roots + anchors), sorted */
+    private static function playbackCensus(): array
+    {
+        $files = [];
+        foreach (self::PLAYBACK_ROOTS as $root) {
+            foreach (glob(self::repoRoot() . '/' . $root . '/*.php') ?: [] as $path) {
+                $files[] = $root . '/' . basename($path);
+            }
+        }
+        foreach (self::PLAYBACK_ANCHORS as $anchor) {
+            $files[] = $anchor;
+        }
+        sort($files);
+
+        return $files;
+    }
+
+    /** @return list<string> guard $playbackFiles entries, sorted */
+    private static function playbackGuardFiles(): array
+    {
+        $files = self::depth1Strings('$playbackFiles');
+        if ($files === []) {
+            throw new RuntimeException('could not parse a $playbackFiles list from ' . self::GUARD);
+        }
+        if (count(array_unique($files)) !== count($files)) {
+            throw new RuntimeException('guard $playbackFiles list contains duplicates');
         }
         sort($files);
 
