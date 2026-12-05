@@ -84,6 +84,7 @@ use Phlix\Console\Msg\OpenSettingsMsg;
 use Phlix\Console\Msg\OpenSharedWithMeMsg;
 use Phlix\Console\Msg\OpenInviteLinksMsg;
 use Phlix\Console\Msg\OpenFederationSharesMsg;
+use Phlix\Console\Msg\OpenDeviceSessionsMsg;
 use Phlix\Console\Msg\OpenStatsMsg;
 use Phlix\Console\Msg\OpenRecommendationsMsg;
 use Phlix\Console\Msg\OpenFavoritesMsg;
@@ -174,6 +175,7 @@ use Phlix\Console\Screen\TakesModifierChords;
 use Phlix\Console\Screen\WatchHistoryScreen;
 use Phlix\Console\Screen\FavoritesScreen;
 use Phlix\Console\Screen\FederationSharesScreen;
+use Phlix\Console\Screen\DeviceSessionsScreen;
 use Phlix\Console\Screen\PlaylistDetailScreen;
 use Phlix\Console\Screen\PlaylistsScreen;
 use Phlix\Console\Screen\CollectionsScreen;
@@ -1048,6 +1050,7 @@ final class App implements Model
             OpenSharedWithMeMsg::class => static fn (App $app, Msg $msg): array => $app->openSharedWithMe(),
             OpenInviteLinksMsg::class => static fn (App $app, Msg $msg): array => $app->openInviteLinks(),
             OpenFederationSharesMsg::class => static fn (App $app, Msg $msg): array => $app->openFederationShares(),
+            OpenDeviceSessionsMsg::class => static fn (App $app, Msg $msg): array => $app->openDeviceSessions(),
             SwitchServerMsg::class => static function (App $app, Msg $msg): array {
                 assert($msg instanceof SwitchServerMsg);
 
@@ -1641,6 +1644,7 @@ final class App implements Model
             new PaletteAction(Lang::t('palette.shared_with_me'), new OpenSharedWithMeMsg()),
             new PaletteAction(Lang::t('palette.invite_links'), new OpenInviteLinksMsg()),
             new PaletteAction(Lang::t('palette.federation_shares'), new OpenFederationSharesMsg()),
+            new PaletteAction(Lang::t('palette.device_sessions'), new OpenDeviceSessionsMsg()),
             // The metrics / HUD overlay is toggled from the palette (no global key,
             // so no conflict); the label flips with the current visibility.
             new PaletteAction(
@@ -2562,6 +2566,16 @@ final class App implements Model
         $screen = new FederationSharesScreen(new HubClient($this->api), cols: $this->cols, rows: $this->rows);
 
         return [$this->push(Route::FederationShares, $screen), $screen->init()];
+    }
+
+    /** @return array{App, ?\Closure} */
+    private function openDeviceSessions(): array
+    {
+        // [phlix-console-once-025] Sessions are SERVER facts (the token family
+        // roster), so this screen takes the ApiClient directly — no hub client.
+        $screen = new DeviceSessionsScreen($this->api, cols: $this->cols, rows: $this->rows);
+
+        return [$this->push(Route::DeviceSessions, $screen), $screen->init()];
     }
 
     /**

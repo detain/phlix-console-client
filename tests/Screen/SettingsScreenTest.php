@@ -8,6 +8,7 @@ use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\AuthUser;
 use Phlix\Console\Config\Config;
 use Phlix\Console\Msg\NavigateBackMsg;
+use Phlix\Console\Msg\OpenDeviceSessionsMsg;
 use Phlix\Console\Msg\OpenServersMsg;
 use Phlix\Console\Msg\PlaybackPrefsLoadedMsg;
 use Phlix\Console\Msg\RequestLogoutMsg;
@@ -404,6 +405,50 @@ final class SettingsScreenTest extends TestCase
         self::assertInstanceOf(\Closure::class, $cmd);
         $msg = $cmd();
         self::assertInstanceOf(OpenServersMsg::class, $msg);
+    }
+
+    // [phlix-console-once-025, S-console-once-18] the devices arm: 'd'/'D' opens
+    // the sign-in devices screen (the palette reaches it too — pinned by the
+    // DeviceSessionsScreenTest + AppDispatchMapTest arms). The letter obeys the
+    // same capture-text law as l/s: while a text field has focus it types.
+
+    public function testDKeyEmitsOpenDeviceSessionsMsg(): void
+    {
+        $screen = SettingsScreen::create($this->makeAuthStore(), $this->makeConfig('Daylight', 8));
+
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'd'));
+
+        self::assertInstanceOf(\Closure::class, $cmd);
+        $msg = $cmd();
+        self::assertInstanceOf(OpenDeviceSessionsMsg::class, $msg);
+    }
+
+    public function testUppercaseDKeyEmitsOpenDeviceSessionsMsgLikeTheHintAdvertises(): void
+    {
+        $screen = SettingsScreen::create($this->makeAuthStore(), $this->makeConfig('Daylight', 8));
+
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'D'));
+
+        self::assertInstanceOf(\Closure::class, $cmd);
+        $msg = $cmd();
+        self::assertInstanceOf(OpenDeviceSessionsMsg::class, $msg, 'uppercase D must open devices, not fall through');
+    }
+
+    public function testTheStatusHintAdvertisesTheDevicesShortcut(): void
+    {
+        $screen = SettingsScreen::create($this->makeAuthStore(), $this->makeConfig('Daylight', 8));
+
+        self::assertStringContainsString('D  devices', $screen->view(), 'the footer prints the devices key the handler accepts');
+    }
+
+    public function testDShortcutDoesNotInterceptWhileTheSlideshowFieldIsFocused(): void
+    {
+        $screen = SettingsScreen::create($this->makeAuthStore(), $this->makeConfig('Nocturne', 4));
+        $screen = $this->toInterval($screen);
+
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'd'));
+        $msg = $cmd !== null ? $cmd() : null;
+        self::assertNotInstanceOf(OpenDeviceSessionsMsg::class, $msg, "'d' while editing must type, not open devices");
     }
 
     // [review console__a11y critical 1] The status hint advertises the UPPERCASE

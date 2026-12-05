@@ -148,6 +148,7 @@ final class KeyReference
             ]],
             ['title' => Lang::t('keys.section.settings_screen'), 'rows' => [
                 ['s', Lang::t('keys.row.settings_servers')],
+                ['d', Lang::t('keys.row.settings_devices')],
                 ['l', Lang::t('keys.row.sign_out')],
             ]],
             ['title' => Lang::t('keys.section.recommendations'), 'rows' => [
@@ -172,6 +173,14 @@ final class KeyReference
                 ['Enter', Lang::t('keys.row.open_selected')],
                 ['d', Lang::t('keys.row.history_remove')],
                 ['D', Lang::t('keys.row.history_clear')],
+                ['q / Q / Esc', Lang::t('keys.row.back_dismiss')],
+            ]],
+            // [S-console-once-18] device session revocation rides the same
+            // typed-confirm gate the invite/federation screens use.
+            ['title' => Lang::t('keys.section.device_sessions'), 'rows' => [
+                ['↑ / ↓', Lang::t('keys.row.select_row')],
+                ['j / k', Lang::t('keys.row.select_row')],
+                ['r', Lang::t('keys.row.devices_revoke')],
                 ['q / Q / Esc', Lang::t('keys.row.back_dismiss')],
             ]],
         ];

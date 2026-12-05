@@ -1529,6 +1529,56 @@ final class ApiClient
         return $this->authed('PUT', '/api/v1/users/me/settings', [], $settings);
     }
 
+    /**
+     * Read the caller's live sign-in sessions: `GET /api/v1/auth/sessions`
+     * answers with a `sessions` envelope of `{id, current, created_at,
+     * last_used_at, device_type, device_name}` rows (the server marks the
+     * family the caller authenticated with via `current`; the client never
+     * decodes its own token). Rows without a usable id are dropped — a
+     * session that cannot be addressed cannot be revoked — and a missing
+     * envelope shapes the honest empty list. [phlix-console-once-025,
+     * S-console-once-18]
+     *
+     * @return PromiseInterface<list<array{id:string,current:bool,created_at:?string,last_used_at:?string,device_type:?string,device_name:?string}>>
+     */
+    public function authSessions(): PromiseInterface
+    {
+        return $this->authed('GET', '/api/v1/auth/sessions')->then(static function (array $body): array {
+            $entries = [];
+            foreach (Coerce::map($body['sessions'] ?? null) as $row) {
+                $rowMap = Coerce::map($row);
+                $id = Coerce::nstr($rowMap['id'] ?? null);
+                if ($id === null || trim($id) === '') {
+                    continue;
+                }
+
+                $entries[] = [
+                    'id' => trim($id),
+                    'current' => Coerce::bool($rowMap['current'] ?? null),
+                    'created_at' => Coerce::nstr($rowMap['created_at'] ?? null),
+                    'last_used_at' => Coerce::nstr($rowMap['last_used_at'] ?? null),
+                    'device_type' => Coerce::nstr($rowMap['device_type'] ?? null),
+                    'device_name' => Coerce::nstr($rowMap['device_name'] ?? null),
+                ];
+            }
+
+            return $entries;
+        });
+    }
+
+    /**
+     * Revoke one sign-in session by id. The server answers 204 with no body
+     * (idempotent: revoking an already-revoked own-family session is also a
+     * success); an unknown or foreign-owned id surfaces its 404 error
+     * envelope as an ApiError, which the caller renders verbatim.
+     * [phlix-console-once-025, S-console-once-18]
+     */
+    public function revokeAuthSession(string $id): PromiseInterface
+    {
+        return $this->authed('DELETE', '/api/v1/auth/sessions/' . rawurlencode($id))
+            ->then(static fn (array $data): bool => true);
+    }
+
     // ---- playlists ------------------------------------------------------
 
     /**

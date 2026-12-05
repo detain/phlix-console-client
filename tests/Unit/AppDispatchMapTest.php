@@ -17,6 +17,7 @@ use Phlix\Console\Config\TokenStore;
 use Phlix\Console\Media\PosterLoader;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\OpenCollectionsMsg;
+use Phlix\Console\Msg\OpenDeviceSessionsMsg;
 use Phlix\Console\Msg\OpenFederationSharesMsg;
 use Phlix\Console\Msg\OpenFavoritesMsg;
 use Phlix\Console\Msg\OpenInviteLinksMsg;
@@ -27,6 +28,7 @@ use Phlix\Console\Msg\OpenSharedWithMeMsg;
 use Phlix\Console\Route;
 use Phlix\Console\Screen\ArtistAlbumsScreen;
 use Phlix\Console\Screen\CollectionsScreen;
+use Phlix\Console\Screen\DeviceSessionsScreen;
 use Phlix\Console\Screen\FavoritesScreen;
 use Phlix\Console\Screen\FederationSharesScreen;
 use Phlix\Console\Screen\InviteLinksScreen;
@@ -169,6 +171,11 @@ final class AppDispatchMapTest extends TestCase
             'inviteLinks' => [new OpenInviteLinksMsg(), Route::InviteLinks, InviteLinksScreen::class, true],
             'federationShares' => [
                 new OpenFederationSharesMsg(), Route::FederationShares, FederationSharesScreen::class, true,
+            ],
+            // [phlix-console-once-025, S-console-once-18] the ninth arm: the
+            // palette/Settings 'd' opener added by the sign-in devices wave.
+            'deviceSessions' => [
+                new OpenDeviceSessionsMsg(), Route::DeviceSessions, DeviceSessionsScreen::class, true,
             ],
             'musicArtists' => [new OpenMusicArtistsMsg(), Route::MusicArtists, MusicArtistsScreen::class, true],
             'register' => [new OpenRegisterMsg(), Route::Register, RegisterScreen::class, false],

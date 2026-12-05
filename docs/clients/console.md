@@ -628,10 +628,11 @@ keys each individual screen adds, consolidated from the handlers (the
 | Collections / Playlists | `↑`/`↓` (or `j`/`k`) select, `Enter` opens the membership screen, `d` delete (type the word `delete` to confirm), `n` creates a playlist (pick a library, type a name); on the membership screen `⏎` opens a title, `a` adds one and `r` removes one from the list |
 | Playlist membership | `↑`/`↓` (or `j`/`k`) select, `⏎` opens the title's detail, `a` adds a title from the playlist's library (the server list is re-read after), `r` removes it from the list (the server list is re-read after), `q`/`Esc` back |
 | Servers | `↑`/`↓` select, `Enter` switch to it, `a` add one manually, `h` reload the list from the saved config, `r` remove |
-| Settings | Move between the fields per the on-screen hints; `s` opens **Servers**, `l` signs out (both letter cases accepted) |
+| Settings | Move between the fields per the on-screen hints; `s` opens **Servers**, `d` opens **Device sessions**, `l` signs out (both letter cases accepted) |
 | Recommendations | `↑`/`↓` (or `j`/`k`) navigate, `Enter` opens, `x`/`X` dismiss a suggestion, `q`/`Q`/`Esc` back |
 | Favorites | `↑`/`↓` (or `j`/`k`) navigate, `Enter` opens, `f` unfavorites the selected item (the list is re-read after), `q`/`Q`/`Esc` back |
 | Watch history | `↑`/`↓` (or `j`/`k`) navigate, `Enter` opens, `d` removes the selected entry, `D` clears the whole list (type the word `clear` to confirm), `q`/`Q`/`Esc` back |
+| Device sessions | `↑`/`↓` (or `j`/`k`) navigate, `r` revokes the selected sign-in session (type the word `revoke` to confirm), `q`/`Q`/`Esc` back |
 
 #### Administration keys
 
@@ -752,9 +753,9 @@ without moving it, and a screen's own keys are consolidated under
 | **Player** | In-terminal video player with scrubber and controls |
 | **Cast** | Casting target list — Chromecast/DLNA/AirPlay/Roku — opened with `C` on a detail screen (works on streamable items) |
 | **Search** | Global debounced search over virtualized results grid |
-| **Command palette** | (its Keyboard shortcuts action, like the `?` key, opens the scrollable in-app key reference) Fuzzy-ranked actions: Search, Home, Settings, Keyboard shortcuts, Watch History, Favorites, Photos, Books, Audiobooks, Music Artists, Music Albums, Recommendations, Playlists, Collections, Servers, Shared With Me, Invite Links, Federation Shares, Show metrics / Hide metrics, Sign out, Quit — plus a `Go to <library>` jump per library, Stats and Admin when signed in as an admin, and Resume playback / Pause playback and Stop playback while a music or audiobook session is live |
+| **Command palette** | (its Keyboard shortcuts action, like the `?` key, opens the scrollable in-app key reference) Fuzzy-ranked actions: Search, Home, Settings, Keyboard shortcuts, Watch History, Favorites, Photos, Books, Audiobooks, Music Artists, Music Albums, Recommendations, Playlists, Collections, Servers, Shared With Me, Invite Links, Federation Shares, Device Sessions, Show metrics / Hide metrics, Sign out, Quit — plus a `Go to <library>` jump per library, Stats and Admin when signed in as an admin, and Resume playback / Pause playback and Stop playback while a music or audiobook session is live |
 | **Admin** | Admin menu over the server: dashboard, users, auth providers, backups, plugins (install / catalog / edit / updates), logs, metrics, server settings, transcoding, libraries, filesystem, DLNA, port-forward candidates, server restart, live TV, parental profiles and controls, watch history, webhooks, duplicates |
-| **Settings** | Theme selection, photo slideshow interval; `s` opens **Servers**, `l` signs out |
+| **Settings** | Theme selection, photo slideshow interval; `s` opens **Servers**, `d` opens **Device Sessions**, `l` signs out |
 | **Stats** | Read-only server statistics screen — admin accounts only: the palette gates it behind the same `is_admin` check as **Admin**, since the data comes from the server's admin stats API. Playback totals and storage snapshot sums render in the shared chrome with humanized byte counts; a failed fetch shows its reason in the frame with `r` to retry. The live metrics HUD is separate, toggled by the palette's Show/Hide metrics actions |
 | **Server Setup** | The first-run server-URL form — `Enter` connects, `Esc` quits |
 | **Login** | Sign-in form — `Tab` moves fields, `Enter` signs in, `s` opens **Register**, `Esc` quits |
@@ -768,6 +769,7 @@ without moving it, and a screen's own keys are consolidated under
 | **Shared With Me** | Incoming federation share offers (`GET /api/v1/me/federation/library-shares/incoming`) — `↑`/`↓` (or `j`/`k`) move the cursor, `a` accepts and `r` rejects the selected offer (each answer toasts and re-reads the list from the hub), `q`/`Q`/`Esc` goes back |
 | **Invite Links** | Hub invite links — lists the links you created with permission/usage counters (`↑↓` cursor); `c` mints one for the hub's single registered server (a hub with zero or several registered servers stops with a clear message — mint those from the web portal), `r` revokes the selected link; the plaintext token/URL appears only in the create response |
 | **Federation Shares** | Outgoing federation shares (`GET /api/v1/me/federation/library-shares/outgoing`) — libraries your hub has shared to peers, listed with peer, permission and status; `↑`/`↓` (or `j`/`k`) move the cursor, `r` revokes the selected share (the hub deletes it, then the list re-reads), `q`/`Q`/`Esc` goes back |
+| **Device Sessions** | Sign-in device sessions (`GET /api/v1/auth/sessions`) — devices holding an active session on your account, with the server's own `current` mark shown as "(this device)"; `↑`/`↓` (or `j`/`k`) move the cursor, `r` revokes the selected session (type the word `revoke` to confirm; the revocation DELETEs `/api/v1/auth/sessions/{id}` on the server, then the list re-reads), `q`/`Q`/`Esc` goes back; opened from the palette or Settings |
 
 ## Troubleshooting
 

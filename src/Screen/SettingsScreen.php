@@ -13,6 +13,7 @@ use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Config\Config;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\NavigateBackMsg;
+use Phlix\Console\Msg\OpenDeviceSessionsMsg;
 use Phlix\Console\Msg\OpenServersMsg;
 use Phlix\Console\Msg\PlaybackPrefsLoadedMsg;
 use Phlix\Console\Msg\RequestLogoutMsg;
@@ -241,6 +242,16 @@ final class SettingsScreen implements Model, Themed, HostsTextInput
             && !$this->isEditingText()
         ) {
             return [$this, Cmd::send(new OpenServersMsg())];
+        }
+
+        // 'D'/'d' → open the sign-in devices screen [phlix-console-once-025]
+        // (same intercept-before-form law, same text-editing exemption).
+        if (
+            $msg instanceof KeyMsg && $msg->type === KeyType::Char && !$msg->ctrl && !$msg->alt
+            && ($msg->rune === 'd' || $msg->rune === 'D')
+            && !$this->isEditingText()
+        ) {
+            return [$this, Cmd::send(new OpenDeviceSessionsMsg())];
         }
 
         /** @var array{0: Form, 1: ?\Closure} $result sugar-forms' Form::update inherits Model's loose `:array` return, so narrow it. */

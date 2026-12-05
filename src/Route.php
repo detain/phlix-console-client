@@ -78,6 +78,7 @@ enum Route
     case SharedWithMe;
     case InviteLinks;
     case FederationShares;
+    case DeviceSessions;
     case Playlists;
     case Collections;
     case PlaylistDetail;

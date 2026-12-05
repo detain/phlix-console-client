@@ -127,7 +127,11 @@ final class ServerRouteManifestGateTest extends TestCase
         // touched no line of the file). Rotated here because the identity
         // assert cannot pass a stale entry; disclosure-only — no ApiClient
         // behavior change rides in this commit. Measured red, rotated.
-        'src/Api/ApiClient.php' => 69,
+        // [S-console-once-18]: 69 → 71 — authSessions() and revokeAuthSession()
+        // added the GET /api/v1/auth/sessions and DELETE /api/v1/auth/sessions/{id}
+        // anchor sites (the sign-in device rails). Measured red, tuple-exact
+        // against the manifest fixture, rotated.
+        'src/Api/ApiClient.php' => 71,
         'src/Api/Hub/HubClient.php' => 9,
         'src/Screen/RecommendationsScreen.php' => 1,
     ];
@@ -227,7 +231,10 @@ final class ServerRouteManifestGateTest extends TestCase
         // without rotating this pin (same pre-existing stale entry as the
         // anchor block above; this lane touched no line of the file).
         // Measured red, rotated; disclosure-only.
-        'src/Api/ApiClient.php' => 70,
+        // [S-console-once-18]: 70 → 72 — the two device-session rails' path
+        // literals (sessions list + the DELETE prefix) entered the sweep.
+        // Measured red, rotated.
+        'src/Api/ApiClient.php' => 72,
         'src/Api/Cast/CastBackend.php' => 4,
         // CU-005: 3 → 2 — the fabricated '/api/v1/me/shares' SHARES const left
         // the file with the shared-with-me rail's move to the federation
@@ -262,7 +269,10 @@ final class ServerRouteManifestGateTest extends TestCase
     // five compared rails: media match/apply POST, alternate-posters GET,
     // poster PUT, and the trakt and lastfm disconnect POSTs (the
     // setAlternatePoster alias never sent on its own). Measured red, rotated.
-    private const TOTAL_COMPARED = 221;
+    // [S-console-once-18]: 221 → 223 — the GET /api/v1/auth/sessions and
+    // DELETE /api/v1/auth/sessions/{id} rails joined the compared set; both
+    // are tuple-exact against the vendored manifest. Measured red, rotated.
+    private const TOTAL_COMPARED = 223;
 
     // ── manifest integrity ─────────────────────────────────────────────
 
