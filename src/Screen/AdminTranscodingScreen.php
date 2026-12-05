@@ -49,7 +49,6 @@ final class AdminTranscodingScreen implements Breadcrumbed, Themed
     use TranslatesAuthErrors;
     use BusyRotationStates;
 
-    private const LOAD_FAILED = 'Could not load the transcoding settings.';
     private const HINT = '↑↓  select      e/⏎  edit tone-mapping      r  refresh      q/Esc  back';
     private const EDIT_HINT = '⏎  save      Esc  cancel';
     private const TONE_MAPPING_SECTION = 0;
@@ -96,7 +95,7 @@ final class AdminTranscodingScreen implements Breadcrumbed, Themed
 
                     return new TranscodingLoadedMsg($accel, $tone);
                 },
-                static fn (\Throwable $e): Msg => self::expiredOr($e, new TranscodingFailedMsg(self::LOAD_FAILED)),
+                static fn (\Throwable $e): Msg => self::expiredOr($e, new TranscodingFailedMsg(Lang::t('admin.transcoding.load_failed'))),
             );
         });
     }
@@ -135,7 +134,7 @@ final class AdminTranscodingScreen implements Breadcrumbed, Themed
     {
         if ($this->editForm !== null) {
             return Chrome::frame(
-                'Admin · Transcoding · Edit',
+                Lang::t('admin.transcoding.title_edit'),
                 $this->editBody(),
                 self::EDIT_HINT,
                 $this->cols,
@@ -146,7 +145,7 @@ final class AdminTranscodingScreen implements Breadcrumbed, Themed
         }
 
         return Chrome::frame(
-            'Admin · Transcoding',
+            Lang::t('admin.transcoding.title'),
             $this->body(),
             self::HINT . Table::positionIndicator($this->loaded ? 2 : 0, $this->selected),
             $this->cols,
@@ -233,7 +232,7 @@ final class AdminTranscodingScreen implements Breadcrumbed, Themed
     {
         $mode = $form->getString('tone_mapping_mode');
         $preferHdrRaw = $form->getString('prefer_hdr_output');
-        $preferHdr = $preferHdrRaw === 'Yes';
+        $preferHdr = $preferHdrRaw === Lang::t('admin.chrome.yes');
 
         return [
             $this->closeEdit()->working(),
@@ -245,13 +244,13 @@ final class AdminTranscodingScreen implements Breadcrumbed, Themed
     {
         return Form::new(
             Select::new('tone_mapping_mode')
-                ->withTitle('Tone Mapping Mode')
+                ->withTitle(Lang::t('admin.transcoding.field_mode'))
                 ->withOptions('none', 'zscale', 'libplacebo')
                 ->withSelected($settings->toneMappingMode),
             Select::new('prefer_hdr_output')
-                ->withTitle('Prefer HDR Output')
-                ->withOptions('No', 'Yes')
-                ->withSelected($settings->preferHdrOutput ? 'Yes' : 'No'),
+                ->withTitle(Lang::t('admin.transcoding.field_prefer_hdr'))
+                ->withOptions(Lang::t('admin.chrome.no'), Lang::t('admin.chrome.yes'))
+                ->withSelected($settings->preferHdrOutput ? Lang::t('admin.chrome.yes') : Lang::t('admin.chrome.no')),
         );
     }
 
@@ -268,7 +267,7 @@ final class AdminTranscodingScreen implements Breadcrumbed, Themed
     {
         return Cmd::promise(static fn () => $mutation()->then(
             static function (ToneMappingSettings $s): Msg {
-                return new TranscodingActionDoneMsg('Tone-mapping settings updated');
+                return new TranscodingActionDoneMsg(Lang::t('admin.transcoding.toast_updated'));
             },
             static fn (\Throwable $e): Msg => self::expiredOr(
                 $e,
@@ -361,10 +360,10 @@ final class AdminTranscodingScreen implements Breadcrumbed, Themed
     private function body(): string
     {
         if (!$this->loaded && $this->error === null) {
-            return "\n  Loading transcoding settings…";
+            return "\n  " . Lang::t('admin.transcoding.loading');
         }
         if ($this->error !== null) {
-            return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  Press r to retry.";
+            return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  " . Lang::t('admin.chrome.retry_hint');
         }
 
         $sections = [];
@@ -372,9 +371,9 @@ final class AdminTranscodingScreen implements Breadcrumbed, Themed
         // Tone-mapping section
         $tm = $this->toneMapping;
         $sections[] = [
-            'Tone Mapping',
+            Lang::t('admin.transcoding.section_tone_mapping'),
             $tm !== null
-                ? "Mode: {$tm->toneMappingMode}  |  Prefer HDR: " . ($tm->preferHdrOutput ? 'Yes' : 'No')
+                ? Lang::t('admin.transcoding.label_mode') . $tm->toneMappingMode . Lang::t('admin.transcoding.label_prefer_hdr') . ($tm->preferHdrOutput ? Lang::t('admin.chrome.yes') : Lang::t('admin.chrome.no'))
                 : '—',
         ];
 
@@ -382,9 +381,9 @@ final class AdminTranscodingScreen implements Breadcrumbed, Themed
         $acc = $this->accelerators;
         $accelLines = [];
         if ($acc !== null) {
-            $accelLines[] = "FFmpeg: {$acc->ffmpegVersion}";
+            $accelLines[] = Lang::t('admin.transcoding.label_ffmpeg') . $acc->ffmpegVersion;
             if ($acc->preferredAccelerator !== null) {
-                $accelLines[] = "Preferred: {$acc->preferredAccelerator}";
+                $accelLines[] = Lang::t('admin.transcoding.label_preferred') . $acc->preferredAccelerator;
             }
             foreach ($acc->accelerators as $a) {
                 $hw = $a->isHardware ? 'HW' : 'SW';
@@ -394,11 +393,11 @@ final class AdminTranscodingScreen implements Breadcrumbed, Themed
         } else {
             $accelLines[] = '—';
         }
-        $sections[] = ['Hardware Accelerators', implode("\n" . str_repeat(' ', 24), $accelLines)];
+        $sections[] = [Lang::t('admin.transcoding.section_accelerators'), implode("\n" . str_repeat(' ', 24), $accelLines)];
 
         return "\n" . Table::render([
-            ['title' => 'Panel', 'width' => 22],
-            ['title' => 'Value', 'width' => 0],
+            ['title' => Lang::t('admin.transcoding.col_panel'), 'width' => 22],
+            ['title' => Lang::t('admin.transcoding.col_value'), 'width' => 0],
         ], $sections, $this->selected, $this->cols - 4, $this->viewportRows()) . "\n\n" . $this->statusLine();
     }
 
@@ -414,12 +413,12 @@ final class AdminTranscodingScreen implements Breadcrumbed, Themed
     private function statusLine(): string
     {
         if ($this->busy) {
-            return '  Working…';
+            return '  ' . Lang::t('admin.chrome.working');
         }
 
         return $this->selected === self::TONE_MAPPING_SECTION
-            ? '  Select tone-mapping and press e to edit.'
-            : '  Hardware accelerator info is read-only.';
+            ? Lang::t('admin.transcoding.hint_edit_tone')
+            : Lang::t('admin.transcoding.hint_accel_readonly');
     }
 
     private function viewportRows(): int
@@ -431,7 +430,7 @@ final class AdminTranscodingScreen implements Breadcrumbed, Themed
 
     public function crumbLabel(): string
     {
-        return 'Transcoding';
+        return Lang::t('adminmenu.transcoding');
     }
 
     public function withCrumbs(array $trail): static

@@ -65,7 +65,6 @@ final class AdminPluginCatalogScreen implements Breadcrumbed, Themed, HostsTextI
     use ResizesTo;
     use TranslatesAuthErrors;
 
-    private const LOAD_FAILED = 'Could not load the plugin catalog.';
     private const HINT = '↑↓  select      ⏎/i  install      a  add source      x  remove source      r  refresh      q/Esc  back';
     private const ADD_HINT = '⏎  add      Esc  cancel';
 
@@ -114,7 +113,7 @@ final class AdminPluginCatalogScreen implements Breadcrumbed, Themed, HostsTextI
     {
         return Cmd::promise(fn () => $this->admin->pluginCatalog()->then(
             static fn (PluginCatalogResult $result): Msg => new AdminPluginCatalogLoadedMsg($result),
-            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminPluginCatalogFailedMsg(self::LOAD_FAILED)),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminPluginCatalogFailedMsg(Lang::t('admin.plugin_catalog.load_failed'))),
         ));
     }
 
@@ -179,10 +178,10 @@ final class AdminPluginCatalogScreen implements Breadcrumbed, Themed, HostsTextI
     public function view(): string
     {
         if ($this->sourceForm !== null) {
-            return Chrome::frame('Admin · Plugins · Catalog · Add source', $this->addBody($this->sourceForm), self::ADD_HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+            return Chrome::frame(Lang::t('admin.plugin_catalog.title_add'), $this->addBody($this->sourceForm), self::ADD_HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
-        return Chrome::frame('Admin · Plugins · Catalog', $this->body(), self::HINT . Table::positionIndicator(count($this->result->flatPlugins()), $this->selected), $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame(Lang::t('admin.plugin_catalog.title'), $this->body(), self::HINT . Table::positionIndicator(count($this->result->flatPlugins()), $this->selected), $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     // ---- input ---------------------------------------------------------
@@ -255,7 +254,7 @@ final class AdminPluginCatalogScreen implements Breadcrumbed, Themed, HostsTextI
             return [$this, null];
         }
         if ($entry->installed) {
-            return [$this, Cmd::send(ShowToastMsg::info("'{$entry->displayTitle()}' is already installed."))];
+            return [$this, Cmd::send(ShowToastMsg::info(Lang::t('admin.plugin_catalog.already_installed', ['name' => $entry->displayTitle()])))];
         }
 
         return [$this->armInstall($entry), null];
@@ -283,7 +282,7 @@ final class AdminPluginCatalogScreen implements Breadcrumbed, Themed, HostsTextI
         if ($msg->type === KeyType::Char && $msg->rune === 'y') {
             return [$this->working(), $this->actionCmd(
                 fn (): PromiseInterface => $this->admin->installPlugin($entry->repo),
-                "Installing '{$entry->displayTitle()}'",
+                Lang::t('admin.plugin_catalog.installing', ['name' => $entry->displayTitle()]),
             )];
         }
         if ($msg->type === KeyType::Escape || ($msg->type === KeyType::Char && $msg->rune === 'n')) {
@@ -299,7 +298,7 @@ final class AdminPluginCatalogScreen implements Breadcrumbed, Themed, HostsTextI
         if ($msg->type === KeyType::Char && $msg->rune === 'y') {
             return [$this->working(), $this->actionCmd(
                 fn (): PromiseInterface => $this->admin->removeCatalogSource($source),
-                "Removed source {$source}",
+                Lang::t('admin.plugin_catalog.removed_source', ['source' => $source]),
             )];
         }
         if ($msg->type === KeyType::Escape || ($msg->type === KeyType::Char && $msg->rune === 'n')) {
@@ -334,12 +333,12 @@ final class AdminPluginCatalogScreen implements Breadcrumbed, Themed, HostsTextI
             if ($url === '') {
                 $fresh = self::buildAddSourceForm();
 
-                return [$this->withSourceForm($fresh), Cmd::batch(Cmd::send(ShowToastMsg::error('Enter a catalog source URL.')), $fresh->init())];
+                return [$this->withSourceForm($fresh), Cmd::batch(Cmd::send(ShowToastMsg::error(Lang::t('admin.plugin_catalog.need_source_url'))), $fresh->init())];
             }
 
             return [$this->closeAddSource()->working(), $this->actionCmd(
                 fn (): PromiseInterface => $this->admin->addCatalogSource($url),
-                "Added source {$url}",
+                Lang::t('admin.plugin_catalog.added_source', ['url' => $url]),
             )];
         }
 
@@ -350,7 +349,7 @@ final class AdminPluginCatalogScreen implements Breadcrumbed, Themed, HostsTextI
     {
         return Form::new(
             Input::new('url')
-                ->withTitle('Catalog source URL')
+                ->withTitle(Lang::t('admin.plugin_catalog.field_source_url'))
                 ->withPlaceholder('https://example.com/catalog.json')
                 ->required(),
         );
@@ -496,15 +495,15 @@ final class AdminPluginCatalogScreen implements Breadcrumbed, Themed, HostsTextI
     private function body(): string
     {
         if (!$this->loaded && $this->error === null) {
-            return "\n  Loading catalog…";
+            return "\n  " . Lang::t('admin.plugin_catalog.loading');
         }
         if ($this->error !== null) {
-            return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  Press r to retry.";
+            return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  " . Lang::t('admin.chrome.retry_hint');
         }
 
         $plugins = $this->result->flatPlugins();
         if ($plugins === []) {
-            return "\n" . $this->headerLine($this->result) . "\n\n  No catalog entries.\n\n" . $this->statusLine();
+            return "\n" . $this->headerLine($this->result) . "\n\n  " . Lang::t('admin.plugin_catalog.empty') . "\n\n" . $this->statusLine();
         }
 
         $rows = [];
@@ -519,11 +518,11 @@ final class AdminPluginCatalogScreen implements Breadcrumbed, Themed, HostsTextI
         }
 
         $table = Table::render([
-            ['title' => 'Title', 'width' => 0],
-            ['title' => 'Type', 'width' => 12],
-            ['title' => 'Author', 'width' => 18],
-            ['title' => 'Installed', 'width' => 10, 'align' => 'right'],
-            ['title' => 'Enabled', 'width' => 9, 'align' => 'right'],
+            ['title' => Lang::t('admin.plugin_catalog.col_title'), 'width' => 0],
+            ['title' => Lang::t('admin.plugin_catalog.col_type'), 'width' => 12],
+            ['title' => Lang::t('admin.plugin_catalog.col_author'), 'width' => 18],
+            ['title' => Lang::t('admin.plugin_catalog.col_installed'), 'width' => 10, 'align' => 'right'],
+            ['title' => Lang::t('admin.plugin_catalog.col_enabled'), 'width' => 9, 'align' => 'right'],
         ], $rows, $this->selected, $this->cols - 4, $this->viewportRows());
 
         return "\n" . $this->headerLine($this->result) . "\n" . $table . "\n\n" . $this->statusLine();
@@ -533,7 +532,7 @@ final class AdminPluginCatalogScreen implements Breadcrumbed, Themed, HostsTextI
     private function headerLine(PluginCatalogResult $result): string
     {
         $sources = $result->sources === [] ? '(none)' : implode(', ', $result->sources);
-        $line = '  Sources: ' . $sources;
+        $line = Lang::t('admin.plugin_catalog.label_sources') . $sources;
         if ($result->errors !== []) {
             $line .= "\n  ! " . implode("\n  ! ", $result->errors);
         }
@@ -549,24 +548,24 @@ final class AdminPluginCatalogScreen implements Breadcrumbed, Themed, HostsTextI
     {
         $install = $this->pendingInstall;
         if ($install !== null) {
-            return "  Install '{$install->displayTitle()}' from {$install->repo}? (y/n)";
+            return Lang::t('admin.plugin_catalog.confirm_install', ['name' => $install->displayTitle(), 'repo' => $install->repo]);
         }
         $remove = $this->pendingRemoveSource;
         if ($remove !== null) {
             // Removing a source keeps installed plugins [review
             // phlix-console-admin-020]: the sentence says so.
-            return "  Remove catalog source {$remove}? Installed plugins stay; updates stop. (y/n)";
+            return Lang::t('admin.plugin_catalog.confirm_remove_source', ['source' => $remove]);
         }
         if ($this->busy) {
-            return '  Working…';
+            return '  ' . Lang::t('admin.chrome.working');
         }
 
-        return '  select an entry and press ⏎ to install, a to add a source.';
+        return Lang::t('admin.plugin_catalog.hint_footer');
     }
 
     private function addBody(Form $form): string
     {
-        $lines = ['Add a plugin catalog source (an https:// catalog manifest URL).', ''];
+        $lines = [Lang::t('admin.plugin_catalog.add_source_intro'), ''];
 
         return implode("\n", $lines) . $form->view();
     }
@@ -619,7 +618,7 @@ final class AdminPluginCatalogScreen implements Breadcrumbed, Themed, HostsTextI
 
     public function crumbLabel(): string
     {
-        return 'Catalog';
+        return Lang::t('admin.plugin_catalog.crumb');
     }
 
     public function withCrumbs(array $trail): static

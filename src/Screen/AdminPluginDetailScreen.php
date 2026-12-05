@@ -71,7 +71,6 @@ final class AdminPluginDetailScreen implements Breadcrumbed, Themed, HostsTextIn
     use TranslatesAuthErrors;
     use BusyRotationStates;
 
-    private const LOAD_FAILED = 'Could not load the plugin.';
     private const HINT = '↑↓  select      e/⏎  edit      r  refresh      q/Esc  back';
     private const EDIT_HINT = '⏎  save      Esc  cancel';
     private const SECRET_MASK = '••••••';
@@ -108,7 +107,7 @@ final class AdminPluginDetailScreen implements Breadcrumbed, Themed, HostsTextIn
     {
         return Cmd::promise(fn () => $this->admin->pluginDetail($this->pluginName)->then(
             static fn (PluginDetail $detail): Msg => new AdminPluginDetailLoadedMsg($detail),
-            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminPluginDetailFailedMsg(self::LOAD_FAILED)),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminPluginDetailFailedMsg(Lang::t('admin.plugin_detail.load_failed'))),
         ));
     }
 
@@ -174,10 +173,10 @@ final class AdminPluginDetailScreen implements Breadcrumbed, Themed, HostsTextIn
     public function view(): string
     {
         if ($this->editForm !== null && $this->editing !== null) {
-            return Chrome::frame('Admin · Plugin · Edit', $this->editBody($this->editForm, $this->editing), self::EDIT_HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+            return Chrome::frame(Lang::t('admin.plugin_detail.title_edit'), $this->editBody($this->editForm, $this->editing), self::EDIT_HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
-        return Chrome::frame('Admin · Plugin', $this->body(), self::HINT . Table::positionIndicator(count($this->fields()), $this->selected), $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame(Lang::t('admin.plugin_detail.title'), $this->body(), self::HINT . Table::positionIndicator(count($this->fields()), $this->selected), $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     // ---- input ---------------------------------------------------------
@@ -321,20 +320,20 @@ final class AdminPluginDetailScreen implements Breadcrumbed, Themed, HostsTextIn
     private function coerceError(string $type): string
     {
         return match ($type) {
-            'int' => 'Enter a whole number.',
-            'float' => 'Enter a number.',
-            'json' => 'Enter a valid JSON array or object.',
-            default => 'Invalid value.',
+            'int' => Lang::t('admin.plugin_detail.err_int'),
+            'float' => Lang::t('admin.plugin_detail.err_float'),
+            'json' => Lang::t('admin.plugin_detail.err_json'),
+            default => Lang::t('admin.plugin_detail.err_invalid'),
         };
     }
 
     private static function buildEditForm(PluginSettingField $field, string $value): Form
     {
         $input = Input::new('value')
-            ->withTitle('New value')
+            ->withTitle(Lang::t('admin.plugin_detail.field_new_value'))
             ->withValue($value);
         if ($field->secret) {
-            $input = $input->withPlaceholder('leave blank to keep the current value');
+            $input = $input->withPlaceholder(Lang::t('admin.plugin_detail.placeholder_secret'));
         }
 
         return Form::new($input);
@@ -350,7 +349,7 @@ final class AdminPluginDetailScreen implements Breadcrumbed, Themed, HostsTextIn
      */
     private function onSaved(AdminPluginSettingSavedMsg $msg): array
     {
-        return [$this->withDetail($msg->detail), Cmd::send(ShowToastMsg::success('Setting updated'))];
+        return [$this->withDetail($msg->detail), Cmd::send(ShowToastMsg::success(Lang::t('admin.plugin_detail.setting_updated')))];
     }
 
     /** @return array{self, ?\Closure} */
@@ -446,15 +445,15 @@ final class AdminPluginDetailScreen implements Breadcrumbed, Themed, HostsTextIn
     private function body(): string
     {
         if (!$this->loaded && $this->error === null) {
-            return "\n  Loading plugin…";
+            return "\n  " . Lang::t('admin.plugin_detail.loading');
         }
         if ($this->error !== null) {
-            return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  Press r to retry.";
+            return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  " . Lang::t('admin.chrome.retry_hint');
         }
 
         $fields = $this->fields();
         if ($fields === []) {
-            return "\n" . $this->headerLine() . "\n\n  This plugin has no editable settings.\n\n" . $this->statusLine();
+            return "\n" . $this->headerLine() . "\n\n  " . Lang::t('admin.plugin_detail.empty') . "\n\n" . $this->statusLine();
         }
 
         $rows = [];
@@ -468,10 +467,10 @@ final class AdminPluginDetailScreen implements Breadcrumbed, Themed, HostsTextIn
         }
 
         $table = Table::render([
-            ['title' => 'Setting', 'width' => 0],
-            ['title' => 'Type', 'width' => 8],
-            ['title' => 'Value', 'width' => 28],
-            ['title' => 'Required', 'width' => 9, 'align' => 'right'],
+            ['title' => Lang::t('admin.plugin_detail.col_setting'), 'width' => 0],
+            ['title' => Lang::t('admin.plugin_detail.col_type'), 'width' => 8],
+            ['title' => Lang::t('admin.plugin_detail.col_value'), 'width' => 28],
+            ['title' => Lang::t('admin.plugin_detail.col_required'), 'width' => 9, 'align' => 'right'],
         ], $rows, $this->selected, $this->cols - 4, $this->viewportRows());
 
         return "\n" . $this->headerLine() . "\n" . $table . "\n\n" . $this->statusLine();
@@ -503,7 +502,7 @@ final class AdminPluginDetailScreen implements Breadcrumbed, Themed, HostsTextIn
         }
         $parts[] = $detail->enabled ? 'enabled' : 'disabled';
         if ($detail->installedAt !== null) {
-            $parts[] = 'installed ' . $detail->installedAt;
+            $parts[] = Lang::t('admin.plugin_detail.label_installed') . $detail->installedAt;
         }
 
         return '  ' . implode(' · ', $parts);
@@ -513,17 +512,17 @@ final class AdminPluginDetailScreen implements Breadcrumbed, Themed, HostsTextIn
     private function statusLine(): string
     {
         if ($this->busy) {
-            return '  Working…';
+            return '  ' . Lang::t('admin.chrome.working');
         }
 
-        return '  select a setting and press e to edit it.';
+        return Lang::t('admin.plugin_detail.hint_footer');
     }
 
     private function editBody(Form $form, PluginSettingField $field): string
     {
-        $lines = ["Editing '{$field->displayLabel()}' (type: {$field->type})."];
+        $lines = [Lang::t('admin.plugin_detail.editing_title', ['name' => $field->displayLabel(), 'type' => $field->type])];
         if ($field->secret) {
-            $lines[] = 'This is a secret — leave blank to keep the current value.';
+            $lines[] = Lang::t('admin.plugin_detail.secret_note');
         }
         if ($field->description !== '') {
             $lines[] = $field->description;
@@ -556,7 +555,7 @@ final class AdminPluginDetailScreen implements Breadcrumbed, Themed, HostsTextIn
 
     public function crumbLabel(): string
     {
-        return 'Plugin';
+        return Lang::t('admin.plugin_detail.crumb');
     }
 
     public function withCrumbs(array $trail): static

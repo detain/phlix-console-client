@@ -63,7 +63,6 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
     use HostsConfirmGate;
     use GateBusyStates;
 
-    private const LOAD_FAILED = 'Could not load the plugins.';
     private const HINT = 'e  enable/disable      D  detail/settings      C  catalog      x  uninstall      i  install URL      r  refresh      q/Esc  back';
     private const INSTALL_HINT = '⏎  install      Esc  cancel';
 
@@ -102,7 +101,7 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
         return Cmd::promise(fn () => $this->admin->plugins()->then(
             /** @param list<Plugin> $plugins */
             static fn (array $plugins): Msg => new AdminPluginsLoadedMsg($plugins),
-            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminPluginsFailedMsg(self::LOAD_FAILED)),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminPluginsFailedMsg(Lang::t('admin.plugins.load_failed'))),
         ));
     }
 
@@ -167,10 +166,10 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
     public function view(): string
     {
         if ($this->installForm !== null) {
-            return Chrome::frame('Admin · Plugins · Install', $this->installBody($this->installForm), self::INSTALL_HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+            return Chrome::frame(Lang::t('admin.plugins.title_install'), $this->installBody($this->installForm), self::INSTALL_HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
-        return Chrome::frame('Admin · Plugins', $this->body(), self::HINT . Table::positionIndicator(count($this->plugins), $this->selected), $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame(Lang::t('admin.plugins.title'), $this->body(), self::HINT . Table::positionIndicator(count($this->plugins), $this->selected), $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     // ---- input ---------------------------------------------------------
@@ -254,7 +253,7 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
 
         return [$this->working(), $this->actionCmd(
             fn (): PromiseInterface => $this->admin->uninstallPlugin($plugin->name),
-            "Plugin '{$plugin->name}' uninstalled",
+            Lang::t('admin.plugins.uninstalled', ['name' => $plugin->name]),
         )];
     }
 
@@ -286,7 +285,7 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
                 // Re-open a fresh input rather than installing an empty URL.
                 $fresh = self::buildInstallForm();
 
-                return [$this->withInstallForm($fresh), Cmd::batch(Cmd::send(ShowToastMsg::error('Enter a plugin URL.')), $fresh->init())];
+                return [$this->withInstallForm($fresh), Cmd::batch(Cmd::send(ShowToastMsg::error(Lang::t('admin.plugins.need_plugin_url'))), $fresh->init())];
             }
 
             if (!AdminPluginsClient::isSecureSourceUrl($url)) {
@@ -300,7 +299,7 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
 
             return [$this->closeInstall()->working(), $this->actionCmd(
                 fn (): PromiseInterface => $this->admin->installPlugin($url),
-                'Plugin installed',
+                Lang::t('admin.plugins.installed'),
             )];
         }
 
@@ -311,7 +310,7 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
     {
         return Form::new(
             Input::new('url')
-                ->withTitle('Plugin URL')
+                ->withTitle(Lang::t('admin.plugins.field_plugin_url'))
                 ->withPlaceholder('https://github.com/owner/repo')
                 ->required(),
         );
@@ -326,8 +325,8 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
             ? fn (): PromiseInterface => $this->admin->disablePlugin($plugin->name)
             : fn (): PromiseInterface => $this->admin->enablePlugin($plugin->name);
         $success = $plugin->enabled
-            ? "Plugin '{$plugin->name}' disabled"
-            : "Plugin '{$plugin->name}' enabled";
+            ? Lang::t('admin.plugins.disabled', ['name' => $plugin->name])
+            : Lang::t('admin.plugins.enabled', ['name' => $plugin->name]);
 
         return [$this->working(), $this->actionCmd($mutation, $success)];
     }
@@ -362,7 +361,7 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
         // removes the plugin's files and its database row server-side.
         $next->pending = ConfirmGate::yesNo(
             'uninstall',
-            "Uninstall plugin '{$plugin->name}'? The plugin files and its database entry are removed.",
+            Lang::t('admin.plugins.confirm_uninstall', ['name' => $plugin->name]),
             $plugin,
         );
 
@@ -409,13 +408,13 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
     private function body(): string
     {
         if (!$this->loaded && $this->error === null) {
-            return "\n  Loading plugins…";
+            return "\n  " . Lang::t('admin.plugins.loading');
         }
         if ($this->error !== null) {
-            return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  Press r to retry.";
+            return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  " . Lang::t('admin.chrome.retry_hint');
         }
         if ($this->plugins === []) {
-            return "\n  No plugins installed.\n\n" . $this->statusLine();
+            return "\n  " . Lang::t('admin.plugins.empty') . "\n\n" . $this->statusLine();
         }
 
         $rows = [];
@@ -430,11 +429,11 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
         }
 
         $table = Table::render([
-            ['title' => 'Name', 'width' => 0],
-            ['title' => 'Version', 'width' => 14],
-            ['title' => 'Type', 'width' => 14],
-            ['title' => 'Enabled', 'width' => 9, 'align' => 'right'],
-            ['title' => 'Signed', 'width' => 8, 'align' => 'right'],
+            ['title' => Lang::t('admin.plugins.col_name'), 'width' => 0],
+            ['title' => Lang::t('admin.plugins.col_version'), 'width' => 14],
+            ['title' => Lang::t('admin.plugins.col_type'), 'width' => 14],
+            ['title' => Lang::t('admin.plugins.col_enabled'), 'width' => 9, 'align' => 'right'],
+            ['title' => Lang::t('admin.plugins.col_signed'), 'width' => 8, 'align' => 'right'],
         ], $rows, $this->selected, $this->cols - 4, $this->viewportRows());
 
         return "\n" . $this->headerLine() . "\n" . $table . "\n\n" . $this->statusLine();
@@ -443,14 +442,14 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
     /** The header: the installed-plugin count. */
     private function headerLine(): string
     {
-        return '  Installed: ' . $this->countLabel();
+        return Lang::t('admin.plugins.label_installed') . $this->countLabel();
     }
 
     private function countLabel(): string
     {
         $count = count($this->plugins);
 
-        return $count === 1 ? '1 plugin' : "{$count} plugins";
+        return $count === 1 ? Lang::t('admin.plugins.count_one') : Lang::t('admin.plugins.count_many', ['count' => $count]);
     }
 
     /**
@@ -463,15 +462,15 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
             return '  ' . $this->pending->prompt();
         }
         if ($this->busy) {
-            return '  Working…';
+            return '  ' . Lang::t('admin.chrome.working');
         }
 
-        return '  select a plugin and press an action key, or i to install from a URL.';
+        return Lang::t('admin.plugins.hint_footer');
     }
 
     private function installBody(Form $form): string
     {
-        $lines = ['Install a plugin from an https:// archive or repository URL.', ''];
+        $lines = [Lang::t('admin.plugins.install_intro'), ''];
 
         return implode("\n", $lines) . $form->view();
     }
@@ -493,7 +492,7 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
 
     public function crumbLabel(): string
     {
-        return 'Plugins';
+        return Lang::t('adminmenu.plugins');
     }
 
     public function withCrumbs(array $trail): static

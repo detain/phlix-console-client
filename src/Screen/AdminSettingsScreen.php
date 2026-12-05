@@ -75,7 +75,6 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput,
     use TranslatesAuthErrors;
     use BusyRotationStates;
 
-    private const LOAD_FAILED = 'Could not load the settings.';
     private const HINT = '↑↓  select      e/⏎  edit      r  refresh      q/Esc  back';
     private const EDIT_HINT = '⏎  save      Esc  cancel';
 
@@ -111,7 +110,7 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput,
     {
         return Cmd::promise(fn () => $this->admin->serverSettings()->then(
             static fn (ServerSettings $settings): Msg => new AdminSettingsLoadedMsg($settings),
-            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminSettingsFailedMsg(self::LOAD_FAILED)),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminSettingsFailedMsg(Lang::t('admin.settings.load_failed'))),
         ));
     }
 
@@ -126,7 +125,7 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput,
     private function actionCmd(\Closure $mutation): \Closure
     {
         return Cmd::promise(static fn () => $mutation()->then(
-            static fn (string $message): Msg => new AdminSettingActionDoneMsg($message === '' ? 'Settings updated' : $message),
+            static fn (string $message): Msg => new AdminSettingActionDoneMsg($message === '' ? Lang::t('admin.settings.updated') : $message),
             static fn (\Throwable $e): Msg => self::expiredOr(
                 $e,
                 new AdminSettingActionFailedMsg(ExceptionSentences::sentence($e, 'admin-settings-screen'))),
@@ -177,10 +176,10 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput,
     public function view(): string
     {
         if ($this->editForm !== null && $this->editing !== null) {
-            return Chrome::frame('Admin · Server Settings · Edit', $this->editBody($this->editForm, $this->editing), self::EDIT_HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+            return Chrome::frame(Lang::t('admin.settings.title_edit'), $this->editBody($this->editForm, $this->editing), self::EDIT_HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
-        return Chrome::frame('Admin · Server Settings', $this->body(), self::HINT . Table::positionIndicator(count($this->settings), $this->selected), $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame(Lang::t('admin.settings.title'), $this->body(), self::HINT . Table::positionIndicator(count($this->settings), $this->selected), $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     // ---- input ---------------------------------------------------------
@@ -315,10 +314,10 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput,
     private function coerceError(string $type): string
     {
         return match ($type) {
-            'int' => 'Enter a whole number.',
-            'float' => 'Enter a number.',
-            'json' => 'Enter a valid JSON array or object.',
-            default => 'Invalid value.',
+            'int' => Lang::t('admin.settings.err_int'),
+            'float' => Lang::t('admin.settings.err_float'),
+            'json' => Lang::t('admin.settings.err_json'),
+            default => Lang::t('admin.settings.err_invalid'),
         };
     }
 
@@ -326,7 +325,7 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput,
     {
         return Form::new(
             Input::new('value')
-                ->withTitle('New value')
+                ->withTitle(Lang::t('admin.settings.field_new_value'))
                 ->withValue($value),
         );
     }
@@ -442,7 +441,7 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput,
         if ($this->isLoading()) {
             // Shimmer skeleton while the first fetch is outstanding, like the
             // sibling admin surfaces [review phlix-console-admin-052].
-            return "\n\n  Loading settings…\n\n" . Skeleton::bars(
+            return "\n\n  " . Lang::t('admin.settings.loading') . "\n\n" . Skeleton::bars(
                 $this->cols - 4,
                 max(1, Chrome::bodyHeight($this->rows) - 4),
                 $this->shimmerPhase(),
@@ -450,10 +449,10 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput,
             );
         }
         if ($this->error !== null) {
-            return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  Press r to retry.";
+            return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  " . Lang::t('admin.chrome.retry_hint');
         }
         if ($this->settings === []) {
-            return "\n  No settings.\n\n" . $this->statusLine();
+            return "\n  " . Lang::t('admin.settings.empty') . "\n\n" . $this->statusLine();
         }
 
         $rows = [];
@@ -470,10 +469,10 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput,
         }
 
         $table = Table::render([
-            ['title' => 'Key', 'width' => 0],
-            ['title' => 'Value', 'width' => 28],
-            ['title' => 'Type', 'width' => 8],
-            ['title' => 'Override', 'width' => 9, 'align' => 'right'],
+            ['title' => Lang::t('admin.settings.col_key'), 'width' => 0],
+            ['title' => Lang::t('admin.settings.col_value'), 'width' => 28],
+            ['title' => Lang::t('admin.settings.col_type'), 'width' => 8],
+            ['title' => Lang::t('admin.settings.col_override'), 'width' => 9, 'align' => 'right'],
         ], $rows, $this->selected, $this->cols - 4, $this->viewportRows());
 
         return "\n" . $table . "\n\n" . $this->statusLine();
@@ -483,16 +482,16 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput,
     private function statusLine(): string
     {
         if ($this->busy) {
-            return '  Working…';
+            return '  ' . Lang::t('admin.chrome.working');
         }
 
-        return '  select a setting and press e to edit it.';
+        return Lang::t('admin.settings.hint_footer');
     }
 
     private function editBody(Form $form, ServerSetting $setting): string
     {
         $lines = [
-            "Editing '{$setting->key}' (type: {$setting->type}).",
+            Lang::t('admin.settings.editing_title', ['key' => $setting->key, 'type' => $setting->type]),
             '',
         ];
 
@@ -516,7 +515,7 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput,
 
     public function crumbLabel(): string
     {
-        return 'Settings';
+        return Lang::t('admin.settings.crumb');
     }
 
     public function withCrumbs(array $trail): static

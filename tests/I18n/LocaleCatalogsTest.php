@@ -91,6 +91,11 @@ final class LocaleCatalogsTest extends TestCase
             // English (el error; same class as es 'Error'); the libraries row-
             // error label rides with its {error} parameter (S-admin-31c 2026-12).
             'admin.libraries.row_error',
+            // [S-admin-31cb] admin-fleet wave identities (measured): international tooling words
+            // (Plugin/Plugins/Webhooks/Log(s)), spelling-identical Romance/Germanic
+            // cognates (Type/Version/Name/Media/Status/Panel/item), the FFmpeg brand
+            // prefix and the wire event-token placeholder, mirrored byte-for-byte.
+            'admin.plugin_detail.crumb', 'admin.plugin_detail.title', 'admin.plugins.count_many', 'admin.plugins.count_one', 'admin.plugins.title', 'admin.transcoding.col_panel', 'admin.transcoding.label_ffmpeg', 'admin.webhooks.placeholder_events', 'admin.webhooks.title',
         ],
         'fr' => [
             'adminmenu.dlna', 'adminmenu.webhooks',
@@ -146,6 +151,11 @@ final class LocaleCatalogsTest extends TestCase
             // (S-admin-31c 2026-12).
             'admin.remote_access.label_port',
             'admin.remote_access.col_port', 'admin.libraries.col_type',
+            // [S-admin-31cb] admin-fleet wave identities (measured): international tooling words
+            // (Plugin/Plugins/Webhooks/Log(s)), spelling-identical Romance/Germanic
+            // cognates (Type/Version/Name/Media/Status/Panel/item), the FFmpeg brand
+            // prefix and the wire event-token placeholder, mirrored byte-for-byte.
+            'admin.duplicates.col_type', 'admin.plugin_catalog.col_type', 'admin.plugin_detail.col_type', 'admin.plugin_detail.crumb', 'admin.plugin_detail.title', 'admin.plugins.col_type', 'admin.plugins.col_version', 'admin.plugins.count_many', 'admin.plugins.count_one', 'admin.plugins.title', 'admin.settings.col_type', 'admin.webhooks.placeholder_events', 'admin.webhooks.title',
         ],
         'de' => [
             'adminmenu.dashboard', 'adminmenu.plugins', 'adminmenu.dlna', 'adminmenu.webhooks',
@@ -203,6 +213,11 @@ final class LocaleCatalogsTest extends TestCase
             'admin.remote_access.col_hostname', 'admin.remote_access.col_port',
             'admin.libraries.col_name', 'admin.libraries.col_status',
             'admin.user_profiles.field_name',
+            // [S-admin-31cb] admin-fleet wave identities (measured): international tooling words
+            // (Plugin/Plugins/Webhooks/Log(s)), spelling-identical Romance/Germanic
+            // cognates (Type/Version/Name/Media/Status/Panel/item), the FFmpeg brand
+            // prefix and the wire event-token placeholder, mirrored byte-for-byte.
+            'admin.plugin_detail.crumb', 'admin.plugin_detail.title', 'admin.plugins.col_name', 'admin.plugins.col_version', 'admin.plugins.title', 'admin.transcoding.col_panel', 'admin.transcoding.label_ffmpeg', 'admin.watch_history.col_status', 'admin.webhooks.placeholder_events', 'admin.webhooks.title',
         ],
         'it' => [
             'adminmenu.dashboard', 'adminmenu.backup', 'adminmenu.dlna',
@@ -246,6 +261,11 @@ final class LocaleCatalogsTest extends TestCase
             // 2026-12).
             'admin.remote_access.label_hostname',
             'admin.remote_access.col_hostname', 'admin.backup.title',
+            // [S-admin-31cb] admin-fleet wave identities (measured): international tooling words
+            // (Plugin/Plugins/Webhooks/Log(s)), spelling-identical Romance/Germanic
+            // cognates (Type/Version/Name/Media/Status/Panel/item), the FFmpeg brand
+            // prefix and the wire event-token placeholder, mirrored byte-for-byte.
+            'admin.plugin_detail.crumb', 'admin.plugin_detail.title', 'admin.plugins.count_one', 'admin.transcoding.label_ffmpeg', 'admin.watch_history.col_media', 'admin.webhooks.placeholder_events',
         ],
         'pt-br' => [
             'adminmenu.plugins', 'adminmenu.logs', 'adminmenu.backup', 'adminmenu.dlna', 'adminmenu.webhooks',
@@ -279,6 +299,11 @@ final class LocaleCatalogsTest extends TestCase
             // scan-status table header; mirrors en byte-for-byte (S-admin-31c
             // 2026-12).
             'admin.libraries.col_status',
+            // [S-admin-31cb] admin-fleet wave identities (measured): international tooling words
+            // (Plugin/Plugins/Webhooks/Log(s)), spelling-identical Romance/Germanic
+            // cognates (Type/Version/Name/Media/Status/Panel/item), the FFmpeg brand
+            // prefix and the wire event-token placeholder, mirrored byte-for-byte.
+            'admin.duplicates.items_one', 'admin.logs.title', 'admin.plugin_detail.crumb', 'admin.plugin_detail.title', 'admin.plugins.count_many', 'admin.plugins.count_one', 'admin.plugins.title', 'admin.transcoding.label_ffmpeg', 'admin.watch_history.col_status', 'admin.webhooks.placeholder_events', 'admin.webhooks.title',
         ],
         'ja' => ['photo_viewer.exif_header', 'player.hint_sleep',
             // 'SyncPlay:' — product brand prefix carried verbatim into the
@@ -290,6 +315,11 @@ final class LocaleCatalogsTest extends TestCase
             // '{brand}' pass-through — the product brand rides in as a
             // parameter, never baked prose (S-shell-20 · shell-052).
             'syncplay.modal_title',
+            // [S-admin-31cb] admin-fleet wave identities (measured): international tooling words
+            // (Plugin/Plugins/Webhooks/Log(s)), spelling-identical Romance/Germanic
+            // cognates (Type/Version/Name/Media/Status/Panel/item), the FFmpeg brand
+            // prefix and the wire event-token placeholder, mirrored byte-for-byte.
+            'admin.transcoding.label_ffmpeg', 'admin.webhooks.placeholder_events',
         ],
     ];
 
@@ -513,6 +543,11 @@ final class LocaleCatalogsTest extends TestCase
         // kana of its own (S-shell-20 · shell-052; same class as
         // player.syncplay_error).
         'syncplay.modal_title',
+        // 'FFmpeg: ' — the international tool brand prefix mirrored byte-for-byte
+        // into ja (same class as player.syncplay_error); 'media.added,
+        // media.updated' — the wire event-token placeholder, protocol strings
+        // that are never prose in any locale ([S-admin-31cb] 2026-12).
+        'admin.transcoding.label_ffmpeg', 'admin.webhooks.placeholder_events',
     ];
 
     public function testJapaneseCatalogContainsJapanese(): void
