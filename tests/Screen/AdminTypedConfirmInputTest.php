@@ -225,20 +225,31 @@ final class AdminTypedConfirmInputTest extends TestCase
     {
         $restart = (string) file_get_contents(dirname(__DIR__, 2) . '/src/Screen/AdminServerRestartScreen.php');
         $update = (string) file_get_contents(dirname(__DIR__, 2) . '/src/Screen/AdminPluginUpdateScreen.php');
+        $en = require dirname(__DIR__, 2) . '/resources/lang/en.php';
 
-        self::assertStringContainsString("Type 'restart' and press Enter to confirm", $restart);
-        self::assertStringContainsString("Type 'update' and press Enter to confirm", $update);
+        // [S-admin-31b] The confirm/mismatch sentences are catalog-routed now:
+        // the law this test guards — the template is actually LIVE, served from
+        // ONE source, never an inline repeat — moves from const-literals in the
+        // screen file to the key wiring in the screen plus the catalog row.
+        // The runtime grammar itself stays pinned by
+        // testTypedSentenceStaysTheSoleConfirmationPromptSource (EN byte-ident).
+        self::assertStringContainsString("Lang::t('admin.restart.confirm'", $restart);
+        self::assertStringContainsString("Lang::t('admin.plugin_update.confirm'", $update);
+        self::assertSame("Type {key} and press Enter to confirm", $en['admin.restart.confirm']);
+        self::assertSame("Type {key} and press Enter to confirm", $en['admin.plugin_update.confirm']);
 
-        // [review console__writer #5] The restart screen serves both its render
-        // and its wrong-word toast from the single const — no duplicated literal.
+        // [review console__writer #5] Single-source service: render and
+        // wrong-word toast share the catalog keys; no duplicated literal.
         // [review phlix-console-admin-029] The wrong-word arm no longer echoes
         // the instruction: it names the word that didn't match. Both screens
-        // serve their mistype feedback from a const, never an inline repeat of
-        // the prompt sentence.
-        self::assertStringContainsString('ShowToastMsg::error(self::RESTART_MISMATCH', $restart);
-        self::assertStringContainsString("RESTART_MISMATCH = \"That didn't match 'restart'. Nothing was done.\"", $restart);
-        self::assertStringContainsString('withError(self::UPDATE_MISMATCH)', $update);
-        self::assertStringContainsString("UPDATE_MISMATCH = \"That didn't match 'update'. Nothing was done.\"", $update);
+        // serve their mistype feedback from the catalog, never an inline repeat
+        // of the prompt sentence.
+        self::assertStringContainsString("Lang::t('admin.restart.mismatch'", $restart);
+        self::assertStringContainsString("Lang::t('admin.plugin_update.mismatch'", $update);
+        self::assertSame("That didn't match {word}. Nothing was done.", $en['admin.restart.mismatch']);
+        self::assertSame("That didn't match {word}. Nothing was done.", $en['admin.plugin_update.mismatch']);
+        self::assertStringNotContainsString("Type 'restart' and press Enter", $restart, 'the instruction must not sit inline in the screen anymore');
+        self::assertStringNotContainsString("Type 'update' and press Enter", $update, 'the instruction must not sit inline in the screen anymore');
     }
 
     public function testMistypingTheUpdateWordSurfacesTheMismatchSentence(): void

@@ -79,7 +79,8 @@ final class AdminFilesystemScreen implements Breadcrumbed, Themed
     use TranslatesAuthErrors;
     use BusyRotationStates;
 
-    private const LIST_FAILED = 'Could not load the filesystem.';
+    // Glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection
+    // law); disclosed in scripts/check-i18n-hardcoded.php ratchet keeps.
     private const HINT = '↑↓  select      ⏎  enter dir      ←  parent      r  refresh      q/Esc  back';
 
     /** @var list<array{name:string,path:string,type:string,size:int,modified:string}> */
@@ -129,7 +130,7 @@ final class AdminFilesystemScreen implements Breadcrumbed, Themed
             function (array $entries) use ($path): Msg {
                 return new AdminFilesystemLoadedMsg($entries, $path ?? '/');
             },
-            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminFilesystemFailedMsg(self::LIST_FAILED)),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminFilesystemFailedMsg(Lang::t('admin.filesystem.load_failed'))),
         ));
     }
 
@@ -163,7 +164,7 @@ final class AdminFilesystemScreen implements Breadcrumbed, Themed
 
     public function view(): string
     {
-        return Chrome::frame('Admin · Filesystem', $this->body(), self::HINT . Table::positionIndicator(count($this->entries), $this->selected), $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame(Lang::t('admin.filesystem.title'), $this->body(), self::HINT . Table::positionIndicator(count($this->entries), $this->selected), $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     // ---- input ---------------------------------------------------------
@@ -260,13 +261,13 @@ final class AdminFilesystemScreen implements Breadcrumbed, Themed
     private function body(): string
     {
         if ($this->error !== null && !$this->loaded) {
-            return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  Press r to retry.";
+            return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  " . Lang::t('admin.chrome.retry_hint');
         }
         if (!$this->loaded) {
-            return "\n  Loading filesystem…";
+            return "\n  " . Lang::t('admin.filesystem.loading');
         }
         if ($this->entries === []) {
-            return "\n  " . Width::truncate('(empty directory)', $this->cols - 4);
+            return "\n  " . Width::truncate(Lang::t('admin.filesystem.empty'), $this->cols - 4);
         }
 
         $bodyHeight = Chrome::bodyHeight($this->rows);
@@ -379,7 +380,7 @@ final class AdminFilesystemScreen implements Breadcrumbed, Themed
 
     public function crumbLabel(): string
     {
-        return 'Filesystem';
+        return Lang::t('adminmenu.filesystem');
     }
 
     public function withCrumbs(array $trail): static

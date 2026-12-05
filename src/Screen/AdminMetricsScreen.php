@@ -57,7 +57,8 @@ final class AdminMetricsScreen implements Breadcrumbed, Themed
     use LoadState;
     use RetriesFailedLoad;
 
-    private const LOAD_FAILED = 'Could not load the metrics.';
+    // Glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection
+    // law); disclosed in scripts/check-i18n-hardcoded.php ratchet keeps.
     private const HINT = 'r  refresh      q/Esc  back';
 
     private ?MetricsSnapshot $snapshot = null;
@@ -86,7 +87,7 @@ final class AdminMetricsScreen implements Breadcrumbed, Themed
     {
         return Cmd::promise(fn () => $this->admin->metricsSnapshot()->then(
             static fn (MetricsSnapshot $snapshot): Msg => new AdminMetricsLoadedMsg($snapshot, [], [], []),
-            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminMetricsFailedMsg(self::LOAD_FAILED)),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminMetricsFailedMsg(Lang::t('admin.metrics.load_failed'))),
         ));
     }
 
@@ -111,7 +112,7 @@ final class AdminMetricsScreen implements Breadcrumbed, Themed
 
     public function view(): string
     {
-        return Chrome::frame('Admin · Metrics', $this->body(), self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame(Lang::t('admin.metrics.title'), $this->body(), self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     // ---- input ---------------------------------------------------------
@@ -134,10 +135,10 @@ final class AdminMetricsScreen implements Breadcrumbed, Themed
     private function body(): string
     {
         if ($this->error !== null) {
-            return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  Press r to retry.";
+            return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  " . Lang::t('admin.chrome.retry_hint');
         }
         if ($this->loading) {
-            return "\n  Loading metrics…";
+            return "\n  " . Lang::t('admin.metrics.loading');
         }
 
         $sections = [
@@ -158,23 +159,23 @@ final class AdminMetricsScreen implements Breadcrumbed, Themed
         }
 
         $lines = [
-            $this->clampLine('Bytes in/sec    ' . $this->formatFloat($snapshot->bytesInPerSec)),
-            $this->clampLine('Bytes out/sec   ' . $this->formatFloat($snapshot->bytesOutPerSec)),
-            $this->clampLine('Active conns    ' . $snapshot->activeConnections),
-            $this->clampLine('Requests/sec    ' . $this->formatFloat($snapshot->requestsPerSec)),
-            $this->clampLine('Error rate      ' . $this->formatFloat($snapshot->errorRate) . '%'),
-            $this->clampLine('Latency p50     ' . $this->formatMs($snapshot->p50Ms)),
-            $this->clampLine('Latency p95     ' . $this->formatMs($snapshot->p95Ms)),
-            $this->clampLine('Latency p99     ' . $this->formatMs($snapshot->p99Ms)),
+            $this->clampLine(Lang::t('admin.metrics.label_bytes_in') . $this->formatFloat($snapshot->bytesInPerSec)),
+            $this->clampLine(Lang::t('admin.metrics.label_bytes_out') . $this->formatFloat($snapshot->bytesOutPerSec)),
+            $this->clampLine(Lang::t('admin.metrics.label_active_conns') . $snapshot->activeConnections),
+            $this->clampLine(Lang::t('admin.metrics.label_requests') . $this->formatFloat($snapshot->requestsPerSec)),
+            $this->clampLine(Lang::t('admin.metrics.label_error_rate') . $this->formatFloat($snapshot->errorRate) . '%'),
+            $this->clampLine(Lang::t('admin.metrics.label_latency_p50') . $this->formatMs($snapshot->p50Ms)),
+            $this->clampLine(Lang::t('admin.metrics.label_latency_p95') . $this->formatMs($snapshot->p95Ms)),
+            $this->clampLine(Lang::t('admin.metrics.label_latency_p99') . $this->formatMs($snapshot->p99Ms)),
         ];
 
-        return Panel::titled('Snapshot', $lines);
+        return Panel::titled(Lang::t('admin.metrics.panel_snapshot'), $lines);
     }
 
     private function historyPanel(): string
     {
         if ($this->history === []) {
-            return Panel::titled('History', ['No history data.']);
+            return Panel::titled(Lang::t('admin.metrics.panel_history'), [Lang::t('admin.metrics.empty_history')]);
         }
 
         $lines = [];
@@ -188,13 +189,13 @@ final class AdminMetricsScreen implements Breadcrumbed, Themed
             $lines[] = $this->clampLine("{$time}  req:{$req}  err:{$err}  p95:" . $this->formatMs($bucket->p95Ms));
         }
 
-        return Panel::titled('History (recent)', $lines);
+        return Panel::titled(Lang::t('admin.metrics.panel_history_recent'), $lines);
     }
 
     private function connectionsPanel(): string
     {
         if ($this->connections === []) {
-            return Panel::titled('Live Connections', ['No active connections.']);
+            return Panel::titled(Lang::t('admin.metrics.panel_connections'), [Lang::t('admin.metrics.empty_connections')]);
         }
 
         $lines = [];
@@ -207,13 +208,13 @@ final class AdminMetricsScreen implements Breadcrumbed, Themed
             $lines[] = $this->clampLine("{$kind}  user:{$user}  ip:{$ip}");
         }
 
-        return Panel::titled('Live Connections', $lines);
+        return Panel::titled(Lang::t('admin.metrics.panel_connections'), $lines);
     }
 
     private function routesPanel(): string
     {
         if ($this->routes === []) {
-            return Panel::titled('Top Routes', ['No route data.']);
+            return Panel::titled(Lang::t('admin.metrics.panel_routes'), [Lang::t('admin.metrics.empty_routes')]);
         }
 
         $lines = [];
@@ -231,7 +232,7 @@ final class AdminMetricsScreen implements Breadcrumbed, Themed
             $lines[] = $this->clampLine("{$method} {$path}  {$count}  p95:" . $this->formatMs($route->p95Ms));
         }
 
-        return Panel::titled('Top Routes', $lines);
+        return Panel::titled(Lang::t('admin.metrics.panel_routes'), $lines);
     }
 
     private function formatFloat(float $value): string
@@ -290,7 +291,7 @@ final class AdminMetricsScreen implements Breadcrumbed, Themed
 
     public function crumbLabel(): string
     {
-        return 'Metrics';
+        return Lang::t('adminmenu.metrics');
     }
 
     public function withCrumbs(array $trail): static

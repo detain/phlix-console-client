@@ -169,8 +169,7 @@ final class ToastSentencePunctuationTest extends TestCase
     public function testNamedFallbackSentencesOutsideSuccessToastsStayTerminated(): void
     {
         $pins = [
-            'resources/lang/en.php' => ['Could not complete the action'],
-            'src/Screen/AdminServerRestartScreen.php' => ['Restart signal sent'],
+            'resources/lang/en.php' => ['Could not complete the action', 'Restart signal sent'],
         ];
         foreach ($pins as $relative => $sentences) {
             $source = (string) file_get_contents(__DIR__ . '/../../' . $relative);

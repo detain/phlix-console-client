@@ -63,11 +63,13 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
     use TranslatesAuthErrors;
     use HostsConfirmGate;
 
-    private const LOAD_FAILED = 'Could not load the plugin updates.';
+    // Glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection
+    // law); disclosed in scripts/check-i18n-hardcoded.php ratchet keeps. The
+    // rejected-word line names the expected token, not the instruction repeated
+    // back as an error [review phlix-console-admin-029]; it now rides the
+    // admin.plugin_update.* catalog keys with the quoted word as the {word}
+    // parameter, keeping the fixed app token [review phlix-console-admin-004].
     private const HINT = 'a  toggle auto-update   c  set channel   u  apply updates   r  refresh   Esc  back';
-    // A rejected word names the expected token, not the instruction repeated
-    // back as an error [review phlix-console-admin-029].
-    private const UPDATE_MISMATCH = "That didn't match 'update'. Nothing was done.";
 
     /** The two channels the server's channel endpoint accepts. */
     private const CHANNEL_STABLE = 'stable';
@@ -120,7 +122,7 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
 
                     return new AdminPluginUpdateLoadedMsg($channel, $autoUpdate, $updates);
                 },
-                static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminPluginUpdateFailedMsg(self::LOAD_FAILED)),
+                static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminPluginUpdateFailedMsg(Lang::t('admin.plugin_update.load_failed'))),
             );
         });
     }
@@ -183,7 +185,7 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
                 onFire: fn (): array => $this->doApplyUpdates(),
                 onCancel: fn (): array => [$this->withPending(null), null],
                 onTyped: fn (ConfirmGate $next): array => [$this->withPending($next), null],
-                onMismatch: fn (): array => [$this->withError(self::UPDATE_MISMATCH)->withPending(null), null],
+                onMismatch: fn (): array => [$this->withError(Lang::t('admin.plugin_update.mismatch', ['word' => "'update'"]))->withPending(null), null],
             );
 
             return $handled ?? [$this, null];
@@ -281,13 +283,13 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
             return $this->admin->applyPluginUpdates()->then(
                 // [review phlix-console-admin-030] server prose rides first; the
                 // curated sentence carries the action only when it is silent.
-                fn (string $server): Msg => new AdminPluginUpdateActionDoneMsg($server !== '' ? $server : 'Plugin updates applied'),
+                fn (string $server): Msg => new AdminPluginUpdateActionDoneMsg($server !== '' ? $server : Lang::t('admin.plugin_update.applied')),
                 static fn (\Throwable $e): Msg => self::expiredOr(
                     $e,
                     // [review phlix-console-admin-030] verb+object context: the
                     // shared bare 'Failed' could not tell this action from the
                     // auto-update toggle or the channel switch.
-                    new AdminPluginUpdateActionFailedMsg(ExceptionSentences::composed('Plugin updates apply failed', $e, 'admin-plugin-update'))),
+                    new AdminPluginUpdateActionFailedMsg(ExceptionSentences::composed(Lang::t('admin.plugin_update.apply_failed'), $e, 'admin-plugin-update'))),
             );
         });
     }
@@ -300,12 +302,12 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
             return $this->admin->setPluginAutoUpdate(!$autoUpdate)->then(
                 // [review phlix-console-admin-030] server prose first, curated state on silence.
                 fn (string $server): Msg => new AdminPluginUpdateActionDoneMsg(
-                    $server !== '' ? $server : 'Auto-update ' . (!$autoUpdate ? 'enabled' : 'disabled'),
+                    $server !== '' ? $server : (!$autoUpdate ? Lang::t('admin.plugin_update.auto_on') : Lang::t('admin.plugin_update.auto_off')),
                 ),
                 static fn (\Throwable $e): Msg => self::expiredOr(
                     $e,
                     // [review phlix-console-admin-030] verb+object context (was bare 'Failed').
-                    new AdminPluginUpdateActionFailedMsg(ExceptionSentences::composed('Auto-update toggle failed', $e, 'admin-plugin-update'))),
+                    new AdminPluginUpdateActionFailedMsg(ExceptionSentences::composed(Lang::t('admin.plugin_update.toggle_failed'), $e, 'admin-plugin-update'))),
             );
         });
     }
@@ -315,12 +317,12 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
         return Cmd::promise(function () use ($channel): \React\Promise\PromiseInterface {
             return $this->admin->setPluginCatalogChannel($channel)->then(
                 // [review phlix-console-admin-030] server prose first, curated derivation on silence.
-                fn (string $server): Msg => new AdminPluginUpdateActionDoneMsg($server !== '' ? $server : 'Channel set to ' . $channel),
+                fn (string $server): Msg => new AdminPluginUpdateActionDoneMsg($server !== '' ? $server : Lang::t('admin.plugin_update.channel_set', ['channel' => $channel])),
                 static fn (\Throwable $e): Msg => self::expiredOr(
                     $e,
                     // [review phlix-console-admin-030] per-action verb+object context, like the
                     // estate's 'Delete failed'/'Merge failed' voice — not a bare 'Failed'.
-                    new AdminPluginUpdateActionFailedMsg(ExceptionSentences::composed('Update channel set failed', $e, 'admin-plugin-update'))),
+                    new AdminPluginUpdateActionFailedMsg(ExceptionSentences::composed(Lang::t('admin.plugin_update.channel_failed'), $e, 'admin-plugin-update'))),
             );
         });
     }
@@ -366,7 +368,7 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
         // [M-CONSOLE-67] — the old hand-rolled `mb_strlen(typed) < 6` budget.
         return $this->withPending(ConfirmGate::typedEnter(
             'update',
-            "Plugin updates can destroy settings including OAuth tokens (Trakt, Last.fm, etc.)",
+            Lang::t('admin.plugin_update.consequence'),
             null,
             'update',
             codepointBudget: 6,
@@ -412,7 +414,7 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
 
     public function crumbLabel(): string
     {
-        return 'Plugin Updates';
+        return Lang::t('adminmenu.plugin_updates');
     }
 
     /** @param list<string> $trail */
@@ -428,7 +430,7 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
 
     public function view(): string
     {
-        return Chrome::frame('Admin · Plugin Updates', $this->body(), self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame(Lang::t('admin.plugin_update.title'), $this->body(), self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     // ---- render --------------------------------------------------------
@@ -441,14 +443,14 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
         // renders ABOVE whatever list is loaded, never instead of it — after a
         // failed apply the still-valid list is exactly what the admin needs.
         if ($this->error !== null) {
-            $out .= "  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n  Press r to retry.\n\n";
+            $out .= "  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n  " . Lang::t('admin.chrome.retry_hint') . "\n\n";
         }
 
         if ($this->loaded) {
             if ($this->updates === []) {
-                $out .= "  No plugin updates available.\n\n";
+                $out .= '  ' . Lang::t('admin.plugin_update.empty') . "\n\n";
             } else {
-                $out .= "  Available updates:\n\n";
+                $out .= '  ' . Lang::t('admin.plugin_update.available_header') . "\n\n";
                 foreach ($this->updates as $update) {
                     $name = $update['name'];
                     $current = $update['current_version'];
@@ -460,7 +462,7 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
         } elseif ($this->error === null) {
             // First fetch outstanding: shimmer skeleton like the sibling admin
             // surfaces [review phlix-console-admin-052].
-            $out .= "  Loading plugin updates…\n\n" . Skeleton::bars(
+            $out .= '  ' . Lang::t('admin.plugin_update.loading') . "\n\n" . Skeleton::bars(
                 $this->cols - 4,
                 max(1, Chrome::bodyHeight($this->rows) - 4),
                 $this->shimmerPhase(),
@@ -468,23 +470,28 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
             ) . "\n\n";
         }
 
-        $status = 'Auto-update: ' . ($this->autoUpdate ? 'ON' : 'OFF') . '   Channel: ' . $this->channel;
+        $status = Lang::t('admin.plugin_update.status_auto_update') . ($this->autoUpdate ? 'ON' : 'OFF') . Lang::t('admin.plugin_update.status_channel') . $this->channel;
         $out .= "  {$status}\n";
 
         if ($this->busy) {
-            $out .= "\n  Working…\n";
+            $out .= "\n  " . Lang::t('admin.chrome.working') . "\n";
         }
 
         if ($this->pendingChannel !== null) {
-            $out .= "\n  Channel — s  " . self::CHANNEL_STABLE . '   d  ' . self::CHANNEL_DEV . "   (current: {$this->channel})   Esc  cancel\n";
+            $out .= "\n" . Lang::t('admin.plugin_update.channel_picker', [
+                'stable' => self::CHANNEL_STABLE,
+                'dev' => self::CHANNEL_DEV,
+                'channel' => $this->channel,
+            ]) . "\n";
         }
 
         if ($this->pending !== null) {
-            $out .= "  ⚠ Plugin updates can destroy settings including OAuth tokens (Trakt, Last.fm, etc.)\n\n";
+            $out .= "  ⚠ " . Lang::t('admin.plugin_update.consequence') . "\n\n";
             // Bold the confirm word at render time [review phlix-console-admin-054];
-            // the instruction keeps its source literal (str_replace over the same
-            // sentence) so the family template stays greppable.
-            $instruction = str_replace("'update'", Style::new()->bold()->render("'update'"), "Type 'update' and press Enter to confirm");
+            // the instruction is built from the catalog key with the quoted word
+            // as the {key} parameter so the fixed app token stays in every
+            // locale [review phlix-console-admin-004, S-admin-31b].
+            $instruction = Lang::t('admin.plugin_update.confirm', ['key' => Style::new()->bold()->render("'update'")]);
             $out .= "  {$instruction}: " . $this->pending->typed . "\n";
         }
 

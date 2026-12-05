@@ -126,7 +126,11 @@ $adminFiles = [
     'src/Screen/AdminAuthProvidersScreen.php',
     'src/Screen/AdminDashboardScreen.php',
     'src/Screen/AdminDlnaScreen.php',
+    'src/Screen/AdminFilesystemScreen.php',
     'src/Screen/AdminMenuScreen.php',
+    'src/Screen/AdminMetricsScreen.php',
+    'src/Screen/AdminPluginUpdateScreen.php',
+    'src/Screen/AdminServerRestartScreen.php',
 ];
 
 /**
@@ -213,6 +217,10 @@ $knownTechnical = [
     // in AdminDashboardScreen::humanBytes() (same class as the protocol
     // constants above), never display prose.
     'KiB', 'MiB', 'GiB', 'TiB', 'PiB',
+    // Wire-stat chips [S-admin-31b]: compact fixed-position technical labels
+    // in AdminMetricsScreen live panels (requests/errors/connection identity),
+    // same class as the protocol constants above, never display prose.
+    '  req:', '  err:', '  user:', '  ip:',
 ];
 
 /**
@@ -240,8 +248,20 @@ $ratchetKeeps = [
         's  start' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
         '      r  refresh      Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
     ],
+    'AdminFilesystemScreen.php' => [
+        '↑↓  select      ⏎  enter dir      ←  parent      r  refresh      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+    ],
     'AdminMenuScreen.php' => [
         '↑↓  select      ⏎  open      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+    ],
+    'AdminMetricsScreen.php' => [
+        'r  refresh      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+    ],
+    'AdminPluginUpdateScreen.php' => [
+        'a  toggle auto-update   c  set channel   u  apply updates   r  refresh   Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+    ],
+    'AdminServerRestartScreen.php' => [
+        'r  restart server      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
     ],
     'AlbumScreen.php' => [
         "\n\n  No tracks on this album." => 'state scaffold: loading/empty frame — catalog conversion is a follow-on wave [screens-032]',
