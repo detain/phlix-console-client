@@ -76,6 +76,7 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
 {
     use SubscriptionCapable;
     use ThemedScreen;
+    use TracksActionBusy;
     use ShimmeringScreen;
     use ResizesTo;
     use TranslatesAuthErrors;
@@ -128,7 +129,7 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
     private int $selected = 0;
     private int $filter = 0;
 
-    /** A fetch / action is in flight (input that mutates is ignored while busy). */
+    /** A fetch is in flight (a dispatched mutation rides `$actionBusy`). */
     private bool $busy = false;
 
     /**
@@ -276,7 +277,7 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
             return [$this->reopenCreate($username, $email, $isAdmin, $error), null];
         }
 
-        return [$this->closeForm()->working(), $this->mutationCmd(
+        return [$this->closeForm()->working()->withAction(), $this->mutationCmd(
             $this->admin->createUser($username, $email, $password, $isAdmin),
             Lang::t('admin.users.created'),
         )];
@@ -307,7 +308,7 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
             return [$this->reopenEdit($user, $username, $email, $error), null];
         }
 
-        return [$this->closeForm()->working(), $this->mutationCmd(
+        return [$this->closeForm()->working()->withAction(), $this->mutationCmd(
             $this->admin->updateUser($user->id, $newUsername, $newEmail, $newPassword),
             Lang::t('admin.users.updated'),
         )];
@@ -427,7 +428,7 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
             return $this->onActionDone($msg);
         }
         if ($msg instanceof AdminUserActionFailedMsg) {
-            return [$this->idle(), Cmd::send(ShowToastMsg::error($msg->message))];
+            return [$this->actionSettled(), Cmd::send(ShowToastMsg::error($msg->message))];
         }
 
         return [$this, null];
@@ -508,7 +509,7 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
         }
 
         // The remaining keys mutate; they need an idle screen.
-        if ($this->busy) {
+        if ($this->busy || $this->actionBusy) {
             return [$this, null];
         }
         // Create needs no selected user; open it before the selection guard.
@@ -557,7 +558,7 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
     /** @return array{self, ?\Closure} */
     private function fire(string $action, AdminUser $user): array
     {
-        return [$this->working(), $this->actionCmd($action, $user)];
+        return [$this->working()->withAction(), $this->actionCmd($action, $user)];
     }
 
     /** @return array{self, ?\Closure} */
@@ -565,7 +566,7 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
     {
         // Reveal a reset password on the status line; refetch the list so the
         // change (status / role / removal) is reflected.
-        $next = $this->working();
+        $next = $this->actionLanded();
         $next->note = $msg->revealedPassword !== null ? $msg->message : null;
 
         // [review phlix-console-admin-030] every producer of this Msg now
@@ -859,7 +860,7 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
         if ($this->note !== null) {
             return '  ' . $this->note;
         }
-        if ($this->busy) {
+        if ($this->busy || $this->actionBusy) {
             return '  ' . Lang::t('admin.chrome.working');
         }
 

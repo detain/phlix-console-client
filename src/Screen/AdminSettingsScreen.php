@@ -71,6 +71,7 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput,
     use SubscriptionCapable;
     use ThemedScreen;
     use ResizesTo;
+    use TracksActionBusy;
     use ShimmeringScreen;
     use TranslatesAuthErrors;
     use BusyRotationStates;
@@ -157,7 +158,7 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput,
             return $this->onActionDone($msg);
         }
         if ($msg instanceof AdminSettingActionFailedMsg) {
-            return [$this->idle(), Cmd::send(ShowToastMsg::error($msg->message))];
+            return [$this->actionSettled(), Cmd::send(ShowToastMsg::error($msg->message))];
         }
 
         return [$this, null];
@@ -204,7 +205,7 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput,
         if ($plainChar && $msg->rune === 'r') {
             return $this->refresh();
         }
-        if ($this->busy) {
+        if ($this->busy || $this->actionBusy) {
             return [$this, null];
         }
         if ($msg->type === KeyType::Enter || ($plainChar && $msg->rune === 'e')) {
@@ -227,7 +228,7 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput,
             return [$this, null];
         }
         if ($setting->isBool()) {
-            return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->updateServerSetting($setting->key, !$setting->boolValue()))];
+            return [$this->working()->withAction(), $this->actionCmd(fn (): PromiseInterface => $this->admin->updateServerSetting($setting->key, !$setting->boolValue()))];
         }
 
         return [$this->openEdit($setting), null];
@@ -277,7 +278,7 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput,
 
         [$coerced] = $value;
 
-        return [$this->closeEdit()->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->updateServerSetting($setting->key, $coerced))];
+        return [$this->closeEdit()->working()->withAction(), $this->actionCmd(fn (): PromiseInterface => $this->admin->updateServerSetting($setting->key, $coerced))];
     }
 
     /**
@@ -336,7 +337,7 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput,
     private function onActionDone(AdminSettingActionDoneMsg $msg): array
     {
         // Refetch via GET so the change shows (the PUT response carries no types).
-        return [$this->working(), Cmd::batch(Cmd::send(ShowToastMsg::success($msg->message)), $this->fetchCmd())];
+        return [$this->actionLanded(), Cmd::batch(Cmd::send(ShowToastMsg::success($msg->message)), $this->fetchCmd())];
     }
 
     /** @return array{self, ?\Closure} */
@@ -481,7 +482,7 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput,
     /** The status line under the table: the busy note, else a hint. */
     private function statusLine(): string
     {
-        if ($this->busy) {
+        if ($this->busy || $this->actionBusy) {
             return '  ' . Lang::t('admin.chrome.working');
         }
 

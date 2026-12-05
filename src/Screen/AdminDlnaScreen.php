@@ -51,6 +51,7 @@ final class AdminDlnaScreen implements Breadcrumbed, Themed
     use SubscriptionCapable;
     use ThemedScreen;
     use ResizesTo;
+    use TracksActionBusy;
     use TranslatesAuthErrors;
     use BusyRotationStates;
 
@@ -122,7 +123,7 @@ final class AdminDlnaScreen implements Breadcrumbed, Themed
             return $this->onActionDone($msg);
         }
         if ($msg instanceof AdminDlnaActionFailedMsg) {
-            return [$this->idle(), Cmd::send(ShowToastMsg::error($msg->message))];
+            return [$this->actionSettled(), Cmd::send(ShowToastMsg::error($msg->message))];
         }
 
         return [$this, null];
@@ -154,7 +155,7 @@ final class AdminDlnaScreen implements Breadcrumbed, Themed
         if ($rune === 'r') {
             return $this->refresh();
         }
-        if ($this->busy) {
+        if ($this->busy || $this->actionBusy) {
             return [$this, null];
         }
 
@@ -166,10 +167,10 @@ final class AdminDlnaScreen implements Breadcrumbed, Themed
         // `s` starts only when not running; `t` stops only when running. The
         // server enforces this too, but gating the keys keeps the controls honest.
         if ($rune === 's' && !$status->running) {
-            return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->startDlna())];
+            return [$this->working()->withAction(), $this->actionCmd(fn (): PromiseInterface => $this->admin->startDlna())];
         }
         if ($rune === 't' && $status->running) {
-            return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->stopDlna())];
+            return [$this->working()->withAction(), $this->actionCmd(fn (): PromiseInterface => $this->admin->stopDlna())];
         }
 
         return [$this, null];
@@ -181,7 +182,7 @@ final class AdminDlnaScreen implements Breadcrumbed, Themed
     private function onActionDone(AdminDlnaActionDoneMsg $msg): array
     {
         // Start/stop are immediate; just refetch the status so the change shows.
-        return [$this->working(), Cmd::batch(Cmd::send(ShowToastMsg::success($msg->message)), $this->fetchCmd())];
+        return [$this->actionLanded(), Cmd::batch(Cmd::send(ShowToastMsg::success($msg->message)), $this->fetchCmd())];
     }
 
     /** @return array{self, ?\Closure} */
@@ -261,7 +262,7 @@ final class AdminDlnaScreen implements Breadcrumbed, Themed
     /** A line under the panel: the busy note, else a contextual control hint. */
     private function statusLine(DlnaServerStatus $status): string
     {
-        if ($this->busy) {
+        if ($this->busy || $this->actionBusy) {
             return Lang::t('admin.chrome.working');
         }
         if ($status->running) {

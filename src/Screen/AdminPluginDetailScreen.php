@@ -68,6 +68,7 @@ final class AdminPluginDetailScreen implements Breadcrumbed, Themed, HostsTextIn
     use SubscriptionCapable;
     use ThemedScreen;
     use ResizesTo;
+    use TracksActionBusy;
     use TranslatesAuthErrors;
     use BusyRotationStates;
 
@@ -154,7 +155,7 @@ final class AdminPluginDetailScreen implements Breadcrumbed, Themed, HostsTextIn
             return $this->onSaved($msg);
         }
         if ($msg instanceof AdminPluginSettingFailedMsg) {
-            return [$this->idle(), Cmd::send(ShowToastMsg::error($msg->message))];
+            return [$this->actionSettled(), Cmd::send(ShowToastMsg::error($msg->message))];
         }
 
         return [$this, null];
@@ -201,7 +202,7 @@ final class AdminPluginDetailScreen implements Breadcrumbed, Themed, HostsTextIn
         if ($plainChar && $msg->rune === 'r') {
             return $this->refresh();
         }
-        if ($this->busy) {
+        if ($this->busy || $this->actionBusy) {
             return [$this, null];
         }
         if ($msg->type === KeyType::Enter || ($plainChar && $msg->rune === 'e')) {
@@ -224,7 +225,7 @@ final class AdminPluginDetailScreen implements Breadcrumbed, Themed, HostsTextIn
             return [$this, null];
         }
         if ($field->isBool()) {
-            return [$this->working(), $this->saveCmd($this->admin->updatePluginSetting($this->pluginName, $field->key, !$field->boolValue()))];
+            return [$this->working()->withAction(), $this->saveCmd($this->admin->updatePluginSetting($this->pluginName, $field->key, !$field->boolValue()))];
         }
 
         return [$this->openEdit($field), null];
@@ -281,7 +282,7 @@ final class AdminPluginDetailScreen implements Breadcrumbed, Themed, HostsTextIn
 
         [$coerced] = $value;
 
-        return [$this->closeEdit()->working(), $this->saveCmd($this->admin->updatePluginSetting($this->pluginName, $field->key, $coerced))];
+        return [$this->closeEdit()->working()->withAction(), $this->saveCmd($this->admin->updatePluginSetting($this->pluginName, $field->key, $coerced))];
     }
 
     /**
@@ -342,14 +343,19 @@ final class AdminPluginDetailScreen implements Breadcrumbed, Themed, HostsTextIn
     // ---- post-save -----------------------------------------------------
 
     /**
-     * A save landed with the refreshed detail: swap it in (clearing busy) and
-     * toast success. No refetch — the PUT already returned the fresh detail.
+     * A save landed with the refreshed detail: swap it in (the load handler
+     * clears fetch-busy; this handler releases the dispatched mutation's
+     * `$actionBusy`) and toast success. No refetch — the PUT already returned
+     * the fresh detail.
      *
      * @return array{self, ?\Closure}
      */
     private function onSaved(AdminPluginSettingSavedMsg $msg): array
     {
-        return [$this->withDetail($msg->detail), Cmd::send(ShowToastMsg::success(Lang::t('admin.plugin_detail.setting_updated')))];
+        $next = $this->withDetail($msg->detail);
+        $next->actionBusy = false;
+
+        return [$next, Cmd::send(ShowToastMsg::success(Lang::t('admin.plugin_detail.setting_updated')))];
     }
 
     /** @return array{self, ?\Closure} */
@@ -511,7 +517,7 @@ final class AdminPluginDetailScreen implements Breadcrumbed, Themed, HostsTextIn
     /** The status line under the table: the busy note, else a hint. */
     private function statusLine(): string
     {
-        if ($this->busy) {
+        if ($this->busy || $this->actionBusy) {
             return '  ' . Lang::t('admin.chrome.working');
         }
 

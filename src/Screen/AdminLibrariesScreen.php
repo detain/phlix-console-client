@@ -83,6 +83,7 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
     use SubscriptionCapable;
     use ThemedScreen;
     use ResizesTo;
+    use TracksActionBusy;
     use TranslatesAuthErrors;
     use HostsConfirmGate;
     use GateBusyStates;
@@ -116,7 +117,7 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
     /** The status-poll generation; an armed status tick / fetch carries this. */
     private int $pollEpoch = 0;
 
-    /** A fetch / action is in flight (input that mutates is ignored while busy). */
+    /** A fetch is in flight (a dispatched mutation rides `$actionBusy`). */
     private bool $busy = false;
 
     /** Whether the read-only scan-history sub-view is overlaid. */
@@ -269,7 +270,7 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
             return $this->onActionDone($msg);
         }
         if ($msg instanceof AdminLibraryActionFailedMsg) {
-            return [$this->idle(), Cmd::send(ShowToastMsg::error($msg->message))];
+            return [$this->actionSettled(), Cmd::send(ShowToastMsg::error($msg->message))];
         }
         if ($msg instanceof AdminLibraryScanHistoryLoadedMsg) {
             return $this->onHistoryLoaded($msg->libraryId, $msg->history);
@@ -358,7 +359,7 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
 
         // The remaining keys are per-row actions; they need a selected library and
         // an idle screen.
-        if ($this->busy) {
+        if ($this->busy || $this->actionBusy) {
             return [$this, null];
         }
         $library = $this->selectedLibrary();
@@ -377,8 +378,8 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
             'A' => [$this->armLibraryAction('clear-artwork', $library), null],
             'D' => [$this->armLibraryAction('delete-all', $library), null],
             // Existing scan actions
-            's' => [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->scanLibrary($library->id))],
-            'm' => [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->matchLibraryMetadata($library->id))],
+            's' => [$this->working()->withAction(), $this->actionCmd(fn (): PromiseInterface => $this->admin->scanLibrary($library->id))],
+            'm' => [$this->working()->withAction(), $this->actionCmd(fn (): PromiseInterface => $this->admin->matchLibraryMetadata($library->id))],
             'R' => [$this->arm($library), null],
             default => [$this, null],
         };
@@ -409,7 +410,7 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
             default => throw new \LogicException("AdminLibrariesScreen: no rail for gate label '{$gate->label}'"),
         };
 
-        return [$this->working(), $this->actionCmd($mutation)];
+        return [$this->working()->withAction(), $this->actionCmd($mutation)];
     }
 
     /** @return array{self, ?\Closure} */
@@ -564,14 +565,14 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
      * busy state, and immediately fetch the selected library's scan-status under a
      * FRESH epoch (which starts the live poll). The epoch bump is essential: an
      * action can be fired while a scan is already running (actions are gated on
-     * `busy`, not on an active poll), so a tick may already be armed under the old
-     * epoch — bumping strands it so only ONE live poll chain survives.
+     * `busy`/`actionBusy`, not on an active poll), so a tick may already be armed
+     * under the old epoch — bumping strands it so only ONE live poll chain survives.
      *
      * @return array{self, ?\Closure}
      */
     private function onActionDone(AdminLibraryActionDoneMsg $msg): array
     {
-        $next = $this->idle();
+        $next = $this->actionSettled();
         $next->pollEpoch = $this->pollEpoch + 1;
         $library = $next->selectedLibrary();
         $toast = Cmd::send(ShowToastMsg::success($msg->message === '' ? Lang::t('admin.libraries.job_queued') : $msg->message));
@@ -962,7 +963,7 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
         if ($this->pending !== null) {
             return '  ' . $this->pending->prompt();
         }
-        if ($this->busy) {
+        if ($this->busy || $this->actionBusy) {
             return '  ' . Lang::t('admin.chrome.working');
         }
 

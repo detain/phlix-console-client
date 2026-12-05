@@ -80,6 +80,7 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     use SubscriptionCapable;
     use ThemedScreen;
     use ResizesTo;
+    use TracksActionBusy;
     use TranslatesAuthErrors;
     use HostsConfirmGate;
 
@@ -102,7 +103,7 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     /** Which of the four panels is selected (PANEL_* constant). */
     private int $panel = self::PANEL_HUB;
 
-    /** A fetch / action is in flight (input that mutates is ignored while busy). */
+    /** A fetch is in flight (a dispatched mutation rides `$actionBusy`). */
     private bool $busy = false;
 
     /**
@@ -235,7 +236,7 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
             return $this->onActionDone($msg);
         }
         if ($msg instanceof AdminRemoteActionFailedMsg) {
-            return [$this->idle(), Cmd::send(ShowToastMsg::error($msg->message))];
+            return [$this->actionSettled(), Cmd::send(ShowToastMsg::error($msg->message))];
         }
         if ($msg instanceof AdminPortForwardCandidatesLoadedMsg) {
             return $this->onCandidatesLoaded($msg->candidates);
@@ -334,7 +335,7 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
         if ($rune === 'r') {
             return $this->refresh();
         }
-        if ($this->busy) {
+        if ($this->busy || $this->actionBusy) {
             return [$this, null];
         }
 
@@ -372,7 +373,7 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     private function subdomainAction(string $rune, RemoteAccessStatus $status): array
     {
         if ($rune === 'c' && !$status->subdomain->claimed) {
-            return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->subdomainClaim())];
+            return [$this->working()->withAction(), $this->actionCmd(fn (): PromiseInterface => $this->admin->subdomainClaim())];
         }
         if ($rune === 'x' && $status->subdomain->claimed) {
             return [$this->armConfirm('release'), null];
@@ -385,13 +386,13 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     private function relayAction(string $rune): array
     {
         if ($rune === 'e') {
-            return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->relayEnable())];
+            return [$this->working()->withAction(), $this->actionCmd(fn (): PromiseInterface => $this->admin->relayEnable())];
         }
         if ($rune === 'd') {
-            return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->relayDisable())];
+            return [$this->working()->withAction(), $this->actionCmd(fn (): PromiseInterface => $this->admin->relayDisable())];
         }
         if ($rune === 'p') {
-            return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->relayPing())];
+            return [$this->working()->withAction(), $this->actionCmd(fn (): PromiseInterface => $this->admin->relayPing())];
         }
 
         return [$this, null];
@@ -401,10 +402,10 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     private function portForwardAction(string $rune): array
     {
         if ($rune === 'e') {
-            return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->portForwardEnable())];
+            return [$this->working()->withAction(), $this->actionCmd(fn (): PromiseInterface => $this->admin->portForwardEnable())];
         }
         if ($rune === 'd') {
-            return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->portForwardDisable())];
+            return [$this->working()->withAction(), $this->actionCmd(fn (): PromiseInterface => $this->admin->portForwardDisable())];
         }
         // `c` opens the read-only candidates sub-view (panel-scoped: `c` only means
         // "claim" on the Subdomain panel, never here).
@@ -429,7 +430,7 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
             ? fn (): PromiseInterface => $this->hub->hubUnenroll()
             : fn (): PromiseInterface => $this->admin->subdomainRelease();
 
-        return [$this->disarmAndWork(), $this->actionCmd($mutation)];
+        return [$this->disarmAndWork()->withAction(), $this->actionCmd($mutation)];
     }
 
     /**
@@ -464,7 +465,7 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     private function onActionDone(AdminRemoteActionDoneMsg $msg): array
     {
         // Actions are immediate; just refetch all four statuses so the change shows.
-        return [$this->working(), Cmd::batch(Cmd::send(ShowToastMsg::success($msg->message)), $this->fetchCmd())];
+        return [$this->actionLanded(), Cmd::batch(Cmd::send(ShowToastMsg::success($msg->message)), $this->fetchCmd())];
     }
 
     /**
@@ -673,7 +674,7 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
             if ($msg->type === KeyType::Enter) {
                 // A request is already in flight for this attempt; a second Enter must not
                 // dispatch a duplicate claim the screen would then have to reconcile.
-                if ($this->busy) {
+                if ($this->busy || $this->actionBusy) {
                     return [$this, null];
                 }
                 $url = $this->wizard->inputBuffer();
@@ -682,7 +683,7 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
                     return [$this, null];
                 }
 
-                return [$this->working(), $this->hubPairingRequestCmd($url, $this->pairingAttempt)];
+                return [$this->working()->withAction(), $this->hubPairingRequestCmd($url, $this->pairingAttempt)];
             }
             if ($msg->type === KeyType::Char) {
                 return [$this->wizardAppendChar($msg->rune), null];
@@ -720,6 +721,7 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
         $next = clone $this;
         $next->pairingAttempt = ++self::$pairingSequence;
         $next->busy = false;
+        $next->actionBusy = false;
         $next->wizard = PairingWizard::idle();
 
         return $next;
@@ -775,6 +777,7 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     {
         $next = clone $this;
         $next->busy = false;
+        $next->actionBusy = false;
         $next->wizard = PairingWizard::showingCode($msg->claimCode, $msg->claimId, $msg->hubUrl, $msg->expiresIn);
 
         return $next;
@@ -1093,12 +1096,12 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
 
             // The prompt stays up while the claim request is in flight, so the Working note
             // rides beside it instead of being hidden behind the prompt.
-            return $this->busy ? $prompt . '   ' . Lang::t('admin.chrome.working') : $prompt;
+            return ($this->busy || $this->actionBusy) ? $prompt . '   ' . Lang::t('admin.chrome.working') : $prompt;
         }
         if ($this->wizard->isPolling()) {
             return Lang::t('admin.remote_access.claim_code_line', ['code' => $this->wizard->claimCode()]);
         }
-        if ($this->busy) {
+        if ($this->busy || $this->actionBusy) {
             return Lang::t('admin.chrome.working');
         }
 

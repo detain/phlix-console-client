@@ -1531,4 +1531,49 @@ final class AdminLiveTvScreenTest extends TestCase
 
         return $state['value'];
     }
+
+    // ---- [review phlix-console-admin-013] action-busy vs fetch-busy ----
+
+    public function testRefreshDuringInFlightActionKeepsActionBusy(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->tunersBody())  // init
+            ->json(200, ['success' => true, 'tuners' => []]) // scan
+            ->json(200, $this->tunersBody())  // 'r' refresh
+            ->json(200, $this->tunersBody()); // done refetch
+        $screen = $this->loaded($transport);
+
+        [$busy, $scanCmd] = $screen->update(new KeyMsg(KeyType::Char, 's'));
+        self::assertTrue($busy->isBusy());
+        $done = $this->runCmd($scanCmd);
+        self::assertInstanceOf(AdminLiveTvActionDoneMsg::class, $done);
+
+        [$refreshing, $refreshCmd] = $busy->update(new KeyMsg(KeyType::Char, 'r'));
+        $refreshed = $this->runCmd($refreshCmd);
+        self::assertInstanceOf(AdminLiveTvTunersLoadedMsg::class, $refreshed);
+        [$gated] = $refreshing->update($refreshed);
+
+        self::assertStringContainsString('Working…', $gated->view());
+        self::assertSame(3, $transport->requestCount());
+        [$same, $cmd] = $gated->update(new KeyMsg(KeyType::Char, 's'));
+        self::assertSame($gated, $same, 'a second scan is ignored while an action is in flight');
+        self::assertNull($cmd);
+        self::assertSame(3, $transport->requestCount(), 'the blocked scan issued no request');
+
+        [$landed, $batch] = $gated->update($done);
+        self::assertTrue($landed->isBusy(), 'the refetch keeps the screen busy');
+        $refetched = null;
+        foreach ($this->collectCmd($batch) as $m) {
+            if ($m instanceof AdminLiveTvTunersLoadedMsg) {
+                $refetched = $m;
+            }
+        }
+        self::assertInstanceOf(AdminLiveTvTunersLoadedMsg::class, $refetched);
+        [$settled] = $landed->update($refetched);
+        self::assertFalse($settled->isBusy());
+        self::assertStringNotContainsString('Working…', $settled->view());
+
+        [, $again] = $settled->update(new KeyMsg(KeyType::Char, 's'));
+        self::assertNotNull($again, 'the screen accepts new actions once settled');
+    }
 }

@@ -92,6 +92,7 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
     use SubscriptionCapable;
     use ThemedScreen;
     use ResizesTo;
+    use TracksActionBusy;
     use TranslatesAuthErrors;
     use HostsConfirmGate;
 
@@ -132,7 +133,7 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
     /** @var array<value-of<LiveTvSection>, int> per-section selection index. */
     private array $selected = [];
 
-    /** An action is in flight (input that mutates is ignored while busy). */
+    /** A fetch is in flight (a dispatched mutation rides `$actionBusy`). */
     private bool $busy = false;
 
     /** The open edit/rename session (form + its target), else null. */
@@ -282,7 +283,7 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
             return $this->onActionDone($msg);
         }
         if ($msg instanceof AdminLiveTvActionFailedMsg) {
-            return [$this->idle(), Cmd::send(ShowToastMsg::error($msg->message))];
+            return [$this->actionSettled(), Cmd::send(ShowToastMsg::error($msg->message))];
         }
 
         return [$this, null];
@@ -357,7 +358,7 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
         if ($rune === 'r') {
             return $this->refresh();
         }
-        if ($this->busy) {
+        if ($this->busy || $this->actionBusy) {
             return [$this, null];
         }
 
@@ -374,14 +375,14 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
     private function tunerAction(string $rune): array
     {
         if ($rune === 's') {
-            return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->scanTuners(), Lang::t('admin.livetv.rescanned'))];
+            return [$this->working()->withAction(), $this->actionCmd(fn (): PromiseInterface => $this->admin->scanTuners(), Lang::t('admin.livetv.rescanned'))];
         }
         $tuner = $this->selectedTuner();
         if ($tuner === null) {
             return [$this, null];
         }
         if ($rune === 'e') {
-            return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->setTunerEnabled($tuner->id, !$tuner->enabled), $tuner->enabled ? Lang::t('admin.livetv.tuner_disabled') : Lang::t('admin.livetv.tuner_enabled'))];
+            return [$this->working()->withAction(), $this->actionCmd(fn (): PromiseInterface => $this->admin->setTunerEnabled($tuner->id, !$tuner->enabled), $tuner->enabled ? Lang::t('admin.livetv.tuner_disabled') : Lang::t('admin.livetv.tuner_enabled'))];
         }
         if ($rune === 'E') {
             return [$this->openRename(self::EDIT_TUNER, $tuner->id, $tuner->name), null];
@@ -401,7 +402,7 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
             return [$this, null];
         }
         if ($rune === 'e') {
-            return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->setChannelEnabled($channel->id, !$channel->enabled), $channel->enabled ? Lang::t('admin.livetv.channel_disabled') : Lang::t('admin.livetv.channel_enabled'))];
+            return [$this->working()->withAction(), $this->actionCmd(fn (): PromiseInterface => $this->admin->setChannelEnabled($channel->id, !$channel->enabled), $channel->enabled ? Lang::t('admin.livetv.channel_disabled') : Lang::t('admin.livetv.channel_enabled'))];
         }
         if ($rune === 'E') {
             return [$this->openRename(self::EDIT_CHANNEL, $channel->id, $channel->name), null];
@@ -414,7 +415,7 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
     private function guideAction(string $rune): array
     {
         if ($rune === 'g') {
-            return [$this->working(), Cmd::promise(fn (): PromiseInterface => $this->admin->refreshGuide()->then(
+            return [$this->working()->withAction(), Cmd::promise(fn (): PromiseInterface => $this->admin->refreshGuide()->then(
                 static fn (int $count): Msg => new AdminLiveTvActionDoneMsg(self::programsImportedLine($count)),
                 static fn (\Throwable $e): Msg => self::expiredOr(
                     $e,
@@ -511,7 +512,7 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
             default => Lang::t('admin.livetv.rule_deleted'),
         };
 
-        return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->deletePromise($id), $sentence)];
+        return [$this->working()->withAction(), $this->actionCmd(fn (): PromiseInterface => $this->deletePromise($id), $sentence)];
     }
 
     /** @return PromiseInterface<null> */
@@ -532,7 +533,7 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
             throw new \LogicException('AdminLiveTvScreen: a create gate must carry a LiveTvPendingCreate payload.');
         }
 
-        return [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->createPromise($pending), $pending->kind === LiveTvPendingCreate::SERIES ? Lang::t('admin.livetv.rule_created') : Lang::t('admin.livetv.recording_scheduled'))];
+        return [$this->working()->withAction(), $this->actionCmd(fn (): PromiseInterface => $this->createPromise($pending), $pending->kind === LiveTvPendingCreate::SERIES ? Lang::t('admin.livetv.rule_created') : Lang::t('admin.livetv.recording_scheduled'))];
     }
 
     /**
@@ -595,7 +596,7 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
         $id = $edit->targetId;
 
         if ($edit->kind === self::EDIT_RULE) {
-            return [$this->closeForm()->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->updateSeriesRule(
+            return [$this->closeForm()->working()->withAction(), $this->actionCmd(fn (): PromiseInterface => $this->admin->updateSeriesRule(
                 $id,
                 self::nonBlank($form->getString('title')),
                 self::optionalInt($form->getString('priority')),
@@ -608,7 +609,7 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
 
         $name = trim($form->getString('name'));
 
-        return [$this->closeForm()->working(), $this->actionCmd(fn (): PromiseInterface => $edit->kind === self::EDIT_TUNER
+        return [$this->closeForm()->working()->withAction(), $this->actionCmd(fn (): PromiseInterface => $edit->kind === self::EDIT_TUNER
             ? $this->admin->renameTuner($id, $name)
             : $this->admin->renameChannel($id, $name), $edit->kind === self::EDIT_TUNER ? Lang::t('admin.livetv.tuner_renamed') : Lang::t('admin.livetv.channel_renamed'))];
     }
@@ -705,7 +706,7 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
     private function onActionDone(AdminLiveTvActionDoneMsg $msg): array
     {
         // Drop the active section's cache and refetch so the change shows.
-        $next = $this->working();
+        $next = $this->actionLanded();
         $next->clearSection($this->section);
 
         return [$next, Cmd::batch(Cmd::send(ShowToastMsg::success($msg->message)), $next->fetchCmd($this->section))];
@@ -1090,7 +1091,7 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
         if ($this->pending !== null) {
             return '  ' . $this->pending->prompt();
         }
-        if ($this->busy) {
+        if ($this->busy || $this->actionBusy) {
             return '  ' . Lang::t('admin.chrome.working');
         }
 

@@ -64,6 +64,7 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
     use SubscriptionCapable;
     use ThemedScreen;
     use ResizesTo;
+    use TracksActionBusy;
     use TranslatesAuthErrors;
     use HostsConfirmGate;
     use GateBusyStates;
@@ -87,7 +88,7 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
 
     private int $selected = 0;
 
-    /** A fetch / action is in flight (mutating input is ignored while busy). */
+    /** A fetch is in flight (a dispatched mutation rides `$actionBusy`). */
     private bool $busy = false;
 
     /** The embedded create / edit form while open, else null. */
@@ -180,7 +181,7 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
             return $this->onActionDone($msg);
         }
         if ($msg instanceof AdminProfileActionFailedMsg) {
-            return [$this->idle(), Cmd::send(ShowToastMsg::error($msg->message))];
+            return [$this->actionSettled(), Cmd::send(ShowToastMsg::error($msg->message))];
         }
 
         return [$this, null];
@@ -253,7 +254,7 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
         }
 
         // The remaining keys mutate; they need an idle screen.
-        if ($this->busy) {
+        if ($this->busy || $this->actionBusy) {
             return [$this, null];
         }
         // Create needs no selected profile; open it before the selection guard.
@@ -292,8 +293,8 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
         }
 
         return match ($gate->label) {
-            self::ACTION_DELETE => [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->deleteProfile($profile->id), Lang::t('admin.user_profiles.toast_deleted'))],
-            self::ACTION_CLEAR_PIN => [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->clearProfilePin($profile->id), Lang::t('admin.user_profiles.toast_pin_cleared'))],
+            self::ACTION_DELETE => [$this->working()->withAction(), $this->actionCmd(fn (): PromiseInterface => $this->admin->deleteProfile($profile->id), Lang::t('admin.user_profiles.toast_deleted'))],
+            self::ACTION_CLEAR_PIN => [$this->working()->withAction(), $this->actionCmd(fn (): PromiseInterface => $this->admin->clearProfilePin($profile->id), Lang::t('admin.user_profiles.toast_pin_cleared'))],
             default => throw new \LogicException("AdminUserProfilesScreen: no fire for gate label '{$gate->label}'."),
         };
     }
@@ -343,7 +344,7 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
             return [$this->reopenCreate($name, $rating, $error), null];
         }
 
-        return [$this->closeForm()->working(), $this->actionCmd(
+        return [$this->closeForm()->working()->withAction(), $this->actionCmd(
             fn (): PromiseInterface => $this->admin->createProfile($this->userId, $name, $rating),
             Lang::t('admin.user_profiles.toast_created'),
         )];
@@ -370,7 +371,7 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
             return [$this->reopenEdit($profile, $name, $rating, $error), null];
         }
 
-        return [$this->closeForm()->working(), $this->actionCmd(
+        return [$this->closeForm()->working()->withAction(), $this->actionCmd(
             fn (): PromiseInterface => $this->admin->updateProfile($profile->id, $newName, $newRating),
             Lang::t('admin.user_profiles.toast_updated'),
         )];
@@ -474,7 +475,7 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
             )];
         }
 
-        return [$this->closePin()->working(), $this->actionCmd(
+        return [$this->closePin()->working()->withAction(), $this->actionCmd(
             fn (): PromiseInterface => $this->admin->setProfilePin($profile->id, $pin),
             Lang::t('admin.user_profiles.toast_pin_updated'),
         )];
@@ -502,7 +503,7 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
     {
         $toast = ShowToastMsg::success($msg->message === '' ? Lang::t('admin.user_profiles.toast_done') : $msg->message);
 
-        return [$this->working(), Cmd::batch(Cmd::send($toast), $this->fetchCmd())];
+        return [$this->actionLanded(), Cmd::batch(Cmd::send($toast), $this->fetchCmd())];
     }
 
     // ---- clone-mutate copies -------------------------------------------
@@ -684,7 +685,7 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
         if ($this->pending !== null) {
             return '  ' . $this->pending->prompt();
         }
-        if ($this->busy) {
+        if ($this->busy || $this->actionBusy) {
             return '  ' . Lang::t('admin.chrome.working');
         }
 

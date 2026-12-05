@@ -1295,4 +1295,41 @@ final class AdminLibrariesScreenTest extends TestCase
 
         return $state['value'];
     }
+
+    // ---- [review phlix-console-admin-013] action-busy vs fetch-busy ----
+
+    public function testRefreshDuringInFlightActionKeepsActionBusy(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->librariesPayload())      // init list
+            ->json(202, ['message' => 'Library scan queued']) // scan
+            ->json(200, $this->librariesPayload());     // 'r' refresh list
+        $screen = $this->loaded($transport);
+
+        [$busy, $scanCmd] = $screen->update(new KeyMsg(KeyType::Char, 's'));
+        self::assertTrue($busy->isBusy());
+        $done = $this->runCmd($scanCmd);
+        self::assertInstanceOf(AdminLibraryActionDoneMsg::class, $done);
+
+        [$refreshing, $refreshCmd] = $busy->update(new KeyMsg(KeyType::Char, 'r'));
+        $refreshed = $this->runCmd($refreshCmd);
+        self::assertInstanceOf(AdminLibrariesLoadedMsg::class, $refreshed);
+        [$gated] = $refreshing->update($refreshed);
+
+        // The landed list must not release the queued action's single-flight.
+        self::assertStringContainsString('Working…', $gated->view());
+        self::assertSame(3, $transport->requestCount());
+        [$same, $cmd] = $gated->update(new KeyMsg(KeyType::Char, 's'));
+        self::assertSame($gated, $same, 'a second scan is ignored while an action is in flight');
+        self::assertNull($cmd);
+        self::assertSame(3, $transport->requestCount(), 'the blocked scan issued no request');
+
+        // The Done message itself settles the action (the poll is advisory).
+        [$settled, $followUp] = $gated->update($done);
+        self::assertFalse($settled->isBusy());
+        self::assertStringNotContainsString('Working…', $settled->view());
+
+        [$after, $again] = $settled->update(new KeyMsg(KeyType::Char, 's'));
+        self::assertNotNull($again, 'the screen accepts new actions once settled');
+    }
 }

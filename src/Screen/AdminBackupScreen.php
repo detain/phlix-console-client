@@ -65,6 +65,7 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
     use SubscriptionCapable;
     use ThemedScreen;
     use ResizesTo;
+    use TracksActionBusy;
     use TranslatesAuthErrors;
     use HostsConfirmGate;
 
@@ -90,7 +91,7 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
 
     private int $selected = 0;
 
-    /** A fetch / action is in flight (input that mutates is ignored while busy). */
+    /** A fetch is in flight (a dispatched mutation rides `$actionBusy`). */
     private bool $busy = false;
 
     /** The embedded create-label form while the label input is open, else null. */
@@ -181,7 +182,7 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
             return $this->onActionDone($msg);
         }
         if ($msg instanceof AdminBackupActionFailedMsg) {
-            return [$this->idle(), Cmd::send(ShowToastMsg::error($msg->message))];
+            return [$this->actionSettled(), Cmd::send(ShowToastMsg::error($msg->message))];
         }
         if ($msg instanceof AdminBackupScheduleUpdatedMsg) {
             return $this->onScheduleUpdated($msg);
@@ -252,7 +253,7 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
         if ($rune === 'r') {
             return $this->refresh();
         }
-        if ($this->busy) {
+        if ($this->busy || $this->actionBusy) {
             return [$this, null];
         }
         if ($rune === 'c') {
@@ -298,7 +299,7 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
         if ($next->isSubmitted()) {
             $label = trim($next->getString('label'));
 
-            return [$this->closeLabel()->working(), $this->actionCmd(
+            return [$this->closeLabel()->working()->withAction(), $this->actionCmd(
                 fn (): PromiseInterface => $this->admin->createBackup($label === '' ? null : $label),
                 Lang::t('admin.backup.toast_created'),
             )];
@@ -343,7 +344,7 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
             $interval = $next->getInt('interval');
             $retention = $next->getInt('retention');
 
-            return [$this->closeSchedule()->working(), Cmd::promise(fn () => $this->admin->updateBackupSchedule($interval, $retention)->then(
+            return [$this->closeSchedule()->working()->withAction(), Cmd::promise(fn () => $this->admin->updateBackupSchedule($interval, $retention)->then(
                 static fn (BackupSchedule $schedule): Msg => new AdminBackupScheduleUpdatedMsg($schedule),
                 static fn (\Throwable $e): Msg => self::expiredOr(
                     $e,
@@ -399,20 +400,20 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
             default => [fn (): PromiseInterface => $this->admin->uploadBackupToS3($id), Lang::t('admin.backup.toast_uploaded_s3')],
         };
 
-        return [$this->working(), $this->actionCmd($mutation, $fallback)];
+        return [$this->working()->withAction(), $this->actionCmd($mutation, $fallback)];
     }
 
     /** @return array{self, ?\Closure} */
     private function onActionDone(AdminBackupActionDoneMsg $msg): array
     {
         // Refetch the list (and schedule) so the change shows.
-        return [$this->working(), Cmd::batch(Cmd::send(ShowToastMsg::success($msg->message)), $this->fetchCmd())];
+        return [$this->actionLanded(), Cmd::batch(Cmd::send(ShowToastMsg::success($msg->message)), $this->fetchCmd())];
     }
 
     /** @return array{self, ?\Closure} */
     private function onScheduleUpdated(AdminBackupScheduleUpdatedMsg $msg): array
     {
-        $next = $this->idle();
+        $next = $this->actionSettled();
         $next->schedule = $msg->schedule;
 
         return [$next, Cmd::send(ShowToastMsg::success(Lang::t('admin.backup.toast_schedule_updated')))];
@@ -624,7 +625,7 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
         if ($pending !== null) {
             return '  ' . $pending->prompt();
         }
-        if ($this->busy) {
+        if ($this->busy || $this->actionBusy) {
             return '  ' . Lang::t('admin.chrome.working');
         }
 

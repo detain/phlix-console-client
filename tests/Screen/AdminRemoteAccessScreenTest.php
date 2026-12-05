@@ -1667,4 +1667,53 @@ final class AdminRemoteAccessScreenTest extends TestCase
 
         return $state['value'];
     }
+
+    // ---- [review phlix-console-admin-013] action-busy vs fetch-busy ----
+
+    public function testRefreshDuringInFlightActionKeepsActionBusy(): void
+    {
+        $transport = $this->statusTransport($this->inactivePayloads());  // init (4 statuses)
+        $transport->json(200, ['success' => true]);                      // relay/enable
+        foreach ($this->activePayloads() as $p) {                       // 'r' refresh (4)
+            $transport->json(200, $p);
+        }
+        foreach ($this->activePayloads() as $p) {                       // done refetch (4)
+            $transport->json(200, $p);
+        }
+        $screen = $this->loadedActiveOnTransport($transport, self::PANEL_RELAY);
+
+        [$busy, $enableCmd] = $screen->update(new KeyMsg(KeyType::Char, 'e'));
+        self::assertTrue($busy->isBusy());
+        $done = $this->runCmd($enableCmd);
+        self::assertInstanceOf(AdminRemoteActionDoneMsg::class, $done);
+
+        [$refreshing, $refreshCmd] = $busy->update(new KeyMsg(KeyType::Char, 'r'));
+        $refreshed = $this->runCmd($refreshCmd);
+        self::assertInstanceOf(AdminRemoteStatusLoadedMsg::class, $refreshed);
+        [$gated] = $refreshing->update($refreshed);
+
+        // The landed statuses are a FETCH completion — enable is still in flight.
+        self::assertStringContainsString('Working…', $gated->view());
+        self::assertSame(9, $transport->requestCount());
+        [$same, $cmd] = $gated->update(new KeyMsg(KeyType::Char, 'e'));
+        self::assertSame($gated, $same, 'a second relay action is ignored while one is in flight');
+        self::assertNull($cmd);
+        self::assertSame(9, $transport->requestCount(), 'the blocked action issued no request');
+
+        [$landed, $batch] = $gated->update($done);
+        self::assertTrue($landed->isBusy(), 'the refetch keeps the screen busy');
+        $refetched = null;
+        foreach ($this->collectCmd($batch) as $m) {
+            if ($m instanceof AdminRemoteStatusLoadedMsg) {
+                $refetched = $m;
+            }
+        }
+        self::assertInstanceOf(AdminRemoteStatusLoadedMsg::class, $refetched);
+        [$settled] = $landed->update($refetched);
+        self::assertFalse($settled->isBusy());
+        self::assertStringNotContainsString('Working…', $settled->view());
+
+        [, $again] = $settled->update(new KeyMsg(KeyType::Char, 'e'));
+        self::assertNotNull($again, 'the screen accepts new actions once settled');
+    }
 }

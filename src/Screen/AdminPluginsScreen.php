@@ -59,6 +59,7 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
     use SubscriptionCapable;
     use ThemedScreen;
     use ResizesTo;
+    use TracksActionBusy;
     use TranslatesAuthErrors;
     use HostsConfirmGate;
     use GateBusyStates;
@@ -73,7 +74,7 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
 
     private int $selected = 0;
 
-    /** A fetch / action is in flight (input that mutates is ignored while busy). */
+    /** A fetch is in flight (a dispatched mutation rides `$actionBusy`). */
     private bool $busy = false;
 
     /** The embedded install-URL form while the install input is open, else null. */
@@ -147,7 +148,7 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
             return $this->onActionDone($msg);
         }
         if ($msg instanceof AdminPluginActionFailedMsg) {
-            return [$this->idle(), Cmd::send(ShowToastMsg::error($msg->message))];
+            return [$this->actionSettled(), Cmd::send(ShowToastMsg::error($msg->message))];
         }
 
         return [$this, null];
@@ -220,7 +221,7 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
 
         // The remaining keys are per-row actions; they need a selected plugin and
         // an idle screen.
-        if ($this->busy) {
+        if ($this->busy || $this->actionBusy) {
             return [$this, null];
         }
         $plugin = $this->selectedPlugin();
@@ -251,7 +252,7 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
             throw new \LogicException('AdminPluginsScreen: an uninstall gate must carry a Plugin payload.');
         }
 
-        return [$this->working(), $this->actionCmd(
+        return [$this->working()->withAction(), $this->actionCmd(
             fn (): PromiseInterface => $this->admin->uninstallPlugin($plugin->name),
             Lang::t('admin.plugins.uninstalled', ['name' => $plugin->name]),
         )];
@@ -297,7 +298,7 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
                 return [$this->withInstallForm($fresh), Cmd::batch(Cmd::send(ShowToastMsg::error(AdminPluginsClient::INSECURE_URL_WARNING)), $fresh->init())];
             }
 
-            return [$this->closeInstall()->working(), $this->actionCmd(
+            return [$this->closeInstall()->working()->withAction(), $this->actionCmd(
                 fn (): PromiseInterface => $this->admin->installPlugin($url),
                 Lang::t('admin.plugins.installed'),
             )];
@@ -328,14 +329,14 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
             ? Lang::t('admin.plugins.disabled', ['name' => $plugin->name])
             : Lang::t('admin.plugins.enabled', ['name' => $plugin->name]);
 
-        return [$this->working(), $this->actionCmd($mutation, $success)];
+        return [$this->working()->withAction(), $this->actionCmd($mutation, $success)];
     }
 
     /** @return array{self, ?\Closure} */
     private function onActionDone(AdminPluginActionDoneMsg $msg): array
     {
         // Refetch the list so the change (enabled state / install / removal) shows.
-        return [$this->working(), Cmd::batch(Cmd::send(ShowToastMsg::success($msg->message)), $this->fetchCmd())];
+        return [$this->actionLanded(), Cmd::batch(Cmd::send(ShowToastMsg::success($msg->message)), $this->fetchCmd())];
     }
 
     // ---- clone-mutate copies -------------------------------------------
@@ -461,7 +462,7 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
         if ($this->pending !== null) {
             return '  ' . $this->pending->prompt();
         }
-        if ($this->busy) {
+        if ($this->busy || $this->actionBusy) {
             return '  ' . Lang::t('admin.chrome.working');
         }
 

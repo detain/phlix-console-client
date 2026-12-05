@@ -1198,4 +1198,52 @@ final class AdminUsersScreenTest extends TestCase
 
         return $state['value'];
     }
+
+    // ---- [review phlix-console-admin-013] action-busy vs fetch-busy ----
+
+    public function testRefreshDuringInFlightActionKeepsActionBusy(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->usersPayload())  // init
+            ->json(200, ['message' => 'User deleted successfully']) // delete
+            ->json(200, $this->usersPayload())  // 'r' refresh
+            ->json(200, $this->usersPayload()); // done refetch
+        $screen = $this->loaded($transport);
+
+        [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'x'));
+        [$busy, $performCmd] = $armed->update(new KeyMsg(KeyType::Char, 'y'));
+        self::assertTrue($busy->isBusy());
+        $done = $this->runCmd($performCmd);
+        self::assertInstanceOf(AdminUserActionDoneMsg::class, $done);
+
+        [$refreshing, $refreshCmd] = $busy->update(new KeyMsg(KeyType::Char, 'r'));
+        $refreshed = $this->runCmd($refreshCmd);
+        self::assertInstanceOf(AdminUsersLoadedMsg::class, $refreshed);
+        [$gated] = $refreshing->update($refreshed);
+
+        self::assertStringContainsString('Working…', $gated->view());
+        self::assertSame(3, $transport->requestCount());
+        [$same, $cmd] = $gated->update(new KeyMsg(KeyType::Char, 'x'));
+        self::assertSame($gated, $same, 'a second arm is ignored while an action is in flight');
+        self::assertNull($cmd);
+        self::assertNull($same->pendingAction());
+        self::assertSame(3, $transport->requestCount(), 'the blocked arm issued no request');
+
+        [$landed, $batch] = $gated->update($done);
+        self::assertTrue($landed->isBusy(), 'the refetch keeps the screen busy');
+        $refetched = null;
+        foreach ($this->collectCmd($batch) as $m) {
+            if ($m instanceof AdminUsersLoadedMsg) {
+                $refetched = $m;
+            }
+        }
+        self::assertInstanceOf(AdminUsersLoadedMsg::class, $refetched);
+        [$settled] = $landed->update($refetched);
+        self::assertFalse($settled->isBusy());
+        self::assertStringNotContainsString('Working…', $settled->view());
+
+        [$armNext, $armCmd] = $settled->update(new KeyMsg(KeyType::Char, 'x'));
+        self::assertNull($armCmd, 'arming fires no request');
+        self::assertNotNull($armNext->pendingAction(), 'the screen accepts new arms once settled');
+    }
 }

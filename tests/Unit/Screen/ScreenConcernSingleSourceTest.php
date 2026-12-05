@@ -238,6 +238,22 @@ use RuntimeException;
  * and the last two [screens-032] state-scaffold keeps in scope (collections.
  * empty, playlists.empty) moved into the 7-locale catalog. Re-pinned from
  * this tree's measured walker red.
+ *
+ * S-admin-09 action-busy split (measured rotation, this lane): the ten admin
+ * screens now gate mutating input and the 'Working' note on busy || actionBusy,
+ * with src/Screen/TracksActionBusy.php carrying the split. The Settings and
+ * PluginDetail handleKey bodies converged byte-identically (new
+ * handleKey:9693ec7d2de4 x2 — the same hash the corresponding cross-era fix
+ * produced for these two screens), and handleKey:4f45b9e8b740 lost its two
+ * converted members, leaving the Transcoding remnant a singleton (absent by
+ * construction). The same rotation reconciles a PRE-EXISTING stale map: the
+ * guard was already red at pristine dced27de (detached-worktree probe, this
+ * lane) — the viewportRows:aa8990831669, __construct:0ee650566ed4 and
+ * __construct:837a51fc92a4 new families, the vanished coerceError:596e227a29ed
+ * and statusLine:deaf070d4e3d pins, and the __construct:b26a51baffce 16 -> 2
+ * and viewportRows:28e3db0f1f7e 4 -> 3 count drifts are rails-split/ADMIN-31
+ * era movement, adopted per the S-screens-17 stale-map precedent. Re-pinned
+ * from this tree's measured walker red, never hand-edited.
  */
 final class ScreenConcernSingleSourceTest extends TestCase
 {
@@ -264,13 +280,15 @@ final class ScreenConcernSingleSourceTest extends TestCase
      * @var array<string, int>
      */
     private const DUPLICATE_BASELINE = [
+        '__construct:0ee650566ed4' => 2,
         '__construct:6c37938acb1a' => 3,
         // [S-console-once-18]: 4 → 5 — DeviceSessionsScreen's promoted-property
         // constructor joins the common (client, cols=80, rows=24) shape. Measured
         // red, re-pinned (no method body was copied into the file).
         '__construct:7301c5ce50ce' => 5,
+        '__construct:837a51fc92a4' => 2,
         '__construct:9c6e4b19ba43' => 2,
-        '__construct:b26a51baffce' => 16,
+        '__construct:b26a51baffce' => 2,
         'afterGridChange:21343209dc0a' => 2,
         'albumsByIndex:4243b72bcb43' => 2,
         'armCreate:f128d393d79a' => 2,
@@ -278,7 +296,6 @@ final class ScreenConcernSingleSourceTest extends TestCase
         'closeEdit:3d3de328ffc8' => 2,
         'closeForm:d34a890eb71f' => 3,
         'coerce:a822c509e3a0' => 2,
-        'coerceError:596e227a29ed' => 2,
         'coerceJson:07adebc467f8' => 2,
         'createOverlay:545f60b6ecd6' => 2,
         'crumbLabel:a26cf16aa513' => 3,
@@ -292,7 +309,7 @@ final class ScreenConcernSingleSourceTest extends TestCase
         'formError:dec963054647' => 2,
         'grid:fb0b34ba4cae' => 5,
         'handleCreateKey:f7fbd0067500' => 2,
-        'handleKey:4f45b9e8b740' => 3,
+        'handleKey:9693ec7d2de4' => 2,
         'handleKey:e784ac115b0d' => 2,
         'hasHero:1152db42ad5e' => 2,
         'heroPlaceholder:24a38261873b' => 2,
@@ -343,15 +360,15 @@ final class ScreenConcernSingleSourceTest extends TestCase
         'selectedAlbum:33302c7a0a82' => 2,
         'selectedIndex:47e270ff73c1' => 18,
         'selectedIndex:fa97ddbb435c' => 14,
-        'statusLine:deaf070d4e3d' => 2,
         'teardown:145ee1b308bc' => 6,
         'total:86673e3933c3' => 3,
         'update:b40497285a79' => 2,
         'updateForm:4d71c619238d' => 2,
-        'viewportRows:28e3db0f1f7e' => 4,
+        'viewportRows:28e3db0f1f7e' => 3,
         'viewportRows:6c964e2db665' => 3,
         'viewportRows:7619a6bc8349' => 2,
         'viewportRows:9330f2634e3d' => 5,
+        'viewportRows:aa8990831669' => 2,
         'viewportRows:ce5064a54ecb' => 6,
         'withCrumbs:1c62c2ce3e24' => 51,
         'withError:8d3aaa6a1ae5' => 2,
