@@ -357,6 +357,30 @@ final class DetailScreenTest extends TestCase
     }
 
     /**
+     * [S-msg-17c] The completion toast speaks the formatted size through
+     * DownloadCompleteMsg::sizeFormatted() (the roster's named boundary
+     * sub-item): the wording below is DetailScreen's terminal arm rendered
+     * end-to-end, so the interpolation cannot drop or misformat the size.
+     */
+    public function testDownloadCompleteToastSpeaksTheFormattedSize(): void
+    {
+        $busy = $this->busyScreen();
+
+        [$done, $toastCmd] = $busy->update(new DownloadCompleteMsg('m1', '/tmp/m1.mkv', 'm1.mkv', 1536));
+        self::assertFalse($done->isDownloadBusy());
+        self::assertInstanceOf(\Closure::class, $toastCmd);
+
+        $toast = $this->runBatch($toastCmd)[0];
+        self::assertInstanceOf(ShowToastMsg::class, $toast);
+        self::assertSame(ToastType::Success, $toast->type, 'a completed download is a success toast');
+        self::assertSame(
+            'Download complete: m1.mkv (1.5 KiB) saved to /tmp/m1.mkv',
+            $toast->message,
+            'the toast carries the binary-stepped size label'
+        );
+    }
+
+    /**
      * [step S-playback-37] The documented choice is fire-and-forget: leaving the
      * screen mid-transfer dispatches no cancel and does not strand the chain.
      * Escape emits navigation only; the chain runs to its terminal despite the
