@@ -1211,9 +1211,12 @@ final class AdminClient
     // ---- services (Trakt / Last.fm) -------------------------------------
 
     /**
-     * Read the Trakt link state BEFORE offering the disconnect below. The
-     * server route `GET /api/v1/admin/services/trakt/status` (wired at
-     * phlix-server/src/Server/Core/Application.php:1137 to
+     * Read the Trakt link state. [S-admin-21 part 2 disposition: the one-way
+     * disconnect rail this read used to preface was deleted as an unwired
+     * survivor (zero callers estate-wide); the render-before-mutate read
+     * surface survives, and the link-cutting mutation remains web-portal
+     * only.] The server route `GET /api/v1/admin/services/trakt/status`
+     * (wired at phlix-server/src/Server/Core/Application.php:1137 to
      * TraktOAuthController::status) replies with a FLAT
      * `{connected: bool, username: string|null}` payload — no `{success,data}`
      * envelope. Finding phlix-console-once-064: the console only ever POSTed
@@ -1233,7 +1236,10 @@ final class AdminClient
      * Read the Last.fm link state (server route
      * phlix-server/src/Server/Core/Application.php:1142 ->
      * LastfmController::status). Same flat `{connected, username}` shape as
-     * traktStatus(); render it before the irreversible disconnect below.
+     * traktStatus(); render it first — the one-way disconnect rail this read
+     * used to preface was deleted as an unwired survivor in the S-admin-21
+     * part-2 disposition, so the read surface stands on its own
+     * (S-console-once-51).
      *
      * @return PromiseInterface<array{connected: bool, username: ?string}>
      */
