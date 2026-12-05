@@ -139,6 +139,7 @@ return [
     'player.hint_back' => '  q zurück',
     'player.audio_switching_unavailable' => 'Das Umschalten der Audiospur ist in diesem Player nicht verfügbar.',
     'player.subtitle_external_unavailable' => 'Diese Untertitelspur ist in diesem Player nicht verfügbar.',
+    'player.nothing_available' => 'Für diesen Titel ist nichts verfügbar.',
     'audio.no_backend' => 'Kein Audio-Backend gefunden - installiere ffplay oder mpv für die Wiedergabe.',
     'audio.died' => 'Die Audio-Wiedergabe wurde unerwartet beendet.',
 

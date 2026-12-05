@@ -139,6 +139,7 @@ return [
     'player.hint_back' => '  q 戻る',
     'player.audio_switching_unavailable' => '音声トラックの切り替えはこのプレイヤーでは利用できません。',
     'player.subtitle_external_unavailable' => 'この字幕トラックはこのプレイヤーでは利用できません。',
+    'player.nothing_available' => 'この項目では利用可能なものはありません。',
     'audio.no_backend' => 'オーディオバックエンドが見つかりません。再生するには ffplay か mpv をインストールしてください。',
     'audio.died' => 'オーディオ再生が予期せず停止しました。',
 

@@ -1329,10 +1329,14 @@ final class PlayerScreenTest extends TestCase
         self::assertSame([], $ready->audioTracks(), 'a non-auth failure is swallowed');
         self::assertTrue($ready->isPlaying(), 'playback continues regardless');
 
-        // a does nothing when there are no tracks to pick from.
+        // [S-playback-42] a with no tracks to pick from answers with the
+        // localized nothing-available toast instead of vanishing silently.
         [$same, $cmd] = $ready->update(new KeyMsg(KeyType::Char, 'a'));
         self::assertSame($ready, $same);
-        self::assertNull($cmd);
+        self::assertNotNull($cmd, 'the empty press dispatches a disclosure Cmd');
+        $toast = $this->firstOfType($this->runBatch($cmd), ShowToastMsg::class);
+        self::assertInstanceOf(ShowToastMsg::class, $toast);
+        self::assertStringContainsString(Lang::t('player.nothing_available'), $toast->message);
         self::assertFalse($same->isAudioTrackMenuOpen());
     }
 
@@ -1470,6 +1474,30 @@ final class PlayerScreenTest extends TestCase
 
         [$same] = $ready->update(new KeyMsg(KeyType::Char, 'a'));
         self::assertFalse($same->isAudioTrackMenuOpen());
+    }
+
+    /**
+     * [S-playback-42 / phlix-console-playback-038] A direct-played item has no
+     * transcode ladder: the v press must answer with the localized
+     * nothing-available toast, not a silent swallow.
+     */
+    public function testQualityKeyEmptyPressToastsWhenNoLadderExists(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->markersResponse())
+            ->json(200, $this->continueWatching())
+            ->json(200, $this->playbackResponse());
+        [$screen] = $this->screen(transport: $transport);
+
+        $ready = $this->ready($screen);
+
+        [$same, $cmd] = $ready->update(new KeyMsg(KeyType::Char, 'v'));
+        self::assertSame($ready, $same);
+        self::assertNull($same->qualityMenu(), 'no ladder → no menu');
+        self::assertNotNull($cmd, 'the empty press dispatches a disclosure Cmd');
+        $toast = $this->firstOfType($this->runBatch($cmd), ShowToastMsg::class);
+        self::assertInstanceOf(ShowToastMsg::class, $toast);
+        self::assertStringContainsString(Lang::t('player.nothing_available'), $toast->message);
     }
 
     // ---- subtitle tracks (S413) ----------------------------------------
@@ -1666,14 +1694,42 @@ final class PlayerScreenTest extends TestCase
     public function testSubtitleMenuStaysClosedWhenWireCarriesNoSubtitleRows(): void
     {
         // The pre-S413 reality for EVERY item — kept honest: a real empty
-        // payload must still be a no-op (empty-set defence, not a fake-open).
+        // payload answers with the nothing-available toast, still no fake-open
+        // [S-playback-42].
         $ready = $this->readyWithSubtitleTracks(subtitleTracks: []);
 
         self::assertSame([], $ready->subtitleTracks());
 
         [$same, $cmd] = $ready->update(new KeyMsg(KeyType::Char, 'S'));
         self::assertNull($same->subtitleTrackMenu(), 'no rows → no menu');
-        self::assertNull($cmd);
+        self::assertNotNull($cmd, 'the empty press dispatches a disclosure Cmd');
+        $toast = $this->firstOfType($this->runBatch($cmd), ShowToastMsg::class);
+        self::assertInstanceOf(ShowToastMsg::class, $toast);
+        self::assertStringContainsString(Lang::t('player.nothing_available'), $toast->message);
+    }
+
+    /**
+     * [S-playback-42 / phlix-console-playback-038] A markers payload with no
+     * chapters: the C press answers with the localized nothing-available
+     * toast instead of vanishing silently.
+     */
+    public function testChapterKeyEmptyPressToastsWhenNoChaptersExist(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->markersResponse(['chapters' => []]))
+            ->json(200, $this->continueWatching())
+            ->json(200, $this->playbackResponse());
+        [$screen] = $this->screen(transport: $transport);
+
+        $ready = $this->ready($screen);
+
+        [$same, $cmd] = $ready->update(new KeyMsg(KeyType::Char, 'C'));
+        self::assertSame($ready, $same);
+        self::assertNull($same->chapterMenu(), 'no chapters → no menu');
+        self::assertNotNull($cmd, 'the empty press dispatches a disclosure Cmd');
+        $toast = $this->firstOfType($this->runBatch($cmd), ShowToastMsg::class);
+        self::assertInstanceOf(ShowToastMsg::class, $toast);
+        self::assertStringContainsString(Lang::t('player.nothing_available'), $toast->message);
     }
 
     // ---- up-next (episode queue) ---------------------------------------

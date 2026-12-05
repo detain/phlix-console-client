@@ -2247,15 +2247,16 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     // ---- quality picker ------------------------------------------------
 
     /**
-     * Open the quality overlay over the live player. A no-op for a direct-played
-     * / legacy item (no ladder to choose from) so the key is harmless there.
+     * Open the quality overlay over the live player. A direct-played / legacy
+     * item has no ladder to choose from: the press answers with the localized
+     * nothing-available toast instead of vanishing silently [S-playback-42].
      *
      * @return array{self, ?\Closure}
      */
     private function openQualityMenu(): array
     {
         if ($this->variants === []) {
-            return [$this, null];
+            return [$this, Cmd::send(ShowToastMsg::info(Lang::t('player.nothing_available')))];
         }
 
         $next = clone $this;
@@ -2341,8 +2342,10 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     // ---- audio track picker --------------------------------------------
 
     /**
-     * Open the audio track overlay. A no-op when no audio tracks are available.
-     * The overlay is a VIEWER: there is no audio sink wired to a pick (see
+     * Open the audio track overlay. With no audio tracks available the press
+     * answers with the localized nothing-available toast rather than a silent
+     * no-op [S-playback-42]. The overlay is a VIEWER: there is no audio sink
+     * wired to a pick (see
      * {@see applyAudioTrackSelection()}), so nothing is pinned and the menu
      * always pre-highlights the first track.
      *
@@ -2351,7 +2354,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     private function openAudioTrackMenu(): array
     {
         if ($this->audioTracks === []) {
-            return [$this, null];
+            return [$this, Cmd::send(ShowToastMsg::info(Lang::t('player.nothing_available')))];
         }
 
         $next = clone $this;
@@ -2521,14 +2524,16 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     // ---- subtitle track picker -----------------------------------------
 
     /**
-     * Open the subtitle track overlay. A no-op when no subtitle tracks are available.
+     * Open the subtitle track overlay. With no subtitle tracks available the
+     * press answers with the localized nothing-available toast rather than a
+     * silent no-op [S-playback-42].
      *
      * @return array{self, ?\Closure}
      */
     private function openSubtitleTrackMenu(): array
     {
         if ($this->subtitleTracks === []) {
-            return [$this, null];
+            return [$this, Cmd::send(ShowToastMsg::info(Lang::t('player.nothing_available')))];
         }
 
         $next = clone $this;
@@ -2620,14 +2625,16 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     // ---- chapter picker -------------------------------------------------
 
     /**
-     * Open the chapter picker overlay. A no-op when no chapters are available.
+     * Open the chapter picker overlay. With no chapters available the press
+     * answers with the localized nothing-available toast rather than a silent
+     * no-op [S-playback-42].
      *
      * @return array{self, ?\Closure}
      */
     private function openChapterMenu(): array
     {
         if ($this->markers === null || $this->markers->chapters === []) {
-            return [$this, null];
+            return [$this, Cmd::send(ShowToastMsg::info(Lang::t('player.nothing_available')))];
         }
 
         $position = $this->inner?->position() ?? 0.0;

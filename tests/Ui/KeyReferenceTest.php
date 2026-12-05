@@ -157,6 +157,91 @@ final class KeyReferenceTest extends TestCase
         }
     }
 
+    /**
+     * [S-playback-42 / phlix-console-playback-037] The picker/overlay keys
+     * that actually ship behind PlayerScreen's transport (s skip, o start-over,
+     * v quality, w For You, y SyncPlay modal, z sleep timer) must each carry
+     * their Player row with the exact en label — the roster was complete on
+     * disk but unasserted, which is what let it drift silently before.
+     */
+    public function testPlayerBlockListsThePickerAndOverlayKeys(): void
+    {
+        \SugarCraft\Core\I18n\T::reset();
+        $rows = null;
+        foreach (KeyReference::sections() as $section) {
+            if ($section['title'] === 'Player') {
+                $rows = $section['rows'];
+            }
+        }
+        self::assertNotNull($rows, 'the player has no section in the key reference');
+
+        $byChord = [];
+        foreach ($rows as [$keys, $label]) {
+            $byChord[$keys] = $label;
+        }
+
+        self::assertSame('Skip intro / credits', $byChord['s'] ?? null);
+        self::assertSame('Start over', $byChord['o'] ?? null);
+        self::assertSame('Quality selector (transcoded only)', $byChord['v'] ?? null);
+        self::assertSame('"For You" recommendations', $byChord['w'] ?? null);
+        self::assertSame('SyncPlay modal (watch group)', $byChord['y'] ?? null);
+        self::assertSame('Sleep-timer picker', $byChord['z'] ?? null);
+    }
+
+    /**
+     * [S-playback-42 / phlix-console-playback-037] The one-way binding guard:
+     * every single-character rune PlayerScreen's dispatcher compares against
+     * must have a Player-section row covering it (case-insensitively — the
+     * roster names one row per shift/plain family, e.g. 'a / S / C' and
+     * 'q or Esc'). A future key bound without a row reddens this test.
+     */
+    public function testEveryKeyThePlayerBindsHasARosterRow(): void
+    {
+        \SugarCraft\Core\I18n\T::reset();
+
+        $src = (string) file_get_contents(__DIR__ . '/../../src/Screen/PlayerScreen.php');
+        $start = strpos($src, 'private function handleKey(KeyMsg $msg): array');
+        $end = $start === false ? false : strpos($src, 'return $this->forwardToInner($msg);', $start);
+        if ($start === false || $end === false) {
+            throw new RuntimeException(
+                'the PlayerScreen key dispatcher or its fallthrough terminator moved — re-anchor the scanner',
+            );
+        }
+
+        preg_match_all("/->rune === '(.)'/u", substr($src, $start, $end - $start), $matches);
+        $bound = array_values(array_unique($matches[1]));
+        self::assertGreaterThanOrEqual(
+            15,
+            count($bound),
+            'the dispatcher scanner found almost no rune bindings — it is broken, not clean',
+        );
+
+        $rows = null;
+        foreach (KeyReference::sections() as $section) {
+            if ($section['title'] === 'Player') {
+                $rows = $section['rows'];
+            }
+        }
+        self::assertNotNull($rows, 'the player has no section in the key reference');
+
+        $covered = [];
+        foreach ($rows as [$keys]) {
+            foreach (preg_split('~ / | or ~', $keys) ?: [] as $chord) {
+                if (strlen($chord) === 1 && ctype_alpha($chord)) {
+                    $covered[] = strtolower($chord);
+                }
+            }
+        }
+
+        foreach ($bound as $rune) {
+            self::assertContains(
+                strtolower($rune),
+                $covered,
+                "PlayerScreen binds '$rune' but the ? overlay carries no Player row for it (playback-037 drift).",
+            );
+        }
+    }
+
     /** The Keybindings chapter, stopping at the exempted Administration subsection. */
     private static function keybindingsWindow(): string
     {

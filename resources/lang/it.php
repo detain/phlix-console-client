@@ -139,6 +139,7 @@ return [
     'player.hint_back' => '  q indietro',
     'player.audio_switching_unavailable' => 'Il cambio della traccia audio non è disponibile in questo player.',
     'player.subtitle_external_unavailable' => 'Questa traccia dei sottotitoli non è disponibile in questo player.',
+    'player.nothing_available' => 'Niente di disponibile per questo elemento.',
     'audio.no_backend' => 'Nessun motore audio trovato - installa ffplay o mpv per ascoltare la riproduzione.',
     'audio.died' => 'La riproduzione audio si è interrotta in modo imprevisto.',
 
