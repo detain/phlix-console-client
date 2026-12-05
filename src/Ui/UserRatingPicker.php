@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Ui;
 
+use Phlix\Console\I18n\Lang;
 use SugarCraft\Panels\SugarPanels;
 use SugarCraft\Style\Style;
 use SugarCraft\Overlay\Position;
@@ -138,7 +139,7 @@ final class UserRatingPicker
                 ->leaf($this->body($theme))
                 ->withBorder(true)
                 ->withPadding(0)
-                ->withTitle(' Rate this title '),
+                ->withTitle(Lang::t('rating.header')),
             $this->winWidth,
             $this->winHeight,
         );

@@ -39,6 +39,13 @@ final class SyncPlayModal
     private const BACKDROP_DIM = 40;
     private const MAX_ROOMS_SHOWN = 8;
 
+    /**
+     * [S-shell-20 · shell-052] the product brand stays a parameter, never a
+     * literal baked into a translated string: every modal title renders
+     * Lang::t('syncplay.modal_title', brand: self::BRAND).
+     */
+    private const BRAND = 'SyncPlay';
+
     private function __construct(
         private int $state,
         private int $cursor,
@@ -329,7 +336,7 @@ final class SyncPlayModal
         $lines = [];
 
         // Header
-        $lines[] = Style::new()->bold()->render($this->fit('SyncPlay'));
+        $lines[] = Style::new()->bold()->render($this->fit(Lang::t('syncplay.modal_title', ['brand' => self::BRAND])));
 
         // Public groups section. Every group-noun line routes through the
         // syncplay.modal_* catalog keys so the modal speaks the same glossary
@@ -377,7 +384,7 @@ final class SyncPlayModal
         $body = implode("\n", $lines);
 
         return PanelRender::render(
-            SugarPanels::new()->leaf($body)->withBorder(true)->withPadding(0)->withTitle(' SyncPlay '),
+            SugarPanels::new()->leaf($body)->withBorder(true)->withPadding(0)->withTitle(' ' . Lang::t('syncplay.modal_title', ['brand' => self::BRAND]) . ' '),
             $this->winWidth,
             $this->winHeight,
         );
@@ -430,7 +437,7 @@ final class SyncPlayModal
         $body = implode("\n", $lines);
 
         return PanelRender::render(
-            SugarPanels::new()->leaf($body)->withBorder(true)->withPadding(0)->withTitle(' SyncPlay '),
+            SugarPanels::new()->leaf($body)->withBorder(true)->withPadding(0)->withTitle(' ' . Lang::t('syncplay.modal_title', ['brand' => self::BRAND]) . ' '),
             $this->winWidth,
             $this->winHeight,
         );
@@ -452,7 +459,7 @@ final class SyncPlayModal
         $body = implode("\n", $lines);
 
         return PanelRender::render(
-            SugarPanels::new()->leaf($body)->withBorder(true)->withPadding(0)->withTitle(' SyncPlay '),
+            SugarPanels::new()->leaf($body)->withBorder(true)->withPadding(0)->withTitle(' ' . Lang::t('syncplay.modal_title', ['brand' => self::BRAND]) . ' '),
             $this->winWidth,
             $this->winHeight,
         );

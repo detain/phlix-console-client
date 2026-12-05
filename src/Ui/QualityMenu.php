@@ -127,7 +127,7 @@ final class QualityMenu
     public function render(string $background, bool $opaqueFrame = false): string
     {
         $box = PanelRender::render(
-            SugarPanels::new()->leaf($this->body())->withBorder(true)->withPadding(0)->withTitle(' Quality '),
+            SugarPanels::new()->leaf($this->body())->withBorder(true)->withPadding(0)->withTitle(Lang::t('quality.header')),
             $this->winWidth,
             $this->winHeight,
         );

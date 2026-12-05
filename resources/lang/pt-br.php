@@ -822,4 +822,21 @@ return [
     'admin.gate_refusal' => 'A área administrativa precisa de uma conta de administrador.',
     'audio.play_track_failed' => 'Não foi possível reproduzir esta faixa.',
     'audio.play_audiobook_failed' => 'Não foi possível reproduzir este audiobook.',
+
+    // ---- Widget label catalog (S-shell-20, findings shell-016/017/052) ----
+    'sidebar.title' => 'Bibliotecas',
+    'recommendations.unknown' => 'Desconhecido',
+    'recommendations.because_watched' => 'Porque você assistiu',
+    'recommendations.match_percent' => '{score}% de correspondência',
+    'audio.tracks_header' => ' Faixas de áudio ',
+    'chapters.header' => ' Capítulos ',
+    'chapters.row_prefix' => 'Capítulo {number}',
+    'quality.header' => ' Qualidade ',
+    'sleep_timer.header' => ' Temporizador de sono ',
+    'subtitles.header' => ' Legendas ',
+    'rating.header' => ' Avaliar este título ',
+    'chrome.cancel' => 'Cancelar',
+    // [S-shell-20 · shell-052] the brand rides in as a parameter so no
+    // translated string ever bakes it; every locale passes it through.
+    'syncplay.modal_title' => '{brand}',
 ];

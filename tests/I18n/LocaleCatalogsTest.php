@@ -79,6 +79,10 @@ final class LocaleCatalogsTest extends TestCase
             // '←→ ±10s' hint — key glyphs, arrows, and numbers carry no prose;
             // mirrored byte-for-byte (S-playback-41 2026-12).
             'cast.hint_seek',
+            // '{brand}' pass-through — the product brand rides in as a
+            // parameter, never baked prose (S-shell-20 · shell-052; same
+            // class as player.syncplay_error).
+            'syncplay.modal_title',
         ],
         'fr' => [
             'adminmenu.dlna', 'adminmenu.webhooks',
@@ -116,6 +120,9 @@ final class LocaleCatalogsTest extends TestCase
             // 'Section' — the French UI word is spelled identically (la section);
             // S-admin-31 2026-12.
             'admin.menu.section_header',
+            // '{brand}' pass-through — the product brand rides in as a
+            // parameter, never baked prose (S-shell-20 · shell-052).
+            'syncplay.modal_title',
         ],
         'de' => [
             'adminmenu.dashboard', 'adminmenu.plugins', 'adminmenu.dlna', 'adminmenu.webhooks',
@@ -145,6 +152,9 @@ final class LocaleCatalogsTest extends TestCase
             // 'Status'/'Live' — established German UI loanwords (der Status,
             // live), mirrored byte-for-byte (S-admin-31 2026-12).
             'admin.menu.status_header', 'admin.auth_providers.col_live',
+            // '{brand}' pass-through — the product brand rides in as a
+            // parameter, never baked prose (S-shell-20 · shell-052).
+            'syncplay.modal_title',
         ],
         'it' => [
             'adminmenu.dashboard', 'adminmenu.backup', 'adminmenu.dlna',
@@ -176,6 +186,9 @@ final class LocaleCatalogsTest extends TestCase
             // '←→ ±10s' hint — key glyphs, arrows, and numbers carry no prose;
             // mirrored byte-for-byte (S-playback-41 2026-12).
             'cast.hint_seek',
+            // '{brand}' pass-through — the product brand rides in as a
+            // parameter, never baked prose (S-shell-20 · shell-052).
+            'syncplay.modal_title',
         ],
         'pt-br' => [
             'adminmenu.plugins', 'adminmenu.logs', 'adminmenu.backup', 'adminmenu.dlna', 'adminmenu.webhooks',
@@ -195,6 +208,9 @@ final class LocaleCatalogsTest extends TestCase
             // '←→ ±10s' hint — key glyphs, arrows, and numbers carry no prose;
             // mirrored byte-for-byte (S-playback-41 2026-12).
             'cast.hint_seek',
+            // '{brand}' pass-through — the product brand rides in as a
+            // parameter, never baked prose (S-shell-20 · shell-052).
+            'syncplay.modal_title',
         ],
         'ja' => ['photo_viewer.exif_header', 'player.hint_sleep',
             // 'SyncPlay:' — product brand prefix carried verbatim into the
@@ -203,6 +219,9 @@ final class LocaleCatalogsTest extends TestCase
             // '←→ ±10s' hint — key glyphs, arrows, and numbers carry no prose;
             // mirrored byte-for-byte (S-playback-41 2026-12).
             'cast.hint_seek',
+            // '{brand}' pass-through — the product brand rides in as a
+            // parameter, never baked prose (S-shell-20 · shell-052).
+            'syncplay.modal_title',
         ],
     ];
 
@@ -422,6 +441,10 @@ final class LocaleCatalogsTest extends TestCase
         // '←→ ±10s' hint — pure arrows/digits carry no prose to translate
         // (S-playback-41 2026-12).
         'cast.hint_seek',
+        // '{brand}' — the product brand parameter passes through with no
+        // kana of its own (S-shell-20 · shell-052; same class as
+        // player.syncplay_error).
+        'syncplay.modal_title',
     ];
 
     public function testJapaneseCatalogContainsJapanese(): void

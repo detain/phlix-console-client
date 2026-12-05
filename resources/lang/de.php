@@ -817,4 +817,21 @@ return [
     'admin.gate_refusal' => 'Der Admin-Bereich benötigt ein Admin-Konto.',
     'audio.play_track_failed' => 'Dieser Titel konnte nicht wiedergegeben werden.',
     'audio.play_audiobook_failed' => 'Dieses Hörbuch konnte nicht wiedergegeben werden.',
+
+    // ---- Widget label catalog (S-shell-20, findings shell-016/017/052) ----
+    'sidebar.title' => 'Bibliotheken',
+    'recommendations.unknown' => 'Unbekannt',
+    'recommendations.because_watched' => 'Weil du es gesehen hast',
+    'recommendations.match_percent' => '{score}% Übereinstimmung',
+    'audio.tracks_header' => ' Audiospuren ',
+    'chapters.header' => ' Kapitel ',
+    'chapters.row_prefix' => 'Kapitel {number}',
+    'quality.header' => ' Qualität ',
+    'sleep_timer.header' => ' Schlaf-Timer ',
+    'subtitles.header' => ' Untertitel ',
+    'rating.header' => ' Diesen Titel bewerten ',
+    'chrome.cancel' => 'Abbrechen',
+    // [S-shell-20 · shell-052] the brand rides in as a parameter so no
+    // translated string ever bakes it; every locale passes it through.
+    'syncplay.modal_title' => '{brand}',
 ];

@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Ui;
 
+use Phlix\Console\I18n\Lang;
 use SugarCraft\Core\Util\Width;
 use SugarCraft\Style\Style;
 
@@ -42,7 +43,7 @@ final readonly class RecommendationCard
             $id = $data['id'];
         }
 
-        $title = 'Unknown';
+        $title = Lang::t('recommendations.unknown');
         if (isset($data['title']) && is_string($data['title'])) {
             $title = $data['title'];
         }
@@ -73,8 +74,8 @@ final readonly class RecommendationCard
         $line1 = $accent->render('★ ')
             . $title->render(Width::padRight(Truncate::withEllipsis($this->title, $titleWidth), $titleWidth));
         $line2 = '  ' . $dim->render($yearStr);
-        $line2 .= '  ' . $badge->render('Because You Watched');
-        $line2 .= '  ' . $accent->render($scorePercent . '% match');
+        $line2 .= '  ' . $badge->render(Lang::t('recommendations.because_watched'));
+        $line2 .= '  ' . $accent->render(Lang::t('recommendations.match_percent', ['score' => $scorePercent]));
 
         return $line1 . "\n" . $line2;
     }

@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Ui;
 
+use Phlix\Console\I18n\Lang;
 use Phlix\Console\Ui\SleepTimer;
 use SugarCraft\Panels\SugarPanels;
 use SugarCraft\Style\Style;
@@ -122,7 +123,7 @@ final class SleepTimerMenu
     public function render(string $background, bool $opaqueFrame = false): string
     {
         $box = PanelRender::render(
-            SugarPanels::new()->leaf($this->body())->withBorder(true)->withPadding(0)->withTitle(' Sleep Timer '),
+            SugarPanels::new()->leaf($this->body())->withBorder(true)->withPadding(0)->withTitle(Lang::t('sleep_timer.header')),
             $this->winWidth,
             $this->winHeight,
         );
@@ -150,7 +151,7 @@ final class SleepTimerMenu
                 : '  ' . $label;
         }
         // Cancel option
-        $cancelLabel = 'Cancel';
+        $cancelLabel = Lang::t('chrome.cancel');
         $lines[] = $this->cursor === self::CANCEL_INDEX
             ? Style::new()->reverse()->bold()->render('▶ ' . $cancelLabel)
             : '  ' . $cancelLabel;

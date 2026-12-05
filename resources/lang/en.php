@@ -817,4 +817,21 @@ return [
     'admin.gate_refusal' => 'The admin area needs an admin account.',
     'audio.play_track_failed' => 'Could not play this track.',
     'audio.play_audiobook_failed' => 'Could not play this audiobook.',
+
+    // ---- Widget label catalog (S-shell-20, findings shell-016/017/052) ----
+    'sidebar.title' => 'Libraries',
+    'recommendations.unknown' => 'Unknown',
+    'recommendations.because_watched' => 'Because You Watched',
+    'recommendations.match_percent' => '{score}% match',
+    'audio.tracks_header' => ' Audio Tracks ',
+    'chapters.header' => ' Chapters ',
+    'chapters.row_prefix' => 'Chapter {number}',
+    'quality.header' => ' Quality ',
+    'sleep_timer.header' => ' Sleep Timer ',
+    'subtitles.header' => ' Subtitles ',
+    'rating.header' => ' Rate this title ',
+    'chrome.cancel' => 'Cancel',
+    // [S-shell-20 · shell-052] the brand rides in as a parameter so no
+    // translated string ever bakes it; every locale passes it through.
+    'syncplay.modal_title' => '{brand}',
 ];

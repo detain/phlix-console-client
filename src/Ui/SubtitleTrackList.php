@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Ui;
 
 use Phlix\Console\Api\Dto\StreamSubtitleTrack;
+use Phlix\Console\I18n\Lang;
 use SugarCraft\Panels\SugarPanels;
 use SugarCraft\Style\Style;
 use SugarCraft\Overlay\Position;
@@ -119,7 +120,7 @@ final class SubtitleTrackList
     public function render(string $background, bool $opaqueFrame = false): string
     {
         $box = PanelRender::render(
-            SugarPanels::new()->leaf($this->body())->withBorder(true)->withPadding(0)->withTitle(' Subtitles '),
+            SugarPanels::new()->leaf($this->body())->withBorder(true)->withPadding(0)->withTitle(Lang::t('subtitles.header')),
             $this->winWidth,
             $this->winHeight,
         );

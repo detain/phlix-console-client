@@ -817,4 +817,21 @@ return [
     'admin.gate_refusal' => '管理画面には管理者アカウントが必要です。',
     'audio.play_track_failed' => 'このトラックを再生できませんでした。',
     'audio.play_audiobook_failed' => 'このオーディオブックを再生できませんでした。',
+
+    // ---- Widget label catalog (S-shell-20, findings shell-016/017/052) ----
+    'sidebar.title' => 'ライブラリ',
+    'recommendations.unknown' => '不明',
+    'recommendations.because_watched' => 'あなたが視聴したから',
+    'recommendations.match_percent' => '{score}% マッチ',
+    'audio.tracks_header' => ' 音声トラック ',
+    'chapters.header' => ' チャプター ',
+    'chapters.row_prefix' => 'チャプター{number}',
+    'quality.header' => ' 画質 ',
+    'sleep_timer.header' => ' スリープタイマー ',
+    'subtitles.header' => ' 字幕 ',
+    'rating.header' => ' この作品を評価する ',
+    'chrome.cancel' => 'キャンセル',
+    // [S-shell-20 · shell-052] the brand rides in as a parameter so no
+    // translated string ever bakes it; every locale passes it through.
+    'syncplay.modal_title' => '{brand}',
 ];

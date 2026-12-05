@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Ui;
 
+use Phlix\Console\I18n\Lang;
 use SugarCraft\Core\Util\Width;
 use SugarCraft\Style\Style;
 
@@ -26,7 +27,6 @@ use SugarCraft\Style\Style;
  */
 final readonly class Sidebar
 {
-    private const TITLE = 'Libraries';
     private const DEFAULT_WIDTH = 22;
 
     /** @param list<array{id: string, label: string}> $entries */
@@ -100,7 +100,7 @@ final readonly class Sidebar
         $height = max(1, $height);
         $blank = str_repeat(' ', $this->width);
 
-        $rows = [Style::new()->bold()->render($this->cell(self::TITLE))];
+        $rows = [Style::new()->bold()->render($this->cell(Lang::t('sidebar.title')))];
 
         $listHeight = max(1, $height - 1);
         foreach ($this->window($listHeight) as $i) {
