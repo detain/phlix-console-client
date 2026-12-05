@@ -450,7 +450,7 @@ return [
     'keys.row.leave_cast' => 'Leave the cast screen',
     'keys.row.stop_session' => 'Stop the cast session',
     'keys.row.seek_cast' => 'Seek the cast session',
-    'keys.row.seek_cast_fast' => 'with arrows: seek a minute',
+    'keys.row.seek_cast_fast' => 'With arrows: seek a minute',
     'keys.row.next_prev_track' => 'Next / previous track',
     'keys.row.resume_saved' => 'Resume the saved position',
     'keys.row.switch_server' => 'Switch to it',

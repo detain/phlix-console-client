@@ -595,6 +595,24 @@ map of which estate clients these vectors could later guard.
   `src/`, `phpcs-tests.xml` for `tests/`)
 - **PHPStan level 9** (strict types, no mixed, no nullable returns unless documented)
 - All user-facing strings routed through `Lang::t()` / `Lang::_()` for i18n
+- **Diagnostic-surface exemption [S-shell-21]:** two opt-in maintainer
+  surfaces stay English and are deliberately **not** routed through `Lang`:
+  the metrics HUD (`App::metricsLines()` — labels `Mem`, `Term`, `Route`,
+  `Depth`, `Theme`, `Audio`, with the `idle`/`music`/`audiobook` `(paused)`
+  audio states) and the doctor report headers (`Capabilities::report()` —
+  'Phlix console — terminal capabilities', 'Render protocol', 'Protocol
+  source', 'Color profile', 'TERM', 'Inside tmux', 'Supported image
+  protocols:'). They name technical identifiers and protocol values that
+  bug reports quote byte-for-byte to a maintainer, so translating them
+  would put a locale between the reporter and the reader. If such a line
+  ever grows prose a member reads by default, it has left the diagnostic
+  surface and the routing rule applies again. Catalog prose values follow
+  one sentence-casing law: a value that renders as a standalone sentence
+  or table description starts upper-case; mid-sentence interpolations
+  (`parental.label_*`, `kind_*`), placeholders, shortcut legends and
+  dropdown option labels stay lower-case unless the language demands
+  otherwise (`keys.row.seek_cast_fast` was the post-rotation outlier,
+  cured in all six Latin catalogs [phlix-console-shell-051]).
 - User-facing account vocabulary is **sign in / sign out** everywhere: the
   catalogs (`auth.*`), the command-palette labels in `App::staticActions()`,
   and the docs all spell it the same way — do not mix in "log out"/"log in"

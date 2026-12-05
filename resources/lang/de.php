@@ -450,7 +450,7 @@ return [
     'keys.row.leave_cast' => 'Cast-Bildschirm verlassen',
     'keys.row.stop_session' => 'Sitzung beenden',
     'keys.row.seek_cast' => 'Sitzung spulen',
-    'keys.row.seek_cast_fast' => 'mit Pfeiltasten: eine Minute',
+    'keys.row.seek_cast_fast' => 'Mit Pfeiltasten: eine Minute',
     'keys.row.next_prev_track' => 'Nächster / vorheriger Titel',
     'keys.row.resume_saved' => 'Gespeicherte Position fortsetzen',
     'keys.row.switch_server' => 'Dorthin wechseln',

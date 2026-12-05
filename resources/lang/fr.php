@@ -450,7 +450,7 @@ return [
     'keys.row.leave_cast' => 'Quitter l’écran de diffusion',
     'keys.row.stop_session' => 'Arrêter la session',
     'keys.row.seek_cast' => 'Avancer dans la session',
-    'keys.row.seek_cast_fast' => 'avec les flèches : une minute',
+    'keys.row.seek_cast_fast' => 'Avec les flèches : une minute',
     'keys.row.next_prev_track' => 'Piste suivante / précédente',
     'keys.row.resume_saved' => 'Reprendre la position enregistrée',
     'keys.row.switch_server' => 'Basculer dessus',

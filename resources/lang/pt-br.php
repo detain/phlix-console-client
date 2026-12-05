@@ -455,7 +455,7 @@ return [
     'keys.row.leave_cast' => 'Sair da tela de transmissão',
     'keys.row.stop_session' => 'Parar a sessão',
     'keys.row.seek_cast' => 'Avançar a sessão',
-    'keys.row.seek_cast_fast' => 'com setas: um minuto',
+    'keys.row.seek_cast_fast' => 'Com setas: um minuto',
     'keys.row.next_prev_track' => 'Faixa seguinte / anterior',
     'keys.row.resume_saved' => 'Retomar a posição salva',
     'keys.row.switch_server' => 'Alternar para ele',

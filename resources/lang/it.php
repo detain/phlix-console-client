@@ -450,7 +450,7 @@ return [
     'keys.row.leave_cast' => 'Esci dalla schermata di trasmissione',
     'keys.row.stop_session' => 'Ferma la sessione',
     'keys.row.seek_cast' => 'Scorri la sessione',
-    'keys.row.seek_cast_fast' => 'con le frecce: un minuto',
+    'keys.row.seek_cast_fast' => 'Con le frecce: un minuto',
     'keys.row.next_prev_track' => 'Traccia successiva / precedente',
     'keys.row.resume_saved' => 'Riprendi dalla posizione salvata',
     'keys.row.switch_server' => 'Passa a quello',

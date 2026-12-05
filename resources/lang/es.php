@@ -450,7 +450,7 @@ return [
     'keys.row.leave_cast' => 'Salir de la pantalla de emisión',
     'keys.row.stop_session' => 'Detener la sesión',
     'keys.row.seek_cast' => 'Desplazar la sesión',
-    'keys.row.seek_cast_fast' => 'con flechas: un minuto',
+    'keys.row.seek_cast_fast' => 'Con flechas: un minuto',
     'keys.row.next_prev_track' => 'Pista siguiente / anterior',
     'keys.row.resume_saved' => 'Continuar la posición guardada',
     'keys.row.switch_server' => 'Cambiar a él',
