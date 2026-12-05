@@ -11,13 +11,1711 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Added
+
+- New tests/Screen/AdminPluginUpdateScreenTest.php pins: coexistence view
+  (error above trakt list + retry line), refetch-clears-error, r-refetch
+  (three-way load), failed-load shows error without skeleton, busy gates u/a
+  across the refetch window, Working note, skeleton glyphs on both screens'
+  loading bodies, hint advertises refresh.
+
+- Added `DeferredMutationGuardTest`, a src/Screen tripwire that fails loud on any `actionCmd()` call site whose argument is a started promise (`$this->admin->...`, a `deletePromise()`/`createPromise()` helper call, or a bare `$promise` variable) and on any deferred screen re-declaring a promise-typed `actionCmd`; the known remaining debt in CastScreen and ParentalControlsScreen is pinned by exact count so it is retired deliberately, never silently (phlix-console-admin-012)
+
+- Added follow mode to the log viewer: `f` arms a repeating 2-second refresh of the active selection that pins the viewport to the tail end and survives transient poll failures (epoch-guarded chain, no viewport flicker while following); the first `Esc` while following stops following instead of leaving the screen (phlix-console-admin-051)
+
+- Added a position readout to the viewer ("lines 1-20 / 60", with a "following" marker while live), rendered through new `adminlogs.lines_position` / `adminlogs.following` keys shipped in all seven locale catalogs (phlix-console-admin-051)
+
+- New `AdminWebhooksScreenTest` pins the full boundary story: verbatim `{success,data:{subscriptions,total}}` envelope decoding, a write-only secret that can never be painted, raw CSI/OSC bytes in server values neutralised before the frame is composed (webhooks drift arm), `is_active` Yes/No/fail-closed rendering, three-event slicing with the honest ` …` tail, empty/error/auth states, and the `r` re-fetch.
+
+- AudiobooksScreen now pages its library lazily: opening a library issues ONE
+  page request (the visible window plus overscan via `AudiobooksStore::ensureRange()`)
+  instead of draining the 100-capped `/audiobooks` endpoint through up to 50
+  serial pages, and pressing Down pinned at the bottom of the loaded window
+  fetches the next one. A window that arrives short of its requested end marks
+  the list exhausted (the endpoint carries no total; the screen bounds the
+  cursor by loaded items and accepts an optional known item count).
+
+- `AudiobooksRangeLoadedMsg` — a resolved audiobook window keyed by absolute
+  index, carrying the fetch generation and requested end.
+
+- Added the **Device Sessions** screen: `GET /api/v1/auth/sessions` lists the devices holding an active sign-in session on the account (name, type, server-marked `current` session shown as "(this device)", last-used/signed-in stamps); `r` arms a typed-`revoke` confirm gate and the confirmation `DELETE`s `/api/v1/auth/sessions/{id}` then re-reads — honest error surface (the server's 404 "Session not found" sentence rides the failure line, the curated network sentence covers transport failures).
+
+- New `ApiClient::authSessions()` (boundary-parses the wire rows to a fixed display shape, id-less rows dropped) and `ApiClient::revokeAuthSession()` (path-segment `rawurlencode`). Both rails are tuple-exact against the vendored server-route manifest (anchor/sweep/comparison pins rotated).
+
+- Watch history screen: `d` removes the selected entry and `D` clears the whole
+  list (type the word `clear` to confirm; `Esc` cancels) — wired to the server's
+  per-active-profile `DELETE /api/v1/users/me/history/{mediaItemId}` and
+  `DELETE /api/v1/users/me/history`.
+
+- Favorites screen: `f`/`F` unfavorites the selected item from the list
+  (`DELETE /api/v1/media/{id}/favorite`); the favorites cache is invalidated so
+  the next visit re-reads.
+
+- Both bindings registered in the `?` key overlay (`src/Ui/KeyReference.php`
+  favorites + watch_history sections) and `docs/clients/console.md`; screen
+  hints are localized — 14 new strings across all 7 locale catalogs.
+
+- `SearchScreen` composes the shared `FilterBar` (search/sort/order/genre) plus two
+  screen-level chips (TYPE, MATCH) cycled with Tab; the browse request carries
+  sort/order/genres/types/match [phlix-console-once-029].
+
+- `MediaQuery` gains a `types` field (serializes into `types[]`, survives the withers,
+  rides the cache key) and the long-dead `MediaQuery::$match` gains its first UI
+  producer via the MATCH chip [phlix-console-once-059].
+
+- `ApiClient::mediaSearch()` calls `GET /api/v1/media/search` (q + limit only — the
+  server's fulltext relevance endpoint); the search screen's first page rides it when
+  no facet is set, while any facet (or a deeper page) switches to `GET /api/v1/media`
+  with the full `MediaQuery` — the endpoints' vocabularies are respected, not mixed.
+
+- Eight catalog keys for the chip labels across all 7 locales
+  (`filter.type_*`, `filter.match_*`).
+
+- Added the `books.read_hint` action label to all seven locale catalogs (en, de, es, fr, it, ja, pt-br)
+
+- Added `detail.rating_save_unconfirmed` across all seven locale catalogs (en, de, es, fr, it, ja, pt-br).
+
+- Added tests/Unit/Api/SyncPlay/SyncPlayHostGateRefusalTest.php (9 tests): red-first pins for the
+  typed refusals (wire stays quiet), the SENT frame carrying the adopted member_id, and
+  elected_id sanitize symmetry; zero new catalog keys (reuses syncplay.not_host / syncplay.not_in_group
+  in all 7 locales, literal keys at Lang::t call sites).
+
+- Added the join-side estimator reset: `createRoom`/`joinRoom` success arms now call `TimeSync::reset()` so a direct rejoin that never crossed a socket-generation boundary starts from an untrained clock instead of carrying the previous room's offset/drift into the new round (SPEC §10.1; phlix-console-playback-013)
+
+- Added `syncplay_ws_scheme` config.json knob and `PHLIX_SYNCPLAY_WS_SCHEME` environment escape hatch forcing the SyncPlay WebSocket scheme (`ws`/`wss`) independently of the API base URL inference; malformed values fail loudly at construction/config load (the env var takes precedence per the documented PHLIX_* doctrine).
+
+- Added the missing position readout to the cast transport screen: a plain clock line (`0:50 / 2:16`, resume seed before the first status poll, clamped at the item end, total omitted when the item carries no runtime) now renders under the now-playing header and follows the polled `positionMs` (phlix-console-playback-031)
+
+- Added the `download.*` catalog family: `DownloadService`'s seventeen refusal/failure sentences are localized at their throw sites with English values byte-identical to the retired literals, and the numeric frames became named tokens (`{dir}`, `{file}`, `{declared}`/`{limit}`, `{seconds}`, `{received}`/`{total}`, `{message}`) (phlix-console-playback-075)
+
+- New catalog key `detail.download_busy` added at the same position in all seven locale catalogs (en/de/es/fr/it/ja/pt-BR)
+
+- Image-layer release on the six accumulating screens [S-screens-15]: the
+  Photos, PhotoAlbum, Books, Detail, BookDetail and PhotoViewer screens now
+  release the shared overlay-layer placements they no longer display. The grid
+  screens collect their landed covers' window digests and call
+  `PosterLoader::releaseAllExcept()` on every window change (mirroring the
+  Library/Search/Browse donor law); the single-image screens
+  (PhotoViewer, BookDetail hero) and Detail's leave path issue targeted
+  `release()` calls so no placement survives the screen that loaded it.
+  Previously these screens accumulated placements for the whole app lifetime,
+  and once the 6398-slot layer ceiling was exhausted every poster on every
+  screen — Library included — rendered blank.
+
+- `DetailPosterLoadedMsg` carries the hero's window digest (third field,
+  optional), matching the 4-field grid-poster messages from S-screens-14.
+
+- New reusable seams on `Phlix\Console\Ui\DisplayCells`: `graphemes()` and
+  `backspace()` — the shared editing helper FilterBar/SyncPlayModal siblings
+  adopt (shell group's own legs stay in their lane).
+
+- New `tests/AppSessionTranslationTest.php` (10 tests): census guards (the
+  single type-test in `src/Screen/`, the single `SessionExpiredMsg`
+  construction in `src/`, zero `SESSION_EXPIRED_KEY` identifiers, the key
+  literal spelled once in the screen layer), wiring guards (every caller of
+  the choke point composes the trait), and behavioral pins through a
+  trait-probe class (AuthError escalates to a translated `SessionExpiredMsg`;
+  every other failure keeps the screen's own fallback message by identity).
+  `SessionExpiredCopyTest`'s inline-`Lang::t` guard keeps its teeth on the
+  trait's construction site.
+
+- Added screen-level behavior tests for FavoritesScreen movement/Enter (arrows + vim keys clamp at both ends, Enter carries the current cursor, empty-list Enter inert, back keys) and RegisterScreen submit/freeze/abort arms (submit emits SubmitRegisterMsg with the typed values and arms the in-flight freeze, frozen input cannot double-submit or abort, Esc routes to OpenLoginMsg, resize passes the frozen form through untouched) [S-screens-36].
+
+- Added screen-level behavior tests for the Music → Artists → Albums navigation leg: `MusicArtistsScreenTest` and `ArtistAlbumsScreenTest` now drive both table screens through their full command surfaces — the viewport-clipped initial window fetch, selection movement with top/bottom clamps, no-refetch inside the requested window, refetch on scroll past it (including a store page-boundary crossing that proves the second request goes out with `offset=100` and splices at absolute indices), the [screens-061] merged loaded-window bounds (union across arrivals, first-arrival bounds from the page not the sentinel), superseded-generation drops, selection clamping on a smaller reload, the Enter/Esc/q arms, the empty states, and both error arms (transport failure to the "Could not load more…" line, 401 to `SessionExpiredMsg`) — closing the zero-coverage finding (phlix-console-screens-010).
+
+- Added message-consumption coverage for the previously untested ParentalStreamLimitsLoadedMsg and ParentalActionDoneMsg arms (limits render, success/Done toast + section refetch), plus regression tests pinning the edit call order, the failed-edit-keeps-schedule guarantee, the delete-failure disclosure, unknown-day reporting, time-range rejection, and the character-count name limit (phlix-console-screens-046)
+
+- Added `src/Screen/LoadState.php`, a single canonical load-state concern owning the `$loading`/`$error` pair and the `withError()`/`isLoading()`/`error()` trio: the six public list screens (Collections, Playlists, Favorites, PlaylistDetail, WatchHistory, Recommendations) dropped their six byte-identical copies of that state machine for the trait, and the trait codifies the error-precedence law — a screen showing a load error is never also reported loading, so the spinner shimmer can no longer overdraw a failure. `isLoading()` refines to `loading && error === null`; with the error set the whole family now agrees (phlix-console-screens-039)
+
+- New `tests/TerminalRestoreTest.php` proves the terminal contract end-to-end under a real PTY (`script -qec`): a SIGTERM'd app boots to raw+cursor-hidden and exits with cooked mode, echo and cursor-show restored (hide byte strictly precedes the final show byte), a default-killed (unarmed) session demonstrably strands raw — the harness's teeth — and an in-process leg pins that a throwing teardown still kills the loop, continues the walk (sibling screen released exactly once) and lands the collected failure in the error log (console-shell-045).
+
+- Server-add success toast: the saved-roster answer now echoes the stored
+  (normalized) URL through a new `servers.added` catalog key ("Server added:
+  {url}", 7 locales), mirroring the `servers.removed` precedent. Echo-only;
+  the reachability-probe leg is deferred — the add path never re-points the
+  API client at the new origin, so no async seam exists without racing the
+  active-server switch. [S-shell-22 / phlix-console-shell-049]
+
+- Registration failures now route on the structured wire code instead of
+  English prose sniffing: the approval-mode 202 {status:'pending'} envelope
+  renders the localized pending sentence (previously it fell to the generic
+  ExceptionSentences arm and leaked server copy), 403 {code:'auth.account_pending'}
+  maps to pending, and 403 {code:'auth.signups_disabled'|'auth.account_disabled'}
+  to the disabled sentence — codes per the contracts registry (auth.signups_disabled,
+  auth.account_pending, auth.account_disabled). The legacy 403 'approval'
+  prose-sniff is kept as the codeless-envelope fallback. [S-shell-22 / phlix-console-shell-050]
+
+- New `docs/dev/upstream-lifts.md`: the four widget-lift proposals — Scrubber, Skeleton, Motion and ListWindow into the shared SugarCraft widget layer — kept as thin-console-adapter proposals with an explicit "no behavior rewrite during the lift" law (the lift itself is cross-repo vendor work), plus the shell-027 routing-adoption follow-up record (review console-shell-028).
+
 ### Changed
+
+
+- Rewrote the restart success and pre-action copy in operator-outcome terms ("The restart was accepted; the service is briefly unavailable as it reloads; this console stays connected.") instead of implementation narration ("workers cycling", "the master itself never stopped", "re-forks the workers") (phlix-console-admin-055)
+
+- Brought the admin client's envelope documentation current: removed the doubled metricsHistory docblock and the stray duplicates() duplicate, and rewrote the stale `$body['data']` prose on backups/backupSchedule/updateBackupSchedule/serverSettings plus the metrics/webhooks/auth-provider/watch-history rail headers to the real post-strip contract [S-admin-02] (admin-038 Low)
+
+- **Admin auth providers screen: 'Configured' column was a permanent lie.** The server's provider rows carry `{name, enabled, supports_authentication, live}` and no `configured` key, so the column rendered `No` for every provider forever. The table now shows a `Live` column that reads `live`, falling back to the legacy `supports_authentication` key so pre-`live` server rows still render honestly; the API client docblock and return shape are corrected to the raw, unvalidated passthrough they always were, with the bare `{providers: [...]}` wire shape pinned in `AdminClientTest`.
+
+- **Admin auth providers screen: guarded provider-row reads.** A provider row missing its `name` (or carrying a non-scalar one) no longer hard-casts in the table and toggle paths — both now go through `Coerce::str`, and a row whose name resolves to the empty string cannot issue an enable/disable command it could never address. Covered by the new `AdminAuthProvidersScreenTest` (live-cell rendering incl. the legacy fallback, name-missing row render + toggle no-op, enable/disable URL pins, loading/error/session-expiry/refresh/nav paths).
+
+- **Duplicate-merge confirm gate is now sound.** The typed-confirmation prompt previously capped its buffer at the primary item's display width and compared the buffer against that name — an empty or absent name yielded a prompt reading `Type '' to confirm` that the first printable keypress self-confirmed, firing the destructive merge on a reflex keystroke. The gate now demands the fixed word `merge` (capped at its five display cells), the prompt states the deletion ("The duplicates will be deleted."), and an empty typed buffer can never confirm. Arming is refused outright for a degenerate group (empty primary id or no duplicates), so a server row with a missing name can no longer produce a self-confirming gate (phlix-console-admin-004 High, -050 Low).
+
+- **Backspace edits the armed confirm buffer.** One mistype used to freeze the buffer at the cap with Esc-cancel as the only recovery; modifier-free Backspace now deletes the last codepoint (encoding pinned, UTF-8), matching the shell group's text-box law. A wrong word still never reaches the merge rail (phlix-console-admin-050).
+
+- **The merge action no longer fabricates a Library value object** just to satisfy `DuplicatePendingAction::$library`; the pending action carries only the primary id, primary name and duplicate ids it actually uses (phlix-console-admin-046).
+
+- **A successful merge refetches the groups.** The completion path used to only toast, leaving deleted item ids on screen and the just-merged group re-armable against a gone primary; the success message now maps to a new `AdminMergeDoneMsg` and the screen batches the moved/deleted toast with a fresh `GET .../duplicates`, so the stale group disappears (verified through a real Program: the last request after a confirmed merge is the refetch) (phlix-console-admin-047).
+
+- **The group sub-view lists duplicates as plain rows.** It rendered through `Table` with `selected=-1`, which the table clamps to row zero — a false reverse-video highlight on a row that cannot be selected. The sub-view is nothing-selectable by design, so the duplicate names now render as plain indented rows; no phantom cursor (phlix-console-admin-049).
+
+- Backup restore now demands a typed-word confirmation instead of a bare y/n: `BackupPendingAction` gains a `RESTORE_WORD`/`typed` buffer (isolated like `LibraryPendingAction`'s delete-all idiom, capped at seven codepoints so CJK input counts runes not bytes), and the armed prompt reads `Restore '...' ? This OVERWRITES current data. Type 'restore' to confirm:` — a reflex `y`, a wrong word, or a modifier chord can no longer execute the overwrite; `Esc` still cancels (review console__admin #009).
+
+- `AdminBackupScreen::handleConfirmKey` routes non-modifier character keys into the restore buffer before the y/n branch (delete and upload-to-S3 keeps its simple confirm), firing only once the buffer equals `restore`; tests cover the typed-word success path, bare-`y` refusal, wrong-word refusal, chord isolation, codepoint capping, and the failure toast through the new flow.
+
+- AdminPluginUpdateScreen: a failed apply/load now renders its error ABOVE the
+  loaded list instead of hiding the list forever, carries the sibling
+  "Press r to retry" affordance, and a successful refetch (withUpdates) clears
+  the stale error. New `r  refresh` binding refetches from any non-modal state
+  (reloading(): busy=true, error=null).
+
+- AdminPluginUpdateScreen: real busy state (working()/idle() pair). u/a/c are
+  ignored while a fetch or action is in flight, so a re-arm plus a second Enter
+  cannot re-dispatch applyPluginUpdates and no auto-update/channel PUT can fire
+  mid-apply; the apply stays busy across the post-action refetch, and a
+  "Working…" note renders while in flight. The previously dead `idle()`
+  (returned $this) is now a real clone-mutate.
+
+- AdminPluginUpdateScreen + AdminSettingsScreen: the static "Loading…" lines
+  became the standard shimmering skeleton (Skeleton::bars, Loadable +
+  Shimmering) matching the sibling admin screens; the settings screen's
+  "Loading settings" phrase is preserved.
+
+- src/Screen/PluginUpdatePendingAction.php deleted: dead VO (never constructed
+  by any screen) whose docblock misdescribed a status-line role and whose
+  prompt sentence never rendered. Its only reference, the S-screens-19-era
+  typed-confirm budget hunk in tests/Screen/PendingActionTest.php, is removed
+  with it; the screen's own live inline confirm (codepoint cap,
+  ModifierTypingGuardTest-pinned bail) is untouched.
+
+- No new Lang::t keys; resources/lang untouched; LocaleCatalogsTest +
+  scripts/check-i18n-catalogs.php green. Targeted gate: AdminPluginUpdate |
+  AdminSettings | PendingAction | LocaleCatalogs = 145 tests / 10145
+  assertions OK; phpcs 0 errors (remaining LineLength warnings are legacy
+  lines untouched by this step).
+
+- AdminAuthProvidersScreen toggle hardening: the enable/disable request is now deferred into the command closure (no HTTP starts during key handling), a successful toggle re-issues the list GET so the provider rows update in place instead of blanking the table on an empty payload, `e` is busy-gated (double-press sends one request), and disabling arms an inline (y/n) confirm first — a wrong disable is lockout-adjacent.
+
+- test: each of the ten `Admin*ScreenTest` files gains `testRefreshDuringInFlightActionKeepsActionBusy` (FakeTransport two-request sequencing proving the Working note still renders, the second arm issues no request, and the screen accepts new work once the action settles); `ScreenConcernSingleSourceTest` duplicate-family baseline rotated to the measured state — Settings + PluginDetail `handleKey` converge byte-identically (`9693ec7d2de4` x2) and the pre-existing rails-split/ADMIN-31 drift present at pristine `dced27de` is adopted per the S-screens-17 stale-map precedent and disclosed in the class docblock.
+
+- Filesystem browser: serialize navigation fetches with a busy flag, supersede stale browse responses by request path, keep loaded=false on fetch failure (honest error branch), and clone-then-mutate navigateUp [phlix-console-admin-015]
+
+- Admin tables: Duplicates, Auth Providers, Watch History and Webhooks now subtract the body's blank lead line, the table header/rule (and the auth-providers status note) from their data window, matching the sibling admin screens, so the selection cursor can never scroll below the frame (phlix-console-admin-016).
+
+- Admin list screens: the main list hint/header lines of the windowed admin tables carry the `· i/N` position tail already used by Users and Watch History — Settings, Backup, Plugins, Catalog, Plugin Detail, Duplicates, Libraries, User Profiles, Live TV (per-section), Transcoding, Webhooks, Auth Providers, Menu, Filesystem and the Remote Access candidates table (phlix-console-admin-017).
+
+- Tests: new tests/Screen/AdminTableViewportTest.php pins the 200-row windowed renders (selected row + status prompt visible inside a 100x24 frame) and the position tail; the concern single-source ratchet pins the new repo-canonical `viewportRows()` -3 cohort from the measured red (CastScreen + the three admin screens).
+
+- Windowed the admin log viewer's file-list pane around the active selection with a position tail ("22-39/42"): long file lists are no longer clipped to the first screenful, and every entry is now reachable with the arrows (phlix-console-admin-018)
+
+- Flattened tail entries to physical rows before paging: entries carrying embedded line breaks (stack traces) now count, scroll and window as the rows they render as, so PgUp/PgDn/Home/End offsets can no longer desync from the drawn viewport; continuations are hang-indented (phlix-console-admin-037)
+
+- 2026-12-04 fix1 (r1 review, MAJOR cured): re-aimed the DTO belt pin at the belt itself — LogTailTest now convicts every scrub() byte-class one byte at a time via reflection (no wire payload can reach scrub() with a belt-class byte alive: Coerce sanitises first, so the fromArray-formerly-"belt" test only pinned the composite path). Proven red under the review's own mutation (\x00-\x08 narrowed to \x00-\x06 lets BEL through: "belt strips 0x07" FAILS), green after restore, src untouched. Honest note (r1 INFO, NO src change here): the belt is byte-level, so a UTF-8-encoded C1 (e.g. U+009B as \xC2\x9B) built via the public constructor still reaches the frame — widen-or-soften decision on the class-header prose is queued for S-admin-13b (screen file).
+
+- 2026-12-05 S-admin-13b (r1 INFO decision row executed): widened both display belts — LogTail::scrub (entry belt) and AdminLogsScreen::scrubDisplay (frame belt) — over the C1 class: UTF-8-encoded C1 codepoints (\xC2\x80-\xC2\x9F, e.g. CSI \xc2\x9b, the cursor-move introducer a terminal in UTF-8 mode honors) and raw stray 0x80-0x9F bytes are now stripped, closing the public-constructor hole where an encoded pair could still reach a frame. The pattern is deliberately byte-level (no /u: /u refuses an invalid subject outright) and shelters every well-formed 2-, 3- or 4-byte sequence with (*SKIP)(*FAIL), so legitimate multibyte text — continuation bytes legally inside the 0x80-0x9F window included (€ = E2 82 AC, 𝄞 = F0 9D 84 9E) — passes byte-identical. Each belt is pinned at its own site (DTO: reflection convicts all 32 pairs, a raw byte, and a seven-glyph + mixed-script preservation matrix; screen: the viewport render carries the same convictions end-to-end), mutation-proven at both sites — narrowing the pair branch, deleting the shelter verbs, or dropping the raw class reddens exactly the DTO pin, and narrowing the screen belt's pair branch reddens exactly the viewport test — so the two belts cannot drift silently (phlix-console-admin-019)
+
+- 2026-12-06 fix1 (r1 review, MAJOR cured): tightened both belt shelters from shape-loose to exact Unicode well-formedness (Table 3-7 second-byte restrictions: E0→A0-BF, ED→80-9F, F0→90-BF, F4→80-8F). The carrier sheltered b"\xe0\x82\x9b"/b"\xe0\x80\x9f"/b"\xf0\x80\x82\x9b" (overlong CSI/APC encodings) BYTE-IDENTICAL through both belts, so the raw cursor-move byte still reached the frame via the public LogTail constructor. Under the exact ranges, overlong, surrogate and out-of-range forms are never shelterable (they are never well-formed) and their 80-9F bytes fall to the raw class, leaving inert lead residue; the canonical-pair branch keeps first position in the ordered alternation and every well-formed boundary glyph (U+07FF, U+0800, U+D7FF, U+E000, U+FFFF, U+10000, U+10FFFF) still passes byte-identical. The two constants remain md5-identical (17382a76…). New convictions at both pin sites carry the r1 mutation-tooth law: reverting either shelter to its shape-loose form reddens exactly one test — that site's new pin alone (belt independence proven both directions). Prose pass folded r1 INFO-1 in: the "Every rendered byte" header claim and the raw-class "nothing renderable" comment are now true for the overlong class (phlix-console-admin-019)
+
+- Erratum: commit d4b071664048d4e4ed2aa026a650fdbafdfa4cb4 carries a subject-only message — it lacks the §3d body and `Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>` trailer required by AGENT-RULES.md §3d; the commit is pushed to origin and immutable, so the deviation is recorded here per verbatim-history law rather than amended (future commits must carry the body and trailer).
+
+- Admin rails coverage fill (S-admin-15, phlix-console-admin-021): +36 AdminClientTest cases exercising the previously untested mutating/unwrap rails end-to-end — library delete + prune/clear-metadata/clear-artwork enqueue legs, delete-all items (confirm flag on the query), webhook create/delete, auth-provider enable/disable control, LDAP connection test, Last.fm disconnect, hub pair/poll tuples with friendly-remap and session-expiry propagation, duplicate merge moved/deleted, and restartServer 401/403 legs; verb/URL/body pins alongside the route manifest. +19 AdminDestructiveGateTest cases pinning the one law across the four gate-shaped admin screens: the HTTP mutation fires only from the accepted gesture (y / completed typed word / Enter on the matching word) — arming, partial words, rejects, and Esc all dispatch zero requests, and every accept is exactly one rail call plus its authoritative re-read.
+
+- Admin session-expiry arm coverage (S-admin-15b, phlix-console-admin-021 part 2/3): +13 AdminAuthErrorArmTest cases pinning the AuthError → SessionExpiredMsg rejection arm on the seven admin screens that carried the arm without conviction — metrics, watch-history, filesystem, transcoding (two-rail fan-out), plugin-update (three-rail fan-out), duplicates, and the server-restart gate. Load arms drive init() with a no-refresh token so a 401 rejects without a retry; the accepted-gate arms (merge word, restart word, plugin apply word) plus the ungated auto-update toggle run their real keystroke choreography; 500/403 contrast pins keep the friendly failure paths unmoved. No production change; FakeTransport extension not required.
+
+- Pin the admin plugin-update channel picker's session-expiry arm: a 401 on the channel switch (the rail the earlier coverage split left without a SessionExpired conviction) now proves it routes to the re-authenticate message instead of a retry-the-action toast (tests only).
+
+- Defense in depth on the admin surfaces [phlix-console-admin-022]: every App-level message handler that mounts an admin screen now re-checks the `is_admin` flag the palette gates those actions on — `openAdmin()`, `openAdminSection()`, `openStats()`, and the deep-link handlers `openPluginDetail()`, `openUserProfiles()`, `openParentalControls()` and `openPluginCatalog()`. A forced `OpenAdminMsg`/`OpenAdminSectionMsg`/`OpenStatsMsg`/`OpenAdminPluginDetailMsg`/`OpenAdminUserProfilesMsg`/`OpenAdminParentalControlsMsg`/`OpenAdminPluginCatalogMsg` from a member or logged-out session now mounts nothing and refuses with an honest warning toast (null-safe, so a missing session refuses instead of crashing); refusal pins cover all seven messages. Docblock truth followed: StatsScreen's stale "handler stays ungated" note now states the re-check, and `OpenAdminSectionMsg`'s note matches the shipped gate.
+
+- 2026-12-04 [S-admin-18] `Ui/ConfirmGate` lands as the single confirm state machine and value object: `src/Ui/ConfirmGate.php` (immutable VO — mode, label, question, payload, word, typed buffer, budget + `handleKey()` dispatch) absorbs the hand-rolled y/n and typed-confirm dialects. `AdminBackupScreen` migrates as the reference adopter (delete/upload-s3 y/n, restore typed-auto-fire with the 7-codepoint budget, ctrl/alt chord guards, stray-key semantics byte-identical); `src/Screen/BackupPendingAction.php` retires. Prompt bytes held (`Type 'restore' to confirm: <echo>` + bold token grammar); zero new wire codes; language catalogs untouched.
+
+- 2026-12-04 [S-admin-18] Part 1 of 3 (DD-split): remaining card-list screens (LiveTv, Plugins, PluginUpdate, RemoteAccess, ServerRestart, UserProfiles, Users, Duplicates + AuthProviders/ParentalControls/Libraries for the zero-`handleConfirmKey` census) and VOs (PendingAction, DuplicatePendingAction, LibraryPendingAction) continue in parts 18b/18c in card order. Whole-repo acceptance `grep -c 'function handleConfirmKey' src/Screen/*.php` -> 0 completes at program close, not at this commit.
+
+- 2026-12-04 [S-admin-18] Verification: acceptance battery `vendor/bin/phpunit --no-coverage --filter 'ConfirmGate|AdminTypedConfirmInput|Admin(Backup|LiveTv|Plugins|PluginUpdate|RemoteAccess|ServerRestart|UserProfiles|Users|Duplicates)Screen|PendingAction|AdminTruncationWidth'` green (408 tests, 2110 assertions, 1 pre-existing skip, rc=0) with all changes applied; `scripts/check-i18n-catalogs.php` and the hardcoded-prose scan rc=0. Disclosed foreign baseline at the landing parent (origin/master 980edfb22, [S-screens-25]): the full suite carries 21 foreign failures (docs-census/i18n-carrier/manifest-gate/BinPhlix families, incl. a time()-seeded SyncPlay data-set flake) — reproduced identically at the pristine tip in a probe worktree; my tree's suite delta is exactly +21 own tests and zero new reds. Not inherited, not chased.
+
+- **All remaining admin confirm screens now arm `Ui/ConfirmGate` instead of hand-rolled key state machines** [review phlix-console-admin-024]. Migrated in this pass: `AdminLiveTvScreen` (delete + guide R/S create arms collapsed three fields into one gate), `AdminPluginsScreen` (uninstall), `AdminPluginUpdateScreen` (type `update` + Enter), `AdminRemoteAccessScreen` (unenroll/release, stray-key-cancel preserved via `cancelOnStray`), `AdminServerRestartScreen` (type `restart` + Enter, 10-codepoint cap held [M-CONSOLE-67]), `AdminUserProfilesScreen` (delete/clear-pin), `AdminUsersScreen` (delete/reject/disable/set-admin), `AdminDuplicatesScreen` (type `merge` auto-fire with backspace), `AdminAuthProvidersScreen` (provider disable), `ParentalControlsScreen` (schedule/tag delete; the (y/n) suffix stays owned by the `parental.*` catalogs and the gate renders the stored question verbatim). Every prompt string is byte-identical to the retired dialects.
+
+- **Retired `Screen/PendingAction` and `Screen/DuplicatePendingAction`**; their arm-time sentence lore (including the display-cell cap law and the fail-loud unknown-verb law) now lives with the screens' `arm*()` docblocks and is pinned by `PendingActionTest` rows rebuilt on gates. `LiveTvPendingCreate` remains as the create-gate payload carrier; its `prompt()` retired with its sentence moved to `armCreate()`.
+
+- `ModifierTypingGuardTest` source census re-pinned: the three migrated hand-typed needles (merge/restart/update) replaced by two `Ui/ConfirmGate.php` census rows (char-guard shape + codepoint-budget floor); un-migrated Playlists/Collections/AdminLibraries rows untouched.
+
+- Split `AdminClient` (part 1): `metrics*`/`stats*` rails moved to new `AdminMetricsClient`, webhook rails to `AdminWebhooksClient`, auth-provider rails to `AdminAuthProvidersClient`, `watchHistory()` to `AdminWatchHistoryClient`, backup rails to `AdminBackupsClient`; shared rail helpers (`mapList`, `messageOr`, `reThrowFriendly`, `maskKey` + `SECRET_MASK`) moved to new `AdminRailHelpers` trait. Wire URLs, envelopes, and returned DTOs are unchanged; the 2400-line god-client now carries only the remaining domains until later parts land (S-admin-21).
+
+- `AdminWebhooksScreen` gained `n`-add / `x`-delete wiring (url+events form, y/n delete gate). A successful mutation refreshes the list in place (no toast — the auth-providers screen precedent); a failed one replaces the table with the failure line so `r` can start again.
+
+- `ServerRouteManifestGateTest` anchor/token pins re-derived from measured red for the five new client files (AdminClient 120->94 anchors, pluginUpdateInfo -1 offset by the pre-existing unrotated `0b18512` +1 in `ApiClient`, disclosed in-pin comment; totals held at 226/30-sweep partition).
+
+- `src/Api/Admin/AdminDashboardClient.php` (new): the five-panel dashboard
+  fan-out plus the log list / tail / merged-tail rails (consts DASHBOARD, LOGS).
+  Screens AdminDashboardScreen + AdminLogsScreen now take it.
+
+- `src/Api/Admin/AdminServerSettingsClient.php` (new): server-settings read +
+  per-key PUT (const SETTINGS). AdminSettingsScreen takes it. The maintenance
+  keys stay unbound (web-portal surface, unchanged law).
+
+- `src/Api/Admin/AdminPluginsClient.php` (new): plugin list/install/enable/
+  disable/uninstall, detail + settings, catalog sources/channel/auto-update and
+  the update apply batch (const PLUGINS); the https-source gate
+  `isSecureSourceUrl()` + `INSECURE_URL_WARNING` travel with the two rails that
+  enforce them. Screens AdminPluginsScreen / AdminPluginDetailScreen /
+  AdminPluginCatalogScreen / AdminPluginUpdateScreen take it.
+
+- `src/Api/Admin/AdminLiveTvClient.php` (new): tuners/channels/guide/
+  recordings/series-rules rails incl. the rename pair and the `ruleOptionals`
+  helper (const LIVETV). AdminLiveTvScreen takes it.
+
+- `src/Api/Admin/AdminClient.php`: −963 lines → 1262 (2215 at part-1 close).
+  UNWIRED-METHOD DISPOSITION executed: `matchMetadata`, `alternatePosters`,
+  `setPoster`, `setAlternatePoster`, `disconnectTrakt`, `disconnectLastfm` and
+  the poster shaping helpers DELETED (zero callers estate-wide; plan default);
+  the two GET service-status rails (trakt/lastfm) STAY (S-console-once-51
+  render-before-mutate reads) with a disposition pin; `hubPair`/`hubPoll`
+  verified WIRED (AdminRemoteAccessScreen pairing flow) and stay on AdminClient
+  until the RemoteAccess domain split. Const MEDIA deleted with its rails.
+
+- App.php admin dispatch builds the four sub-clients for the moved arms; the
+  aggregate client still serves users/profiles/parental, libraries, DLNA,
+  remote/hub, transcoding, server-control and duplicates arms (parts 3-4).
+
+- Tests: `AdminClientTest` 3376→1363 lines (125 tests kept); new
+  `AdminDashboardClientTest` (14 + the dashboardTransport harness),
+  `AdminServerSettingsClientTest` (11), `AdminPluginsClientTest` (34),
+  `AdminLiveTvClientTest` (40); R-011 success-prose law pin re-aimed onto the
+  `createWebhook` messageOr rail (AdminWebhooksClientTest) after its
+  disconnectTrakt carrier was deleted. Screen tests retyped per domain;
+  multi-screen suites got per-domain client helpers.
+
+- `ServerRouteManifestGateTest` pins rotated from the measured red:
+  AdminClient 94→45 anchors, new classes 8/18/16/2; sweep literals
+  24→18 + 2/1/1/1; TOTAL_COMPARED 226→221 (five deleted compared rails:
+  match/apply, posters GET, poster PUT, the two disconnect POSTs).
+  Manifest fixture untouched; expansions (dlnaAction/enqueue/remoteAction)
+  unchanged — all three helpers stayed in AdminClient.
+
+- The admin Metrics screen now stamps its history rows with the minute the
+  server recorded, and long values clamp to the frame instead of shattering
+  it on narrow terminals. (S-admin-22)
+  Why: `bucket` arrives as a server-clock datetime string, but the panel
+  parsed it as a host-local epoch: the `is_numeric` gate failed on every
+  real bucket, coercing it to epoch 0, so history rows rendered the
+  terminal's local midnight instead of the minute the server recorded.
+  Cure: `MetricBucket::clockLabel()` echoes the authored
+  minute verbatim (no rebase), renders legacy epochs on the UTC basis the
+  server clocks at, and falls back to the sanitized bucket otherwise.
+  What: six typed admin DTOs (`MetricsSnapshot`, `MetricBucket`,
+  `ConnectionStat`, `RouteStat`, `WebhookSubscription`,
+  `AuthProviderState`) under `src/Api/Dto/Admin/` parse every admin
+  metrics response at the `Coerce` boundary — terminal control bytes are
+  neutralized before any value can reach the frame — the four admin
+  metrics rails return the DTOs, `AdminMetricsLoadedMsg` carries them,
+  and `AdminMetricsScreen` consumes typed fields (no more per-key
+  `is_numeric`/`is_string` archaeology) with every composed line clamped
+  to the Chrome content budget. The four hand-rolled secret masks
+  (`maskSecret`/`maskOidcSecret`/`maskLdapSecret`/`maskGithubSecret`)
+  consolidate into one `maskKey($row, ...$keys)` + `SECRET_MASK` const —
+  byte-identical behavior for webhooks and the OIDC/LDAP/GitHub config
+  rails (their typed-rail swap lands with S-admin-22b/22c).
+  Also: `AdminMetricsLoadedMsg` leaves the untested allowlist of
+  `MsgCatalogCrossReferenceTest` (it has a screen test now); the metrics
+  pins in `AdminClientTest` rotate to the typed shape; a new
+  `AdminMetricsScreenTest` pins server-minute rendering, the control-byte
+  drift arm, the clamp budget and the honest empty-list placeholders.
+
+- The admin webhooks rail (`AdminClient::webhooks()`) now parses every subscription row into a typed `WebhookSubscription` DTO: rows cross the Coerce terminal-sanitize boundary, the rail's `maskKey` belt replaces any secret with the fixed `********` placeholder before the DTO is built, and the wire's real `is_active` flag resolves into `active` (an absent flag fails closed); non-array rows are dropped.
+
+- The admin auth-providers rail (`AdminClient::listAuthProviders()`) now parses rows into `AuthProviderState`, and the legacy `live` fallback to `supports_authentication` moved from the screen into that DTO boundary (exact same precedence semantics: explicit `live` wins, pre-`live` server rows keep falling back).
+
+- `AdminWebhooksScreen` and `AdminAuthProvidersScreen` consume the parsed DTO lists with typed property access — the per-key `is_string`/`!empty` guards and the raw `['enabled']` probe are gone; the webhooks Enabled column finally reads the real wire flag (the old code looked for a non-existent `enabled` key and could only ever render No).
+
+- The duplicates rail (`AdminClient::duplicates()`) now sanitizes each group at ingest via `Coerce::sanitizedTree` (control bytes in nested primary/duplicate server values never reach the render surface) and drops non-array rows; the doubled `list<array{...}>` shape annotation collapsed to one canonical `@return`.
+
+- Both loaded-message carriers (`AdminWebhooksLoadedMsg`, `AdminAuthProvidersLoadedMsg`) now document their payload as parsed DTO lists; `AdminWebhooksFailedMsg` left the MsgCatalog untested-allowlist as its screen-level test now mentions it.
+
+- Rail, DTO and screen pins rotated/extended across `AdminClientTest` (DTO instances, mask belt, non-array-row drop, legacy live-fallback, duplicates nested sanitization), `WebhookSubscriptionTest` + `AuthProviderStateTest` (active resolution, legacy fallback precedence), `AdminAuthProvidersScreenTest`, `AdminTruncationWidthTest` and `AdminTableViewportTest` (typed-row fixtures).
+
+- The admin duplicates rail (`AdminClient::duplicates()`) now parses each group into a typed `DuplicateGroup` DTO (with nested `DuplicateItem` rows for `primary` and every duplicate): every scalar crosses the Coerce terminal-sanitize boundary at parse, a missing/non-array `primary` degrades to the empty item, a non-array `duplicates` value degrades to the empty list, and hostile non-array group rows are dropped whole — superseding part-b's interim `Coerce::sanitizedTree` ingest with the family's full typed-consumption swap.
+
+- `AdminDuplicatesScreen` consumes the parsed DTO lists with typed property access: the per-key `Coerce::str`/`Coerce::stringList` archaeology in the merge arm, the table row builder and the group body (plus the `array_column` fatal hazard on a missing/non-array `duplicates` value) are gone; the `'(unknown)'`/`—` fallbacks stay screen-side as presentation law, while the name-falls-back-to-id rule moved to the DTO boundary.
+
+- `AdminDuplicatesLoadedMsg` documents its payload as `list<DuplicateGroup>`.
+
+- Finding 008 is now pinned end-to-end on the masked provider-config rails: `getOidcConfig`/`getLdapConfig`/`getGithubConfig` tests assert a present `client_secret`/`bind_pw` is replaced by the literal `********` (blank/absent values pass through), and the `save*Config` tests assert the POST body is forwarded verbatim — the client never substitutes the display mask into a write, honoring the server's "a blank client_secret keeps the stored one" merge.
+
+- `DuplicateItemTest` + `DuplicateGroupTest` pin the boundary (id-fallback precedence, control-byte neutralization on every field, hostile-shape degradation, wire-order `duplicateIds()`); `AdminClientTest`, `AdminTruncationWidthTest` and `AdminTableViewportTest` duplicate arms converted to typed fixtures.
+
+- Admin result toasts now carry substance instead of a bare "Done". `AdminUsersScreen::actionCmd` composes the resolved server message with a per-action verb+object sentence (`User approved` / `User disabled` / `User deleted` / `User rejected` / `Admin privileges updated` via a new `ACTION_SENTENCES` map) used ONLY when the server answers silently, mirroring the mutation rail's existing idiom; the `onActionDone` `?: 'Done'` fallback is gone, so the toast shows exactly what happened for approve/disable/delete/reject/set-admin (phlix-console-admin-030).
+
+- `AdminLiveTvScreen::actionCmd` no longer discards the resolved promise value: a non-empty server message rides to the toast, and the curated sentence is the empty-message fallback (estate pass-through doctrine). The blanket "Deleted" confirm label became section-aware — `Tuner deleted` / `Recording deleted` / `Series rule deleted` — so a delete toast names its object (phlix-console-admin-030).
+
+- `AdminPluginUpdateScreen` gave its three shared `ExceptionSentences::composed('Failed', ...)` arms per-action contexts — `Plugin updates apply failed`, `Auto-update toggle failed`, `Update channel set failed` — matching the estate's verb+object failure voice, and its three done closures now prefer the server's message when one is present, curating only on silence (phlix-console-admin-030).
+
+- The empty users list reads `No users.` (unscoped) or `No pending users.` etc. instead of the ungrammatical `No all users.` (phlix-console-admin-031).
+
+- Guide-import toasts are count-aware: `Imported 1 program` for a single row, `Imported N programs` otherwise (0 included), through a single `programsImportedLine()` source (phlix-console-admin-032).
+
+- `AdminClient` centralized the R-011 transport law: new `messageOr()` seam resolves every curated-success-prose site server-message-first (createWebhook, LDAP/OIDC/GitHub settings saves, the LDAP connection test, Trakt/Last.fm disconnects) with the curated sentence demoted to the empty-message fallback, and `subdomainClaim` now prefers a server message before deriving `Claimed <fqdn>`; docblocks mark the seam that the S-admin-21 sub-client split will replace with structured status+data (phlix-console-admin-034).
+
+- Tests: 11 new pins (users silent-fallback per-action sentences + server pass-through, scoped empty-list placeholders, LiveTv delete labels, guide singular/zero counts, plugin per-action failure contexts + surviving server message, AdminClient messageOr/subdomainClaim preference law); the bug-encoding `No all users` golden flipped to the corrected copy.
+
+- Behavioural twin to the error-log sink pair-pin: `ExceptionProseDisplayGuardTest` now drives a real boot in an isolated PTY (`script -qec`, scratch HOME), forces the QA failure chain (`NetworkError <- RuntimeException`, ECONNREFUSED) through `ExceptionSentences::composed()`, and asserts the painted frame carries only the curated sentence while the transport-chain internals land in the `Config::dir()/logs` file sink — mutation-convicted: stripping the boot `ini_set('error_log', ...)` reddens exactly this test [admin-036]
+
+- Admin settings display belt (phlix-console-admin-053): keys whose names contain secret/token/password now render masked in the Value column even when the server sends the value unflagged; the true value appears only through the explicit edit pre-fill, and revealing a secret-named key logs one sanitized trace line.
+
+- Admin accelerator, tone-mapping and transcoding-accelerators DTOs now route server ingest through the shared Coerce boundary: server-supplied strings are sanitized for terminal control sequences at parse time and bool flags decode tinyint/string shapes, and the unread `auto_detected` wire flag was dropped from TranscodingAccelerators (phlix-console-admin-059/060).
+
+- Shared `Ui\Panel::titled()` renderer; `AdminDashboardScreen` and `AdminMetricsScreen` fold their byte-identical private `panel()` twins onto it (empty line list renders nothing, the stricter twin's law; every call site passes a placeholder row, so screen output is unchanged) [S-admin-29, phlix-console-admin-061]
+
+- Admin plugin installs and catalog-source adds now parse the URL scheme at the
+  client boundary: a non-https:// URL is refused locally with an explicit
+  warning (`AdminClient::INSECURE_URL_WARNING`) and no request is ever sent,
+  while the server stays the authority for everything that is actually sent
+  (400/422 errors still surface unchanged). The admin plugins screen toasts the
+  warning with the install input still open, before any install action runs.
+  New static `AdminClient::isSecureSourceUrl()` guards `installPlugin()` and
+  `addCatalogSource()`. (phlix-console-admin-064)
+
+- The `admin.<surface>.<slot>` catalog family was born and the first two admin screens joined the localized fleet [S-admin-31] (phlix-console-admin-005, -033, -056). Twenty new keys land in all seven catalogs in one commit (en/de/es/fr/it/ja/pt-br, 707 keys, placeholder sync proven): the `admin.chrome.*` shared words (the 'Admin' chrome root, the Yes/No column pair, the `Press r to retry.` chord), the `admin.menu.*` table furniture (Section/Status headers, the Available status word), the `admin.auth_providers.*` surface set (chrome title, load-failed/loading/empty lines, Provider/Enabled/Live headers, the toggling status, the typed `Disable '{name}'?` confirm sentence with a `{name}` slot) and the `admin.users.empty*` noun-slot family. `AdminMenuScreen` and `AdminAuthProvidersScreen` now route every user-facing literal through `Lang::t` — chrome title, table headers, status words, loading/empty/error frames, the toggle status, the confirm prompt and the crumb (reusing `adminmenu.auth_providers`); `AdminUsersScreen`'s composed `No{$scope} users.` interpolation [admin-031] became full-sentence catalog keys instead of an adjective-slot composition, keeping the 'All' filter's no-adjective law as key selection, not grammar surgery. English renders are byte-identical before and after (every existing test pin holds); under `LANG=de` the admin chrome now renders `Administration`/`Verfügbar` where English renders `Admin`/`Available`. Why: the finding measured 742 admin-screen display literals outside the guard with the docs claiming the opposite; this is the first funded wave of the pull-in chain.
+
+- The hardcoded-string guard gained a paired admin group [S-admin-31]: `scripts/check-i18n-hardcoded.php` now scans a separate `$adminFiles` list alongside the non-admin census (scope: 75 files, 100 disclosed keeps), and `tests/Docs/I18nGuardScopeTest.php` re-derived both denominators from disk — the drifted non-admin census (`BusyRotationStates.php` + `LoadState.php` joined the list, curing the standing scope-test red) and a new law that admin screens enter the guard path ONLY through `$adminFiles` with every entry inside the derived `src/Screen/Admin*.php` census, so the chain must pull each converted screen in and can never leave one scanned-but-unrouted. The admin group's four residual literals are disclosed keeps with reasons (two glyph hint bars of the house-wide docs-parsing class, two `LogicException` invariant sentences that are developer-facing throw-arm prose, never UI copy), mirrored in the docs/i18n.md Guard Keeps ledger. [admin-056] is answered as a family rule recorded beside the keys: the tables' missing-label token is `(unknown)` family-wide, server-owned ids stay display-the-id on the status/log surfaces, and any new slot mints with its first call site.
+
+- docs/i18n.md corrected in both directions [S-admin-31]: the stale "Admin screens — every Admin*Screen.php" checkbox was an overclaim and flips to an honest in-progress row naming exactly what this wave converted and the 726 instances measured across the 21 still-unrouted screens (re-derived from the guard's scan, not recalled); the "[S-screens-45c] the admin load-state sweep" label was a misnomer annotation carried from the queue — its content is the non-admin collections/playlists/invitelinks tail, now honestly titled with the S-admin-31 chain named as the real admin conversion; the file-count prose (70/68) and the admin fleet figure (742) moved to the measured tip values.
+
+- **AdminServerRestartScreen**, **AdminPluginUpdateScreen**, **AdminMetricsScreen** and
+  **AdminFilesystemScreen** fully catalog-routed: their 74 flagged literals (13 + 28 + 26 + 7,
+  measured at guard enrollment) → 51 new `admin.restart.*`, `admin.plugin_update.*`,
+  `admin.metrics.*` and `admin.filesystem.*` keys (titles, load-failure/loading lines, empty
+  states, typed `{key}` confirm sentences with `{word}` mismatch refusals, success/failure toasts,
+  the `{key}` restart chord, panel headers with empty rows, the eight width-padded wire-stat
+  labels, the auto-update/channel status pair and the `{stable}`/`{dev}`/`{channel}` channel
+  picker) + shared `admin.chrome.retry_hint`/`admin.chrome.working` reuse + crumbLabels onto the
+  kept `adminmenu.restart`/`adminmenu.metrics`/`adminmenu.filesystem`/`adminmenu.plugin_updates`
+  keys + 4 glyph hint-bar disclosed keeps. The restart chord's bold accent span narrowed from
+  `Press r` to `r` (the rendered word stays bold; the instruction prose moved into the catalog).
+
+- 51 new keys × 7 catalogs (en/de/es/fr/it/ja/pt-br), same order everywhere; catalog total
+  783 → 834. de keeps the informal address register (4 Sie-leaks cured at measured red), de
+  `Momentaufnahme` and it `Admin · File system` cure the EN-identity leftovers; English renders
+  byte-identical before/after.
+
+- Test pins rotated with the migration: `AdminTypedConfirmInputTest`'s const-era source pins
+  became catalog-era single-source asserts (Lang::t wiring + en.php value equality + inline
+  concat anti-regression), and `ToastSentencePunctuationTest`'s restart-sentence file pin moved
+  onto the `resources/lang/en.php` row that now carries the terminated sentence.
+
+- docs/i18n.md rotated from the guard's same-run emit [S-admin-31b r1]: scope 103 files / 169
+  disclosed keeps, admin group keeps 9 → 13 over the eight converted screens, remaining-admin
+  population 19 files / 677 flags → 15 files / 589 flags (re-measured with the same widened
+  detectors), waves-landed paragraph extended with this wave's four screens.
+
+- `AdminLiveTvScreen` and `AdminUsersScreen` now build every display string through `Lang::t` (97 new keys: 56 `admin.livetv.*`, 41 `admin.users.*`), inserted as one wave block across all seven locale catalogs — 834 → 931 keys, order-sensitive parity held.
+
+- Flagged literals fall 88 → 11 and 77 → 5; the residue is sixteen disclosed ratchet keeps (nine glyph hint bars incl. the five per-section action-key bars, seven `LogicException` invariant arms, the two interpolated ones carried as their literal head fragments).
+
+- Shared chrome vocabulary reused (`admin.chrome.retry_hint/working/yes/no`); crumbs ride `adminmenu.live_tv` / `adminmenu.users`; count-aware pairs follow the `=== 1 ? one : many` house idiom (`Imported {count} programs`, `{count} users`).
+
+- Test rotations (measured red → re-anchored): `LocaleCatalogsTest` EN-identity whitelist gains the fr/de/it/pt-br loanwords; `ToastSentencePunctuation` named-fallback pins re-anchor to the catalog rows; `NumericCopyGuard` template liveness accepts the three catalog-carried templates with same-strength value pins.
+
+- `docs/i18n.md` rotated from the same-run measured emit: remaining admin screens 15 (589 flagged) → 13 (424), heaviest re-derived (next: `AdminRemoteAccessScreen` 60), admin-group disclosed keeps 13 → 29, ledger 169/103 → 185/105.
+
+- feat(i18n): `AdminRemoteAccessScreen`, `AdminLibrariesScreen`, `AdminUserProfilesScreen` and `AdminBackupScreen` now route their display copy through `Lang::t` — 209 guard-flagged instances measured at 06a23cac resolved to 178 localized + 31 disclosed glyph-hint/invariant keeps; the guard group grows 10→14 admin screens (scope 109 files, 216 disclosed ratchet keeps) and the catalogs gain 138 `admin.*` keys across all seven locales (931→1069, order-sensitive parity held; EN renders byte-identical).
+
+- docs: `docs/i18n.md` ledger rotated to the same-run emits (admin removal narrative gains the [S-admin-31c] 60+57+50+42 clause; remaining admin backlog re-measured at 9 files / 215 instances for chain part S-admin-31cb); `LocaleCatalogsTest` EN-identity whitelist gains 17 loanword keys and `ToastSentencePunctuationTest`'s named-fallback pins re-anchor to the catalog values.
+
+- feat(i18n): `AdminDuplicatesScreen`, `AdminLogsScreen`, `AdminPluginCatalogScreen`, `AdminPluginDetailScreen`, `AdminPluginsScreen`, `AdminSettingsScreen`, `AdminTranscodingScreen`, `AdminWatchHistoryScreen` and `AdminWebhooksScreen` now route their display copy through `Lang::t` — the 215 guard-flagged instances measured at 5ae3b1cc resolved to 191 localized + 24 disclosed keeps (16 glyph-hint bars, 7 `LogicException` invariant sentences, 1 settings secret-reveal `error_log` log-only notice); the guard group grows 14→23 admin screens (scope 109→118 files, 216→240 disclosed ratchet keeps) and the catalogs gain 150 `admin.*` keys across all seven locales (1069→1219, order-sensitive parity held; EN renders byte-identical), completing the S-admin-31 family: every `Admin*Screen.php` is catalog-routed and guard-scoped.
+
+- docs: `docs/i18n.md` ledger rotated to the same-run emits (waves checkbox flipped, [S-admin-31cb] removal clause for the final 215, admin roster at 23 screens / 84 keeps, guard line to 240 over 118); `LocaleCatalogsTest` EN-identity whitelist and `JA_GLYPH_ONLY_KEYS` rotated from the measured reds; fr tone-mapping values kept in the formal address register.
+
+- **AdminDashboardScreen** fully catalog-routed: 30 flagged literals → 20 `admin.dashboard.*` keys
+  (title/load_failed/loading, 5 Panel titles + 4 empty states, 6 padded storage labels kept at byte
+  width, plays_one/plays_many `{count}` pair) + shared `admin.chrome.retry_hint` + crumbLabel onto
+  the kept `adminmenu.dashboard` key + 1 glyph hint-bar disclosed keep.
+
+- **AdminDlnaScreen** fully catalog-routed: 19 flagged literals → 13 `admin.dlna.*` keys
+  (title/load_failed/loading, 8 padded status labels width-17, status_running/status_stopped
+  chord-embedded sentences) + new shared `admin.chrome.working` ('Working…' busy line, family-wide
+  under admin.chrome.* per the 056 rule) + crumbLabel onto `adminmenu.dlna` + 4 glyph hint-bar keeps.
+  The 'yes'/'no'/'—' value tokens are technical-exempt and stay byte-identical by law.
+
+- 34 new keys × 7 catalogs (en/de/es/fr/it/ja/pt-br), same order everywhere; catalog total 749 → 783.
+  de informal register, fr space-colon labels, ja full-width colons per house style; English renders
+  byte-identical before/after.
+
+- LocaleCatalogsTest en-identity whitelist rotations: es +2 (Series/Total), fr +2 (Photos/Total),
+  de +1 (dlna label_port loanword), pt-br +1 (Total).
+
+- docs/i18n.md rotated: remaining-admin population 21 files / 726 flags → 19 files / 677 flags
+  (measured via pre-route guard enrollment), admin group keeps 4 → 9, scope figures 97/160 → 99/165.
+
+- Auth token application is now guarded everywhere it happens: a login/registration whose response settles after the connection switched servers is discarded instead of persisting the old server's bundle under the new identity, and a 2xx response without a usable access token (e.g. `{"success":true,"data":{}}`) rejects with an `AuthError` that leaves the stored session untouched [review console-api-003/004].
+
+- A throwing `onTokenChanged` persistence hook (read-only fs, disk full) can no longer wedge authentication: `refresh()`'s shared promise settles before the hook runs and hook failures are logged loudly instead of stranding every later refresh [review console-api-014].
+
+- Calling `refresh()` with no stored token rejects cleanly without emitting a PHP warning into the TUI's output stream [review console-api-022].
+
+- decode(): fail closed on non-array envelope data with a typed ApiError carrying the curated invalid-response message, reject scalar valid-JSON 2xx bodies as the curated NetworkError family (only empty/whitespace folds to the empty payload), display-sanitize every string leaf of ApiError/AuthError bodies (and host-supplied messages) at throw time, and confine the full-body trim copy to the json_decode failure path [reviews console-api-012/013/017/044]
+
+- lang: added errors.invalid_response to all 7 locale catalogs
+
+- refactor(api): authed() collapses onto the retryOnAuthError closure kernel (the two were near-verbatim twins); one ladder now serves both authed() and subtitleVtt() [console-api-032]
+
+- FacetsStore: cache is now keyed by library id (a cached facet set for one library can no longer be served to another) and the App holds one shared store whose invalidate() runs on the server-switch path [phlix-console-api-042]
+
+- refactor(api): the six `*Page` DTOs (Book, Audiobook, Media, Album, PhotoAlbum,
+  MusicArtist) now share one `PageEnvelope` VO for the `limit`/`offset`/`total`
+  parse and the paging rule. Behavior change (disclosed, phlix-console-api-030):
+  a server payload missing `limit` now reads as the returned page length in
+  BookPage/AudiobookPage too — previously 0, which could divide-by-limit —
+  matching the default the other four page DTOs already used.
+
+- Declare `sugarcraft/sugar-async` in `composer.json` (it was already locked transitively via sugar-forms) and adopt its `AsyncCache` flight ledger across the nine paged stores (Facets, Music, MusicArtists, ArtistAlbums, Books, Photos, Audiobooks, Media, Favorites) plus `ApiClient::refresh()` coalescing, removing every hand-rolled per-category `Deferred`/in-flight map (findings phlix-console-api 019/020, [S-api-17]). Zero behavior change: cache/TTL/force semantics, epoch invalidation law, and all reflection-pinned fields are preserved; `composer.lock` content-hash recomputed from the declared root requires (heals pre-existing drift).
+
+- Docs truth pass (S-console-once-01): the removed `--hub-token` / `--relay-token` literal-argv carriers are now documented as rejected with a usage error (exit 2) naming the env and STDIN replacements — the manual's stale "kept for script compatibility / print a warning" paragraph and the `parseWatchArgs` / `runWatch` docblock wording now match the `argvSecretRefusal` hard-fail shipped in bin/phlix (CWE-214, CON-69).
+
+- The `?` key-reference overlay now renders the FULL browse/play keybinding
+  table: twelve sections (Navigation, Search and commands, Player, Media
+  detail, Watching & ratings, Lists and playlists, Photos viewer, Cast,
+  Music & audiobooks, Servers, Settings screen, Recommendations) mirroring the
+  manual's Keybindings chapter row-for-row, in the manual's order [phlix-console-once-003].
+  Section order/rows now walk docs/clients/console.md top-to-bottom, so a new
+  binding is mechanical: add the row here and in its manual table.
+
+- tests/Ui/KeyReferenceTest is a BOTH-DIRECTIONS drift guard: every chord the
+  reference carries appears in the manual (arrow runs like `↑↓←→` and `←→`
+  expand per-arrow), and every chord the manual's tables name — single keys,
+  word keys, ranges, and the `⏎` glyph (alias of Enter) — appears in the
+  reference; prose cells (endpoint verbs, `delete`, `fg`) are excluded
+  mechanically. The window stops at Administration keys by documented design:
+  admin screens advertise their own keys in their hint lines, and the manual's
+  `?` row states the scope.
+
+- README.md: the command palette's action list now lives exactly ONCE (the
+  feature intro); the two duplicate enumerations in Run-it and the Status
+  narrative are cross-references to it [phlix-console-once-006].
+
+- docs/clients/console.md: the `?` row's drift claim rewritten to the scoped
+  truth the bidirectional test now enforces.
+
+- All 7 language catalogs gained the new section titles and row labels
+  (keys.section.media_detail/watching_ratings/photos/cast/music_audio/servers/
+  settings_screen/recommendations + 44 keys.row.* — 322 keys total, parity
+  verified by scripts/check-i18n-catalogs.php and LocaleCatalogsTest).
+
+- The user manual now documents the reduced-motion opt-out it already ships: `NO_MOTION` / `PHLIX_NO_ANIMATION` appear in the environment-variable table and the accessibility section (the stale "there is no static-skeleton opt-out yet" claim is gone), and the screen-reader claim is softened to what is true — plain text tiers carry the same labels and layout, colours and attributes are visual-only cues assistive tech never receives, and the graphics poster modes are stated as visual-only. (phlix-console-once-004, phlix-console-once-016)
+
+- i18n: sign-in/sign-out vocabulary sweep (repo rule conformance) — en catalog values now read "Signed in as {name}" and "L  sign out …" in the settings screen, the internal key auth.logout_revoke_failed is renamed auth.signout_revoke_failed across all 7 locale catalogs and its App.php call sites (translated values unchanged), and docs/upgrade/v1.md prose uses sign-out/signing out.
+
+- Standardized the manual on SyncPlay "watch group" terminology: README.md
+  and docs/clients/console.md intro, player-keys line, Status blockquote,
+  overview bullets and key tables now use watch group; the public/private
+  capability claim was dropped (the create modal collects no password — the
+  toggle is a view label, not a wire field) and the console.md ws_port row
+  was cured from the stale `/syncplay/{room}` dial path to the shipped
+  `/api/v1/syncplay/ws` truth (group addressed inside join frames). Docs
+  pins in ReadmeFeatureIntroDocsTest/PlayerKeyDocsTest rotated in the same
+  change; rider: the leave-group key `l` (shipped by 751ac11 without its
+  mandated docs rotation) is now documented and added to the key census.
+
+- SyncPlay group create and join now speak the server's real access vocabulary: the client no longer sends the phantom `is_public` wire field, and it carries the room `password` and the member display name on both the REST call and the socket join frame, so private groups created outside the console can be joined from it; a joined room's key is replayed on every reconnect rejoin, cleared when the room is left, and restored to the live room's value when a create/join attempt is rejected. (S-console-once-07 [phlix-console-once-024])
+
+- Strip internal review/decision markers from shipped artifacts: the `[m5]` tags are gone from DownloadService private-file-mode and size-guard comments, `[m61]` is gone from the dev guide's docblock-standards bullet, and the token-carrier provenance citation (COOKIE-DESIGN §2.1/§4.6, owner ruling D6c) moved out of the user manual into docs/dev/client-console.md, which now carries the full provenance note.
+
+- `watch` docs truth (README, console.md): corrected the command's
+  description from "dispatches every delivered play_media command to the
+  player" to "prints the play request the TUI would open" — headless
+  `watch` has no player-dispatch path (it fwrite's "Now playing: ..." to
+  STDOUT); the `--once` and exit-code prose moved with it. (phlix-console-once-010)
+
+- `phlix poster` usage error now names the four accepted aliases the mode
+  list omits (half/quarter/ansi + chafa), so the 9-name help line no longer
+  understates the 13 modes `$POSTER_MODES` accepts. (phlix-console-once-018)
+
+- Install docs re-ordered and prerequisites front-loaded: the README and manual
+  quickstarts now lead with the PHAR route and open with an explicit step 0
+  ("You need PHP 8.3+ with ext-gd, ext-mbstring, ext-intl, ext-json and
+  ext-ffi"); the composer route sits under the developer heading. The "no
+  server yet" journey links from the intro and Requirements to the phlix-docs
+  install guides, and the manual's Troubleshooting gains rows for
+  `php: command not found` and a PHAR boot refusal over missing extensions
+  (with a dated TODO noting the boot check still hard-exits on ext-pcntl
+  pending S-console-once-42). [S-console-once-10]
+
+- A–Z quick-rail precondition fixed in copy: the letter-jump notice now names
+  BOTH conditions the guard checks (name sort AND ascending order) and points
+  at the order field, so a name+descending user is no longer sent cycling the
+  sort field forever; the toast moved onto the catalog
+  (`library.letter_needs_name_ascending`, all 7 locales) and the manual's A–Z
+  keybinding row says "in ascending order".
+
+- Docs: server-entry `id` documented as an opaque 32-hex id, not a UUID (`ServerEntry` docblock, console.md server-entries table) — matching `Config::generateOpaqueId()`.
+
+- Docs: upgrade guide dates the pre-1.0 boundary to the first rolling release builds (2026-08-08); the 1.0.0 version stamp has existed since the 2026-06-22 scaffold.
+
+- Docs: `listSyncPlayGroups()` and the `SyncPlayGroup` header now say "groups visible to you" — the server list is member-or-admin filtered and rows may be password-protected.
+
+- The Collections/Playlists lists no longer answer `a`/`r` with the
+  "membership happens on the web portal" notice: `Enter` on a row now opens a
+  playlist membership screen (`PlaylistDetailScreen`, fed by
+  `GET /api/v1/collections/{id}`) listing the playlist's titles, and `OpenDetailMsg`
+  gained a `kind` field so `playlist`/`collection` rows route there while media
+  rows keep the media detail unchanged.
+
+- On the membership screen `r` fires the real
+  `DELETE /api/v1/collections/{id}/items/{media_id}` and re-reads the member list;
+  failures keep the list and surface a retry hint (`[CON-44]` posture).
+
+- Media detail gained the `a` add-to-playlist picker: it lists the server's
+  playlists (`GET /api/v1/collections`) and `Enter` fires the real
+  `POST /api/v1/collections/{id}/items/{media_id}` with a success/failure toast.
+
+- `detail.hint` gained the `a` segment and six new `detail.*` keys landed in all
+  seven language catalogs (parity-checked); docs Screens/keys rows and the
+  CollectionsClaims guard pins rotated with the shipped flow.
+
+- Part-1 note: `createPlaylist` still has no console caller — playlist creation
+  belongs to parts 2-4 of this split.
+
+- console: playlist creation ships — `n` on the Playlists/Collections screens arms a library picker (GET /api/v1/libraries), a typed-name prompt, and the real POST /api/v1/playlists; success toasts and re-reads the list from the server, every failure arm keeps the list intact, and the no-playlists notice now points at the flow [S-console-once-14b]
+
+- console: the playlist membership screen's add half ships — `a` arms a title picker fed by GET /api/v1/media scoped to the playlist's own library (read back off the list row), `Enter` fires the real POST /api/v1/collections/{id}/items/{media_id} and re-reads the members from the server, `Esc` dismisses silently; a missing library or failed title fetch toasts the curated sentence, a failed add lands the composed error the retry hint arms, and an empty library shows an honest notice [S-console-once-14c]
+
+- console: the playlist series closes inside the app — the `?` key reference gains a "Lists and playlists" section covering the four chords the S-console-once-14 flow really binds (n creates a playlist, d deletes a list behind the typed `delete` confirmation, a adds a title, r removes one), labels riding keys.section.lists_playlists plus four keys.row.* entries carried verbatim in all seven catalogs; the existing docs cross-check test sweeps every section, so the new rows pass without touching the manual [S-console-once-14d]
+
+- `u` on the detail screen now opens a subtitle candidate picker (same inline
+  picker family as the add-to-playlist flow): ↑/↓ (j/k) move the highlight, `Esc`
+  dismisses, `Enter` downloads. An empty result set answers with an honest
+  "no candidates" notice instead of the retired "Found {count} subtitle
+  candidate(s)" count-only toast.
+
+- `Enter` fires the real `POST /api/v1/media/{id}/subtitles/download`
+  (`ApiClient::downloadSubtitle`, body `provider`/`downloadId`/`language`
+  [`format` when declared]) and on success dispatches `SubtitleDownloadedMsg`;
+  failures surface a retry-friendly error toast (`detail.subtitle_download_failed`).
+
+- `SubtitleDownloadedMsg` re-introduced — exactly the class `1e7f8b0` deleted
+  under its "a future feature landing can re-introduce these messages honestly"
+  note — and now genuinely produced and consumed: the detail screen acks the
+  download, and `PlayerScreen` invalidates its cached caption list
+  (`captionsFetched`/`captions` reset) for the matching item so the next `c`
+  press re-queries the now-larger track list.
+
+- Five new `detail.*` keys (`subtitle_picker_title`, `subtitle_picker_hint`,
+  `no_subtitles_notice`, `subtitle_downloaded`, `subtitle_download_failed`) landed
+  in all seven language catalogs (parity-checked); the two ratchet-disclosed
+  hardcoded fragments backing the retired count toast were removed from
+  `scripts/check-i18n-hardcoded.php` and the docs ledger updated with them.
+
+- MsgCatalog UNTESTED allowlist rotated −2 (`SubtitleSearchLoadedMsg`/
+  `SubtitleSearchFailedMsg` now named by the new picker tests).
+
+- Subtitle download wire contract (S-console-once-15b, deferred `tests/Unit/Api/` leg of the S-console-once-15 family): `ApiClient::downloadSubtitle()` now extracts the attached track id from the server's real success envelope (`{"track":{"id":...}}`, shaped by StreamTrackShaper) — the previous read looked only for a `stream_id` key this endpoint never emits, yielding an empty serve path; the legacy `stream_id` arms stay as explicit tolerance. Adds the wire spec: POST route + required provider/downloadId/language vocabulary, `format` sent only when non-null, `track.id` extraction, legacy-fallback pins, URL-encoding, and the picker→download→SubtitleDownloadedMsg wiring pin. (In-app behavior unchanged: the picker discards the returned path.)
+
+- Downloads now report live progress. The `DownloadService::download()` progress
+  parameter, previously a documented-but-inert seam, is invoked after every
+  successful write with `(receivedBytes, declaredTotalBytes|null)`, and
+  `DetailScreen` pairs the transfer chain with a ~4 Hz render-loop heartbeat
+  that samples a shared live counter into the detail footer
+  (`Downloading X / Y (P%)`, or `Downloaded X so far…` when the server
+  declares no Content-Length). New catalogs keys `detail.download_progress`
+  and `detail.download_progress_open` across all 7 locales.
+
+- Failure honesty kept and pinned: every failed transfer leg still unlinks its
+  `.part`-style temporary file (new red-first tests in
+  `tests/Download/DownloadServiceProgressTest.php` pin observer sequence +
+  mid-stream cleanup).
+
+- Pin flip disclosure: `DownloadServiceHardeningTest`'s
+  `testTransferCompletesWithoutAnyObserverAndNeverFiresTheProgressSeam`
+  asserted the seam NEVER fires; renamed to
+  `testTransferCompletesUnwatchedAndFiresTheProgressSeamAlongTheWay` — the
+  fire-and-forget durability half (a terminal still lands with no screen
+  watching) is unchanged.
+
+- Stale-comment cure: "would require DownloadService callbacks wired into the
+  React event loop, which this client does not do" removed from the `d` arm;
+  `Never invoked` removed from the service docblock. `grep 'React event loop' src/Download/DownloadService.php`
+  now zero (file-scoped per plan acceptance; pre-existing accurate SyncPlay mentions untouched).
+
+- Documented the console's Live TV scope as admin-manage-only, not a watch
+  surface: the manual's administration-keys section now states that listing
+  recordings is not playing them and that live watching and recording/timeshift
+  playback are deferred to the server's web portal; `AdminLiveTvScreen` carries
+  the scope note in its header docblock and on `recordingAction` (delete/view-
+  flip only, no play arm); the developer guide adds a backlog row for a
+  user-side Live TV screen built on the server's `/livetv/recording/{id}/stream`
+  and timeshift routes, which the vendored route manifest already advertises
+  (finding phlix-console-once-023).
+
+- Reachable from the command palette (`Device Sessions`) and from Settings via the new `d`/`D` shortcut; `settings.footer` gained the devices segment in all seven catalogs.
+
+- Key reference gained the device-sessions section and the Settings `d` row; `docs/clients/console.md` screens/palette/keybindings tables carry the screen. New keys: `palette.device_sessions`, `device_sessions.{empty_notice,revoked,revoke_cancelled,current_mark,last_used,signed_in}`, `keys.section.device_sessions`, `keys.row.{settings_devices,devices_revoke}` (7-locale catalogs).
+
+- The Settings theme picker now merges the server theme catalogue: opening
+  Settings fetches `GET /api/v1/themes` and the picker lists built-in presets
+  plus the server's plugin themes (degrading honestly to built-ins when the
+  fetch fails). An unknown server theme slug survives a settings save
+  verbatim — local config and the server PUT both carry it untouched —
+  instead of being silently overwritten with a built-in id, and recognized
+  catalogue themes render on the Nocturne widget palette rather than
+  crashing. [phlix-console-once-026]
+
+- fix1: sealed the name-collision edge of the never-clobber law — a server
+  catalogue row that shares a built-in's display name can no longer have its
+  id rewritten by an untouched submit (the seed's own wire value round-trips);
+  and corrected the saveSettings prose: the Nocturne degrade for an unknown
+  slug stays silent today (the fallback recorder has no user-visible surface
+  yet). [S-console-once-19-r1 M-1/M-2]
+
+- Command palette now reaches Books, Audiobooks, Music Albums and Recommendations; README palette claim scoped to top-level screens (Cast stays item-scoped via the detail-screen `c` key) [phlix-console-once-027]
+
+- Palette openers made scope-honest (r2 review cure): Books without a resolvable book library now fails loud with a localized toast instead of pushing a grid scoped to an empty library id; Audiobooks opens the whole-server audiobooks scope (null library id) when no audiobook library is cached, with a localized fallback header [S-console-once-20 r1 minor]
+
+- Pruned the dead singular music rails from `ApiClient` (`musicAlbum`, `musicTracks`: zero production callers — the album grid and detail flow ride the live `musicAlbums` list rail via `MusicStore`/`ArtistAlbumsStore`, and the track table renders the tracks the list rows already carry). Their lone pin in `tests/Api/ApiClientTest.php` went with them; the route-manifest gate's anchor/token/compared pins rotated from measured red (67→65 anchors, 68→66 swept tokens, 223→221 compared) and its cs#43 comment now states the manifest-regression-only purpose of the singular-rail membership controls. The trailer/extras and marker POST/DELETE surfaces named by the finding never existed in this class (git-history proven) — nothing to prune there, and no docs prose advertised any of it.
+
+- Honor the server's playback preferences in the player: subtitle_mode 'on' (plus the tolerant synonym 'always') auto-arms captions at start, 'only_foreign' arms them only when no advertised audio track matches preferred_audio_language, and 'off' / 'none' / unknown / absent values — or a failed fetch — never auto-arm; the preferences ride the real carrier, GET /api/v1/users/me/settings `{settings:{subtitle_mode, preferred_audio_language, preferred_subtitle_language}}` (the plan's `/me/playback/preferences` note conflated it with the crossfade-trio endpoint — parser note).
+
+- preferred_subtitle_language now biases the default caption pick: a languageMatches() hit wins over the rail's own default flag / first row; absent preferences keep the historic pick. Matching uses BCP-47 primary-subtag compare with a 2<->3 alpha bridge (en~eng, ja~jpn); 'und'/'mis' never match.
+
+- Preferences are fetched lazily once per playback session and only when the media advertises subtitle tracks; the one-shot policy latch keeps a manual `c` toggle taken before the preferences settle as the owner's decision (user intent wins over policy).
+
+- Settings screen now surfaces the server playback preferences as read-only rows (heading + subtitle mode / preferred audio / preferred subtitles, blank values skipped); App::openSettings threads the ApiClient so the rows populate (adjacent-required wiring).
+
+- Four lang keys added across all seven catalogs after settings.footer, order-parity intact (settings.playback_heading / playback_mode / playback_audio / playback_subtitle).
+
+- tests/AppTest.php settings-init assertion re-aimed: assertSame(init,cmd) -> assertInstanceOf(\Closure) — the wired prefs fetch makes init a fresh batch Cmd per call, identity compare is out.
+
+- Quarantined dead-seat orphan (tests/Screen/PlayerScreenPlaybackPrefsTest.php, wrong SyncPlayService namespace, never green) moved to scratch and NOT committed; its unconditional init-time prefs arming was replaced by the tracks-gated trigger; its one-shot captionPolicyDecided latch and AuthError->SessionExpiredMsg arm were kept.
+
+- Disclosed: landing 56ce70efa89707acd9e1c48c442752cdf092f103 carries a subject-only commit message without the Co-Authored-By trailer (shared pushed history — no rewrite); red-first evidence lives in the lane log (pre-impl filter run RC=2: 161T/11E/4F = the six intended pins + nine orphan errors; acceptance post-impl RC=0: 150T/581A/3S).
+
+- Disclosed: ScreenConcernSingleSourceTest ratchet was ALREADY red on base (15 unpinned duplicate families incl. init:777b09e16101 Collections/Playlists pair) — test left pristine, estate-side re-pin owed; this lane's only census drift is init:bf44542cbb17 4->3 (PlayerScreen.init left the family) folded into that re-pin.
+
+- Report-only foreign base-reds observed at HEAD (proven on the pristine-base worktree, none touched): ScreenGuideDocsTest x3 (89-vs-85 screen count, env-var census, PHLIX_TLS_CA_BUNDLE), ExceptionProseDisplayGuardTest (ParentalControlsScreen raw getMessage), ContractsErrorCodesGateTest (reconnect_exhausted unmapped); SpikeTest fails only under full-suite temp-file collision (green standalone at base and HEAD).
+
+- Documented that the server admin maintenance surface (`/api/v1/admin/maintenance/...` tasks, jobs,
+  and the one-off run POSTs) is web-portal only: the console deliberately binds none of those
+  routes, and the Filesystem screen is a directory browser, not a maintenance surface
+  (AdminClient class docblock + manual administration-section scope note; docs only).
+
+- SyncPlay: the once-dark PLAYBACK_QUEUE, CHAT_MESSAGE, CHAT_TYPING and GROUP_LIST inbound frames now reach real handlers instead of dying on the log — the player overlay surfaces queue depth and typing peers on a room-context line with the latest chat line beneath it, sanitized and reset on every join and leave (finding phlix-console-once-034)
+
+- MediaItem DTO: parse per-user state (favorite/rating/like_level/watched) from the nested `user_data` block the server attaches — the detail envelope's flags now reach DetailScreen/BrowseScreen instead of silently staying false/0; dropped the phantom top-level `is_favorite`/`like_level` reads (the shaped wire never carries them) and added `userRating` (user score, distinct from the content rating).
+
+- **[CRITICAL]** SyncPlay member identity now adopts the server-stamped `your_id`
+  carried beside `group` on the create/join `group_state` acks (SPEC §9.2;
+  finding phlix-console-once-036). Previously the service compared host and
+  self-election against its locally fabricated `console-*` id, which the server
+  never knows — so `isHost` stayed false for the real host on both the direct
+  :8097 carrier (id = JWT subject) and the hub-relay :8804 carrier (id =
+  per-connection uuid), host-only controls (play/pause/seek) silently refused,
+  and a `syncplay_host_elect` naming this connection never landed. Broadcast
+  group_states carry no `your_id` and never reopen the adopted value; a
+  non-string or empty `your_id` is ignored, and adopted ids are sanitized on
+  storage (hostile ids fail closed as non-host). The fabricated
+  `generateMemberId()` value remains only as the pre-join placeholder stamped
+  on the first `GROUP_JOIN` (server ignores it for identity).
+
+- The console is no longer receive-only in a watch group: host-side Space play/pause,
+  arrow seeks, marker skips, start-over and chapter selection now broadcast through the
+  SyncPlay `sendPlay`/`sendPause`/`sendSeek` senders with server-stamped positions
+  (`[S-console-once-30]`, finding phlix-console-once-037). Followers and solo playback
+  are unchanged — the broadcast is host-gated twice over (PlayerScreen gate + the
+  service's own NOT_HOST refusal). New pins in `PlayerScreenTest` drive the real
+  transport through the once-29 `your_id` identity path and assert frame shapes,
+  follower silence and the non-room regression.
+
+- Enforce SPEC §2 protocol_version receive law at SyncPlay inbound dispatch entry:
+  `SyncPlayService::handleMessage()` now gates every frame through
+  `Framing::validateEnvelope()` (revived from dead code) — flat canonical frames
+  carrying a non-integer, below-floor (SRV-46: < 1), or above-implemented
+  protocol_version are silently dropped, mirroring phlix-server's live
+  MessageHandler guard and the @phlix/syncplay library's LW-049 receiver;
+  absent-version and deprecated `{type,data}` envelopes stay accepted (BC lane).
+  `SyncPlayErrorWireTest` repinned to the live path with six pins
+  [S-console-once-31]
+
+- Implement TYPE_PLAYBACK_SYNC both directions: playing-only 5s position reports (server_time omitted until sync-ready, M-SYNCPLAY-12) and directed-nudge consumption with suggested_rate clamped to [0.9, 1.1] — rateless echoes never reset a held correction (open estate item R-SP-W2-04); the rate resets only with room identity; the terminal video player exposes no external speed seam, so the nudge is honestly surfaced (status label + syncPlayRate) rather than silently re-timing frames [S-console-once-32]
+
+- SyncPlay: `TimeSync` now carries the SPEC §5 arithmetic ported verbatim from the shipped TypeScript reference (`phlix-syncplay/src/time-sync.ts`) — classical NTP theta sign `t2 - t1 - oneWay` (ruling S-syncplay-01), weighted-mean offset over the real weight sum (retiring the max(1, weightSum) crush), integer-ms `trunc(rtt/2)` one-way with strict rtt admission [0, 1000], stability floor of 5 samples with a STRICT `< 50 ms^2` variance bound, window-slope drift recomputed fresh (no carry) clamped to [0.99, 1.01], `Math.round`-semantics aggregation, and a pure server-twin `applyDriftCorrection` projection in place of the jam-half residual (finding phlix-console-once-040). `processPong`/`applyDriftCorrection`/`getSynchronizedTime` keep the service call shapes; the wire stamp now follows the corrected theta. New `tests/Unit/Api/SyncPlay/TimeSyncTest.php` pins every §5 worked-example vector (crush/slice/odd aggregates 104/120/104, sign row, rejection rows); the `SyncPlayErrorWireTest` TIME_SYNC pin that locked the jam formula now locks the pure projection instead.
+
+- Advisory honesty gate (SPEC §4.5, S-syncplay-09): the shipped server's estimator feed is dead (`offset_ms` 0, `latency_ms` 0, `drift_rate` 1.0, `is_stable` false) and those bytes are not sync knowledge — the client now applies an advisory only when the server attests `is_stable`, so live dead-feed frames leave the clock untouched and ping/pong stays the sole measurement path; stale or bogus stable advisories are denied by the estimator's own rtt admission bound instead of a new staleness knob. Five boundary regression tests pin movement-by-`offset_ms`, ms-scale refusal, unattested-frame refusal, stale-advisory rejection, and shape refusals (float/string `offset_ms`, int `is_stable`, non-numeric `drift_rate`); three mutations (strip the ×1000 conversion, disable the honesty gate, strip the bool guard) each convict exactly their targeted test. Refusals are silent — no user-visible strings, no i18n keys touched.
+
+- SyncPlay: `handleTimePong` now validates the pong against the live round before feeding the clock (SPEC §10.1, findings phlix-console-once-041/043) — a pong whose echoed `client_time` is absent or mismatches the outstanding ping is dropped without consuming it, a straggler from a dead connection generation is refused via `pingEpoch`/`connectionEpoch` counters stamped on the ping tick, and a matched pong releases the slot even when `server_time` is omitted; the periodic ping is suppressed while a round is outstanding (`timePingAllowed` ported verbatim from the shipped TypeScript reference — an aged-out stamp is treated lost so a dead pong cannot wedge the clock, and a negative age from a backward clock step cannot either), and every connection teardown (`onClose`, `disconnectWebSocket`) runs `dropConnectionGeneration()`: bump epoch, clear slot, `TimeSync::reset()`, invalidate room/roster (`currentRoom`/`members`/`isHost`) so stale state cannot survive a reconnect. New `tests/Unit/Api/SyncPlay/SyncPlayPongValidationTest.php` (12 tests, red-first at base: 8 failures + 1 error) pins each leg; `SyncPlayErrorWireTest`/`SyncPlayPlaybackSyncTest` seeds rewritten to round-trip through the validation ladder.
+
+- SyncPlay playback commands now honour the group position: play and pause seek to the commanded anchor before acting (pause holds the anchor paused), and a seek with a trusted stamp adopts the drift-adjusted position via the sync clock.
+
+- Inbound `server_time`/`timestamp` stamps are normalised at the DTO boundary per the wire scale law (epoch-ms trusted verbatim, epoch-seconds converted, anything else lands in the untrusted lane and is adopted verbatim) — a :8097 seconds-scale stamp can no longer be mis-read as milliseconds.
+
+- After joining a watch group, the first group state adopts the stored group anchor exactly once; later states are overlay-only and drift nudges own convergence (SPEC §10.2).
+
+- Self-echo suppression for SyncPlay playback commands (SPEC §9.1): `SyncPlayPlaybackCommand` now parses the server-stamped `member_id` (sanitized at the same boundary), and `SyncPlayService::handlePlaybackCommand()` drops an inbound play/pause/seek whose sender id equals this connection's adopted identity — the direct server echoes the host's own commands back to it, which previously re-applied them (the re-seek rubber-band). Frames without a sender id, or from any other member, still apply. Finding phlix-console-once-045.
+
+- 2026-12-01 (S-console-once-38, finding phlix-console-once-046 [HH]): the SyncPlay WebSocket dial now uses the estate convention path `/api/v1/syncplay/ws` (phlix-syncplay SPEC §8.4) instead of `/syncplay/{room}`. The :8097 worker gates on the handshake credential and never routes on the path, so the group id is addressed solely by the GROUP_JOIN/GROUP_LEAVE frames — the raw group id no longer appears in dial-path access logs. Bearer-carrier handshake law, TLS round-trip, envelope wire-shape and dialer scheme pins flipped to the convention path with an added access-log hygiene pin; gate scanner/pin files rotated. Also debt-cured the foreign S-console-once-51 stale size pins (AdminClient anchors 118→120, TOTAL_COMPARED 221→223; measured red at 904823c, green at a008d31). No new wire error codes, no new Lang keys; the hub :8804 relay path (`/syncplay/{server_id}`) is unchanged — correct per SPEC.
+
+- SyncPlay: reconnect exhaustion is now FINAL, not just loud — the dead ladder walks the same room-door a manual leave uses (state cleared before a terminal onDisconnect echo, no-ghost-members REST goodbye riding inside the door), so isInRoom() stops lying, the Player's Reconnecting overlay clears instead of haunting the screen forever, and the reconnect_failed status arm stays as a defensive branch behind the not-in-group short-circuit (finding phlix-console-once-047; golden re-pin disclosed: the exhaustion test's old 'stays in the room' pin now pins the opposite truth plus the seven-entry disconnect echo)
+
+- SyncPlay: handlePlaybackCommand's `default => 'play'` folded any unrecognized action type into a play the local player would obey — the mapper now names all three real verbs explicitly and drops anything off-vocabulary with one error_log line, is_string belt keeping blind mixed out of the log, mirroring the inbound dispatcher's own dropped-never-silently doctrine (finding phlix-console-once-048)
+
+- Hub-relay `pending_command` fan-out now has a client-side dedupe window: a
+  `(server_id, media_id, issued_at)` triple already answered within
+  `DUPLICATE_COMMAND_WINDOW_SECONDS` (10s) is dropped instead of double-loading the
+  title, and expired stamps re-admit the triple (phlix-console-once-049).
+
+- build(phar): compile the distributed PHAR from a staged tree populated by `composer install --no-dev` (phlix-console-once-050 — a bare `box compile` against a dev-ful working vendor tree shipped phpunit/phpstan/squizlabs et al. inside release artifacts that the CI `--no-dev` path never produced); an enumerated detector gate now reads the `require-dev` names from composer.json, censuses the staged tree's `vendor/composer/installed.json`, and hard-fails on any offender or unparseable census, with BuildPharScriptGuardTest pinning the gate, the staging, and the fail-loud posture (no `|| true`/`continue-on-error` arms); the curl box fallback now fetches a version-tagged 4.7.1 URL and verifies a pinned SHA256 before chmod-ing it (phlix-console-once-051 — no more moving `releases/latest` binaries while the composer arm is lock-pinned), and both compiles pass `--composer-bin` so box's composer probe cannot be derailed by a stale `composer.phar` stray on the host; a local proof build confirmed zero require-dev packages inside the produced PHAR and identical sha256 across both compiles.
+
+- PHAR requirements honesty [S-console-once-42 / review phlix-console-once-052]: the
+  docs promised `ext-pcntl` was "composer-enforced (soft only in PHAR)", but humbug/box
+  baked `.box/.requirements.php` from composer.json require + the lock's ext needs
+  (pcntl and ffi included) and the boot stub hard-exited on any missing extension
+  before the `function_exists()` guards could run — measured pre-fix: `php -n` boot of
+  the built PHAR exits 1 with the Box Requirements Checker error list. box 4.7.1 has no
+  per-extension exclusion (no `requirements` config key), so `box.json` now sets
+  `check-requirements: false`: the PHAR ships no platform preflight and the documented
+  degradation is real (post-fix, the same `php -n` boot prints the version stamp and
+  exits 0). README "Requirements for PHAR" and both build.yml release notes now say so
+  verbatim; the phar CI job asserts a baked checker naming pcntl or ffi can never ship;
+  BuildPharScriptGuardTest + RuntimeRequirementsDocsTest pin the box.json shape and tie
+  the promise to its enforcement (both mutation-proven). Composer enforcement for
+  source installs and the extension census are unchanged.
+
+- Release workflow: the rolling `latest` recreate now verifies SHA256SUMS before deleting the live release — an integrity failure can no longer tear down the only published artifact, and the delete-to-publish window is one adjacent step; the `v*.*.*` tagged-release job is the documented immutable publish path (its first tag cut is an owner action) [S-console-once-43]
+
+- README, docs/clients/console.md and docs/upgrade/v1.md: versioned release URLs are the preferred install once tags exist (rolling tag-path URL remains the fallback that works today), the stale boot-refusal prose is replaced with the post-checked-phar truth (no platform preflight; missing extensions fail at use, `ext-pcntl` soft), and the release policy (mutable rolling vs immutable tagged) is recorded [S-console-once-43]
+
+- tests/ReleaseWorkflowGuardTest.php: guards the two release jobs stay event-gated, the rolling reset stays ordered after the integrity check and immediately before publish, and the tag job publishes under its own versioned tag with both phar assets after the mismatch check [S-console-once-43]
+
+- `composer.json`: the symfony/polyfill-php80/81/82 entries moved from `provide` to `replace` — `provide` only claimed the capability while still letting Composer install the real polyfills alongside (no-ops on the required PHP >= 8.3); `replace` is the dedupe verb and removes the false signal (phlix-console-once-054).
+
+- `composer.json`: added a machine-readable `suggest` block for the optional capabilities previously documented only in prose (README): `ext-curl` (doctor/selftest server-reachability probes and watch's hub relay-token mint), `ext-posix` (Ctrl-Z suspend), `ext-ffi` (sugar-pty PTY control — fatal at boot inside a PHAR without it), and the `ffmpeg` / `ffplay` / `mpv` external tools the doctor PATH-checks (phlix-console-once-055).
+
+- build(phar): document the php-only vendor finder constraint (phlix-console-once-056) in scripts/build-phar.sh — the 1957-entry measured purity is a deliberate trade-off, and any future widening of the box.json vendor tier is now a conscious act: BuildPharScriptGuardTest pins the finder shape and the header note together, reddening on drift in either direction.
+
+- Console tests no longer autoload another repository's test files: the `SugarCraft\Video\Tests\` → `vendor/sugarcraft/sugar-video/tests/` mapping is dropped from `composer.json` `autoload-dev`, sugar-video's `FakeDecoder` is copied in-repo to `tests/Support/FakeDecoder.php` (`Phlix\Console\Tests\Support`, origin noted in the file header), and `PlayerScreenTest` / `GraphicsFrameCompositingTest` import the local copy — a sugar-video test-directory reshuffle can no longer break the console suite from inside vendor (phlix-console-once-057)
+
+- Hub-only rails guard: the hub list rails (`GET /api/v1/me/servers`,
+  invite-links, federation) now carry runtime hub-vs-server knowledge —
+  declared via `ApiClient::setHubConnection()` or learned from a 404 on a
+  hub-marker list route. On a connection known to be a plain server the rails
+  short-circuit to an honest empty answer (mutations reject locally) with a
+  one-line warn instead of paying a 404 round-trip; unknown connections dial
+  unchanged. No new wire sites: the GateScanner route census is untouched
+  [phlix-console-once-058].
+
+- Docs: disclosed the quick-connect gap — the server's keyboardless
+  connect-by-code pairing family (`/auth/quick-connect*`,
+  `GET /auth/identities`) has no console caller; the manual now says
+  "Connect by code — web/TV only today", `ApiClient` carries an honest
+  scope note, and the developer guide Backlog tracks an owner funding
+  decision for a terminal implementation [phlix-console-once-063].
+
+- `AdminClient::traktStatus()` / `AdminClient::lastfmStatus()` — GET
+  `/api/v1/admin/services/{trakt,lastfm}/status` read rails (flat
+  `{connected, username}` payloads; server `Application.php:1137/:1142`),
+  seated next to the existing POST disconnect rails so an admin surface can
+  render link state before an irreversible disconnect
+  (finding phlix-console-once-064). Tolerant fold: a missing `connected` or a
+  stray `{data}` wrapper reads as not-connected.
+
+- Spec `tests/Screen/AdminClientServicesStatusTest` (8 tests / 25 assertions,
+  red-first): exact GET routes, flat mapping, null username when disconnected,
+  bool coercion arms (numeric/`true`/`yes` vs junk), 401 rejects `AuthError`,
+  disconnect rails unchanged beside the new reads.
+
+- Follow-up disclosure: no admin services SCREEN exists on disk — the step
+  premise ("admin sees disconnect buttons without state") was false-to-disk;
+  wiring a screen needs `src/Route.php` enum + `src/App.php` factory + menu
+  seats outside this step's locks (S-shell-24 / S-console-once-42 territory).
+  These rails are the unlock for that UI. Zero lang keys (admin chrome is
+  hardcoded-EN per sibling-screen convention; 7 catalogs untouched).
+
+- Book detail now surfaces the signed in-browser `read_url` alongside the download: when the detail mints one, it renders as wrapped copyable text with an open-in-browser hint (the repo's URL-opening idiom — there is still no in-terminal reader), and it is offered even for titles whose download is missing (review console-once-065)
+
+- [S-console-once-53] SyncPlay wire-contract conformance vectors + port-convergence ADR (finding phlix-console-once-066 [low]). New tests/Unit/Api/SyncPlay/SpecConformanceTest.php pins 34 SPEC-cited vectors over the identity law (§9 connection-derived member_id, §9.2 ctor-id must equal the server-stamped your_id, §9.3 one-seat semantics as adopted), the host-only command gate and member state-report path (§9.1: echo suppression covers COMMAND frames only — the host still consumes its own echoed playback_sync), the reconnect/stale-state laws (§10.1: generation loss drops TimeSync samples, membership and the outstanding ping; ping pacing ignores calls while an unanswered ping is in flight up to MAX_ACCEPTABLE_RTT; the four-step pong ladder — echo match, generation match, slot freed even without server_time, sample seeded only when present), and the §4/§10.1 clock-advisory trust legs (untrusted advisory bytes never become sync knowledge). Two divergences from the TS reference law are pinned visibly, not silently: the echo-less legacy pong leg and the absent-client_time whole-refusal (both producers always echo). New docs/dev/syncplay-port-convergence.md carries the hand-port vs shared-package ADR with the owner-actionable verdict (vectors-only; extraction re-opens only when a second PHP consumer exists) and the five-client guard map; roster note added under the Testing Strategy section of docs/dev/client-console.md. Docs + tests only: no src/ change, no user-facing strings, i18n catalogs untouched, zero new wire codes.
+
+- **RatingSetMsg is now a payload-less success signal** [review console__msg-005]: dropped the inert `bool $success` (no handler ever read it, and a truthy-field carried a failure the emitter could not express). A rating effect now maps a truthy boundary to `RatingSetMsg`, a falsy one to `RatingSetFailedMsg` with the new `detail.rating_save_unconfirmed` sentence, and a rejection to `RatingSetFailedMsg` as before — the message type alone carries the outcome (type-as-error).
+
+- `DetailScreenRatingsTest` gains three boundary pins: the settled success Msg carries no `success` property; a transport rejection settles on `RatingSetFailedMsg` only; the false-arm branching is pinned at the emitter source (the real client never fulfills `false`, so the arm is proven structurally, red at parent).
+
+- DownloadCompleteMsg::sizeFormatted() now delegates to the house byte formatter Bytes::human instead of its own 1024-step ladder with decimal unit names, so the download-complete toast prints the same IEC labels as every other renderer (S-msg-04, phlix-console-msg-009).
+
+- 2026-12-02 (S-msg-07, finding phlix-console-msg-008 [HH]): `RecommendationsLoadedMsg` and `RecommendationDismissedMsg` are now plain value objects as docs/dev/client-console.md Step 2 always prescribed — the `use Phlix\Console\Screen\RecommendationsScreen` imports and both `screenWith()` update-policy methods are gone from the Msg classes. The policy moved screen-side into new private `RecommendationsScreen::withLoaded()` (coerce rows to cards, clear loading/error) and `withDismissed()` (filter the item, clamp the selection into the surviving range). Behaviour byte-identical: all 24 Recommendations tests pass through `update()` with the same 143 assertions and zero test edits; the selection-range clamp is mutation-convicted (the empty-clamp and error-clear survivors are pre-existing coverage gaps — verified red-tolerant on the parent commit's `screenWith` shape; report-only row). The two inline FQCNs named by the finding's conversion note (`instanceof RecommendationsFailedMsg` arm and the dismiss callback return type) are normalized to the imported short names. No user-visible strings or Lang keys changed. phpstan src (4) and tests (5) logs byte-identical to the parent; phpcs warning set identical (2 pre-existing LineLength).
+
+- `SubtitleVttLoadedMsg` no longer carries a fictional in-band error arm — narrowed to `WebVtt|null` with a promoted public readonly `$captions` prop, the dead `getError()`/`getCaptions()` accessors deleted, and VTT fetch/parse failures continue to surface out-of-band as `ShowToastMsg` exactly as before (covers phlix-console-msg-010).
+
+- The Federation shares and Shared-with-me "action done" toast messages now document their real trust contract in the code: each carries an app-supplied sentence, never raw server prose, and server text must pass Coerce::str/Sanitize at the DTO boundary. Docblocks only — no behavior change. (phlix-console-msg-011)
+
+- Made the Cast screen's discovery-failure state real: `discoverCmd()` now carries a rejection arm that maps a failed device fan-out to `CastDevicesFailedMsg` (curated error sentence + live `r` retry) instead of letting total failure escape — a fan-out that explodes synchronously (a dead transport layer throws before the fan-out exists, which a raw throw would leak past the command without ever becoming a Msg) is normalized into a rejected promise and lands in the same honest error state. The per-backend fault tolerance is unchanged: partial outages still resolve to empty slices and the picker's "no devices / r to rescan" placeholder. The test now drives the whole path through `init()` with a dead-transport double instead of hand-constructing the message, so emit→handle is exercised (phlix-console-msg-012)
+
+- Internal message-name grammar pass (part 1 of the message-rename series): `MostWatchedFailedMsg` is now `BrowseMostWatchedFailedMsg` (pairing with `BrowseMostWatchedLoadedMsg`), `TranscodingLoadFailedMsg` is now `TranscodingFailedMsg` (retiring the lone `*LoadFailed` compound), and `SubtitleSearchResultMsg` is now `SubtitleSearchLoadedMsg` (restoring the Loaded/Failed pairing with `SubtitleSearchFailedMsg`). New `ShufflePlayMode` backed enum declares the two documented shuffle modes (`shuffle`, `single`) for the shuffle result carrier to be constrained to. No user-visible behavior change. (S-msg-13 [phlix-console-msg-015])
+
+- Internal message-name grammar pass (part 2 of the message-rename series): `LoginSucceededMsg` is now `LoginDoneMsg` and `HubPairingPollSucceededMsg` is now `HubPairingPollDoneMsg` (retiring the `*Succeeded` outliers against the `Done` grammar; the sibling `HubPairingDoneMsg` is unchanged), and `ShufflePlayMsg` is now `ShufflePlayDoneMsg` with its `$mode` member constrained from a raw string to the new `ShufflePlayMode` backed enum (`Shuffle`/`Single`) via a boundary-parse `fromWire()` that defaults unknown wire values to `shuffle` (the `ShuffleResult` DTO keeps its string `mode` as the wire mirror). Nine carriers (`FavoritesLoadedMsg`, `BrowseFavoritesLoadedMsg`, `CastActionDoneMsg`, `CastActionFailedMsg`, `PlayerReadyMsg`, `PlayerPrepareFailedMsg`, `RegisterSucceededMsg`, `RegisterFailedMsg`, `DownloadCompleteMsg`) gained grammar-exception docblocks recording why they sit outside the rename sweep, each pointing at the S-msg-18 harness grammar arm and its allowlist. No user-visible behavior change. (S-msg-13b [phlix-console-msg-015])
+
+- Property-name conventions: one word per concept across `src/Msg` (phlix-console-msg-016, S-msg-14). Poster cell identity is `$marker` everywhere (renamed `$ansi` in PosterLoadedMsg, GridPosterLoadedMsg, BookDetailPosterLoadedMsg, PhotoImageLoadedMsg); Open-command carriers use `$mediaId` (renamed `$id` in OpenDetailMsg, OpenBookMsg, OpenAudiobookMsg); the error carrier is `$reason` (renamed `$message` in 17 non-admin classes: Cast/Collections/Federation/InviteLinks/Parental/Playlist*/SharedWithMe/Stats/Transcoding families). ShowToastMsg keeps `$message` (toast text, not an error reason) as a documented exception; Admin* carriers mirror hub-side port names and stay `$message`. Convention recorded in `.claude/rules/msg-property-names.md`. Measured census after the sweep: 53 non-admin `public string $reason` declarations (33 existing + 17 renamed here + 3 sibling families), 1 `$message` survivor (ShowToastMsg), zero `$ansi`/bare-`$id` in the touched families.
+
+- Every non-admin `src/Msg` file now carries the house `@copyright 2026 Joe Huss` / `@license MIT` header block, and a new static guard (`tests/Unit/Msg/HeaderGateTest`) enumerates the catalogue and fails any future message file that opens without it. [S-msg-15] (phlix-console-msg-018) Why: 203/205 non-admin Msg files carried the block while two opened `<?php` straight into `declare` — a norm deviation no gate watched for, caught only by the third independent review count; the InitMsg half was settled deleted by S-msg-05, and the Admin* family stays out of the gate's scope (finding raised inside the non-admin msg group; admin files carry the block today but belong to the admin lanes' file set). What: restores the header on `StatsLoadedMsg.php`; the gate asserts `@copyright` and `@license MIT` within each file's first 12 lines, both censuses non-empty so a drifted glob reddens loudly instead of passing vacuous, mutation-proven (stripping a header reddens exactly the missing-file message).
+
+- Tests now cover the 13 App-map dispatch arms that had no behavioral
+  `$app->update(new XMsg(...))` call site (OpenLogin, SubmitRegister,
+  RegisterSucceeded, RegisterFailed, OpenMusicAlbums, OpenPhotos,
+  OpenKeyHelp, OpenRecommendations, OpenWatchHistory, OpenPlaylists,
+  AddServer, RemoveServer, TrackResolved), and AppDispatchMapTest gains a
+  guard requiring every mapped key to keep a dispatch call site under
+  tests/ (finding phlix-console-msg-013).
+
+- Every emitted-and-handled console message now has a behavior test on both of its red paths: handler-state pins plus emission tests that drive a failing request and assert the exact failed carrier, for the thirteen carriers the finding found untested — the detail screen's like/similar/missing-episodes failures (optimistic like reverts, foreign-id inertness, late-duplicate toast-only arm, silent drops), the browse screen's next-up rail (empty, populated, failure-clears-rail, init and refresh emissions), the player's siblings window (locate-failure toast, episode init emission) and trickplay carriers (first-scrub fetch, one-shot latch, silent failure), the admin transcoding screen's four carriers (load pair, load failure, save success with toast-and-refetch, save failure, driven through the real edit-form submit), and the syncplay nudge rate recorder. [S-msg-17] (phlix-console-msg-014) Why: the finding counted ~35 emitted+handled classes; disk re-derivation at lane start fixed the true gap at thirteen (the rest already had behavior tests, and three classes had been renamed by landed siblings), and an untested carrier is a silent-regression surface for every handler arm that reads it. What: tests only — six new/extended test files (DetailScreenTest additions, BrowseScreenNextUpTest, PlayerScreenSiblingsTest, PlayerScreenTrickplayTest, Unit/Screen/AdminTranscodingScreenTest, Unit/Screen/PlayerScreenSyncPlayNudgeTest); each emission pin was mutation-proven against its src reject/resolve arm before the lane moved on.
+
+- The message-catalog cross-reference harness rotated to measured truth: the untested-carrier allowlist shrank from seventeen entries to the two genuinely untested admin ones, three stale entries (admin metrics, recommendation-dismiss, recommendations failures) were deleted because landed tests now mention them, five unpaired grammar stems (CreateLibraries, PlaylistAddChoices, PlaylistChoices, ThemeCatalog loaded; PlaylistCreate failed) were seeded, and the error-word cohort was trimmed to the two members that still lack a `reason` constructor parameter (the other eleven standardised onto `reason` and the shrinking-only guard convicted them). [S-msg-17] (phlix-console-msg-014) Why: the harness lists are rot-guarded in both directions — a covered class staying allowlisted and an unpaired stem never seeded each silently disable an arm — so the lists had to move with the coverage this step added, in the same commits. What: tests/Unit/Msg/MsgCatalogCrossReferenceTest.php constant bodies only; the suite-level follow-up narrowed two batch-carrier assertions so phpstan level 9 sees the toast type on the concrete message (zero new errors in any step file).
+
+- test(syncplay): pin the SyncPlayGroupsLoadedMsg and SyncPlayMemberLeftMsg emissions behind the msg-014 roster (S-msg-17b). PlayerScreen's 'y' rooms fetch now has an end-to-end emission proof on a ready player (modal opens on the keypress, GET /api/v1/syncplay/groups armed exactly once, resolved carrier parses both list rows with the has_password->isPublic law), plus a companion gate pin ('y' before ready is swallowed unchanged). The service->screen bridge for member-left now has the same callback-emission proof as its member-joined sibling: the registered closure queues a SyncPlayMemberLeftMsg carrying the raw member id. All three pins mutation-proven (payload-empty, id-prefix, gate-void each redden their pin).
+
+- test(msg): pin the download-complete size boundary logic (S-msg-17c). The msg-014 roster names DownloadCompleteMsg "its sizeFormatted() boundary logic included", and that sub-item was the only roster gap left after parts a+b: the delegation onto Bytes::human() (which replaced the retired private ladder that mixed 1024-steps with decimal SI names) had no boundary test anywhere, and the screen test asserted only that the toast closure fires. New tests/Unit/Msg/DownloadCompleteMsgSizeTest.php walks the ladder end to end — non-positive clamp to "0 B", the raw-integer byte arm up to 1023 B, the KiB step at 1024 with halfway rounding, the measured thousands-comma straddle (1,048,575 renders "1,024.0 KiB"), the MiB/GiB/TiB/PiB tops and the PiB unit-cap stop at 2^60 — plus a delegation-equality arm asserting message-formatted text equals Bytes::human() for every sample, which convicts any future re-fork. DetailScreenTest gains a completion-toast wording pin (size 1536 renders "Download complete: m1.mkv (1.5 KiB) saved to /tmp/m1.mkv" through the real terminal arm), fixing DetailScreen's interpolation actually calling sizeFormatted(). Mutation-proven: perturbing the ladder divisor 1024->1000 reddens exactly the straddle and ladder-tops pins (restored; src tree byte-clean). [S-msg-17] (phlix-console-msg-014) Why: size labels are user-visible text on every download toast, and a silently re-forked formatter would misstate them estate-wide with no test to catch the drift. What: tests only — one new file plus one added test in the existing screen suite; targeted gates green (new file 5T/28A, DetailScreenTest 104T/1384A, catalog harness 14T/22A untouched), phpstan tests-config clean on both touched files, phpcs delta zero vs HEAD baseline.
+
+- `App::boot()` now points PHP's `error_log` sink at `<Config::dir()>/logs/phlix-error.log` before the first frame is built (0700 custody idiom matching the poster-cache dir; silent fallback to stderr when the path cannot be honoured). The sanctioned diagnostics sites — `SyncPlayService`, `HubRelayConsumer`, `WorkermanEventBridge`, `ExceptionSentences` — logged to stderr, i.e. directly onto the alternate-screen TUI canvas, splicing warning text into rendered frames [phlix-console-playback-030].
+
+- Tests: `AppTest::testBootRedirectsTheErrorLogSinkOffTheTty` pins the sink into the scratch log dir after boot; `testBootLeavesTheErrorLogSinkAloneWhenTheLogDirCannotBeBuilt` pins the fail-soft guard arm; both mutation-proven.
+
+- Watch-party playback stays true between group corrections: when the host
+  echoes where the group was, the console now advances that anchor to the
+  present instant (clock-offset adjusted) instead of winding the local
+  playhead back to the send-time position — and a paused group is held
+  exactly where the echo says, never interpolated.
+
+- Bootstrapped the first time_ping at the position-report cadence while the estimator is untrained (self-paced by the shared `timePingAllowed()` guard, quiet once stable, the 30s heartbeat keeping sole steady-state ownership), and gated the 'Synced' badge on estimator stability — an untrained playing room now honestly reads the new 'Syncing…' status instead of claiming a clock alignment the estimator never earned; the new `syncplay.status_syncing` key shipped in all 7 catalogs the same commit (phlix-console-playback-057)
+
+- Pinned the QA reproduction as regression tests: ten (0,0) pong frames leave the estimator untrained (the prior-era RTT admission guard plus `handleTimePong` echo validation already reject the frames — the pin stands as the acceptance anchor), a scripted wall-clock step of one year mid-round still measures the round trip at the scripted monotonic 120 ms, and `reset()` clears the pending ping anchor. No new wire codes; the `time_ping`/`time_pong` payloads keep their SPEC §4.5 epoch-milliseconds form.
+
+- SyncPlay join is now a single-joiner flow [S-playback-07 / playback-019,
+  playback-055]: the room-picker Enter no longer fires its own
+  `joinSyncPlayGroup` REST call before `onSyncPlayJoined` joined a second
+  time — every direct join POSTed the join rail twice. Enter emits the
+  selected list row straight into the join handler, and
+  `SyncPlayService::joinRoom()` is the only joiner (one REST join + socket
+  connect per join). `joinRoom()` also mirrors the room into `currentRoom`
+  exactly as `createRoom()` already did (optional caller-known row keeps
+  identity session-authoritative), ending the joiner-side no-op of the
+  GROUP_STATE label/count rebuild branch and the null `getCurrentRoom()`
+  after a successful join. The overlay now shows the group's real name and
+  member count at selection time instead of the `default_group_name`
+  placeholder the ack-fabrication carried. Trade-off: REST-level join
+  refusals (e.g. wrong password) surface through the same Cmd-channel
+  failure toast as socket failures after the modal closes, rather than the
+  former in-modal error line. Zero new i18n keys; one-argument `joinRoom()`
+  callers are unaffected.
+
+- HubRelayConsumer: a throwing `pending_command` handler now logs one error_log line (class + message, off-tty sink) instead of failing dark; well-formed frames whose `issued_at` is older than the documented `STALE_COMMAND_HORIZON_SECONDS` (60 s) are dropped at ingestion as stale replays; non-`pending_command` frames are dropped via a substring pre-filter before the full JSON decode (the filter only accelerates rejection — full validation still guards dispatch).
+
+- SyncPlayService/HubRelayConsumer: the https→wss scheme inference is now case-insensitive
+  (phlix-console-playback-022). Config::normalizeUrl preserves a typed `HTTPS://` base and the
+  lowercasing Config::isInsecureUrl never flags it, so the old case-sensitive prefix checks
+  derived plaintext ws:// for such bases — the bearer token rode unencrypted with no warning
+  path firing. Both dialers now lowercase-test the prefix, agreeing with isInsecureUrl.
+
+- HubRelayConsumer::buildRelayUrl (phlix-console-playback-046): hostless hub bases now throw
+  InvalidArgumentException instead of silently dialing `localhost` with a live relay token
+  (parity with SyncPlayService); the base URL's own port is preserved (a hub mapping its relay
+  to a non-standard origin port is now representable); a new optional `$relayPort` knob
+  (also on the constructor) overrides both base port and the 8804 default. Note for the fold:
+  bin/phlix's watch construction and a persisted config key are OUT OF LOCK and unwired —
+  knob honored at the consumer API surface.
+
+- Tests: 7 new pins in WebSocketDialerTest (case-insensitive derivation on both dialers,
+  insecure-warning path control, base-port preservation, hostless throw, knob precedence,
+  consumer dial URL with knob); 2 superseded pins in HubRelayConsumerTest updated to the new
+  contract (origin-port-ignored → honored; localhost fallback → throws). Red-first proven at
+  e14e920 (8 convictions), acceptance run `SyncPlay|HubRelay|Config` green 338T/1953A.
+
+- WebSocketDialer: wss to IPv6 literal hosts now verifies — the dialled URI keeps parse_url's brackets (`tcp://[::1]` stream syntax) while `peer_name` is canonicalized to the bare SAN form and SNI is disabled for IP literals per RFC 6066 (the name check stays enforced via peer_name); previously the bracketed peer_name could never match a certificate, so every wss dial to an IPv6 host failed closed; malformed bracketed literals are now refused at construction as deterministic argument errors, ahead of the pump guard (phlix-console-playback-071).
+
+- The console's local `Phlix\Console\Api\SyncPlay\Messages` duplicated the
+  19-type `syncplay_` wire vocabulary already declared on the estate SSOT
+  `Phlix\Shared\Relay\SyncPlayDialect` (detain/phlix-shared ^0.59.0). The dup
+  class is deleted; every site now imports the dialect — a server-side type
+  rename lands through one `composer update`, and the wire-guard test
+  (`SyncPlayEnvelopeWireShapeTest`) enumerates the SHARED class by reflection,
+  so the guard covers the vocabulary consumers actually dial with. Zero wire
+  changes: all 19 type strings are byte-identical to the deleted constants.
+
+- The two console-local envelope members the dialect deliberately excludes
+  (its charter is types only) move to `Framing`: `PROTOCOL_VERSION = 1` (the
+  value the encoder stamps per SPEC §2) and the dispatch-only
+  `LEGACY_TYPE_ERROR = 'error'` (the deprecated Tizen-style server error
+  envelope, absent from the sendable vocabulary).
+
+- `composer.json`/`composer.lock`: `detain/phlix-shared ^0.59.0` enters the
+  production closure with its PSR deps (psr/clock added; psr/log, psr/container
+  promoted from the dev set — the shared package needs them at prod install,
+  CI runs `composer install --no-dev`). Surgical lock edit, no re-resolve;
+  RuntimeRequirementsDocsTest ext-census unaffected (shared requires no ext-*).
+
+- Wire law: no new error codes, no envelope changes; dispatch arms, error
+  lanes and the `SPEC §4/§10.1` trust legs all byte-match the vendored
+  contracts/syncplay vectors before and after.
+
+- Test hardening (phlix-console-playback-010): SyncPlay receive callbacks are now pinned through the real socket `onMessage` path — the six reflection-tautology callback tests were converted to framed-message ingestion and joined by foreign-command, self-echo-suppression, fail-open, dark-drop-with-log and garbage-frame legs; the wire-shape guard now iterates every `Messages` type constant (19/19) instead of sampling six; quality-rebuild mechanics gained end-to-end pins (stop-before-spawn, one-shot pendingSeek carry and re-apply, session dup-guard, resume-floor boundary, Auto-resolves-master, no-target close-only).
+
+- playback: exiting a PlayerScreen now owns the watch group — teardown() leaves the SyncPlay room on every exit door (pop, Esc/q, advanceTo's swap-out, the App quit chokepoints), tearing down the open WebSocket, the 30s time-sync ping, and any armed reconnect rung instead of orphaning them with a ghost membership server-side (finding phlix-console-playback-004).
+
+- syncplay: SyncPlayService::leaveRoom() gained a REST fallback — when the GROUP_LEAVE frame cannot go out over a live socket (socket dropped or mid-dial, or the send threw/failed), the goodbye is carried by exactly one POST to ApiClient::leaveSyncPlayGroup() (first caller of the QA R-005 orphaned route), fire-and-forget after the local state clears.
+
+- playback: a new explicit leave control L/l on the player dispatches the same goodbye (socket frame or REST fallback) and resets the SyncPlay overlay mirror to not-in-group; outside a room it is an honest no-op — the dead SyncPlayLeftMsg arm deleted at 1e7f8b0 is replaced by a key that actually leaves.
+
+- The audio track overlay (`a`) is honest about being a viewer: closing it on a track now shows a
+  localized notice that audio track switching is not available in this player instead of silently
+  pinning a selection the player could never act on. Picking an external/downloaded subtitle row
+  likewise discloses that the track is not available here rather than flipping captions on with
+  nothing behind them. Both notices ship in all seven language catalogs.
+
+- perf(playback): drop the synchronous scrub-decode — seekBy() no longer calls Player::frameAt() on every left/right arrow keypress; the throwaway decoder reopen+read blocked the event loop for the worst-case decode timeout and its frame (scrubPreviewFrame field + accessor, both removed) had zero renderers. Trickplay sprites remain the scrub preview. A reopen-count pin in PlayerScreenTest guards against the sync decode returning (phlix-console-playback-006)
+
+- perf(console): opening a player no longer pays for round-trips it can prove unnecessary. The per-user playback state the server already ships is now consumed: list rows carry a nested `user_data` block (`watched`, `position_ticks`, `duration_ticks`, `progress_percent` — WebPortalRouter `attachChildUserData`), continue-watching rows carry the ticks top-level, and `ApiClient` flattens both shapes onto the `MediaItem` DTO at every shaped-media parse site. `PlayerScreen::fetchResume()` resumes straight from a DTO-carried in-progress position (ticks > 0 and below `COMPLETE_THRESHOLD`) with ZERO rail requests — regardless of the watched flag, since a re-watch re-creates the in-progress row while the flag stays set (server S438), so skipping on `watched` would discard a live hint; that dead early-exit (keyed on a top-level `watched` key the server never emits) is replaced. A row with no per-user block (unauthenticated/older-server shape) or a detail envelope without a carried position still reads the rail exactly once. The season page-hunt behind the up-next sibling window stays bounded by `PlayerScreen::MAX_SIBLING_PAGES` (16 pages x 100 covers a 1,600-episode season, past the 1,000-episode catalog noted in m36): worst-case open cost drops from 101 sequential round-trips to 17, and a current episode listed beyond the bound resolves the same empty-window `SiblingsLoadedMsg([], -1)` the exhausted-hunt path already produced. Fake-transport request-count pins exercise both paths two-sided against real server wire shapes parsed through `ApiClient` [S-playback-22 / phlix-console-playback-042, phlix-console-playback-043].
+
+- Cast discovery now tells the truth on a total outage: when every backend leg
+  rejects, the picker shows "Cast discovery failed — no cast backend answered."
+  instead of the "No cast devices found" placeholder (partial outages still
+  degrade to the surviving devices). Video-incapable devices (advertised
+  supports_video=false) are badged "· no video" in the picker and selecting them
+  is refused locally with a clear toast — no doomed POST is sent.
+  [S-playback-30 phlix-console-playback-033/034]
+
+- Cast picker: Enter carries an in-flight lock so double-Enter during a round-trip POSTs /cast exactly once; a session left playing by Esc/q is badged " · live" on its picker row and Enter re-enters the transport instead of spawning a second session; q exits the transport like Esc [S-playback-31 / phlix-console-playback-035, phlix-console-playback-058]
+
+- Signal/Ctrl-C/quit-command exits now drain the final watch reports before tearing anything down: a live PlayerScreen fires its exit batch (last progress heartbeat + session-end DELETE) and a playing AudiobookSession saves its position on every quit arm — the pause/stop asymmetry closed, so a quit no longer leaves the server session open or drops the un-throttled progress delta.
+
+- The music playhead now follows real time instead of tick counts: MusicSession derives its position from monotonic hrtime deltas anchored at each (re)start/resume/tick (floor +1s), so a stalled event loop catches the displayed position up rather than drifting one nominal second per synthetic heartbeat; tests drive the clock through a new constructor seam.
+
+- Trickplay cache hits are now provably served outside the concurrency permit: the first warm hit after a process restart resolves with zero permits acquired even when the semaphore is fully saturated, so scrubbing to a cached trickplay no longer queues behind unrelated trickplay fetches (phlix-console-playback-064)
+
+- Download progress shape closed (findings phlix-console-playback-007): completed the
+  delete-and-document branch. docs/clients/console.md Downloads section now records the
+  truth — terminal-notice-only, fire-and-forget: busy marker while in flight, exactly one
+  toast at the terminal, no progress stream, no cancel key, and navigating away does not
+  stop the transfer. (The trio deletion itself landed under phlix-console-msg-002
+  @e1cc3abd; this step adds the missing docs currency and the pins.)
+
+- Tests: DetailScreenTest pins navigation-away-cancels-nothing (Escape dispatches only
+  navigate-back, the chain still reaches its terminal, and delivering it after leaving
+  releases the marker and toasts) and the shape-absence extinction pin (the three deleted
+  progress carriers are class-exists-false and have zero references anywhere under src/);
+  DownloadServiceHardeningTest pins the durable unobserved completion (full body lands
+  with no observer attached until after it settles) and that the progress seam never
+  fires.
+
+- Publish reserve [playback-024]: the completed tmp is now renamed to the first
+  free version of the target name (`show.mp4` taken → `show (1).mp4`, up to
+  `DownloadService::MAX_NAME_VERSIONS`). Renaming onto an existing path was a
+  silent data loss on POSIX and a hard EEXIST death on Windows; neither shape
+  can occur now — the destination is vacant by construction. A target whose
+  whole version ladder is taken is refused before anything is consumed, and the
+  `DownloadResult` reports the path/basename actually published.
+
+- Boot sweep [playback-025]: `DownloadService::sweepInterruptedTemporaries()`,
+  called from `App::boot()`, removes interrupted-download fragments left by a
+  crashed process (crash between tmp fopen and rename previously littered
+  `<name>.tmp.<16 hex>` files forever). Custody-tight: only the exact mint
+  shape older than one hour (`STALE_TMP_MAX_AGE_SECONDS`) is removed; finals,
+  young fragments (live siblings), unknown-mtime files and look-alikes outside
+  the shape (`notes.tmp.pdf`) are never touched.
+
+- Tests: red-first coverage for the POSIX clobber arm and a Windows EEXIST
+  rename emulation arm, the version-exhausted refusal, the sweep age boundary
+  and shape custody, and the boot wiring.
+
+- Downloads that hit a redirect without a target (a 302 missing its Location) now fail with a clear message instead of saving the redirect stub page as your media.
+
+- A server response that cannot be streamed is now fully closed when the console refuses it, so refused downloads stop leaving the connection open.
+
+- The stalled-download watchdog no longer re-arms a timer for every received chunk — same stall rule (timeout from the last data), far less event-loop churn on large downloads.
+
+- Localized the playback surface: `PlayerScreen`'s preparing/transcode lines now read from the catalog (`player.preparing`, `player.transcode_progress` with a named `{percent}` token), the SyncPlay toast prefix migrated from literal concatenation to the parameterized `player.syncplay_error` line (`SyncPlay: {message}`, with French spacing), and `CastScreen`'s searching/no-device frames, `(unnamed)` table cell, transport state words and hint rails joined the catalog (`cast.*`); every non-English locale carries real translations (phlix-console-playback-012)
+
+- Closed the SyncPlay unknown-code display passthrough: server error text is now log-surface only and unknown codes render the localized generic `syncplay.unknown_error` line at the UI; the `websocket_error`/`websocket_connect_failed` toasts (including the TLS escape-hatch hint) keep their diagnostics on the `error_log` surface (phlix-console-playback-012)
+
+- Localized the SyncPlay member display defaults: the status `Ready` line, the local member's `You` label (`syncplay.you`) and the anonymous display name in `SyncPlayUser::fromArray()` (`syncplay.anonymous`); the `member_name` join-payload fallback stays wire-English as server payload (phlix-console-playback-076)
+
+- Player: the v / a / S / C presses on an empty ladder, empty audio list, empty subtitle list, or chapterless markers payload now answer with a localized "Nothing available for this item." toast (`player.nothing_available`, all 7 catalogs) instead of a silent swallow; the `?` overlay's Player roster gains assertion tests for s/o/v/w/y/z plus a drift guard that reddens when PlayerScreen binds a key with no roster row [S-playback-42 / phlix-console-playback-037, phlix-console-playback-038]
+
+- i18n: the hardcoded-string guard now scans the playback fleet — the `src/Api/SyncPlay` transports and service, the `src/Api/Cast` backends, the `src/Audio` sessions, the `src/Download` fleet, the `SyncPlayErrors` mapper and the three playback `src/Ui` widgets (21 files, `$playbackFiles` derived-census-exact per `tests/Docs/I18nGuardScopeTest.php`, closing the finding that the pinned list left the whole playback group outside CI's catch); 38 disclosed ratchet keeps (log-only diagnostics, developer-facing throw-arm prose, connection detail feeding the generic localized toast, wire payload tokens, brand names) and 9 protocol tokens joined `$knownTechnical` [S-playback-43]
+
+- docs/i18n.md: guard-scope, CI-checks and Guard Keeps ledger updated to the measured 97-file / 160-keep tip state; the out-of-scope `src/Ui` fleet restated at 30 files / 58 instances after the three playback widgets enrolled [S-playback-43]
+
+- DetailScreen: every per-item message arm now validates the originating media
+  id against the screen's own id and drops mismatches — a response started by a
+  detail screen stacked below the top one (More Like This navigation during an
+  in-flight fetch) can no longer overwrite the shown item, apply foreign
+  ratings, revert an unrelated optimistic toggle, store a foreign missing-
+  episodes report, or fire stray shuffle/download toasts (fixes
+  phlix-console-screens-001). The FavoriteToggleFailedMsg,
+  WatchedToggleFailedMsg, LikeToggleFailedMsg and RatingSetFailedMsg payloads
+  gained the mediaId field their success twins already carry; fetchRatings
+  stamps the requested id onto MediaRatings at the request boundary since the
+  server envelope omits one.
+
+- DetailScreen: ratings and "More Like This" are no longer gated on poster
+  availability — an item with a null, empty, or unfetchable poster URL now
+  still dispatches and renders its ratings and similar-items sections; only the
+  hero fetch itself is skipped when there is no artwork (fixes
+  phlix-console-screens-002).
+
+- DetailScreen: optimistic toggles now carry per-kind pending slots
+  (`favoriteRevert`/`watchedRevert`/`likeRevert`, null = none pending) instead
+  of one shared `previousItem` snapshot that favorite/watched/like presses
+  clobbered each other through. A double press of the same kind while its
+  request is in flight is ignored (no second optimistic flip, no second
+  request); presses of different kinds stay independent, and a late failure
+  for one kind can no longer revert or resurrect another kind's state. Success
+  arms apply the authoritative server echo (isFavorite/isWatched/likeLevel
+  from the message) even when it contradicts the optimistic flip; failure arms
+  revert only their own kind's flag from their own slot (fixes
+  phlix-console-screens-024).
+
+- DetailScreen: in-flight toggles render a pending marker in the meta line —
+  `♥…`/`✓…`/`👍…`/`👎…` — so a slow server no longer looks like a dead key;
+  the marker clears on the confirming echo or when a failure reverts the flip.
+  Reopening the rating picker while a rating save is in flight is now blocked
+  like the toggle kinds, and a fresh load clears all pending slots so stale
+  in-flight flips cannot survive a navigation.
+
+- DetailScreen download UX: in-flight busy marker shown in the actions row while a download chain runs, repeated presses are ignored (no stacked chains or duplicate toasts), and the item's own terminal complete/fail message releases the marker; foreign terminal messages keep it [phlix-console-screens-023]
+
+- DetailScreen download service is built once in the constructor instead of a lazy getter that mutated `$this` outside the update path [phlix-console-screens-023]
+
+- DetailScreen `C` (cast) without a stream URL now shows the no-playable-source notice exactly like `p`, instead of silently doing nothing [phlix-console-screens-030]
+
+- Download busy-marker release covers the whole chain: a rejection on the signed-URL fetch leg (network failure, 404, 5xx) or on the download leg now resolves to the screen's terminal failure message, so `downloadBusy` can never strand and `d` cannot be permanently dead-keyed; an auth rejection releases the marker before the session-expired navigation [phlix-console-screens-023]
+
+- S-screens-05 (15265aa9b30f50358840f7922f2bc7a4ba9017de): extracted the DetailScreen.update() message chain into per-family handlers and split the DetailScreen.handleKey() leaf chain and BrowseScreen.handleRailsKey() rail chain into per-family handlers. Behavior-neutral move of existing key and message bindings; the visible change in release notes terms is that unhandled-instance handling remains identical.
+
+- S-screens-05b (d3326047eb59accd128bac60cbe7aaf81de8ad5b): completed the S-screens-05 router split on the ServersScreen half — the handleKey() leaf chain now dispatches through per-family handlers (navigation / switch / refresh / add / remove) and view() through viewAddForm()/viewServerList() with per-row formatting extracted to serverListRow(). Behavior-neutral move of the existing key bindings; visible change in release-notes terms: none — unhandled-key handling remains the same no-op return.
+
+- Typed-confirm gate + in-flight busy guard on invite-link revoke, federation-share revoke and server remove (screens-006)
+
+- Give failed rail and shuffle messages real consumers: BrowseScreen now surfaces `FavoritesFailedMsg` (error state with `R` retry, instead of the silent fall-through that let the empty welcome arm claim "No libraries yet." over a failed leg), its continue-watching and per-library media reject legs toast instead of resolving null, and LibraryScreen consumes `ShufflePlayMsg`/`ShufflePlayFailedMsg` with the same success/failure toasts Browse and Detail already use. [S-screens-09, finding phlix-console-screens-017]
+
+- [review console__screens-019] SearchScreen scroll-page failures no longer leave a
+  permanent hole: a failed page rewinds the dedup window (scrolling back refetches),
+  surfaces a partial-error disclosure on the results line, and is retryable with 'r'
+  (whole-frame errors gained the same retry). LibraryFailedMsg now carries the query
+  generation and the failed window, so a superseded query's failure can never paint
+  over the current one.
+
+- [review console__screens-020] Load-more failures on the paged galleries no longer
+  replace the loaded content: PhotosScreen and MusicScreen keep their grid/table,
+  disclose the reason inline (header/hint line, mirrors the SearchScreen idiom from
+  S-screens-10), rewind the dedup window so scrolling back refetches the hole, and
+  queue the failed window for an 'r' retry. Every error frame now arms 'r': the
+  whole-frame states of Photos/Music, and CollectionsScreen/InviteLinksScreen via the
+  RetriesFailedLoad trait (InviteLinks' failed-list message had promised a retry it
+  never had). Modifier chords stay inert on all retry arms [M-CONSOLE-65], and the
+  RecoveryAffordances census roster grew from five message-driven screens to eight
+  (photos, collections, invite links).
+
+- PhotosScreen grid window: a later page now updates the grid via `withTotal()` and fills only the indices that arrived, so the cursor and already-decoded covers survive paging (the old per-page full rebuild dropped the pointer to 0, blanked loaded cards to skeletons, and re-queued every visible cover for a fresh decode); unloaded slots render as the seam's own skeleton cells instead of stamped placeholder cards; the first window is seeded from a full rows×cols screenful (with overscan) instead of a rows-only estimate; Enter on an unloaded slot re-issues that slot's covering window instead of silently vanishing [phlix-console-screens-009, phlix-console-screens-021]
+
+- **Poster-grid sweep/ownership protocol extracted to a single source: `Phlix\Console\Screen\GridSweep`.** The window ledger (`requestedRange` + dedup via `needsFetch`), the rewind-on-failure target ([phlix-console-screens-020] dispatch law), the parked retry window, the generation counter with null-carrier pass-through ([phlix-console-screens-025]), the digest map with keyed sparse writes ([phlix-console-screens-027]), splice/grid-reset digest trims ([phlix-console-screens-026]) and the release-all-except keep-set derivation all lived as hand-copied protocol in seven grid screens that were already diverging. `GridSweep` is an immutable value-object planner (static geometry: sole `CARD_WIDTH = 14`, `POSTER_HEIGHT`, spacing, `OVERSCAN`, `newGrid`/`fitCols`/`fitRows`/`windowEnd`/`fillBatch`; transitions: `withFreshWindow`/`withWindow`/`rewoundAfterFailure`/`withRetryDispatched`/`nextGeneration`; digest ops: `recordDigest`/`withoutDigests`/`withoutAllDigests`/`keepSet`/`keepSetFor`/`allDigests`; one driver: `sweepVisible`) — behavior parity was the law: each transition mirrors the converged copies' observable sequence exactly. (phlix-console-screens-012 High, part 1/3)
+
+- **Books, Browse and Detail converged onto the planner.** `BooksScreen` replaces its `$generation`/`$requestedRange`/`$digestByIndex` trio (and per-copy `windowEnd`/`viewportCols`/`viewportRows`/`initialWindowEnd` helpers) with one `GridSweep $sweep`; `DetailScreen`'s child-grid state (`$childRequested`/`$childDigestByIndex` + container-window math) becomes one `GridSweep $childSweep`, keeping Detail's own hero-keep-set order and no-trim splice divergence; `BrowseScreen`'s rail digest map becomes a digest-only `GridSweep $digests` (no window/generation invented for rails — screens-012 measured they never had one), and its duplicated `CARD_WIDTH`/`POSTER_WIDTH` literals now share the planner's geometry. The whole-7 `CARD_WIDTH` convergence completes with parts 17b/17c (Library/PhotoAlbum/Photos, then Search).
+
+- **New tests:** `GridSweepTest` pins the planner's laws directly (window seed, rewind-shift incl. re-request-same-window, failure rewind parking + retry dispatch clearing, fetch dedup across repeated sweeps, generation `isCurrent` null-carrier rule, sparse-key digest writes, splice/reset trims, keep-set visibility scoping, batch-fill emptiness); `GridSweepParityTest` keeps the protocol at source level — planner-private `CARD_WIDTH = 14`/generation/window fields, converged screens free of copied protocol (and citing the planner), and a census confining the remaining grid literals to the documented pending roster. The `ScreenConcernSingleSource` ratchet baseline was rotated from measured red: it already carried fifteen pre-existing families, eight vanished pins and fourteen drifted hashes at `04f91eb` (admin/Photos/Search cohorts from landed steps) — the re-pin records the current state and names the follow-up owners.
+
+- **Library, PhotoAlbum and Photos converged onto the `GridSweep` planner (part 2/3 of S-screens-17).** `LibraryScreen` replaces its `$generation`/`$requestedRange`/`$digestByIndex` trio (and `initialWindowEnd`/`viewportCols`/`viewportRows` copies) with one `GridSweep $sweep`: query-generation bumps and digest trims flow through `nextGeneration()->withoutAllDigests()->withFreshWindow(...)`, the cursor sweep through `sweepVisible`, splice clears through `withoutDigests`, poster records through `recordDigest`. `PhotosScreen`'s full retry protocol (parked hole window, rewind-on-failure, hole refetch, whole-frame retry) becomes planner transitions (`rewoundAfterFailure`/`withWindow`/`withRetryDispatched`/`withFreshWindow`), its public `requestedRange()`/`retryWindow()` test seams now delegate to the sweep, and the cursor-out-of-window fetch law is preserved verbatim on top of the planner's window bookkeeping. `PhotoAlbumScreen`, which never had window or generation state, adopts a digest-only `GridSweep $sweep` (keep-set release + `fillBatch` + `recordDigest`) — no window/generation invented for it, mirroring Browse's rail doctrine. Behavior parity was the law: every gate now reads `isCurrent(...)` (exactly equivalent to the old strict/null-carrier forms), and the targeted screen suites pin the observable sequences unchanged. The `CARD_WIDTH = 14` roster shrinks to `GridSweep` + `SearchScreen`; the `GridSweepParityTest` converged/pending rosters were rotated accordingly, and the `ScreenConcernSingleSource` ratchet baseline was regenerated from this tree's measured census (converged copies left the census; `onPoster`/`onResize`/`loadCover`/`loadVisibleCovers` re-hashed into single post-convergence cohorts). SearchScreen is the last pending carrier (S-screens-17c). (phlix-console-screens-012 High)
+
+- Extracted BrowseScreen's rail-stack viewport logic into a new app-local `Phlix\Console\Screen\RailStack` value object: the cursor/scroll pair, the move/clamp/prepend-shift transitions, the rails-fit collapse threshold and rail-width math, the visible-rail window count, and the overscan keep-window range now live in `RailStack` as pure immutable operations (exact same arithmetic), while the screen keeps the poster-release side effect through a thin `releaseOutsideWindow()` that drives `RailStack::keepWindow()`. The rails-collapse law (M-CONSOLE-71), the shrink-sets-move-focus-home clamp (review w13L8 round-5, R5-1), and the prepend cursor-shift law each gained a single named home in the new class; behavior is unchanged and the BrowseScreen suite (91 tests) stays green unmodified. App-local first; upstreaming to the sugar-gallery component stack is a named follow-up owned by the estate lane, not this pipeline (phlix-console-screens-037)
+
+- Closed the RailStack extraction's test side: `BrowseScreen` gains a `railScroll()` viewport seam (the scroll half now has the same public observation surface `railCursor()` gives the focus half), and `BrowseScreenTest` gains ten direct contract tests pinning the extracted value object — start-at-top, move homing against both ends of the set, the edge-only window-slide law (in-window moves leave the window alone; bottom edge slides by one; top edge homes it), clone purity, `clampTo` homing both halves into a shrunk set with its fits/empty no-op arms, `afterPrepend` shifting an off-zero focus while an un-scrolled window stays (the `scroll > 0` arm), the rails-fit threshold boundary at `RAILS_MIN_COLS`, rail-width/visible-rail-count geometry, and the `keepWindow` overscan bounds with both null arms — plus scroll-side pins on the three screen-level laws that already asserted cursors (both-ways navigation now pins window [4,5] down and [0,0] home, the prepend law pins its no-bump, the shrink-clamp law pins the window following the cursor), so the viewport logic can never migrate back into a screen file unnoticed. One misplaced-block casualty cured in passing: the `runBatch` helper docblock orphaned by the S-screens-09 insertion (917a9353-era damage, `return.phpDocType` phpstan error live at origin tip) is restored verbatim above its helper. Measured: `--filter BrowseScreen` 91→101 tests / 316→351 assertions, green unmodified elsewhere; phpstan [OK] scoped both configs; phpcs 0 errors, warning counts held at baseline (src 14, tests 46, all LineLength) (phlix-console-screens-037)
+
+- SearchScreen backspace now deletes one grapheme cluster, not one codepoint:
+  ZWJ families (👨‍💻) and combining accents (e+U+0301) leave whole instead of
+  stranding half the glyph. Cut runs the shared `DisplayCells::backspace`.
+
+- DetailScreen avatar `initials()` slices grapheme clusters via the new
+  `DisplayCells::graphemes()` (the same splitter `Width` measures with), so a
+  ZWJ family or regional-flag pair is one initial and an accented capital
+  keeps its mark through the fold (codepoint era of M-CONSOLE-69 superseded).
+
+- Typed-confirmation budgets on LibraryPendingAction / PlaylistPendingAction /
+  PluginUpdatePendingAction ("delete"/"update") and DuplicatePendingAction
+  (primary-name width) now bill DISPLAY CELLS instead of codepoints — a
+  wide-glyph paste can no longer overrun the confirm line's cell budget.
+
+- Theme gains an app-local ASCII fallback map (`Theme::GLYPH_FALLBACKS`,
+  12 entries written with `\u{...}` escapes so the composer files carry zero
+  raw glyph bytes) next to the existing color-suppression arm, plus
+  `glyphsSuppressed()`/`glyphText()` and a `resetGlyphs()` seam. The verdict
+  is positive-evidence-only, mirroring the 043 colour law: a locale var that
+  reads exactly `C`/`POSIX` or names an explicit non-UTF-8 codeset suppresses
+  glyphs; unset/empty vars, bare tags and `C.UTF-8` keep them. `PHX_GLYPHS`
+  (`ascii`/`unicode`) overrides the chain, mirroring `PHX_TERMINAL`.
+
+- Substitution is render-time only, at the S-screens-21 choke point:
+  `Chrome::frame` maps the hint before `fitHint`, and `fitHint` maps its own
+  elision gap (width measured from the mapped string, budget law on the final
+  string). The Unicode HINT constants across src/Screen stay — the docs
+  census parses them from source — so LANG/C terminals see `Enter  open`
+  instead of mojibake while every screen file is untouched.
+
+- One hint bar: the vendored SugarCraft HelpBar now actually backs the console
+  (new Ui\Help composer; screens' hand-rolled hint rows and the
+  BrowseScreen::hintSegments() re-implementation are absorbed).
+  [phlix-console-screens-013]
+
+- Single hint vocabulary on the screens this wave touched (Collections,
+  Playlists, InviteLinks, FederationShares, Cast, Browse, and the six catalog
+  keys): 'q/Esc  back' spelled only where the handler binds both keys and
+  plain 'Esc  back' where only Escape arms; the colon footer 'Esc: Cancel' is
+  gone from Collections/Playlists/InviteLinks/FederationShares (space-form
+  'Esc  cancel' via Help); the Enter glyph is the house '⏎' everywhere;
+  CastScreen's 'Esc/q' outlier rotated to 'q/Esc'. Dual-armed screens outside
+  this set that still print the bare 'Esc  back' row are pinned by a
+  shrinking roster in HintVocabularyTest (BACK_ARMS_DEFERRED, 26 files,
+  target empty) for the S-screens-21b back-token sweep. [phlix-console-screens-036]
+
+- Hints compose per frame on Collections and Playlists: these two screens now
+  build their chrome hint from the affordances the current state actually
+  arms — empty list frames no longer advertise 'd  delete' or navigation keys
+  the handlers gate off, loading frames advertise only what arms, the create
+  overlay advertises '⏎  name' in the library step and '⏎  create' in the
+  name step only once a name and library are both chosen, and the in-flight
+  submit phase advertises nothing; the mirrored hintBar()/createHintBar() pair
+  is single-sourced in the ComposesHintBars concern. InviteLinks and
+  FederationShares received the vocabulary flips only — their static bars
+  still advertise 'r  revoke' in empty/loading frames where armRevoke is
+  inert; that 057 debt is pinned by a shrinking roster in HintVocabularyTest
+  (REVOKE_ADVERT_DEFERRED, target empty) as S-screens-21b work.
+  [phlix-console-screens-057]
+
+- Hint-vocabulary debt rosters all retired to empty in `tests/Screen/HintVocabularyTest.php` (census arms now enforce stays-empty): the 26-file `BACK_ARMS_DEFERRED` dual-key sweep re-spells every trailing back hint as `q/Esc  back`, the 13-file `ENTER_DEFERRED` glyph sweep re-spells every HINT/ERROR/LABEL/FORM constant literal from the word `Enter` to the `⏎` glyph, and the ServersScreen remove-gate `Esc: Cancel` footer is extinct (`COLON_DEFERRED` empty) [phlix-console-screens-036]
+
+- `FederationSharesScreen` and `InviteLinksScreen` no longer advertise a static `r  revoke` where the arm is inert in empty/error frames: revoke now rides a composed per-state bar (live only with a real selection and no in-flight request), sharing the new `Help::REVOKE` const so the canonical spelling stays single-source; both in-body `Esc  cancel` gate footers moved onto the bar; `ServersScreen` gains `listHintBar()` composing switch/add/refresh/remove/back per arm state [phlix-console-screens-057]
+
+- The search box label, the add-server form's insecure-connection warning, the empty-URL refusal sentence, and the library/books/photos "Loading…" line now come from the shipped translation catalogs instead of English literals re-hardcoded beside them (phlix-console-screens-033): `filter.search_label` (with the truncation budget derived from the localized label's display width), `auth.insecure_warning` (one line, the same sentence the sign-in and sign-up forms speak), `server.invalid_url` (one catalog sentence for both empty and malformed URL submits — the wizard's and add-form's raw 'Enter a server URL.' copy retires there; the App submit chokepoint's belt guard still names its own const until the App-side adoption), and `detail.loading` (byte-identical in English). Locales that already carried these sentences now render them. Tests re-pinned to the catalog voice: `ServerScreenTest`, `ServersScreenAddServerTest`, and the add-form arm of `InsecureConnectionNoticeTest`; the `UserSentenceSingleSourceTest` census holds because the last raw home of the retired sentence is the one const it pins. (S-screens-22 [phlix-console-screens-033])
+
+- Browse, Photos and Parental Controls screens now speak your language: titles,
+  rail names, filter labels, form fields, validation messages, load-failure
+  prose, hints and toasts route through the seven-locale catalog (98 new keys;
+  English output is unchanged byte-for-byte).
+
+- Search, photo albums and the photo viewer now speak your language: screen
+  titles, hints, prompts, the searching state, load-failure prose, the
+  retry note, the no-photos notice, the EXIF panel labels and the slideshow
+  badge route through the seven-locale catalog (17 new keys; English output
+  is unchanged byte-for-byte).
+
+- Music, Audiobooks and Audiobook Detail screens now speak all seven locales: titles, hint rails, loading/empty lines, failure toasts, table headings, author/narrator attribution and the resume affordance route through `Lang::t` (`music.*`, `audiobooks.*`, `audiobook_detail.*`; 28 new keys × 7 catalogs, English byte-identical to the replaced literals).
+
+- The console's long-tail screens — albums, artists, books and reading, cast, collections, playlists, favorites, federation shares, invite links, library, LiveTV rails, login/register, music artists, player, servers, settings, shared-with-me, statistics and history — now speak all seven locales: titles, hint rails, table headings, failure toasts, success acks, form fields, badges and banner copy route through `Lang::t` (120 new keys × 7 catalogs, 506 → 626 total; English values byte-identical to the replaced literals, so every pre-existing English pin stayed green UNMODIFIED).
+
+- Consolidated the seven duplicated 'Could not load …' failure copies
+  [phlix-console-screens-034] onto three shared keys in all 7 catalogs:
+  `errors.load_failed_library` (was `audiobooks.load_failed`,
+  `books.load_failed`, `library.load_failed`), `errors.load_failed_albums`
+  (was the `photos.load_more_failed`/`music.load_more_failed` duplicate
+  pair plus the last unwrapped raw copy, `ArtistAlbumsScreen`'s
+  double-quoted `LOAD_MORE_FAILED` const — outside the single-quote
+  hardcoded-guard scan, now deleted), and `errors.load_failed_favorites`
+  (was the `browse.load_failed_favorites`/`favorites.load_failed`
+  duplicate pair). Eight screens adopt the shared keys; every per-locale
+  value is byte-copied from the copy it replaces, so rendering is
+  unchanged in all 7 locales. ScreenConcernSingleSourceTest stays green
+  unmodified (no DUPLICATE_BASELINE rotation needed). `docs/i18n.md` 23c
+  note flipped to record the consolidation; `audiobook_detail.load_failed`
+  and the per-noun `browse.load_failed_*` siblings keep their distinct
+  copies.
+
+- fix1 (docs currency): the Notes section still named the retired
+  `detail.{season,episode,item}_plural` keys; the line now cites the shipped
+  `_one`/`_many` pair so the plural-rule TODO prose points at real key names.
+
+- Success toasts now carry the ratified period-less voice everywhere:
+  `Playlist "{name}" created`, `Added "{name}" to the playlist`, and the
+  invite-link revoke ack (`Invite link revoked`) join `Done` / `Share revoked`
+  in the no-trailing-period family; the revoke ack is emitted as a success
+  toast (it was an info toast wearing a success sentence).
+
+- Invite-link copy drops wire jargon: no more literal `serverId` in the
+  user-facing refusal, and the multi-hub hint says "Create one from the web
+  portal instead" rather than "mint it".
+
+- The A–Z hint is plain guidance ("sorted by name, A to Z") instead of
+  "needs the name sort in ascending order".
+
+- Shared With Me empty state is fully localized (new
+  `shared_with_me.empty_heading` key replaces the raw English literal) and the
+  notice now names the a/r key bindings.
+
+- Watch History's window title/crumb uses the same phrase as its header
+  ("Recently Watched"); the orphaned `history.frame_title` key is retired from
+  all seven catalogs.
+
+- Stats panel labels (`Playback:`, `Plays:`, `Completed:`, `Storage:`,
+  `Items:`) moved from raw literals into catalog keys so they localize like
+  `Used:`/`Cache:` already did.
+
+- All seven catalogs (en, de, es, fr, it, ja, pt-br) rotate together;
+  `scripts/check-i18n-catalogs.php` passes (631 keys, placeholders in sync).
+
+- **i18n guard widened and pinned** — `scripts/check-i18n-hardcoded.php` now scans the
+  whole converted non-admin screen group (every non-admin `src/Screen/*.php`, 68 files, plus
+  `src/Ui/FilterBar.php` and `src/Ui/KeyReference.php` = 70) instead of a 4-file fossil list,
+  and flags user-facing prose in **both quote forms including interpolated double-quoted
+  fragments** — the previous single-quote-only detector let double-quoted display prose
+  (load-more toasts, composed notification halves, multi-line type-to-confirm scaffolds) sit
+  outside the net for a whole era (finding phlix-console-screens-032). Deliberate display
+  keeps ride a new `$ratchetKeeps` map with a per-row disclosed reason (119 unique / 127
+  flagged instances over 26 files: state scaffolds, docs-parsing hint bars,
+  reflection/composed hint lines, single-source `TranslatorTest` constants,
+  `ExceptionSentences` composed room tails, wire-matching tokens, log-only contexts,
+  developer-prose exceptions); a new prose literal reddens the guard and a keep that stops
+  matching a live literal fails it too, so the ratchet cannot rot.
+  `tests/Docs/I18nGuardScopeTest.php` (new) pins guard `$files` == the derived non-admin
+  census (new screens are born inside the guard), keeps-map well-formedness, and that the
+  detector covers both quote forms and `T_ENCAPSED_AND_WHITESPACE` fragments.
+
+- **docs ledger made true** — `docs/i18n.md`: the guard-scan list no longer claims a
+  trio-and-a-table; the stale "several of these screens still render field labels ... in
+  English" claim is replaced by measurement (every non-admin screen is catalog-routed; the
+  English that still reaches a terminal inside the guarded scope is exactly the disclosed
+  ratchet rows); the 636 (543/38/55) single-quote-era baseline is replaced by the widened-scan
+  re-measure — Admin screens 730 flagged instances (23 files), other `src/Ui` 59 instances
+  (14 files) both out of path scope — with a per-class Guard Keeps ledger; the CI-gate
+  description and the wrapper script header follow.
+
+- Centralized the AuthError → session-expired translation behind a new
+  `Phlix\Console\Screen\TranslatesAuthErrors` trait
+  (`src/Screen/TranslatesAuthErrors.php`) [phlix-console-screens-040]:
+  the type predicate, the `auth.session_expired` key spelling, and the
+  `SessionExpiredMsg` construction each now exist exactly once in the
+  screen layer (`expiredKey`/`isSessionExpired`/`sessionExpired`/
+  `expiredSentence`/`expiredOr`/`expiredOrNull`/`expiredSentenceOr`).
+  PHP 8.3 removed trait constants, so the single key lives in
+  `expiredKey()`'s return.
+
+- Rewrote 110 auth-reject translation arms across 45 screens + `src/App.php`
+  onto the choke point: 98 standard ternaries (incl. 7 nullable-fallback arms
+  on `expiredOrNull` and the 2 literal-key sites), 5 key-pick/inline-toast
+  arms on `expiredSentenceOr`, 3 `if`-guard arms on `isSessionExpired` +
+  `sessionExpired()` (AdminRemoteAccessScreen, DetailScreen
+  downloadTerminalMsg, ParentalControlsScreen), 1 `match(true)`-arm wrap
+  (StatsScreen), and 15 union-typed reject closures kept on the
+  predicate-ternary form (`self::isSessionExpired($e) ? self::sessionExpired()
+  : <fallback>`) so their named `XMsg|SessionExpiredMsg` return types hold.
+
+- Re-pinned the `ScreenConcernSingleSourceTest` duplicate-method raster from
+  this tree's measured red: `armCreate 05376474e53a -> f128d393d79a` and
+  `executeCreate 21ec42dcc884 -> d7a7572c7106` (both still x2; the
+  Playlists/Collections byte-identical pairs predate this lane — lifting them
+  into a concern trait is banked follow-up debt, not this fix).
+
+- Rotated the `docs/dev/client-console.md` Screen-tree file-count tripwire
+  90 -> 93 with the new trait; +2 of that delta is pre-existing staleness
+  carried from the S-screens-25/26 waves (the tree already held 92 files at
+  the base tip).
+
+- Behavior is unchanged by design: the same translated sentence flows to the
+  same surfaces. Full battery conservation: 5705 tests / 79654 assertions at
+  this lane vs 5695 / 79169 at the base tip (+10 tests / +485 assertions,
+  exactly the new guard suite); zero new failures — the 20 reds in both runs
+  are pre-existing tip debt owned by other waves.
+
+- Behavior: none for end users. The AuthError→SessionExpired translation shipped behaviorally in S-screens-29 (trait src/Screen/TranslatesAuthErrors.php, commit 4b44a70). This step pins the per-screen arm *behavior* that the 29 split's test group owed.
+
+- Tests: +18 tests across 4 files (+655 insertions, 2 new files + 2 appends):
+  - tests/Screen/CollectionsAuthErrorArmTest.php (new, 8 tests): all four CollectionsScreen arms — load 401→SessionExpiredMsg vs 500→CollectionsFailedMsg; delete-confirm 401→expiry vs 500→friendly composed delete; create-libraries rail 401→expiry vs 500→PlaylistCreateFailedMsg STAGE_LIBRARIES; create-submit 401→expiry vs 500→STAGE_CREATE, each with rail-shape pins (GET /api/v1/collections, DELETE /api/v1/collections/c1, GET /api/v1/libraries, POST playlists; one request per rejection).
+  - tests/Screen/RecommendationsAuthErrorArmTest.php (new, 4 tests): load arm GET /api/v1/me/recommendations 401→expiry vs 500→RecommendationsFailedMsg(recommendations.load_failed); dismiss arm DELETE /api/v1/me/recommendations/m1 401→RecommendationDismissFailedMsg with reason === Lang::t('auth.session_expired') vs 500 → reason === Lang::t('recommendations.dismiss_failed').
+  - tests/Screen/PlayerScreenTest.php (+2): the third nullable arm (playback-preferences, expiredOrNull) — 401 surfaces SessionExpiredMsg; 500 stays silent (empty command result, player stays ready). Markers/audio arms were already pinned (:905/:1269) and stay untouched.
+  - tests/Screen/ParentalControlsScreenTest.php (+4, +3 helpers): schedules load 401→expiry vs 500→ShowToastMsg Error (not expiry, no expiry copy); delete-schedule action 401→expiry vs 500→friendly error (DELETE /api/v1/profiles/{id}/schedules/1 rail pinned).
+
+- Honest census: AudiobookDetailScreen's three arms were already convicted by its own suite (:173/:339/:342) — no changes there. Every other composing screen's arms are pinned by own suites or by tests/Screen/AdminAuthErrorArmTest (S-screens-29 era).
+
+- StatsScreen refresh is now gated on the in-flight loading flag, so rapid 'r' presses can no longer
+  stack overview fetches, and every fetch is armed with a generation stamp mutated in the update flow
+  (the loading write no longer lives inside the command body); a response settling for a superseded
+  generation resolves to nothing dispatchable, so the newest fetch always owns the frame regardless of
+  arrival order (last-writer-wins). [phlix-console-screens-048]
+
+- `GridSweep::fitRows()` gains an optional `$extraLines` budget parameter (default 0, all existing callers unchanged): screens that render conditional rows above the grid now subtract those lines from the grid's viewport budget instead of letting them steal a row (review phlix-console-screens-022).
+
+- `DetailScreen` missing-episodes notice is now paid for by the child grid: a typed `missingEpisodesNotice()` accessor is the single source for both rendering and `containerGridRows()`, grid creation on load, resize, and the arrival of a `MissingEpisodesLoadedMsg` all re-derive the viewport through it, so the bottom card row no longer clips against the panel border at quantization heights (e.g. 33 or 45 rows); an empty report renders no notice and reserves nothing (review phlix-console-screens-022).
+
+- `tests/Screen/DetailScreenTest.php`: three new ListCursorViewport-style height pins — notice reserves its viewport row (2 visible grid rows before the report, 1 after, on a 33-row terminal), empty report reserves nothing, resize recomputes with the notice in place (45-row resize keeps 2 rows, not a clipping 3).
+
+- A photo whose fetch or decode fails now shows a localized "This image cannot be displayed." notice instead of leaving the dim loading placeholder forever, making broken media distinguishable from an in-flight load; stale-generation failures stay inert and null/malformed URLs keep the original placeholder law (phlix-console-screens-056)
+
+- Arrow-key repeat in the photo viewer no longer queues a full fetch + decode for every intermediate slide: paging now arms a short settle tick (0.15 s) and the load fires once under the final generation, mirroring the search debounce; first paint, EXIF toggle, resize and slideshow ticks keep their immediate behavior (phlix-console-screens-062)
+
+- Scrolling the Music albums, Music artists and artist-albums lists stays smooth deep into large libraries: each arriving page now merges its own window bounds into tracked scalars instead of rescanning every loaded index on arrival (quadratic over a long scroll). (phlix-console-screens-061)
+
+- **Table/list row views are now memoized across repaints; hub lists window to the frame.**
+  The six screens that render row-per-item bodies (Audiobook detail, Audiobooks, Album,
+  Shared With Me, Federation Shares, Invite Links) rebuilt every row string on every paint
+  pass. New `RowMemoized` trait (key-checks every builder input; `rowBuildCount()` seam,
+  mirroring the PlayerScreen chrome-memo law) caches cells keyed by a `rowsVersion` that
+  advances only at the single row-data write sites; the AlbumScreen's ctor-readonly album
+  never advances it, so its re-frames build zero rows. The three hub-list screens previously
+  rendered EVERY item, so a long list silently stole the Chrome tail (hint/border rows lost);
+  they now render a `ListWindow`-offset slice sized to `bodyHeight − lead lines` (2 lead
+  unarmed, 5 with the revoke gate armed), cursor painted outside the memo. The armed revoke
+  prompt also gained the missing trailing newline that glued the first list row onto the
+  `Type 'revoke' to confirm:` line (a real off-width overflow at any non-empty list) —
+  existing `Ansi::strip` gate assertions keep passing; only the hidden glue changed.
+
+- Login/Register narrow-terminal input windows (S-screens-35): both auth forms now cap every sugar-forms Input at cols-7 cells (Chrome content budget cols-4 minus the 2-cell '> ' prompt and the cursor cell), so on 42-60 col terminals the typed value scrolls inside the frame instead of having its tail — and the caret — silently clipped past the right border; a live WindowSizeMsg re-aims the windows on the carried fields (values and focused field preserved; the form frozen mid-submit passes through untouched). Red-on-parent: uncapped value lines measured 42/43 cells against the 38-cell 42-col budget (tests/Screen/LoginScreenTest narrow pins; mutation re-widening the cap convicts all three).
+
+- Made the parental-controls schedule edit atomic against server failures: the edit now creates the replacement schedule FIRST and only deletes the original once that create succeeded (it was a delete-then-create, so any create rejection — name collision, server validation — silently destroyed the existing schedule). A failed create now surfaces the server's reason as an error toast and the original schedule is untouched; a rare delete-after-create failure is honestly disclosed in the success toast ("delete the duplicate") instead of being swallowed (phlix-console-screens-028)
+
+- Parental schedule forms no longer silently discard mistyped day tokens: unknown entries in the comma-separated days field are named in the validation error ("Unknown day: fun. Use mon,tue,wed,thu,fri,sat,sun."), the raw input round-trips back into the reopened form for correction, and accepted tokens are canonicalised to lowercase (phlix-console-screens-047)
+
+- Schedule start/end validation now range-checks the clock: well-formed shapes like 99:99 are rejected with "Invalid start time. Use a time within a single day (HH:MM:SS)." instead of being shipped to the server, and the 100-character schedule-name limit counts characters (mb_strlen) rather than UTF-8 bytes (phlix-console-screens-047)
+
+- Moved the four Parental*Msg message classes (ParentalActionDoneMsg, ParentalSchedulesLoadedMsg, ParentalStreamLimitsLoadedMsg, ParentalTagsLoadedMsg) from src/Screen/ to src/Msg/ with their namespace, restoring the documented placement contract in docs/dev/client-console.md (messages belong in src/Msg/) and bringing them back under the src/Msg/ ownership globs that previously under-scanned them; consumers (ParentalControlsScreen, its test) import the new locations (phlix-console-screens-066)
+
+- `[S-screens-41]` src/Screen/CollectionPendingAction.php: aligned the immutability posture with the Playlist/LibraryPendingAction sibling idiom — `final readonly class` with public promoted constructor state and a clone-with `withTyped()` replacing the mutable-private `typed` property (and its clone-then-mutate workaround). Typed accumulation now carries the family's 6-character cap, matching the donors. Behavior at every existing call site (arm/confirm flow in CollectionsScreen, prompt echo, `getCollection()`) is unchanged; pinned by three new tests in tests/Screen/PendingActionTest.php. (phlix-console-screens-067)
+
+- List scroll-centering consolidation audit (S-screens-42): verified all five ▶-cursor list screens (Favorites/WatchHistory/Collections/Playlists/Recommendations) hold zero residual hand-listed centering math — every window renders through the shared WindowedList trait delegating to ListWindow::offset (the finding's residual-migration premise is already-cured); added a screen-level offset() parity pin (tests/Screen/ListCursorViewportTest) that walks every selection of every branch and demands the rendered window is exactly the one ListWindow::offset prescribes for the screen's declared body budget.
+
+- Typed shuffle-play payload: new `ShuffleResult` DTO parsed at the `ApiClient::shufflePlay` boundary replaces raw `$result[shuffled_ids]` reads in the four screen success handlers; `ShufflePlayMsg` now carries the typed result, so a degraded wire payload missing either key resolves to an empty list + `shuffle` default instead of fataling the strict message constructor [screens-051]
+
+- The fourteen content screens that kept private `withError()` load-state copies (Music, MusicArtists, ArtistAlbums, Audiobooks, AudiobookDetail, BookDetail, Books, Browse, Detail, Library, Photos, Player, Search, Cast) now share the `LoadState` trait for the error/loading pair; the five `$loaded`-polarity list screens flipped to the canonical loading flag outright, and Cast keeps its documented mode-reset `withError` override over the shared state machine.
+
+- Busy language unified [CON-58]: the six static-Loading frames (MusicArtists, ArtistAlbums, Audiobooks, BookDetail, AudiobookDetail, Stats) now render the shared `Lang::t` busy line plus the `Skeleton::bars` shimmer pattern with a frozen phase under NO_MOTION, matching the part-1 list screens; `StatsScreen` gained an `isLoading()` window over its fetch-state machine so the App shimmer/tick gate sees it.
+
+- Eleven catalog keys added across all seven locales (`collections.loading`, `favorites.loading`, `favorites.empty`, `playlists.loading`, `playlist_detail.loading`, `history.loading`, `history.empty`, `stats.loading`, `stats.press_r_retry`, `music_artists.loading`, `artist_albums.loading`); the part-1 baked busy literals, the Favorites/History empty states and the Stats retry line now route through `Lang::t`.
+
+- `recommendations.empty` lost its baked newline to a single catalog line [CON-60]; `scripts/check-i18n-hardcoded.php` dropped the twelve now-converted keep rows; the load-state duplicate-family census re-pinned from measured red (withError families 7→2 and 9→vanished; error/isLoaded/isLoading families re-walked).
+
+- Comment-only deletes landed 28e9ea3 (BooksScreen tail orphan, LibraryScreen:717-720, PhotosScreen:576-578; FF first-attempt atop 5b8eb514).
+
+- TRUE targeted belt at fix tip (r2 measured; fixer claim 273T/1995A RC0 was FALSE-ON-DISK and is NOT an accepted-gate figure): `--filter (Books|Library|Photos)` => Tests 297, Assertions 1189, Failures 1, Skipped 1, RC1 — byte-identical at parent 5b8eb514 (control re-run). Sole failure LibraryScreenTest::testLetterKeyUnderNonNameSortDisclosesWhy (tests/Screen/LibraryScreenTest.php:354) is a DOCUMENTED base standing red (present in the 23-name set above); fix commit is provably behavior-neutral. The false figures sit in the immutable commit body of 28e9ea3; this row is the authoritative ledger correction (r2 MINOR-2).
+
+- Bank phantom-name + attribution errors cured in this pass per r2 MINOR-1/INFO-1 (exec-dir artifact edit, no repo change).
+
+- **Console storage** — TokenStore and Config now write through a shared atomic JSON publisher: lock-serialized read-merge-writes (a stale writer can no longer resurrect cleared tokens or clobber a concurrent sign-in), exclusive temp creation that fails hard instead of falling through to a non-exclusive write, payloads that must encode fully and land their full byte length with fsync of file and directory before the rename, no post-rename chmod (the temp is born 0600 and the mode travels through rename), and a boot sweep of the store's own crash-leftover temps; TokenStore::clear() now honors its 'no-op if absent' docblock and creates nothing on fresh installs [S-shell-01].
+
+- [S-shell-01 fix1 register note] Register errata from r1: the disclosed pre-existing LoadFailureSentenceTest conviction traces to f5a2214 [S-console-once-14c] as the introducer of that sentence (the carrier body's a7672ce [S-console-once-16] attribution was off by one commit — that commit touched en.php but not this string), and the exclusive-open ('x') hard-failure arm of publish() is unpinnable by test because the temp name carries random bytes (audit-verified shape, accepted at r1) [console__shell #001, r1 INFO-2/INFO-3].
+
+- **Console config vault trust gate** — Config::dir() no longer falls back to the shared system temp dir: with XDG_CONFIG_HOME, HOME and USERPROFILE all unusable it now refuses loudly (with the remedy in the message) instead of minting a bearer-credential vault in /tmp; an EXISTING vault root must be current-user-owned and writable by nobody else or resolution fails CLOSED (never healed silently, unlike the poster cache — a credential-vault anomaly must be seen), the POSIX mode law is skipped on Windows where the claim was fiction and NTFS per-user ACLs carry custody [#022], and path building joins on DIRECTORY_SEPARATOR with trailing separators of either family trimmed from the anchor, so a 'USERPROFILE=C:\Users\me\'-style value can no longer mint doubled/mixed-separator paths. Conviction lives at vault resolution (Config::dir(), which Config::path() and TokenStore::default() route through; all production writes take the default path); an explicit caller-supplied path stays operator custody guarded by the pre-existing mkdir arms, and a non-directory planted at the vault path keeps its historical write-door error semantics [S-shell-02] [console__shell #011, #022, #023].
+
+- [S-shell-02 fix1 register note] r1 cure (MINOR-1): the new vault trust gate made Config::dir() partial while two boot log sinks documented it as total, so bin/phlix phlixBootErrorLogSink() and App::redirectErrorLogOffTty() now belt the whole resolution+redirect arm in try/catch(Throwable){return;} — a refused vault keeps boot silent exactly as their docblocks promise; the two save-failure toast arms no longer call Config::path() inside their own catch (they route through App::safeConfigPathLabel(), which degrades the label to 'a config directory refused by its trust gate'); pins added: world-writable vault must leave the App sink untouched (ini_get('error_log') unchanged) while TokenStore::default() still refuses, and a source-walk asserts the bin/phlix sink's belt wraps the Config::dir() resolution itself. Measured: tests/Config family 106→108 tests / 293→301 assertions OK; blast gate 550→552 / 2587→2595 with zero errors and the same two foreign base-red failures (BinPhlixTest selftest .config.json.lock diff, ExceptionProseDisplayGuard ParentalControlsScreen:459 — signature-identical at pure base, untouched by the intervening tip); phpcs zero-delta vs base on every touched file (src/App.php carries pre-existing 2 errors/21 warnings at :785/:787 plus LineLength in untouched regions — named-not-chased, outside this step's contract; bin/phlix 1E/8W pre-existing and outside the CI <file>src</file> scope; new tests phpcs-tests.xml clean); phpstan level-9 src + tests config both [OK]; zero lang keys. INFO dispositions: #023-separator widening for the non-vault literal-join sites (App logs dir, bin/phlix data paths, TrickplayCache) stays a closeout documentation row, not a code change — those are operator-chosen paths, not the credential vault root; join()'s docblock now states honestly that a UNC/absolute leading double-separator collapses to one (the trim-then-glue law as built).
+
+- Deterministic legacy `server_url` migration: the synthetic server id is now derived from the normalized URL instead of a fresh random per load, and `Config::load()` persists the migrated document immediately through the atomic writer — a legacy user who never re-authenticates keeps one stable id and roster across boots; write-back failures are disclosed loudly on `loadError` and the fossil stays intact, id-less server rows derive their id under the same law, and the false "runs once" comments now state the mechanism that carries the law [review console__shell #008].
+
+- Load errors now carry machine codes rendered at display seams (localized toasts, `phlix doctor` prints code + sentence), corrupt config warnings also surface on the setup-wizard boot path, malformed per-server token entries are counted into a visible notice, and config+token boot notices join into one toast [review console__shell #015 #021 #037 #047]
+
+- [S-shell-05] Bearer-token shape law + queued revocation drain (findings phlix-console-shell-038, phlix-console-shell-039). TokenBundle now validates its access token against the RFC 6750 character set at construction and accepts only the exact 'Bearer' type; wire-loaded malformed shapes throw loudly, disk-loaded malformed shapes fold into the machine-coded dropped-entries count. Unconfirmed server revocations (logout / server removal where the revoke call failed) are now queued in config.json under 'pending_revocations', drained on the next boot, surfaced by count, and kept until confirmed (401/403 treated as already-revoked). Console-local only: no wire routes, payloads, or error codes changed.
+
+- SleepTimer: generation guard (App playTrack epoch pattern) — every `startFromPreset`/`cancel` bumps a generation counter and each tick chain captures the generation it was scheduled under, producing null (skipped dispatch) when superseded. A double start can no longer leave two live decrement chains running the countdown at double speed; the guard is internal so out-of-group callers missing an `isActive` check stay harmless. Covered by three new `SleepTimerTest` cases (superseded chain self-cancels, double start runs one second per tick, cancel kills an armed chain).
+
+- `phlix doctor` capabilities report now qualifies every graphics-protocol claim inside tmux ("reported; tmux passthrough unverified") instead of over-reporting the outer terminal, and raw env echoes (TERM) pass through the shared `\p{C}` control-character sanitizer before printing, so an escape-sequence-bearing environment value can no longer paint control content into the doctor surface [shell-041, shell-040]
+
+- Colour gating now rides the vendor sugar-colorprofile DetectionChain (Theme::detection() caches one verdict per process; CLICOLOR/CLICOLOR_FORCE/FORCE_COLOR/NO_COLOR honoured, NO_COLOR semantics unchanged), the Style default profile installs at the real boot gate in bin/phlix, unset/empty TERM degrades to the chain's safe ANSI profile instead of refusing `phlix run` (only dumb/unknown still refuse), and the new --force-color flag overrides the refusal while `--force-color=<value>` fails loud; PHX_TERMINAL overrides the TERM the ladder reads. Doctor's colour line names the chain's winning source.
+
+- Theme fallback disclosure + built-in id tripwire [S-shell-10, findings 014/056]: Theme::byName() still falls back to Nocturne for an unknown id but now records it, exposing lastFallbackId()/fallbackDisclosure() — a one-line localized 'theme.plugin_only' note (new key in all seven catalogs) for the surfaces that apply a theme, so a member on a server-legal plugin theme slug learns why the console looks different; blank/unset values stay silent. ThemePaletteSoleSourceTest gains the console-leg tripwire pinning the 3-id built-in vocabulary (mirrors phlix-server BuiltInThemes::IDS and the phlix-ui presets; swaps to the shared constant when the phlix-shared/contracts upstream rider publishes it).
+
+- **fix(console)**: the CON-3 modifier-chord choke now runs AHEAD of the palette/search/key-help gates [phlix-console-shell-024] — an Alt+':' or Alt+'/' chord can no longer open an overlay through a rune-only gate match before the choke ever sees it. The ':' and '/' predicates gained the `!$alt` rejection the '?' gate always had [phlix-console-shell-029], so chords aimed at opted-in (typed-buffer / focused-field) screens land in the screen instead of popping overlays. Ctrl-K exemption and logged-out semantics unchanged. Pinned: AppModifierChordChokeTest ordering matrix + AppPasteTest pasted-gate-rune regression.
+
+- **docs**: docs/vendor-patches.md records two upstream report items (write-ups only, no vendor patches): sugar-core InputReader surfacing raw control bytes as plain Char keys, and paste-replay semantics belonging upstream of App::pasteAsKeys().
+
+- Switching to an unknown server id is now a toast-only refusal: the stack the user is standing on survives instead of being wiped (console-shell-030).
+
+- A failed track switch no longer freezes the now-playing heartbeat: the epoch supersession moved from click-time to resolve-time, so the outgoing track keeps ticking (and the bar keeps advancing) across a failed fetch; on the success path the generation still advances exactly once, at spawn (console-shell-031).
+
+- `openAdminSection` replaced its twenty sequential arms with one `match` lookup, and an unwired admin section route now throws naming the route instead of silently no-op'ing (console-shell-032).
+
+- App.php inline fully-qualified names shortened: `AuthUser`/`Msg`/`BootResolvedMsg` at the boot callback and `ServerEntry` (now imported) at the hub-id merge and dedupe closures (console-shell-033).
+
+- Dead-local half of console-shell-033 verified already discharged upstream (S-shell-15): `SyncPlayModal::$maxCursor` and `ChapterList::$cursor` are consumed — no deletions needed, no files touched.
+
+- Exit-signal teardown is now total: the `armExitSignals` handler runs `teardownForExit()` inside try/catch and `Program::kill()` in a `finally`, so a throwing teardown can no longer short-circuit the kill and leave a live loop with a stranded raw terminal; aborts are logged with class and message (console-shell-046).
+
+- `teardownForExit()` collects failures instead of propagating the first one: the exit-report drain is guarded, every `Teardownable` on the stack (and the now-playing session) is released per-item in its own try/catch, and any failures are reported together through `error_log` as one line naming the path, the count and each `screen::teardown(): reason` — one broken teardown no longer skips the screens behind it (console-shell-007, console-shell-046).
+
+- The hand-rolled teardown walk is unified: `replace()` and the exit arms now share one `releaseTeardownables()` delegation (the old `tearDownFrames()` duplicate is gone), keeping the whole-stack release law in a single place; the `Teardownable` interface itself is unchanged (console-shell-054).
+
+- SyncPlayModal: the rooms list renders cursor 0 ('Create new room') plus
+  rooms 1..8 (MAX_ROOMS_SHOWN); beyond that rooms are announced only through
+  the '+N more' row. Both movers now clamp at the last DRAWN row instead of
+  count+1, and select() refuses indices past the window — with more than
+  eight public rooms Enter could join a room the user never saw, and on a
+  three-room list the cursor rested on a phantom fourth position naming no
+  drawn row. The dead $maxCursor local in up() is consumed by the shared
+  visibleMaxCursor() law.
+
+- ChapterList: body() previously laid out EVERY chapter row unbounded while
+  dims() sized the box at rows-4 — past the cap the rows, including the
+  cursor's own, were clipped off the canvas and Down made nothing happen.
+  The body now windows the visible slice around the cursor through the
+  app-wide ListWindow offset law; the dead $cursor local in rowLabels() is
+  gone and a public dims() accessor exposes the box for tests.
+
+- FilterBar: render() now takes the terminal width and budgets the genre
+  chip strip (two-cell margin), sliding a cursor-centered window around the
+  chips via ListWindow; an oversized lone cursor chip truncates, and when
+  even the fixed labels eat the screen the chips yield entirely. A zero-width
+  call keeps the legacy unbounded row for callers without a terminal measure.
+
+- Width: SyncPlayModal and ChapterList overlay boxes gain the overlay-fit
+  clamp min(max(MIN, min(cols-8, MAX)), max(1, cols-2)) so a narrow terminal
+  is never painted past by a box whose minimum floor exceeds it.
+
+- FilterBar: the search backspace now spells the explicit 'UTF-8' mb_substr
+  encoding argument, matching SyncPlayModal — a bare call follows
+  mbstring.internal_encoding, so a host with a legacy single-byte default would
+  slice multibyte queries one byte at a time and leave a dangling lead byte.
+  SearchScreen's backspace has since diverged by design (DisplayCells::backspace
+  cluster cut, [screens-031]); the stale "same codepoint way across every text
+  surface" claims in SyncPlayModal's docblock, SearchScreen's comment and the
+  SyncPlayModalBackspaceTest header were rewritten to state the per-surface truth.
+
+- Chrome::tooSmallNotice: the size sentence collapses to a short numeric form
+  `cols×rows<min_cols×min_rows` when it cannot fit the cell budget (048) — at
+  12 cols the sentence lost the required minimum to the ellipsis, the exact
+  digits a shrunken terminal needs. Wider sub-floor frames keep the full
+  sentence; no new i18n keys.
+
+- **i18n: App shell display prose routed through the catalog [S-shell-19, findings shell-004/005]** — `src/App.php`'s user-facing literals now render via `Lang::t`: the boot connecting chrome (`boot.connecting`/`boot.connecting_body`), server roster toasts (`servers.*`, `server.save_url_failed`), settings/merge/fetch acks (`settings.*`, `boot.settings_*`), the revocation-pending notices (`boot.revocation_pending_one`/`_many` with `{count}`), the admin-gate refusal (`admin.gate_refusal`), the playback failure acks (`audio.play_*_failed`) and the `Server not found: {server_id}` toast (`servers.not_found`). The three insecure-connection spellings (border banner const, save-time toast, add-server warning) collapse onto the existing `auth.insecure_warning` catalog key; `stats.admin_required` and `palette.photos` reuse existing keys. The retired `INSECURE_SERVER_BANNER`/`ADMIN_GATE_REFUSAL`/`PLAY_TRACK_FAILED`/`PLAY_AUDIOBOOK_FAILED` consts' English values moved byte-identically into the catalogs, so default-locale rendering is unchanged (AppTest banner needles re-anchored to the catalog sentence). All seven locale catalogs gain the 17-key App-shell block (724 keys, placeholders in sync); `src/App.php` enters the hardcoded-string guard through a new `$coreFiles` group with 21 disclosed ratchet keeps (log-only lines, developer throw-arm prose, debug HUD labels) mirrored in docs/i18n.md's Guard Keeps ledger; `tests/Docs/I18nGuardScopeTest.php` pins the new group and the App-level playback sentence test re-anchors from const reflection to the en catalog carrier.
+
+- Route widget headers, fallback labels and the SyncPlay modal title through the Lang catalog (S-shell-20, findings shell-016/017/052): 13 new keys (sidebar.title, recommendations.unknown/because_watched/match_percent, audio.tracks_header, chapters.header/row_prefix, quality.header, sleep_timer.header, subtitles.header, rating.header, chrome.cancel, syncplay.modal_title) across all seven locales; the product brand now rides as a `{brand}` parameter instead of a hardcoded literal, and the sleep-timer Cancel button uses the new `chrome.cancel` key. English renders are byte-identical to the previous literals, so all existing width and content pins hold.
+
+- Casing law sweep over the post-rotation catalogs: `keys.row.seek_cast_fast`
+  was the only value violating the `keys.row.*` table-description convention
+  (every sibling starts sentence-case in each Latin catalog); upper-cased its
+  first letter in en/de/es/fr/it/pt-br (ja unaffected). [phlix-console-shell-051]
+
+- pt-br 60-col render spot-check (measured, not assumed): the fixed key-ref
+  row renders 30 cells vs 60-col chrome (en: 36); the longest pt-br single
+  value (`detail.hint`, 232 cells raw) passes through `Chrome::fitHint` to
+  54 cells inside the 60-col budget — longer inflections elide, never
+  overflow. No code action required. [phlix-console-shell-051]
+
+- Diagnostic-surface exemption written into
+  `docs/dev/client-console.md`: the metrics HUD (`App::metricsLines()`
+  labels `Mem`/`Term`/`Route`/`Depth`/`Theme`/`Audio` + audio states) and
+  the doctor report headers (`Capabilities::report()`) stay English by
+  documented exemption — opt-in maintainer diagnostics whose bytes bug
+  reports quote verbatim; the catalog sentence-casing law (standalone
+  sentences/tables upper-case, mid-sentence interpolations, placeholders,
+  legends, option labels lower-case) recorded alongside.
+  [phlix-console-shell-053]
+
+- testAddServerMsgAppendsAndActivatesTheNewServer: success arm asserted
+  `assertNull($cmd)` (silent add); now asserts the echo toast (disclosed
+  golden move).
+
+- `Route.php` header docblock now states the current vendor contract: sugar-core persists a pushed screen's next model (`Program::persistScreenModel` via `ScreenStack::replaceCurrentModel`), so the stale "ScreenStack discards a nested screen's updated model" justification for the hand-rolled stack is retired; hosting the App's frames on the vendor stack is recorded as a deferred follow-up (review console-shell-027).
 - Development dependencies upgraded: PHPUnit 11 to 12 (test suite migrated from docblock annotations to attributes), plus the rest of the Composer tree (guzzle, symfony, sebastian and phpunit components) refreshed; the `sugarcraft/*` dev-master pins are left at their locked refs. GitHub Actions (checkout, setup-php, upload/download-artifact, action-gh-release) bumped to their latest pinned majors. PHPUnit 13 is not adopted because it needs PHP 8.4 and the declared floor is 8.3.
 - The locked `sugarcraft/*` dev-master fleet is refreshed to current upstream (sugar-panels, sugar-image, sugar-video, sugar-core and the rest of the chain), so the weekly Dependencies proposal is green again. Screens and modal menus drop the leading cursor-home that sugar-panels now puts on every frame (one `PanelRender` door), the video player opens in the poster grid's exact colour depth (`ansi256`/`truecolor`) now that sugar-image reports those as one `ascii` protocol plus a mode detail, and `docs/terminal-graphics.md` states the new `Mosaic::auto()` precedence.
 - Favorites, Watch history, Playlists, Shared with me, Federation shares, Invite links, Recommendations and the admin Watch history, Webhooks, Duplicates and Auth providers screens now show the same animated loading skeleton as the library screens instead of a bare "Loading…" line. Set `NO_MOTION` or `PHLIX_NO_ANIMATION` to keep the skeleton still. (CON-S11 [CON-11, CON-24])
 - Press `?` for a keyboard-shortcut reference for the current screen; it is also available as "Keyboard shortcuts" in the command palette. (CON-S16 [CON-17])
 
 ### Fixed
+
+
+- Fixed the admin Server Restart screen crashing the client the moment the operator confirmed the restart: `restartCmd()` returned a bare closure whose value was a raw `React\Promise` promise, which the Program dispatched as a `Msg` and TypeError'd in the future-tick queue; it now rides the `Cmd::promise`/`AsyncCmd` rail like every other async screen Cmd, with dispatch-shape regression tests driving the confirmed flow through a real Program (phlix-console-admin-001)
+
+- Fixed the seven admin rails (metrics snapshot/history/connections/routes, webhook subscriptions, auth-provider list, watch history) that re-read a `data` key after `ApiClient::decode()` had already stripped the `{success, data}` envelope — they silently resolved empty on every hosted server; each rail now consumes the post-decode payload the controller actually sends (AuthProviderController's bare `{providers: [...]}` top-level read corrected in place) [S-admin-02] (admin-002 High)
+
+- Fixed every admin mutation that fired at the moment a key was pressed instead of when its command was dispatched: twelve admin screens (Libraries, Dlna, RemoteAccess, Settings, UserProfiles, Users, LiveTv, PluginCatalog, Plugins, Backup, Transcoding — AuthProviders already deferred) passed already-started HTTP requests into `actionCmd()` as arguments, so the profile delete, library scan, relay toggle, backup run, plugin install and their siblings hit the server during key handling — before the reducer ever accepted the command, and even when the state transition declined it. They now hand `Cmd::promise()` a deferred callable and the request starts exactly once, at dispatch (phlix-console-admin-012)
+
+- fix(admin): pressing `r` (refresh) on the ten admin system screens (Backup, Libraries, Settings, Users, DLNA, Plugins, User Profiles, Plugin Detail, Live TV, Remote Access) no longer releases single-flight protection while a mutation (delete, toggle, scan, install, claim …) is still in flight. A new `TracksActionBusy` trait splits the two busy notions: `busy` stays the fetch flag and `$actionBusy` tracks dispatched mutations, cleared only by the action's own Done/Failed transition; input gates and the Working status note honour `busy || actionBusy`, and `r` stays an always-available refresh when the screen is otherwise idle. (review phlix-console-admin-013)
+
+- fix(admin): tag scan-status results with their poll epoch so a stale-generation
+  status can no longer arm a second tick chain. `AdminScanStatusLoadedMsg` now
+  carries `pollEpoch` (issue-time tag), `AdminLibrariesScreen::onStatusLoaded()`
+  drops statuses from a previous epoch before the owner-tag check, and all four
+  status-fetch issuers pass the epoch at call time. Cures phlix-console-admin-014
+  (a late status resolving after an action/refresh epoch bump previously doubled
+  the live pollers); the promised-in-docblock epoch guard is now real.
+
+- Hardened the display boundary against terminal-hijacking bytes: residual C0 control characters and DEL are scrubbed from every rendered file label and log row before width truncation, and `LogTail::fromArray` applies the same belt at the entry point so DTO consumers are display-safe by construction (phlix-console-admin-019)
+
+- fix(admin): typed-confirm prompts now follow one canonical grammar — consequence sentence first, then the instruction, then the live typed echo; the confirm word renders bold via Style (zero billed cells since Width is ANSI-aware) so the token cannot collapse against apostrophes [review phlix-console-admin-054]. Mistype errors name the expected token instead of repeating the instruction ("That didn't match 'restart'. Nothing was done." on the restart rail, the same shape on the plugin-update rail) [review phlix-console-admin-029]. Every destructive y/n confirm now carries a short honest consequence sentence sized for the 100-column budget: user delete/reject/disable and the set-admin arms, backup delete and S3 upload, Live-TV tuner/recording/series-rule deletes (per section, named object), plugin uninstall, catalog-source removal, hub unenroll and subdomain release, profile delete and PIN clear [review phlix-console-admin-020]. Unknown pending-action verbs now fail loud with a LogicException instead of rendering a meaningless "Confirm action on ..." prompt (PendingAction, LibraryPendingAction, BackupPendingAction; the playlist/collection siblings are out of this step's scope). Tests: the CU-030 source-adjacency scanner is replaced by a runtime roster that asserts the quoted-word shape, bold wrap, and consequence-before-instruction order on all five typed prompts (merge, library delete-all, backup restore, restart, update); a new 100-column pin proves every prompt — with its widest word fully typed — stays inside the content budget and that a CJK-named restore keeps the whole frame within the viewport.
+
+- Admin libraries confirmations now run through the shared `Ui/ConfirmGate`
+  [review phlix-console-admin-024]: the `LibraryPendingAction` value object
+  is retired and the rescan prompt joins the same single gate slot
+  (`HostsConfirmGate`). Every prompt string is byte-identical — the four
+  y/n sentences, the DELETE-ALL typed-word frame and the rescan confirm.
+  A fired confirmation now disarms the gate (the old library-action stayed
+  armed through the busy window, so a stray keypress could re-issue the
+  mutation); an unknown verb fails loud at arm time instead of rendering.
+  The i18n guard census was re-measured with the retirement: 71 files,
+  115 flagged instances, 107 unique keep pairs (twelve library rows left
+  the ledger with the VO); docs/i18n.md carries the re-measured figures.
+
+- The reset-password reveal now honours its once-shown contract (`AdminUsersScreen`). The new password is painted ONCE on the status line with an operational instruction — "copy it now; press any key to hide it" — and the NEXT keystroke of any kind retires it (the dismissing key is consumed and never fires an action), so a revealed secret no longer lingers on the status line indefinitely; the reveal is also deliberately no longer duplicated into the transient success toast. The class, `$note` and `AdminClient::resetUserPassword` contract prose now describe the ENFORCED behaviour instead of a wish (phlix-console-admin-035).
+
+- A reset whose success payload carries an empty `new_password` fails with a distinct sentence — "The server did not return a new password for <name>." — instead of rendering the dangling-colon "New password for <name>: " note plus a duplicated toast (phlix-console-admin-035).
+
+- The admin create/edit password policy counts CODEPOINTS (`mb_strlen`), not UTF-8 bytes: a 4-character multibyte passphrase padded to 8 bytes is now correctly rejected by `MIN_PASSWORD = 8` (phlix-console-admin-065).
+
+- Tests: reset reveal is pinned as status-line-only with the copy-it-now instruction and a toast-free refetch; expiry is pinned on two keystroke paths (navigation key and plain char — both dismiss with no armed action and the secret gone from the view); the empty-payload distinct failure and both multibyte boundary cases (8-byte/4-codepoint rejection, 8-codepoint acceptance) are pinned. Red-first: the four behavioural pins fail on the pre-fix code.
+
+- Guard: `$adminFiles` 4 → 8 (alphabetical); `$knownTechnical` += the four metrics wire-stat
+  chips `  req:`/`  err:`/`  user:`/`  ip:` (fixed-position technical labels, the S-playback-43
+  protocol-constant class) — the widened detectors also lowered the live-tv and backup pending
+  measures (93→88, 47→42). Guard scope 99 → 103 files, disclosed keeps 165 → 169.
+
+- Guard: `$adminFiles` 8 → 10; measured emits at the commit — `(105 files, 185 disclosed ratchet keeps)` and `(931 keys, placeholders in sync)`, both RC=0.
+
+- Guard: `$adminFiles` 2 → 4 (alphabetical); `$knownTechnical` += IEC binary unit symbols
+  KiB/MiB/GiB/TiB/PiB (locale-neutral technical tokens, S-playback-43 protocol-constant class);
+  5 disclosed keeps in the hint-bar class. Guard scope 97 → 99 files, disclosed keeps 160 → 165.
+
+- fix(api): the five client-authored English wire sentences (decode fallbacks, subtitle fetch, server-switch rejection, playlist-id failure) now render through the Lang catalog with new api.* keys in all 7 locales; en values are byte-identical to the former literals so existing display pins hold [console-api-015]
+
+- fix(api): getPlaylists coerces every row into the typed {id,name,library_id:string} triple its @return promised; non-array and id-less rows are dropped instead of reaching screens that dereference them [console-api-027]
+
+- fix(api): setLike rejects out-of-range like levels asynchronously instead of throwing synchronously at the call site, honoring the never-throws-synchronously promise contract [console-api-033]
+
+- fix(api): ensureRange inclusive-window off-by-one dropped page-boundary items in all seven window stores [S-api-07 / phlix-console-api-001]
+
+- Fix: `App::saveSettings()` no longer PUTs the phantom `slideshow_interval` key to `/api/v1/users/me/settings` — the server's `updateSettings` allowlist has no column for it and silently drops it (phlix-console-once-032); the photo slideshow interval is now sent device-local only (still persisted in local Config and applied to future slideshows), and a new pin keeps every settings-PUT key within the server's accepted fields (`theme` + the six allowedFields).
+
+- Fixed the server-initiated `TIME_SYNC` advisory jamming the watch-party clock: `handleTimeSync()` consumed the wrong legs — it required a `client_time` field the SPEC §4.5 frame never carries and fed the seconds-scale `server_time` (§4's named unit exception on the :8097 carrier) into millisecond arithmetic, shoving the offset by tens of millions of seconds, while the legs that actually carry the correction (`offset_ms`, `drift_rate`, `is_stable`) were ignored. The handler now reads the advisory legs at the wire boundary (presence-guarded, no `client_time` expectation), refuses any `server_time` outside the LW-050 epoch-seconds trust window [1e9, 4e9) whole rather than scale-dividing it into the clock, converts seconds to milliseconds exactly once at the boundary, and lands the correction on the ported §5 estimator arithmetic via the same synthesized-quad shape `processPong()` builds — the retired jam-half mutation is no longer reachable from the advisory path. A `drift_rate` leg is validated for shape only (it describes the server's clock; the client keeps its own §5 window slope). (phlix-console-once-042)
+
+- Fixed an inbound command misclassification: every remote pause and seek previously degraded to "play" because the wire frame type never reached the command parser; the verb is now carried through, and the group-position getter finally consumes what the state handler stored.
+
+- Fixed: host-only SyncPlay controls (sendPlay/sendPause/sendSeek) now return a typed
+  SyncPlayControlResult (sent / not_host / not_connected) with a localized refusalMessage()
+  instead of silently doing nothing when the caller is not the group host — a non-host keypress
+  surfaces "Only the group host can do that." rather than vanishing (phlix-console-playback-001, CRITICAL).
+
+- Fixed: HOST_ELECT ingest sanitizes elected_id via Sanitize::untrustedForDisplay before the
+  isHost comparison and before forwarding it to the onHostChanged listener, so a raw control-byte
+  payload can no longer asymmetrically match (or leak to the UI) against the sanitized memberId
+  adopted from your_id (phlix-console-playback-050).
+
+- Hardened the SyncPlay time-sync estimator against wall-clock steps: the class now runs two injectable clocks — the wall clock stays the offset reference (the server speaks wall time) while every interval is measured on a monotonic `hrtime(true)`-backed clock. A ping round records a (wall, monotonic) anchor via the new `stampPing()` seam, the matching pong reconstructs its receive stamp from the monotonic elapsed, the drift window slope reads per-sample monotonic stamps, and `getSampleAgeMs()` ages on the monotonic clock, so an NTP correction or suspend/resume jump can no longer poison the RTT, flatten or forge the drift slope, or make an old sample read young (phlix-console-playback-013)
+
+- fix(console): tear the SyncPlay reconnect client down when the ladder exhausts and make the dead state visible [S-playback-06] —
+  exhaustion previously fired the error toast and returned, leaving the 30s
+  time-sync ping timer armed forever (capturing the service, no GC) and the
+  status line stuck on "Connecting…" as if a live socket were still dialing.
+  It now routes through disconnectWebSocket(): the ping and ladder timers are
+  cancelled, the last socket is detached, and the room stays joined so the user
+  chooses leave-or-rejoin. Dropped sockets are handler-silenced and closed at
+  onClose (and at each rung dial when an errored socket still owns the slot),
+  mirroring the HubRelayConsumer detach discipline; stale captured echoes stay
+  inert via the existing identity guards. getSyncStatus gained the previously
+  unused reconnecting arm plus a new terminal reconnect-failed state that a
+  rejoin clears, and the client-generated `reconnect_exhausted` code now maps
+  through SyncPlayErrors instead of passing raw English to the toast. New keys
+  `syncplay.reconnect_exhausted` + `syncplay.status_reconnect_failed` across
+  all 7 catalogs. Pins updated to the new (intended) behavior: an abandoned
+  socket now shows closeCalls=1 and silenced handlers at the drop [phlix-console-playback-016, phlix-console-playback-017].
+
+- Fixed silent fail-closed on plaintext-only :8097 workers: an inferred-`wss` dial whose failure detail carries a TLS signature now surfaces one honest curated error naming the escape hatch (raw detail is preserved on the rejection/log path and on later ladder rungs; the exhaustion message gains the hint when the hatch was relevant).
+
+- fix(syncplay): WorkermanEventBridge::stop() now vacates the install seam — a watchdog-drained pump used to keep holding Worker::$globalEvent, so installOnce()'s conservative "a pump already exists" gate never re-installed and every later SyncPlay/relay dial died on the drained bridge's late-work LogicException for the life of the process (phlix-console-playback-069). The reset is identity-guarded: a bridge that does not own the slot never pulls another pump (runWatch's Select) out of it, and the drained bridge keeps refusing late work loudly. Pinned red-first by WorkermanEventBridgeTest seam re-install + identity-guard tests.
+
+- Watch-state reporting integrity in the player ([S-playback-17], findings
+  phlix-console-playback-026/027/028/029):
+  - The completion latch is now screen-scoped: a quality switch (or any player
+    rebuild) past the 95% threshold no longer re-fires `completeSession`/
+    `endSession` against the already-reported run.
+  - A failed `completeSession` still closes the server session (best-effort
+    `endSession`) and now dispatches the composed batch of the follow-on
+    (auto-advance) Cmd plus the "Could not mark as watched." toast — the
+    advance Msg is no longer dropped and the next episode still starts.
+  - The playback session id is retired the moment the complete/end chain
+    settles (success or failure): the 10s progress heartbeat stops posting
+    against the closed session and leaving the player no longer sends a
+    duplicate `endSession`.
+  - A transient `createSession` failure is retried a bounded number of times
+    (3 attempts); permanent failure logs one diagnostic line instead of
+    silently losing resume/watch-time reporting, and classified 403/429
+    denials still surface immediately without retries.
+
+- Subtitle track picks now do what the menu promises: choosing a track under `S` re-fetches and
+  renders that track's subtitles (matched to the server's subtitle list by language and codec),
+  and the `Off` row truly turns captions off — previously the selection was remembered but never
+  used, and `Off` left the caption flag stuck on. (S-playback-18
+  [phlix-console-playback-005, phlix-console-playback-015])
+
+- fix(console): clamp cast position arithmetic so hostile wire ints saturate at the int boundary instead of promoting to float. Coerce gains clampedMul()/clampedAdd() (operand-bound guards, no overflow intermediate); the CastScreen position seed and seek delta, and CastClient's DLNA position_ticks scaling, now go through them — a PHP_INT_MAX-seeded position can no longer TypeError the strict property write on seek, and DLNA ticks can no longer render as scientific notation on the wire. Coerce::nint range-bounds the incoming wire value upstream (S-api-16); this closes the arithmetic tail.
+
+- Fixed the transport seeding its seek anchor from the item's total runtime instead of the resume position: `onCastStarted` no longer multiplies runtime × 1000 into `positionMs`, keeping the device position unknown (null) until the first status poll so an arrow-press in the pre-poll window stays blocked behind the null guard rather than seeking near the end of the movie (phlix-console-playback-032)
+
+- fix(console): gate audio playback on real companion liveness [S-playback-32] —
+  starting a track or audiobook with no ffplay/mpv backend (or whose companion
+  dies mid-playback) now surfaces a localized error instead of advancing a fake
+  playhead: App checks `isPlaying()` after `start()` (never `hasStarted()`) and
+  after every tick, freezing the clock at the last alive position, tearing the
+  dead session down, and never POSTing a resume position past the death point.
+  New i18n keys `audio.no_backend` + `audio.died` across all 7 catalogs.
+
+- Fixed the Trickplay disk tier being documented but never wired: production builds now construct `TrickplayCache` through `forProduction()`, which passes a `DiskCache` over an owner-only (0700) directory under the XDG config home with a dedicated entry cap, and every persisted blob now carries a format version (`tv`) and write timestamp (`ts`) — entries older than 24h and blobs from a newer layout are refused, self-healed away, and refetched (file age was never a usable TTL because `DiskCache::get` touches mtime on every read); timestampless legacy blobs still serve under the existing host-pinning clamp, and a failed disk write can no longer strand the caller in a permanent wait (phlix-console-playback-060)
+
+- fix(console): WatchedToggledMsg now patches the toggled item in the media/favorites store caches instead of invalidating every cached page (phlix-console-screens-063)
+
+- **BrowseScreen 'R' no longer paints the terminal "No libraries yet." empty state during the refresh window** — the refresh arm clears `librariesLoaded`, so the interim view is the honest loading spinner until the refetched libraries leg re-answers (phlix-console-screens-004).
+
+- **BrowseScreen 'R' resets filter state** — the watch filter returns to All and the most-watched paging offset re-zeroes on refresh, so the ♥ Favorites badge never advertises over unfiltered refetched rails and '['/']' page from the top after 'R' (phlix-console-screens-018).
+
+- **Favorites watch-filter arm** — `matchesWatchFilter` gained an explicit `FILTER_FAVORITES` branch keeping `is_favorite` items; in-flight continue-watching/library legs landing under the favorites filter were previously matched against `!watched`, stranding unwatched non-favorites on screen (phlix-console-screens-018).
+
+- Shared `PosterAccept` trait (`src/Screen/PosterAccept.php`) now carries the
+  overlay-vs-inline poster branch documented in
+  `.claude/rules/poster-placement-modes.md`; all seven card screens
+  (Books, Photos, PhotoAlbum, Library, Search, Browse, Detail) adopt it instead
+  of copy-pasting the mode check, and the four previously non-compliant grid
+  screens (Books, Photos, PhotoAlbum) plus the photo viewer now actually paint
+  overlay-mode (sixel/kitty/iTerm2) poster images instead of silently storing
+  the marker as inline ANSI.
+
+- `GridPosterLoadedMsg` producers on Books, Photos and PhotoAlbum carry the
+  full four-field result (`imageId` + `digest`) from `PosterLoader::load()`;
+  the update arms forward `imageId` into `onPoster()`.
+
+- `PhotoImageLoadedMsg` gains optional `imageId`/`digest` fields (back-compat
+  2-arg construction preserved); `PhotoViewerScreen::withImage()` embeds a
+  layout-sized `ImageOverlay::markerBlock()` on overlay modes with a live
+  placement, falling back to the marker body when the placement is gone or the
+  loader is inline.
+
+- Tests: `tests/Screen/PosterCardCallSiteTest.php` extended — structural pin
+  that every card screen uses the shared trait, plus overlay-bytes /
+  fallback-marker / inline behavior coverage for Books, Photos, PhotoAlbum and
+  the photo viewer (findings phlix-console-screens-014, -038).
+
+- `onPoster` digest maps on the fixed screens use key-preserving copy-assign;
+  the donor-style `[...$map, ...[$index => $digest]]` spread renumbers
+  integer keys, so a sparse card index stored under a positional key and its
+  placement was wrongly released on the next scroll. (Donor screens keep the
+  latent variant; S-screens-16 refactors those maps.)
+
+- Fixed: count headers now inflect through the catalog — the books, photo-album,
+  photos and album headers and DetailScreen's child-count line concatenated the
+  raw count into an English noun ("1 books", "1 photos", "1 albums", "1 items");
+  they route through `_one`/`_many` rows (`books.count_line_*`,
+  `photo_album.count_line_*`, `photos.album_count_line_*`, `album.track_count_*`,
+  `detail.season|episode|item_one|_many`) across all seven catalogs, the
+  `detail.*_plural` scheme retires, Lang::t keys stay literal (COPY R-010), and
+  NumericCopyGuardTest pins all of it [finding phlix-console-screens-008].
+
+- Guards extended: the retired literals and jargon are now census-pinned in
+  `UserSentenceSingleSourceTest` (src + all catalogs), and the new
+  period-less success sentences join its named-form pins.
+
+- fix(boot): redirect PHP's error_log sink to a file under the config dir at
+  bin/phlix startup so exception diagnostics can never splice raw transport
+  prose onto the live TUI canvas (stderr == render surface under the
+  alternate screen); App::boot keeps its file-sink belt, the ExceptionSentences
+  log-surface docblock law and the display guard now pin the venue on both
+  seats, and the headless `run --selftest` HOME law is re-worded to allow the
+  0700 sink dir as boot's only artifact [review console__screens-007].
+
+- Fixed the photo viewer's EXIF panel silently clipping its right half on narrow terminals: below 56 columns (image floor 20 + gap 2 + panel 30 + chrome 4) the side-by-side join could not fit, so the EXIF view now collapses to one full-width "Label: value" line per pair instead of truncating the panel off-frame (phlix-console-screens-050)
+
+- List screens no longer disagree about what "loading" means when an error is shown: adopting the shared trait makes a displayed error never also report loading on the converted hosts, closing the divergent re-arm paths flagged in the estate review (screens-039/058/060).
+
+- fix(shell): the `phlix doctor` env survey now delegates recognition to the vendor's public chain-table API instead of a frozen six-variable mirror [S-shell-07] — `Capabilities::detectFromEnv()` previously hand-copied the retired probe's private env rules over TERM/TERM_PROGRAM/LC_TERMINAL/KITTY_WINDOW_ID/XTERM_VERSION/TMUX only, so nine keys the real table consults (TERM_PROGRAM_VERSION, KITTY_PID, KONSOLE_VERSION, VTE_VERSION, MLTERM, GHOSTTY_BIN_DIR, WEZTERM_EXECUTABLE, TERMINAL_NAME, ComSpec) were invisible and every vendor row update silently diverged. It now reads `SugarCraft\Image\TermDb::snapshotEnv()` + `TermDb::matchChain()` and flattens the resulting TermInfo under the vendor's Kitty → iTerm2 → Sixel precedence — mutually-exclusive flags preserved (mintty still reports iterm2 with sixel false). Side effects of the real table: an empty-but-set advertisement no longer counts (a blank KITTY_WINDOW_ID or TMUX is refused where the old getenv()!==false mirror over-reported), tmux panes that self-advertise via TERM_PROGRAM=tmux are recognized, ghostty/warp/rio/kitty-by-$TERM/contour and konsole ≥ 22.03.70 speak their table claims, and Windows Terminal (WT_SESSION) is honored by the color side while the table correctly claims no graphics protocol. Recognition still writes nothing to the terminal and flips no tty modes. Tests rebuilt hermetic: all fifteen table keys plus the eight color-side keys are pinned per test with a loud-red tripwire against TermDb::ENV_KEYS, expectations are hand-derived from the vendor rows, and a per-key sweep proves the snapshot equals the public-chain derivation (guarding against a mirror re-appearing).
 - Ctrl/Alt+letter chords no longer trigger screen actions: a modifier chord is no longer treated as the plain letter key. (CON-S2 [CON-3])
 - The Space bar now pauses/resumes audio on the Album and Audiobook screens (it was bound to a key the terminal never sends). (CON-S10 [CON-10])
 - Poster artwork no longer leaks memory or shows the wrong image: re-searching, refreshing or
@@ -26,6 +1724,36 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
   [phlix-console-screens-025, 026, 027, 044])
 
 ### Removed
+
+
+- Removed dead duplicate `AdminClient::pluginUpdateInfo()` — byte-identical to `pluginUpdates()`, zero call sites (route-manifest gate dead-method debt).
+
+- `AudiobooksStore::all()` / `fetchAllPages()` and the eager full-list caches
+  (`allLists` / `allInFlight`), plus `AudiobooksLoadedMsg` — no callers remain
+  (mirrors the BooksStore conversion). `page()` / `ensureRange()` stay.
+
+- Six dead message types the app never sent or handled are gone, together with the one dangling import they left behind in the library screen, so the message vocabulary now contains only types the client actually uses — no change to how the client behaves. The features these types pointed at (incoming-shares list, palette SyncPlay entry, facets command channel) stay tracked as scope gaps for an owner build-vs-delete decision. (S-msg-01 [phlix-console-msg-003, phlix-console-msg-004])
+
+- Delete the orphaned download-progress message trio (`DownloadAvailableMsg`, `DownloadStartedMsg`, `DownloadProgressMsg`) and their dead `DetailScreen` arms: no emitters existed, and the available-URL arm interpolated a raw signed URL into a toast. The download flow is terminal-toast-only by design — exactly one `DownloadCompleteMsg` / `DownloadFailedMsg` toast per download; the null progress-callback comment now states that posture.
+
+- Deleted `Phlix\Console\Msg\InitMsg` and the four never-constructed init arms in `SharedWithMeScreen`, `InviteLinksScreen`, `StatsScreen` and `FederationSharesScreen` (nothing in the app ever dispatches it — `App`'s open discipline calls `$screen->init()` directly); `StatsScreenTest` coverage of the dead arm now drives the live `init()` path (phlix-console-msg-006).
+
+- Deleted the dead `SubtitleDownloadedMsg` and `SyncPlayLeftMsg` message classes, their `PlayerScreen` update() arms, and the orphaned `onSyncPlayLeft()` handler — neither message was ever dispatched, so the arms were unreachable (the live `SyncPlayMemberLeftMsg` path is untouched).
+
+- Retired the `LogoutMsg` alias class: `SettingsScreen` now emits `RequestLogoutMsg` directly and the duplicate dispatch-map key was removed (map 64 to 63 entries); `RequestLogoutMsg` is the single logout message.
+
+- `PlayerScreen::selectedAudioTrack()` — the pinned-but-unwired audio selection it exposed is gone
+  with the pin it reported.
+
+- Deleting a collection or playlist now reloads the list from the server so remaining items stay visible, and the typed-confirm delete flows through a legal dispatch command (S-screens-07).
+
+- Delete failures read as full sentences composed with the server reason
+  (`Could not delete the collection: …`, `Could not delete the playlist: …`)
+  instead of the clipped `Delete failed` stem.
+
+- Deleted the 44 per-screen `private const SESSION_EXPIRED_KEY` copies and
+  pruned 81 now-unused `AuthError`/`SessionExpiredMsg` imports; composed the
+  trait in all 46 translating classes (45 screens + `App`).
 - `phlix watch --hub-token` and `--relay-token` no longer work: they now exit 2 with a hint to use
   env `PHLIX_HUB_TOKEN` / `PHLIX_RELAY_TOKEN` or `--hub-token-stdin` / `--relay-token-stdin`.
   Env and stdin carriers are unchanged. (CON-S36 [CON-69])
