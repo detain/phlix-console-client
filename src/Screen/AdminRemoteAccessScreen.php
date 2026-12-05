@@ -82,8 +82,8 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     use TranslatesAuthErrors;
     use HostsConfirmGate;
 
-    private const LOAD_FAILED = 'Could not load the remote-access status.';
-    private const CANDIDATES_FAILED = 'Could not load the port-forward candidates.';
+    // [review phlix-console-admin-005] the load failures route through Lang::t at the
+    // call sites — a const would freeze the English sentence at class-load time.
     private const CANDIDATES_HINT = '↑/↓  scroll      r  refresh      c/Esc  close';
 
     private const PANEL_HUB = 0;
@@ -166,7 +166,7 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
 
         return Cmd::promise(static fn () => $admin->remoteStatus()->then(
             static fn (RemoteAccessStatus $status): Msg => new AdminRemoteStatusLoadedMsg($status),
-            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminRemoteFailedMsg(self::LOAD_FAILED)),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminRemoteFailedMsg(Lang::t('admin.remote_access.load_failed'))),
         ));
     }
 
@@ -184,7 +184,8 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
             static fn (string $message): Msg => new AdminRemoteActionDoneMsg($message),
             static fn (\Throwable $e): Msg => self::expiredOr(
                 $e,
-                new AdminRemoteActionFailedMsg(ExceptionSentences::sentence($e, 'admin-remote-access-screen'))),
+                new AdminRemoteActionFailedMsg(ExceptionSentences::sentence($e, 'admin-remote-access-screen'))
+            ),
         ));
     }
 
@@ -200,7 +201,7 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
         return Cmd::promise(static fn () => $admin->portForwardCandidates()->then(
             /** @param list<PortForwardCandidate> $candidates */
             static fn (array $candidates): Msg => new AdminPortForwardCandidatesLoadedMsg($candidates),
-            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminPortForwardCandidatesFailedMsg(self::CANDIDATES_FAILED)),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminPortForwardCandidatesFailedMsg(Lang::t('admin.remote_access.candidates_failed'))),
         ));
     }
 
@@ -266,7 +267,7 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
             }
             // Pairing failed (claim expired, the request was refused, or the poll gave up) —
             // cancel the wizard and toast the reason it carries.
-            return [$this->cancelPairingWizard(), Cmd::send(ShowToastMsg::error($msg->reason ?? 'Pairing failed.'))];
+            return [$this->cancelPairingWizard(), Cmd::send(ShowToastMsg::error($msg->reason ?? Lang::t('admin.remote_access.pairing_failed')))];
         }
 
         return [$this, null];
@@ -275,10 +276,10 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     public function view(): string
     {
         if ($this->candidatesOpen) {
-            return Chrome::frame('Admin · Port-forward candidates', $this->candidatesBody(), self::CANDIDATES_HINT . Table::positionIndicator(count($this->candidates), $this->candidatesSelected), $this->cols, $this->rows, $this->crumbs, $this->theme());
+            return Chrome::frame(Lang::t('admin.remote_access.candidates_title'), $this->candidatesBody(), self::CANDIDATES_HINT . Table::positionIndicator(count($this->candidates), $this->candidatesSelected), $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
-        return Chrome::frame('Admin · Remote Access', $this->body(), $this->hint(), $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame(Lang::t('admin.remote_access.title'), $this->body(), $this->hint(), $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     // ---- input ---------------------------------------------------------
@@ -544,8 +545,8 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     {
         // Each arm names what stops [review phlix-console-admin-020].
         $question = $action === 'unenroll'
-            ? 'Unenroll from the hub? Hub remote access stops until you pair again.'
-            : 'Release the subdomain? The subdomain stops serving this server.';
+            ? Lang::t('admin.remote_access.confirm_unenroll')
+            : Lang::t('admin.remote_access.confirm_release');
 
         $next = clone $this;
         $next->pending = ConfirmGate::yesNo($action, $question, $action, cancelOnStray: true);
@@ -756,7 +757,8 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
                 ),
                 static fn (\Throwable $e): Msg => self::expiredOr(
                     $e,
-                    new HubPairingExpiredMsg($attempt, ExceptionSentences::sentence($e, 'admin-remote-access-screen'))),
+                    new HubPairingExpiredMsg($attempt, ExceptionSentences::sentence($e, 'admin-remote-access-screen'))
+                ),
             );
         });
     }
@@ -794,7 +796,7 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
         $poll = static function (int $remaining) use ($admin, $claimId, $hubUrl, $attempt, &$poll): PromiseInterface {
             if ($remaining <= 0) {
                 return \React\Promise\Timer\sleep(0)->then(
-                    static fn (): Msg => new HubPairingExpiredMsg($attempt, 'Pairing timed out.')
+                    static fn (): Msg => new HubPairingExpiredMsg($attempt, Lang::t('admin.remote_access.pairing_timeout'))
                 );
             }
 
@@ -895,11 +897,11 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
         if ($e instanceof ApiError && $e->statusCode === 410) {
             $serverSentence = $e->body['message'] ?? $e->body['error'] ?? null;
             if (!is_string($serverSentence) || $serverSentence === '') {
-                return 'Claim has expired.';
+                return Lang::t('admin.remote_access.claim_expired');
             }
         }
 
-        return ExceptionSentences::sentence($e, 'admin-remote-access-screen', 'Claim has expired.');
+        return ExceptionSentences::sentence($e, 'admin-remote-access-screen', Lang::t('admin.remote_access.claim_expired'));
     }
 
     // ---- rendering -----------------------------------------------------
@@ -907,12 +909,12 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     private function body(): string
     {
         if ($this->error !== null) {
-            return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  Press r to retry.";
+            return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  " . Lang::t('admin.chrome.retry_hint');
         }
 
         $status = $this->status;
         if ($status === null) {
-            return "\n  Loading remote-access status…";
+            return "\n  " . Lang::t('admin.remote_access.loading');
         }
 
         $lines = [''];
@@ -958,14 +960,14 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     {
         $hub = $status->hub;
         $lines = [
-            $this->panelTitle(self::PANEL_HUB, 'Hub Pairing', $hub->stateLabel()),
+            $this->panelTitle(self::PANEL_HUB, Lang::t('admin.remote_access.panel_hub'), $hub->stateLabel()),
         ];
         if ($hub->paired) {
-            $lines[] = '    Server ID:   ' . ($hub->serverId ?? '—');
-            $lines[] = '    Hub URL:     ' . ($hub->hubUrl ?? '—');
-            $lines[] = '    Enrolled at: ' . ($hub->enrolledAt ?? '—');
+            $lines[] = Lang::t('admin.remote_access.label_server_id') . ($hub->serverId ?? '—');
+            $lines[] = Lang::t('admin.remote_access.label_hub_url') . ($hub->hubUrl ?? '—');
+            $lines[] = Lang::t('admin.remote_access.label_enrolled_at') . ($hub->enrolledAt ?? '—');
         } else {
-            $lines[] = '    Press p to pair with a hub.';
+            $lines[] = Lang::t('admin.remote_access.pair_hint');
         }
 
         return $lines;
@@ -976,13 +978,13 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     {
         $sub = $status->subdomain;
         $lines = [
-            $this->panelTitle(self::PANEL_SUBDOMAIN, 'Subdomain', $sub->stateLabel()),
+            $this->panelTitle(self::PANEL_SUBDOMAIN, Lang::t('admin.remote_access.panel_subdomain'), $sub->stateLabel()),
         ];
         if ($sub->claimed) {
-            $lines[] = '    Subdomain:   ' . ($sub->subdomain ?? '—');
+            $lines[] = Lang::t('admin.remote_access.label_subdomain') . ($sub->subdomain ?? '—');
             $lines[] = '    FQDN:        ' . ($sub->fqdn ?? '—');
         } else {
-            $lines[] = '    No subdomain claimed.';
+            $lines[] = Lang::t('admin.remote_access.no_subdomain');
         }
 
         return $lines;
@@ -994,10 +996,10 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
         $relay = $status->relay;
 
         return [
-            $this->panelTitle(self::PANEL_RELAY, 'Relay Tunnel', $relay->stateLabel()),
-            '    Connected:   ' . ($relay->connected ? 'yes' : 'no'),
-            '    Active:      ' . ($relay->active ? 'yes' : 'no'),
-            '    Since:       ' . ($relay->establishedAt ?? '—'),
+            $this->panelTitle(self::PANEL_RELAY, Lang::t('admin.remote_access.panel_relay'), $relay->stateLabel()),
+            Lang::t('admin.remote_access.label_connected') . ($relay->connected ? 'yes' : 'no'),
+            Lang::t('admin.remote_access.label_active') . ($relay->active ? 'yes' : 'no'),
+            Lang::t('admin.remote_access.label_since') . ($relay->establishedAt ?? '—'),
         ];
     }
 
@@ -1006,15 +1008,15 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     {
         $pf = $status->portForward;
         $lines = [
-            $this->panelTitle(self::PANEL_PORTFORWARD, 'Port Forward', $pf->stateLabel()),
+            $this->panelTitle(self::PANEL_PORTFORWARD, Lang::t('admin.remote_access.panel_portforward'), $pf->stateLabel()),
         ];
         if ($pf->enabled) {
-            $lines[] = '    Method:      ' . ($pf->method ?? '—');
-            $lines[] = '    External IP: ' . ($pf->externalIp ?? '—');
-            $lines[] = '    Port:        ' . ($pf->externalPort !== null ? (string) $pf->externalPort : '—');
-            $lines[] = '    Hostname:    ' . ($pf->hostname ?? '—');
+            $lines[] = Lang::t('admin.remote_access.label_method') . ($pf->method ?? '—');
+            $lines[] = Lang::t('admin.remote_access.label_external_ip') . ($pf->externalIp ?? '—');
+            $lines[] = Lang::t('admin.remote_access.label_port') . ($pf->externalPort !== null ? (string) $pf->externalPort : '—');
+            $lines[] = Lang::t('admin.remote_access.label_hostname') . ($pf->hostname ?? '—');
         } else {
-            $lines[] = '    Port forwarding disabled.';
+            $lines[] = Lang::t('admin.remote_access.portforward_disabled');
         }
 
         return $lines;
@@ -1027,13 +1029,13 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     private function candidatesBody(): string
     {
         if (!$this->candidatesLoaded && $this->candidatesError === null) {
-            return "\n  Loading port-forward candidates…";
+            return "\n  " . Lang::t('admin.remote_access.candidates_loading');
         }
         if ($this->candidatesError !== null) {
-            return "\n  {$this->candidatesError}\n\n  Press r to retry, c to close.";
+            return "\n  {$this->candidatesError}\n\n  " . Lang::t('admin.remote_access.retry_close_hint');
         }
         if ($this->candidates === []) {
-            return "\n  No candidates discovered.\n\n  Press c to close.";
+            return "\n  " . Lang::t('admin.remote_access.no_candidates') . "\n\n  " . Lang::t('admin.remote_access.close_hint');
         }
 
         $rows = [];
@@ -1046,9 +1048,9 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
         }
 
         $table = Table::render([
-            ['title' => 'Hostname', 'width' => 0],
+            ['title' => Lang::t('admin.remote_access.col_hostname'), 'width' => 0],
             ['title' => 'IP', 'width' => 24],
-            ['title' => 'Port', 'width' => 8, 'align' => 'right'],
+            ['title' => Lang::t('admin.remote_access.col_port'), 'width' => 8, 'align' => 'right'],
         ], $rows, $this->candidatesSelected, $this->cols - 4, $this->candidatesViewportRows());
 
         return "\n" . $this->candidatesHeaderLine() . "\n" . $table;
@@ -1057,9 +1059,10 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     private function candidatesHeaderLine(): string
     {
         $count = count($this->candidates);
-        $label = $count === 1 ? '1 candidate' : "{$count} candidates";
 
-        return '  Discovered: ' . $label;
+        return $count === 1
+            ? Lang::t('admin.remote_access.discovered_one')
+            : Lang::t('admin.remote_access.discovered_many', ['count' => $count]);
     }
 
     private function candidatesViewportRows(): int
@@ -1084,29 +1087,29 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
             return $this->pending->prompt();
         }
         if ($this->wizard->isWaitingForUrl()) {
-            $prompt = 'Hub URL: ' . $this->wizard->inputBuffer() . '_';
+            $prompt = Lang::t('admin.remote_access.hub_url_prompt') . $this->wizard->inputBuffer() . '_';
 
             // The prompt stays up while the claim request is in flight, so the Working note
             // rides beside it instead of being hidden behind the prompt.
-            return $this->busy ? $prompt . '   Working…' : $prompt;
+            return $this->busy ? $prompt . '   ' . Lang::t('admin.chrome.working') : $prompt;
         }
         if ($this->wizard->isPolling()) {
-            return 'Claim code: ' . $this->wizard->claimCode() . '   (Esc to cancel)';
+            return Lang::t('admin.remote_access.claim_code_line', ['code' => $this->wizard->claimCode()]);
         }
         if ($this->busy) {
-            return 'Working…';
+            return Lang::t('admin.chrome.working');
         }
 
-        return '↑↓ select panel · acting on: ' . $this->panelName();
+        return Lang::t('admin.remote_access.panel_action_line', ['panel' => $this->panelName()]);
     }
 
     private function panelName(): string
     {
         return match ($this->panel) {
-            self::PANEL_HUB => 'Hub Pairing',
-            self::PANEL_SUBDOMAIN => 'Subdomain',
-            self::PANEL_RELAY => 'Relay Tunnel',
-            self::PANEL_PORTFORWARD => 'Port Forward',
+            self::PANEL_HUB => Lang::t('admin.remote_access.panel_hub'),
+            self::PANEL_SUBDOMAIN => Lang::t('admin.remote_access.panel_subdomain'),
+            self::PANEL_RELAY => Lang::t('admin.remote_access.panel_relay'),
+            self::PANEL_PORTFORWARD => Lang::t('admin.remote_access.panel_portforward'),
             default => '',
         };
     }
@@ -1140,7 +1143,7 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
 
     public function crumbLabel(): string
     {
-        return 'Remote Access';
+        return Lang::t('adminmenu.remote');
     }
 
     public function withCrumbs(array $trail): static

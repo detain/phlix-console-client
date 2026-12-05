@@ -87,6 +87,10 @@ final class LocaleCatalogsTest extends TestCase
             // parameter, never baked prose (S-shell-20 · shell-052; same
             // class as player.syncplay_error).
             'syncplay.modal_title',
+            // 'Error: {error}' — the Spanish noun is spelled identically to
+            // English (el error; same class as es 'Error'); the libraries row-
+            // error label rides with its {error} parameter (S-admin-31c 2026-12).
+            'admin.libraries.row_error',
         ],
         'fr' => [
             'adminmenu.dlna', 'adminmenu.webhooks',
@@ -136,6 +140,12 @@ final class LocaleCatalogsTest extends TestCase
             // '{brand}' pass-through — the product brand rides in as a
             // parameter, never baked prose (S-shell-20 · shell-052).
             'syncplay.modal_title',
+            // 'Port'/'Type' — established French technical loanwords (le port,
+            // le type; same class as cast.col_type); the padded remote-access
+            // port labels and the table headers mirror en byte-for-byte
+            // (S-admin-31c 2026-12).
+            'admin.remote_access.label_port',
+            'admin.remote_access.col_port', 'admin.libraries.col_type',
         ],
         'de' => [
             'adminmenu.dashboard', 'adminmenu.plugins', 'adminmenu.dlna', 'adminmenu.webhooks',
@@ -183,6 +193,16 @@ final class LocaleCatalogsTest extends TestCase
             // '{brand}' pass-through — the product brand rides in as a
             // parameter, never baked prose (S-shell-20 · shell-052).
             'syncplay.modal_title',
+            // 'Subdomain'/'Hostname'/'Name'/'Status'/'Port' — established German
+            // technical loanwords (das Subdomain, der Hostname, der Name, der
+            // Status, der Port; same classes as admin.dlna.label_port and the
+            // livetv/users headers); the padded remote-access labels mirror en
+            // byte-for-byte (S-admin-31c 2026-12).
+            'admin.remote_access.panel_subdomain', 'admin.remote_access.label_subdomain',
+            'admin.remote_access.label_port', 'admin.remote_access.label_hostname',
+            'admin.remote_access.col_hostname', 'admin.remote_access.col_port',
+            'admin.libraries.col_name', 'admin.libraries.col_status',
+            'admin.user_profiles.field_name',
         ],
         'it' => [
             'adminmenu.dashboard', 'adminmenu.backup', 'adminmenu.dlna',
@@ -220,6 +240,12 @@ final class LocaleCatalogsTest extends TestCase
             // '{brand}' pass-through — the product brand rides in as a
             // parameter, never baked prose (S-shell-20 · shell-052).
             'syncplay.modal_title',
+            // 'Hostname'/'Backup' — established invariable Italian loanwords (il
+            // hostname, il backup; same class as adminmenu.backup); the padded
+            // label and the frame title mirror en byte-for-byte (S-admin-31c
+            // 2026-12).
+            'admin.remote_access.label_hostname',
+            'admin.remote_access.col_hostname', 'admin.backup.title',
         ],
         'pt-br' => [
             'adminmenu.plugins', 'adminmenu.logs', 'adminmenu.backup', 'adminmenu.dlna', 'adminmenu.webhooks',
@@ -249,6 +275,10 @@ final class LocaleCatalogsTest extends TestCase
             // '{brand}' pass-through — the product brand rides in as a
             // parameter, never baked prose (S-shell-20 · shell-052).
             'syncplay.modal_title',
+            // 'Status' — the same Portuguese loanword (o status) in the libraries
+            // scan-status table header; mirrors en byte-for-byte (S-admin-31c
+            // 2026-12).
+            'admin.libraries.col_status',
         ],
         'ja' => ['photo_viewer.exif_header', 'player.hint_sleep',
             // 'SyncPlay:' — product brand prefix carried verbatim into the

@@ -68,7 +68,8 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
     use TranslatesAuthErrors;
     use HostsConfirmGate;
 
-    private const LOAD_FAILED = 'Could not load the backups.';
+    // [review phlix-console-admin-005] the load failure routes through Lang::t at the
+    // call site — a const would freeze the English sentence at class-load time.
     private const HINT = 'c  create      x  delete      R  restore      s  upload-S3      e  schedule      r  refresh      q/Esc  back';
     private const LABEL_HINT = '⏎  create      Esc  cancel';
     private const SCHEDULE_HINT = '⏎  save      Esc  cancel';
@@ -130,7 +131,7 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
             ),
         )->then(
             static fn (Msg $msg): Msg => $msg,
-            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminBackupFailedMsg(self::LOAD_FAILED)),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminBackupFailedMsg(Lang::t('admin.backup.load_failed'))),
         ));
     }
 
@@ -147,7 +148,8 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
             static fn (string $message): Msg => new AdminBackupActionDoneMsg($message === '' ? $fallback : $message),
             static fn (\Throwable $e): Msg => self::expiredOr(
                 $e,
-                new AdminBackupActionFailedMsg(ExceptionSentences::sentence($e, 'admin-backup-screen'))),
+                new AdminBackupActionFailedMsg(ExceptionSentences::sentence($e, 'admin-backup-screen'))
+            ),
         ));
     }
 
@@ -201,13 +203,13 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
     public function view(): string
     {
         if ($this->labelForm !== null) {
-            return Chrome::frame('Admin · Backup · Create', $this->labelBody($this->labelForm), self::LABEL_HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+            return Chrome::frame(Lang::t('admin.backup.title_create'), $this->labelBody($this->labelForm), self::LABEL_HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
         if ($this->scheduleForm !== null) {
-            return Chrome::frame('Admin · Backup · Schedule', $this->scheduleBody($this->scheduleForm), self::SCHEDULE_HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+            return Chrome::frame(Lang::t('admin.backup.title_schedule'), $this->scheduleBody($this->scheduleForm), self::SCHEDULE_HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
-        return Chrome::frame('Admin · Backup', $this->body(), self::HINT . Table::positionIndicator(count($this->backups), $this->selected), $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame(Lang::t('admin.backup.title'), $this->body(), self::HINT . Table::positionIndicator(count($this->backups), $this->selected), $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     // ---- input ---------------------------------------------------------
@@ -298,7 +300,7 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
 
             return [$this->closeLabel()->working(), $this->actionCmd(
                 fn (): PromiseInterface => $this->admin->createBackup($label === '' ? null : $label),
-                'Backup created',
+                Lang::t('admin.backup.toast_created'),
             )];
         }
 
@@ -309,8 +311,8 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
     {
         return Form::new(
             Input::new('label')
-                ->withTitle('Backup label (optional)')
-                ->withPlaceholder('e.g. pre-upgrade'),
+                ->withTitle(Lang::t('admin.backup.field_label_title'))
+                ->withPlaceholder(Lang::t('admin.backup.field_label_placeholder')),
         );
     }
 
@@ -345,7 +347,8 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
                 static fn (BackupSchedule $schedule): Msg => new AdminBackupScheduleUpdatedMsg($schedule),
                 static fn (\Throwable $e): Msg => self::expiredOr(
                     $e,
-                    new AdminBackupActionFailedMsg(ExceptionSentences::sentence($e, 'admin-backup-screen'))),
+                    new AdminBackupActionFailedMsg(ExceptionSentences::sentence($e, 'admin-backup-screen'))
+                ),
             ))];
         }
 
@@ -361,15 +364,15 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
 
         return Form::new(
             Input::new('interval')
-                ->withTitle('Auto-backup interval (days)')
+                ->withTitle(Lang::t('admin.backup.field_interval_title'))
                 ->withPlaceholder('7')
                 ->withValue($interval)
-                ->validation(static fn (string $v): bool => self::isPositiveInt($v), 'Enter a whole number greater than 0.'),
+                ->validation(static fn (string $v): bool => self::isPositiveInt($v), Lang::t('admin.backup.err_positive_int')),
             Input::new('retention')
-                ->withTitle('Backups to retain')
+                ->withTitle(Lang::t('admin.backup.field_retention_title'))
                 ->withPlaceholder('5')
                 ->withValue($retention)
-                ->validation(static fn (string $v): bool => self::isPositiveInt($v), 'Enter a whole number greater than 0.'),
+                ->validation(static fn (string $v): bool => self::isPositiveInt($v), Lang::t('admin.backup.err_positive_int')),
         );
     }
 
@@ -391,9 +394,9 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
 
         $id = $backup->id;
         [$mutation, $fallback] = match ($gate->label) {
-            self::ACTION_DELETE => [fn (): PromiseInterface => $this->admin->deleteBackup($id), 'Backup deleted'],
-            self::ACTION_RESTORE => [fn (): PromiseInterface => $this->admin->restoreBackup($id), 'Backup restored'],
-            default => [fn (): PromiseInterface => $this->admin->uploadBackupToS3($id), 'Backup uploaded to S3'],
+            self::ACTION_DELETE => [fn (): PromiseInterface => $this->admin->deleteBackup($id), Lang::t('admin.backup.toast_deleted')],
+            self::ACTION_RESTORE => [fn (): PromiseInterface => $this->admin->restoreBackup($id), Lang::t('admin.backup.toast_restored')],
+            default => [fn (): PromiseInterface => $this->admin->uploadBackupToS3($id), Lang::t('admin.backup.toast_uploaded_s3')],
         };
 
         return [$this->working(), $this->actionCmd($mutation, $fallback)];
@@ -412,7 +415,7 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
         $next = $this->idle();
         $next->schedule = $msg->schedule;
 
-        return [$next, Cmd::send(ShowToastMsg::success('Schedule updated'))];
+        return [$next, Cmd::send(ShowToastMsg::success(Lang::t('admin.backup.toast_schedule_updated')))];
     }
 
     /** @return array{self, ?\Closure} */
@@ -480,15 +483,15 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
         // an unknown verb is a programming error and fails loud now, not at render.
         $name = $backup->displayLabel();
         $gate = match ($action) {
-            self::ACTION_DELETE => ConfirmGate::yesNo($action, "Delete '{$name}'? The backup file is deleted for good.", $backup),
+            self::ACTION_DELETE => ConfirmGate::yesNo($action, Lang::t('admin.backup.confirm_delete', ['name' => $name]), $backup),
             self::ACTION_RESTORE => ConfirmGate::typedAutoFire(
                 $action,
-                "Restore '{$name}'? This OVERWRITES current data.",
+                Lang::t('admin.backup.confirm_restore', ['name' => $name]),
                 $backup,
                 self::RESTORE_WORD,
                 codepointBudget: mb_strlen(self::RESTORE_WORD, 'UTF-8'),
             ),
-            self::ACTION_UPLOAD_S3 => ConfirmGate::yesNo($action, "Upload '{$name}' to S3? A copy goes to the configured bucket.", $backup),
+            self::ACTION_UPLOAD_S3 => ConfirmGate::yesNo($action, Lang::t('admin.backup.confirm_upload_s3', ['name' => $name]), $backup),
             default => throw new \LogicException("AdminBackupScreen: no gate for action '{$action}'"),
         };
 
@@ -565,13 +568,13 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
     private function body(): string
     {
         if (!$this->loaded && $this->error === null) {
-            return "\n" . $this->scheduleLine() . "\n\n  Loading backups…";
+            return "\n" . $this->scheduleLine() . "\n\n  " . Lang::t('admin.backup.loading');
         }
         if ($this->error !== null) {
-            return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  Press r to retry.";
+            return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  " . Lang::t('admin.chrome.retry_hint');
         }
         if ($this->backups === []) {
-            return "\n" . $this->scheduleLine() . "\n\n  No backups yet.\n\n" . $this->statusLine();
+            return "\n" . $this->scheduleLine() . "\n\n  " . Lang::t('admin.backup.empty') . "\n\n" . $this->statusLine();
         }
 
         $rows = [];
@@ -585,9 +588,9 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
         }
 
         $table = Table::render([
-            ['title' => 'Label / ID', 'width' => 0],
-            ['title' => 'Created', 'width' => 20],
-            ['title' => 'Size', 'width' => 12, 'align' => 'right'],
+            ['title' => Lang::t('admin.backup.col_label'), 'width' => 0],
+            ['title' => Lang::t('admin.backup.col_created'), 'width' => 20],
+            ['title' => Lang::t('admin.backup.col_size'), 'width' => 12, 'align' => 'right'],
             ['title' => 'S3', 'width' => 4, 'align' => 'right'],
         ], $rows, $this->selected, $this->cols - 4, $this->viewportRows());
 
@@ -599,12 +602,16 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
     {
         $schedule = $this->schedule;
         if ($schedule === null) {
-            return '  Schedule: —';
+            return Lang::t('admin.backup.schedule_none');
         }
 
-        $next = $schedule->nextScheduledBackup ?? 'not scheduled';
+        $next = $schedule->nextScheduledBackup ?? Lang::t('admin.backup.next_not_scheduled');
 
-        return "  Auto-backup every {$schedule->autoBackupIntervalDays} days, keep {$schedule->retentionCount}  ·  next: {$next}";
+        return Lang::t('admin.backup.schedule_line', [
+            'interval' => $schedule->autoBackupIntervalDays,
+            'retention' => $schedule->retentionCount,
+            'next' => $next,
+        ]);
     }
 
     /**
@@ -618,22 +625,22 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
             return '  ' . $pending->prompt();
         }
         if ($this->busy) {
-            return '  Working…';
+            return '  ' . Lang::t('admin.chrome.working');
         }
 
-        return '  select a backup and press an action key, or c to create one.';
+        return Lang::t('admin.backup.hint_status');
     }
 
     private function labelBody(Form $form): string
     {
-        $lines = ['Create a backup. A label is optional.', ''];
+        $lines = [Lang::t('admin.backup.label_intro'), ''];
 
         return implode("\n", $lines) . $form->view();
     }
 
     private function scheduleBody(Form $form): string
     {
-        $lines = ['Edit the automatic-backup schedule. Both values must be whole numbers greater than 0.', ''];
+        $lines = [Lang::t('admin.backup.schedule_intro'), ''];
 
         return implode("\n", $lines) . $form->view();
     }
@@ -681,7 +688,7 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
 
     public function crumbLabel(): string
     {
-        return 'Backup';
+        return Lang::t('adminmenu.backup');
     }
 
     public function withCrumbs(array $trail): static

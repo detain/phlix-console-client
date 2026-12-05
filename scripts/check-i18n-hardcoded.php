@@ -124,14 +124,18 @@ $files = [
  */
 $adminFiles = [
     'src/Screen/AdminAuthProvidersScreen.php',
+    'src/Screen/AdminBackupScreen.php',
     'src/Screen/AdminDashboardScreen.php',
     'src/Screen/AdminDlnaScreen.php',
     'src/Screen/AdminFilesystemScreen.php',
+    'src/Screen/AdminLibrariesScreen.php',
     'src/Screen/AdminLiveTvScreen.php',
     'src/Screen/AdminMenuScreen.php',
     'src/Screen/AdminMetricsScreen.php',
     'src/Screen/AdminPluginUpdateScreen.php',
+    'src/Screen/AdminRemoteAccessScreen.php',
     'src/Screen/AdminServerRestartScreen.php',
+    'src/Screen/AdminUserProfilesScreen.php',
     'src/Screen/AdminUsersScreen.php',
 ];
 
@@ -241,6 +245,13 @@ $ratchetKeeps = [
         'AdminAuthProvidersScreen: a y/n gate never types' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
         'AdminAuthProvidersScreen: a disable gate must carry a string name payload.' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
     ],
+    'AdminBackupScreen.php' => [
+        'c  create      x  delete      R  restore      s  upload-S3      e  schedule      r  refresh      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        '⏎  create      Esc  cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        '⏎  save      Esc  cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        'AdminBackupScreen: a backup gate must carry a Backup payload.' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
+        'AdminBackupScreen: no gate for action \'' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
+    ],
     'AdminDashboardScreen.php' => [
         'r  refresh      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
     ],
@@ -252,6 +263,16 @@ $ratchetKeeps = [
     ],
     'AdminFilesystemScreen.php' => [
         '↑↓  select      ⏎  enter dir      ←  parent      r  refresh      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+    ],
+    'AdminLibrariesScreen.php' => [
+        'c  create      u  update      d  delete      p  prune      M  clear-metadata      A  clear-artwork      D  delete-all      s  scan      R  rescan      m  match      h  history      r  refresh      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        '↑/↓  scroll      r  refresh      h/Esc  close' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        '↑↓  type      ⏎  next field      Esc  cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        '↑↓  type      ⏎  update      Esc  cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        '  ↑↓ navigate   Enter next/submit   Esc cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        'AdminLibrariesScreen: a confirm gate must carry a Library payload.' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
+        'AdminLibrariesScreen: no rail for gate label \'' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
+        'AdminLibrariesScreen: no prompt for action \'' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
     ],
     'AdminLiveTvScreen.php' => [
         'Tab/←→  section      ↑↓  select      action keys below      r  refresh      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
@@ -275,8 +296,30 @@ $ratchetKeeps = [
     'AdminPluginUpdateScreen.php' => [
         'a  toggle auto-update   c  set channel   u  apply updates   r  refresh   Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
     ],
+    'AdminRemoteAccessScreen.php' => [
+        '↑/↓  scroll      r  refresh      c/Esc  close' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        'r  refresh      Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        'y  confirm      n  cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        '      ↑↓  panel      r  refresh      Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        'u  unenroll' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        'p  pair' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        'x  release' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        'c  claim' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        'e  enable      d  disable      p  ping' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        'e  enable      d  disable      c  candidates' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        'AdminRemoteAccessScreen: a y/n gate never types' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
+    ],
     'AdminServerRestartScreen.php' => [
         'r  restart server      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+    ],
+    'AdminUserProfilesScreen.php' => [
+        'c  create      E  edit      x  delete      p  set-PIN      k  clear-PIN      r  refresh      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        'Tab/↑↓  field      ⏎  save      Esc  cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        '⏎  save      Esc  cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        'AdminUserProfilesScreen: a y/n gate never types' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
+        'AdminUserProfilesScreen: a confirm gate must carry a Profile payload.' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
+        'AdminUserProfilesScreen: no fire for gate label \'' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
+        'AdminUserProfilesScreen: no prompt for action \'' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
     ],
     'AdminUsersScreen.php' => [
         'c  create      E  edit      P  profiles      f  filter      a  approve      d  disable      x  delete      j  reject      m  admin      p  reset-pw      r  refresh      Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',

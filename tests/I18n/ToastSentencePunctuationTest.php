@@ -130,8 +130,12 @@ final class ToastSentencePunctuationTest extends TestCase
             // admin.users.updated) — pinned on en.php below; the screen keeps
             // only its 'Done' mention (the toast is now the catalog sentence).
             'src/Screen/AdminUsersScreen.php' => ['Done'],
-            'src/Screen/AdminLibrariesScreen.php' => ['Library job queued'],
-            'src/Screen/AdminUserProfilesScreen.php' => ['Done'],
+            // [S-admin-31c, 2026-12] the libraries ack ('admin.libraries.
+            // job_queued') and the profiles toasts ('admin.user_profiles.
+            // toast_done'/'toast_created'/'toast_updated'/'toast_deleted'/
+            // 'toast_pin_cleared'/'toast_pin_updated') moved into the catalog
+            // with the admin i18n chain — period-less law pinned on en.php
+            // below, where the values now live.
             // [S-screens-23] the parental success fallback moved into the
             // catalog ('parental.done'); pin the period-less word on its
             // new carrier instead of the (now Lang::t-wrapped) screen.
@@ -155,7 +159,16 @@ final class ToastSentencePunctuationTest extends TestCase
                 'Tuners rescanned', 'Tuner disabled', 'Tuner enabled', 'Channel disabled',
                 'Channel enabled', 'Tuner deleted', 'Recording deleted', 'Series rule deleted',
                 'Series rule created', 'Recording scheduled', 'Series rule updated',
-                'Tuner renamed', 'Channel renamed'],
+                'Tuner renamed', 'Channel renamed',
+                // [S-admin-31c, 2026-12] the libraries job ack and the
+                // profiles/backup success toasts entered the catalog with the
+                // admin i18n chain (admin.libraries.job_queued, the
+                // admin.user_profiles.toast_* family, and the admin.backup.*
+                // acks) — period-less law carried on their catalog values.
+                'Library job queued', 'Profile created', 'Profile updated',
+                'Profile deleted', 'PIN cleared', 'PIN updated',
+                'Backup created', 'Backup deleted', 'Backup restored',
+                'Backup uploaded to S3', 'Schedule updated'],
         ];
         foreach ($pins as $relative => $sentences) {
             $source = (string) file_get_contents(__DIR__ . '/../../' . $relative);

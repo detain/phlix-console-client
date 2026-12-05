@@ -68,7 +68,8 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
     use HostsConfirmGate;
     use GateBusyStates;
 
-    private const LOAD_FAILED = 'Could not load the profiles.';
+    // [review phlix-console-admin-005] the load failure routes through Lang::t at the
+    // call site — a const would freeze the English sentence at class-load time.
     private const HINT = 'c  create      E  edit      x  delete      p  set-PIN      k  clear-PIN      r  refresh      q/Esc  back';
     private const FORM_HINT = 'Tab/↑↓  field      ⏎  save      Esc  cancel';
     private const PIN_HINT = '⏎  save      Esc  cancel';
@@ -128,7 +129,7 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
         return Cmd::promise(fn () => $this->admin->userProfiles($this->userId)->then(
             /** @param list<Profile> $profiles */
             static fn (array $profiles): Msg => new AdminProfilesLoadedMsg($profiles),
-            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminProfilesFailedMsg(self::LOAD_FAILED)),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminProfilesFailedMsg(Lang::t('admin.user_profiles.load_failed'))),
         ));
     }
 
@@ -146,7 +147,8 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
             static fn (string $message): Msg => new AdminProfileActionDoneMsg($message === '' ? $fallback : $message),
             static fn (\Throwable $e): Msg => self::expiredOr(
                 $e,
-                new AdminProfileActionFailedMsg(ExceptionSentences::sentence($e, 'admin-user-profiles-screen'))),
+                new AdminProfileActionFailedMsg(ExceptionSentences::sentence($e, 'admin-user-profiles-screen'))
+            ),
         ));
     }
 
@@ -197,15 +199,17 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
     public function view(): string
     {
         if ($this->form !== null) {
-            $title = $this->editing !== null ? 'Admin · Profiles · Edit' : 'Admin · Profiles · Create';
+            $title = $this->editing !== null
+                ? Lang::t('admin.user_profiles.title_edit')
+                : Lang::t('admin.user_profiles.title_create');
 
             return Chrome::frame($title, $this->formBody($this->form), self::FORM_HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
         if ($this->pinForm !== null && $this->pinProfile !== null) {
-            return Chrome::frame('Admin · Profiles · PIN', $this->pinBody($this->pinForm, $this->pinProfile), self::PIN_HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+            return Chrome::frame(Lang::t('admin.user_profiles.title_pin'), $this->pinBody($this->pinForm, $this->pinProfile), self::PIN_HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
-        return Chrome::frame('Admin · Profiles', $this->body(), self::HINT . Table::positionIndicator(count($this->profiles), $this->selected), $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame(Lang::t('admin.user_profiles.title'), $this->body(), self::HINT . Table::positionIndicator(count($this->profiles), $this->selected), $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     // ---- input ---------------------------------------------------------
@@ -288,8 +292,8 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
         }
 
         return match ($gate->label) {
-            self::ACTION_DELETE => [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->deleteProfile($profile->id), 'Profile deleted')],
-            self::ACTION_CLEAR_PIN => [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->clearProfilePin($profile->id), 'PIN cleared')],
+            self::ACTION_DELETE => [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->deleteProfile($profile->id), Lang::t('admin.user_profiles.toast_deleted'))],
+            self::ACTION_CLEAR_PIN => [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->clearProfilePin($profile->id), Lang::t('admin.user_profiles.toast_pin_cleared'))],
             default => throw new \LogicException("AdminUserProfilesScreen: no fire for gate label '{$gate->label}'."),
         };
     }
@@ -341,7 +345,7 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
 
         return [$this->closeForm()->working(), $this->actionCmd(
             fn (): PromiseInterface => $this->admin->createProfile($this->userId, $name, $rating),
-            'Profile created',
+            Lang::t('admin.user_profiles.toast_created'),
         )];
     }
 
@@ -368,7 +372,7 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
 
         return [$this->closeForm()->working(), $this->actionCmd(
             fn (): PromiseInterface => $this->admin->updateProfile($profile->id, $newName, $newRating),
-            'Profile updated',
+            Lang::t('admin.user_profiles.toast_updated'),
         )];
     }
 
@@ -377,8 +381,8 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
     {
         return Form::new(
             Input::new('name')
-                ->withTitle('Name')
-                ->withPlaceholder('Kids'),
+                ->withTitle(Lang::t('admin.user_profiles.field_name'))
+                ->withPlaceholder(Lang::t('admin.user_profiles.field_name_placeholder')),
             self::ratingSelect(Profile::DEFAULT_RATING_INDEX),
         );
     }
@@ -391,7 +395,7 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
     {
         return Form::new(
             Input::new('name')
-                ->withTitle('Name')
+                ->withTitle(Lang::t('admin.user_profiles.field_name'))
                 ->withValue($profile->name),
             self::ratingSelect($profile->ratingIndex()),
         );
@@ -401,7 +405,7 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
     private static function ratingSelect(int $index): Select
     {
         return Select::new('rating')
-            ->withTitle('Content rating')
+            ->withTitle(Lang::t('admin.user_profiles.field_rating_title'))
             ->withOptions(...Profile::RATINGS)
             ->withSelectedIndex($index);
     }
@@ -422,7 +426,7 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
     {
         $length = mb_strlen($name);
         if ($length < 1 || $length > self::MAX_NAME) {
-            return 'Name must be 1–' . self::MAX_NAME . ' characters.';
+            return Lang::t('admin.user_profiles.err_name_length', ['max' => self::MAX_NAME]);
         }
 
         return null;
@@ -465,14 +469,14 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
             $fresh = self::buildPinForm();
 
             return [$this->withPinForm($fresh, $profile), Cmd::batch(
-                Cmd::send(ShowToastMsg::error('PIN must be 4 or 6 digits.')),
+                Cmd::send(ShowToastMsg::error(Lang::t('admin.user_profiles.err_pin'))),
                 $fresh->init(),
             )];
         }
 
         return [$this->closePin()->working(), $this->actionCmd(
             fn (): PromiseInterface => $this->admin->setProfilePin($profile->id, $pin),
-            'PIN updated',
+            Lang::t('admin.user_profiles.toast_pin_updated'),
         )];
     }
 
@@ -480,7 +484,7 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
     {
         return Form::new(
             Input::new('pin')
-                ->withTitle('PIN (4 or 6 digits)')
+                ->withTitle(Lang::t('admin.user_profiles.field_pin_title'))
                 ->withPassword(),
         );
     }
@@ -496,7 +500,7 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
     /** @return array{self, ?\Closure} */
     private function onActionDone(AdminProfileActionDoneMsg $msg): array
     {
-        $toast = ShowToastMsg::success($msg->message === '' ? 'Done' : $msg->message);
+        $toast = ShowToastMsg::success($msg->message === '' ? Lang::t('admin.user_profiles.toast_done') : $msg->message);
 
         return [$this->working(), Cmd::batch(Cmd::send($toast), $this->fetchCmd())];
     }
@@ -546,7 +550,7 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
     private function reopenCreate(string $name, int $rating, string $error): self
     {
         $form = Form::new(
-            Input::new('name')->withTitle('Name')->withValue($name),
+            Input::new('name')->withTitle(Lang::t('admin.user_profiles.field_name'))->withValue($name),
             self::ratingSelect($rating),
         );
         $next = $this->withForm($form, null);
@@ -559,7 +563,7 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
     private function reopenEdit(Profile $profile, string $name, int $rating, string $error): self
     {
         $form = Form::new(
-            Input::new('name')->withTitle('Name')->withValue($name),
+            Input::new('name')->withTitle(Lang::t('admin.user_profiles.field_name'))->withValue($name),
             self::ratingSelect($rating),
         );
         $next = $this->withForm($form, $profile);
@@ -627,13 +631,13 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
     private function body(): string
     {
         if (!$this->loaded && $this->error === null) {
-            return "\n  Loading profiles…";
+            return "\n  " . Lang::t('admin.user_profiles.loading');
         }
         if ($this->error !== null) {
-            return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  Press r to retry.";
+            return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  " . Lang::t('admin.chrome.retry_hint');
         }
         if ($this->profiles === []) {
-            return "\n" . $this->headerLine() . "\n\n  No profiles yet.\n\n" . $this->statusLine();
+            return "\n" . $this->headerLine() . "\n\n  " . Lang::t('admin.user_profiles.empty') . "\n\n" . $this->statusLine();
         }
 
         $rows = [];
@@ -647,9 +651,9 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
         }
 
         $table = Table::render([
-            ['title' => 'Name', 'width' => 0],
-            ['title' => 'Rating', 'width' => 10],
-            ['title' => 'Active', 'width' => 8],
+            ['title' => Lang::t('admin.user_profiles.field_name'), 'width' => 0],
+            ['title' => Lang::t('admin.user_profiles.col_rating'), 'width' => 10],
+            ['title' => Lang::t('admin.user_profiles.col_active'), 'width' => 8],
             ['title' => 'PIN-admin', 'width' => 10],
         ], $rows, $this->selected, $this->cols - 4, $this->viewportRows());
 
@@ -659,14 +663,16 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
     /** The header: the owning user and the profile count. */
     private function headerLine(): string
     {
-        return "  User: {$this->userLabel}   ({$this->countLabel()})";
+        return Lang::t('admin.user_profiles.header_line', ['user' => $this->userLabel, 'count' => $this->countLabel()]);
     }
 
     private function countLabel(): string
     {
         $count = count($this->profiles);
 
-        return $count === 1 ? '1 profile' : "{$count} profiles";
+        return $count === 1
+            ? Lang::t('admin.user_profiles.count_one')
+            : Lang::t('admin.user_profiles.count_many', ['count' => $count]);
     }
 
     /**
@@ -679,10 +685,10 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
             return '  ' . $this->pending->prompt();
         }
         if ($this->busy) {
-            return '  Working…';
+            return '  ' . Lang::t('admin.chrome.working');
         }
 
-        return '  select a profile and press an action key.';
+        return Lang::t('admin.user_profiles.hint_status');
     }
 
     /**
@@ -691,13 +697,13 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
      */
     private function confirmQuestion(string $action, Profile $profile): string
     {
-        $name = $profile->name === '' ? 'this profile' : "'{$profile->name}'";
+        $name = $profile->name === '' ? Lang::t('admin.user_profiles.this_profile') : "'{$profile->name}'";
 
         // Each arm names verb + object + consequence [review phlix-console-admin-020];
         // an unknown action fails loud instead of borrowing the PIN sentence.
         return match ($action) {
-            self::ACTION_DELETE => "Delete {$name}? Its watch history and restrictions are deleted too.",
-            self::ACTION_CLEAR_PIN => "Clear the PIN for {$name}? The profile opens without a PIN until a new one is set.",
+            self::ACTION_DELETE => Lang::t('admin.user_profiles.confirm_delete', ['name' => $name]),
+            self::ACTION_CLEAR_PIN => Lang::t('admin.user_profiles.confirm_clear_pin', ['name' => $name]),
             default => throw new \LogicException("AdminUserProfilesScreen: no prompt for action '{$action}'"),
         };
     }
@@ -705,8 +711,8 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
     private function formBody(Form $form): string
     {
         $intro = $this->editing !== null
-            ? "Edit '{$this->editing->name}'."
-            : "Create a profile for {$this->userLabel}.";
+            ? Lang::t('admin.user_profiles.form_intro_edit', ['name' => $this->editing->name])
+            : Lang::t('admin.user_profiles.form_intro_create', ['user' => $this->userLabel]);
         $lines = [$intro];
         if ($this->formError !== null) {
             $lines[] = '! ' . $this->formError;
@@ -718,10 +724,10 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
 
     private function pinBody(Form $form, Profile $profile): string
     {
-        $name = $profile->name === '' ? 'this profile' : "'{$profile->name}'";
+        $name = $profile->name === '' ? Lang::t('admin.user_profiles.this_profile') : "'{$profile->name}'";
         $lines = [
-            "Set the admin PIN for {$name}.",
-            'Enter 4 or 6 digits. Use k on the list to clear it instead.',
+            Lang::t('admin.user_profiles.pin_intro', ['name' => $name]),
+            Lang::t('admin.user_profiles.pin_note'),
             '',
         ];
 
@@ -745,7 +751,7 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
 
     public function crumbLabel(): string
     {
-        return 'Profiles';
+        return Lang::t('admin.user_profiles.crumb');
     }
 
     public function withCrumbs(array $trail): static
