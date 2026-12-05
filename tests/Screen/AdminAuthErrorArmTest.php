@@ -36,6 +36,7 @@ namespace Phlix\Console\Tests\Screen;
 use Phlix\Console\Api\Admin\AdminClient;
 use Phlix\Console\Api\Admin\AdminLibrariesClient;
 use Phlix\Console\Api\Admin\AdminPluginsClient;
+use Phlix\Console\Api\Admin\AdminTranscodingClient;
 use Phlix\Console\Api\Admin\AdminMetricsClient;
 use Phlix\Console\Api\Admin\AdminWatchHistoryClient;
 use Phlix\Console\Api\ApiClient;
@@ -87,6 +88,14 @@ final class AdminAuthErrorArmTest extends TestCase
         $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
 
         return new AdminPluginsClient($api);
+    }
+
+    private function transcodingWithNoRefresh(FakeTransport $transport): AdminTranscodingClient
+    {
+        $api = new ApiClient('https://srv', $transport);
+        $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
+
+        return new AdminTranscodingClient($api);
     }
 
     private function librariesWithNoRefresh(FakeTransport $transport): AdminLibrariesClient
@@ -184,7 +193,7 @@ final class AdminAuthErrorArmTest extends TestCase
         $transport = (new FakeTransport())
             ->json(401, [])   // GET /transcoding/accelerators
             ->json(401, []);  // GET /transcoding/tone-mapping
-        $screen = new AdminTranscodingScreen($this->adminWithNoRefresh($transport), 120, 40);
+        $screen = new AdminTranscodingScreen($this->transcodingWithNoRefresh($transport), 120, 40);
 
         $msg = $this->runCmd($screen->init());
 

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminParentalClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\Admin\Parental\AccessSchedule;
 use Phlix\Console\Api\Dto\Admin\Parental\ProfileStreamLimit;
@@ -37,7 +37,7 @@ final class ParentalControlsScreenTest extends TestCase
         $api = new ApiClient('https://srv', $transport);
         $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
 
-        return new ParentalControlsScreen(new AdminClient($api), self::PROFILE_ID, self::PROFILE_NAME, cols: 120, rows: 40);
+        return new ParentalControlsScreen(new AdminParentalClient($api), self::PROFILE_ID, self::PROFILE_NAME, cols: 120, rows: 40);
     }
 
     private function runCmd(?\Closure $cmd): ?Msg
@@ -637,12 +637,12 @@ final class ParentalControlsScreenTest extends TestCase
      * a 401 rejects as an AuthError after exactly one request — the arms
      * translate that to session expiry instead of the friendly failure copy.
      */
-    private function adminNoRefresh(FakeTransport $transport): AdminClient
+    private function adminNoRefresh(FakeTransport $transport): AdminParentalClient
     {
         $api = new ApiClient('https://srv', $transport);
         $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
 
-        return new AdminClient($api);
+        return new AdminParentalClient($api);
     }
 
     private function parentalWithNoRefresh(FakeTransport $transport): ParentalControlsScreen

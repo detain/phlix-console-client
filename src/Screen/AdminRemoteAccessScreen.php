@@ -9,7 +9,8 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminHubClient;
+use Phlix\Console\Api\Admin\AdminRemoteAccessClient;
 use Phlix\Console\Api\ApiError;
 use Phlix\Console\Api\Dto\Admin\PortForwardCandidate;
 use Phlix\Console\Api\Dto\Admin\RemoteAccessStatus;
@@ -40,7 +41,7 @@ use SugarCraft\Core\SubscriptionCapable;
 /**
  * The admin remote-access surface: four stacked, individually-selectable status
  * panels — Hub pairing, managed Subdomain, Relay tunnel, and Port forwarding —
- * each fetched together (via {@see AdminClient::remoteStatus()}) on init.
+ * each fetched together (via {@see AdminRemoteAccessClient::remoteStatus()}) on init.
  *
  * ↑/↓ moves the selection between the four panels (clamped); the selected panel
  * is accented and its available actions appear in the hint. Action keys are
@@ -63,7 +64,7 @@ use SugarCraft\Core\SubscriptionCapable;
  * After any successful action the confirmation is toasted and ALL four statuses
  * are refetched (no live poll — statuses are point-in-time). A failure toasts the
  * friendly server `message` (the failure bodies use `message`, not `error`; the
- * {@see AdminClient} re-surfaces it) and leaves the statuses unchanged. An auth
+ * {@see AdminRemoteAccessClient} re-surfaces it) and leaves the statuses unchanged. An auth
  * failure surfaces a session expiry. `r` refreshes.
  *
  * A pairing poll that succeeds from a cancelled attempt still refetches the statuses, but
@@ -146,7 +147,8 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     private array $crumbs = [];
 
     public function __construct(
-        private readonly AdminClient $admin,
+        private readonly AdminRemoteAccessClient $admin,
+        private readonly AdminHubClient $hub,
         private int $cols = 80,
         private int $rows = 24,
     ) {
@@ -424,7 +426,7 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     private function fire(ConfirmGate $gate): array
     {
         $mutation = $gate->label === 'unenroll'
-            ? fn (): PromiseInterface => $this->admin->hubUnenroll()
+            ? fn (): PromiseInterface => $this->hub->hubUnenroll()
             : fn (): PromiseInterface => $this->admin->subdomainRelease();
 
         return [$this->disarmAndWork(), $this->actionCmd($mutation)];
@@ -743,10 +745,10 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
      */
     private function hubPairingRequestCmd(string $hubUrl, int $attempt): \Closure
     {
-        $admin = $this->admin;
+        $hub = $this->hub;
 
-        return Cmd::promise(static function () use ($admin, $hubUrl, $attempt): PromiseInterface {
-            return $admin->hubPair($hubUrl)->then(
+        return Cmd::promise(static function () use ($hub, $hubUrl, $attempt): PromiseInterface {
+            return $hub->hubPair($hubUrl)->then(
                 static fn (array $result): Msg => new HubPairingDoneMsg(
                     $result['claimCode'],
                     $result['claimId'],
@@ -787,20 +789,20 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
      */
     private function hubPairingPollCmd(string $claimId, string $hubUrl, int $attempt): \Closure
     {
-        $admin = $this->admin;
+        $hub = $this->hub;
 
         // Recursive inner that captures the remaining poll count. Terminal outcomes
         // travel as messages only: the screen captured here is a snapshot that a
         // resize may have replaced, and the live screen must not change before the
         // message that closes the wizard is dispatched.
-        $poll = static function (int $remaining) use ($admin, $claimId, $hubUrl, $attempt, &$poll): PromiseInterface {
+        $poll = static function (int $remaining) use ($hub, $claimId, $hubUrl, $attempt, &$poll): PromiseInterface {
             if ($remaining <= 0) {
                 return \React\Promise\Timer\sleep(0)->then(
                     static fn (): Msg => new HubPairingExpiredMsg($attempt, Lang::t('admin.remote_access.pairing_timeout'))
                 );
             }
 
-            return $admin->hubPoll($claimId, $hubUrl)->then(
+            return $hub->hubPoll($claimId, $hubUrl)->then(
                 static function (array $result) use ($hubUrl, $remaining, $poll, $attempt): PromiseInterface {
                     if ($result['paired']) {
                         return \React\Promise\Timer\sleep(0)->then(

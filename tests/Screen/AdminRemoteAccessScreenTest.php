@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminHubClient;
+use Phlix\Console\Api\Admin\AdminRemoteAccessClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\Admin\PortForwardCandidate;
 use Phlix\Console\Msg\AdminPortForwardCandidatesFailedMsg;
@@ -80,7 +81,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
         $api = new ApiClient('https://srv', $transport);
         $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
 
-        return new AdminRemoteAccessScreen(new AdminClient($api), cols: 120, rows: 44);
+        return new AdminRemoteAccessScreen(new AdminRemoteAccessClient($api), new AdminHubClient($api), cols: 120, rows: 44);
     }
 
     private function screenWithNoRefresh(FakeTransport $transport): AdminRemoteAccessScreen
@@ -88,7 +89,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
         $api = new ApiClient('https://srv', $transport);
         $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
 
-        return new AdminRemoteAccessScreen(new AdminClient($api), cols: 120, rows: 44);
+        return new AdminRemoteAccessScreen(new AdminRemoteAccessClient($api), new AdminHubClient($api), cols: 120, rows: 44);
     }
 
     /** Drive init → loaded Msg, then apply it. */

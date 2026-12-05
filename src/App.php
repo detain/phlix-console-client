@@ -14,10 +14,14 @@ use Phlix\Console\Api\Admin\AdminBackupsClient;
 use Phlix\Console\Api\Admin\AdminClient;
 use Phlix\Console\Api\Admin\AdminDashboardClient;
 use Phlix\Console\Api\Admin\AdminDlnaClient;
+use Phlix\Console\Api\Admin\AdminHubClient;
 use Phlix\Console\Api\Admin\AdminLibrariesClient;
 use Phlix\Console\Api\Admin\AdminLiveTvClient;
+use Phlix\Console\Api\Admin\AdminParentalClient;
 use Phlix\Console\Api\Admin\AdminPluginsClient;
+use Phlix\Console\Api\Admin\AdminRemoteAccessClient;
 use Phlix\Console\Api\Admin\AdminServerSettingsClient;
+use Phlix\Console\Api\Admin\AdminTranscodingClient;
 use Phlix\Console\Api\Admin\AdminUserProfilesClient;
 use Phlix\Console\Api\Admin\AdminUsersClient;
 use Phlix\Console\Api\Admin\AdminMetricsClient;
@@ -2963,12 +2967,12 @@ final class App implements Model
             Route::AdminLogs => new AdminLogsScreen(new AdminDashboardClient($this->api), $this->cols, $this->rows),
             Route::AdminBackup => new AdminBackupScreen(new AdminBackupsClient($this->api), $this->cols, $this->rows),
             Route::AdminSettings => new AdminSettingsScreen(new AdminServerSettingsClient($this->api), $this->cols, $this->rows),
-            Route::AdminTranscoding => new AdminTranscodingScreen($client, $this->cols, $this->rows),
+            Route::AdminTranscoding => new AdminTranscodingScreen(new AdminTranscodingClient($this->api), $this->cols, $this->rows),
             Route::AdminLibraries => new AdminLibrariesScreen(new AdminLibrariesClient($this->api), $this->libraries, $this->media, $this->cols, $this->rows),
             Route::AdminDlna => new AdminDlnaScreen(new AdminDlnaClient($this->api), $this->cols, $this->rows),
-            Route::AdminRemote => new AdminRemoteAccessScreen($client, $this->cols, $this->rows),
+            Route::AdminRemote => new AdminRemoteAccessScreen(new AdminRemoteAccessClient($this->api), new AdminHubClient($this->api), $this->cols, $this->rows),
             Route::AdminLiveTv => new AdminLiveTvScreen(new AdminLiveTvClient($this->api), $this->cols, $this->rows),
-            Route::AdminParentalControls => new ParentalControlsScreen($client, '0', '', $this->cols, $this->rows),
+            Route::AdminParentalControls => new ParentalControlsScreen(new AdminParentalClient($this->api), '0', '', $this->cols, $this->rows),
             Route::AdminMetrics => new AdminMetricsScreen(new AdminMetricsClient($this->api), $this->cols, $this->rows),
             Route::AdminWatchHistory => new AdminWatchHistoryScreen(new AdminWatchHistoryClient($this->api), $this->cols, $this->rows),
             Route::AdminWebhooks => new AdminWebhooksScreen(new AdminWebhooksClient($this->api), $this->cols, $this->rows),
@@ -3045,7 +3049,7 @@ final class App implements Model
             return [$this, Cmd::send(ShowToastMsg::warning(Lang::t('admin.gate_refusal')))];
         }
 
-        $screen = new ParentalControlsScreen(new AdminClient($this->api), $profileId, $profileName, $this->cols, $this->rows);
+        $screen = new ParentalControlsScreen(new AdminParentalClient($this->api), $profileId, $profileName, $this->cols, $this->rows);
 
         return [$this->push(Route::AdminParentalControls, $screen), $screen->init()];
     }

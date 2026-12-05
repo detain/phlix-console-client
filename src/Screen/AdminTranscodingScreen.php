@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminTranscodingClient;
 use Phlix\Console\Api\Dto\Admin\ToneMappingSettings;
 use Phlix\Console\Api\Dto\Admin\TranscodingAccelerators;
 use Phlix\Console\I18n\ExceptionSentences;
@@ -66,7 +66,7 @@ final class AdminTranscodingScreen implements Breadcrumbed, Themed
     private ?Form $editForm = null;
 
     public function __construct(
-        private readonly AdminClient $admin,
+        private readonly AdminTranscodingClient $admin,
         private int $cols = 80,
         private int $rows = 24,
     ) {
