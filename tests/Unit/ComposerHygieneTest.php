@@ -52,6 +52,13 @@ use PHPUnit\Framework\TestCase;
  *  - the PHP constraint is CEILINGED (^8.3): the tested family is 8.3/8.4/
  *    8.5 against a dev-master dependency chain whose reproducibility rests
  *    on the lock; an unpinned future major would satisfy a bare '>=8.3'.
+ *  - the estate SyncPlay SSOT rides the PRODUCTION require set and the lock's
+ *    production closure (S-playback-14, finding phlix-console-playback-011):
+ *    src/Api/SyncPlay types every wire frame through
+ *    Phlix\Shared\Relay\SyncPlayDialect, and CI installs `--no-dev`, so a
+ *    dev-only or absent shared entry breaks the shipped client — and dropping
+ *    the dependency entirely re-invites the local constant transcription
+ *    that step deleted.
  *  - every CI job that runs `composer install` declares the extensions the
  *    require set now enforces — a missing ext fails the install, not the
  *    runtime.
@@ -176,6 +183,37 @@ final class ComposerHygieneTest extends TestCase
                 );
             }
         }
+    }
+
+    public static function testTheSyncPlaySsotRidesTheProductionRequireSet(): void
+    {
+        $require = self::composerJson()['require'] ?? null;
+        self::assertIsArray($require);
+
+        $constraint = $require['detain/phlix-shared'] ?? null;
+        self::assertIsString(
+            $constraint,
+            'the SyncPlay wire vocabulary is the estate SSOT Phlix\Shared\Relay\SyncPlayDialect and '
+            . 'src/Api/SyncPlay imports it on the live send/dispatch path (S-playback-14): the package '
+            . 'must stay in the production require set — removing it re-invites the console-local '
+            . 'Messages transcription the step deleted (finding phlix-console-playback-011)'
+        );
+        self::assertMatchesRegularExpression(
+            '/^\^\d/',
+            $constraint,
+            'a caret range keeps the SSOT on the estate update channel — one composer update carries a '
+            . 'server-side type rename into this consumer instead of surfacing it as a runtime mismatch'
+        );
+
+        // The import binds at runtime, so the lock must agree with the claim:
+        // shared belongs in the production closure, not packages-dev — CI runs
+        // `composer install --no-dev`, where a dev-only entry fatalities on boot.
+        $prodNames = array_map(static fn (array $package): string => (string) $package['name'], self::composerLock()['packages']);
+        self::assertContains(
+            'detain/phlix-shared',
+            $prodNames,
+            'shared present in the lock\'s dev closure only would pass local runs and break every --no-dev install'
+        );
     }
 
     /**
