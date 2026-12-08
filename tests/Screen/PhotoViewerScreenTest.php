@@ -809,12 +809,6 @@ final class PhotoViewerScreenTest extends TestCase
         return null;
     }
 
-    /**
-     * @template T of Msg
-     * @param list<Msg> $msgs
-     * @param class-string<T> $class
-     * @return T|null
-     */
     // ---- image-layer release (screens-015) ------------------------------
 
     public function testPhotoChangeReleasesTheRetiredPlacement(): void
@@ -873,6 +867,12 @@ final class PhotoViewerScreenTest extends TestCase
         self::assertSame([], $loader->imageLayer(), 'the displayed placement was released on leave');
     }
 
+    /**
+     * @template T of Msg
+     * @param list<Msg> $msgs
+     * @param class-string<T> $class
+     * @return T|null
+     */
     private function firstOf(array $msgs, string $class): ?Msg
     {
         foreach ($msgs as $msg) {

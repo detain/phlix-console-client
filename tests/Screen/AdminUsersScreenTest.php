@@ -276,6 +276,7 @@ final class AdminUsersScreenTest extends TestCase
         [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'x'));
         [, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'y'));
         $done = $this->runCmd($cmd);
+        self::assertInstanceOf(AdminUserActionDoneMsg::class, $done);
         // [review phlix-console-admin-030] each action keeps its own substance.
         self::assertSame('User deleted', $done->message);
     }
