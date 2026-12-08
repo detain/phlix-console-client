@@ -844,7 +844,7 @@ return [
     'syncplay.ctx_join_failed' => 'Synchronisierter Gruppe konnte nicht beigetreten werden',
     'syncplay.ctx_reconnect_failed' => 'SyncPlay-Reconnect-Versuch fehlgeschlagen',
     'syncplay.default_group_name' => 'Synchronisierte Gruppe',
-    'syncplay.you' => 'Sie',
+    'syncplay.you' => 'Du',
     'syncplay.anonymous' => 'Anonym',
     'syncplay.overlay_queue' => 'Warteschlange: {count}',
     'syncplay.overlay_typing' => 'Schreibt: {names}',
@@ -1182,7 +1182,7 @@ return [
     'invite_links.no_server_id' => 'Dieser Hub hat keinem Server eine ID zugewiesen — die Einladung kann nicht erstellt werden.',
     'invite_links.empty_notice' => '  Drücke c, um eine zu erstellen — jeder mit ihrer URL kann die geteilte Bibliothek betreten.',
     // ---- DeviceSessions screen (S-console-once-18, finding console-once-025) ---------------------------------------------------------
-    'device_sessions.empty_notice' => '  Durch das Widerrufen meldet sich das Gerät von Ihrem Konto ab.',
+    'device_sessions.empty_notice' => '  Durch das Widerrufen meldet sich das Gerät von deinem Konto ab.',
     'device_sessions.revoked' => 'Gerätesitzung widerrufen',
     'device_sessions.revoke_cancelled' => 'Widerruf abgebrochen.',
     'device_sessions.current_mark' => 'dieses Gerät',
@@ -1288,7 +1288,7 @@ return [
 
     // ---- App shell display prose (S-shell-19, findings shell-004/005) --------------------------------------------------------
     'boot.connecting' => 'Verbinden',
-    'boot.connecting_body' => 'Verbindung zu Ihrem Phlix-Server wird hergestellt…',
+    'boot.connecting_body' => 'Verbindung zu deinem Phlix-Server wird hergestellt…',
     'boot.settings_merge_failed' => 'Server-Einstellungen konnten nicht zusammengeführt werden, lokale Konfiguration wird verwendet',
     'boot.settings_fetch_failed' => 'Server-Einstellungen konnten nicht abgerufen werden, lokale Konfiguration wird verwendet',
     'boot.revocation_pending_one' => '1 Widerruf einer Serversitzung ist noch ausstehend - er wird beim nächsten Start erneut versucht.',

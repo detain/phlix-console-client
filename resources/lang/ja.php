@@ -491,7 +491,7 @@ return [
     'admin.users.loading' => 'ユーザーを読み込み中…',
     'admin.users.col_role' => 'ロール',
     'admin.users.col_status' => 'ステータス',
-    'admin.users.col_last_login' => '最終ログイン',
+    'admin.users.col_last_login' => '最終サインイン',
     'admin.users.filter_line' => 'フィルター: {filter}   ({count})',
     'admin.users.count_one' => '1 件のユーザー',
     'admin.users.count_many' => '{count} 件のユーザー',
