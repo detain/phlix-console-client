@@ -101,12 +101,15 @@ final class SecurityAuditCheckTest extends TestCase
     /**
      * Floors the script enforces, restated here deliberately.
      *
-     * Measured on this repository's committed lock 2026-10-29: 129 packages
-     * (101 require, 28 require-dev). {@see testFloorsMatchTheScript()} keeps
-     * the two copies honest, so lowering the floor in the script alone reddens
-     * this suite instead of quietly shrinking the gate.
+     * Measured on this repository's committed lock 2026-12-08: 78 packages
+     * (50 require, 28 require-dev) after humbug/box's 51-package dev-only
+     * closure was retired from the composer graph (the old "129 = 101 require
+     * + 28 require-dev" note mislabelled the split: 50 + 79 was the truth
+     * then). {@see testFloorsMatchTheScript()} keeps the two copies honest, so
+     * lowering the floor in the script alone reddens this suite instead of
+     * quietly shrinking the gate — a rotation must ship with the lock diff.
      */
-    private const MIN_PACKAGES = 100;
+    private const MIN_PACKAGES = 70;
 
     private const MIN_DEV_PACKAGES = 24;
 

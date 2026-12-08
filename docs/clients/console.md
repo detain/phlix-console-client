@@ -136,8 +136,11 @@ sha256sum -c SHA256SUMS
 
 ### Building the PHAR from source
 
-`humbug/box` is already a declared dev dependency and `scripts/build-phar.sh`
-auto-detects `vendor/bin/box`, so no separate box install step is needed:
+`scripts/build-phar.sh` resolves the `box` binary from `PATH`, falling back to
+a pinned, digest-verified download, so no separate box install step is needed
+(`humbug/box` is deliberately *not* a composer dependency: its `replace` of
+symfony/polyfill-php80 double-claims the root dedupe entry and would make
+dev-inclusive installs of the lock fail):
 
 ```sh
 composer install

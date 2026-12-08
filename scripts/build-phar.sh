@@ -8,11 +8,15 @@
 #   - PHP >= 8.3 with ext-gd, ext-phar, ext-zlib
 #   - composer — the PHAR compiles from a staged, dev-free vendor tree
 #     (see VENDOR PURITY below), which only composer can produce.
-#   - box (https://box-project.github.io/box4/) — resolved from PATH, from the
-#     declared humbug/box dev dependency via `composer install`, or downloaded
-#     by this script from a version-tagged, SHA256-pinned release asset
-#     [review phlix-console-once-051]. It never mutates the tracked
-#     composer.json/composer.lock.
+#   - box (https://box-project.github.io/box4/) — resolved from PATH (the CI
+#     build leg installs it as a setup-php tool), or downloaded by this script
+#     from a version-tagged, SHA256-pinned release asset [review
+#     phlix-console-once-051]. The former vendored humbug/box dev dependency
+#     was retired: box 4.7.x unconditionally replaces symfony/polyfill-php80,
+#     which collides with the root polyfill dedupe claim in composer.json —
+#     two replacers of one virtual package cannot coexist in a locked graph,
+#     so the dependency made every dev-inclusive composer install fail.
+#     This script never mutates the tracked composer.json/composer.lock.
 #
 # The PHAR will be built at build/phlix.phar
 #
@@ -102,44 +106,41 @@ mkdir -p "$BUILD_DIR"
 # The ladder only ever supplies the box BINARY now — it no longer determines
 # what ships inside the PHAR, because the compile runs against the staged
 # --no-dev tree (see VENDOR PURITY in the header).
+#
+# The composer arm is retired (CI sweep 2026-12-08): humbug/box 4.7.x
+# unconditionally replaces symfony/polyfill-php80, the same virtual the root
+# polyfill dedupe claim in composer.json replaces, and two replacers of one
+# virtual cannot coexist in a locked graph — keeping box declared made every
+# dev-inclusive composer install fail. CI (build.yml) and this script both
+# resolve box from PATH or from the pinned, digest-verified download below.
 BOX_BIN=""
 if command -v box &>/dev/null; then
 	BOX_BIN="box"
-elif [ -f "$PROJECT_DIR/vendor/bin/box" ]; then
-	BOX_BIN="$PROJECT_DIR/vendor/bin/box"
 else
 	echo ""
-	echo "box not found. Installing declared dev dependencies via composer install..."
-	cd "$PROJECT_DIR"
-	composer install --no-interaction 2>&1 || echo "composer install failed; falling back to the pinned box.phar download."
-	cd - >/dev/null
-	if [ -f "$PROJECT_DIR/vendor/bin/box" ]; then
-		BOX_BIN="$PROJECT_DIR/vendor/bin/box"
-	else
-		echo "Downloading box (version-tagged, digest-verified) from $BOX_PHAR_URL ..."
-		BOX_BIN="/tmp/box.phar"
-		curl -fsSL "$BOX_PHAR_URL" -o "$BOX_BIN" || {
-			echo "ERROR: Could not obtain box. Please install it manually:"
-			echo "  composer install   # box is a declared dev dependency"
-			echo "  or download from: https://box-project.github.io/box4/"
-			exit 1
-		}
-		BOX_ACTUAL_SHA=$(phar_sha "$BOX_BIN")
-		if [ "$BOX_ACTUAL_SHA" != "$BOX_PHAR_SHA256" ]; then
-			echo "ERROR: box.phar digest mismatch — refusing to execute an unpinned binary."
-			echo "  pinned: $BOX_PHAR_SHA256"
-			echo "  actual: $BOX_ACTUAL_SHA"
-			echo "  url:    $BOX_PHAR_URL"
-			echo "If box published a release you want, re-derive the digest from the"
-			echo "inspected artifact and rotate BOX_PHAR_URL + BOX_PHAR_SHA256 together"
-			echo "with the BuildPharScriptGuardTest constraint pin. The composer arm"
-			echo "stays lock-pinned and is the supported path (CI uses it)."
-			rm -f "$BOX_BIN"
-			exit 1
-		fi
-		echo "box.phar digest verified: $BOX_ACTUAL_SHA"
-		chmod +x "$BOX_BIN"
+	echo "box not found. Downloading box (version-tagged, digest-verified) from $BOX_PHAR_URL ..."
+	BOX_BIN="/tmp/box.phar"
+	curl -fsSL "$BOX_PHAR_URL" -o "$BOX_BIN" || {
+		echo "ERROR: Could not obtain box. Please install it manually:"
+		echo "  put box on PATH (https://box-project.github.io/box4/)"
+		echo "  or download the pinned release: $BOX_PHAR_URL"
+		exit 1
+	}
+	BOX_ACTUAL_SHA=$(phar_sha "$BOX_BIN")
+	if [ "$BOX_ACTUAL_SHA" != "$BOX_PHAR_SHA256" ]; then
+		echo "ERROR: box.phar digest mismatch — refusing to execute an unpinned binary."
+		echo "  pinned: $BOX_PHAR_SHA256"
+		echo "  actual: $BOX_ACTUAL_SHA"
+		echo "  url:    $BOX_PHAR_URL"
+		echo "If box published a release you want, re-derive the digest from the"
+		echo "inspected artifact and rotate BOX_PHAR_URL + BOX_PHAR_SHA256 together"
+		echo "with the BuildPharScriptGuardTest version pin. The pinned download is"
+		echo "the supported fallback (CI resolves box as a setup-php tool on PATH)."
+		rm -f "$BOX_BIN"
+		exit 1
 	fi
+	echo "box.phar digest verified: $BOX_ACTUAL_SHA"
+	chmod +x "$BOX_BIN"
 fi
 
 echo "Using box: $BOX_BIN"
@@ -231,7 +232,7 @@ echo ""
 echo "Building PHAR..."
 # No --no-progress: humbug/box ^4 has no such option (it is a box 3 relic and
 # made this script die with "The --no-progress option does not exist" on the
-# declared dev dependency). CI invokes the same bare `box compile` against its
+# formerly vendored box). CI invokes the same bare `box compile` against its
 # own --no-dev tree.
 "$BOX_BIN" compile --composer-bin "$COMPOSER_BIN" 2>&1 || {
 	echo "ERROR: PHAR build failed"
