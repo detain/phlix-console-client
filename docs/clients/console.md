@@ -180,7 +180,7 @@ Within that directory:
 
 | File | Purpose |
 | --- | --- |
-| `config.json` | Server entries, active server, theme, slideshow interval, `syncplay_ws_scheme` (explicit `ws`/`wss` override for the SyncPlay dial; unset infers from the server URL) — render mode is NOT stored here; it is chosen per invocation with `--mode` (see Render modes) |
+| `config.json` | Server entries, active server, theme, slideshow interval, `syncplay_ws_scheme` (explicit `ws`/`wss` override for the SyncPlay dial; unset infers from the server URL), `pending_revocations` (retry queue for token revocations whose local delete landed but whose server revoke was never confirmed — drained at next boot) — render mode is NOT stored here; it is chosen per invocation with `--mode` (see Render modes) |
 | `token.json` | Auth tokens (access + refresh, keyed by server id) |
 | `posters/` | Poster image cache (tiled per render mode) |
 

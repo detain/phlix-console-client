@@ -35,6 +35,7 @@ The command palette is the one keypress to all of it — **Search**, **Home**,
 **Books**, **Audiobooks**, **Music Artists**, **Music Albums**, **Recommendations**,
 **Playlists**, **Collections**, **Servers**,
 **Shared With Me**, **Invite Links**, **Federation Shares**,
+**Device Sessions**,
 **Show metrics** / **Hide metrics**, **Stats** and **Admin** (admins only —
 Stats reads the admin stats API),
 **Resume playback** / **Pause playback** / **Stop playback** (while a
@@ -515,16 +516,16 @@ map against.
 CI — any new type error fails the build. Config lives in `phpstan.neon`;
 `tests/` is analysed separately at level 2 via `phpstan-tests.neon`. There is
 **no baseline file and no `ignoreErrors`** in either config; the honest
-qualifier is that `src/` carries **2 inline suppressions**, all
+qualifier is that `src/` carries **1 inline suppressions**, all
 `@phpstan-ignore-next-line property.onlyWritten`, each on a deliberately
 write-only field (`tests/Docs/StaticAnalysisClaimsDocsTest.php` re-derives
 this count from the tree — plant or remove a suppression and the table must
 move with it; two former `SyncPlayModal` terminal-size rows retired when the
-opaque-frame graft made those fields read):
+opaque-frame graft made those fields read, and the SyncPlayService playback-position
+row retired once a drift-adoption read site made that field legitimately read):
 
 | Site | Why it stays write-only |
 | --- | --- |
-| `SyncPlayService::$playbackPosition` | group-reported position ingested from group state; the player drives its own clock and never reads it back |
 | `SyncPlayService::$currentMediaId` | sanitized group-state mirror — the ingest boundary stores every hostile wire string uniformly, display reader or not |
 
 ```sh

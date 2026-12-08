@@ -72,6 +72,7 @@ final class ConfigVocabularyDocsTest extends TestCase
      */
     private const PERSISTED_KEYS = [
         'active_server_id',
+        'pending_revocations',
         'servers',
         'slideshow_interval',
         'syncplay_ws_scheme',

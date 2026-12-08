@@ -108,6 +108,8 @@ final class CollectionsClaimsDocsTest extends TestCase
         'Shared With Me',
         'Invite Links',
         'Federation Shares',
+        // [S-console-once-18 / 4507ac3] real screen with its own swept table row.
+        'Device Sessions',
     ];
 
     /**
