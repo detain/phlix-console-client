@@ -217,7 +217,8 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
             ),
             static fn (\Throwable $e): Msg => self::expiredOr(
                 $e,
-                new AdminLiveTvActionFailedMsg(ExceptionSentences::sentence($e, 'admin-live-tv-screen'))),
+                new AdminLiveTvActionFailedMsg(ExceptionSentences::sentence($e, 'admin-live-tv-screen'))
+            ),
         ));
     }
 
@@ -422,7 +423,8 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
                 static fn (int $count): Msg => new AdminLiveTvActionDoneMsg(self::programsImportedLine($count)),
                 static fn (\Throwable $e): Msg => self::expiredOr(
                     $e,
-                    new AdminLiveTvActionFailedMsg(ExceptionSentences::sentence($e, 'admin-live-tv-screen'))),
+                    new AdminLiveTvActionFailedMsg(ExceptionSentences::sentence($e, 'admin-live-tv-screen'))
+                ),
             ))];
         }
         $program = $this->selectedProgram();

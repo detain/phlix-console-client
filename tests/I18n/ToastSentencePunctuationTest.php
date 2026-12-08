@@ -13,7 +13,6 @@ use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 
-
 /**
  * Toast punctuation law, in two ratified halves:
  *

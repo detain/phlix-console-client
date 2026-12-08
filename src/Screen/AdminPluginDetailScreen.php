@@ -128,7 +128,8 @@ final class AdminPluginDetailScreen implements Breadcrumbed, Themed, HostsTextIn
             static fn (PluginDetail $detail): Msg => new AdminPluginSettingSavedMsg($detail),
             static fn (\Throwable $e): Msg => self::expiredOr(
                 $e,
-                new AdminPluginSettingFailedMsg(ExceptionSentences::sentence($e, 'admin-plugin-detail-screen'))),
+                new AdminPluginSettingFailedMsg(ExceptionSentences::sentence($e, 'admin-plugin-detail-screen'))
+            ),
         ));
     }
 

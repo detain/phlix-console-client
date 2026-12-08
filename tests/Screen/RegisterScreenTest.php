@@ -97,8 +97,11 @@ final class RegisterScreenTest extends TestCase
 
         self::assertInstanceOf(RegisterScreen::class, $next);
         self::assertFalse($next->submitting, 'an incomplete form surfaces field errors instead of submitting');
-        self::assertNotInstanceOf(SubmitRegisterMsg::class, $cmd === null ? new \stdClass() : $cmd(),
-            'no registration request leaves a half-filled form');
+        self::assertNotInstanceOf(
+            SubmitRegisterMsg::class,
+            $cmd === null ? new \stdClass() : $cmd(),
+            'no registration request leaves a half-filled form'
+        );
     }
 
     public function testSubmittingResizePassesTheFrozenFormThrough(): void
@@ -135,7 +138,10 @@ final class RegisterScreenTest extends TestCase
     {
         [$frozen] = $this->fillAndSubmit();
 
-        self::assertStringContainsString('Creating account', $frozen->view(),
-            'the frozen screen says so instead of looking dead');
+        self::assertStringContainsString(
+            'Creating account',
+            $frozen->view(),
+            'the frozen screen says so instead of looking dead'
+        );
     }
 }

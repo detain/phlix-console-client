@@ -127,8 +127,11 @@ final class UserSentenceSingleSourceTest extends TestCase
         }
 
         $en = (string) file_get_contents(dirname(__DIR__, 2) . '/resources/lang/en.php');
-        self::assertSame(0, substr_count($en, "'Delete failed'"),
-            "the clipped delete stem must stay retired from en.php");
+        self::assertSame(
+            0,
+            substr_count($en, "'Delete failed'"),
+            "the clipped delete stem must stay retired from en.php"
+        );
     }
 
     /**
@@ -139,14 +142,16 @@ final class UserSentenceSingleSourceTest extends TestCase
     public function testTheCanonicalCopyHasOneHomeInTheCatalog(): void
     {
         $source = (string) file_get_contents(dirname(__DIR__, 2) . '/resources/lang/en.php');
-        foreach ([
+        foreach (
+            [
             'Playlist "{name}" created',
             'Added "{name}" to the playlist',
             'Invite link revoked',
             'Could not delete the collection',
             'Could not delete the playlist',
             'Nothing is waiting for you here.',
-        ] as $sentence) {
+            ] as $sentence
+        ) {
             self::assertSame(
                 1,
                 substr_count($source, "'" . $sentence . "'"),
@@ -154,11 +159,13 @@ final class UserSentenceSingleSourceTest extends TestCase
             );
         }
 
-        foreach ([
+        foreach (
+            [
             'Playlist "{name}" created.',
             'Added "{name}" to the playlist.',
             'Invite link revoked.',
-        ] as $perioded) {
+            ] as $perioded
+        ) {
             self::assertStringNotContainsString(
                 "'" . $perioded . "'",
                 $source,

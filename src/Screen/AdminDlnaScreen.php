@@ -98,7 +98,8 @@ final class AdminDlnaScreen implements Breadcrumbed, Themed
             static fn (string $message): Msg => new AdminDlnaActionDoneMsg($message),
             static fn (\Throwable $e): Msg => self::expiredOr(
                 $e,
-                new AdminDlnaActionFailedMsg(ExceptionSentences::sentence($e, 'admin-dlna-screen'))),
+                new AdminDlnaActionFailedMsg(ExceptionSentences::sentence($e, 'admin-dlna-screen'))
+            ),
         ));
     }
 

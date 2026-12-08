@@ -47,7 +47,7 @@ final class PlaylistsScreenCreateTest extends TestCase
 {
     private FakeTransport $transport;
 
-    public function test_both_list_screens_advertise_the_new_key(): void
+    public function testBothListScreensAdvertiseTheNewKey(): void
     {
         foreach (['playlists', 'collections'] as $kind) {
             $screen = $this->loadedListScreen($kind);
@@ -59,7 +59,7 @@ final class PlaylistsScreenCreateTest extends TestCase
         }
     }
 
-    public function test_n_fetches_the_libraries_and_loads_the_picker(): void
+    public function testNFetchesTheLibrariesAndLoadsThePicker(): void
     {
         $screen = $this->loadedListScreen('playlists');
         $this->queueLibraries();
@@ -77,7 +77,7 @@ final class PlaylistsScreenCreateTest extends TestCase
         self::assertStringContainsString('Movies', $view, 'the first library renders selected');
     }
 
-    public function test_full_create_flow_posts_the_typed_name_and_reloads_from_the_server(): void
+    public function testFullCreateFlowPostsTheTypedNameAndReloadsFromTheServer(): void
     {
         $screen = $this->loadedListScreen('playlists');
         $this->queueLibraries();
@@ -135,7 +135,7 @@ final class PlaylistsScreenCreateTest extends TestCase
         );
     }
 
-    public function test_escape_walks_back_then_cancels_without_any_post(): void
+    public function testEscapeWalksBackThenCancelsWithoutAnyPost(): void
     {
         $screen = $this->loadedListScreen('playlists');
         $this->queueLibraries();
@@ -158,7 +158,7 @@ final class PlaylistsScreenCreateTest extends TestCase
         self::assertSame(1, $this->transport->requestCount(), 'cancelling never touches the create route');
     }
 
-    public function test_enter_with_an_empty_name_is_inert(): void
+    public function testEnterWithAnEmptyNameIsInert(): void
     {
         $screen = $this->loadedListScreen('playlists');
         $this->queueLibraries();
@@ -173,7 +173,7 @@ final class PlaylistsScreenCreateTest extends TestCase
         self::assertSame(1, $this->transport->requestCount());
     }
 
-    public function test_backspace_cuts_the_last_character(): void
+    public function testBackspaceCutsTheLastCharacter(): void
     {
         $screen = $this->loadedListScreen('playlists');
         $this->queueLibraries();
@@ -193,7 +193,7 @@ final class PlaylistsScreenCreateTest extends TestCase
         self::assertSame('a', $body['name'], 'backspace cut the last codepoint, not a byte');
     }
 
-    public function test_a_rejected_create_walks_back_to_the_name_and_keeps_the_list(): void
+    public function testARejectedCreateWalksBackToTheNameAndKeepsTheList(): void
     {
         $screen = $this->loadedListScreen('playlists');
         $this->queueLibraries();
@@ -218,7 +218,7 @@ final class PlaylistsScreenCreateTest extends TestCase
         self::assertFalse($retry->isLoading());
     }
 
-    public function test_an_expired_session_on_create_surfaces_the_session_message(): void
+    public function testAnExpiredSessionOnCreateSurfacesTheSessionMessage(): void
     {
         $screen = $this->loadedListScreen('playlists');
         $this->queueLibraries();
@@ -234,7 +234,7 @@ final class PlaylistsScreenCreateTest extends TestCase
         self::assertInstanceOf(SessionExpiredMsg::class, $msg, 'an expired session routes to the session arm, not a generic failure');
     }
 
-    public function test_a_failed_library_fetch_tears_the_flow_down_with_a_toast(): void
+    public function testAFailedLibraryFetchTearsTheFlowDownWithAToast(): void
     {
         $this->transport = (new FakeTransport())->fail(new ApiError('boom', 500));
         $screen = $this->loadInto(new ApiClient('https://srv', $this->transport), 'playlists');
@@ -250,7 +250,7 @@ final class PlaylistsScreenCreateTest extends TestCase
         self::assertStringNotContainsString('New playlist', Ansi::strip($torn->view()), 'the picker never materialised — the flow is gone');
     }
 
-    public function test_empty_library_list_shows_the_notice_and_enter_is_inert(): void
+    public function testEmptyLibraryListShowsTheNoticeAndEnterIsInert(): void
     {
         $this->transport = (new FakeTransport())->json(200, ['libraries' => []]);
         $screen = $this->loadInto(new ApiClient('https://srv', $this->transport), 'playlists');
@@ -268,7 +268,7 @@ final class PlaylistsScreenCreateTest extends TestCase
         self::assertSame(1, $this->transport->requestCount());
     }
 
-    public function test_a_late_libraries_response_after_cancel_is_dropped(): void
+    public function testALateLibrariesResponseAfterCancelIsDropped(): void
     {
         $screen = $this->loadedListScreen('playlists');
         $this->queueLibraries();
@@ -282,7 +282,7 @@ final class PlaylistsScreenCreateTest extends TestCase
         self::assertStringNotContainsString('New playlist', Ansi::strip($after->view()));
     }
 
-    public function test_modified_n_and_modified_typing_are_inert(): void
+    public function testModifiedNAndModifiedTypingAreInert(): void
     {
         $screen = $this->loadedListScreen('playlists');
         $this->queueLibraries();
@@ -300,7 +300,7 @@ final class PlaylistsScreenCreateTest extends TestCase
         self::assertSame($naming, $unchanged);
     }
 
-    public function test_collections_screen_mirrors_the_create_flow(): void
+    public function testCollectionsScreenMirrorsTheCreateFlow(): void
     {
         $screen = $this->loadedListScreen('collections');
         $this->queueLibraries();

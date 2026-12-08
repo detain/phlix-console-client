@@ -132,7 +132,8 @@ final class AdminPluginCatalogScreen implements Breadcrumbed, Themed, HostsTextI
             static fn (mixed $_): Msg => new AdminPluginCatalogActionDoneMsg($success),
             static fn (\Throwable $e): Msg => self::expiredOr(
                 $e,
-                new AdminPluginCatalogActionFailedMsg(ExceptionSentences::sentence($e, 'admin-plugin-catalog-screen'))),
+                new AdminPluginCatalogActionFailedMsg(ExceptionSentences::sentence($e, 'admin-plugin-catalog-screen'))
+            ),
         ));
     }
 

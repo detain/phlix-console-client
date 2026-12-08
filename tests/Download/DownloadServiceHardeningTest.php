@@ -405,7 +405,7 @@ final class DownloadServiceHardeningTest extends TestCase
                 $this->closed = true;
             }
         };
-        $response = new class($body) {
+        $response = new class ($body) {
             public function __construct(private readonly object $body)
             {
             }

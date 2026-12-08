@@ -437,11 +437,13 @@ final class DetailScreenTest extends TestCase
      */
     public function testTheProgressMsgShapeStaysDeletedFromTheSourceTree(): void
     {
-        foreach ([
+        foreach (
+            [
             'Phlix\\Console\\Msg\\DownloadStartedMsg',
             'Phlix\\Console\\Msg\\DownloadProgressMsg',
             'Phlix\\Console\\Msg\\DownloadAvailableMsg',
-        ] as $gone) {
+            ] as $gone
+        ) {
             self::assertFalse(
                 class_exists($gone),
                 $gone . ' must not exist again — the download UX is fire-and-forget [S-playback-37]'

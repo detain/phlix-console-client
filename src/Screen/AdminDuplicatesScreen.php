@@ -248,7 +248,8 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
                 static fn (array $result): Msg => new AdminMergeDoneMsg($result['moved'], $result['deleted']),
                 static fn (\Throwable $e): Msg => self::expiredOr(
                     $e,
-                    ShowToastMsg::error(ExceptionSentences::composed(Lang::t('admin.duplicates.merge_failed'), $e, 'admin-duplicates'))),
+                    ShowToastMsg::error(ExceptionSentences::composed(Lang::t('admin.duplicates.merge_failed'), $e, 'admin-duplicates'))
+                ),
             ));
     }
 

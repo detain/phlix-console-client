@@ -121,7 +121,8 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
             static fn (mixed $_): Msg => new AdminPluginActionDoneMsg($success),
             static fn (\Throwable $e): Msg => self::expiredOr(
                 $e,
-                new AdminPluginActionFailedMsg(ExceptionSentences::sentence($e, 'admin-plugins-screen'))),
+                new AdminPluginActionFailedMsg(ExceptionSentences::sentence($e, 'admin-plugins-screen'))
+            ),
         ));
     }
 

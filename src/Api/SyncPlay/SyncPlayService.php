@@ -2261,7 +2261,8 @@ final class SyncPlayService
         }
 
         $this->playbackRate = $rate;
-        ($this->onNudge ?? static function (): void {})($rate);
+        ($this->onNudge ?? static function (): void {
+        })($rate);
     }
 
     /**

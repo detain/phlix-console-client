@@ -289,7 +289,8 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
                     // [review phlix-console-admin-030] verb+object context: the
                     // shared bare 'Failed' could not tell this action from the
                     // auto-update toggle or the channel switch.
-                    new AdminPluginUpdateActionFailedMsg(ExceptionSentences::composed(Lang::t('admin.plugin_update.apply_failed'), $e, 'admin-plugin-update'))),
+                    new AdminPluginUpdateActionFailedMsg(ExceptionSentences::composed(Lang::t('admin.plugin_update.apply_failed'), $e, 'admin-plugin-update'))
+                ),
             );
         });
     }
@@ -307,7 +308,8 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
                 static fn (\Throwable $e): Msg => self::expiredOr(
                     $e,
                     // [review phlix-console-admin-030] verb+object context (was bare 'Failed').
-                    new AdminPluginUpdateActionFailedMsg(ExceptionSentences::composed(Lang::t('admin.plugin_update.toggle_failed'), $e, 'admin-plugin-update'))),
+                    new AdminPluginUpdateActionFailedMsg(ExceptionSentences::composed(Lang::t('admin.plugin_update.toggle_failed'), $e, 'admin-plugin-update'))
+                ),
             );
         });
     }
@@ -322,7 +324,8 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
                     $e,
                     // [review phlix-console-admin-030] per-action verb+object context, like the
                     // estate's 'Delete failed'/'Merge failed' voice — not a bare 'Failed'.
-                    new AdminPluginUpdateActionFailedMsg(ExceptionSentences::composed(Lang::t('admin.plugin_update.channel_failed'), $e, 'admin-plugin-update'))),
+                    new AdminPluginUpdateActionFailedMsg(ExceptionSentences::composed(Lang::t('admin.plugin_update.channel_failed'), $e, 'admin-plugin-update'))
+                ),
             );
         });
     }

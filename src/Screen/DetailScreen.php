@@ -795,7 +795,8 @@ final class DetailScreen implements Breadcrumbed, Themed
                 ),
                 static fn (\Throwable $e): Msg => self::expiredOr(
                     $e,
-                    new ShufflePlayFailedMsg($mediaId, ExceptionSentences::sentence($e, 'detail-screen'))),
+                    new ShufflePlayFailedMsg($mediaId, ExceptionSentences::sentence($e, 'detail-screen'))
+                ),
             ))];
         }
         // Leaf: Cast → send the signed stream to a discovered device (mirrors `p`).
@@ -978,7 +979,8 @@ final class DetailScreen implements Breadcrumbed, Themed
                 },
                 static fn (\Throwable $e): Msg => self::expiredOr(
                     $e,
-                    new SubtitleSearchFailedMsg($mediaId, ExceptionSentences::sentence($e, 'detail-screen'))),
+                    new SubtitleSearchFailedMsg($mediaId, ExceptionSentences::sentence($e, 'detail-screen'))
+                ),
             ))];
         }
         return null;
@@ -1143,7 +1145,8 @@ final class DetailScreen implements Breadcrumbed, Themed
                 ),
                 static fn (\Throwable $e): Msg => self::expiredOr(
                     $e,
-                    new ShufflePlayFailedMsg($mediaId, ExceptionSentences::sentence($e, 'detail-screen'))),
+                    new ShufflePlayFailedMsg($mediaId, ExceptionSentences::sentence($e, 'detail-screen'))
+                ),
             ))];
         }
 

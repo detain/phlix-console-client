@@ -177,7 +177,8 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
             static fn (mixed $message): Msg => new ParentalActionDoneMsg(is_string($message) ? ($message === '' ? $fallback : $message) : $fallback),
             static fn (\Throwable $e): Msg => self::expiredOr(
                 $e,
-                ShowToastMsg::error(ExceptionSentences::sentence($e, 'parental controls action', Lang::t('parental.update_failed')))),
+                ShowToastMsg::error(ExceptionSentences::sentence($e, 'parental controls action', Lang::t('parental.update_failed')))
+            ),
         ))];
     }
 

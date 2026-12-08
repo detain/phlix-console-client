@@ -836,9 +836,11 @@ final class App implements Model
         // legitimately consume, exempted only while the palette is available —
         // logged out it is choked, or delivered to an opted-in screen, exactly
         // as it was when this arm sat below the gates.
-        if ($msg instanceof KeyMsg && $this->isModifierChord($msg)
+        if (
+            $msg instanceof KeyMsg && $this->isModifierChord($msg)
             && !($this->isPaletteToggle($msg) && $this->paletteAndSearchAvailable())
-            && !$this->topTakesModifierChords()) {
+            && !$this->topTakesModifierChords()
+        ) {
             return [$this, null];
         }
 

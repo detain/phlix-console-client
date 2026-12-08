@@ -36,7 +36,7 @@ use SugarCraft\Core\Util\Ansi;
  */
 final class PlaylistDetailScreenTest extends TestCase
 {
-    public function test_enter_on_a_playlist_row_carries_the_playlist_kind(): void
+    public function testEnterOnAPlaylistRowCarriesThePlaylistKind(): void
     {
         $transport = new FakeTransport();
         $screen = $this->loadedListScreen(new PlaylistsScreen(new ApiClient('https://srv', $transport)), PlaylistsLoadedMsg::class, [
@@ -53,7 +53,7 @@ final class PlaylistDetailScreenTest extends TestCase
         self::assertSame('p1', $msg->mediaId);
     }
 
-    public function test_enter_on_a_collection_row_carries_the_collection_kind(): void
+    public function testEnterOnACollectionRowCarriesTheCollectionKind(): void
     {
         $transport = new FakeTransport();
         $screen = $this->loadedListScreen(new CollectionsScreen(new ApiClient('https://srv', $transport)), CollectionsLoadedMsg::class, [
@@ -69,7 +69,7 @@ final class PlaylistDetailScreenTest extends TestCase
         self::assertSame('c1', $msg->mediaId);
     }
 
-    public function test_the_membership_screen_is_fed_by_the_collection_detail_endpoint(): void
+    public function testTheMembershipScreenIsFedByTheCollectionDetailEndpoint(): void
     {
         $transport = (new FakeTransport())
             ->json(200, ['items' => [
@@ -87,7 +87,7 @@ final class PlaylistDetailScreenTest extends TestCase
         self::assertFalse($loaded->isLoading());
     }
 
-    public function test_r_fires_the_real_membership_delete_and_re_reads_the_members(): void
+    public function testRFiresTheRealMembershipDeleteAndReReadsTheMembers(): void
     {
         $transport = (new FakeTransport())
             ->json(200, ['items' => [
@@ -121,7 +121,7 @@ final class PlaylistDetailScreenTest extends TestCase
         self::assertSame('GET', $transport->requestAt(2)['method']);
     }
 
-    public function test_a_failed_load_shows_the_error_the_hint_arms_and_r_retries(): void
+    public function testAFailedLoadShowsTheErrorTheHintArmsAndRRetries(): void
     {
         $transport = (new FakeTransport())
             ->fail(new ApiError('Server exploded', 500))
@@ -144,7 +144,7 @@ final class PlaylistDetailScreenTest extends TestCase
         self::assertSame(2, $transport->requestCount());
     }
 
-    public function test_a_failed_removal_keeps_the_list_and_names_the_server_sentence(): void
+    public function testAFailedRemovalKeepsTheListAndNamesTheServerSentence(): void
     {
         $transport = (new FakeTransport())
             ->json(200, ['items' => [
@@ -166,7 +166,7 @@ final class PlaylistDetailScreenTest extends TestCase
         self::assertFalse($after->isLoading());
     }
 
-    public function test_an_empty_playlist_says_so(): void
+    public function testAnEmptyPlaylistSaysSo(): void
     {
         $transport = (new FakeTransport())->json(200, ['items' => []]);
 

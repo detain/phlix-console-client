@@ -131,7 +131,8 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput,
             static fn (string $message): Msg => new AdminSettingActionDoneMsg($message === '' ? Lang::t('admin.settings.updated') : $message),
             static fn (\Throwable $e): Msg => self::expiredOr(
                 $e,
-                new AdminSettingActionFailedMsg(ExceptionSentences::sentence($e, 'admin-settings-screen'))),
+                new AdminSettingActionFailedMsg(ExceptionSentences::sentence($e, 'admin-settings-screen'))
+            ),
         ));
     }
 

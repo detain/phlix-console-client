@@ -320,11 +320,13 @@ final class SettingsScreen implements Model, Themed, HostsTextInput
         // render nothing, exactly the historic frame.
         if ($this->playbackPrefs !== null) {
             $prefRows = [];
-            foreach ([
+            foreach (
+                [
                 ['settings.playback_mode', 'subtitle_mode', 'mode'],
                 ['settings.playback_audio', 'preferred_audio_language', 'audio'],
                 ['settings.playback_subtitle', 'preferred_subtitle_language', 'subtitle'],
-            ] as [$key, $pref, $param]) {
+                ] as [$key, $pref, $param]
+            ) {
                 $value = $this->playbackPrefs[$pref] ?? null;
                 if ($value !== null && $value !== '') {
                     $prefRows[] = '  ' . Lang::t($key, [$param => $value]);

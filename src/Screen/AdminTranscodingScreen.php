@@ -281,7 +281,8 @@ final class AdminTranscodingScreen implements Breadcrumbed, Themed
             },
             static fn (\Throwable $e): Msg => self::expiredOr(
                 $e,
-                new TranscodingActionFailedMsg(ExceptionSentences::sentence($e, 'admin-transcoding-screen'))),
+                new TranscodingActionFailedMsg(ExceptionSentences::sentence($e, 'admin-transcoding-screen'))
+            ),
         ));
     }
 

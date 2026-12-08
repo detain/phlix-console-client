@@ -394,5 +394,4 @@ final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
     {
         return $this->loaded;
     }
-
 }

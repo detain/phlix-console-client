@@ -101,7 +101,8 @@ final class AdminServerRestartScreen implements Breadcrumbed, Themed
                     return \React\Promise\resolve(
                         self::expiredOr(
                             $e,
-                            new AdminServerRestartFailedMsg(Lang::t('admin.restart.failed') . ' ' . ExceptionSentences::sentence($e, 'admin-server-restart-screen'))),
+                            new AdminServerRestartFailedMsg(Lang::t('admin.restart.failed') . ' ' . ExceptionSentences::sentence($e, 'admin-server-restart-screen'))
+                        ),
                     );
                 },
             );

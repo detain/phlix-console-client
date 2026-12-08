@@ -270,7 +270,8 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
                 ),
                 static fn (\Throwable $e): Msg => self::expiredOr(
                     $e,
-                    new ShufflePlayFailedMsg($mediaId, ExceptionSentences::sentence($e, 'library-screen'))),
+                    new ShufflePlayFailedMsg($mediaId, ExceptionSentences::sentence($e, 'library-screen'))
+                ),
             ))];
         }
         // '/' opens the filter/sort bar; other letters (and # / digit) jump A–Z.

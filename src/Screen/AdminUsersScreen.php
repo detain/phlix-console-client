@@ -212,7 +212,8 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
             },
             static fn (\Throwable $e): Msg => self::expiredOr(
                 $e,
-                new AdminUserActionFailedMsg(ExceptionSentences::sentence($e, 'admin-users-screen'))),
+                new AdminUserActionFailedMsg(ExceptionSentences::sentence($e, 'admin-users-screen'))
+            ),
         ));
     }
 
@@ -327,7 +328,8 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
             static fn (string $message): Msg => new AdminUserActionDoneMsg($message === '' ? $fallback : $message),
             static fn (\Throwable $e): Msg => self::expiredOr(
                 $e,
-                new AdminUserActionFailedMsg(ExceptionSentences::sentence($e, 'admin-users-screen'))),
+                new AdminUserActionFailedMsg(ExceptionSentences::sentence($e, 'admin-users-screen'))
+            ),
         ));
     }
 
@@ -794,7 +796,7 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
             // sentence per filter (admin.users.empty_*), so the 'No all users.'
             // adjective quirk never composes in code and each locale reads in
             // its own grammar.
-            $emptyKey = match(self::FILTERS[$this->filter]) {
+            $emptyKey = match (self::FILTERS[$this->filter]) {
                 'pending' => 'admin.users.empty_pending',
                 'active' => 'admin.users.empty_active',
                 'disabled' => 'admin.users.empty_disabled',
