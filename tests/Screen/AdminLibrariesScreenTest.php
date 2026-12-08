@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminLibrariesClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\Admin\ScanJob;
 use Phlix\Console\Api\Dto\Library;
@@ -121,7 +121,7 @@ final class AdminLibrariesScreenTest extends TestCase
         $this->mediaStore = new MediaStore($api);
 
         return new AdminLibrariesScreen(
-            new AdminClient($api),
+            new AdminLibrariesClient($api),
             $this->librariesStore,
             $this->mediaStore,
             cols: 120,
@@ -150,7 +150,6 @@ final class AdminLibrariesScreenTest extends TestCase
     private function assertLibrariesStoreInvalidated(LibrariesStore $store, string $message): void
     {
         $cacheReflect = new \ReflectionProperty($store, 'cache');
-        $cacheReflect->setAccessible(true);
         self::assertNull($cacheReflect->getValue($store), $message . ': cache should be null');
     }
 
@@ -160,7 +159,6 @@ final class AdminLibrariesScreenTest extends TestCase
     private function assertMediaStoreInvalidated(MediaStore $store, string $message): void
     {
         $pagesReflect = new \ReflectionProperty($store, 'pages');
-        $pagesReflect->setAccessible(true);
         $pages = $pagesReflect->getValue($store);
         self::assertSame(0, count($pages), $message . ': pages should be empty');
     }
@@ -175,7 +173,6 @@ final class AdminLibrariesScreenTest extends TestCase
         $lruMap->put('libraries', ['cache' => $data, 'at' => time() - 10]);
 
         $cacheReflect = new \ReflectionProperty($store, 'cache');
-        $cacheReflect->setAccessible(true);
         $cacheReflect->setValue($store, $lruMap);
     }
 
@@ -189,7 +186,6 @@ final class AdminLibrariesScreenTest extends TestCase
         $lruMap->put('some-key', ['page' => 'data', 'at' => time() - 10]);
 
         $pagesReflect = new \ReflectionProperty($store, 'pages');
-        $pagesReflect->setAccessible(true);
         $pagesReflect->setValue($store, $lruMap);
     }
 
@@ -226,11 +222,9 @@ final class AdminLibrariesScreenTest extends TestCase
 
         // Verify caches are STILL populated (invalidate was NOT called on failure)
         $cacheReflect = new \ReflectionProperty($this->librariesStore, 'cache');
-        $cacheReflect->setAccessible(true);
         self::assertNotNull($cacheReflect->getValue($this->librariesStore), 'librariesStore cache should still be populated after failure');
 
         $pagesReflect = new \ReflectionProperty($this->mediaStore, 'pages');
-        $pagesReflect->setAccessible(true);
         self::assertNotSame([], $pagesReflect->getValue($this->mediaStore), 'mediaStore pages should still be populated after failure');
     }
 
@@ -265,11 +259,9 @@ final class AdminLibrariesScreenTest extends TestCase
         self::assertInstanceOf(AdminLibraryActionFailedMsg::class, $failMsg);
 
         $cacheReflect = new \ReflectionProperty($this->librariesStore, 'cache');
-        $cacheReflect->setAccessible(true);
         self::assertNotNull($cacheReflect->getValue($this->librariesStore), 'librariesStore cache should still be populated after failure');
 
         $pagesReflect = new \ReflectionProperty($this->mediaStore, 'pages');
-        $pagesReflect->setAccessible(true);
         self::assertNotSame([], $pagesReflect->getValue($this->mediaStore), 'mediaStore pages should still be populated after failure');
     }
 
@@ -310,11 +302,9 @@ final class AdminLibrariesScreenTest extends TestCase
         self::assertInstanceOf(AdminLibraryActionFailedMsg::class, $failMsg);
 
         $cacheReflect = new \ReflectionProperty($this->librariesStore, 'cache');
-        $cacheReflect->setAccessible(true);
         self::assertNotNull($cacheReflect->getValue($this->librariesStore), 'librariesStore cache should still be populated after failure');
 
         $pagesReflect = new \ReflectionProperty($this->mediaStore, 'pages');
-        $pagesReflect->setAccessible(true);
         self::assertNotSame([], $pagesReflect->getValue($this->mediaStore), 'mediaStore pages should still be populated after failure');
     }
 
@@ -1294,5 +1284,42 @@ final class AdminLibrariesScreenTest extends TestCase
         }
 
         return $state['value'];
+    }
+
+    // ---- [review phlix-console-admin-013] action-busy vs fetch-busy ----
+
+    public function testRefreshDuringInFlightActionKeepsActionBusy(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->librariesPayload())      // init list
+            ->json(202, ['message' => 'Library scan queued']) // scan
+            ->json(200, $this->librariesPayload());     // 'r' refresh list
+        $screen = $this->loaded($transport);
+
+        [$busy, $scanCmd] = $screen->update(new KeyMsg(KeyType::Char, 's'));
+        self::assertTrue($busy->isBusy());
+        $done = $this->runCmd($scanCmd);
+        self::assertInstanceOf(AdminLibraryActionDoneMsg::class, $done);
+
+        [$refreshing, $refreshCmd] = $busy->update(new KeyMsg(KeyType::Char, 'r'));
+        $refreshed = $this->runCmd($refreshCmd);
+        self::assertInstanceOf(AdminLibrariesLoadedMsg::class, $refreshed);
+        [$gated] = $refreshing->update($refreshed);
+
+        // The landed list must not release the queued action's single-flight.
+        self::assertStringContainsString('Working…', $gated->view());
+        self::assertSame(3, $transport->requestCount());
+        [$same, $cmd] = $gated->update(new KeyMsg(KeyType::Char, 's'));
+        self::assertSame($gated, $same, 'a second scan is ignored while an action is in flight');
+        self::assertNull($cmd);
+        self::assertSame(3, $transport->requestCount(), 'the blocked scan issued no request');
+
+        // The Done message itself settles the action (the poll is advisory).
+        [$settled, $followUp] = $gated->update($done);
+        self::assertFalse($settled->isBusy());
+        self::assertStringNotContainsString('Working…', $settled->view());
+
+        [$after, $again] = $settled->update(new KeyMsg(KeyType::Char, 's'));
+        self::assertNotNull($again, 'the screen accepts new actions once settled');
     }
 }

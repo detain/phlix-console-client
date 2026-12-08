@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminUsersClient;
 use Phlix\Console\Api\Admin\AdminWatchHistoryClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\Admin\AdminUser;
@@ -159,7 +159,7 @@ final class WindowedListAffordancesTest extends TestCase
 
     public function testAdminUsersLoadingBodyShimmersAndStopsWhenLoaded(): void
     {
-        $screen = new AdminUsersScreen(new AdminClient($this->authedApi()), cols: 120, rows: 40);
+        $screen = new AdminUsersScreen(new AdminUsersClient($this->authedApi()), cols: 120, rows: 40);
 
         self::assertInstanceOf(Loadable::class, $screen);
         self::assertInstanceOf(Shimmering::class, $screen);
@@ -206,7 +206,7 @@ final class WindowedListAffordancesTest extends TestCase
 
     private function loadedAdminUsers(): AdminUsersScreen
     {
-        $screen = new AdminUsersScreen(new AdminClient($this->authedApi()), cols: 120, rows: 40);
+        $screen = new AdminUsersScreen(new AdminUsersClient($this->authedApi()), cols: 120, rows: 40);
         [$screen] = $screen->update(new AdminUsersLoadedMsg([
             AdminUser::fromArray([
                 'id' => 'u-1', 'username' => 'bob', 'email' => 'bob@x',
@@ -237,11 +237,6 @@ final class WindowedListAffordancesTest extends TestCase
         ], 2), 0));
 
         return $screen;
-    }
-
-    private function adminClient(): AdminClient
-    {
-        return new AdminClient($this->authedApi());
     }
 
     private function watchHistoryClient(): AdminWatchHistoryClient

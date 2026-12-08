@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminUsersClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\Admin\AdminUser;
 use Phlix\Console\Config\TokenBundle;
@@ -59,7 +59,7 @@ final class AdminUsersScreenTest extends TestCase
         $api = new ApiClient('https://srv', $transport);
         $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
 
-        return new AdminUsersScreen(new AdminClient($api), cols: 120, rows: 40);
+        return new AdminUsersScreen(new AdminUsersClient($api), cols: 120, rows: 40);
     }
 
     /** Drive init → the loaded Msg, then apply it. */
@@ -138,7 +138,7 @@ final class AdminUsersScreenTest extends TestCase
     {
         $api = new ApiClient('https://srv', (new FakeTransport())->json(401, ['error' => 'expired']));
         $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
-        $screen = new AdminUsersScreen(new AdminClient($api), cols: 120, rows: 40);
+        $screen = new AdminUsersScreen(new AdminUsersClient($api), cols: 120, rows: 40);
 
         $msg = $this->runCmd($screen->init());
 
@@ -276,6 +276,7 @@ final class AdminUsersScreenTest extends TestCase
         [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'x'));
         [, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'y'));
         $done = $this->runCmd($cmd);
+        self::assertInstanceOf(AdminUserActionDoneMsg::class, $done);
         // [review phlix-console-admin-030] each action keeps its own substance.
         self::assertSame('User deleted', $done->message);
     }
@@ -542,7 +543,7 @@ final class AdminUsersScreenTest extends TestCase
             ->json(200, $this->usersPayload())
             ->json(401, ['error' => 'expired']));
         $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
-        $screen = new AdminUsersScreen(new AdminClient($api), cols: 120, rows: 40);
+        $screen = new AdminUsersScreen(new AdminUsersClient($api), cols: 120, rows: 40);
         [$loaded] = $screen->update($this->runCmd($screen->init()) ?? new AdminUsersFailedMsg('x'));
 
         [$busy, $cmd] = $loaded->update(new KeyMsg(KeyType::Char, 'a'));
@@ -856,7 +857,7 @@ final class AdminUsersScreenTest extends TestCase
             ->json(200, $this->usersPayload())
             ->json(401, ['error' => 'expired']));
         $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
-        $screen = new AdminUsersScreen(new AdminClient($api), cols: 120, rows: 40);
+        $screen = new AdminUsersScreen(new AdminUsersClient($api), cols: 120, rows: 40);
         $loaded = $screen->update($this->runCmd($screen->init()) ?? new AdminUsersFailedMsg('x'))[0];
 
         $creating = $loaded->update(new KeyMsg(KeyType::Char, 'c'))[0];
@@ -1197,5 +1198,53 @@ final class AdminUsersScreenTest extends TestCase
         }
 
         return $state['value'];
+    }
+
+    // ---- [review phlix-console-admin-013] action-busy vs fetch-busy ----
+
+    public function testRefreshDuringInFlightActionKeepsActionBusy(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->usersPayload())  // init
+            ->json(200, ['message' => 'User deleted successfully']) // delete
+            ->json(200, $this->usersPayload())  // 'r' refresh
+            ->json(200, $this->usersPayload()); // done refetch
+        $screen = $this->loaded($transport);
+
+        [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'x'));
+        [$busy, $performCmd] = $armed->update(new KeyMsg(KeyType::Char, 'y'));
+        self::assertTrue($busy->isBusy());
+        $done = $this->runCmd($performCmd);
+        self::assertInstanceOf(AdminUserActionDoneMsg::class, $done);
+
+        [$refreshing, $refreshCmd] = $busy->update(new KeyMsg(KeyType::Char, 'r'));
+        $refreshed = $this->runCmd($refreshCmd);
+        self::assertInstanceOf(AdminUsersLoadedMsg::class, $refreshed);
+        [$gated] = $refreshing->update($refreshed);
+
+        self::assertStringContainsString('Working…', $gated->view());
+        self::assertSame(3, $transport->requestCount());
+        [$same, $cmd] = $gated->update(new KeyMsg(KeyType::Char, 'x'));
+        self::assertSame($gated, $same, 'a second arm is ignored while an action is in flight');
+        self::assertNull($cmd);
+        self::assertNull($same->pendingAction());
+        self::assertSame(3, $transport->requestCount(), 'the blocked arm issued no request');
+
+        [$landed, $batch] = $gated->update($done);
+        self::assertTrue($landed->isBusy(), 'the refetch keeps the screen busy');
+        $refetched = null;
+        foreach ($this->collectCmd($batch) as $m) {
+            if ($m instanceof AdminUsersLoadedMsg) {
+                $refetched = $m;
+            }
+        }
+        self::assertInstanceOf(AdminUsersLoadedMsg::class, $refetched);
+        [$settled] = $landed->update($refetched);
+        self::assertFalse($settled->isBusy());
+        self::assertStringNotContainsString('Working…', $settled->view());
+
+        [$armNext, $armCmd] = $settled->update(new KeyMsg(KeyType::Char, 'x'));
+        self::assertNull($armCmd, 'arming fires no request');
+        self::assertNotNull($armNext->pendingAction(), 'the screen accepts new arms once settled');
     }
 }

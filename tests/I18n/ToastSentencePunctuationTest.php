@@ -13,7 +13,6 @@ use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 
-
 /**
  * Toast punctuation law, in two ratified halves:
  *
@@ -125,9 +124,17 @@ final class ToastSentencePunctuationTest extends TestCase
     public function testNamedSuccessFallbacksCarryNoTrailingPeriod(): void
     {
         $pins = [
-            'src/Screen/AdminUsersScreen.php' => ['User created', 'User updated', 'Done'],
-            'src/Screen/AdminLibrariesScreen.php' => ['Library job queued'],
-            'src/Screen/AdminUserProfilesScreen.php' => ['Done'],
+            // [S-admin-31bb, 2026-12] the create/update acks moved into the
+            // catalog with the users screen wave (admin.users.created /
+            // admin.users.updated) — pinned on en.php below; the screen keeps
+            // only its 'Done' mention (the toast is now the catalog sentence).
+            'src/Screen/AdminUsersScreen.php' => ['Done'],
+            // [S-admin-31c, 2026-12] the libraries ack ('admin.libraries.
+            // job_queued') and the profiles toasts ('admin.user_profiles.
+            // toast_done'/'toast_created'/'toast_updated'/'toast_deleted'/
+            // 'toast_pin_cleared'/'toast_pin_updated') moved into the catalog
+            // with the admin i18n chain — period-less law pinned on en.php
+            // below, where the values now live.
             // [S-screens-23] the parental success fallback moved into the
             // catalog ('parental.done'); pin the period-less word on its
             // new carrier instead of the (now Lang::t-wrapped) screen.
@@ -141,7 +148,26 @@ final class ToastSentencePunctuationTest extends TestCase
             // revoke ack joined the period-less success family (revoke now
             // emits as success too, matching the shares trio voice).
             'resources/lang/en.php' => ['Done', 'Share accepted', 'Share rejected', 'Share revoked',
-                'Invite link revoked', 'Playlist "{name}" created', 'Added "{name}" to the playlist'],
+                'Invite link revoked', 'Playlist "{name}" created', 'Added "{name}" to the playlist',
+                // [S-admin-31bb] the live-tv + users admin wave success acks
+                // now live as catalog values (admin.users.approved / disabled /
+                // deleted / rejected / admins_updated / created / updated and
+                // the admin.livetv.* action family) — period-less law carried.
+                'User approved', 'User disabled', 'User deleted', 'User rejected',
+                'Admin privileges updated', 'User created', 'User updated',
+                'Tuners rescanned', 'Tuner disabled', 'Tuner enabled', 'Channel disabled',
+                'Channel enabled', 'Tuner deleted', 'Recording deleted', 'Series rule deleted',
+                'Series rule created', 'Recording scheduled', 'Series rule updated',
+                'Tuner renamed', 'Channel renamed',
+                // [S-admin-31c, 2026-12] the libraries job ack and the
+                // profiles/backup success toasts entered the catalog with the
+                // admin i18n chain (admin.libraries.job_queued, the
+                // admin.user_profiles.toast_* family, and the admin.backup.*
+                // acks) — period-less law carried on their catalog values.
+                'Library job queued', 'Profile created', 'Profile updated',
+                'Profile deleted', 'PIN cleared', 'PIN updated',
+                'Backup created', 'Backup deleted', 'Backup restored',
+                'Backup uploaded to S3', 'Schedule updated'],
         ];
         foreach ($pins as $relative => $sentences) {
             $source = (string) file_get_contents(__DIR__ . '/../../' . $relative);
@@ -169,8 +195,7 @@ final class ToastSentencePunctuationTest extends TestCase
     public function testNamedFallbackSentencesOutsideSuccessToastsStayTerminated(): void
     {
         $pins = [
-            'resources/lang/en.php' => ['Could not complete the action'],
-            'src/Screen/AdminServerRestartScreen.php' => ['Restart signal sent'],
+            'resources/lang/en.php' => ['Could not complete the action', 'Restart signal sent'],
         ];
         foreach ($pins as $relative => $sentences) {
             $source = (string) file_get_contents(__DIR__ . '/../../' . $relative);

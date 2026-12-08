@@ -109,7 +109,6 @@ final class HubRelayDedupeTest extends TestCase
         self::assertCount(1, $received, 'precondition: the duplicate answered suppressed');
 
         $property = (new ReflectionClass($consumer))->getProperty('answeredCommands');
-        $property->setAccessible(true);
         /** @var array<string,int> $map */
         $map = $property->getValue($consumer);
         self::assertCount(1, $map, 'precondition: exactly one window stamp is held');
@@ -225,7 +224,6 @@ final class HubRelayDedupeTest extends TestCase
     private function invokeHandleFrame(HubRelayConsumer $consumer, string $raw): void
     {
         $method = (new ReflectionClass($consumer))->getMethod('handleFrame');
-        $method->setAccessible(true);
         $method->invoke($consumer, $raw);
     }
 }

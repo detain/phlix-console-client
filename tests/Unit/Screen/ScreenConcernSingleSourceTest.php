@@ -238,6 +238,53 @@ use RuntimeException;
  * and the last two [screens-032] state-scaffold keeps in scope (collections.
  * empty, playlists.empty) moved into the 7-locale catalog. Re-pinned from
  * this tree's measured walker red.
+ *
+ * S-admin-09 action-busy split (measured rotation, this lane): the ten admin
+ * screens now gate mutating input and the 'Working' note on busy || actionBusy,
+ * with src/Screen/TracksActionBusy.php carrying the split. The Settings and
+ * PluginDetail handleKey bodies converged byte-identically (new
+ * handleKey:9693ec7d2de4 x2 — the same hash the corresponding cross-era fix
+ * produced for these two screens), and handleKey:4f45b9e8b740 lost its two
+ * converted members, leaving the Transcoding remnant a singleton (absent by
+ * construction). The same rotation reconciles a PRE-EXISTING stale map: the
+ * guard was already red at pristine dced27de (detached-worktree probe, this
+ * lane) — the viewportRows:aa8990831669, __construct:0ee650566ed4 and
+ * __construct:837a51fc92a4 new families, the vanished coerceError:596e227a29ed
+ * and statusLine:deaf070d4e3d pins, and the __construct:b26a51baffce 16 -> 2
+ * and viewportRows:28e3db0f1f7e 4 -> 3 count drifts are rails-split/ADMIN-31
+ * era movement, adopted per the S-screens-17 stale-map precedent. Re-pinned
+ * from this tree's measured walker red, never hand-edited.
+ *
+ * S-admin-17 EmbeddedForm extraction (measured rotation, this lane): the
+ * CU-007 follow-up debt named above is retired — src/Ui/EmbeddedForm.php now
+ * carries the one isEditingText() and the quit-intercept/rebuild-on-invalid
+ * skeleton (updateEmbeddedForm), adopted by the ten embedded-form admin
+ * screens. Both pinned isEditingText cohorts left the src/Screen census (the
+ * trait lives in src/Ui, where this walker does not look; the trait-side copy
+ * is the single definition, mirroring the S-admin-18b Ui/ConfirmGate placement
+ * law); the AdminUsersScreen copy of the cabd08374f49 cohort peeled, leaving
+ * its non-admin twin a singleton (absent by construction); and the
+ * Users/UserProfiles updateForm pair re-hashed to 11e9af7ad69c at its x2 pin —
+ * the wrappers stay byte-identical because the skeleton they call is now
+ * single-sourced, which is exactly the drift-stopping shape 37 wants. The new
+ * embeddedForms:70bea107ba7f x3 cohort (PluginDetail + Settings + Transcoding
+ * — the accessors name the same property, so they hash together) is pinned
+ * here as named follow-up debt for the long-term sugar-forms seam (Form::onSubmit /
+ * onAbort / embedded() proposed upstream on sugarcraft/sugar-forms; this repo
+ * only vendors it — external-target ask, not a blocker), which would retire
+ * the accessors and the wrappers alike. Re-pinned from this tree's measured
+ * walker red, never hand-edited.
+ *
+ * CI-sweep-1208 dead-idle removal (measured rotation, this lane): phpstan
+ * method.unused convicted six private idle() helpers that no longer have any
+ * call site in their own class (AdminBackup/AdminUsers, AdminDlna/
+ * AdminPluginDetail/AdminRemoteAccess/AdminSettings — the cadence they served
+ * moved to composed paths in earlier consolidation legs). The dead copies
+ * deleted; the live idle() users (AdminPluginUpdate, AdminTranscoding) keep
+ * their byte-identical pair, so idle:bb3eb9d21a13 rotated 6 -> 2 and the
+ * Backup/Users pair idle:ad3349890c3a left the census entirely (a disappearance
+ * by deletion, not a partial peel — the 18b law it served is discharged). Re-
+ * pinned from this tree's measured walker red, never hand-edited.
  */
 final class ScreenConcernSingleSourceTest extends TestCase
 {
@@ -264,13 +311,15 @@ final class ScreenConcernSingleSourceTest extends TestCase
      * @var array<string, int>
      */
     private const DUPLICATE_BASELINE = [
+        '__construct:0ee650566ed4' => 2,
         '__construct:6c37938acb1a' => 3,
         // [S-console-once-18]: 4 → 5 — DeviceSessionsScreen's promoted-property
         // constructor joins the common (client, cols=80, rows=24) shape. Measured
         // red, re-pinned (no method body was copied into the file).
         '__construct:7301c5ce50ce' => 5,
+        '__construct:837a51fc92a4' => 2,
         '__construct:9c6e4b19ba43' => 2,
-        '__construct:b26a51baffce' => 16,
+        '__construct:b26a51baffce' => 2,
         'afterGridChange:21343209dc0a' => 2,
         'albumsByIndex:4243b72bcb43' => 2,
         'armCreate:f128d393d79a' => 2,
@@ -278,12 +327,19 @@ final class ScreenConcernSingleSourceTest extends TestCase
         'closeEdit:3d3de328ffc8' => 2,
         'closeForm:d34a890eb71f' => 3,
         'coerce:a822c509e3a0' => 2,
-        'coerceError:596e227a29ed' => 2,
         'coerceJson:07adebc467f8' => 2,
         'createOverlay:545f60b6ecd6' => 2,
         'crumbLabel:a26cf16aa513' => 3,
         'crumbLabel:d5115694604e' => 3,
         'editingKey:c8c0a39d4bcf' => 2,
+        // [S-admin-17]: the EmbeddedForm extraction retired both isEditingText
+        // cohorts (the concern now lives in src/Ui, outside this census) and
+        // re-hashed the Users/UserProfiles updateForm pair; the three
+        // [$this->editForm] accessors (PluginDetail, Settings, Transcoding)
+        // name the same property, so they hash into this cohort — pinned here
+        // as named follow-up debt the long-term sugar-forms Form::embedded()
+        // seam retires. Measured walker red, never hand-edited.
+        'embeddedForms:70bea107ba7f' => 3,
         'entries:3e32494a5a8d' => 2,
         // [S-console-once-18]: 15 → 16 — DeviceSessionsScreen's error() accessor joins.
         'error:3beed84b7ad0' => 16,
@@ -292,13 +348,12 @@ final class ScreenConcernSingleSourceTest extends TestCase
         'formError:dec963054647' => 2,
         'grid:fb0b34ba4cae' => 5,
         'handleCreateKey:f7fbd0067500' => 2,
-        'handleKey:4f45b9e8b740' => 3,
+        'handleKey:9693ec7d2de4' => 2,
         'handleKey:e784ac115b0d' => 2,
         'hasHero:1152db42ad5e' => 2,
         'heroPlaceholder:24a38261873b' => 2,
         'humanBytes:c7e662758ab8' => 3,
-        'idle:ad3349890c3a' => 2,
-        'idle:bb3eb9d21a13' => 6,
+        'idle:bb3eb9d21a13' => 2,
         'init:165595781cec' => 5,
         'init:604dc9070fd5' => 2,
         'init:72aaaf30429a' => 2,
@@ -313,8 +368,6 @@ final class ScreenConcernSingleSourceTest extends TestCase
         'isCreating:b364a5cd3ed2' => 2,
         'isEditing:4b72f14022a8' => 2,
         'isEditing:7de7a84db62b' => 2,
-        'isEditingText:90427f1d6794' => 2,
-        'isEditingText:cabd08374f49' => 2,
         'isFiltering:3cc4fdab72f6' => 2,
         'isLoaded:4f7293604f52' => 14,
         'isLoaded:b96095d5f5b3' => 7,
@@ -343,15 +396,15 @@ final class ScreenConcernSingleSourceTest extends TestCase
         'selectedAlbum:33302c7a0a82' => 2,
         'selectedIndex:47e270ff73c1' => 18,
         'selectedIndex:fa97ddbb435c' => 14,
-        'statusLine:deaf070d4e3d' => 2,
         'teardown:145ee1b308bc' => 6,
         'total:86673e3933c3' => 3,
         'update:b40497285a79' => 2,
-        'updateForm:4d71c619238d' => 2,
-        'viewportRows:28e3db0f1f7e' => 4,
+        'updateForm:11e9af7ad69c' => 2,
+        'viewportRows:28e3db0f1f7e' => 3,
         'viewportRows:6c964e2db665' => 3,
         'viewportRows:7619a6bc8349' => 2,
         'viewportRows:9330f2634e3d' => 5,
+        'viewportRows:aa8990831669' => 2,
         'viewportRows:ce5064a54ecb' => 6,
         'withCrumbs:1c62c2ce3e24' => 51,
         'withError:8d3aaa6a1ae5' => 2,

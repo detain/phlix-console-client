@@ -53,7 +53,6 @@ final class AdminWatchHistoryScreen implements Breadcrumbed, Themed, Loadable, S
     use TranslatesAuthErrors;
     use LoadState;
 
-    private const LOAD_FAILED = 'Could not load the watch history.';
     private const HINT = 'u  filter-user      r  refresh      q/Esc  back';
 
     /** Default page size. */
@@ -90,7 +89,7 @@ final class AdminWatchHistoryScreen implements Breadcrumbed, Themed, Loadable, S
         return Cmd::promise(fn (): \React\Promise\PromiseInterface => $this->admin->watchHistory($userId, self::PAGE_SIZE)
             ->then(
                 static fn (array $entries): AdminWatchHistoryLoadedMsg => new AdminWatchHistoryLoadedMsg($entries),
-                static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminWatchHistoryFailedMsg(self::LOAD_FAILED)),
+                static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminWatchHistoryFailedMsg(Lang::t('admin.watch_history.load_failed'))),
             ));
     }
 
@@ -123,7 +122,7 @@ final class AdminWatchHistoryScreen implements Breadcrumbed, Themed, Loadable, S
     public function view(): string
     {
         return Chrome::frame(
-            'Admin · Watch History',
+            Lang::t('admin.watch_history.title'),
             $this->body(),
             // M-CONSOLE-75 position tail on the width-managed hint line.
             self::HINT . Table::positionIndicator(count($this->entries), $this->selectedIndex),
@@ -212,25 +211,25 @@ final class AdminWatchHistoryScreen implements Breadcrumbed, Themed, Loadable, S
     private function body(): string
     {
         if ($this->loading) {
-            return "\n\n  Loading watch history…\n\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 4), $this->shimmerPhase(), $this->theme());
+            return "\n\n  " . Lang::t('admin.watch_history.loading') . "\n\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 4), $this->shimmerPhase(), $this->theme());
         }
         if ($this->error !== null) {
-            return "\n\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n  Press r to retry.";
+            return "\n\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n  " . Lang::t('admin.chrome.retry_hint');
         }
         if ($this->entries === []) {
-            return "\n\n  No watch history found.";
+            return "\n\n  " . Lang::t('admin.watch_history.empty');
         }
 
         $userFilter = $this->currentUserId();
 
         return "\n" . Table::render(
             [
-                ['title' => 'User', 'width' => 16],
-                ['title' => 'Profile', 'width' => 12],
-                ['title' => 'Media', 'width' => 0],
-                ['title' => 'Progress', 'width' => 9, 'align' => 'right'],
-                ['title' => 'Status', 'width' => 7],
-                ['title' => 'Last Watched', 'width' => 20],
+                ['title' => Lang::t('admin.watch_history.col_user'), 'width' => 16],
+                ['title' => Lang::t('admin.watch_history.col_profile'), 'width' => 12],
+                ['title' => Lang::t('admin.watch_history.col_media'), 'width' => 0],
+                ['title' => Lang::t('admin.watch_history.col_progress'), 'width' => 9, 'align' => 'right'],
+                ['title' => Lang::t('admin.watch_history.col_status'), 'width' => 7],
+                ['title' => Lang::t('admin.watch_history.col_last_watched'), 'width' => 20],
             ],
             $this->tableRows(),
             $this->selectedIndex,
@@ -297,7 +296,7 @@ final class AdminWatchHistoryScreen implements Breadcrumbed, Themed, Loadable, S
 
     public function crumbLabel(): string
     {
-        return 'Watch History';
+        return Lang::t('adminmenu.watch_history');
     }
 
     /** @param list<string> $trail */

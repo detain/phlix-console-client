@@ -31,7 +31,7 @@ use SugarCraft\Video\Subtitle\WebVtt;
  */
 final class PlayerScreenSubtitleDownloadedTest extends TestCase
 {
-    public function test_a_download_for_this_item_invalidates_the_caption_cache(): void
+    public function testADownloadForThisItemInvalidatesTheCaptionCache(): void
     {
         $screen = $this->screenWithFetchedCaptions();
 
@@ -46,7 +46,7 @@ final class PlayerScreenSubtitleDownloadedTest extends TestCase
         self::assertTrue($fetched->getValue($screen), 'the original screen is never mutated');
     }
 
-    public function test_a_download_for_a_different_item_keeps_the_cache(): void
+    public function testADownloadForADifferentItemKeepsTheCache(): void
     {
         $screen = $this->screenWithFetchedCaptions();
 

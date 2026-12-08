@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminUsersClient;
 use Phlix\Console\Api\Dto\Admin\AdminUser;
 use Phlix\Console\I18n\ExceptionSentences;
 use Phlix\Console\I18n\Lang;
@@ -22,6 +22,7 @@ use Phlix\Console\Msg\OpenAdminUserProfilesMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\ConfirmGate;
+use Phlix\Console\Ui\EmbeddedForm;
 use Phlix\Console\Ui\Skeleton;
 use Phlix\Console\Ui\Table;
 use React\Promise\PromiseInterface;
@@ -76,12 +77,13 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
 {
     use SubscriptionCapable;
     use ThemedScreen;
+    use TracksActionBusy;
     use ShimmeringScreen;
     use ResizesTo;
     use TranslatesAuthErrors;
     use HostsConfirmGate;
+    use EmbeddedForm;
 
-    private const LOAD_FAILED = 'Could not load the users.';
     private const HINT = 'c  create      E  edit      P  profiles      f  filter      a  approve      d  disable      x  delete      j  reject      m  admin      p  reset-pw      r  refresh      Esc  back';
     private const FORM_HINT = 'Tab/↑↓  field      ⏎  save      Esc  cancel';
 
@@ -91,7 +93,14 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
 
     /** The status filter cycle: index → server status (null = all). */
     private const FILTERS = [null, 'pending', 'active', 'disabled'];
-    private const FILTER_LABELS = ['All', 'Pending', 'Active', 'Disabled'];
+    // [S-admin-31bb] filter labels catalog-routed: the cycle positions map onto
+    // admin.users.filter_* keys so each locale reads its own words.
+    private const FILTER_KEYS = [
+        'admin.users.filter_all',
+        'admin.users.filter_pending',
+        'admin.users.filter_active',
+        'admin.users.filter_disabled',
+    ];
 
     /** Destructive actions that arm an inline (y/n) confirm before firing. */
     private const ACTION_DISABLE = 'disable';
@@ -107,11 +116,11 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
      * @var array<string, string>
      */
     private const ACTION_SENTENCES = [
-        'approve' => 'User approved',
-        self::ACTION_DISABLE => 'User disabled',
-        self::ACTION_DELETE => 'User deleted',
-        self::ACTION_REJECT => 'User rejected',
-        self::ACTION_SET_ADMIN => 'Admin privileges updated',
+        'approve' => 'admin.users.approved',
+        self::ACTION_DISABLE => 'admin.users.disabled',
+        self::ACTION_DELETE => 'admin.users.deleted',
+        self::ACTION_REJECT => 'admin.users.rejected',
+        self::ACTION_SET_ADMIN => 'admin.users.admins_updated',
     ];
 
     /** @var list<AdminUser> */
@@ -122,7 +131,7 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
     private int $selected = 0;
     private int $filter = 0;
 
-    /** A fetch / action is in flight (input that mutates is ignored while busy). */
+    /** A fetch is in flight (a dispatched mutation rides `$actionBusy`). */
     private bool $busy = false;
 
     /**
@@ -145,7 +154,7 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
     private array $crumbs = [];
 
     public function __construct(
-        private readonly AdminClient $admin,
+        private readonly AdminUsersClient $admin,
         private int $cols = 80,
         private int $rows = 24,
     ) {
@@ -165,7 +174,7 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
         return Cmd::promise(fn () => $this->admin->users($status)->then(
             /** @param list<AdminUser> $users */
             static fn (array $users): Msg => new AdminUsersLoadedMsg($users),
-            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminUsersFailedMsg(self::LOAD_FAILED)),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminUsersFailedMsg(Lang::t('admin.users.load_failed'))),
         ));
     }
 
@@ -189,21 +198,22 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
                     // has no secret to reveal — a distinct sentence beats the
                     // dangling colon of "New password for bob: ".
                     if ($result === '') {
-                        return new AdminUserActionFailedMsg("The server did not return a new password for {$name}.");
+                        return new AdminUserActionFailedMsg(Lang::t('admin.users.no_password', ['name' => $name]));
                     }
 
-                    $reveal = "New password for {$name}: {$result} — copy it now; press any key to hide it.";
+                    $reveal = Lang::t('admin.users.password_reveal', ['name' => $name, 'password' => $result]);
 
                     return new AdminUserActionDoneMsg($reveal, $result);
                 }
 
-                $sentence = $result !== '' ? $result : (self::ACTION_SENTENCES[$action] ?? 'User updated');
+                $sentence = $result !== '' ? $result : Lang::t(self::ACTION_SENTENCES[$action] ?? 'admin.users.updated');
 
                 return new AdminUserActionDoneMsg($sentence);
             },
             static fn (\Throwable $e): Msg => self::expiredOr(
                 $e,
-                new AdminUserActionFailedMsg(ExceptionSentences::sentence($e, 'admin-users-screen'))),
+                new AdminUserActionFailedMsg(ExceptionSentences::sentence($e, 'admin-users-screen'))
+            ),
         ));
     }
 
@@ -233,14 +243,12 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
      */
     private function updateForm(Msg $msg, Form $form): array
     {
-        /** @var array{0: Form, 1: ?\Closure} $result sugar-forms' Form::update returns Model's loose `:array`; narrow it. */
-        $result = $form->update($msg);
-        [$next, $cmd] = $result;
+        [$state, $next, $cmd] = $this->updateEmbeddedForm($msg, $form);
 
-        if ($next->isAborted()) {
+        if ($state === 'abort') {
             return [$this->closeForm(), null];
         }
-        if ($next->isSubmitted()) {
+        if ($state === 'submit') {
             return $this->editing !== null
                 ? $this->submitEdit($next, $this->editing)
                 : $this->submitCreate($next);
@@ -261,7 +269,7 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
         $username = trim($form->getString('username'));
         $email = trim($form->getString('email'));
         $password = $form->getString('password');
-        $isAdmin = $form->getString('is_admin') === 'Yes';
+        $isAdmin = $form->getString('is_admin') === Lang::t('admin.chrome.yes');
 
         $error = self::validateUsername($username)
             ?? self::validateEmail($email)
@@ -270,9 +278,9 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
             return [$this->reopenCreate($username, $email, $isAdmin, $error), null];
         }
 
-        return [$this->closeForm()->working(), $this->mutationCmd(
+        return [$this->closeForm()->working()->withAction(), $this->mutationCmd(
             $this->admin->createUser($username, $email, $password, $isAdmin),
-            'User created',
+            Lang::t('admin.users.created'),
         )];
     }
 
@@ -301,9 +309,9 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
             return [$this->reopenEdit($user, $username, $email, $error), null];
         }
 
-        return [$this->closeForm()->working(), $this->mutationCmd(
+        return [$this->closeForm()->working()->withAction(), $this->mutationCmd(
             $this->admin->updateUser($user->id, $newUsername, $newEmail, $newPassword),
-            'User updated',
+            Lang::t('admin.users.updated'),
         )];
     }
 
@@ -320,7 +328,8 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
             static fn (string $message): Msg => new AdminUserActionDoneMsg($message === '' ? $fallback : $message),
             static fn (\Throwable $e): Msg => self::expiredOr(
                 $e,
-                new AdminUserActionFailedMsg(ExceptionSentences::sentence($e, 'admin-users-screen'))),
+                new AdminUserActionFailedMsg(ExceptionSentences::sentence($e, 'admin-users-screen'))
+            ),
         ));
     }
 
@@ -333,17 +342,17 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
     {
         return Form::new(
             Input::new('username')
-                ->withTitle('Username')
+                ->withTitle(Lang::t('admin.users.label_username'))
                 ->withPlaceholder('alice_99'),
             Input::new('email')
-                ->withTitle('Email')
+                ->withTitle(Lang::t('admin.users.label_email'))
                 ->withPlaceholder('alice@example.com'),
             Input::new('password')
-                ->withTitle('Password')
+                ->withTitle(Lang::t('admin.users.label_password'))
                 ->withPassword(),
             Select::new('is_admin')
-                ->withTitle('Administrator')
-                ->withOptions('No', 'Yes'),
+                ->withTitle(Lang::t('admin.users.label_administrator'))
+                ->withOptions(Lang::t('admin.chrome.no'), Lang::t('admin.chrome.yes')),
         );
     }
 
@@ -356,14 +365,14 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
     {
         return Form::new(
             Input::new('username')
-                ->withTitle('Username')
+                ->withTitle(Lang::t('admin.users.label_username'))
                 ->withValue($user->username),
             Input::new('email')
-                ->withTitle('Email')
+                ->withTitle(Lang::t('admin.users.label_email'))
                 ->withValue($user->email),
             Input::new('password')
-                ->withTitle('New password')
-                ->withPlaceholder('leave blank to keep the current password')
+                ->withTitle(Lang::t('admin.users.label_new_password'))
+                ->withPlaceholder(Lang::t('admin.users.placeholder_password_keep'))
                 ->withPassword(),
         );
     }
@@ -373,7 +382,7 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
     {
         return preg_match(self::USERNAME_PATTERN, $username) === 1
             ? null
-            : 'Username must be 3–50 letters, digits, or underscores.';
+            : Lang::t('admin.users.err_username');
     }
 
     /** Validate an email (basic format); null when valid. */
@@ -381,7 +390,7 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
     {
         return filter_var($email, FILTER_VALIDATE_EMAIL) !== false
             ? null
-            : 'Enter a valid email address.';
+            : Lang::t('admin.users.err_email');
     }
 
     /**
@@ -393,7 +402,7 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
     {
         return mb_strlen($password) >= self::MIN_PASSWORD
             ? null
-            : 'Password must be at least ' . self::MIN_PASSWORD . ' characters.';
+            : Lang::t('admin.users.err_password_min', ['min' => self::MIN_PASSWORD]);
     }
 
     // ---- update --------------------------------------------------------
@@ -421,31 +430,32 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
             return $this->onActionDone($msg);
         }
         if ($msg instanceof AdminUserActionFailedMsg) {
-            return [$this->idle(), Cmd::send(ShowToastMsg::error($msg->message))];
+            return [$this->actionSettled(), Cmd::send(ShowToastMsg::error($msg->message))];
         }
 
         return [$this, null];
     }
 
     /**
-     * [review console__a11y, CU-007] While the embedded form focuses a text
-     * field, printable keys belong to the field: the App's global `/`/`:` gate
-     * asks this through {@see HostsTextInput} instead of hijacking them.
+     * The create / edit session form — the one embedded surface the
+     * {@see EmbeddedForm} concern drives and the `/`/`:` gate must watch.
+     *
+     * @return list<?Form>
      */
-    public function isEditingText(): bool
+    protected function embeddedForms(): array
     {
-        return $this->form?->focusedField() instanceof Input;
+        return [$this->form];
     }
 
     public function view(): string
     {
         if ($this->form !== null) {
-            $title = $this->editing !== null ? 'Admin · Users · Edit' : 'Admin · Users · Create';
+            $title = $this->editing !== null ? Lang::t('admin.users.title_edit') : Lang::t('admin.users.title_create');
 
             return Chrome::frame($title, $this->formBody($this->form), self::FORM_HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
-        return Chrome::frame('Admin · Users', $this->body(), self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame(Lang::t('admin.users.title'), $this->body(), self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     // ---- input ---------------------------------------------------------
@@ -502,7 +512,7 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
         }
 
         // The remaining keys mutate; they need an idle screen.
-        if ($this->busy) {
+        if ($this->busy || $this->actionBusy) {
             return [$this, null];
         }
         // Create needs no selected user; open it before the selection guard.
@@ -551,7 +561,7 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
     /** @return array{self, ?\Closure} */
     private function fire(string $action, AdminUser $user): array
     {
-        return [$this->working(), $this->actionCmd($action, $user)];
+        return [$this->working()->withAction(), $this->actionCmd($action, $user)];
     }
 
     /** @return array{self, ?\Closure} */
@@ -559,7 +569,7 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
     {
         // Reveal a reset password on the status line; refetch the list so the
         // change (status / role / removal) is reflected.
-        $next = $this->working();
+        $next = $this->actionLanded();
         $next->note = $msg->revealedPassword !== null ? $msg->message : null;
 
         // [review phlix-console-admin-030] every producer of this Msg now
@@ -641,16 +651,6 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
         return $next;
     }
 
-    /** Leave the busy state (after a failed action) without touching the list. */
-    private function idle(): self
-    {
-        $next = clone $this;
-        $next->busy = false;
-        $next->pending = null;
-
-        return $next;
-    }
-
     private function arm(string $action, AdminUser $user): self
     {
         $next = clone $this;
@@ -678,12 +678,12 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
         $name = $user->label();
 
         return match ($action) {
-            'delete' => "Delete user '{$name}'? All its data is deleted and every device is signed out.",
-            'reject' => "Reject (delete) pending user '{$name}'? The request is deleted and cannot be restored.",
-            'disable' => "Disable user '{$name}'? They cannot sign in until an admin re-enables them.",
+            'delete' => Lang::t('admin.users.confirm_delete', ['name' => $name]),
+            'reject' => Lang::t('admin.users.confirm_reject', ['name' => $name]),
+            'disable' => Lang::t('admin.users.confirm_disable', ['name' => $name]),
             'set-admin' => $user->isAdmin
-                ? "Remove admin from '{$name}'? They lose access to every admin screen."
-                : "Make '{$name}' an admin? They gain full control of every admin screen.",
+                ? Lang::t('admin.users.confirm_remove_admin', ['name' => $name])
+                : Lang::t('admin.users.confirm_make_admin', ['name' => $name]),
             default => throw new \LogicException("AdminUsersScreen: no prompt for action '{$action}'"),
         };
     }
@@ -712,10 +712,10 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
     private function reopenCreate(string $username, string $email, bool $isAdmin, string $error): self
     {
         $form = Form::new(
-            Input::new('username')->withTitle('Username')->withValue($username),
-            Input::new('email')->withTitle('Email')->withValue($email),
-            Input::new('password')->withTitle('Password')->withPassword(),
-            Select::new('is_admin')->withTitle('Administrator')->withOptions('No', 'Yes')->withSelected($isAdmin ? 'Yes' : 'No'),
+            Input::new('username')->withTitle(Lang::t('admin.users.label_username'))->withValue($username),
+            Input::new('email')->withTitle(Lang::t('admin.users.label_email'))->withValue($email),
+            Input::new('password')->withTitle(Lang::t('admin.users.label_password'))->withPassword(),
+            Select::new('is_admin')->withTitle(Lang::t('admin.users.label_administrator'))->withOptions(Lang::t('admin.chrome.no'), Lang::t('admin.chrome.yes'))->withSelected($isAdmin ? Lang::t('admin.chrome.yes') : Lang::t('admin.chrome.no')),
         );
         $next = $this->withForm($form, null);
         $next->formError = $error;
@@ -727,9 +727,9 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
     private function reopenEdit(AdminUser $user, string $username, string $email, string $error): self
     {
         $form = Form::new(
-            Input::new('username')->withTitle('Username')->withValue($username),
-            Input::new('email')->withTitle('Email')->withValue($email),
-            Input::new('password')->withTitle('New password')->withPlaceholder('leave blank to keep the current password')->withPassword(),
+            Input::new('username')->withTitle(Lang::t('admin.users.label_username'))->withValue($username),
+            Input::new('email')->withTitle(Lang::t('admin.users.label_email'))->withValue($email),
+            Input::new('password')->withTitle(Lang::t('admin.users.label_new_password'))->withPlaceholder(Lang::t('admin.users.placeholder_password_keep'))->withPassword(),
         );
         $next = $this->withForm($form, $user);
         $next->formError = $error;
@@ -776,17 +776,17 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
         if ($this->isLoading()) {
             // M-CONSOLE-76: the App's gated shimmer tick animates this skeleton
             // while the first page is in flight (see isLoading()).
-            return "\n  Loading users…\n\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 3), $this->shimmerPhase(), $this->theme());
+            return "\n  " . Lang::t('admin.users.loading') . "\n\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 3), $this->shimmerPhase(), $this->theme());
         }
         if ($this->error !== null) {
-            return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  Press r to retry.";
+            return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  " . Lang::t('admin.chrome.retry_hint');
         }
         if ($this->users === []) {
             // [review phlix-console-admin-031] the catalog carries the full
             // sentence per filter (admin.users.empty_*), so the 'No all users.'
             // adjective quirk never composes in code and each locale reads in
             // its own grammar.
-            $emptyKey = match(self::FILTERS[$this->filter]) {
+            $emptyKey = match (self::FILTERS[$this->filter]) {
                 'pending' => 'admin.users.empty_pending',
                 'active' => 'admin.users.empty_active',
                 'disabled' => 'admin.users.empty_disabled',
@@ -802,17 +802,22 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
                 $user->label(),
                 $user->email,
                 $user->roleLabel(),
-                ucfirst($user->status),
+                match ($user->status) {
+                    'pending' => Lang::t('admin.users.filter_pending'),
+                    'active' => Lang::t('admin.users.filter_active'),
+                    'disabled' => Lang::t('admin.users.filter_disabled'),
+                    default => ucfirst($user->status),
+                },
                 $user->lastLoginAt ?? '—',
             ];
         }
 
         $table = Table::render([
-            ['title' => 'Username', 'width' => 0],
-            ['title' => 'Email', 'width' => 30],
-            ['title' => 'Role', 'width' => 8],
-            ['title' => 'Status', 'width' => 10],
-            ['title' => 'Last Login', 'width' => 20],
+            ['title' => Lang::t('admin.users.label_username'), 'width' => 0],
+            ['title' => Lang::t('admin.users.label_email'), 'width' => 30],
+            ['title' => Lang::t('admin.users.col_role'), 'width' => 8],
+            ['title' => Lang::t('admin.users.col_status'), 'width' => 10],
+            ['title' => Lang::t('admin.users.col_last_login'), 'width' => 20],
         ], $rows, $this->selected, $this->cols - 4, $this->viewportRows());
 
         return "\n" . $this->headerLine() . "\n" . $table . "\n\n" . $this->statusLine();
@@ -821,18 +826,18 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
     /** The header: the active filter and the row count. */
     private function headerLine(): string
     {
-        $filter = self::FILTER_LABELS[$this->filter];
+        $filter = Lang::t(self::FILTER_KEYS[$this->filter]);
 
         // Position tail so a scrolled user sees where the cursor sits in the
         // full list (M-CONSOLE-75, the LibraryScreen count-line idiom).
-        return "  Filter: {$filter}   ({$this->countLabel()})" . Table::positionIndicator(count($this->users), $this->selected);
+        return '  ' . Lang::t('admin.users.filter_line', ['filter' => $filter, 'count' => $this->countLabel()]) . Table::positionIndicator(count($this->users), $this->selected);
     }
 
     private function countLabel(): string
     {
         $count = count($this->users);
 
-        return $count === 1 ? '1 user' : "{$count} users";
+        return $count === 1 ? Lang::t('admin.users.count_one') : Lang::t('admin.users.count_many', ['count' => $count]);
     }
 
     /**
@@ -848,18 +853,18 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
         if ($this->note !== null) {
             return '  ' . $this->note;
         }
-        if ($this->busy) {
-            return '  Working…';
+        if ($this->busy || $this->actionBusy) {
+            return '  ' . Lang::t('admin.chrome.working');
         }
 
-        return '  f cycles the status filter · select a user and press an action key.';
+        return '  ' . Lang::t('admin.users.hint_actions');
     }
 
     private function formBody(Form $form): string
     {
         $intro = $this->editing !== null
-            ? "Edit '{$this->editing->label()}'. A blank password is left unchanged."
-            : 'Create a user. All fields are required.';
+            ? Lang::t('admin.users.form_intro_edit', ['name' => $this->editing->label()])
+            : Lang::t('admin.users.form_intro_create');
         $lines = [$intro];
         if ($this->formError !== null) {
             $lines[] = '! ' . $this->formError;
@@ -886,7 +891,7 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
 
     public function crumbLabel(): string
     {
-        return 'Users';
+        return Lang::t('adminmenu.users');
     }
 
     public function withCrumbs(array $trail): static
@@ -932,7 +937,7 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
 
     public function filterLabel(): string
     {
-        return self::FILTER_LABELS[$this->filter];
+        return Lang::t(self::FILTER_KEYS[$this->filter]);
     }
 
     public function isBusy(): bool

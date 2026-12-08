@@ -2013,7 +2013,6 @@ final class AppTest extends TestCase
     {
         $app = $this->appWithStack([['route' => Route::Browse, 'screen' => new SpyTeardownScreen()]]);
         $copyWith = new \ReflectionMethod(App::class, 'copyWith');
-        $copyWith->setAccessible(true);
 
         $this->expectException(\InvalidArgumentException::class);
         $this->expectExceptionMessage('unknown override key shimmerTickings');
@@ -2051,7 +2050,9 @@ final class AppTest extends TestCase
         // [CU-021: review console__enduser #3] Stats no longer sits in the unconditional
         // head list — it reads the admin stats API, so it hangs off the is_admin block
         // with Admin (see testThePaletteOffersStatsOnlyToAnAdminUser).
-        self::assertSame(['Search', 'Home', 'Settings', 'Keyboard shortcuts', 'Watch History', 'Favorites', 'Photos', 'Books', 'Audiobooks', 'Music Artists', 'Music Albums', 'Recommendations', 'Playlists', 'Collections', 'Servers', 'Shared With Me', 'Invite Links', 'Federation Shares', 'Show metrics', 'Sign out', 'Quit'], $labels);
+        // [S-console-once-18 / 4507ac3] the devices screen joined the palette
+        // navigation block between 'Federation Shares' and the utility arms.
+        self::assertSame(['Search', 'Home', 'Settings', 'Keyboard shortcuts', 'Watch History', 'Favorites', 'Photos', 'Books', 'Audiobooks', 'Music Artists', 'Music Albums', 'Recommendations', 'Playlists', 'Collections', 'Servers', 'Shared With Me', 'Invite Links', 'Federation Shares', 'Device Sessions', 'Show metrics', 'Sign out', 'Quit'], $labels);
     }
 
     public function testCtrlKTogglesThePaletteClosed(): void

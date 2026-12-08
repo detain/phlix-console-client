@@ -35,7 +35,6 @@ final class EnvelopeTest extends TestCase
         $response = new Response($status, ['Content-Type' => 'application/json'], (string) json_encode($body));
 
         $ref = new ReflectionMethod(ApiClient::class, 'decode');
-        $ref->setAccessible(true);
 
         /** @var array<string,mixed> */
         return $ref->invoke(null, $response);

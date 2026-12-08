@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
 use Phlix\Console\Api\Admin\AdminAuthProvidersClient;
+use Phlix\Console\Api\Admin\AdminLibrariesClient;
 use Phlix\Console\Api\Admin\AdminWatchHistoryClient;
 use Phlix\Console\Api\Admin\AdminWebhooksClient;
 use Phlix\Console\Api\ApiClient;
@@ -43,12 +43,12 @@ final class AdminTableViewportTest extends TestCase
     private const ROWS = 24;
     private const COUNT = 200;
 
-    private function adminClient(): AdminClient
+    private function librariesClient(): AdminLibrariesClient
     {
         $api = new ApiClient('https://srv', new FakeTransport());
         $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
 
-        return new AdminClient($api);
+        return new AdminLibrariesClient($api);
     }
 
     private function watchHistoryClient(): AdminWatchHistoryClient
@@ -102,7 +102,7 @@ final class AdminTableViewportTest extends TestCase
             );
         }
 
-        $screen = new AdminDuplicatesScreen($this->adminClient(), libraryId: 'l1', cols: self::COLS, rows: self::ROWS);
+        $screen = new AdminDuplicatesScreen($this->librariesClient(), libraryId: 'l1', cols: self::COLS, rows: self::ROWS);
         [$screen] = $screen->update(new AdminDuplicatesLoadedMsg('l1', $groups));
         $this->select($screen, 'selectedIndex', self::COUNT - 1);
 

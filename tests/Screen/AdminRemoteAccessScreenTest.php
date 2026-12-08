@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminHubClient;
+use Phlix\Console\Api\Admin\AdminRemoteAccessClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\Admin\PortForwardCandidate;
 use Phlix\Console\Msg\AdminPortForwardCandidatesFailedMsg;
@@ -80,7 +81,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
         $api = new ApiClient('https://srv', $transport);
         $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
 
-        return new AdminRemoteAccessScreen(new AdminClient($api), cols: 120, rows: 44);
+        return new AdminRemoteAccessScreen(new AdminRemoteAccessClient($api), new AdminHubClient($api), cols: 120, rows: 44);
     }
 
     private function screenWithNoRefresh(FakeTransport $transport): AdminRemoteAccessScreen
@@ -88,7 +89,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
         $api = new ApiClient('https://srv', $transport);
         $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
 
-        return new AdminRemoteAccessScreen(new AdminClient($api), cols: 120, rows: 44);
+        return new AdminRemoteAccessScreen(new AdminRemoteAccessClient($api), new AdminHubClient($api), cols: 120, rows: 44);
     }
 
     /** Drive init → loaded Msg, then apply it. */
@@ -135,14 +136,36 @@ final class AdminRemoteAccessScreenTest extends TestCase
         self::assertStringContainsString('Loading remote-access status', $screen->view());
     }
 
+    public function testSingleDeadSubAreaStillRefreshesTheRestOfTheStatus(): void
+    {
+        // [phlix-console-admin-044] a lone failed leg no longer produces the
+        // error screen: the refresh resolves, the surviving sub-areas keep
+        // their values, and the dead one shows its tolerant default.
+        $inactive = $this->inactivePayloads();
+        $transport = $this->statusTransport($inactive);
+        $transport->json(200, $inactive[0])
+            ->json(200, $inactive[1])
+            ->json(500, ['success' => false, 'message' => 'boom'])
+            ->json(200, $inactive[3]);
+        $screen = $this->loaded($transport);
+
+        [, $refetch] = $screen->update(new KeyMsg(KeyType::Char, 'r'));
+        $msg = $this->runCmd($refetch);
+
+        self::assertInstanceOf(AdminRemoteStatusLoadedMsg::class, $msg);
+        [$refreshed] = $screen->update($msg);
+        self::assertStringNotContainsString('Press r to retry', $refreshed->view(), 'no error state behind a partial refresh');
+    }
+
     public function testFetchFailureShowsAnErrorAndRetryHint(): void
     {
-        // A relay-leg 500 rejects the whole fan-out → error state.
+        // [phlix-console-admin-044] the error path is now the TOTAL-wipeout
+        // case — a single dead sub-area falls back to its tolerant default.
         $transport = (new FakeTransport())
-            ->json(200, ['paired' => false])
-            ->json(200, ['claimed' => false])
             ->json(500, ['success' => false, 'message' => 'boom'])
-            ->json(200, ['enabled' => false]);
+            ->json(500, ['success' => false, 'message' => 'boom'])
+            ->json(500, ['success' => false, 'message' => 'boom'])
+            ->json(500, ['success' => false, 'message' => 'boom']);
         $screen = $this->screenWith($transport);
 
         $msg = $this->runCmd($screen->init());
@@ -719,10 +742,10 @@ final class AdminRemoteAccessScreenTest extends TestCase
         // while the error block hides the wizard prompt. The wizard must not start.
         $inactive = $this->inactivePayloads();
         $transport = $this->statusTransport($inactive);
-        $transport->json(200, $inactive[0])
-            ->json(200, $inactive[1])
+        $transport->json(500, ['success' => false, 'message' => 'boom'])
             ->json(500, ['success' => false, 'message' => 'boom'])
-            ->json(200, $inactive[3]);
+            ->json(500, ['success' => false, 'message' => 'boom'])
+            ->json(500, ['success' => false, 'message' => 'boom']);
         $transport->json(200, $inactive[0])
             ->json(200, $inactive[1])
             ->json(200, $inactive[2])
@@ -991,11 +1014,13 @@ final class AdminRemoteAccessScreenTest extends TestCase
     /** Queue a status refetch whose relay leg fails, so the whole fan-out rejects. */
     private function queueFailingRefetch(FakeTransport $transport): void
     {
-        $active = $this->activePayloads();
-        $transport->json(200, $active[0])
-            ->json(200, $active[1])
+        // [phlix-console-admin-044] per-leg tolerance means a single failed leg
+        // RESOLVES; to exercise the screen's failure path the whole fan-out
+        // must be down.
+        $transport->json(500, ['success' => false, 'message' => 'boom'])
             ->json(500, ['success' => false, 'message' => 'boom'])
-            ->json(200, $active[3]);
+            ->json(500, ['success' => false, 'message' => 'boom'])
+            ->json(500, ['success' => false, 'message' => 'boom']);
     }
 
     public function testAFailedRefetchFromACancelledAttemptKeepsTheReopenedWizardOnScreen(): void
@@ -1641,5 +1666,54 @@ final class AdminRemoteAccessScreenTest extends TestCase
         }
 
         return $state['value'];
+    }
+
+    // ---- [review phlix-console-admin-013] action-busy vs fetch-busy ----
+
+    public function testRefreshDuringInFlightActionKeepsActionBusy(): void
+    {
+        $transport = $this->statusTransport($this->inactivePayloads());  // init (4 statuses)
+        $transport->json(200, ['success' => true]);                      // relay/enable
+        foreach ($this->activePayloads() as $p) {                       // 'r' refresh (4)
+            $transport->json(200, $p);
+        }
+        foreach ($this->activePayloads() as $p) {                       // done refetch (4)
+            $transport->json(200, $p);
+        }
+        $screen = $this->loadedActiveOnTransport($transport, self::PANEL_RELAY);
+
+        [$busy, $enableCmd] = $screen->update(new KeyMsg(KeyType::Char, 'e'));
+        self::assertTrue($busy->isBusy());
+        $done = $this->runCmd($enableCmd);
+        self::assertInstanceOf(AdminRemoteActionDoneMsg::class, $done);
+
+        [$refreshing, $refreshCmd] = $busy->update(new KeyMsg(KeyType::Char, 'r'));
+        $refreshed = $this->runCmd($refreshCmd);
+        self::assertInstanceOf(AdminRemoteStatusLoadedMsg::class, $refreshed);
+        [$gated] = $refreshing->update($refreshed);
+
+        // The landed statuses are a FETCH completion — enable is still in flight.
+        self::assertStringContainsString('Working…', $gated->view());
+        self::assertSame(9, $transport->requestCount());
+        [$same, $cmd] = $gated->update(new KeyMsg(KeyType::Char, 'e'));
+        self::assertSame($gated, $same, 'a second relay action is ignored while one is in flight');
+        self::assertNull($cmd);
+        self::assertSame(9, $transport->requestCount(), 'the blocked action issued no request');
+
+        [$landed, $batch] = $gated->update($done);
+        self::assertTrue($landed->isBusy(), 'the refetch keeps the screen busy');
+        $refetched = null;
+        foreach ($this->collectCmd($batch) as $m) {
+            if ($m instanceof AdminRemoteStatusLoadedMsg) {
+                $refetched = $m;
+            }
+        }
+        self::assertInstanceOf(AdminRemoteStatusLoadedMsg::class, $refetched);
+        [$settled] = $landed->update($refetched);
+        self::assertFalse($settled->isBusy());
+        self::assertStringNotContainsString('Working…', $settled->view());
+
+        [, $again] = $settled->update(new KeyMsg(KeyType::Char, 'e'));
+        self::assertNotNull($again, 'the screen accepts new actions once settled');
     }
 }

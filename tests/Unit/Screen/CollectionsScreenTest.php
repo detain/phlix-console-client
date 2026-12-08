@@ -36,11 +36,9 @@ final class CollectionsScreenTest extends TestCase
         // Inject loaded items via reflection
         $reflection = new \ReflectionClass($screen);
         $itemsProperty = $reflection->getProperty('items');
-        $itemsProperty->setAccessible(true);
         $itemsProperty->setValue($screen, $items);
 
         $loadingProperty = $reflection->getProperty('loading');
-        $loadingProperty->setAccessible(true);
         $loadingProperty->setValue($screen, false);
 
         return $screen;
@@ -119,7 +117,6 @@ final class CollectionsScreenTest extends TestCase
         // Force loading to false so we can see the error state
         $reflection = new \ReflectionClass($screen);
         $loadingProperty = $reflection->getProperty('loading');
-        $loadingProperty->setAccessible(true);
         $loadingProperty->setValue($screen, false);
 
         $msg = new CollectionsFailedMsg('Could not load the collections.');

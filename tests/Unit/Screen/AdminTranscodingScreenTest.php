@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\Unit\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminTranscodingClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\Admin\ToneMappingSettings;
 use Phlix\Console\Api\Dto\Admin\TranscodingAccelerators;
@@ -197,7 +197,7 @@ final class AdminTranscodingScreenTest extends TestCase
     {
         $api = new ApiClient('https://srv', $transport);
 
-        return new AdminTranscodingScreen(new AdminClient($api), cols: 120, rows: 40);
+        return new AdminTranscodingScreen(new AdminTranscodingClient($api), cols: 120, rows: 40);
     }
 
     /**

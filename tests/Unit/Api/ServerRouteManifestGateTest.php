@@ -105,12 +105,35 @@ final class ServerRouteManifestGateTest extends TestCase
         // the disposition (match/apply, posters GET, poster PUT, the trakt and
         // lastfm disconnects). No endpoint entered or left the estate besides
         // those deletions. Measured red, rotated.
-        'src/Api/Admin/AdminClient.php' => 45,
+        // [S-admin-21] split part 3: 45 → 23 — 22 anchor sites re-home to
+        // AdminUsersClient (4), AdminUserProfilesClient (6),
+        // AdminLibrariesClient (10) and AdminDlnaClient (2) with the rails
+        // moved byte-identical (the USERS const deliberately appears in BOTH
+        // user-facing clients — self:: resolves per-file; PROFILES, LIBRARIES,
+        // ADMIN_LIBRARIES and DLNA re-home with their callers). No endpoint
+        // entered or left the estate. Measured red, rotated.
+        // [S-admin-21] split part 4: 23 → 4 — 19 anchor sites re-home to
+        // AdminRemoteAccessClient (6), AdminHubClient (3),
+        // AdminTranscodingClient (3) and AdminParentalClient (8) with the
+        // rails moved byte-identical (the REMOTE const and its remoteAction
+        // glue deliberately appear in BOTH remote/hub clients — part-3 const
+        // duplication precedent). The root client keeps the server-control
+        // and service-status sections. No endpoint entered or left the
+        // estate. Measured red, rotated.
+        'src/Api/Admin/AdminClient.php' => 4,
         'src/Api/Admin/AdminDashboardClient.php' => 8,
+        'src/Api/Admin/AdminDlnaClient.php' => 2,
+        'src/Api/Admin/AdminHubClient.php' => 3,
+        'src/Api/Admin/AdminLibrariesClient.php' => 10,
         'src/Api/Admin/AdminLiveTvClient.php' => 18,
         'src/Api/Admin/AdminMetricsClient.php' => 8,
+        'src/Api/Admin/AdminParentalClient.php' => 8,
         'src/Api/Admin/AdminPluginsClient.php' => 16,
+        'src/Api/Admin/AdminRemoteAccessClient.php' => 6,
         'src/Api/Admin/AdminServerSettingsClient.php' => 2,
+        'src/Api/Admin/AdminTranscodingClient.php' => 3,
+        'src/Api/Admin/AdminUserProfilesClient.php' => 6,
+        'src/Api/Admin/AdminUsersClient.php' => 4,
         'src/Api/Admin/AdminWatchHistoryClient.php' => 1,
         'src/Api/Admin/AdminWebhooksClient.php' => 3,
         // S-console-once-23: 67 → 65 — the dead singular album/track music rails
@@ -213,12 +236,33 @@ final class ServerRouteManifestGateTest extends TestCase
         // consts; live-tv, plugins and settings one each) and the MEDIA const
         // literal left the estate with the deleted match/poster rails.
         // Measured red, rotated.
-        'src/Api/Admin/AdminClient.php' => 18,
+        // [S-admin-21] split part 3: 18 → 12 — the USERS, PROFILES, LIBRARIES,
+        // ADMIN_LIBRARIES and DLNA const literals re-homed with their rails
+        // (USERS counts once per file: it appears in both user-facing clients
+        // by design), and the inline '/api/v1/admin/media/merge' literal left
+        // with the duplicates rails. Measured red, rotated.
+        // [S-admin-21] split part 4: 12 → 2 — the ADMIN and SERVICES const
+        // literals stay with the root client; the REMOTE literal is now
+        // defined in BOTH remote/hub clients (+1: counts once per file under
+        // the const-duplication law), TRANSCODING re-homed, and the eight
+        // '/api/v1/profiles/…' parental literals re-homed with their rails.
+        // Family total 12 → 13 — the one added occurrence is the deliberate
+        // REMOTE duplicate, no endpoint entered or left the estate.
+        // Measured red, rotated.
+        'src/Api/Admin/AdminClient.php' => 2,
         'src/Api/Admin/AdminDashboardClient.php' => 2,
+        'src/Api/Admin/AdminDlnaClient.php' => 1,
+        'src/Api/Admin/AdminHubClient.php' => 1,
+        'src/Api/Admin/AdminLibrariesClient.php' => 3,
         'src/Api/Admin/AdminLiveTvClient.php' => 1,
         'src/Api/Admin/AdminMetricsClient.php' => 2,
+        'src/Api/Admin/AdminParentalClient.php' => 8,
         'src/Api/Admin/AdminPluginsClient.php' => 1,
+        'src/Api/Admin/AdminRemoteAccessClient.php' => 1,
         'src/Api/Admin/AdminServerSettingsClient.php' => 1,
+        'src/Api/Admin/AdminTranscodingClient.php' => 1,
+        'src/Api/Admin/AdminUserProfilesClient.php' => 2,
+        'src/Api/Admin/AdminUsersClient.php' => 1,
         'src/Api/Admin/AdminWatchHistoryClient.php' => 1,
         'src/Api/Admin/AdminWebhooksClient.php' => 1,
         // S-console-once-23: 68 → 66 — the pruned singular album/track music rails
@@ -272,6 +316,10 @@ final class ServerRouteManifestGateTest extends TestCase
     // [S-console-once-18]: 221 → 223 — the GET /api/v1/auth/sessions and
     // DELETE /api/v1/auth/sessions/{id} rails joined the compared set; both
     // are tuple-exact against the vendored manifest. Measured red, rotated.
+    // [S-admin-21 part 4]: 223 held — the remote/hub/transcoding/parental
+    // split re-homes compared sites between files, never into or out of the
+    // set; the duplicated REMOTE const and its glue add definition sites,
+    // not endpoints. Measured green at this number in the split tree.
     private const TOTAL_COMPARED = 223;
 
     // ── manifest integrity ─────────────────────────────────────────────
@@ -340,6 +388,12 @@ final class ServerRouteManifestGateTest extends TestCase
         }
         sort($glue);
         $expectedGlue = array_keys(self::EXPANSIONS_PER_HELPER);
+        // [S-admin-21] split part 4: the 'remoteAction' glue (with its REMOTE
+        // const) is deliberately defined in BOTH AdminRemoteAccessClient and
+        // AdminHubClient — part-3 const-duplication precedent — so the tree
+        // carries four glue definition sites for three expansion helpers.
+        // One expansion total, two definition sites. Measured red, rotated.
+        $expectedGlue[] = 'remoteAction';
         sort($expectedGlue);
         self::assertSame($expectedGlue, $glue, 'glue sites must mirror the expansion helpers');
     }

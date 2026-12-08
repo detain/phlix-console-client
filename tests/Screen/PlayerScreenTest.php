@@ -3752,7 +3752,13 @@ final class PlayerScreenTest extends TestCase
             'server_time' => $this->syncNowMs($service) - 5_000,
         ]);
 
-        self::assertSame(30.0, $seeked->position(), 'SPEC §5: the seek arm adopts position + elapsed*driftRate (elapsed = synchronizedNow - stamp)');
+        // Same sub-frame drift band as the play/pause pins: the stamp is
+        // taken one call before the handler reads synchronized-now, so a
+        // wall-clock tick inside the handler lands 30.001 rather than 30.0.
+        // Exact equality assumed a frozen clock; the band keeps every
+        // conviction (no correction => 25.0, no adoption => elsewhere).
+        self::assertGreaterThanOrEqual(30.0, $seeked->position(), 'SPEC §5: the seek arm adopts position + elapsed*driftRate (elapsed = synchronizedNow - stamp)');
+        self::assertLessThan(30.1, $seeked->position(), 'the seek arm lands on the drift-adjusted anchor, not a scale skew away');
     }
 
     public function testInboundCommandWithUntrustedStampAdoptsVerbatim(): void
@@ -3930,7 +3936,6 @@ final class PlayerScreenTest extends TestCase
         self::assertStringContainsString('Preparing playback', $switched->view());
 
         $pending = (new \ReflectionProperty(PlayerScreen::class, 'pendingSeek'));
-        $pending->setAccessible(true);
         self::assertSame(10.0, $pending->getValue($switched), 'the pre-switch position rides the rebuild');
 
         // Run the deferred spawn: factory fires, PlayerReady re-applies the seek.
@@ -3944,7 +3949,6 @@ final class PlayerScreenTest extends TestCase
         self::assertSame('https://srv/hls/job-1/media_v720p.m3u8', $captured[1] ?? null);
         self::assertNull($pending->getValue($after), 'the one-shot seek cleared');
         $selected = (new \ReflectionProperty(PlayerScreen::class, 'selectedQuality'));
-        $selected->setAccessible(true);
         self::assertSame('720p', $selected->getValue($after));
 
         // The rebuild ready carries ticks only — no second session POST ever.
@@ -3971,7 +3975,6 @@ final class PlayerScreenTest extends TestCase
 
         self::assertSame(1, $decoder->closeCount());
         $pending = (new \ReflectionProperty(PlayerScreen::class, 'pendingSeek'));
-        $pending->setAccessible(true);
         self::assertNull($pending->getValue($switched), 'position 0 is below the floor — no re-anchor');
 
         $ready = $this->firstOfType($this->runBatch($command), PlayerReadyMsg::class);
@@ -4010,7 +4013,6 @@ final class PlayerScreenTest extends TestCase
 
         self::assertSame('https://srv/hls/job-1/master.m3u8', $captured[1] ?? null);
         $selected = (new \ReflectionProperty(PlayerScreen::class, 'selectedQuality'));
-        $selected->setAccessible(true);
         self::assertNull($selected->getValue($after), 'Auto is the selected quality again');
         self::assertSame(1, $this->countRequests($transport, 'api/v1/sessions'));
     }
@@ -4047,7 +4049,6 @@ final class PlayerScreenTest extends TestCase
         self::assertCount(1, $captured, 'nothing was spawned');
         self::assertStringNotContainsString('Preparing playback', $closed->view());
         $menu = (new \ReflectionProperty(PlayerScreen::class, 'qualityMenu'));
-        $menu->setAccessible(true);
         self::assertNull($menu->getValue($closed), 'the menu closed');
     }
 

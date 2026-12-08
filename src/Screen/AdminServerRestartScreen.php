@@ -56,11 +56,13 @@ final class AdminServerRestartScreen implements Breadcrumbed, Themed
     use TranslatesAuthErrors;
     use HostsConfirmGate;
 
-    private const RESTART_FAILED = 'Server restart failed.';
-    private const RESTART_CONFIRM = "Type 'restart' and press Enter to confirm";
     // A rejected word names the expected token, not the instruction repeated
-    // back as an error [review phlix-console-admin-029].
-    private const RESTART_MISMATCH = "That didn't match 'restart'. Nothing was done.";
+    // back as an error [review phlix-console-admin-029]; the confirm/mismatch
+    // pair now rides the admin.restart.* catalog keys with the quoted token as
+    // the {key}/{word} parameter so every locale keeps the fixed app word
+    // [review phlix-console-admin-004].
+    // Glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection
+    // law); disclosed in scripts/check-i18n-hardcoded.php ratchet keeps.
     private const HINT = 'r  restart server      q/Esc  back';
 
     /** The server's ack message once the restart resolves ('' never; null = no ack yet). */
@@ -99,7 +101,8 @@ final class AdminServerRestartScreen implements Breadcrumbed, Themed
                     return \React\Promise\resolve(
                         self::expiredOr(
                             $e,
-                            new AdminServerRestartFailedMsg(self::RESTART_FAILED . ' ' . ExceptionSentences::sentence($e, 'admin-server-restart-screen'))),
+                            new AdminServerRestartFailedMsg(Lang::t('admin.restart.failed') . ' ' . ExceptionSentences::sentence($e, 'admin-server-restart-screen'))
+                        ),
                     );
                 },
             );
@@ -127,7 +130,7 @@ final class AdminServerRestartScreen implements Breadcrumbed, Themed
 
     public function view(): string
     {
-        return Chrome::frame('Admin · Server Restart', $this->body(), self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame(Lang::t('admin.restart.title'), $this->body(), self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     // ---- input ---------------------------------------------------------
@@ -153,7 +156,7 @@ final class AdminServerRestartScreen implements Breadcrumbed, Themed
                 onTyped: fn (ConfirmGate $next): array => [$this->withPending($next), null],
                 onMismatch: fn (ConfirmGate $cleared): array => [
                     $this->withPending($cleared),
-                    Cmd::send(ShowToastMsg::error(self::RESTART_MISMATCH)),
+                    Cmd::send(ShowToastMsg::error(Lang::t('admin.restart.mismatch', ['word' => "'restart'"]))),
                 ],
             );
 
@@ -178,7 +181,7 @@ final class AdminServerRestartScreen implements Breadcrumbed, Themed
         // app text [review phlix-console-admin-004]; ten-codepoint cap [M-CONSOLE-67]).
         return [$this->withPending(ConfirmGate::typedEnter(
             'restart',
-            'This will interrupt all active streams.',
+            Lang::t('admin.restart.consequence'),
             null,
             'restart',
             codepointBudget: 10,
@@ -203,27 +206,27 @@ final class AdminServerRestartScreen implements Breadcrumbed, Themed
     {
         if ($this->pending !== null) {
             // Canonical confirm grammar: consequence -> instruction -> live
-            // echo [review phlix-console-admin-029]; the word is bolded at
-            // render time, the const keeps its source literal.
-            $instruction = str_replace("'restart'", Style::new()->bold()->render("'restart'"), self::RESTART_CONFIRM);
+            // echo [review phlix-console-admin-029]; the quoted word is bolded
+            // through the {key} parameter at render time [S-admin-31b].
+            $instruction = Lang::t('admin.restart.confirm', ['key' => Style::new()->bold()->render("'restart'")]);
 
-            return "\n  This will interrupt all active streams.\n\n  {$instruction} {$this->pending->typed}";
+            return "\n  " . Lang::t('admin.restart.consequence') . "\n\n  " . $instruction . ' ' . $this->pending->typed;
         }
         if ($this->restarting || $this->ack !== null) {
-            $ack = $this->ack ?? 'Restart signal sent.';
+            $ack = $this->ack ?? Lang::t('admin.restart.signal_sent');
 
-            return "\n  {$ack}\n\n  The restart was accepted; the service is briefly unavailable as it reloads; this console stays connected.\n\n  Press Esc to close this screen.";
+            return "\n  {$ack}\n\n  " . Lang::t('admin.restart.accepted') . "\n\n  " . Lang::t('admin.restart.esc_close');
         }
         if ($this->error !== null) {
-            return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  Press r to retry.";
+            return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  " . Lang::t('admin.chrome.retry_hint');
         }
 
         $accent = Style::new()->bold();
         $lines = [
             '',
-            '  ' . $accent->render('Press r') . ' to restart the server.',
-            '  This will interrupt all active streams.',
-            '  The reload waits for in-flight requests to finish; the service is briefly unavailable.',
+            '  ' . Lang::t('admin.restart.press_r', ['key' => $accent->render('r')]),
+            '  ' . Lang::t('admin.restart.consequence'),
+            '  ' . Lang::t('admin.restart.reload_note'),
         ];
 
         return implode("\n", $lines);
@@ -255,7 +258,7 @@ final class AdminServerRestartScreen implements Breadcrumbed, Themed
 
     public function crumbLabel(): string
     {
-        return 'Server Restart';
+        return Lang::t('adminmenu.restart');
     }
 
     public function withCrumbs(array $trail): static

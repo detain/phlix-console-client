@@ -69,8 +69,6 @@ final class AdminLogsScreen implements Breadcrumbed, Themed
     use ResizesTo;
     use TranslatesAuthErrors;
 
-    private const LIST_FAILED = 'Could not load the log files.';
-    private const TAIL_FAILED = 'Could not read the log.';
     private const HINT = 'Tab  focus     ↑↓/PgUp/PgDn  move     ⏎  open     r  refresh     f  follow     q/Esc  back';
 
     /** How many lines a tail request asks the server for. */
@@ -78,9 +76,6 @@ final class AdminLogsScreen implements Breadcrumbed, Themed
 
     /** Follow-mode refresh cadence in seconds [finding 051]. */
     private const FOLLOW_INTERVAL = 2.0;
-
-    /** The synthetic "all logs" entry, always first in the list. */
-    private const ALL_LOGS_LABEL = 'All logs (merged)';
 
     /** Width of the file-list pane (the rest is the viewport). */
     private const LIST_WIDTH = 28;
@@ -131,7 +126,7 @@ final class AdminLogsScreen implements Breadcrumbed, Themed
         return Cmd::promise(fn () => $this->admin->logFiles()->then(
             /** @param list<LogFile> $files */
             static fn (array $files): Msg => new AdminLogFilesLoadedMsg($files),
-            static fn (\Throwable $e): Msg => self::failure($e, self::LIST_FAILED),
+            static fn (\Throwable $e): Msg => self::failure($e, Lang::t('admin.logs.list_failed')),
         ));
     }
 
@@ -143,7 +138,7 @@ final class AdminLogsScreen implements Breadcrumbed, Themed
         if ($selected === 0) {
             return Cmd::promise(fn () => $this->admin->tailAllLogs(self::LINES)->then(
                 static fn (LogTail $tail): Msg => new AdminLogTailLoadedMsg($tail),
-                static fn (\Throwable $e): Msg => self::failure($e, self::TAIL_FAILED),
+                static fn (\Throwable $e): Msg => self::failure($e, Lang::t('admin.logs.tail_failed')),
             ));
         }
 
@@ -157,7 +152,7 @@ final class AdminLogsScreen implements Breadcrumbed, Themed
 
         return Cmd::promise(fn () => $this->admin->tailLog($file, self::LINES)->then(
             static fn (LogTail $tail): Msg => new AdminLogTailLoadedMsg($tail),
-            static fn (\Throwable $e): Msg => self::failure($e, self::TAIL_FAILED),
+            static fn (\Throwable $e): Msg => self::failure($e, Lang::t('admin.logs.tail_failed')),
         ));
     }
 
@@ -193,7 +188,7 @@ final class AdminLogsScreen implements Breadcrumbed, Themed
 
     public function view(): string
     {
-        return Chrome::frame('Admin · Logs', $this->body(), self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame(Lang::t('admin.logs.title'), $this->body(), self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     // ---- input ---------------------------------------------------------
@@ -370,10 +365,10 @@ final class AdminLogsScreen implements Breadcrumbed, Themed
     private function body(): string
     {
         if (!$this->filesLoaded && $this->error === null) {
-            return "\n  Loading logs…";
+            return "\n  " . Lang::t('admin.logs.loading');
         }
         if ($this->error !== null && !$this->filesLoaded) {
-            return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  Press r to retry.";
+            return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  " . Lang::t('admin.chrome.retry_hint');
         }
 
         $listWidth = min(self::LIST_WIDTH, max(10, $this->cols - 20));
@@ -404,7 +399,7 @@ final class AdminLogsScreen implements Breadcrumbed, Themed
      */
     private function listLines(int $width): array
     {
-        $labels = [self::ALL_LOGS_LABEL];
+        $labels = [Lang::t('admin.logs.all_logs')];
         foreach ($this->files as $file) {
             $labels[] = $file->name;
         }
@@ -457,16 +452,16 @@ final class AdminLogsScreen implements Breadcrumbed, Themed
         $tail = $this->tail;
 
         if ($this->tailing) {
-            return [Width::truncate('Loading…', $width)];
+            return [Width::truncate(Lang::t('admin.logs.loading_brief'), $width)];
         }
         if ($this->error !== null) {
             return [
                 Chrome::errorLine($this->error, $width + 6, $this->theme()),
-                Width::truncate('Press r to retry.', $width),
+                Width::truncate(Lang::t('admin.chrome.retry_hint'), $width),
             ];
         }
         if ($tail === null) {
-            return [Width::truncate('Select a log to tail it.', $width)];
+            return [Width::truncate(Lang::t('admin.logs.select_hint'), $width)];
         }
         if ($tail->lines === []) {
             return [Width::truncate('(empty)', $width)];
@@ -493,7 +488,7 @@ final class AdminLogsScreen implements Breadcrumbed, Themed
         }
         $out[] = Width::truncate($position, $width);
         if ($tail->truncated) {
-            $out[] = Width::truncate('(truncated — older lines omitted)', $width);
+            $out[] = Width::truncate(Lang::t('admin.logs.truncated_note'), $width);
         }
         foreach ($window as $line) {
             $out[] = Width::truncate($line, $width);
@@ -705,7 +700,7 @@ final class AdminLogsScreen implements Breadcrumbed, Themed
 
     public function crumbLabel(): string
     {
-        return 'Logs';
+        return Lang::t('adminmenu.logs');
     }
 
     public function withCrumbs(array $trail): static

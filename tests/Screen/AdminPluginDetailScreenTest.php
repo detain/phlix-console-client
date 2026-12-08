@@ -960,4 +960,42 @@ final class AdminPluginDetailScreenTest extends TestCase
 
         return $state['value'];
     }
+
+    // ---- [review phlix-console-admin-013] action-busy vs fetch-busy ----
+
+    public function testRefreshDuringInFlightActionKeepsActionBusy(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->detailBody())  // init
+            ->json(200, $this->detailBody())  // PUT (returns the refreshed detail)
+            ->json(200, $this->detailBody()); // 'r' refresh
+        $screen = $this->selectKey($this->loaded($transport), 'debug');
+
+        [$busy, $saveCmd] = $screen->update(new KeyMsg(KeyType::Char, 'e'));
+        self::assertTrue($busy->isBusy());
+        $saved = $this->runCmd($saveCmd);
+        self::assertInstanceOf(AdminPluginSettingSavedMsg::class, $saved);
+
+        [$refreshing, $refreshCmd] = $busy->update(new KeyMsg(KeyType::Char, 'r'));
+        $refreshed = $this->runCmd($refreshCmd);
+        self::assertInstanceOf(AdminPluginDetailLoadedMsg::class, $refreshed);
+        [$gated] = $refreshing->update($refreshed);
+
+        // The landed detail is a FETCH completion — the save is still in flight.
+        self::assertStringContainsString('Working…', $gated->view());
+        self::assertSame(3, $transport->requestCount());
+        [$same, $cmd] = $gated->update(new KeyMsg(KeyType::Char, 'e'));
+        self::assertSame($gated, $same, 'a second toggle is ignored while the save is in flight');
+        self::assertNull($cmd);
+        self::assertSame(3, $transport->requestCount(), 'the blocked toggle issued no request');
+
+        // The Saved message itself settles the action (no refetch — it carries the detail).
+        [$settled, $toastCmd] = $gated->update($saved);
+        self::assertFalse($settled->isBusy());
+        self::assertStringNotContainsString('Working…', $settled->view());
+        self::assertInstanceOf(ShowToastMsg::class, $this->runCmd($toastCmd));
+
+        [, $again] = $settled->update(new KeyMsg(KeyType::Char, 'e'));
+        self::assertNotNull($again, 'the screen accepts new actions once settled');
+    }
 }

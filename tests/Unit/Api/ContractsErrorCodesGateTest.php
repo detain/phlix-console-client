@@ -36,18 +36,26 @@ use SugarCraft\Core\I18n\T;
  *    dotted CODE_KEYS are the SAME SET. A registry addition (new
  *    specialization the console must map) and a console-only dotted key
  *    (a code retired upstream) both redden; neither side may drift alone.
- * 3. CONTAINMENT — every SCREAMING carrier the console maps is a real
- *    registry code. Carriers are server literals the registry also
- *    declares (NOT_AUTHENTICATED … UNKNOWN_MESSAGE); inventing a
- *    screaming mapping for a non-registry code reddens here.
+ * 3. CONTAINMENT — the mapped keys partition into three families and law 3
+ *    pins each: (a) SCREAMING carriers (uppercase server literals) must be
+ *    real registry codes — inventing a screaming mapping reddens here;
+ *    (b) dotted keys are the registry syncplay.* family (law 2);
+ *    (c) client-generated terminal codes are a CLOSED set — today exactly
+ *    'reconnect_exhausted', emitted by SyncPlayService::attemptReconnect(),
+ *    never a wire code by design [phlix-console-playback-017]. A fourth
+ *    shape (or a new lowercase non-dotted key) falls outside every family
+ *    and reddens the partition check.
  * 4. BEHAVIOR — every console-mapped wire code resolves through the real
  *    localize() path to a catalog line: never the debug-prose fallback,
  *    never empty, never the raw key render an absent catalog line
  *    produces ("phlix.*"). Dropping a CODE_KEYS row reddens law 2;
  *    dropping its catalog line reddens here.
- * 5. NON-VACUITY — a planted code that is in neither the registry nor
- *    the map must fall back to the server prose, proving law 4's
- *    "never falls back" is a conviction and not a tautology.
+ * 5. NON-VACUITY — a planted code that is in neither the registry nor the
+ *    map must render the GENERIC catalog line and must NOT echo the server
+ *    prose (the raw unknown-code passthrough to the display was closed by
+ *    [S-playback-41 / phlix-console-playback-012]; the code/message pair
+ *    is preserved on the log surface instead, which this law also pins),
+ *    proving law 4's "never falls back" is a conviction and not a tautology.
  */
 final class ContractsErrorCodesGateTest extends TestCase
 {
@@ -66,6 +74,18 @@ final class ContractsErrorCodesGateTest extends TestCase
 
     /** A code that must exist in no law's crosshairs: the planted probe. */
     private const PLANTED_CODE = 'syncplay.planted_probe_x9';
+
+    /**
+     * Client-generated terminal codes — mapped by law (their precise reason
+     * must not collapse into the generic line) yet deliberately ABSENT from
+     * the contracts registry: nothing crosses the wire under them
+     * [phlix-console-playback-017, SyncPlayService::attemptReconnect()].
+     * Adding one here is deliberate work; a lowercase non-dotted CODE_KEYS
+     * entry that skips this list reddens the law 3 partition.
+     *
+     * @var list<string>
+     */
+    private const CLIENT_GENERATED = ['reconnect_exhausted'];
 
     protected function setUp(): void
     {
@@ -135,6 +155,48 @@ final class ContractsErrorCodesGateTest extends TestCase
         );
     }
 
+    /**
+     * The three-family partition [phlix-console-playback-017]: every mapped
+     * key is a dotted registry twin, an uppercase SCREAMING carrier, or a
+     * declared client-generated terminal code — and exactly the declared
+     * client set is present. A fourth shape reddens here even though it
+     * passes laws 2/3 individually.
+     */
+    public function testTheMappedKeysPartitionIntoTheThreeDeclaredFamilies(): void
+    {
+        $unclassified = array_values(array_filter(
+            self::mappedWireCodes(),
+            static fn (string $code): bool => !str_contains($code, '.')
+                && !preg_match('/^[A-Z][A-Z0-9_]*$/', $code)
+        ));
+        sort($unclassified);
+
+        self::assertSame(
+            self::CLIENT_GENERATED,
+            $unclassified,
+            self::GATE_ID . ': CODE_KEYS keys outside the dotted and SCREAMING families must equal the '
+            . 'declared client-generated set exactly [' . implode(', ', $unclassified)
+            . '] — map a new code as a wire code or declare it in CLIENT_GENERATED with its origin.'
+        );
+
+        // The declared set must also stay honest: present in CODE_KEYS, and
+        // deliberately absent from the registry (if it lands upstream it
+        // becomes a wire code and must be reclassified, not double-listed).
+        $registry = self::registry()['codes'];
+        foreach (self::CLIENT_GENERATED as $clientCode) {
+            self::assertArrayHasKey(
+                $clientCode,
+                self::codeKeys(),
+                self::GATE_ID . ': CLIENT_GENERATED names ' . $clientCode . ' but CODE_KEYS dropped it'
+            );
+            self::assertNotContains(
+                $clientCode,
+                $registry,
+                self::GATE_ID . ': ' . $clientCode . ' landed in the registry — it is a wire code now, reclassify'
+            );
+        }
+    }
+
     // ── law 4: every mapped code resolves to its catalog line ──────────
 
     public function testEveryMappedWireCodeResolvesToACatalogLine(): void
@@ -160,17 +222,39 @@ final class ContractsErrorCodesGateTest extends TestCase
 
     // ── law 5: non-vacuity ─────────────────────────────────────────────
 
-    public function testPlantedUnknownCodeStillFallsBackToServerProse(): void
+    public function testPlantedUnknownCodeFallsBackToTheGenericLineNotServerProse(): void
     {
         T::setLocale('en');
 
         self::assertFalse(in_array(self::PLANTED_CODE, self::registry()['codes'], true));
         self::assertNotContains(self::PLANTED_CODE, self::mappedWireCodes());
+
+        // [S-playback-41 / phlix-console-playback-012] the display never
+        // carries raw server prose: an unmapped code renders the GENERIC
+        // catalog line while the code/message pair is preserved verbatim on
+        // the log surface (the house error_log-redirect idiom).
+        $prose = 'planted prose must never reach the display';
+        $logFile = (string) tempnam(sys_get_temp_dir(), 'phlix-lw090b-gate-log-');
+        $previous = ini_get('error_log');
+        ini_set('error_log', $logFile);
+
+        try {
+            $text = SyncPlayErrors::localize(self::PLANTED_CODE, $prose);
+            $log = (string) file_get_contents($logFile);
+        } finally {
+            ini_set('error_log', $previous === false ? '' : (string) $previous);
+            unlink($logFile);
+        }
+
         self::assertSame(
-            'planted prose must survive as the debug fallback',
-            SyncPlayErrors::localize(self::PLANTED_CODE, 'planted prose must survive as the debug fallback'),
-            self::GATE_ID . ': the planted probe resolved — localize() is not discriminating'
+            'A sync error occurred.',
+            $text,
+            self::GATE_ID . ': the planted probe did not render the generic localized line — '
+            . 'localize() is not discriminating'
         );
+        self::assertStringNotContainsString($prose, $text, self::GATE_ID . ': server prose reached the display line');
+        self::assertStringContainsString(self::PLANTED_CODE, $log, self::GATE_ID . ': the planted code vanished from the log surface');
+        self::assertStringContainsString($prose, $log, self::GATE_ID . ': the planted prose vanished from the log surface');
     }
 
     // ── machinery ──────────────────────────────────────────────────────
@@ -228,6 +312,7 @@ final class ContractsErrorCodesGateTest extends TestCase
         $screaming = array_values(array_filter(
             array_keys(self::codeKeys()),
             static fn (string $code): bool => !str_contains($code, '.')
+                && preg_match('/^[A-Z][A-Z0-9_]*$/', $code) === 1
         ));
         sort($screaming);
         return $screaming;

@@ -795,7 +795,8 @@ final class DetailScreen implements Breadcrumbed, Themed
                 ),
                 static fn (\Throwable $e): Msg => self::expiredOr(
                     $e,
-                    new ShufflePlayFailedMsg($mediaId, ExceptionSentences::sentence($e, 'detail-screen'))),
+                    new ShufflePlayFailedMsg($mediaId, ExceptionSentences::sentence($e, 'detail-screen'))
+                ),
             ))];
         }
         // Leaf: Cast → send the signed stream to a discovered device (mirrors `p`).
@@ -978,7 +979,8 @@ final class DetailScreen implements Breadcrumbed, Themed
                 },
                 static fn (\Throwable $e): Msg => self::expiredOr(
                     $e,
-                    new SubtitleSearchFailedMsg($mediaId, ExceptionSentences::sentence($e, 'detail-screen'))),
+                    new SubtitleSearchFailedMsg($mediaId, ExceptionSentences::sentence($e, 'detail-screen'))
+                ),
             ))];
         }
         return null;
@@ -1143,7 +1145,8 @@ final class DetailScreen implements Breadcrumbed, Themed
                 ),
                 static fn (\Throwable $e): Msg => self::expiredOr(
                     $e,
-                    new ShufflePlayFailedMsg($mediaId, ExceptionSentences::sentence($e, 'detail-screen'))),
+                    new ShufflePlayFailedMsg($mediaId, ExceptionSentences::sentence($e, 'detail-screen'))
+                ),
             ))];
         }
 
@@ -1254,7 +1257,7 @@ final class DetailScreen implements Breadcrumbed, Themed
                 Cmd::promise(function () use ($choice, $mediaId): \React\Promise\PromiseInterface {
                     return $this->media->api()->addPlaylistItem((string) $choice['id'], $mediaId)->then(
                         function (bool $_) use ($choice): Msg {
-                            $label = ($choice['name'] ?? '') !== '' ? (string) $choice['name'] : (string) $choice['id'];
+                            $label = $choice['name'] !== '' ? $choice['name'] : $choice['id'];
 
                             return ShowToastMsg::success(str_replace('{name}', $label, Lang::t('detail.added_to_playlist')));
                         },
@@ -1272,7 +1275,7 @@ final class DetailScreen implements Breadcrumbed, Themed
         $lines = [Lang::t('detail.playlist_picker_title'), ''];
         foreach ($this->playlistChoices ?? [] as $index => $playlist) {
             $prefix = $index === $this->playlistChoice ? '▶ ' : '  ';
-            $label = ($playlist['name'] ?? '') !== '' ? (string) $playlist['name'] : (string) ($playlist['id'] ?? '');
+            $label = $playlist['name'] !== '' ? $playlist['name'] : $playlist['id'];
             $lines[] = $prefix . Width::truncate($label, $this->cols - 4);
         }
 

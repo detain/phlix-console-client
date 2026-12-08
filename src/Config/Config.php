@@ -94,6 +94,10 @@ final class Config
      *                                            real writer. The with* copy helpers
      *                                            never forward it: derived copies
      *                                            always write through the real writer.
+     * @param list<array{server_url:string,access_token:string}> $pendingRevocations
+     *                               queued unconfirmed server revocations (the shell-038 roster);
+     *                               the inline param docblock above is prose for readers —
+     *                               phpstan reads types only from this docblock.
      */
     public function __construct(
         public readonly array $servers = [],

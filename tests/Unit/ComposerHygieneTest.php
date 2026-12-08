@@ -36,14 +36,17 @@ use PHPUnit\Framework\TestCase;
  *    dedupe verb — unlike the former `provide` (phlix-console-once-054
  *    migration), it also keeps the no-op symfony/polyfill-php8x packages out
  *    of the install closure instead of merely claiming the capability. The
- *    entry is load-bearing at root level either way: humbug/box (dev-only)
- *    declares `replace: symfony/polyfill-php8x *`, so dropping the root entry
- *    lets box satisfy league/commonmark's prod requirement and promotes box's
- *    entire dev tooling tree into the production install closure — measured,
- *    not theorized (both the silent removal and a real-polyfill require moved
- *    55 packages dev→prod in the lock; the idiomatic `conflict` variant left
- *    the graph unsatisfiable). The lock-level guard below pins the box tree
- *    where it belongs.
+ *    entry is load-bearing at root level: league/commonmark requires
+ *    symfony/polyfill-php80, and without the root claim a real no-op polyfill
+ *    must re-enter the production closure to satisfy it (measured, not
+ *    theorized). It is also the reason humbug/box was RETIRED from the
+ *    composer graph (master CI sweep 2026-12-08): box 4.7.x unconditionally
+ *    replaces the same php80/81/82 virtuals, two replacers of one virtual
+ *    cannot coexist in a locked graph, and every dev-inclusive composer
+ *    install of the tip failed with the collision. The box BINARY is supplied
+ *    by setup-php `tools:` (build.yml) and, for local runs, by the PATH /
+ *    pinned-download ladder (BuildPharScriptGuardTest). The lock-level guard
+ *    below pins box absent from both install sections.
  *  - the optional capabilities stay machine-readable via `suggest`
  *    (phlix-console-once-055): ext-curl, ext-posix, ext-ffi and the
  *    ffmpeg/ffplay/mpv PATH tools the doctor reports, never re-promoted to
@@ -94,8 +97,8 @@ final class ComposerHygieneTest extends TestCase
         $replace = $composer['replace'] ?? null;
         self::assertIsArray(
             $replace,
-            'the root replace is not decoration: without it, humbug/box\'s dev-only replace satisfies '
-            . 'league/commonmark and box\'s tooling tree is promoted into the production closure'
+            'the root replace is not decoration: without it, league/commonmark\'s symfony/polyfill-php80 '
+            . 'requirement pulls the real no-op polyfill package back into the production closure'
         );
         self::assertSame(
             ['symfony/polyfill-php80', 'symfony/polyfill-php81', 'symfony/polyfill-php82'],
@@ -131,7 +134,7 @@ final class ComposerHygieneTest extends TestCase
         }
     }
 
-    public static function testTheBoxToolingStaysOutOfTheProductionClosure(): void
+    public static function testTheBoxToolingStaysOutOfTheComposerGraph(): void
     {
         $lock = self::composerLock();
         $prodNames = array_map(static fn (array $package): string => (string) $package['name'], $lock['packages']);
@@ -143,9 +146,17 @@ final class ComposerHygieneTest extends TestCase
         self::assertNotContains(
             'humbug/box',
             $prodNames,
-            'box in packages = the root polyfill replace was dropped or outvoted'
+            'box in packages = its tooling tree rode into the production closure '
+            . '(phlix-console-once-050 vendor purity)'
         );
-        self::assertContains('humbug/box', $devNames, 'the phar build needs box; dev-closure is its home');
+        self::assertNotContains(
+            'humbug/box',
+            $devNames,
+            'box must stay retired: 4.7.x replaces symfony/polyfill-php80 exactly like the root '
+            . 'dedupe claim, and that double-replace made every dev-inclusive composer install of '
+            . 'the lock fail (master CI red era, cured 2026-12-08). The box binary is a workflow '
+            . 'tool (setup-php `tools:`) or a pinned download, not a composer package.'
+        );
     }
 
     public static function testThePhpConstraintIsCeiled(): void

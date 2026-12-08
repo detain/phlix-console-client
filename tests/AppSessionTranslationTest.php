@@ -198,11 +198,13 @@ final class AppSessionTranslationTest extends TestCase
     public function testOtherFailuresKeepTheirOwnMessage(): void
     {
         $fallback = ShowToastMsg::error('forbidden');
-        foreach ([
+        foreach (
+            [
             new ApiError('forbidden', 403),
             new ApiError('server exploded', 500),
             new \RuntimeException('transport died'),
-        ] as $e) {
+            ] as $e
+        ) {
             self::assertSame($fallback, self::probe()->probeExpiredOr($e, $fallback), get_class($e) . ' must not escalate');
         }
     }

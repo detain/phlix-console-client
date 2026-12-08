@@ -39,7 +39,7 @@ final class DetailScreenAddToPlaylistTest extends TestCase
 {
     private FakeTransport $transport;
 
-    public function test_add_opens_the_picker_and_enter_fires_the_real_membership_call(): void
+    public function testAddOpensThePickerAndEnterFiresTheRealMembershipCall(): void
     {
         $detail = $this->loadedDetail();
 
@@ -72,7 +72,7 @@ final class DetailScreenAddToPlaylistTest extends TestCase
         self::assertStringNotContainsString('Road Trip', $closed->view(), 'the picker closes after the add is dispatched');
     }
 
-    public function test_escape_closes_the_picker_without_any_membership_call(): void
+    public function testEscapeClosesThePickerWithoutAnyMembershipCall(): void
     {
         $detail = $this->loadedDetail();
 
@@ -94,7 +94,7 @@ final class DetailScreenAddToPlaylistTest extends TestCase
         self::assertSame(2, $this->transport->requestCount(), 'cancelling never touches the membership routes');
     }
 
-    public function test_an_empty_playlist_list_notices_instead_of_opening_a_picker(): void
+    public function testAnEmptyPlaylistListNoticesInsteadOfOpeningAPicker(): void
     {
         $detail = $this->loadedDetail();
 

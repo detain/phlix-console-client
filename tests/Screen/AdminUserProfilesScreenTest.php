@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminUserProfilesClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\Admin\Profile;
 use Phlix\Console\Config\TokenBundle;
@@ -56,7 +56,7 @@ final class AdminUserProfilesScreenTest extends TestCase
         $api = new ApiClient('https://srv', $transport);
         $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
 
-        return new AdminUserProfilesScreen(new AdminClient($api), 'u-1', 'bob', cols: 120, rows: 40);
+        return new AdminUserProfilesScreen(new AdminUserProfilesClient($api), 'u-1', 'bob', cols: 120, rows: 40);
     }
 
     private function loaded(FakeTransport $transport): AdminUserProfilesScreen
@@ -132,7 +132,7 @@ final class AdminUserProfilesScreenTest extends TestCase
     {
         $api = new ApiClient('https://srv', (new FakeTransport())->json(401, ['error' => 'expired']));
         $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
-        $screen = new AdminUserProfilesScreen(new AdminClient($api), 'u-1', 'bob', cols: 120, rows: 40);
+        $screen = new AdminUserProfilesScreen(new AdminUserProfilesClient($api), 'u-1', 'bob', cols: 120, rows: 40);
 
         $msg = $this->runCmd($screen->init());
 
@@ -619,7 +619,7 @@ final class AdminUserProfilesScreenTest extends TestCase
             ->json(200, $this->profilesPayload())
             ->json(401, ['error' => 'expired']));
         $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
-        $screen = new AdminUserProfilesScreen(new AdminClient($api), 'u-1', 'bob', cols: 120, rows: 40);
+        $screen = new AdminUserProfilesScreen(new AdminUserProfilesClient($api), 'u-1', 'bob', cols: 120, rows: 40);
         $loaded = $screen->update($this->runCmd($screen->init()) ?? new AdminProfilesFailedMsg('x'))[0];
 
         [$armed] = $loaded->update(new KeyMsg(KeyType::Char, 'x'));
@@ -874,5 +874,53 @@ final class AdminUserProfilesScreenTest extends TestCase
         }
 
         return $state['value'];
+    }
+
+    // ---- [review phlix-console-admin-013] action-busy vs fetch-busy ----
+
+    public function testRefreshDuringInFlightActionKeepsActionBusy(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->profilesPayload())  // init
+            ->json(200, ['message' => 'Profile deleted']) // delete
+            ->json(200, $this->profilesPayload())  // 'r' refresh
+            ->json(200, $this->profilesPayload()); // done refetch
+        $screen = $this->loaded($transport);
+
+        [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'x'));
+        [$busy, $performCmd] = $armed->update(new KeyMsg(KeyType::Char, 'y'));
+        self::assertTrue($busy->isBusy());
+        $done = $this->runCmd($performCmd);
+        self::assertInstanceOf(AdminProfileActionDoneMsg::class, $done);
+
+        [$refreshing, $refreshCmd] = $busy->update(new KeyMsg(KeyType::Char, 'r'));
+        $refreshed = $this->runCmd($refreshCmd);
+        self::assertInstanceOf(AdminProfilesLoadedMsg::class, $refreshed);
+        [$gated] = $refreshing->update($refreshed);
+
+        self::assertStringContainsString('Working…', $gated->view());
+        self::assertSame(3, $transport->requestCount());
+        [$same, $cmd] = $gated->update(new KeyMsg(KeyType::Char, 'x'));
+        self::assertSame($gated, $same, 'a second arm is ignored while an action is in flight');
+        self::assertNull($cmd);
+        self::assertNull($same->pendingActionLabel());
+        self::assertSame(3, $transport->requestCount(), 'the blocked arm issued no request');
+
+        [$landed, $batch] = $gated->update($done);
+        self::assertTrue($landed->isBusy(), 'the refetch keeps the screen busy');
+        $refetched = null;
+        foreach ($this->collectCmd($batch) as $m) {
+            if ($m instanceof AdminProfilesLoadedMsg) {
+                $refetched = $m;
+            }
+        }
+        self::assertInstanceOf(AdminProfilesLoadedMsg::class, $refetched);
+        [$settled] = $landed->update($refetched);
+        self::assertFalse($settled->isBusy());
+        self::assertStringNotContainsString('Working…', $settled->view());
+
+        [$armNext, $armCmd] = $settled->update(new KeyMsg(KeyType::Char, 'x'));
+        self::assertNull($armCmd, 'arming fires no request');
+        self::assertSame('delete', $armNext->pendingActionLabel(), 'the screen accepts new arms once settled');
     }
 }

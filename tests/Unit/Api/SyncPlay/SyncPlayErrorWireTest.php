@@ -46,7 +46,6 @@ final class SyncPlayErrorWireTest extends TestCase
         });
 
         $handle = new \ReflectionMethod($service, 'handleMessage');
-        $handle->setAccessible(true);
         $handle->invoke($service, $raw);
 
         return $received;

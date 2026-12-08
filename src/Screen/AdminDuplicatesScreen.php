@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminLibrariesClient;
 use Phlix\Console\Api\Dto\Admin\DuplicateGroup;
 use Phlix\Console\I18n\ExceptionSentences;
 use Phlix\Console\I18n\Lang;
@@ -55,7 +55,6 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
     use LoadState;
     use RetriesFailedLoad;
 
-    private const LOAD_FAILED = 'Could not load the duplicate groups.';
     private const HINT = '⏎  view      r  refresh      q/Esc  back';
     private const GROUP_HINT = 'm  arm-merge      Esc  close';
 
@@ -75,7 +74,7 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
     private ?ConfirmGate $pendingMerge = null;
 
     public function __construct(
-        private readonly AdminClient $admin,
+        private readonly AdminLibrariesClient $admin,
         private readonly string $libraryId,
         private int $cols = 80,
         private int $rows = 24,
@@ -94,7 +93,7 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
         return Cmd::promise(fn (): \React\Promise\PromiseInterface => $this->admin->duplicates($libraryId)
             ->then(
                 static fn (array $groups) => new AdminDuplicatesLoadedMsg($libraryId, $groups),
-                static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminDuplicatesFailedMsg(self::LOAD_FAILED)),
+                static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminDuplicatesFailedMsg(Lang::t('admin.duplicates.load_failed'))),
             ));
     }
 
@@ -127,7 +126,7 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
             // stay selectable for a re-merge of dead ids. The batched
             // toast-then-fetch is the house pattern (AdminDlnaScreen).
             return [$this, Cmd::batch(
-                Cmd::send(ShowToastMsg::success(sprintf('Merge complete: %d moved, %d deleted', $msg->moved, $msg->deleted))),
+                Cmd::send(ShowToastMsg::success(Lang::t('admin.duplicates.merge_complete', ['moved' => $msg->moved, 'deleted' => $msg->deleted]))),
                 $this->fetchCmd(),
             )];
         }
@@ -139,7 +138,7 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
     {
         if ($this->groupOpen) {
             return Chrome::frame(
-                'Admin · Duplicates · Group',
+                Lang::t('admin.duplicates.title_group'),
                 $this->groupBody(),
                 self::GROUP_HINT,
                 $this->cols,
@@ -150,7 +149,7 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
         }
 
         return Chrome::frame(
-            'Admin · Duplicates',
+            Lang::t('admin.duplicates.title'),
             $this->body(),
             self::HINT . Table::positionIndicator(count($this->groups), $this->selectedIndex),
             $this->cols,
@@ -249,7 +248,8 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
                 static fn (array $result): Msg => new AdminMergeDoneMsg($result['moved'], $result['deleted']),
                 static fn (\Throwable $e): Msg => self::expiredOr(
                     $e,
-                    ShowToastMsg::error(ExceptionSentences::composed('Merge failed', $e, 'admin-duplicates'))),
+                    ShowToastMsg::error(ExceptionSentences::composed(Lang::t('admin.duplicates.merge_failed'), $e, 'admin-duplicates'))
+                ),
             ));
     }
 
@@ -349,7 +349,7 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
         $label = $count === 1 ? Lang::t('pending.item_one') : Lang::t('library.items_many', ['count' => $count]);
         $gate = ConfirmGate::typedAutoFire(
             'merge',
-            "Merge {$label} into {$item}? The duplicates will be deleted.",
+            Lang::t('admin.duplicates.confirm_merge', ['label' => $label, 'item' => $item]),
             ['primary_id' => $primaryId, 'duplicate_ids' => $duplicateIds],
             'merge',
             allowsBackspace: true, // one mistype must not leave Esc as the only way out [phlix-console-admin-050]; modifier-free only — chords are commands, not text (M-CONSOLE-65)
@@ -388,20 +388,20 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
     private function body(): string
     {
         if ($this->loading) {
-            return "\n\n  Loading duplicate groups…\n\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 4), $this->shimmerPhase(), $this->theme());
+            return "\n\n  " . Lang::t('admin.duplicates.loading') . "\n\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 4), $this->shimmerPhase(), $this->theme());
         }
         if ($this->error !== null) {
-            return "\n\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n  Press r to retry.";
+            return "\n\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n  " . Lang::t('admin.chrome.retry_hint');
         }
         if ($this->groups === []) {
-            return "\n\n  No duplicate groups found.";
+            return "\n\n  " . Lang::t('admin.duplicates.empty');
         }
 
         return "\n" . Table::render(
             [
-                ['title' => 'Canonical', 'width' => 0],
-                ['title' => 'Type', 'width' => 12],
-                ['title' => 'Duplicates', 'width' => 11, 'align' => 'right'],
+                ['title' => Lang::t('admin.duplicates.col_canonical'), 'width' => 0],
+                ['title' => Lang::t('admin.duplicates.col_type'), 'width' => 12],
+                ['title' => Lang::t('admin.duplicates.col_duplicates'), 'width' => 11, 'align' => 'right'],
             ],
             $this->tableRows(),
             $this->selectedIndex,
@@ -429,7 +429,7 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
             }
             $type = $group->type !== '' ? $group->type : '—';
             $dupCount = count($group->duplicates);
-            $dupLabel = $dupCount === 1 ? '1 item' : "{$dupCount} items";
+            $dupLabel = $dupCount === 1 ? Lang::t('admin.duplicates.items_one') : Lang::t('admin.duplicates.items_many', ['count' => $dupCount]);
 
             $rows[] = [
                 Truncate::withEllipsis($primaryName, $this->cols - 32),
@@ -445,7 +445,7 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
     {
         $group = $this->selectedGroup();
         if ($group === null) {
-            return "\n\n  Group not found.";
+            return "\n\n  " . Lang::t('admin.duplicates.group_not_found');
         }
 
         $primaryName = $group->primary->name;
@@ -454,12 +454,12 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
         }
         $duplicates = $group->duplicates;
         $dupCount = count($duplicates);
-        $dupLabel = $dupCount === 1 ? '1 duplicate' : "{$dupCount} duplicates";
+        $dupLabel = $dupCount === 1 ? Lang::t('admin.duplicates.duplicates_one') : Lang::t('admin.duplicates.duplicates_many', ['count' => $dupCount]);
         $type = $group->type !== '' ? $group->type : '—';
 
         $lines = [];
-        $lines[] = "  Canonical: {$primaryName}";
-        $lines[] = "  Type: {$type}";
+        $lines[] = Lang::t('admin.duplicates.label_canonical') . $primaryName;
+        $lines[] = Lang::t('admin.duplicates.label_type') . $type;
         $lines[] = "  {$dupLabel}";
         $lines[] = '';
 
@@ -479,7 +479,7 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
         }
 
         $lines[] = '';
-        $lines[] = '  Press m to arm merge, Esc to close.';
+        $lines[] = Lang::t('admin.duplicates.hint_arm_merge');
 
         // Show merge confirmation prompt if armed
         if ($this->pendingMerge !== null) {
@@ -494,7 +494,7 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
 
     public function crumbLabel(): string
     {
-        return 'Duplicates';
+        return Lang::t('adminmenu.duplicates');
     }
 
     /** @param list<string> $trail */

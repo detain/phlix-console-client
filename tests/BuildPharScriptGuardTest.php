@@ -9,17 +9,24 @@
  *    used to run `composer require --dev humbug/box` INSIDE the build,
  *    mutating the tracked composer.json/composer.lock as a side effect of
  *    compiling. The shipped shape resolves box by capability instead (PATH,
- *    then the declared humbug/box dev dependency via a non-mutating
- *    `composer install`, then a download to /tmp) and may never again carry a
+ *    then a pinned download to /tmp) and may never again carry a
  *    `composer require` invocation in executable code (comment prose naming
- *    the retired command is fine — this walk strips comments).
+ *    the retired command is fine — this walk strips comments). The former
+ *    middle arm — `composer install` of a declared humbug/box dev dependency
+ *    — was retired in the 2026-12-08 CI sweep: box 4.7.x unconditionally
+ *    replaces symfony/polyfill-php80, the same virtual the root polyfill
+ *    dedupe claim in composer.json replaces, and two replacers of one virtual
+ *    cannot coexist in a locked graph, so the dependency made every
+ *    dev-inclusive composer install fail. The pins below forbid that arm's
+ *    return and keep box OUT of the composer graph entirely.
  *
  * 2. phlix-console-once-051 [S-console-once-41]: the download arm used to
- *    fetch `releases/latest` — a MOVING artifact with no checksum — while
- *    the composer arm was lock-pinned. The shipped shape pins the release
- *    VERSION and the SHA256 of the binary and refuses to execute it on a
- *    digest mismatch; the pins below keep the version consistent with the
- *    declared ^4.7 constraint so the two arms cannot drift apart silently.
+ *    fetch `releases/latest` — a MOVING artifact with no checksum. The
+ *    shipped shape pins the release VERSION and the SHA256 of the binary and
+ *    refuses to execute it on a digest mismatch; with the composer arm
+ *    retired, the pinned download is the script's only self-service box
+ *    source, so the version pin below holds it to the reviewed 4.7 lineage
+ *    the digest was derived from.
  *
  * 3. phlix-console-once-050 [S-console-once-41]: box ships every vendor
  *    *.php it can see, and the historical bare compile ran against the
@@ -33,9 +40,9 @@
  * Doctrine, per DiagnosticsCurlGuardTest: the census is DERIVED from the
  * script text and the composer manifest, never restated from prose; the
  * premises the ladder relies on are pinned against their sources of truth
- * (composer.json require-dev must actually declare humbug/box, or the
- * `composer install` arm is a lie; the fallback version must satisfy the
- * declared constraint, or the pins and reality fork).
+ * (composer.json must NOT declare humbug/box — its replace entry collides
+ * with the root polyfill dedupe claim; the fallback must address the reviewed
+ * box lineage, or the digest pin and reality fork).
  */
 
 declare(strict_types=1);
@@ -62,8 +69,7 @@ final class BuildPharScriptGuardTest extends TestCase
             $code,
             self::SCRIPT_SOURCE . ': executable code invokes `composer require`, which mutates '
             . 'the tracked composer.json/composer.lock during a build (the M-CONSOLE-24/28 '
-            . 'defect). Resolve box from PATH, from `composer install` (declared dev '
-            . 'dependency), or from the pinned box.phar download fallback.'
+            . 'defect). Resolve box from PATH or from the pinned box.phar download fallback.'
         );
     }
 
@@ -71,23 +77,29 @@ final class BuildPharScriptGuardTest extends TestCase
     {
         $code = self::executableCode();
 
-        // Every arm the box resolution relies on must be present: PATH, the
-        // declared dev dependency installed non-mutatingly, its vendor bin
-        // re-checked, and the last-resort download landing OUTSIDE the repo.
+        // Every arm the box resolution relies on must be present: PATH, then
+        // the last-resort pinned download landing OUTSIDE the repo. The
+        // composer/vendor arms are retired (box is no longer declared — see
+        // the header and testBoxIsRetiredFromTheComposerGraph), and their
+        // return is convicted below: a dev-inclusive `composer install` inside
+        // this script would once again try to materialize the box package that
+        // collides with the root polyfill replace.
         self::assertStringContainsString(
             'command -v box',
             $code,
             self::SCRIPT_SOURCE . ': the PATH arm of the box ladder disappeared.'
         );
-        self::assertStringContainsString(
-            'composer install',
+        self::assertStringNotContainsString(
+            'composer install --no-interaction',
             $code,
-            self::SCRIPT_SOURCE . ': the non-mutating dev-dependency install arm disappeared.'
+            self::SCRIPT_SOURCE . ': the with-dev `composer install` box arm came back — the locked '
+            . 'graph cannot install box alongside the root symfony/polyfill-php80 replace.'
         );
-        self::assertStringContainsString(
+        self::assertStringNotContainsString(
             'vendor/bin/box',
             $code,
-            self::SCRIPT_SOURCE . ': the vendor/bin/box resolution arm disappeared.'
+            self::SCRIPT_SOURCE . ': the vendor/bin/box resolution arm came back — box is no longer '
+            . 'a declared composer package (replace collision with the root polyfill dedupe claim).'
         );
         self::assertStringContainsString(
             'BOX_BIN="/tmp/box.phar"',
@@ -102,8 +114,8 @@ final class BuildPharScriptGuardTest extends TestCase
             'releases/latest',
             $code,
             self::SCRIPT_SOURCE . ': the box.phar fallback points at the moving '
-            . 'releases/latest endpoint again — supply-chain asymmetry vs the '
-            . 'lock-pinned composer arm [review phlix-console-once-051].'
+            . 'releases/latest endpoint again — the pinned download is the only '
+            . 'supply-chain arm for box now, it must be immutable [review phlix-console-once-051].'
         );
     }
 
@@ -172,26 +184,11 @@ final class BuildPharScriptGuardTest extends TestCase
         );
     }
 
-    public function testThePinnedFallbackVersionSatisfiesTheDeclaredConstraint(): void
+    public function testThePinnedFallbackIsTheReviewedBoxLineage(): void
     {
-        $manifest = json_decode(
-            (string) file_get_contents(self::repoPath('composer.json')),
-            true,
-            512,
-            JSON_THROW_ON_ERROR
-        );
-        self::assertIsArray($manifest);
-
-        $constraint = (string) ($manifest['require-dev']['humbug/box'] ?? '');
-        $constraintMatches = [];
-        $caretShape = preg_match('/^\^(\d+)\.(\d+)$/', $constraint, $constraintMatches);
-        self::assertSame(
-            1,
-            $caretShape,
-            'composer.json humbug/box constraint is expected in caret major.minor form '
-            . '(currently: ' . ($constraint ?: 'missing') . '); the pin below reads it.'
-        );
-
+        // box is no longer a declared composer package, so the pinned
+        // download cannot be cross-checked against a manifest constraint —
+        // it is pinned to the reviewed release the digest was derived from.
         $code = self::executableCode();
 
         $urlMatches = [];
@@ -203,25 +200,22 @@ final class BuildPharScriptGuardTest extends TestCase
         self::assertSame(
             1,
             $urlShape,
-            self::SCRIPT_SOURCE . ': no pinned fallback URL to cross-check against the constraint.'
+            self::SCRIPT_SOURCE . ': no pinned fallback URL to cross-check against the reviewed lineage.'
         );
         $fallbackVersion = (string) $urlMatches[1];
 
-        // ^M.m admits versions >= M.m within major M; the fallback must live
-        // in that range or the two resolution arms fork behavior.
-        self::assertSame(
-            (int) $constraintMatches[1],
-            (int) explode('.', $fallbackVersion)[0],
-            'The pinned box.phar fallback major must match the declared humbug/box '
-            . 'constraint major (' . $constraint . '); a divergent fallback ships a '
-            . 'different tool than the lock-pinned composer arm.'
+        self::assertMatchesRegularExpression(
+            '/^\d+\.\d+\.\d+$/',
+            $fallbackVersion,
+            'the pinned box release tag must be a concrete major.minor.patch '
+            . '(currently: ' . $fallbackVersion . ').'
         );
-        self::assertGreaterThanOrEqual(
-            0,
-            version_compare($fallbackVersion, $constraintMatches[1] . '.' . $constraintMatches[2]),
-            'The pinned box.phar fallback version ' . $fallbackVersion . ' must satisfy the '
-            . 'declared ' . $constraint . ' constraint (>= ' . $constraintMatches[1]
-            . '.' . $constraintMatches[2] . ').'
+        self::assertSame(
+            [4, 7],
+            array_slice(array_map('intval', explode('.', $fallbackVersion)), 0, 2),
+            'the pinned box fallback must stay on the reviewed 4.7 lineage; rotating the '
+            . 'BOX_PHAR_URL version and re-deriving BOX_PHAR_SHA256 from the inspected '
+            . 'artifact is the supported way to move it.'
         );
     }
 
@@ -336,7 +330,7 @@ final class BuildPharScriptGuardTest extends TestCase
         }
     }
 
-    public function testBoxIsADeclaredDevDependency(): void
+    public function testBoxIsRetiredFromTheComposerGraph(): void
     {
         $manifest = json_decode(
             (string) file_get_contents(self::repoPath('composer.json')),
@@ -346,11 +340,20 @@ final class BuildPharScriptGuardTest extends TestCase
         );
 
         self::assertIsArray($manifest);
-        self::assertArrayHasKey(
+        self::assertArrayNotHasKey(
             'humbug/box',
             $manifest['require-dev'] ?? [],
-            'composer.json must keep declaring humbug/box as a dev dependency: build-phar.sh '
-            . 'resolves box through `composer install`, which only provides declared packages.'
+            'composer.json must NOT declare humbug/box: box 4.7.x unconditionally replaces '
+            . 'symfony/polyfill-php80, the same virtual the root polyfill dedupe claim replaces, '
+            . 'and two replacers of one virtual cannot coexist in a locked graph — declaring box '
+            . 'made every dev-inclusive composer install fail (master CI red era, cured 2026-12-08). '
+            . 'The box BINARY comes from PATH (CI: setup-php tools) or the pinned download above.'
+        );
+        self::assertArrayNotHasKey(
+            'humbug/box',
+            $manifest['require'] ?? [],
+            'box must never sit in the production require either — the staged --no-dev tree is '
+            . 'what bakes into the PHAR (phlix-console-once-050 vendor purity).'
         );
     }
 

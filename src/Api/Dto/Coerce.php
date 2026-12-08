@@ -343,4 +343,21 @@ final class Coerce
     {
         return is_array($value) ? $value : [];
     }
+
+    /**
+     * map() + sanitizedTree() in one step for wire rows: an associative
+     * payload is sanitized leaf-by-leaf and stays array<string,mixed> for
+     * static analysis (the shape-preserving walk loses its key type through
+     * the generic mixed-in/mixed-out helper otherwise).
+     *
+     * @param array<string,mixed> $row
+     * @return array<string,mixed>
+     */
+    public static function sanitizedMap(array $row): array
+    {
+        /** @var array<string,mixed> $clean */
+        $clean = self::sanitizedTree($row);
+
+        return $clean;
+    }
 }

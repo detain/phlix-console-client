@@ -174,12 +174,11 @@ final class RetryAfterTest extends TestCase
 
     public function testClientSurfacesRateLimitHintOnApiError(): void
     {
-        $double = $this->canned();
-        $double->queue[] = new Response(
+        $double = $this->canned(new Response(
             429,
             ['Retry-After' => '7', 'Content-Type' => 'application/json'],
             (string) json_encode(['error' => 'slow down']),
-        );
+        ));
 
         $client = new ApiClient(self::BASE, $double);
         $client->setToken(new TokenBundle('access-1', 'refresh-1'));
@@ -195,16 +194,17 @@ final class RetryAfterTest extends TestCase
 
     public function testRateLimitedTokenRefreshStaysBackoffPressure(): void
     {
-        $double = $this->canned();
-        $double->queue[] = new Response(
-            401,
-            ['Content-Type' => 'application/json'],
-            (string) json_encode(['error' => 'token expired']),
-        );
-        $double->queue[] = new Response(
-            429,
-            ['Retry-After' => '9', 'Content-Type' => 'application/json'],
-            (string) json_encode(['error' => 'too many refreshes']),
+        $double = $this->canned(
+            new Response(
+                401,
+                ['Content-Type' => 'application/json'],
+                (string) json_encode(['error' => 'token expired']),
+            ),
+            new Response(
+                429,
+                ['Retry-After' => '9', 'Content-Type' => 'application/json'],
+                (string) json_encode(['error' => 'too many refreshes']),
+            ),
         );
 
         $client = new ApiClient(self::BASE, $double);
@@ -272,21 +272,29 @@ final class RetryAfterTest extends TestCase
 
     /**
      * A Transport double serving pre-scripted responses (FakeTransport cannot
-     * carry custom headers) and recording every request.
+     * carry custom headers) and recording every request. Responses are handed
+     * in at construction and the queue stays private: an object{} shape's
+     * properties are read-only to phpstan, so an externally-poked queue would
+     * make the double untypeable — the recording reads are all any test needs.
      *
      * @return Transport&object{
-     *     queue: list<ResponseInterface>,
      *     requests: list<array{method: string, url: string, headers: array<string, string>, body: string}>
      * }
      */
-    private function canned(): Transport
+    private function canned(ResponseInterface ...$responses): Transport
     {
-        return new class implements Transport {
+        return new class ($responses) implements Transport {
             /** @var list<ResponseInterface> */
-            public array $queue = [];
+            private array $queue;
 
             /** @var list<array{method: string, url: string, headers: array<string, string>, body: string}> */
             public array $requests = [];
+
+            /** @param list<ResponseInterface> $responses */
+            public function __construct(array $responses)
+            {
+                $this->queue = $responses;
+            }
 
             /**
              * @param array<string,string> $headers

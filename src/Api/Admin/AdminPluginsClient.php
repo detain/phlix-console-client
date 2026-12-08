@@ -126,7 +126,7 @@ final class AdminPluginsClient
     public function uninstallPlugin(string $name): PromiseInterface
     {
         return $this->api->send('DELETE', self::PLUGINS . '/' . rawurlencode($name))
-            ->then(static fn (array $body): ?Plugin => null);
+            ->then(static fn (): null => null);
     }
 
     /**

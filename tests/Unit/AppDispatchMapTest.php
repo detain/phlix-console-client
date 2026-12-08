@@ -100,7 +100,6 @@ final class AppDispatchMapTest extends TestCase
     private static function handlers(): array
     {
         $method = new ReflectionMethod(App::class, 'msgHandlers');
-        $method->setAccessible(true);
 
         /** @var array<class-string<Msg>, \Closure> $handlers */
         $handlers = $method->invoke(null);

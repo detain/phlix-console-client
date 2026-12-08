@@ -13,9 +13,17 @@ use Phlix\Console\Api\Admin\AdminAuthProvidersClient;
 use Phlix\Console\Api\Admin\AdminBackupsClient;
 use Phlix\Console\Api\Admin\AdminClient;
 use Phlix\Console\Api\Admin\AdminDashboardClient;
+use Phlix\Console\Api\Admin\AdminDlnaClient;
+use Phlix\Console\Api\Admin\AdminHubClient;
+use Phlix\Console\Api\Admin\AdminLibrariesClient;
 use Phlix\Console\Api\Admin\AdminLiveTvClient;
+use Phlix\Console\Api\Admin\AdminParentalClient;
 use Phlix\Console\Api\Admin\AdminPluginsClient;
+use Phlix\Console\Api\Admin\AdminRemoteAccessClient;
 use Phlix\Console\Api\Admin\AdminServerSettingsClient;
+use Phlix\Console\Api\Admin\AdminTranscodingClient;
+use Phlix\Console\Api\Admin\AdminUserProfilesClient;
+use Phlix\Console\Api\Admin\AdminUsersClient;
 use Phlix\Console\Api\Admin\AdminMetricsClient;
 use Phlix\Console\Api\Admin\AdminWatchHistoryClient;
 use Phlix\Console\Api\Admin\AdminWebhooksClient;
@@ -828,9 +836,11 @@ final class App implements Model
         // legitimately consume, exempted only while the palette is available —
         // logged out it is choked, or delivered to an opted-in screen, exactly
         // as it was when this arm sat below the gates.
-        if ($msg instanceof KeyMsg && $this->isModifierChord($msg)
+        if (
+            $msg instanceof KeyMsg && $this->isModifierChord($msg)
             && !($this->isPaletteToggle($msg) && $this->paletteAndSearchAvailable())
-            && !$this->topTakesModifierChords()) {
+            && !$this->topTakesModifierChords()
+        ) {
             return [$this, null];
         }
 
@@ -2953,22 +2963,22 @@ final class App implements Model
 
         $screen = match ($section) {
             Route::AdminDashboard => new AdminDashboardScreen(new AdminDashboardClient($this->api), $this->cols, $this->rows),
-            Route::AdminUsers => new AdminUsersScreen($client, $this->cols, $this->rows),
+            Route::AdminUsers => new AdminUsersScreen(new AdminUsersClient($this->api), $this->cols, $this->rows),
             Route::AdminPlugins => new AdminPluginsScreen(new AdminPluginsClient($this->api), $this->cols, $this->rows),
             Route::AdminPluginUpdate => new AdminPluginUpdateScreen(new AdminPluginsClient($this->api)),
             Route::AdminLogs => new AdminLogsScreen(new AdminDashboardClient($this->api), $this->cols, $this->rows),
             Route::AdminBackup => new AdminBackupScreen(new AdminBackupsClient($this->api), $this->cols, $this->rows),
             Route::AdminSettings => new AdminSettingsScreen(new AdminServerSettingsClient($this->api), $this->cols, $this->rows),
-            Route::AdminTranscoding => new AdminTranscodingScreen($client, $this->cols, $this->rows),
-            Route::AdminLibraries => new AdminLibrariesScreen($client, $this->libraries, $this->media, $this->cols, $this->rows),
-            Route::AdminDlna => new AdminDlnaScreen($client, $this->cols, $this->rows),
-            Route::AdminRemote => new AdminRemoteAccessScreen($client, $this->cols, $this->rows),
+            Route::AdminTranscoding => new AdminTranscodingScreen(new AdminTranscodingClient($this->api), $this->cols, $this->rows),
+            Route::AdminLibraries => new AdminLibrariesScreen(new AdminLibrariesClient($this->api), $this->libraries, $this->media, $this->cols, $this->rows),
+            Route::AdminDlna => new AdminDlnaScreen(new AdminDlnaClient($this->api), $this->cols, $this->rows),
+            Route::AdminRemote => new AdminRemoteAccessScreen(new AdminRemoteAccessClient($this->api), new AdminHubClient($this->api), $this->cols, $this->rows),
             Route::AdminLiveTv => new AdminLiveTvScreen(new AdminLiveTvClient($this->api), $this->cols, $this->rows),
-            Route::AdminParentalControls => new ParentalControlsScreen($client, '0', '', $this->cols, $this->rows),
+            Route::AdminParentalControls => new ParentalControlsScreen(new AdminParentalClient($this->api), '0', '', $this->cols, $this->rows),
             Route::AdminMetrics => new AdminMetricsScreen(new AdminMetricsClient($this->api), $this->cols, $this->rows),
             Route::AdminWatchHistory => new AdminWatchHistoryScreen(new AdminWatchHistoryClient($this->api), $this->cols, $this->rows),
             Route::AdminWebhooks => new AdminWebhooksScreen(new AdminWebhooksClient($this->api), $this->cols, $this->rows),
-            Route::AdminDuplicates => new AdminDuplicatesScreen($client, '', $this->cols, $this->rows),
+            Route::AdminDuplicates => new AdminDuplicatesScreen(new AdminLibrariesClient($this->api), '', $this->cols, $this->rows),
             Route::AdminAuthProviders => new AdminAuthProvidersScreen(new AdminAuthProvidersClient($this->api), $this->cols, $this->rows),
             Route::AdminServerRestart => new AdminServerRestartScreen($client, $this->cols, $this->rows),
             Route::AdminFilesystem => new AdminFilesystemScreen($client, $this->cols, $this->rows),
@@ -3019,7 +3029,7 @@ final class App implements Model
             return [$this, Cmd::send(ShowToastMsg::warning(Lang::t('admin.gate_refusal')))];
         }
 
-        $screen = new AdminUserProfilesScreen(new AdminClient($this->api), $userId, $userLabel, $this->cols, $this->rows);
+        $screen = new AdminUserProfilesScreen(new AdminUserProfilesClient($this->api), $userId, $userLabel, $this->cols, $this->rows);
 
         return [$this->push(Route::AdminUserProfiles, $screen), $screen->init()];
     }
@@ -3041,7 +3051,7 @@ final class App implements Model
             return [$this, Cmd::send(ShowToastMsg::warning(Lang::t('admin.gate_refusal')))];
         }
 
-        $screen = new ParentalControlsScreen(new AdminClient($this->api), $profileId, $profileName, $this->cols, $this->rows);
+        $screen = new ParentalControlsScreen(new AdminParentalClient($this->api), $profileId, $profileName, $this->cols, $this->rows);
 
         return [$this->push(Route::AdminParentalControls, $screen), $screen->init()];
     }

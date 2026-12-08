@@ -294,7 +294,7 @@ final class SyncPlayService
      * the group-stamped anchor + state. Registered by PlayerScreen so the
      * service never reaches into the screen's internals.
      *
-     * @var (callable(): ?array{0:int,1:bool})|null
+     * @var (callable(): mixed)|null
      */
     private $localPositionProvider = null;
 
@@ -575,7 +575,7 @@ final class SyncPlayService
      * with no provider registered the periodic reporter falls back to the
      * group-stamped anchor and playback state.
      *
-     * @param (callable(): ?array{0:int,1:bool})|null $provider
+     * @param (callable(): mixed)|null $provider
      */
     public function setLocalPositionProvider(?callable $provider): void
     {
@@ -609,7 +609,7 @@ final class SyncPlayService
         }
 
         $fields = [
-            'group_id' => $this->session->roomId ?? '',
+            'group_id' => $this->session->roomId,
             'member_id' => $this->memberId,
             'position' => $positionMs,
             'is_playing' => $isPlaying,
@@ -2261,7 +2261,8 @@ final class SyncPlayService
         }
 
         $this->playbackRate = $rate;
-        ($this->onNudge ?? static function (): void {})($rate);
+        ($this->onNudge ?? static function (): void {
+        })($rate);
     }
 
     /**

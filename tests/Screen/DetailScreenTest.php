@@ -437,11 +437,13 @@ final class DetailScreenTest extends TestCase
      */
     public function testTheProgressMsgShapeStaysDeletedFromTheSourceTree(): void
     {
-        foreach ([
+        foreach (
+            [
             'Phlix\\Console\\Msg\\DownloadStartedMsg',
             'Phlix\\Console\\Msg\\DownloadProgressMsg',
             'Phlix\\Console\\Msg\\DownloadAvailableMsg',
-        ] as $gone) {
+            ] as $gone
+        ) {
             self::assertFalse(
                 class_exists($gone),
                 $gone . ' must not exist again — the download UX is fire-and-forget [S-playback-37]'
@@ -915,7 +917,6 @@ final class DetailScreenTest extends TestCase
     private function pickerOf(DetailScreen $screen): ?UserRatingPicker
     {
         $property = (new \ReflectionClass($screen))->getProperty('ratingPicker');
-        $property->setAccessible(true);
         /** @var UserRatingPicker|null $picker */
         $picker = $property->getValue($screen);
 
@@ -925,7 +926,6 @@ final class DetailScreenTest extends TestCase
     private function pickerWinWidth(UserRatingPicker $picker): int
     {
         $property = (new \ReflectionClass($picker))->getProperty('winWidth');
-        $property->setAccessible(true);
 
         return (int) $property->getValue($picker);
     }

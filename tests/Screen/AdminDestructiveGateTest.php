@@ -21,6 +21,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Tests\Screen;
 
 use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminLibrariesClient;
 use Phlix\Console\Api\Admin\AdminAuthProvidersClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\Admin\AuthProviderState;
@@ -57,13 +58,13 @@ final class AdminDestructiveGateTest extends TestCase
 {
     // ---- shared driving helpers (ported from AdminBackupScreenTest) ----
 
-    /** @return array{AdminClient, FakeTransport} */
-    private function adminWith(FakeTransport $transport): array
+    /** @return array{AdminLibrariesClient, FakeTransport} */
+    private function librariesWith(FakeTransport $transport): array
     {
         $api = new ApiClient('https://srv', $transport);
         $api->setToken(new \Phlix\Console\Config\TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
 
-        return [new AdminClient($api), $transport];
+        return [new AdminLibrariesClient($api), $transport];
     }
 
     private function key(string $rune): KeyMsg
@@ -85,7 +86,7 @@ final class AdminDestructiveGateTest extends TestCase
         $api->setToken(new \Phlix\Console\Config\TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
 
         return new AdminLibrariesScreen(
-            new AdminClient($api),
+            new AdminLibrariesClient($api),
             new LibrariesStore($api),
             new MediaStore($api),
             cols: 120,
@@ -439,7 +440,7 @@ final class AdminDestructiveGateTest extends TestCase
 
     private function duplicatesScreen(FakeTransport $transport, array $groups): AdminDuplicatesScreen
     {
-        [$admin] = $this->adminWith($transport);
+        [$admin] = $this->librariesWith($transport);
         $screen = new AdminDuplicatesScreen($admin, 'l1', 100, 30);
         /** @var AdminDuplicatesScreen $ready */
         [$ready] = $screen->update(new AdminDuplicatesLoadedMsg('l1', $groups));

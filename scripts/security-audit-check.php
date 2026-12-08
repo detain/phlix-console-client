@@ -137,13 +137,18 @@ const AUDIT_ARGUMENTS = ['audit', '--locked', '--format=json', '--no-interaction
 /**
  * Floor for the total number of locked packages the audit covers.
  *
- * Measured on this repository's committed lock 2026-10-29: 129 packages
- * (101 require + 28 require-dev). The floor sits below that so ordinary
- * dependency pruning does not trip it, while a gutted or half-read lock does.
- * Lowering it is how this gate would be neutered, so a lower value deserves the
- * same scrutiny as deleting the check.
+ * Measured on this repository's committed lock 2026-12-08: 78 packages
+ * (50 require + 28 require-dev). The previous 129-package corpus (50 require
+ * + 79 require-dev — the old docblock's split was mislabelled) shrunk when
+ * humbug/box was retired from the composer graph: its whole 51-package
+ * dev-only closure (php-scoper, amphp, the box-era symfony components...)
+ * left with zero version churn, and the production half never moved. The
+ * floor tracks that measured baseline with headroom; it still catches a
+ * gutted or half-read lock. Lowering it is how this gate would be neutered,
+ * so any further lower value deserves the same scrutiny as deleting the
+ * check — a shrink of this floor must ship with the lock diff that caused it.
  */
-const MIN_AUDITED_PACKAGES = 100;
+const MIN_AUDITED_PACKAGES = 70;
 
 /**
  * Floor for the `require-dev` half of the corpus.

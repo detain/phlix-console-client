@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
 use Phlix\Console\Api\Admin\AdminBackupsClient;
+use Phlix\Console\Api\Admin\AdminLibrariesClient;
 use Phlix\Console\Api\Admin\AdminWatchHistoryClient;
 use Phlix\Console\Api\Admin\AdminWebhooksClient;
 use Phlix\Console\Api\ApiClient;
@@ -53,12 +53,12 @@ final class AdminTruncationWidthTest extends TestCase
     /** Two whole family-emoji clusters plus mixed-script tail — 33 cells. */
     private const EMOJI_NAME = "👨‍👩‍👦 party 👨‍👩‍👧 finale 🎬 encore 怪物";
 
-    private function adminClient(): AdminClient
+    private function librariesClient(): AdminLibrariesClient
     {
         $api = new ApiClient('https://srv', new FakeTransport());
         $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
 
-        return new AdminClient($api);
+        return new AdminLibrariesClient($api);
     }
 
     private function watchHistoryClient(): AdminWatchHistoryClient
@@ -148,7 +148,7 @@ final class AdminTruncationWidthTest extends TestCase
 
     public function testDuplicatesPrimaryCellRespectsItsColumnBudget(): void
     {
-        $screen = new AdminDuplicatesScreen($this->adminClient(), libraryId: 'l1', cols: 60, rows: 20);
+        $screen = new AdminDuplicatesScreen($this->librariesClient(), libraryId: 'l1', cols: 60, rows: 20);
         $groups = [new DuplicateGroup('k1', 'movie', 'l1', new DuplicateItem('p1', self::CJK_40), [new DuplicateItem('d1', self::CJK_40)])];
         [$screen] = $screen->update(new AdminDuplicatesLoadedMsg('l1', $groups));
 
@@ -160,7 +160,7 @@ final class AdminTruncationWidthTest extends TestCase
 
     public function testDuplicatesGroupBodyKeepsCjkWithinTheViewport(): void
     {
-        $screen = new AdminDuplicatesScreen($this->adminClient(), libraryId: 'l1', cols: 40, rows: 20);
+        $screen = new AdminDuplicatesScreen($this->librariesClient(), libraryId: 'l1', cols: 40, rows: 20);
         $groups = [new DuplicateGroup('k1', 'movie', 'l1', new DuplicateItem('p1', 'short'), [new DuplicateItem('d1', self::CJK_40)])];
         [$screen] = $screen->update(new AdminDuplicatesLoadedMsg('l1', $groups));
 

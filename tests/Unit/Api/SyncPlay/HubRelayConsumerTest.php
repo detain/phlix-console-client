@@ -564,7 +564,6 @@ final class HubRelayConsumerTest extends TestCase
     {
         $reflection = new \ReflectionClass($consumer);
         $method = $reflection->getMethod('handleFrame');
-        $method->setAccessible(true);
         $method->invoke($consumer, $raw);
     }
 }

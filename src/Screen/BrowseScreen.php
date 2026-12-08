@@ -911,7 +911,8 @@ final class BrowseScreen implements Breadcrumbed, Themed
                 ),
                 static fn (\Throwable $e): Msg => self::expiredOr(
                     $e,
-                    new ShufflePlayFailedMsg($mediaId, ExceptionSentences::sentence($e, 'browse-screen'))),
+                    new ShufflePlayFailedMsg($mediaId, ExceptionSentences::sentence($e, 'browse-screen'))
+                ),
             ))];
         }
         return null;

@@ -42,7 +42,7 @@ final class DetailScreenSubtitlePickerTest extends TestCase
 {
     private FakeTransport $transport;
 
-    public function test_u_opens_the_picker_instead_of_a_dead_count_toast(): void
+    public function testUOpensThePickerInsteadOfADeadCountToast(): void
     {
         $detail = $this->loadedDetail();
 
@@ -67,7 +67,7 @@ final class DetailScreenSubtitlePickerTest extends TestCase
         self::assertStringContainsString('/api/v1/media/m1/subtitles/search', $this->transport->requestAt(1)['url']);
     }
 
-    public function test_enter_downloads_the_highlighted_file_and_dispatches_the_message(): void
+    public function testEnterDownloadsTheHighlightedFileAndDispatchesTheMessage(): void
     {
         $picker = $this->openPicker();
 
@@ -94,7 +94,7 @@ final class DetailScreenSubtitlePickerTest extends TestCase
         self::assertStringContainsString('Subtitle downloaded', $toast->message);
     }
 
-    public function test_highlight_moves_and_the_second_candidate_downloads_on_enter(): void
+    public function testHighlightMovesAndTheSecondCandidateDownloadsOnEnter(): void
     {
         $picker = $this->openPicker();
 
@@ -109,7 +109,7 @@ final class DetailScreenSubtitlePickerTest extends TestCase
         self::assertSame('d2', $body['downloadId'], 'Enter downloads the highlighted row, not the first row');
     }
 
-    public function test_escape_closes_the_picker_without_any_download_call(): void
+    public function testEscapeClosesThePickerWithoutAnyDownloadCall(): void
     {
         $picker = $this->openPicker();
 
@@ -118,7 +118,7 @@ final class DetailScreenSubtitlePickerTest extends TestCase
         self::assertSame(2, $this->transport->requestCount(), 'cancelling never touches the download route');
     }
 
-    public function test_an_empty_candidate_list_notices_instead_of_opening_a_picker(): void
+    public function testAnEmptyCandidateListNoticesInsteadOfOpeningAPicker(): void
     {
         $detail = $this->loadedDetail();
 
@@ -137,7 +137,7 @@ final class DetailScreenSubtitlePickerTest extends TestCase
         self::assertStringNotContainsString('choose one to download', $screen->view(), 'no picker renders without a single candidate');
     }
 
-    public function test_a_failed_search_still_surfaces_the_failure_reason(): void
+    public function testAFailedSearchStillSurfacesTheFailureReason(): void
     {
         $detail = $this->loadedDetail();
 

@@ -193,7 +193,6 @@ final class ServerTextControlInjectionTest extends TestCase
         );
 
         $ref = new ReflectionMethod(ApiClient::class, 'decode');
-        $ref->setAccessible(true);
 
         try {
             $ref->invoke(null, $response);
@@ -247,7 +246,6 @@ final class ServerTextControlInjectionTest extends TestCase
         $original = new ApiError('Request failed (HTTP 200)', 200, ['message' => self::HOSTILE]);
 
         $ref = new ReflectionMethod(AdminClient::class, 'reThrowFriendly');
-        $ref->setAccessible(true);
 
         try {
             $ref->invoke(null, $original);
@@ -306,7 +304,6 @@ final class ServerTextControlInjectionTest extends TestCase
         });
 
         $handle = new ReflectionMethod($service, 'handleMessage');
-        $handle->setAccessible(true);
         $handle->invoke($service, json_encode($frame, JSON_THROW_ON_ERROR));
 
         self::assertNotNull($received, 'onError must fire for an error frame');
@@ -379,7 +376,6 @@ final class ServerTextControlInjectionTest extends TestCase
         });
 
         $handle = new ReflectionMethod($service, 'handleMessage');
-        $handle->setAccessible(true);
         $handle->invoke($service, json_encode([
             'type' => 'syncplay_info',
             'protocol_version' => 1,
@@ -409,7 +405,6 @@ final class ServerTextControlInjectionTest extends TestCase
     private function groupStateProperty(SyncPlayService $service, string $name): string
     {
         $ref = new ReflectionProperty($service, $name);
-        $ref->setAccessible(true);
 
         $value = $ref->getValue($service);
         self::assertIsString($value);
@@ -422,7 +417,6 @@ final class ServerTextControlInjectionTest extends TestCase
         $service = new SyncPlayService(new ApiClient('https://srv', new FakeTransport()));
 
         $handle = new ReflectionMethod($service, 'handleMessage');
-        $handle->setAccessible(true);
         $handle->invoke($service, json_encode([
             'type' => 'syncplay_group_state',
             'group' => [

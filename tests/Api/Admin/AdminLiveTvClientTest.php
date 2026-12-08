@@ -485,6 +485,18 @@ final class AdminLiveTvClientTest extends TestCase
         self::assertArrayNotHasKey('priority', $body);
     }
 
+    public function testCreateRecordingPrefersTheServerMessage(): void
+    {
+        // [phlix-console-admin-042] the server's own prose outranks the curated
+        // default; the fallback direction is pinned by the two tests above
+        // (bodies with no `message` key still resolve 'Recording scheduled').
+        $transport = (new FakeTransport())->json(200, ['success' => true, 'message' => 'Recording queued for tonight']);
+
+        $result = $this->await($this->clientWith($transport)->createRecording('wxyz.1', 100, 200, 'Tonight', null, null));
+
+        self::assertSame('Recording queued for tonight', $result);
+    }
+
     public function testCreateRecordingSurfacesTheFriendlyMessageOnA400(): void
     {
         $transport = (new FakeTransport())->json(400, ['success' => false, 'message' => 'channel_id is required']);

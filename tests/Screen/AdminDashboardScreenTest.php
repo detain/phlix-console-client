@@ -101,6 +101,38 @@ final class AdminDashboardScreenTest extends TestCase
         self::assertStringContainsString('Loading', $screen->view());
     }
 
+    public function testSingleFailedLegRendersUnavailableAndOtherPanelsStillShow(): void
+    {
+        // [phlix-console-admin-044] the storage leg (4th) 500s; the screen must
+        // still render the surviving panels and mark only storage unavailable.
+        $transport = (new FakeTransport())
+            ->json(200, $this->envelope([
+                ['stream_id' => 'st-1', 'username' => 'joe', 'media_title' => 'Heat', 'progress_percent' => 42.4],
+            ]))
+            ->json(200, $this->envelope([
+                ['user_id' => 'u-1', 'username' => 'joe', 'play_count' => 12],
+            ]))
+            ->json(200, $this->envelope([
+                ['media_item_id' => 'm-1', 'title' => 'Heat', 'play_count' => 7],
+            ]))
+            ->json(500, ['error' => 'boom'])
+            ->json(200, $this->envelope([
+                ['id' => 'a-1', 'event_type' => 'login', 'username' => 'joe', 'occurred_at' => '2026-06-26 12:00:00'],
+            ]));
+
+        $loaded = $this->loaded($transport);
+
+        self::assertTrue($loaded->isLoaded());
+        self::assertNull($loaded->error());
+
+        $view = $loaded->view();
+        self::assertStringContainsString('Data unavailable — press r to retry.', $view);
+        self::assertStringContainsString('Now Playing', $view);
+        self::assertStringContainsString('Heat', $view, 'a live panel survives a sibling failure');
+        self::assertStringContainsString('Storage', $view, 'the failed panel keeps its title');
+        self::assertStringNotContainsString('1.0 GiB', $view, 'zeroed storage rows must not render for a failed leg');
+    }
+
     public function testRendersEveryPanelWithHumanizedStorage(): void
     {
         $loaded = $this->loaded($this->populatedTransport());
@@ -146,13 +178,16 @@ final class AdminDashboardScreenTest extends TestCase
 
     public function testFailedFetchShowsTheErrorAndARetryHint(): void
     {
+        // [phlix-console-admin-044] single-leg failures no longer sink the
+        // screen (see the per-panel unavailable test above); the whole-call
+        // error path is the TOTAL-wipeout case — every leg 500s.
         $loaded = $this->loaded(
             (new FakeTransport())
-                ->json(200, $this->envelope([]))
-                ->json(200, $this->envelope([]))
-                ->json(200, $this->envelope([]))
                 ->json(500, ['error' => 'boom'])
-                ->json(200, $this->envelope([])),
+                ->json(500, ['error' => 'boom'])
+                ->json(500, ['error' => 'boom'])
+                ->json(500, ['error' => 'boom'])
+                ->json(500, ['error' => 'boom']),
         );
 
         self::assertNotNull($loaded->error());

@@ -87,6 +87,15 @@ final class LocaleCatalogsTest extends TestCase
             // parameter, never baked prose (S-shell-20 · shell-052; same
             // class as player.syncplay_error).
             'syncplay.modal_title',
+            // 'Error: {error}' — the Spanish noun is spelled identically to
+            // English (el error; same class as es 'Error'); the libraries row-
+            // error label rides with its {error} parameter (S-admin-31c 2026-12).
+            'admin.libraries.row_error',
+            // [S-admin-31cb] admin-fleet wave identities (measured): international tooling words
+            // (Plugin/Plugins/Webhooks/Log(s)), spelling-identical Romance/Germanic
+            // cognates (Type/Version/Name/Media/Status/Panel/item), the FFmpeg brand
+            // prefix and the wire event-token placeholder, mirrored byte-for-byte.
+            'admin.plugin_detail.crumb', 'admin.plugin_detail.title', 'admin.plugins.count_many', 'admin.plugins.count_one', 'admin.plugins.title', 'admin.transcoding.col_panel', 'admin.transcoding.label_ffmpeg', 'admin.webhooks.placeholder_events', 'admin.webhooks.title',
         ],
         'fr' => [
             'adminmenu.dlna', 'adminmenu.webhooks',
@@ -128,9 +137,25 @@ final class LocaleCatalogsTest extends TestCase
             // (les photos, le total; same class as palette.photos); the padded
             // storage labels mirror en byte-for-byte (S-admin-31d 2026-12).
             'admin.dashboard.storage_photos', 'admin.dashboard.storage_total',
+            // 'Type'/'Active' — the French column words are spelled identically
+            // (le type, la rule est active; same class as cast.col_type); the
+            // series-rule table headers mirror en byte-for-byte (S-admin-31bb
+            // 2026-12).
+            'admin.livetv.col_active', 'admin.livetv.col_type',
             // '{brand}' pass-through — the product brand rides in as a
             // parameter, never baked prose (S-shell-20 · shell-052).
             'syncplay.modal_title',
+            // 'Port'/'Type' — established French technical loanwords (le port,
+            // le type; same class as cast.col_type); the padded remote-access
+            // port labels and the table headers mirror en byte-for-byte
+            // (S-admin-31c 2026-12).
+            'admin.remote_access.label_port',
+            'admin.remote_access.col_port', 'admin.libraries.col_type',
+            // [S-admin-31cb] admin-fleet wave identities (measured): international tooling words
+            // (Plugin/Plugins/Webhooks/Log(s)), spelling-identical Romance/Germanic
+            // cognates (Type/Version/Name/Media/Status/Panel/item), the FFmpeg brand
+            // prefix and the wire event-token placeholder, mirrored byte-for-byte.
+            'admin.duplicates.col_type', 'admin.plugin_catalog.col_type', 'admin.plugin_detail.col_type', 'admin.plugin_detail.crumb', 'admin.plugin_detail.title', 'admin.plugins.col_type', 'admin.plugins.col_version', 'admin.plugins.count_many', 'admin.plugins.count_one', 'admin.plugins.title', 'admin.settings.col_type', 'admin.webhooks.placeholder_events', 'admin.webhooks.title',
         ],
         'de' => [
             'adminmenu.dashboard', 'adminmenu.plugins', 'adminmenu.dlna', 'adminmenu.webhooks',
@@ -164,9 +189,35 @@ final class LocaleCatalogsTest extends TestCase
             // class as stats.cache_label); the padded status label mirrors en
             // byte-for-byte (S-admin-31d 2026-12).
             'admin.dlna.label_port',
+            // 'Start'/'Status'/'Name' — established German nouns spelled
+            // identically (der Start, der Status, der Name); the Live-TV table
+            // headers and the rename-field label mirror en byte-for-byte
+            // (S-admin-31bb 2026-12).
+            'admin.livetv.col_start', 'admin.livetv.col_status', 'admin.livetv.label_name',
+            // 'Status'/'Filter'/'Administrator' — the same German spelling-
+            // identical nouns in the users table; the padded filter line rides
+            // as a scaffold with its {filter}/{count} parameters
+            // (S-admin-31bb 2026-12).
+            'admin.users.col_status', 'admin.users.filter_line',
+            'admin.users.label_administrator',
             // '{brand}' pass-through — the product brand rides in as a
             // parameter, never baked prose (S-shell-20 · shell-052).
             'syncplay.modal_title',
+            // 'Subdomain'/'Hostname'/'Name'/'Status'/'Port' — established German
+            // technical loanwords (das Subdomain, der Hostname, der Name, der
+            // Status, der Port; same classes as admin.dlna.label_port and the
+            // livetv/users headers); the padded remote-access labels mirror en
+            // byte-for-byte (S-admin-31c 2026-12).
+            'admin.remote_access.panel_subdomain', 'admin.remote_access.label_subdomain',
+            'admin.remote_access.label_port', 'admin.remote_access.label_hostname',
+            'admin.remote_access.col_hostname', 'admin.remote_access.col_port',
+            'admin.libraries.col_name', 'admin.libraries.col_status',
+            'admin.user_profiles.field_name',
+            // [S-admin-31cb] admin-fleet wave identities (measured): international tooling words
+            // (Plugin/Plugins/Webhooks/Log(s)), spelling-identical Romance/Germanic
+            // cognates (Type/Version/Name/Media/Status/Panel/item), the FFmpeg brand
+            // prefix and the wire event-token placeholder, mirrored byte-for-byte.
+            'admin.plugin_detail.crumb', 'admin.plugin_detail.title', 'admin.plugins.col_name', 'admin.plugins.col_version', 'admin.plugins.title', 'admin.transcoding.col_panel', 'admin.transcoding.label_ffmpeg', 'admin.watch_history.col_status', 'admin.webhooks.placeholder_events', 'admin.webhooks.title',
         ],
         'it' => [
             'adminmenu.dashboard', 'adminmenu.backup', 'adminmenu.dlna',
@@ -193,6 +244,9 @@ final class LocaleCatalogsTest extends TestCase
             // server, la cache, l'hub; S-screens-23d 2026-12).
             'auth.field_password', 'playlist_detail.title', 'servers.row_title',
             'stats.cache_label', 'servers.badge_hub',
+            // 'Password' — the same invariable loanword in the create-user
+            // form label (la password; S-admin-31bb 2026-12).
+            'admin.users.label_password',
             // 'SyncPlay:' — product brand prefix (S-screens-23d 2026-12).
             'player.syncplay_error',
             // '←→ ±10s' hint — key glyphs, arrows, and numbers carry no prose;
@@ -201,12 +255,26 @@ final class LocaleCatalogsTest extends TestCase
             // '{brand}' pass-through — the product brand rides in as a
             // parameter, never baked prose (S-shell-20 · shell-052).
             'syncplay.modal_title',
+            // 'Hostname'/'Backup' — established invariable Italian loanwords (il
+            // hostname, il backup; same class as adminmenu.backup); the padded
+            // label and the frame title mirror en byte-for-byte (S-admin-31c
+            // 2026-12).
+            'admin.remote_access.label_hostname',
+            'admin.remote_access.col_hostname', 'admin.backup.title',
+            // [S-admin-31cb] admin-fleet wave identities (measured): international tooling words
+            // (Plugin/Plugins/Webhooks/Log(s)), spelling-identical Romance/Germanic
+            // cognates (Type/Version/Name/Media/Status/Panel/item), the FFmpeg brand
+            // prefix and the wire event-token placeholder, mirrored byte-for-byte.
+            'admin.plugin_detail.crumb', 'admin.plugin_detail.title', 'admin.plugins.count_one', 'admin.transcoding.label_ffmpeg', 'admin.watch_history.col_media', 'admin.webhooks.placeholder_events',
         ],
         'pt-br' => [
             'adminmenu.plugins', 'adminmenu.logs', 'adminmenu.backup', 'adminmenu.dlna', 'adminmenu.webhooks',
             'detail.item_one', 'filter.order_asc', 'filter.order_desc', 'library.items_one', 'player.hint_sleep',
             // 'Status' — established Portuguese UI loanword (S-admin-31 2026-12).
             'admin.menu.status_header',
+            // 'Status' — the same loanword in the live-tv and users recording/
+            // user table headers (o status; S-admin-31bb 2026-12).
+            'admin.livetv.col_status', 'admin.users.col_status',
             // 'Total' — the Portuguese noun is spelled identically (o total;
             // same class as detail.item_one); the padded storage label mirrors
             // en byte-for-byte (S-admin-31d 2026-12).
@@ -227,6 +295,15 @@ final class LocaleCatalogsTest extends TestCase
             // '{brand}' pass-through — the product brand rides in as a
             // parameter, never baked prose (S-shell-20 · shell-052).
             'syncplay.modal_title',
+            // 'Status' — the same Portuguese loanword (o status) in the libraries
+            // scan-status table header; mirrors en byte-for-byte (S-admin-31c
+            // 2026-12).
+            'admin.libraries.col_status',
+            // [S-admin-31cb] admin-fleet wave identities (measured): international tooling words
+            // (Plugin/Plugins/Webhooks/Log(s)), spelling-identical Romance/Germanic
+            // cognates (Type/Version/Name/Media/Status/Panel/item), the FFmpeg brand
+            // prefix and the wire event-token placeholder, mirrored byte-for-byte.
+            'admin.duplicates.items_one', 'admin.logs.title', 'admin.plugin_detail.crumb', 'admin.plugin_detail.title', 'admin.plugins.count_many', 'admin.plugins.count_one', 'admin.plugins.title', 'admin.transcoding.label_ffmpeg', 'admin.watch_history.col_status', 'admin.webhooks.placeholder_events', 'admin.webhooks.title',
         ],
         'ja' => ['photo_viewer.exif_header', 'player.hint_sleep',
             // 'SyncPlay:' — product brand prefix carried verbatim into the
@@ -238,6 +315,11 @@ final class LocaleCatalogsTest extends TestCase
             // '{brand}' pass-through — the product brand rides in as a
             // parameter, never baked prose (S-shell-20 · shell-052).
             'syncplay.modal_title',
+            // [S-admin-31cb] admin-fleet wave identities (measured): international tooling words
+            // (Plugin/Plugins/Webhooks/Log(s)), spelling-identical Romance/Germanic
+            // cognates (Type/Version/Name/Media/Status/Panel/item), the FFmpeg brand
+            // prefix and the wire event-token placeholder, mirrored byte-for-byte.
+            'admin.transcoding.label_ffmpeg', 'admin.webhooks.placeholder_events',
         ],
     ];
 
@@ -461,6 +543,11 @@ final class LocaleCatalogsTest extends TestCase
         // kana of its own (S-shell-20 · shell-052; same class as
         // player.syncplay_error).
         'syncplay.modal_title',
+        // 'FFmpeg: ' — the international tool brand prefix mirrored byte-for-byte
+        // into ja (same class as player.syncplay_error); 'media.added,
+        // media.updated' — the wire event-token placeholder, protocol strings
+        // that are never prose in any locale ([S-admin-31cb] 2026-12).
+        'admin.transcoding.label_ffmpeg', 'admin.webhooks.placeholder_events',
     ];
 
     public function testJapaneseCatalogContainsJapanese(): void

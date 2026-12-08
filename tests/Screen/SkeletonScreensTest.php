@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminLibrariesClient;
 use Phlix\Console\Api\Admin\AdminAuthProvidersClient;
 use Phlix\Console\Api\Admin\AdminWatchHistoryClient;
 use Phlix\Console\Api\Admin\AdminWebhooksClient;
@@ -56,7 +56,7 @@ final class SkeletonScreensTest extends TestCase
             'recommendations' => [static fn (): Model => new RecommendationsScreen($api(), 80, 24)],
             'admin watch history' => [static fn (): Model => new AdminWatchHistoryScreen(new AdminWatchHistoryClient($api()), 80, 24)],
             'admin webhooks' => [static fn (): Model => new AdminWebhooksScreen(new AdminWebhooksClient($api()), 80, 24)],
-            'admin duplicates' => [static fn (): Model => new AdminDuplicatesScreen(new AdminClient($api()), 'lib1', 80, 24)],
+            'admin duplicates' => [static fn (): Model => new AdminDuplicatesScreen(new AdminLibrariesClient($api()), 'lib1', 80, 24)],
             'admin auth providers' => [static fn (): Model => new AdminAuthProvidersScreen(new AdminAuthProvidersClient($api()), 80, 24)],
         ];
     }

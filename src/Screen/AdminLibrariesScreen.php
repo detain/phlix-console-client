@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminLibrariesClient;
 use Phlix\Console\Api\Dto\Admin\ScanJob;
 use Phlix\Console\Api\Dto\Library;
 use Phlix\Console\Api\Dto\MediaItemType;
@@ -83,6 +83,7 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
     use SubscriptionCapable;
     use ThemedScreen;
     use ResizesTo;
+    use TracksActionBusy;
     use TranslatesAuthErrors;
     use HostsConfirmGate;
     use GateBusyStates;
@@ -93,8 +94,8 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
     /** How many recent scan jobs to request for the history sub-view. */
     private const HISTORY_LIMIT = 20;
 
-    private const LOAD_FAILED = 'Could not load the libraries.';
-    private const HISTORY_FAILED = 'Could not load the scan history.';
+    // [review phlix-console-admin-005] both load failures route through Lang::t at the
+    // call sites — a const would freeze the English sentence at class-load time.
     private const HINT = 'c  create      u  update      d  delete      p  prune      M  clear-metadata      A  clear-artwork      D  delete-all      s  scan      R  rescan      m  match      h  history      r  refresh      q/Esc  back';
     private const HISTORY_HINT = '↑/↓  scroll      r  refresh      h/Esc  close';
     private const CREATE_HINT = '↑↓  type      ⏎  next field      Esc  cancel';
@@ -116,7 +117,7 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
     /** The status-poll generation; an armed status tick / fetch carries this. */
     private int $pollEpoch = 0;
 
-    /** A fetch / action is in flight (input that mutates is ignored while busy). */
+    /** A fetch is in flight (a dispatched mutation rides `$actionBusy`). */
     private bool $busy = false;
 
     /** Whether the read-only scan-history sub-view is overlaid. */
@@ -138,7 +139,7 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
     private array $crumbs = [];
 
     public function __construct(
-        private readonly AdminClient $admin,
+        private readonly AdminLibrariesClient $admin,
         private readonly LibrariesStore $librariesStore,
         private readonly MediaStore $mediaStore,
         private int $cols = 80,
@@ -175,7 +176,7 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
         return Cmd::promise(fn () => $this->admin->libraries()->then(
             /** @param list<Library> $libraries */
             static fn (array $libraries): Msg => new AdminLibrariesLoadedMsg($libraries),
-            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminLibrariesFailedMsg(self::LOAD_FAILED)),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminLibrariesFailedMsg(Lang::t('admin.libraries.load_failed'))),
         ));
     }
 
@@ -212,7 +213,7 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
         return Cmd::promise(fn (): PromiseInterface => $this->admin->libraryScanHistory($libraryId, self::HISTORY_LIMIT)->then(
             /** @param list<ScanJob> $history */
             static fn (array $history): Msg => new AdminLibraryScanHistoryLoadedMsg($libraryId, $history),
-            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminLibraryScanHistoryFailedMsg(self::HISTORY_FAILED)),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminLibraryScanHistoryFailedMsg(Lang::t('admin.libraries.history_failed'))),
         ));
     }
 
@@ -269,7 +270,7 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
             return $this->onActionDone($msg);
         }
         if ($msg instanceof AdminLibraryActionFailedMsg) {
-            return [$this->idle(), Cmd::send(ShowToastMsg::error($msg->message))];
+            return [$this->actionSettled(), Cmd::send(ShowToastMsg::error($msg->message))];
         }
         if ($msg instanceof AdminLibraryScanHistoryLoadedMsg) {
             return $this->onHistoryLoaded($msg->libraryId, $msg->history);
@@ -284,16 +285,18 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
     public function view(): string
     {
         if ($this->formOpen) {
-            $title = $this->formMode === 'create' ? 'Admin · Libraries · Create' : 'Admin · Libraries · Update';
+            $title = $this->formMode === 'create'
+                ? Lang::t('admin.libraries.title_create')
+                : Lang::t('admin.libraries.title_update');
             $hint = $this->formMode === 'create' ? self::CREATE_HINT : self::UPDATE_HINT;
 
             return Chrome::frame($title, $this->formBody(), $hint, $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
         if ($this->historyOpen) {
-            return Chrome::frame('Admin · Scan history', $this->historyBody(), self::HISTORY_HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+            return Chrome::frame(Lang::t('admin.libraries.title_history'), $this->historyBody(), self::HISTORY_HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
-        return Chrome::frame('Admin · Libraries', $this->body(), self::HINT . Table::positionIndicator(count($this->libraries), $this->selected), $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame(Lang::t('admin.libraries.title'), $this->body(), self::HINT . Table::positionIndicator(count($this->libraries), $this->selected), $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     // ---- input ---------------------------------------------------------
@@ -356,7 +359,7 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
 
         // The remaining keys are per-row actions; they need a selected library and
         // an idle screen.
-        if ($this->busy) {
+        if ($this->busy || $this->actionBusy) {
             return [$this, null];
         }
         $library = $this->selectedLibrary();
@@ -375,8 +378,8 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
             'A' => [$this->armLibraryAction('clear-artwork', $library), null],
             'D' => [$this->armLibraryAction('delete-all', $library), null],
             // Existing scan actions
-            's' => [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->scanLibrary($library->id))],
-            'm' => [$this->working(), $this->actionCmd(fn (): PromiseInterface => $this->admin->matchLibraryMetadata($library->id))],
+            's' => [$this->working()->withAction(), $this->actionCmd(fn (): PromiseInterface => $this->admin->scanLibrary($library->id))],
+            'm' => [$this->working()->withAction(), $this->actionCmd(fn (): PromiseInterface => $this->admin->matchLibraryMetadata($library->id))],
             'R' => [$this->arm($library), null],
             default => [$this, null],
         };
@@ -407,7 +410,7 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
             default => throw new \LogicException("AdminLibrariesScreen: no rail for gate label '{$gate->label}'"),
         };
 
-        return [$this->working(), $this->actionCmd($mutation)];
+        return [$this->working()->withAction(), $this->actionCmd($mutation)];
     }
 
     /** @return array{self, ?\Closure} */
@@ -562,17 +565,17 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
      * busy state, and immediately fetch the selected library's scan-status under a
      * FRESH epoch (which starts the live poll). The epoch bump is essential: an
      * action can be fired while a scan is already running (actions are gated on
-     * `busy`, not on an active poll), so a tick may already be armed under the old
-     * epoch — bumping strands it so only ONE live poll chain survives.
+     * `busy`/`actionBusy`, not on an active poll), so a tick may already be armed
+     * under the old epoch — bumping strands it so only ONE live poll chain survives.
      *
      * @return array{self, ?\Closure}
      */
     private function onActionDone(AdminLibraryActionDoneMsg $msg): array
     {
-        $next = $this->idle();
+        $next = $this->actionSettled();
         $next->pollEpoch = $this->pollEpoch + 1;
         $library = $next->selectedLibrary();
-        $toast = Cmd::send(ShowToastMsg::success($msg->message === '' ? 'Library job queued' : $msg->message));
+        $toast = Cmd::send(ShowToastMsg::success($msg->message === '' ? Lang::t('admin.libraries.job_queued') : $msg->message));
         if ($library === null) {
             return [$next, $toast];
         }
@@ -735,7 +738,7 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
 
         return $this->withPending(ConfirmGate::yesNo(
             'rescan',
-            "Rescan '{$name}'? This purges then rescans the library.",
+            Lang::t('admin.libraries.confirm_rescan', ['name' => $name]),
             $library,
         ));
     }
@@ -766,27 +769,27 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
         return match ($action) {
             'delete' => ConfirmGate::yesNo(
                 $action,
-                "Delete library '{$name}'? This removes the library and ALL its items.",
+                Lang::t('admin.libraries.confirm_delete', ['name' => $name]),
                 $library,
             ),
             'prune' => ConfirmGate::yesNo(
                 $action,
-                "Prune library '{$name}'? This removes items whose files are gone.",
+                Lang::t('admin.libraries.confirm_prune', ['name' => $name]),
                 $library,
             ),
             'clear-metadata' => ConfirmGate::yesNo(
                 $action,
-                "Clear metadata for library '{$name}'? Metadata will be re-fetched on next scan.",
+                Lang::t('admin.libraries.confirm_clear_metadata', ['name' => $name]),
                 $library,
             ),
             'clear-artwork' => ConfirmGate::yesNo(
                 $action,
-                "Clear artwork cache for library '{$name}'? Artwork will be re-downloaded on next match.",
+                Lang::t('admin.libraries.confirm_clear_artwork', ['name' => $name]),
                 $library,
             ),
             'delete-all' => ConfirmGate::typedAutoFire(
                 $action,
-                "DELETE ALL ITEMS in library '{$name}'? Every item is deleted.",
+                Lang::t('admin.libraries.confirm_delete_all', ['name' => $name]),
                 $library,
                 'delete',
             ),
@@ -873,12 +876,12 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
 
         // Validate required fields
         if ($name === '' || $type === '' || $path === '') {
-            return [$this->closeForm(), Cmd::send(ShowToastMsg::error('Name, type, and path are required.'))];
+            return [$this->closeForm(), Cmd::send(ShowToastMsg::error(Lang::t('admin.libraries.err_required')))];
         }
 
         // Validate type is a valid library type
         if (!in_array($type, MediaItemType::validLibraryTypes(), true)) {
-            return [$this->closeForm(), Cmd::send(ShowToastMsg::error('Invalid library type: ' . $type))];
+            return [$this->closeForm(), Cmd::send(ShowToastMsg::error(Lang::t('admin.libraries.err_invalid_type', ['type' => $type])))];
         }
 
         // Create or update
@@ -888,7 +891,7 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
 
         // Update mode
         if ($this->formLibrary === null) {
-            return [$this->closeForm(), Cmd::send(ShowToastMsg::error('No library selected for update.'))];
+            return [$this->closeForm(), Cmd::send(ShowToastMsg::error(Lang::t('admin.libraries.err_no_update')))];
         }
 
         return [$this->closeForm(), $this->actionCmd(fn (): PromiseInterface => $this->admin->updateLibrary($this->formLibrary->id, [
@@ -913,13 +916,13 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
     private function body(): string
     {
         if (!$this->loaded && $this->error === null) {
-            return "\n  Loading libraries…";
+            return "\n  " . Lang::t('admin.libraries.loading');
         }
         if ($this->error !== null) {
-            return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  Press r to retry.";
+            return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  " . Lang::t('admin.chrome.retry_hint');
         }
         if ($this->libraries === []) {
-            return "\n  No libraries configured.";
+            return "\n  " . Lang::t('admin.libraries.empty');
         }
 
         $rows = [];
@@ -932,9 +935,9 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
         }
 
         $table = Table::render([
-            ['title' => 'Name', 'width' => 0],
-            ['title' => 'Type', 'width' => 16],
-            ['title' => 'Items', 'width' => 10, 'align' => 'right'],
+            ['title' => Lang::t('admin.libraries.col_name'), 'width' => 0],
+            ['title' => Lang::t('admin.libraries.col_type'), 'width' => 16],
+            ['title' => Lang::t('admin.libraries.col_items'), 'width' => 10, 'align' => 'right'],
         ], $rows, $this->selected, $this->cols - 4, $this->viewportRows());
 
         return "\n" . $this->headerLine() . "\n" . $table . "\n\n" . $this->statusPanel();
@@ -943,9 +946,10 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
     private function headerLine(): string
     {
         $count = count($this->libraries);
-        $label = $count === 1 ? '1 library' : "{$count} libraries";
 
-        return '  Libraries: ' . $label;
+        return $count === 1
+            ? Lang::t('admin.libraries.header_one')
+            : Lang::t('admin.libraries.header_many', ['count' => $count]);
     }
 
     /**
@@ -959,8 +963,8 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
         if ($this->pending !== null) {
             return '  ' . $this->pending->prompt();
         }
-        if ($this->busy) {
-            return '  Working…';
+        if ($this->busy || $this->actionBusy) {
+            return '  ' . Lang::t('admin.chrome.working');
         }
 
         return $this->scanReadout();
@@ -995,7 +999,9 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
         $lines[] = '';
         $lines[] = '  ↑↓ navigate   Enter next/submit   Esc cancel';
 
-        return "\n  " . ($this->formMode === 'create' ? 'Create Library' : 'Update Library') . "\n\n" . implode("\n", $lines);
+        return "\n  " . ($this->formMode === 'create'
+            ? Lang::t('admin.libraries.form_create_title')
+            : Lang::t('admin.libraries.form_update_title')) . "\n\n" . implode("\n", $lines);
     }
 
     /**
@@ -1007,17 +1013,16 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
     {
         $job = $this->status;
         if ($job === null) {
-            return '  No scan run yet.   Press s to scan, m to match metadata, R to rescan.';
+            return Lang::t('admin.libraries.no_scan');
         }
 
-        $lines = ['  Scan status: ' . $job->summary()];
+        $lines = [Lang::t('admin.libraries.scan_status_line', ['summary' => $job->summary()])];
 
         if ($job->currentPath !== null) {
-            $path = Width::truncate('  Path: ' . $job->currentPath, max(10, $this->cols - 4));
-            $lines[] = $path;
+            $lines[] = Width::truncate(Lang::t('admin.libraries.row_path', ['path' => $job->currentPath]), max(10, $this->cols - 4));
         }
         if ($job->error !== null) {
-            $lines[] = Width::truncate('  Error: ' . $job->error, max(10, $this->cols - 4));
+            $lines[] = Width::truncate(Lang::t('admin.libraries.row_error', ['error' => $job->error]), max(10, $this->cols - 4));
         }
 
         return implode("\n", $lines);
@@ -1031,13 +1036,13 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
     private function historyBody(): string
     {
         if (!$this->historyLoaded && $this->historyError === null) {
-            return "\n  Loading scan history…";
+            return "\n  " . Lang::t('admin.libraries.history_loading');
         }
         if ($this->historyError !== null) {
-            return "\n  {$this->historyError}\n\n  Press r to retry, h to close.";
+            return "\n  {$this->historyError}\n\n  " . Lang::t('admin.libraries.history_retry_close');
         }
         if ($this->history === []) {
-            return "\n  No scan history.\n\n  Press h to close.";
+            return "\n  " . Lang::t('admin.libraries.history_empty') . "\n\n  " . Lang::t('admin.libraries.history_close');
         }
 
         $rows = [];
@@ -1051,10 +1056,10 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
         }
 
         $table = Table::render([
-            ['title' => 'Type', 'width' => 14],
-            ['title' => 'Status', 'width' => 12],
-            ['title' => 'Found/+Added/~Updated/-Removed', 'width' => 0],
-            ['title' => 'When', 'width' => 22],
+            ['title' => Lang::t('admin.libraries.col_type'), 'width' => 14],
+            ['title' => Lang::t('admin.libraries.col_status'), 'width' => 12],
+            ['title' => Lang::t('admin.libraries.col_counts'), 'width' => 0],
+            ['title' => Lang::t('admin.libraries.col_when'), 'width' => 22],
         ], $rows, $this->historySelected, $this->cols - 4, $this->historyViewportRows());
 
         return "\n" . $this->historyHeaderLine() . "\n" . $table;
@@ -1065,9 +1070,10 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
         $library = $this->selectedLibrary();
         $name = $library === null || $library->name === '' ? '(library)' : $library->name;
         $count = count($this->history);
-        $label = $count === 1 ? '1 job' : "{$count} jobs";
 
-        return "  Scan history · {$name}: {$label}";
+        return $count === 1
+            ? Lang::t('admin.libraries.history_header_one', ['name' => $name])
+            : Lang::t('admin.libraries.history_header_many', ['name' => $name, 'count' => $count]);
     }
 
     /** The job's when-column: its completed time, else queued, else an em dash, truncated. */
@@ -1103,7 +1109,7 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
 
     public function crumbLabel(): string
     {
-        return 'Libraries';
+        return Lang::t('adminmenu.libraries');
     }
 
     public function withCrumbs(array $trail): static

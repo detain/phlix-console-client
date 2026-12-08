@@ -265,7 +265,6 @@ final class ConfigDirTrustTest extends TestCase
             // bin/phlix boot sink (whose belt the next test pins by source
             // shape — bin/phlix runs main on include, no in-process call).
             $sink = new \ReflectionMethod(App::class, 'redirectErrorLogOffTty');
-            $sink->setAccessible(true);
             $sink->invoke(null);
 
             $this->assertSame(

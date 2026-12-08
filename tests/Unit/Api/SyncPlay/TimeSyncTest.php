@@ -108,13 +108,15 @@ final class TimeSyncTest extends TestCase
         $sync = new TimeSync(static fn (): int => 1000);
 
         // Offsets (100, 110, 90, 105, 95) over RTTs (200, 100, 400, 50, 250).
-        foreach ([
+        foreach (
+            [
             [10000, 10200, 10200, 10200],
             [11000, 11160, 11160, 11100],
             [12000, 12290, 12290, 12400],
             [13000, 13130, 13130, 13050],
             [14000, 14220, 14220, 14250],
-        ] as [$t1, $t2, $t3, $t4]) {
+            ] as [$t1, $t2, $t3, $t4]
+        ) {
             self::assertTrue($sync->addSample($t1, $t2, $t3, $t4));
         }
 
@@ -137,7 +139,8 @@ final class TimeSyncTest extends TestCase
     {
         $sync = new TimeSync(static fn (): int => 1000);
 
-        foreach ([
+        foreach (
+            [
             // 6th sample beyond the OFFSET_SAMPLE_COUNT window — an outlier
             // from before the window must be invisible to every aggregate.
             [9000, 19499, 19499, 10000],
@@ -146,7 +149,8 @@ final class TimeSyncTest extends TestCase
             [17000, 17319, 17319, 17400],
             [18000, 18145, 18145, 18050],
             [19000, 19245, 19245, 19250],
-        ] as [$t1, $t2, $t3, $t4]) {
+            ] as [$t1, $t2, $t3, $t4]
+        ) {
             self::assertTrue($sync->addSample($t1, $t2, $t3, $t4));
         }
 
@@ -160,13 +164,15 @@ final class TimeSyncTest extends TestCase
     {
         $sync = new TimeSync(static fn (): int => 1000);
 
-        foreach ([
+        foreach (
+            [
             [20000, 20200, 20200, 20201],
             [21000, 21159, 21159, 21099],
             [22000, 22290, 22290, 22401],
             [23000, 23130, 23130, 23051],
             [24000, 24220, 24220, 24251],
-        ] as [$t1, $t2, $t3, $t4]) {
+            ] as [$t1, $t2, $t3, $t4]
+        ) {
             self::assertTrue($sync->addSample($t1, $t2, $t3, $t4));
         }
 

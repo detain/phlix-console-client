@@ -305,7 +305,8 @@ final class PlaylistDetailScreen implements Model, Teardownable, Breadcrumbed, T
                         static fn (bool $_): PlaylistItemAddedMsg => new PlaylistItemAddedMsg($choice->name),
                         static fn (\Throwable $e): Msg => self::expiredOr(
                             $e,
-                            new PlaylistDetailFailedMsg(ExceptionSentences::composed(Lang::t('playlist_detail.add_failed'), $e, 'playlist'))),
+                            new PlaylistDetailFailedMsg(ExceptionSentences::composed(Lang::t('playlist_detail.add_failed'), $e, 'playlist'))
+                        ),
                     );
                 }),
             ];

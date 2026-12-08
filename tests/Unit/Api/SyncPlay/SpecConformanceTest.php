@@ -74,14 +74,12 @@ final class SpecConformanceTest extends TestCase
     private function dispatch(SyncPlayService $service, array $message): void
     {
         $handle = new \ReflectionMethod($service, 'handleMessage');
-        $handle->setAccessible(true);
         $handle->invoke($service, json_encode($message, JSON_THROW_ON_ERROR));
     }
 
     private function property(object $owner, string $name): \ReflectionProperty
     {
         $property = new \ReflectionProperty($owner, $name);
-        $property->setAccessible(true);
 
         return $property;
     }
@@ -342,7 +340,6 @@ final class SpecConformanceTest extends TestCase
         $before = $epoch->getValue($service);
 
         $drop = new \ReflectionMethod($service, 'dropConnectionGeneration');
-        $drop->setAccessible(true);
         $drop->invoke($service);
 
         self::assertSame(0, $timeSync->getSampleCount(), 'SPEC §10.1 item 1: samples die with the path');
@@ -380,7 +377,6 @@ final class SpecConformanceTest extends TestCase
     public function testSpec101OutstandingPingPacing(?int $outstanding, bool $expectAllowed): void
     {
         $method = new \ReflectionMethod(SyncPlayService::class, 'timePingAllowed');
-        $method->setAccessible(true);
 
         self::assertSame(
             $expectAllowed,
@@ -511,39 +507,46 @@ final class SpecConformanceTest extends TestCase
     // ------------------------------------------------------------------
 
     /**
+     * The probe legs are described by SPEC SENTINELS, not absolute clock
+     * values: 'NOW' means "this second at dispatch time" and 'ALIGNED' means
+     * "the offset_ms that lands the synthesized t1 on THIS millisecond".
+     *
+     * [CI-sweep-1208] The provider used to freeze $nowMs at collection time.
+     * In a full-suite run the collection→dispatch gap exceeds the estimator's
+     * MAX_ACCEPTABLE_RTT (1000 ms), so the advisory — correctly — read as a
+     * stale round trip and was denied: the attested leg failed only inside
+     * the big battery while passing in isolation. A trust-leg probe must
+     * anchor its alignment to the clock that owns the dispatch, so the
+     * service's own addSample call reads rtt ≈ 0 like any live frame. The
+     * numeric literals below (500, 4_000_000_000) are deliberate off-band
+     * constants: those legs test the shape gates, which run before any
+     * round-trip arithmetic, so their expectation never rides the clock.
+     *
      * @return array<string, array{0: mixed, 1: mixed, 2: mixed, 3: mixed, 4: int}>
      */
     public static function advisoryTrustProvider(): array
     {
-        $nowMs = (int) (microtime(true) * 1000);
-        $sec = intdiv($nowMs, 1000);
-        // offset_ms chosen so the synthesized t1 lands on THIS millisecond:
-        // the advisory passes rtt admission on any later clock read and the
-        // accepted leg is deterministic inside the vector row itself.
-        $alignedOffset = $sec * 1000 - $nowMs;
-        $inBand = 500;
-
         return [
             'attested in-band advisory seeds one sample' => [
-                $sec, $alignedOffset, null, true, 1,
+                'NOW', 'ALIGNED', null, true, 1,
             ],
             'unattested advisory is ignored (S-syncplay-09 honesty)' => [
-                $sec, $alignedOffset, null, false, 0,
+                'NOW', 'ALIGNED', null, false, 0,
             ],
             'non-bool is_stable is refused whole' => [
-                $sec, $alignedOffset, null, 'yes', 0,
+                'NOW', 'ALIGNED', null, 'yes', 0,
             ],
             'server_time below the epoch band is refused' => [
-                $inBand, 0, null, true, 0,
+                500, 0, null, true, 0,
             ],
             'server_time at the epoch ceiling is refused' => [
                 4_000_000_000, 0, null, true, 0,
             ],
             'foreign drift_rate type marks the frame untrustworthy' => [
-                $sec, $alignedOffset, 'banana', true, 0,
+                'NOW', 'ALIGNED', 'banana', true, 0,
             ],
             'absent offset_ms is never coerced to zero' => [
-                $sec, null, null, true, 0,
+                'NOW', null, null, true, 0,
             ],
         ];
     }
@@ -569,6 +572,20 @@ final class SpecConformanceTest extends TestCase
         int $expectSamples
     ): void {
         $service = $this->service();
+
+        // Resolve the clock sentinels against the DISPATCH-time clock (see
+        // the provider note: a collection-time pin made the attested leg
+        // age past the 1000 ms rtt admission inside a full battery).
+        if ($serverTime === 'NOW' || $offsetMs === 'ALIGNED') {
+            $nowMs = (int) (microtime(true) * 1000);
+            $sec = intdiv($nowMs, 1000);
+            if ($serverTime === 'NOW') {
+                $serverTime = $sec;
+            }
+            if ($offsetMs === 'ALIGNED') {
+                $offsetMs = $sec * 1000 - $nowMs;
+            }
+        }
 
         $message = ['type' => SyncPlayDialect::TYPE_TIME_SYNC];
         $message['server_time'] = $serverTime;
@@ -608,7 +625,6 @@ final class SpecConformanceTest extends TestCase
         self::assertTrue($service->isHost());
 
         $drop = new \ReflectionMethod($service, 'dropConnectionGeneration');
-        $drop->setAccessible(true);
         $drop->invoke($service);
         self::assertFalse($service->isHost());
         self::assertSame([], $service->getMembers());

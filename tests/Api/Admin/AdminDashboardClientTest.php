@@ -63,6 +63,7 @@ final class AdminDashboardClientTest extends TestCase
 
         self::assertInstanceOf(AdminDashboard::class, $dashboard);
         self::assertSame(5, $transport->requestCount(), 'all five panels are fetched');
+        self::assertSame([], $dashboard->unavailable, 'a healthy fan-out marks no panel unavailable');
 
         $urls = array_map(static fn (array $r): string => $r['url'], $transport->requests);
         self::assertStringContainsString('/api/v1/admin/dashboard/now-playing', $urls[0]);
@@ -118,15 +119,37 @@ final class AdminDashboardClientTest extends TestCase
         self::assertSame(0, $dashboard->storage->movieBytes);
     }
 
-    public function testDashboardRejectsWhenAnyLegFails(): void
+    public function testDashboardSingleLegFailureStillResolvesOtherPanels(): void
     {
-        // The storage leg (4th) is a 500; all() rejects the whole fan-out.
+        // [phlix-console-admin-044] the storage leg (4th) 500s: the fan-out
+        // resolves, storage is recorded as unavailable, and the surviving legs
+        // still map their data.
         $transport = (new FakeTransport())
-            ->json(200, $this->envelope([]))
+            ->json(200, $this->envelope([
+                ['stream_id' => 'st-1', 'username' => 'joe', 'media_title' => 'Heat', 'progress_percent' => 42.0],
+            ]))
             ->json(200, $this->envelope([]))
             ->json(200, $this->envelope([]))
             ->json(500, ['error' => 'boom'])
             ->json(200, $this->envelope([]));
+
+        $dashboard = $this->await($this->clientWith($transport)->dashboard());
+
+        self::assertInstanceOf(AdminDashboard::class, $dashboard);
+        self::assertSame(['storage'], $dashboard->unavailable);
+        self::assertCount(1, $dashboard->nowPlaying, 'a live panel survives a sibling failure');
+        self::assertSame(0, $dashboard->storage->movieBytes, 'the failed panel carries zeroed storage');
+    }
+
+    public function testDashboardRejectsWhenEveryLegFails(): void
+    {
+        // Total wipeout keeps the single-error path (screen retry + expiry).
+        $transport = (new FakeTransport())
+            ->json(500, ['error' => 'boom'])
+            ->json(500, ['error' => 'boom'])
+            ->json(500, ['error' => 'boom'])
+            ->json(500, ['error' => 'boom'])
+            ->json(500, ['error' => 'boom']);
 
         $error = $this->awaitError($this->clientWith($transport)->dashboard());
 

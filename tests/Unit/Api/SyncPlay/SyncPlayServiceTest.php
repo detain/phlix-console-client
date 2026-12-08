@@ -773,7 +773,6 @@ final class SyncPlayServiceTest extends TestCase
         // Worker::error() caught and routed to Worker::stopAll(250) — the
         // event below never fired and this promise never rejected.
         $emitError = new \ReflectionMethod(RecordingConnection::class, 'emitError');
-        $emitError->setAccessible(true);
         $emitError->invoke($connection, AsyncTcpConnection::CONNECT_FAIL, 'Connection refused');
 
         self::assertSame(

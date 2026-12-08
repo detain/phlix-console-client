@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Ui;
 
 use InvalidArgumentException;
+use Phlix\Console\Api\Dto\Coerce;
 use Phlix\Console\I18n\Lang;
 use SugarCraft\ColorProfile\DetectionChain;
 use SugarCraft\Core\Util\Color;
@@ -744,17 +745,22 @@ final readonly class Theme
      * because a process-wide catalog is exactly where a junk row would poison
      * every screen. [phlix-console-once-026, S-console-once-19]
      *
-     * @param list<array{id:string,name:string}> $entries
+     * @param list<array<array-key, mixed>> $entries junk rows are the accepted
+     *                               input here by design — the re-validation
+     *                               arms above are the point of the seam
+     *                               (tests convict the idless/blank-name drops).
      */
     public static function setServerCatalog(array $entries): void
     {
         $normalized = [];
         foreach ($entries as $entry) {
-            $id = strtolower(trim((string) ($entry['id'] ?? '')));
+            // Coerce (not cast): the seam accepts junk by design — an array-
+            // valued id used to TypeError here, it now drops like an idless row.
+            $id = strtolower(trim(Coerce::str($entry['id'] ?? null)));
             if ($id === '') {
                 continue;
             }
-            $name = trim((string) ($entry['name'] ?? ''));
+            $name = trim(Coerce::str($entry['name'] ?? null));
             $normalized[] = ['id' => $id, 'name' => $name === '' ? $id : $name];
         }
 

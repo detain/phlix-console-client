@@ -155,7 +155,12 @@ final class CastClient
         return self::MIME_BY_EXTENSION[$extension] ?? null;
     }
 
-    /** Drop the mime placeholder keys; a null mime means "no announcement". */
+    /**
+     * Drop the mime placeholder keys; a null mime means "no announcement".
+     *
+     * @param array<array-key, mixed> $body
+     * @return array<array-key, mixed>
+     */
     private static function castBody(array $body): array
     {
         return array_filter($body, static fn (mixed $value): bool => $value !== null);

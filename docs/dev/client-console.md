@@ -76,7 +76,7 @@ src/
 │   ├── Dto/                # Typed Data Transfer Objects
 │   │   ├── MediaItem.php, Library.php, Album.php, Book.php, Coerce.php, etc.
 │   └── SyncPlay/           # SyncPlay (group watch) client
-├── Screen/                 # All TUI screens (94 files) + their contracts
+├── Screen/                 # All TUI screens (96 files) + their contracts
 │   ├── Loadable.php        # Interface: screen is loading its first data
 │   ├── Themed.php          # Interface: App may hand the theme to the screen
 │   ├── ThemedScreen.php    # Trait: implements Themed (clone-mutate)
@@ -542,8 +542,8 @@ composer phpstan      # or: vendor/bin/phpstan analyse
 ```
 
 PHPStan level 9 of 10 is enforced in CI for `src/`. There is no baseline
-file and no `ignoreErrors` in either config; `src/` carries 2 inline
-`property.onlyWritten` suppressions, catalogued with per-site reasons in
+file and no `ignoreErrors` in either config; `src/` carries a single inline
+`property.onlyWritten` suppression, catalogued with its per-site reason in
 README.md ("Static analysis") and pinned against the tree by
 `tests/Docs/StaticAnalysisClaimsDocsTest.php`. `tests/` is analysed separately
 via `phpstan-tests.neon`.
@@ -664,7 +664,9 @@ and `PHLIX_DOWNLOAD_DIR` sets the download target directory
 `PHLIX_SYNCPLAY_WS_SCHEME` (`ws` or `wss`) forces the SyncPlay WebSocket dial
 scheme, overriding the https/http inference — the escape hatch for a
 plaintext-only :8097 worker; it takes precedence over the `syncplay_ws_scheme`
-config knob (`SyncPlayService`, S-playback-11). To see
+config knob (`SyncPlayService`, S-playback-11). `PHLIX_TLS_CA_BUNDLE` pins a CA
+bundle file for TLS verification (`BrowserTransport::ENV_TLS_CA_BUNDLE`; the env
+value beats the constructor parameter — the explicit-TLS-pin leg of f66d58d). To see
 API traffic, log temporarily in `BrowserTransport.php`.
 
 ## Backlog

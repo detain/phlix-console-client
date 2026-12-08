@@ -17,6 +17,7 @@ use Phlix\Console\Msg\AdminWebhooksLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\ConfirmGate;
+use Phlix\Console\Ui\EmbeddedForm;
 use Phlix\Console\Ui\Skeleton;
 use Phlix\Console\Ui\Table;
 use Phlix\Console\Ui\Truncate;
@@ -61,9 +62,8 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, HostsTextInput,
     use LoadState;
     use RetriesFailedLoad;
     use HostsConfirmGate;
+    use EmbeddedForm;
 
-    private const LOAD_FAILED = 'Could not load the webhooks.';
-    private const MUTATE_FAILED = 'Could not update the webhooks.';
     private const HINT = 'n  add      x  delete      r  refresh      q/Esc  back';
     private const ADD_HINT = '⏎  add      Esc  cancel';
 
@@ -100,7 +100,7 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, HostsTextInput,
         return Cmd::promise(fn (): \React\Promise\PromiseInterface => $this->admin->webhooks()
             ->then(
                 static fn (array $webhooks): AdminWebhooksLoadedMsg => new AdminWebhooksLoadedMsg($webhooks),
-                static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminWebhooksFailedMsg(self::LOAD_FAILED)),
+                static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminWebhooksFailedMsg(Lang::t('admin.webhooks.load_failed'))),
             ));
     }
 
@@ -135,23 +135,23 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, HostsTextInput,
     }
 
     /**
-     * [review console__a11y, CU-007] While the embedded add form focuses a text
-     * field, printable keys belong to the field: the App's global `/`/`:` gate
-     * asks this through {@see HostsTextInput} instead of hijacking them.
+     * The add form — the one embedded surface the {@see EmbeddedForm} concern drives and the `/`/`:` gate must watch.
+     *
+     * @return list<?Form>
      */
-    public function isEditingText(): bool
+    protected function embeddedForms(): array
     {
-        return $this->createForm?->focusedField() instanceof Input;
+        return [$this->createForm];
     }
 
     public function view(): string
     {
         if ($this->createForm !== null) {
-            return Chrome::frame('Admin · Webhooks · Add', $this->addBody($this->createForm), self::ADD_HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+            return Chrome::frame(Lang::t('admin.webhooks.title_add'), $this->addBody($this->createForm), self::ADD_HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
         return Chrome::frame(
-            'Admin · Webhooks',
+            Lang::t('admin.webhooks.title'),
             $this->body(),
             self::HINT . Table::positionIndicator(count($this->webhooks), $this->selectedIndex),
             $this->cols,
@@ -235,15 +235,13 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, HostsTextInput,
      */
     private function updateForm(Msg $msg, Form $form): array
     {
-        /** @var array{0: Form, 1: ?\Closure} $result sugar-forms' Form::update returns Model's loose `:array`; narrow it. */
-        $result = $form->update($msg);
-        [$next, $cmd] = $result;
+        [$state, $next, $cmd] = $this->updateEmbeddedForm($msg, $form);
 
-        if ($next->isAborted()) {
+        if ($state === 'abort') {
             return [$this->withCreateForm(null), null];
         }
 
-        if ($next->isSubmitted()) {
+        if ($state === 'submit') {
             $url = trim($next->getString('url'));
             $events = self::parseEvents($next->getString('events'));
 
@@ -273,12 +271,12 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, HostsTextInput,
     {
         return Form::new(
             Input::new('url')
-                ->withTitle('Webhook URL')
+                ->withTitle(Lang::t('admin.webhooks.field_url'))
                 ->withPlaceholder('https://example.com/hook')
                 ->required(),
             Input::new('events')
-                ->withTitle('Events (comma-separated)')
-                ->withPlaceholder('media.added, media.updated'),
+                ->withTitle(Lang::t('admin.webhooks.field_events'))
+                ->withPlaceholder(Lang::t('admin.webhooks.placeholder_events')),
         );
     }
 
@@ -316,7 +314,7 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, HostsTextInput,
         $next = clone $this;
         $next->pending = ConfirmGate::yesNo(
             'delete',
-            sprintf("Delete webhook '%s'? Server deliveries for it stop immediately.", $webhook->url),
+            Lang::t('admin.webhooks.confirm_delete', ['name' => $webhook->url]),
             $webhook->id,
         );
 
@@ -345,13 +343,14 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, HostsTextInput,
 
     // ---- mutation rails (refetch-in-place on success) -------------------
 
+    /** @param list<string> $events */
     private function createCmd(string $url, array $events): \Closure
     {
         return Cmd::promise(fn (): \React\Promise\PromiseInterface => $this->admin->createWebhook($url, $events)
             ->then(fn (string $message): \React\Promise\PromiseInterface => $this->admin->webhooks())
             ->then(
                 static fn (array $list): Msg => new AdminWebhooksLoadedMsg($list),
-                static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminWebhooksFailedMsg(self::MUTATE_FAILED)),
+                static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminWebhooksFailedMsg(Lang::t('admin.webhooks.update_failed'))),
             ));
     }
 
@@ -361,7 +360,7 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, HostsTextInput,
             ->then(fn (): \React\Promise\PromiseInterface => $this->admin->webhooks())
             ->then(
                 static fn (array $list): Msg => new AdminWebhooksLoadedMsg($list),
-                static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminWebhooksFailedMsg(self::MUTATE_FAILED)),
+                static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminWebhooksFailedMsg(Lang::t('admin.webhooks.update_failed'))),
             ));
     }
 
@@ -389,13 +388,13 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, HostsTextInput,
     private function body(): string
     {
         if ($this->loading) {
-            return "\n\n  Loading webhooks…\n\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 4), $this->shimmerPhase(), $this->theme());
+            return "\n\n  " . Lang::t('admin.webhooks.loading') . "\n\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 4), $this->shimmerPhase(), $this->theme());
         }
         if ($this->error !== null) {
-            return "\n\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n  Press r to retry.";
+            return "\n\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n  " . Lang::t('admin.chrome.retry_hint');
         }
         if ($this->webhooks === []) {
-            return "\n\n  No webhooks configured.";
+            return "\n\n  " . Lang::t('admin.webhooks.empty');
         }
 
         return "\n" . $this->renderTable();
@@ -412,8 +411,8 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, HostsTextInput,
         $table = Table::render(
             [
                 ['title' => 'URL', 'width' => 0],
-                ['title' => 'Events', 'width' => 20],
-                ['title' => 'Enabled', 'width' => 8],
+                ['title' => Lang::t('admin.webhooks.col_events'), 'width' => 20],
+                ['title' => Lang::t('admin.webhooks.col_enabled'), 'width' => 8],
             ],
             $this->tableRows(),
             $this->selectedIndex,
@@ -443,7 +442,7 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, HostsTextInput,
             return '  ' . $this->pending->prompt();
         }
         if ($this->mutating) {
-            return '  Working…';
+            return '  ' . Lang::t('admin.chrome.working');
         }
 
         return '';
@@ -458,7 +457,7 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, HostsTextInput,
             $events = $this->formatEvents($webhook->events);
             // The wire flag is `is_active` (resolved by the DTO): the old raw
             // read looked for a non-existent 'enabled' key and always said No.
-            $enabled = $webhook->active ? 'Yes' : 'No';
+            $enabled = $webhook->active ? Lang::t('admin.chrome.yes') : Lang::t('admin.chrome.no');
 
             $rows[] = [
                 Truncate::withEllipsis($url, $this->cols - 40),
@@ -485,7 +484,7 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, HostsTextInput,
 
     private function addBody(Form $form): string
     {
-        $lines = ['Create a webhook subscription. The server posts events to the URL.', ''];
+        $lines = [Lang::t('admin.webhooks.create_intro'), ''];
 
         return implode("\n", $lines) . $form->view();
     }
@@ -494,7 +493,7 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, HostsTextInput,
 
     public function crumbLabel(): string
     {
-        return 'Webhooks';
+        return Lang::t('adminmenu.webhooks');
     }
 
     /** @param list<string> $trail */

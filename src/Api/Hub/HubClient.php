@@ -373,7 +373,7 @@ final class HubClient
             if (!is_array($row)) {
                 continue;
             }
-            $rows[] = Coerce::sanitizedTree(Coerce::map($row));
+            $rows[] = Coerce::sanitizedMap(Coerce::map($row));
         }
 
         return $rows;
@@ -389,6 +389,7 @@ final class HubClient
      * one path.
      *
      * @return list<array<string, mixed>>
+     * @param array<array-key, mixed> $body
      */
     private static function incomingOfferRows(array $body): array
     {

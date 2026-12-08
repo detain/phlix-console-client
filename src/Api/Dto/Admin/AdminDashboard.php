@@ -21,6 +21,7 @@ final readonly class AdminDashboard
      * @param list<TopUser>           $topUsers
      * @param list<TopMediaItem>      $topMedia
      * @param list<ActivityEntry>     $activity
+     * @param list<string>            $unavailable panel keys whose dashboard leg failed ([phlix-console-admin-044])
      */
     public function __construct(
         public array $nowPlaying,
@@ -28,6 +29,7 @@ final readonly class AdminDashboard
         public array $topMedia,
         public StorageSummary $storage,
         public array $activity,
+        public array $unavailable = [],
     ) {
     }
 
@@ -42,6 +44,7 @@ final readonly class AdminDashboard
      * @param array<array-key,mixed> $topMedia   the top-media `data` (a list)
      * @param array<array-key,mixed> $storage    the storage `data` (a map)
      * @param array<array-key,mixed> $activity   the activity `data` (a list)
+     * @param list<string>           $unavailable panel keys whose leg failed
      */
     public static function fromParts(
         array $nowPlaying,
@@ -49,6 +52,7 @@ final readonly class AdminDashboard
         array $topMedia,
         array $storage,
         array $activity,
+        array $unavailable = [],
     ): self {
         return new self(
             self::mapList($nowPlaying, static fn (array $row): NowPlayingSession => NowPlayingSession::fromArray($row)),
@@ -56,6 +60,7 @@ final readonly class AdminDashboard
             self::mapList($topMedia, static fn (array $row): TopMediaItem => TopMediaItem::fromArray($row)),
             StorageSummary::fromArray($storage),
             self::mapList($activity, static fn (array $row): ActivityEntry => ActivityEntry::fromArray($row)),
+            $unavailable,
         );
     }
 

@@ -124,8 +124,11 @@ final class BinPhlixTest extends TestCase
 
         $result = $this->runPhlixWithDeadline(['doctor'], 15.0, $home);
         $this->assertSame(0, $result['exitCode'], 'doctor stderr: ' . $result['stderr']);
+        // [S-shell-04 / bf5e16f] the WARN line carries the load error's
+        // machine code — same shape as the Config WARN above, which is the
+        // CON-36 law verbatim ('exactly as it WARNs a broken config file').
         $this->assertStringContainsString(
-            'Token WARN: Token file at ' . $home . '/.config/phlix/token.json is not valid JSON',
+            'Token WARN [token.load.invalid_json]: Token file at ' . $home . '/.config/phlix/token.json is not valid JSON',
             $result['stdout'],
         );
     }
@@ -337,10 +340,16 @@ final class BinPhlixTest extends TestCase
             );
             $phlixDir = $fakeHome . '/.config/phlix';
             if (is_dir($phlixDir)) {
+                // Exact-set belt: besides the log sink, the only tolerated
+                // artifact is the flock sidecar the config read path creates
+                // (AtomicJsonPublisher names it '.'<basename>'.lock'). The
+                // law's real teeth are the two assertFileDoesNotExist calls
+                // above — no config.json, no token.json — and the sidecar
+                // proves nothing was published.
                 $this->assertSame(
-                    ['.', '..', 'logs'],
+                    ['.', '..', '.config.json.lock', 'logs'],
                     array_values((array) scandir($phlixDir)),
-                    'the only HOME artifact boot may create is the error-log sink dir [screens-007]',
+                    'the only HOME artifacts boot may create are the error-log sink dir and the config lock sidecar [screens-007]',
                 );
             }
         } finally {

@@ -694,4 +694,49 @@ final class AdminPluginsScreenTest extends TestCase
 
         return $state['value'];
     }
+
+    // ---- [review phlix-console-admin-013] action-busy vs fetch-busy ----
+
+    public function testRefreshDuringInFlightActionKeepsActionBusy(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->pluginsPayload())  // init
+            ->json(200, ['success' => true, 'message' => 'Plugin disabled']) // toggle
+            ->json(200, $this->pluginsPayload())  // 'r' refresh
+            ->json(200, $this->pluginsPayload()); // done refetch
+        $screen = $this->loaded($transport);
+
+        [$busy, $toggleCmd] = $screen->update(new KeyMsg(KeyType::Char, 'e'));
+        self::assertTrue($busy->isBusy());
+        $done = $this->runCmd($toggleCmd);
+        self::assertInstanceOf(AdminPluginActionDoneMsg::class, $done);
+
+        [$refreshing, $refreshCmd] = $busy->update(new KeyMsg(KeyType::Char, 'r'));
+        $refreshed = $this->runCmd($refreshCmd);
+        self::assertInstanceOf(AdminPluginsLoadedMsg::class, $refreshed);
+        [$gated] = $refreshing->update($refreshed);
+
+        self::assertStringContainsString('Working…', $gated->view());
+        self::assertSame(3, $transport->requestCount());
+        [$same, $cmd] = $gated->update(new KeyMsg(KeyType::Char, 'e'));
+        self::assertSame($gated, $same, 'a second toggle is ignored while an action is in flight');
+        self::assertNull($cmd);
+        self::assertSame(3, $transport->requestCount(), 'the blocked toggle issued no request');
+
+        [$landed, $batch] = $gated->update($done);
+        self::assertTrue($landed->isBusy(), 'the refetch keeps the screen busy');
+        $refetched = null;
+        foreach ($this->collectCmd($batch) as $m) {
+            if ($m instanceof AdminPluginsLoadedMsg) {
+                $refetched = $m;
+            }
+        }
+        self::assertInstanceOf(AdminPluginsLoadedMsg::class, $refetched);
+        [$settled] = $landed->update($refetched);
+        self::assertFalse($settled->isBusy());
+        self::assertStringNotContainsString('Working…', $settled->view());
+
+        [, $again] = $settled->update(new KeyMsg(KeyType::Char, 'e'));
+        self::assertNotNull($again, 'the screen accepts new actions once settled');
+    }
 }

@@ -81,7 +81,6 @@ final class PlayerScreenSyncPlayTest extends TestCase
         // Get the SyncPlayService from the screen via reflection
         $screenReflection = new \ReflectionClass($screen);
         $serviceProperty = $screenReflection->getProperty('syncPlayService');
-        $serviceProperty->setAccessible(true);
         /** @var SyncPlayService $syncPlayService */
         $syncPlayService = $serviceProperty->getValue($screen);
 
@@ -89,14 +88,12 @@ final class PlayerScreenSyncPlayTest extends TestCase
         $user = new SyncPlayUser('member-abc', 'Alice', false);
         $serviceReflection = new \ReflectionClass($syncPlayService);
         $onMemberJoined = $serviceReflection->getProperty('onMemberJoined');
-        $onMemberJoined->setAccessible(true);
         /** @var \Closure $callback */
         $callback = $onMemberJoined->getValue($syncPlayService);
         $callback($user);
 
         // Verify the message was queued in pendingSyncPlayEvents on the screen
         $pendingProperty = $screenReflection->getProperty('pendingSyncPlayEvents');
-        $pendingProperty->setAccessible(true);
         /** @var list<SyncPlayMemberJoinedMsg|SyncPlayPlaybackCommandMsg|SyncPlayDisconnectedMsg|SyncPlayHostChangedMsg|Msg> $pendingEvents */
         $pendingEvents = $pendingProperty->getValue($screen);
 
@@ -121,21 +118,18 @@ final class PlayerScreenSyncPlayTest extends TestCase
         // Get the SyncPlayService from the screen via reflection
         $screenReflection = new \ReflectionClass($screen);
         $serviceProperty = $screenReflection->getProperty('syncPlayService');
-        $serviceProperty->setAccessible(true);
         /** @var SyncPlayService $syncPlayService */
         $syncPlayService = $serviceProperty->getValue($screen);
 
         // Trigger the onMemberLeft callback on the SyncPlayService
         $serviceReflection = new \ReflectionClass($syncPlayService);
         $onMemberLeft = $serviceReflection->getProperty('onMemberLeft');
-        $onMemberLeft->setAccessible(true);
         /** @var \Closure $callback */
         $callback = $onMemberLeft->getValue($syncPlayService);
         $callback('member-c');
 
         // Verify the message was queued in pendingSyncPlayEvents on the screen
         $pendingProperty = $screenReflection->getProperty('pendingSyncPlayEvents');
-        $pendingProperty->setAccessible(true);
         /** @var \ArrayObject<array-key, Msg> $pendingEvents */
         $pendingEvents = $pendingProperty->getValue($screen);
 
@@ -153,7 +147,6 @@ final class PlayerScreenSyncPlayTest extends TestCase
         // Get the SyncPlayService from the screen via reflection
         $screenReflection = new \ReflectionClass($screen);
         $serviceProperty = $screenReflection->getProperty('syncPlayService');
-        $serviceProperty->setAccessible(true);
         /** @var SyncPlayService $syncPlayService */
         $syncPlayService = $serviceProperty->getValue($screen);
 
@@ -165,14 +158,12 @@ final class PlayerScreenSyncPlayTest extends TestCase
         ]);
         $serviceReflection = new \ReflectionClass($syncPlayService);
         $onPlaybackCommand = $serviceReflection->getProperty('onPlaybackCommand');
-        $onPlaybackCommand->setAccessible(true);
         /** @var \Closure $callback */
         $callback = $onPlaybackCommand->getValue($syncPlayService);
         $callback($command);
 
         // Verify the message was queued in pendingSyncPlayEvents on the screen
         $pendingProperty = $screenReflection->getProperty('pendingSyncPlayEvents');
-        $pendingProperty->setAccessible(true);
         /** @var list<SyncPlayMemberJoinedMsg|SyncPlayPlaybackCommandMsg|SyncPlayDisconnectedMsg|SyncPlayHostChangedMsg|Msg> $pendingEvents */
         $pendingEvents = $pendingProperty->getValue($screen);
 
@@ -187,21 +178,18 @@ final class PlayerScreenSyncPlayTest extends TestCase
         // Get the SyncPlayService from the screen via reflection
         $screenReflection = new \ReflectionClass($screen);
         $serviceProperty = $screenReflection->getProperty('syncPlayService');
-        $serviceProperty->setAccessible(true);
         /** @var SyncPlayService $syncPlayService */
         $syncPlayService = $serviceProperty->getValue($screen);
 
         // Trigger the onGroupState callback on the SyncPlayService
         $serviceReflection = new \ReflectionClass($syncPlayService);
         $onGroupState = $serviceReflection->getProperty('onGroupState');
-        $onGroupState->setAccessible(true);
         /** @var \Closure $callback */
         $callback = $onGroupState->getValue($syncPlayService);
         $callback();
 
         // Verify the message was queued in pendingSyncPlayEvents on the screen
         $pendingProperty = $screenReflection->getProperty('pendingSyncPlayEvents');
-        $pendingProperty->setAccessible(true);
         /** @var list<SyncPlayGroupStateMsg|SyncPlayMemberJoinedMsg|SyncPlayPlaybackCommandMsg|SyncPlayDisconnectedMsg|SyncPlayHostChangedMsg|Msg> $pendingEvents */
         $pendingEvents = $pendingProperty->getValue($screen);
 
@@ -217,7 +205,6 @@ final class PlayerScreenSyncPlayTest extends TestCase
 
         // Manually queue a SyncPlayMemberJoinedMsg
         $pendingProperty = $screenReflection->getProperty('pendingSyncPlayEvents');
-        $pendingProperty->setAccessible(true);
         $user = new SyncPlayUser('member-xyz', 'Bob', false);
         /** @var \ArrayObject<int, Msg> $queue */
         $queue = $pendingProperty->getValue($screen);
@@ -229,12 +216,10 @@ final class PlayerScreenSyncPlayTest extends TestCase
 
         // Verify pending events were processed and queue is now empty
         $pendingProperty = $screenReflection->getProperty('pendingSyncPlayEvents');
-        $pendingProperty->setAccessible(true);
         $this->assertCount(0, $pendingProperty->getValue($nextScreen));
 
         // Verify the syncPlayStatus was updated (it calls getSyncStatus on the service)
         $statusProperty = $screenReflection->getProperty('syncPlayStatus');
-        $statusProperty->setAccessible(true);
         $status = $statusProperty->getValue($nextScreen);
         // Since we haven't joined a room, status should be 'Not in room'
         $this->assertIsString($status);
@@ -253,17 +238,14 @@ final class PlayerScreenSyncPlayTest extends TestCase
 
         $ref = new \ReflectionClass($screen);
         $svc = $ref->getProperty('syncPlayService');
-        $svc->setAccessible(true);
         $service = $svc->getValue($screen);
         $onMemberJoined = (new \ReflectionClass($service))->getProperty('onMemberJoined');
-        $onMemberJoined->setAccessible(true);
         /** @var \Closure $callback */
         $callback = $onMemberJoined->getValue($service);
         $callback(new SyncPlayUser('late', 'Late', false));
 
         // Same shared queue is visible from the clone...
         $q = $ref->getProperty('pendingSyncPlayEvents');
-        $q->setAccessible(true);
         $this->assertCount(1, $q->getValue($cloned));
 
         // ...and one update() cycle drains it into the returned model.
@@ -276,17 +258,14 @@ final class PlayerScreenSyncPlayTest extends TestCase
         $screen = $this->createScreen();
         $ref = new \ReflectionClass($screen);
         $svc = $ref->getProperty('syncPlayService');
-        $svc->setAccessible(true);
         $service = $svc->getValue($screen);
         $p = (new \ReflectionClass($service))->getProperty('onGroupState');
-        $p->setAccessible(true);
         /** @var \Closure $cb */
         $cb = $p->getValue($service);
         for ($i = 0; $i < 1000; $i++) {
             $cb();
         }
         $q = $ref->getProperty('pendingSyncPlayEvents');
-        $q->setAccessible(true);
         $this->assertLessThanOrEqual(256, count($q->getValue($screen)));
     }
 
@@ -296,17 +275,14 @@ final class PlayerScreenSyncPlayTest extends TestCase
         $screen = $this->createScreen();
         $ref = new \ReflectionClass($screen);
         $svc = $ref->getProperty('syncPlayService');
-        $svc->setAccessible(true);
         $service = $svc->getValue($screen);
         $p = (new \ReflectionClass($service))->getProperty('onMemberLeft');
-        $p->setAccessible(true);
         /** @var \Closure $cb */
         $cb = $p->getValue($service);
         for ($i = 0; $i < 300; $i++) {
             $cb('m' . $i);
         }
         $q = $ref->getProperty('pendingSyncPlayEvents');
-        $q->setAccessible(true);
         $ids = array_map(
             static fn ($m) => $m->memberId,
             array_values($q->getValue($screen)->getArrayCopy()),
@@ -326,12 +302,10 @@ final class PlayerScreenSyncPlayTest extends TestCase
     {
         $screenReflection = new \ReflectionClass($screen);
         $serviceProperty = $screenReflection->getProperty('syncPlayService');
-        $serviceProperty->setAccessible(true);
         /** @var SyncPlayService $service */
         $service = $serviceProperty->getValue($screen);
 
         $handle = new \ReflectionMethod($service, 'handleMessage');
-        $handle->setAccessible(true);
         $handle->invoke($service, json_encode($frame, JSON_THROW_ON_ERROR));
     }
 
@@ -344,7 +318,6 @@ final class PlayerScreenSyncPlayTest extends TestCase
 
         $screenReflection = new \ReflectionClass($screen);
         $pendingProperty = $screenReflection->getProperty('pendingSyncPlayEvents');
-        $pendingProperty->setAccessible(true);
         /** @var list<Msg> $pendingEvents */
         $pendingEvents = $pendingProperty->getValue($screen);
 
@@ -705,12 +678,10 @@ final class PlayerScreenSyncPlayTest extends TestCase
     {
         $ref = new \ReflectionClass($screen);
         $svc = $ref->getProperty('syncPlayService');
-        $svc->setAccessible(true);
         /** @var SyncPlayService $service */
         $service = $svc->getValue($screen);
 
         $handle = new \ReflectionMethod($service, 'handleMessage');
-        $handle->setAccessible(true);
         $handle->invoke($service, json_encode($frame, JSON_THROW_ON_ERROR));
     }
 
@@ -844,7 +815,6 @@ final class PlayerScreenSyncPlayTest extends TestCase
     {
         $ref = new \ReflectionClass($screen);
         $p = $ref->getProperty('syncPlayModal');
-        $p->setAccessible(true);
         $modal = $p->getValue($screen);
         $this->assertInstanceOf(SyncPlayModal::class, $modal);
 
@@ -858,7 +828,6 @@ final class PlayerScreenSyncPlayTest extends TestCase
     {
         $ref = new \ReflectionClass($screen);
         $p = $ref->getProperty('syncPlayModal');
-        $p->setAccessible(true);
         $p->setValue($screen, $modal);
 
         return $screen;

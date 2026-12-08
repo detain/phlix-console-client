@@ -38,7 +38,7 @@ use SugarCraft\Core\Util\Ansi;
  */
 final class PlaylistDetailScreenAddTest extends TestCase
 {
-    public function test_a_arms_the_picker_from_the_playlist_library(): void
+    public function testAArmsThePickerFromThePlaylistLibrary(): void
     {
         $transport = $this->membershipTransport()
             ->json(200, ['collections' => [
@@ -64,11 +64,14 @@ final class PlaylistDetailScreenAddTest extends TestCase
 
         self::assertStringContainsString('/api/v1/collections', $transport->requestAt(1)['url']);
         self::assertStringContainsString('/api/v1/media', $transport->requestAt(2)['url']);
-        self::assertStringContainsString('libraryId=l1', $transport->requestAt(2)['url'],
-            'the candidates are scoped to the playlist own library');
+        self::assertStringContainsString(
+            'libraryId=l1',
+            $transport->requestAt(2)['url'],
+            'the candidates are scoped to the playlist own library'
+        );
     }
 
-    public function test_picker_enter_fires_the_real_membership_call_and_re_reads_the_members(): void
+    public function testPickerEnterFiresTheRealMembershipCallAndReReadsTheMembers(): void
     {
         $transport = $this->membershipTransport()
             ->json(200, ['collections' => [['id' => 'p1', 'name' => 'Road Trip', 'library_id' => 'l1']]])
@@ -98,12 +101,15 @@ final class PlaylistDetailScreenAddTest extends TestCase
         self::assertStringContainsString('Zulu', (string) $toast->message);
 
         $reload = $msgs[1] ?? null;
-        self::assertInstanceOf(PlaylistDetailLoadedMsg::class, $reload,
-            'the post-add view is the server truth, never a locally-appended row');
+        self::assertInstanceOf(
+            PlaylistDetailLoadedMsg::class,
+            $reload,
+            'the post-add view is the server truth, never a locally-appended row'
+        );
         self::assertSame(['Alpha', 'Zulu'], array_map(static fn (MediaItem $i): string => $i->name, $reload->items));
     }
 
-    public function test_esc_dismisses_the_picker_and_returns_the_keys_to_the_screen(): void
+    public function testEscDismissesThePickerAndReturnsTheKeysToTheScreen(): void
     {
         $transport = $this->pickerTransport()
             ->json(200, ['message' => 'removed'])
@@ -115,8 +121,11 @@ final class PlaylistDetailScreenAddTest extends TestCase
 
         self::assertNull($cmd, 'dismiss is silent — like the detail-screen picker it mirrors');
         $after = Ansi::strip($closed->view());
-        self::assertStringNotContainsString('Add a title — choose from the library:', $after,
-            'the picker is gone after Esc');
+        self::assertStringNotContainsString(
+            'Add a title — choose from the library:',
+            $after,
+            'the picker is gone after Esc'
+        );
 
         // r belongs to the screen again: it removes, no add POST was ever sent.
         $before = $transport->requestCount();
@@ -127,7 +136,7 @@ final class PlaylistDetailScreenAddTest extends TestCase
         self::assertSame(5, $transport->requestCount(), 'GET members, GET list, GET media, DELETE item, re-read — no add POST');
     }
 
-    public function test_other_keys_are_inert_while_the_picker_is_open(): void
+    public function testOtherKeysAreInertWhileThePickerIsOpen(): void
     {
         $transport = $this->pickerTransport();
         $screen = $this->loadedMembership($transport);
@@ -139,7 +148,7 @@ final class PlaylistDetailScreenAddTest extends TestCase
         self::assertStringContainsString('Add a title — choose from the library:', Ansi::strip($after->view()));
     }
 
-    public function test_a_playlist_missing_from_the_list_refuses_with_the_honest_toast(): void
+    public function testAPlaylistMissingFromTheListRefusesWithTheHonestToast(): void
     {
         $transport = $this->membershipTransport()
             ->json(200, ['collections' => [['id' => 'other', 'name' => 'Elsewhere', 'library_id' => 'l1']]]);
@@ -149,11 +158,11 @@ final class PlaylistDetailScreenAddTest extends TestCase
 
         $toast = $this->await($cmd()->promise);
         self::assertInstanceOf(ShowToastMsg::class, $toast);
-        self::assertSame('Could not load titles to add.', (string) $toast->message);
+        self::assertSame('Could not load the titles to add.', (string) $toast->message);
         self::assertSame(2, $transport->requestCount(), 'the media fetch is never armed with no library to scope it to');
     }
 
-    public function test_a_failed_title_fetch_toasts_the_catalog_sentence(): void
+    public function testAFailedTitleFetchToastsTheCatalogSentence(): void
     {
         $transport = $this->membershipTransport()
             ->json(200, ['collections' => [['id' => 'p1', 'name' => 'Road Trip', 'library_id' => 'l1']]])
@@ -163,10 +172,10 @@ final class PlaylistDetailScreenAddTest extends TestCase
         $toast = $this->await($screen->update(new KeyMsg(KeyType::Char, 'a'))[1]()->promise);
 
         self::assertInstanceOf(ShowToastMsg::class, $toast);
-        self::assertSame('Could not load titles to add.', (string) $toast->message);
+        self::assertSame('Could not load the titles to add.', (string) $toast->message);
     }
 
-    public function test_an_expired_session_on_the_add_arm_reports_through_the_shared_channel(): void
+    public function testAnExpiredSessionOnTheAddArmReportsThroughTheSharedChannel(): void
     {
         $transport = $this->membershipTransport()
             ->json(200, ['collections' => [['id' => 'p1', 'name' => 'Road Trip', 'library_id' => 'l1']]])
@@ -178,7 +187,7 @@ final class PlaylistDetailScreenAddTest extends TestCase
         self::assertInstanceOf(SessionExpiredMsg::class, $msg);
     }
 
-    public function test_a_failed_add_lands_the_error_sentence_the_retry_hint_arms(): void
+    public function testAFailedAddLandsTheErrorSentenceTheRetryHintArms(): void
     {
         $transport = $this->pickerTransport()
             ->fail(new ApiError('Forbidden', 403));
@@ -192,20 +201,26 @@ final class PlaylistDetailScreenAddTest extends TestCase
 
         [$final] = $after->update($failed);
         self::assertSame('Add failed: Forbidden', $final->error());
-        self::assertStringContainsString('r  retry', Ansi::strip($final->view()),
-            'the failure state publishes the retry it arms [CON-44]');
+        self::assertStringContainsString(
+            'r  retry',
+            Ansi::strip($final->view()),
+            'the failure state publishes the retry it arms [CON-44]'
+        );
     }
 
-    public function test_the_hint_advertises_the_add_key(): void
+    public function testTheHintAdvertisesTheAddKey(): void
     {
         $transport = $this->membershipTransport();
         $screen = $this->loadedMembership($transport);
 
-        self::assertStringContainsString('a  add', Ansi::strip($screen->view()),
-            'the hint describes the armed key [CU-028 law: the hint names what the keys do]');
+        self::assertStringContainsString(
+            'a  add',
+            Ansi::strip($screen->view()),
+            'the hint describes the armed key [CU-028 law: the hint names what the keys do]'
+        );
     }
 
-    public function test_an_empty_library_picker_says_so_and_still_dismisses(): void
+    public function testAnEmptyLibraryPickerSaysSoAndStillDismisses(): void
     {
         $transport = $this->membershipTransport()
             ->json(200, ['collections' => [['id' => 'p1', 'name' => 'Road Trip', 'library_id' => 'l1']]])

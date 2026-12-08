@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Screen;
 
-use Phlix\Console\Api\Admin\AdminClient;
+use Phlix\Console\Api\Admin\AdminParentalClient;
 use Phlix\Console\Api\Dto\Admin\Parental\AccessSchedule;
 use Phlix\Console\Api\Dto\Admin\Parental\ProfileStreamLimit;
 use Phlix\Console\Api\Dto\Admin\Parental\ProfileTag;
@@ -113,7 +113,7 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
     private array $crumbs = [];
 
     public function __construct(
-        private readonly AdminClient $admin,
+        private readonly AdminParentalClient $admin,
         private readonly string $profileId,
         private readonly string $profileName,
         private int $cols = 80,
@@ -177,7 +177,8 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
             static fn (mixed $message): Msg => new ParentalActionDoneMsg(is_string($message) ? ($message === '' ? $fallback : $message) : $fallback),
             static fn (\Throwable $e): Msg => self::expiredOr(
                 $e,
-                ShowToastMsg::error(ExceptionSentences::sentence($e, 'parental controls action', Lang::t('parental.update_failed')))),
+                ShowToastMsg::error(ExceptionSentences::sentence($e, 'parental controls action', Lang::t('parental.update_failed')))
+            ),
         ))];
     }
 
