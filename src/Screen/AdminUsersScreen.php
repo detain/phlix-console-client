@@ -651,16 +651,6 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
         return $next;
     }
 
-    /** Leave the busy state (after a failed action) without touching the list. */
-    private function idle(): self
-    {
-        $next = clone $this;
-        $next->busy = false;
-        $next->pending = null;
-
-        return $next;
-    }
-
     private function arm(string $action, AdminUser $user): self
     {
         $next = clone $this;

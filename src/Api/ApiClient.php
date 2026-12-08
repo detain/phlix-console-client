@@ -1572,6 +1572,8 @@ final class ApiClient
      * success); an unknown or foreign-owned id surfaces its 404 error
      * envelope as an ApiError, which the caller renders verbatim.
      * [phlix-console-once-025, S-console-once-18]
+     *
+     * @return PromiseInterface<bool>
      */
     public function revokeAuthSession(string $id): PromiseInterface
     {

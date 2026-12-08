@@ -343,6 +343,7 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, HostsTextInput,
 
     // ---- mutation rails (refetch-in-place on success) -------------------
 
+    /** @param list<string> $events */
     private function createCmd(string $url, array $events): \Closure
     {
         return Cmd::promise(fn (): \React\Promise\PromiseInterface => $this->admin->createWebhook($url, $events)

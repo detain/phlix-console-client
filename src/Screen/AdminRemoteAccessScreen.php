@@ -585,15 +585,6 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
         return $next;
     }
 
-    /** Leave the busy state (after a failed action) without touching the status. */
-    private function idle(): self
-    {
-        $next = clone $this;
-        $next->busy = false;
-
-        return $next;
-    }
-
     /** Open (or re-open for a refresh) the candidates sub-view in its loading state. */
     private function openingCandidates(): self
     {

@@ -247,6 +247,13 @@ final class AdminFilesystemScreen implements Breadcrumbed, Themed
         // Clone-then-mutate: pop the CLONE's history, never the live screen's.
         $next = clone $this;
         $previousPath = array_pop($next->pathHistory);
+        if ($previousPath === null) {
+            // Unreachable past the []-guard above (phpstan cannot carry the
+            // non-empty narrowing through the clone); no-op exactly as the
+            // root guard does rather than write null into currentPath.
+            return [$this, null];
+        }
+
         $next->currentPath = $previousPath;
         $next->selected = 0;
         $next->loaded = false;

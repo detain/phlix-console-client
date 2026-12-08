@@ -375,15 +375,6 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput,
         return $next;
     }
 
-    /** Leave the busy state (after a failed action) without touching the list. */
-    private function idle(): self
-    {
-        $next = clone $this;
-        $next->busy = false;
-
-        return $next;
-    }
-
     private function openEdit(ServerSetting $setting): self
     {
         if ($setting->secretNamed) {

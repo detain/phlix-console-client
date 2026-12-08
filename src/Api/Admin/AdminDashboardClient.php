@@ -57,7 +57,7 @@ final class AdminDashboardClient
      */
     public function dashboard(): PromiseInterface
     {
-        /** @var array<string, PromiseInterface<array{0:bool,1:array<string,mixed>}>> $legs */
+        /** @var list<\Throwable> $errors */
         $errors = [];
         // NOTE: an explicit closure (not an arrow fn) so $errors binds BY
         // REFERENCE into the per-leg handlers — arrow capture is by value and
@@ -76,6 +76,7 @@ final class AdminDashboardClient
                     return [false, []];
                 });
         };
+        /** @var array<string, PromiseInterface<array{0:bool,1:array<string,mixed>}>> $legs */
         $legs = [
             'nowPlaying' => $guarded($this->api->send('GET', self::DASHBOARD . '/now-playing')),
             'topUsers' => $guarded($this->api->send('GET', self::DASHBOARD . '/top-users', ['limit' => 10, 'days' => 30])),
@@ -92,7 +93,7 @@ final class AdminDashboardClient
                 if ($leg[0] !== true) {
                     $unavailable[] = (string) $panel;
                 }
-                $payload[$panel] = Coerce::map($leg[1] ?? []);
+                $payload[$panel] = Coerce::map($leg[1]);
             }
             if (count($unavailable) === 5) {
                 throw $errors[0] ?? new \RuntimeException('dashboard fan-out failed');

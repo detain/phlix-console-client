@@ -467,16 +467,6 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
         return $next;
     }
 
-    /** Leave the busy state (after a failed action) without touching the list. */
-    private function idle(): self
-    {
-        $next = clone $this;
-        $next->busy = false;
-        $next->pending = null;
-
-        return $next;
-    }
-
     private function arm(string $action, Backup $backup): self
     {
         // Each arm names verb + object + consequence [review phlix-console-admin-020];

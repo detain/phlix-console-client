@@ -395,15 +395,6 @@ final class AdminPluginDetailScreen implements Breadcrumbed, Themed, HostsTextIn
         return $next;
     }
 
-    /** Leave the busy state (after a failed save) without touching the detail. */
-    private function idle(): self
-    {
-        $next = clone $this;
-        $next->busy = false;
-
-        return $next;
-    }
-
     private function openEdit(PluginSettingField $field): self
     {
         // A secret pre-fills BLANK (leave-blank-to-keep); everything else
