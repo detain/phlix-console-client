@@ -274,6 +274,17 @@ use RuntimeException;
  * only vendors it — external-target ask, not a blocker), which would retire
  * the accessors and the wrappers alike. Re-pinned from this tree's measured
  * walker red, never hand-edited.
+ *
+ * CI-sweep-1208 dead-idle removal (measured rotation, this lane): phpstan
+ * method.unused convicted six private idle() helpers that no longer have any
+ * call site in their own class (AdminBackup/AdminUsers, AdminDlna/
+ * AdminPluginDetail/AdminRemoteAccess/AdminSettings — the cadence they served
+ * moved to composed paths in earlier consolidation legs). The dead copies
+ * deleted; the live idle() users (AdminPluginUpdate, AdminTranscoding) keep
+ * their byte-identical pair, so idle:bb3eb9d21a13 rotated 6 -> 2 and the
+ * Backup/Users pair idle:ad3349890c3a left the census entirely (a disappearance
+ * by deletion, not a partial peel — the 18b law it served is discharged). Re-
+ * pinned from this tree's measured walker red, never hand-edited.
  */
 final class ScreenConcernSingleSourceTest extends TestCase
 {
@@ -342,8 +353,7 @@ final class ScreenConcernSingleSourceTest extends TestCase
         'hasHero:1152db42ad5e' => 2,
         'heroPlaceholder:24a38261873b' => 2,
         'humanBytes:c7e662758ab8' => 3,
-        'idle:ad3349890c3a' => 2,
-        'idle:bb3eb9d21a13' => 6,
+        'idle:bb3eb9d21a13' => 2,
         'init:165595781cec' => 5,
         'init:604dc9070fd5' => 2,
         'init:72aaaf30429a' => 2,
