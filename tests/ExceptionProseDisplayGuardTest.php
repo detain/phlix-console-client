@@ -36,9 +36,12 @@ use RuntimeException;
  *    doctrine). If an exemption's surrounding code changes, the pin
  *    reddens and the author re-adjudicates it here.
  *
- * Scope is the render surface: `error_log()` sinks (DownloadService, the
- * WS callback guards) are where the diagnostics are SUPPOSED to land and
- * are deliberately outside this law. The sinks' own venue is pinned by
+ * Scope is the render surface: `error_log()` sinks are where the
+ * diagnostics are SUPPOSED to land and are deliberately outside this law
+ * — both sites outside the scanned directory (DownloadService, the WS
+ * callback guards) and in-screen lines that literally hand the raw message
+ * to error_log (the scanner skips any line carrying `error_log(`; e.g. the
+ * parental delete-after-create diagnostic). The sinks' own venue is pinned by
  * {@see testTheErrorLogSinkIsAFileNotTheRenderSurface()}: boot redirects
  * error_log to a file so even the sanctioned sink can never be the canvas
  * [review console__screens-007] — and behaviourally by
@@ -86,6 +89,10 @@ final class ExceptionProseDisplayGuardTest extends TestCase
                 $trimmed = trim($line);
                 if (str_starts_with($trimmed, '*') || str_starts_with($trimmed, '//')) {
                     continue; // prose about the law
+                }
+
+                if (str_contains($line, 'error_log(')) {
+                    continue; // the header's documented sink scope, enforced line-side
                 }
 
                 if (
