@@ -34,7 +34,6 @@ final class SyncPlayQueueChatDispatchTest extends TestCase
     {
         return $this->captureErrorLog(static function () use ($service, $raw): void {
             $handle = new \ReflectionMethod($service, 'handleMessage');
-            $handle->setAccessible(true);
             $handle->invoke($service, $raw);
         });
     }
@@ -268,7 +267,6 @@ final class SyncPlayQueueChatDispatchTest extends TestCase
         $this->dispatch($service, ['type' => SyncPlayDialect::TYPE_GROUP_LIST, 'count' => 5]);
 
         $clear = new \ReflectionMethod($service, 'clearRoomContext');
-        $clear->setAccessible(true);
         $clear->invoke($service);
 
         self::assertSame(0, $service->getQueueCount());

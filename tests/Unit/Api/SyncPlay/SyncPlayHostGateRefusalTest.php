@@ -63,7 +63,6 @@ final class SyncPlayHostGateRefusalTest extends TestCase
     private function dispatch(SyncPlayService $service, array $message): void
     {
         $handle = new \ReflectionMethod($service, 'handleMessage');
-        $handle->setAccessible(true);
         $handle->invoke($service, json_encode($message, JSON_THROW_ON_ERROR));
     }
 

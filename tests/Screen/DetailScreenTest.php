@@ -917,7 +917,6 @@ final class DetailScreenTest extends TestCase
     private function pickerOf(DetailScreen $screen): ?UserRatingPicker
     {
         $property = (new \ReflectionClass($screen))->getProperty('ratingPicker');
-        $property->setAccessible(true);
         /** @var UserRatingPicker|null $picker */
         $picker = $property->getValue($screen);
 
@@ -927,7 +926,6 @@ final class DetailScreenTest extends TestCase
     private function pickerWinWidth(UserRatingPicker $picker): int
     {
         $property = (new \ReflectionClass($picker))->getProperty('winWidth');
-        $property->setAccessible(true);
 
         return (int) $property->getValue($picker);
     }

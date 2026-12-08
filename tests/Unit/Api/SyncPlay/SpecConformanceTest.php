@@ -74,14 +74,12 @@ final class SpecConformanceTest extends TestCase
     private function dispatch(SyncPlayService $service, array $message): void
     {
         $handle = new \ReflectionMethod($service, 'handleMessage');
-        $handle->setAccessible(true);
         $handle->invoke($service, json_encode($message, JSON_THROW_ON_ERROR));
     }
 
     private function property(object $owner, string $name): \ReflectionProperty
     {
         $property = new \ReflectionProperty($owner, $name);
-        $property->setAccessible(true);
 
         return $property;
     }
@@ -342,7 +340,6 @@ final class SpecConformanceTest extends TestCase
         $before = $epoch->getValue($service);
 
         $drop = new \ReflectionMethod($service, 'dropConnectionGeneration');
-        $drop->setAccessible(true);
         $drop->invoke($service);
 
         self::assertSame(0, $timeSync->getSampleCount(), 'SPEC §10.1 item 1: samples die with the path');
@@ -380,7 +377,6 @@ final class SpecConformanceTest extends TestCase
     public function testSpec101OutstandingPingPacing(?int $outstanding, bool $expectAllowed): void
     {
         $method = new \ReflectionMethod(SyncPlayService::class, 'timePingAllowed');
-        $method->setAccessible(true);
 
         self::assertSame(
             $expectAllowed,
@@ -629,7 +625,6 @@ final class SpecConformanceTest extends TestCase
         self::assertTrue($service->isHost());
 
         $drop = new \ReflectionMethod($service, 'dropConnectionGeneration');
-        $drop->setAccessible(true);
         $drop->invoke($service);
         self::assertFalse($service->isHost());
         self::assertSame([], $service->getMembers());

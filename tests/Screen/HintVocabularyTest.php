@@ -307,7 +307,6 @@ final class HintVocabularyTest extends TestCase
 
         foreach (['items' => $items, 'loading' => $loading, 'error' => $error] as $prop => $value) {
             $p = $ref->getProperty($prop);
-            $p->setAccessible(true);
             $p->setValue($screen, $value);
         }
 
@@ -318,7 +317,6 @@ final class HintVocabularyTest extends TestCase
     {
         $ref = new \ReflectionClass($screen);
         $pending = $ref->getProperty('pendingDelete');
-        $pending->setAccessible(true);
 
         $collection = MediaItem::fromArray(['id' => 'c1', 'name' => 'First', 'type' => 'collection']);
 
@@ -336,7 +334,6 @@ final class HintVocabularyTest extends TestCase
     {
         $ref = new \ReflectionClass($screen);
         $pending = $ref->getProperty('pendingCreate');
-        $pending->setAccessible(true);
         $pending->setValue($screen, $state);
 
         return $screen;

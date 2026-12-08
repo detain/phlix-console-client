@@ -150,7 +150,6 @@ final class AdminLibrariesScreenTest extends TestCase
     private function assertLibrariesStoreInvalidated(LibrariesStore $store, string $message): void
     {
         $cacheReflect = new \ReflectionProperty($store, 'cache');
-        $cacheReflect->setAccessible(true);
         self::assertNull($cacheReflect->getValue($store), $message . ': cache should be null');
     }
 
@@ -160,7 +159,6 @@ final class AdminLibrariesScreenTest extends TestCase
     private function assertMediaStoreInvalidated(MediaStore $store, string $message): void
     {
         $pagesReflect = new \ReflectionProperty($store, 'pages');
-        $pagesReflect->setAccessible(true);
         $pages = $pagesReflect->getValue($store);
         self::assertSame(0, count($pages), $message . ': pages should be empty');
     }
@@ -175,7 +173,6 @@ final class AdminLibrariesScreenTest extends TestCase
         $lruMap->put('libraries', ['cache' => $data, 'at' => time() - 10]);
 
         $cacheReflect = new \ReflectionProperty($store, 'cache');
-        $cacheReflect->setAccessible(true);
         $cacheReflect->setValue($store, $lruMap);
     }
 
@@ -189,7 +186,6 @@ final class AdminLibrariesScreenTest extends TestCase
         $lruMap->put('some-key', ['page' => 'data', 'at' => time() - 10]);
 
         $pagesReflect = new \ReflectionProperty($store, 'pages');
-        $pagesReflect->setAccessible(true);
         $pagesReflect->setValue($store, $lruMap);
     }
 
@@ -226,11 +222,9 @@ final class AdminLibrariesScreenTest extends TestCase
 
         // Verify caches are STILL populated (invalidate was NOT called on failure)
         $cacheReflect = new \ReflectionProperty($this->librariesStore, 'cache');
-        $cacheReflect->setAccessible(true);
         self::assertNotNull($cacheReflect->getValue($this->librariesStore), 'librariesStore cache should still be populated after failure');
 
         $pagesReflect = new \ReflectionProperty($this->mediaStore, 'pages');
-        $pagesReflect->setAccessible(true);
         self::assertNotSame([], $pagesReflect->getValue($this->mediaStore), 'mediaStore pages should still be populated after failure');
     }
 
@@ -265,11 +259,9 @@ final class AdminLibrariesScreenTest extends TestCase
         self::assertInstanceOf(AdminLibraryActionFailedMsg::class, $failMsg);
 
         $cacheReflect = new \ReflectionProperty($this->librariesStore, 'cache');
-        $cacheReflect->setAccessible(true);
         self::assertNotNull($cacheReflect->getValue($this->librariesStore), 'librariesStore cache should still be populated after failure');
 
         $pagesReflect = new \ReflectionProperty($this->mediaStore, 'pages');
-        $pagesReflect->setAccessible(true);
         self::assertNotSame([], $pagesReflect->getValue($this->mediaStore), 'mediaStore pages should still be populated after failure');
     }
 
@@ -310,11 +302,9 @@ final class AdminLibrariesScreenTest extends TestCase
         self::assertInstanceOf(AdminLibraryActionFailedMsg::class, $failMsg);
 
         $cacheReflect = new \ReflectionProperty($this->librariesStore, 'cache');
-        $cacheReflect->setAccessible(true);
         self::assertNotNull($cacheReflect->getValue($this->librariesStore), 'librariesStore cache should still be populated after failure');
 
         $pagesReflect = new \ReflectionProperty($this->mediaStore, 'pages');
-        $pagesReflect->setAccessible(true);
         self::assertNotSame([], $pagesReflect->getValue($this->mediaStore), 'mediaStore pages should still be populated after failure');
     }
 

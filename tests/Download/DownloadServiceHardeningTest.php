@@ -333,7 +333,6 @@ final class DownloadServiceHardeningTest extends TestCase
     {
         $service = new DownloadService();
         $method = new \ReflectionMethod(DownloadService::class, 'extractFilename');
-        $method->setAccessible(true);
 
         self::assertSame($expected, $method->invoke($service, $url, $mediaId));
     }
@@ -373,7 +372,6 @@ final class DownloadServiceHardeningTest extends TestCase
     {
         $service = new DownloadService();
         $method = new \ReflectionMethod(DownloadService::class, 'extractFilename');
-        $method->setAccessible(true);
         /** @var string $name */
         $name = $method->invoke($service, $url, $mediaId);
 
@@ -456,7 +454,6 @@ final class DownloadServiceHardeningTest extends TestCase
                 putenv('USERPROFILE=' . $userProfile);
             }
             $method = new \ReflectionMethod(DownloadService::class, 'expandPath');
-            $method->setAccessible(true);
             /** @var string $expanded */
             $expanded = $method->invoke(null, $path);
 

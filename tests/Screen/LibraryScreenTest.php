@@ -782,7 +782,6 @@ final class LibraryScreenTest extends TestCase
 
         $refl = new \ReflectionClass(LibraryScreen::class);
         $method = $refl->getMethod('resolveUrl');
-        $method->setAccessible(true);
 
         // Relative URL should be resolved
         $result = $method->invoke($screen, '/posters/abc.jpg');
@@ -805,7 +804,6 @@ final class LibraryScreenTest extends TestCase
 
         $refl = new \ReflectionClass(LibraryScreen::class);
         $method = $refl->getMethod('resolveUrl');
-        $method->setAccessible(true);
 
         // When baseUrl has trailing slash, resolveUrl should handle it correctly (rtrim removes trailing slash)
         $result = $method->invoke($screen, '/posters/abc.jpg');

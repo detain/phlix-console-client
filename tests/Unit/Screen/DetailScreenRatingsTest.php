@@ -50,12 +50,10 @@ final class DetailScreenRatingsTest extends TestCase
         $reflection = new \ReflectionClass($screen);
 
         $loadedProperty = $reflection->getProperty('loaded');
-        $loadedProperty->setAccessible(true);
         $loadedProperty->setValue($screen, true);
 
         if ($item !== null) {
             $itemProperty = $reflection->getProperty('item');
-            $itemProperty->setAccessible(true);
             $itemProperty->setValue($screen, $item);
         }
 
@@ -269,7 +267,6 @@ final class DetailScreenRatingsTest extends TestCase
         // Set loaded state via reflection.
         $reflection = new \ReflectionClass($screen);
         $loadedProperty = $reflection->getProperty('loaded');
-        $loadedProperty->setAccessible(true);
         $loadedProperty->setValue($screen, true);
 
         $msg = new RatingsLoadedMsg($mediaRatings);
@@ -346,10 +343,8 @@ final class DetailScreenRatingsTest extends TestCase
 
         $reflection = new \ReflectionClass($screen);
         $loaded = $reflection->getProperty('loaded');
-        $loaded->setAccessible(true);
         $loaded->setValue($screen, true);
         $item = $reflection->getProperty('item');
-        $item->setAccessible(true);
         $item->setValue($screen, $this->createTestItem());
 
         [$picker] = $screen->update(new \SugarCraft\Core\Msg\KeyMsg(\SugarCraft\Core\KeyType::Char, 'r'));

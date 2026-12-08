@@ -75,12 +75,10 @@ final class PosterCardCallSiteTest extends TestCase
     private static function seedImageLayer(object $loader, int $imageId, string $bytes): void
     {
         $imagesProp = (new \ReflectionProperty($loader, 'images'));
-        $imagesProp->setAccessible(true);
         /** @var ImageLayer $images */
         $images = $imagesProp->getValue($loader);
 
         $placementProp = (new \ReflectionProperty($images, 'placementById'));
-        $placementProp->setAccessible(true);
         $placements = $placementProp->getValue($images);
         $placements[$imageId] = new ImagePlacement($bytes, 14, 9);
         $placementProp->setValue($images, $placements);

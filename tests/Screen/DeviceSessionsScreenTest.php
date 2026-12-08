@@ -556,7 +556,6 @@ final class DeviceSessionsScreenTest extends TestCase
     {
         $app = $this->appOnBrowse();
         $method = new ReflectionMethod(App::class, 'staticActions');
-        $method->setAccessible(true);
 
         $found = false;
         foreach ($method->invoke($app) as $action) {

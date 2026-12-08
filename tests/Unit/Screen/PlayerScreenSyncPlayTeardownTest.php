@@ -125,10 +125,8 @@ final class PlayerScreenSyncPlayTeardownTest extends TestCase
         $model = $harness['screen'];
         $ref = new \ReflectionClass(PlayerScreen::class);
         $nameProp = $ref->getProperty('syncPlayRoomName');
-        $nameProp->setAccessible(true);
         $nameProp->setValue($model, 'Movie Night');
         $countProp = $ref->getProperty('syncPlayMemberCount');
-        $countProp->setAccessible(true);
         $countProp->setValue($model, 3);
 
         [$after] = $model->update(new KeyMsg(KeyType::Char, 'l'));

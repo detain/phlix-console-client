@@ -2013,7 +2013,6 @@ final class AppTest extends TestCase
     {
         $app = $this->appWithStack([['route' => Route::Browse, 'screen' => new SpyTeardownScreen()]]);
         $copyWith = new \ReflectionMethod(App::class, 'copyWith');
-        $copyWith->setAccessible(true);
 
         $this->expectException(\InvalidArgumentException::class);
         $this->expectExceptionMessage('unknown override key shimmerTickings');
