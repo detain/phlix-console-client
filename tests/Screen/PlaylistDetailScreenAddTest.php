@@ -158,7 +158,7 @@ final class PlaylistDetailScreenAddTest extends TestCase
 
         $toast = $this->await($cmd()->promise);
         self::assertInstanceOf(ShowToastMsg::class, $toast);
-        self::assertSame('Could not load titles to add.', (string) $toast->message);
+        self::assertSame('Could not load the titles to add.', (string) $toast->message);
         self::assertSame(2, $transport->requestCount(), 'the media fetch is never armed with no library to scope it to');
     }
 
@@ -172,7 +172,7 @@ final class PlaylistDetailScreenAddTest extends TestCase
         $toast = $this->await($screen->update(new KeyMsg(KeyType::Char, 'a'))[1]()->promise);
 
         self::assertInstanceOf(ShowToastMsg::class, $toast);
-        self::assertSame('Could not load titles to add.', (string) $toast->message);
+        self::assertSame('Could not load the titles to add.', (string) $toast->message);
     }
 
     public function testAnExpiredSessionOnTheAddArmReportsThroughTheSharedChannel(): void

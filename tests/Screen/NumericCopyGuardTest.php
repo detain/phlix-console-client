@@ -48,6 +48,9 @@ final class NumericCopyGuardTest extends TestCase
         'admin.livetv.err_int' => 'Enter a whole number of 0 or more.',
         'admin.livetv.err_int_or_blank' => 'Enter a whole number of 0 or more, or leave blank.',
         'admin.livetv.form_intro_rule' => 'Edit the series rule. Numeric fields take a whole number of 0 or more; leave a field blank to keep it.',
+        'admin.backup.err_positive_int' => 'Enter a whole number greater than 0.',
+        'admin.plugin_detail.err_int' => 'Enter a whole number.',
+        'admin.backup.schedule_intro' => 'Edit the automatic-backup schedule. Both values must be whole numbers greater than 0.',
     ];
 
     /**

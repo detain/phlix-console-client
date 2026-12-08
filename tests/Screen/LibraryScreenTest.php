@@ -350,8 +350,15 @@ final class LibraryScreenTest extends TestCase
         // [review phlix-console-once-015] isNameAscending() requires sort ∈
         // {null,name} AND order ∈ {null,asc}: the copy must name the order
         // condition too, or a name+descending user loops the sort field
-        // forever without unlocking the rail.
-        self::assertStringContainsString('asc', strtolower((string) $toast->message), 'the notice names the ascending-order condition');
+        // forever without unlocking the rail. The catalog reworded the order
+        // condition as 'A to Z' (key library.letter_needs_name_ascending);
+        // the law is the ORDER NAMING, so the check accepts either phrasing
+        // and still convicts a notice that says only 'sorted by name'.
+        self::assertMatchesRegularExpression(
+            '/asc|a to z|a–z/u',
+            strtolower((string) $toast->message),
+            'the notice names the ascending-order condition',
+        );
     }
 
     public function testLetterRailRendersInTheView(): void
@@ -868,15 +875,6 @@ final class LibraryScreenTest extends TestCase
         self::assertSame([], $this->runBatch($cmd), 'non-http scheme posterUrl produces no poster load');
     }
 
-    // ---- async Cmd runners (shared shape with BrowseScreenTest) ---------
-
-    /**
-     * Run a Cmd and collect the Msg(s) it yields. Invokes the closure exactly
-     * once: a batch fans out to its child Cmds; a single async/sync Cmd resolves
-     * from the result we already have (re-invoking would re-run the fetch).
-     *
-     * @return list<Msg>
-     */
     // ---- S-screens-09: the 's' shuffle dispatch gets real consumers ----
 
     public function testShuffleSuccessToastsTheItemCount(): void
@@ -969,6 +967,15 @@ final class LibraryScreenTest extends TestCase
         self::assertSame($failed->reason, $toast->message, 'the failure sentence rides the toast');
     }
 
+    // ---- async Cmd runners (shared shape with BrowseScreenTest) ---------
+
+    /**
+     * Run a Cmd and collect the Msg(s) it yields. Invokes the closure exactly
+     * once: a batch fans out to its child Cmds; a single async/sync Cmd resolves
+     * from the result we already have (re-invoking would re-run the fetch).
+     *
+     * @return list<Msg>
+     */
     private function runBatch(?\Closure $cmd): array
     {
         if ($cmd === null) {

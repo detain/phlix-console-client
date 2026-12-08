@@ -3752,7 +3752,13 @@ final class PlayerScreenTest extends TestCase
             'server_time' => $this->syncNowMs($service) - 5_000,
         ]);
 
-        self::assertSame(30.0, $seeked->position(), 'SPEC §5: the seek arm adopts position + elapsed*driftRate (elapsed = synchronizedNow - stamp)');
+        // Same sub-frame drift band as the play/pause pins: the stamp is
+        // taken one call before the handler reads synchronized-now, so a
+        // wall-clock tick inside the handler lands 30.001 rather than 30.0.
+        // Exact equality assumed a frozen clock; the band keeps every
+        // conviction (no correction => 25.0, no adoption => elsewhere).
+        self::assertGreaterThanOrEqual(30.0, $seeked->position(), 'SPEC §5: the seek arm adopts position + elapsed*driftRate (elapsed = synchronizedNow - stamp)');
+        self::assertLessThan(30.1, $seeked->position(), 'the seek arm lands on the drift-adjusted anchor, not a scale skew away');
     }
 
     public function testInboundCommandWithUntrustedStampAdoptsVerbatim(): void
