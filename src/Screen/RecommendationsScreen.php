@@ -79,7 +79,7 @@ final class RecommendationsScreen implements Model, Teardownable, CapturesSlash,
 
                     return new RecommendationsLoadedMsg($recommendations);
                 },
-                static fn (\Throwable $e): Msg => self::expiredOr($e, new \Phlix\Console\Msg\RecommendationsFailedMsg(Lang::t(self::LOAD_FAILED_KEY))),
+                static fn (\Throwable $e): Msg => self::expiredOr($e, new RecommendationsFailedMsg(Lang::t(self::LOAD_FAILED_KEY))),
             );
         });
     }
@@ -192,7 +192,7 @@ final class RecommendationsScreen implements Model, Teardownable, CapturesSlash,
                 static function (bool $_) use ($item): RecommendationDismissedMsg {
                     return new RecommendationDismissedMsg($item->id());
                 },
-                static function (\Throwable $e): \Phlix\Console\Msg\RecommendationDismissFailedMsg {
+                static function (\Throwable $e): RecommendationDismissFailedMsg {
                     return new RecommendationDismissFailedMsg(
                         self::expiredSentenceOr($e, 'recommendations.dismiss_failed'),
                     );

@@ -11,6 +11,13 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Changed — the recommendations screen spells its messages by short names like every other screen (S-msg-07) — 2026-12-10
+
+Nothing changes for anyone running the client — the recommendations screen's inline fully-qualified class names collapsed to the file's own imports.
+
+- **What:** the dismiss-failure callback return type `: \Phlix\Console\Msg\RecommendationDismissFailedMsg` (the convicted leg) and the load-failure construction `new \Phlix\Console\Msg\RecommendationsFailedMsg(...)` in the same file now use the imported short names. Zero behavior.
+- **Also:** the estate's remaining inline-FQCN leg lives in `PlayerScreen.php` and belongs to a different plan step — deliberately untouched here.
+
 ### Fixed — the dev-inclusive `composer install` works again: humbug/box retires from the graph, and the PHAR build gets Box without it (CI-sweep-1208; phlix-console-once-054 / phlix-console-once-050 reconciliation) — 2026-12-08
 
 Every CI leg on master was red for one root cause: `composer.json` claimed the `symfony/polyfill-php80` virtuals (the root dedupe) while `humbug/box` 4.7.1 in `require-dev` replaced the same virtuals, so any `composer install` that included dev died with "Only one of these can be installed" — and no gate ever ran.
