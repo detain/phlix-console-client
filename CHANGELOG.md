@@ -11,6 +11,65 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Fixed — the dev-inclusive `composer install` works again: humbug/box retires from the graph, and the PHAR build gets Box without it (CI-sweep-1208; phlix-console-once-054 / phlix-console-once-050 reconciliation) — 2026-12-08
+
+Every CI leg on master was red for one root cause: `composer.json` claimed the `symfony/polyfill-php80` virtuals (the root dedupe) while `humbug/box` 4.7.1 in `require-dev` replaced the same virtuals, so any `composer install` that included dev died with "Only one of these can be installed" — and no gate ever ran.
+
+- **Why:** no box version escapes (all 4.7.x replace the php80/81/82 polyfills; clean-room reproduction measured at the F-console fold commit `9ecb1921`). Dropping the root claim instead re-classified box's whole closure dev→prod (measured prod 103 / dev 26 — breaking the phlix-console-once-050 vendor purity), and a real polyfill require would still double-claim against box.
+- **What:** `humbug/box` leaves `require-dev`; `composer update humbug/box --no-install` yields a pure-removal lock — exactly 51 packages leave, 0 version churn, 0 additions, the production half byte-identical at 50 packages. The box binary is now PATH-or-pinned-digest-download in `scripts/build-phar.sh`, plus setup-php `tools:` in build.yml (which never installed the vendor box anyway).
+- **Also:** the audit corpus floor rotates 100 → 70 with this commit — the 78-package lock (50+28) is the new measured baseline, dev floor 24 untouched — and the old floor docblock's mislabelled "101 require + 28 require-dev" split is corrected in place (truth: 50 + 79). Guard pins rotated in the same commit: `BuildPharScriptGuardTest`, `ComposerHygieneTest`, `SecurityAuditCheckTest` (30/133 green) and the build section of `docs/clients/console.md`.
+
+### Changed — the PSR-12 backlog in `src/` and `tests/` clears: layout and test-name moves only, no string or logic touched (CI-sweep-1208) — 2026-12-08
+
+The code-standards gates never complained during the red era because the broken `composer install` killed the run before the CI phpcs legs executed (the red era cured in the commit above) — silently accumulating 52 errors under `phpcs.xml` on `src/` and 116 under `phpcs-tests.xml` on `tests/`.
+
+- **What:** `phpcbf` applied with `--sniffs` scoped to exactly the offending sniffs (FunctionCallSignature, ControlStructureSpacing, ScopeClosingBrace, ControlSignature, ClassDeclaration, MultiLineFunctionDeclaration, OperatorSpacing, FileHeader, AnonClassDeclaration, ScopeIndent, SuperfluousWhitespace) — pure whitespace/line-break moves, diff-audited; plus 41 mechanical `test_a_b` → `testAB` camelCase renames across six screen test files (PSR-1 names cannot be autofixed; a grep census proves zero string references to any old name — no DataProvider attributes, no docs, no cross-file pins).
+- **Also:** the CI-faithful commands now exit clean: `phpcs --standard=phpcs.xml src/` RC=0 and `phpcs --standard=phpcs-tests.xml tests/` RC=0 (warnings: unchanged policy, LineLength exit-exempt per each ruleset's description). `php -l` green on every touched file; the six renamed classes run 41/43 green — the 2 remainders are pre-existing copy-mismatch reds already on the battery cure list, unaffected by the renames.
+
+### Fixed — the `src/` type unsafety the composer-masking era left unchecked closes: 31 real phpstan errors, zero new suppressions (CI-sweep-1208) — 2026-12-08
+
+`phpstan.neon` never once executed on CI because the install was broken repo-wide; when the gate finally ran it found 31 real errors. All are fixed honestly — zero new `@phpstan-ignore` comments.
+
+- **What:** a `sanitizedMap` wire-boundary wrapper in `Coerce` with HubClient/CastClient/dashboard/revocation typing; `Config::$pendingRevocations` takes the list shape that cures all four `App.php` call sites; dead null-coalesces dropped where producers guarantee the keys (`SyncPlayService` roomId, `DetailScreen` playlist/choice rows); `Theme::setServerCatalog` loosened to the mixed-row shape its own tests plant (`Coerce::str` per house doctrine); a `navigateUp` null-path guard; the webhook events `list<string>` annotation; and six provably dead private `idle()` methods removed (call-site grep clean; live users keep theirs).
+- **Also:** the `tests/` corpus clears under `phpstan-tests.neon` — `RetryAfterTest`'s `canned()` transport moves its queue into a constructor-populated private array (object-shape properties are read-only in phpstan), `AdminUsersScreenTest` gains the house `assertInstanceOf` narrowing before `->message`, and `PhotoViewerScreenTest`'s stranded `@template` docblock re-anchors to its true `firstOf` method.
+- **And:** `ScreenConcernSingleSourceTest` re-pins from measured red via a byte-faithful walker clone (idle family 6 → 2, the ledger paragraph records the rotation); the rider re-pin covers the two remaining dead-idle removals correctly (`idle:ad3349890c3a` drops with its second carrier, `idle:bb3eb9d21a13` narrows 6 → 2) — the path left out of the original staging set is corrected forward, never amended. Guard green: 3 tests, 204 assertions.
+
+### Fixed — locale copy that violated the catalog vocabulary pins rotates: the Japanese sign-in term and three German register leaks (CON-S20 one-signin-term law [CI-sweep-1208]) — 2026-12-08
+
+Two shipped locales carried copy the catalog vocabulary law forbids: the users-table "Last login" column spoke the banned Japanese login family, and three scaffold-era German strings used formal Sie where the catalog register is informal Du.
+
+- **What:** `ja` `admin.users.col_last_login` becomes 最終サインイン; `de` `syncplay.you`, `device_sessions.empty_notice` and `boot.connecting_body` rotate to the Du register.
+- **Also:** the placeholder/parity check stays green — 1220 keys, 6 catalogs in sync.
+
+### Fixed — the shipped guards learn their documented scopes: the i18n file list catches up and the error-log doctrine enforces at the scanner (CI-sweep-1208) — 2026-12-08
+
+- **What:** `scripts/check-i18n-hardcoded.php`'s derived non-admin screen census had drifted — `DeviceSessionsScreen` and `TracksActionBusy` were never in the guard file list (the composer-masking era never ran the leg). Both added; DeviceSessionsScreen's seven scaffold strings carry `[screens-032]`-shaped per-file exemptions exactly like the FederationShares/InviteLinks precedents. Guard green: 120 files, 247 disclosed ratchet keeps.
+- **Also:** `ExceptionProseDisplayGuardTest`'s scanner now skips lines that literally hand the raw message to `error_log()` — the header doctrine always excluded error-log sinks from the render-surface law, but the scanner only excluded sinks outside `src/Screen`. The convicted site (ParentalControlsScreen's delete-after-create) sends diagnostics to the log sink while the user path returns the catalog sentence; behavior unchanged, scope now enforced line-side.
+
+### Fixed — the contracts gate learns the three shipped SyncPlay error-key families: registry, dotted, and client-generated (phlix-console-playback-017 [S-playback-41 reversal] [CI-sweep-1208]) — 2026-12-08
+
+- **What:** `reconnect_exhausted` is a CLIENT-GENERATED terminal code (`SyncPlayService::attemptReconnect`; the contracts registry deliberately never gained it) — yet the old two-family classifier convicted it as a non-registry SCREAMING carrier. `ContractsErrorCodesGateTest` gains the `CLIENT_GENERATED` bucket, a regex-true carrier test, and a partition test pinning the unclassified set exactly — a lowercase key that is neither dotted nor declared can no longer slip through.
+- **Also:** the planted-unknown-code leg asserted passthrough of server debug prose; that law was reversed by S-playback-41/phlix-console-playback-012 (generic localized line, code + prose to `error_log`) — the test contradicted its own law 4. It re-aims at the generic line with the error_log sink captured via `tempnam`: the unknown code never renders and never invents a dotted contract key.
+
+### Changed — the copy pins, census claims and clock assumptions the unrun era never validated rotate to measured truth (CI-sweep-1208) — 2026-12-08
+
+One era of gates that never executed left a family of tests and docs asserting drift instead of truth. Every rotation below re-anchors a documentation/behavior equality claim to the shipped tree.
+
+- **What (docs census):** the palette and Device Sessions appear in the README intro and `AppTest` (4507ac3); the Config manual gains `pending_revocations` — the retry queue `Config::save` persists (phlix-console-shell-038); the guide file count 94 → 96 (the S-admin-17 splits); `PHLIX_TLS_CA_BUNDLE` is named in the env guide and added to the two-way `ScreenGuideDocsTest` census (f66d58d's BrowserTransport TLS pin); the ci-baseline coordinate composer.json:47 → 46 shifts with the box-line retirement (this lane); the `bin/phlix` doctor literal carries the `[token.load.invalid_json]` machine code shipped since bf5e16f [S-shell-04]; and the `--selftest` HOME exact-set gains the `.config.json.lock` flock sidecar named by AtomicJsonPublisher's own rule — teeth preserved, the `assertFileDoesNotExist` guards still convict real config writes.
+- **What (pin teeth):** `PlaylistDetailScreenAddTest` was the liar — it expected "Could not load titles to add." where the catalog line (`playlist.add_load_failed`) says "…the titles…"; `LibraryScreenTest`'s `'asc'` contains-check becomes the order-condition regex (`asc|a to z|a–z`), still convicting copy that names only "name"; `NumericCopyGuardTest` gains the three catalog-carried template rows the screens-031-era donors moved into Lang (`admin.backup.err_positive_int`, `admin.plugin_detail.err_int`, `admin.backup.schedule_intro`) — byte-equal to the en values, proven consumed via `Lang::t`; `PlayerScreenTest`'s inbound-seek pin widens from `assertSame(30.0)` to the established [30.0, 30.1) sub-frame drift band its play/pause siblings already use — the wall-clock race predates this lane (it was NOT in the battery-1 roster; disclosed).
+- **What (timing):** the advisory-trust probe in `SpecConformanceTest` froze its aligned millisecond at data-collection time; inside a full battery the collection→dispatch gap passes TimeSync's 1000 ms rtt admission ceiling, so the estimator correctly denied the stale advisory and the attested leg went red only in the big run (reproduced with two different seeds). The NOW/ALIGNED sentinels now resolve against the clock the dispatch itself reads, keeping rtt ≈ 0 like any live frame; the off-band numeric legs (shape gates) never ride the clock and keep their literal teeth.
+
+### Changed — the test suite runs deprecation-free on PHP 8.5: all 99 `setAccessible(true)` boilerplate sites drop (CI-sweep-1208) — 2026-12-08
+
+PHP 8.5 deprecates `ReflectionMethod::setAccessible()`, and the four SyncPlayErrorWireTest legs that capture diagnostics into an array — their spec being "a short sync frame must never surface warnings" — were convicted by the harness's own reflection boilerplate, not by wire bytes. The CI 8.5 test leg's first-ever execution (the era of masking) surfaced exactly that.
+
+- **What:** `composer.json` requires `php ^8.3`, where private reflection access works without the call (no-op since 8.1), so all 99 single-statement sites across 28 test files were removed rather than papered over. PHP 8.5 now runs deprecation-free from first-party code; behavior on 8.3/8.4 is identical (verified by the affected classes green locally).
+
+### Added — a ComposerHygiene pin holds the SyncPlay SSOT `detain/phlix-shared` to the production require set and lock closure (S-playback-14 [phlix-console-playback-011] [CI-sweep-1208]) — 2026-12-08
+
+- **What:** `tests/Unit/ComposerHygieneTest.php` gains the pin that the vendored SyncPlay SSOT (`detain/phlix-shared`) stays in the production require set and its closure stays in the lock — the hygiene law the S-playback-14 dialect adoption owed.
+- **Also:** this entry rides the CI-sweep-1208 merge `67b55a0`, which welded the preserved-and-committed local WIP (8317157) onto the 12-commit origin-side sweep era above (all dated 2026-12-08); the merge itself carries no content beyond the two sides it joined.
+
 ### Added
 
 - New tests/Screen/AdminPluginUpdateScreenTest.php pins: coexistence view
