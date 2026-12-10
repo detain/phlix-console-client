@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Fixed — a theme the console cannot paint now says so: the plugin-theme fallback is disclosed at boot and on save (S-shell-10) — 2026-12-10
+
+When the saved theme is a server plugin slug — or any name the console's built-in list cannot render — the client now shows a one-line warning toast naming it; previously the fallback happened silently and the disclosure sentence was computed and thrown away.
+
+- **Why:** `Theme::fallbackDisclosure()` / `Theme::lastFallbackId()` have recorded the fallback since the fallback law landed, but no surface consumed them — `App::saveSettings`'s docblock openly confessed that "no surface shows it". The `theme.plugin_only` sentence already ships in all seven locale catalogs (de, en, es, fr, it, ja, pt-br), so no catalog rotation was needed; the render verdict itself is unchanged (the fallback to Nocturne stays law).
+- **What:** `App::boot()` reads the disclosure right where it resolves the persisted theme and dispatches it as a warning toast on both arms — the wizard arm joins it into the single load-warning toast, the restore arm sends it alongside the boot commands. `App::saveSettings()` batches it with the server-sync PUT (and joins it into the save-failure toast); the new private `App::appendedToast()` helper merges same-frame sentences one per line, because two warnings dispatched in one frame would clobber each other's slot [review console__shell #047] (the toast host breaks paragraphs on newlines). The confessing docblock became truth prose.
+- **Also:** five pinning legs in `tests/AppTest.php` — wizard disclosure, disclosure alongside restore, the single-toast join, built-in-id silence, and the unknown-slug save gaining exactly one naming toast — measured red-first against the unwired tree (4 exact convictions). The `saveSettings` failure-arm join shares the helper the wizard join pins (no cheap App-level seam forces `Config::save()` failure).
+
 ### Changed — the recommendations screen spells its messages by short names like every other screen (S-msg-07) — 2026-12-10
 
 Nothing changes for anyone running the client — the recommendations screen's inline fully-qualified class names collapsed to the file's own imports.

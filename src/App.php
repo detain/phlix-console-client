@@ -519,6 +519,11 @@ final class App implements Model
         // The persisted theme name (if any) maps to a preset; an absent / unknown
         // name falls back to Nocturne (the identity look) via Theme::byName().
         $theme = Theme::byName((string) ($config->theme ?? ''));
+        // [S-shell-10 user-visible leg, finding 014] A non-empty miss is
+        // disclosed exactly at the apply point: the 'theme.plugin_only' line
+        // rides the boot warning (joined into the ONE same-frame toast per
+        // [review console__shell #047]). The render verdict is never changed.
+        $themeDisclosure = Theme::fallbackDisclosure();
 
         if (!$config->hasServer()) {
             $screen = ServerScreen::create();
@@ -530,7 +535,10 @@ final class App implements Model
             // command instead. The token store is deliberately not force-read
             // here — the first restore routes through BootResolvedMsg, where the
             // joined toast covers it.
-            $loadWarning = self::joinedLoadWarning($config->loadError);
+            $loadWarning = self::appendedToast(
+                self::joinedLoadWarning($config->loadError),
+                $themeDisclosure,
+            );
             $bootCmd = $loadWarning !== null
                 ? Cmd::batch($screen->init(), Cmd::send($loadWarning))
                 : $screen->init();
@@ -545,6 +553,12 @@ final class App implements Model
         $bootCmd = self::restoreCmd($auth, $api, $config);
         if ($config->pendingRevocations !== []) {
             $bootCmd = Cmd::batch($bootCmd, self::pendingRevocationsCmd($api, $config));
+        }
+        if ($themeDisclosure !== null) {
+            // The disclosure is a synchronous send; the restore/revocation legs
+            // above are promises that settle in later frames, so the same-frame
+            // toast-stacking law is not engaged.
+            $bootCmd = Cmd::batch(Cmd::send(ShowToastMsg::warning($themeDisclosure)), $bootCmd);
         }
 
         return new self(
@@ -3095,9 +3109,11 @@ final class App implements Model
      * preserved verbatim. Unknown slugs ride untouched into both the local
      * config and the PUT: they are never silently rewritten to 'nocturne' over
      * the user's server-side choice. The local render degrades to Nocturne for
-     * such a slug; Theme's fallback recorder holds the id, but the console
-     * currently exposes no surface that shows it (truthful prose per
-     * S-console-once-19-r1 M-2 — wiring a disclosure is a separate call).
+     * such a slug; Theme's fallback recorder holds the id and the
+     * 'theme.plugin_only' disclosure rides the apply — a one-line warning
+     * toast alongside whichever outcome this save dispatches, joined into the
+     * same-frame toast per [review console__shell #047]
+     * [S-shell-10 user-visible leg, finding 014].
      * [phlix-console-once-026, S-console-once-19]
      *
      * @return array{App, ?\Closure}
@@ -3105,6 +3121,9 @@ final class App implements Model
     private function saveSettings(string $themeId, int $slideshowInterval): array
     {
         $newTheme = Theme::byName($themeId);
+        // [S-shell-10 user-visible leg] Read the disclosure immediately after
+        // the apply's own byName() — the recorder is per-call state.
+        $themeDisclosure = Theme::fallbackDisclosure();
         $newConfig = $this->config->withTheme($themeId)->withSlideshowInterval($slideshowInterval);
 
         // Always persist locally first — the user's change must not be lost even if
@@ -3120,7 +3139,10 @@ final class App implements Model
             ));
 
             // Pop the Settings frame, then apply the new config + theme to that copy.
-            return [$this->popScreen()->withConfig($newConfig)->withTheme($newTheme), Cmd::send($toast)];
+            return [
+                $this->popScreen()->withConfig($newConfig)->withTheme($newTheme),
+                Cmd::send(self::appendedToast($toast, $themeDisclosure)),
+            ];
         }
 
         // Best-effort sync to the server: fire the PUT and toast on failure. The
@@ -3149,7 +3171,12 @@ final class App implements Model
         ));
 
         // Pop the Settings frame, then apply the new config + theme to that copy.
-        return [$this->popScreen()->withConfig($newConfig)->withTheme($newTheme), $serverCmd];
+        return [
+            $this->popScreen()->withConfig($newConfig)->withTheme($newTheme),
+            $themeDisclosure === null
+                ? $serverCmd
+                : Cmd::batch(Cmd::send(ShowToastMsg::warning($themeDisclosure)), $serverCmd),
+        ];
     }
 
     // ---- music audio (App-owned session) -------------------------------
@@ -3642,6 +3669,28 @@ final class App implements Model
             'count' => count($messages),
             'first' => $messages[0],
         ]));
+    }
+
+    /**
+     * Join a one-line sentence into a warning toast (or mint the toast when
+     * there is none): two warnings dispatched in the same frame land in the
+     * same toast slot and the second would clobber the first
+     * [review console__shell #047], so same-frame disclosures arrive through
+     * here. A null/blank line is a no-op; the joined message keeps the
+     * warning type and stacks the sentences one per line (the toast host
+     * breaks paragraphs on newlines). [S-shell-10 user-visible leg]
+     *
+     * @return ($toast is null ? ?ShowToastMsg : ShowToastMsg)
+     */
+    private static function appendedToast(?ShowToastMsg $toast, ?string $line): ?ShowToastMsg
+    {
+        if ($line === null || $line === '') {
+            return $toast;
+        }
+
+        return $toast === null
+            ? ShowToastMsg::warning($line)
+            : new ShowToastMsg($toast->type, $toast->message . "\n" . $line);
     }
 
     /**

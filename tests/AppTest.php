@@ -2750,8 +2750,9 @@ final class AppTest extends TestCase
         [$saved, $cmd] = $settings->update(new SettingsSavedMsg('acme-noir', 8));
         self::assertInstanceOf(\Closure::class, $cmd, 'server sync cmd is returned');
 
-        $async = $cmd();
-        $this->await($async->promise);
+        // [S-shell-10 user-visible leg] The plugin-only disclosure now rides
+        // the same dispatch as the PUT; the batch-aware runner awaits both legs.
+        $dispatched = $this->runCmdMsgs($cmd);
 
         self::assertSame('acme-noir', $saved->config()->theme, 'the unknown slug rides in local config verbatim');
 
@@ -2764,7 +2765,92 @@ final class AppTest extends TestCase
         // ...and the disclosure names it.
         self::assertSame('acme-noir', Theme::lastFallbackId(), 'the fallback recorder names the unknown slug');
 
+        $toasts = array_values(array_filter($dispatched, static fn (Msg $m): bool => $m instanceof ShowToastMsg));
+        self::assertCount(1, $toasts, 'the save discloses the plugin-only theme once, in one toast');
+        self::assertStringContainsString('acme-noir', (string) $toasts[0]->message, 'the disclosure names the unknown id');
+
         Theme::resetServerCatalog();
+    }
+
+    /**
+     * [S-shell-10 user-visible leg] The disclosure the mechanism carries is
+     * now SURFACED where the theme is applied: a persisted unknown theme id
+     * (a server-side plugin slug) still degrades the render to Nocturne, but
+     * the boot dispatch names it in a one-line warning toast on BOTH boot
+     * arms. Same-frame warnings join into one toast [review console__shell
+     * #047]; a blank or built-in id stays silent [S-shell-10 finding 014].
+     */
+    public function testBootDisclosesAnUnknownPersistedThemeOnTheWizardPath(): void
+    {
+        Theme::resetServerCatalog();
+        $config = new Config(theme: 'acme-noir');
+        $api = new ApiClient('', new FakeTransport());
+        $app = App::boot($config, new AuthStore($api, TokenStore::default()), $api, new LibrariesStore($api), new MediaStore($api), new PosterLoader(Mosaic::halfBlock()));
+
+        $dispatched = $this->runCmdMsgs($app->init());
+        $toasts = array_values(array_filter($dispatched, static fn (Msg $m): bool => $m instanceof ShowToastMsg));
+
+        self::assertCount(1, $toasts, 'the wizard boot surfaces the plugin-only disclosure');
+        self::assertStringContainsString('acme-noir', (string) $toasts[0]->message, 'the disclosure names the id');
+        self::assertStringContainsString('plugin', strtolower((string) $toasts[0]->message), 'and says why Nocturne renders');
+        self::assertSame('Nocturne', $app->theme()->name, 'the render verdict itself still degrades to Nocturne');
+        Theme::resetServerCatalog();
+    }
+
+    public function testBootDisclosesAnUnknownPersistedThemeAlongsideRestore(): void
+    {
+        Theme::resetServerCatalog();
+        $config = new Config(
+            servers: [new ServerEntry(id: 's1', label: 'Server', url: 'https://srv')],
+            activeServerId: 's1',
+            theme: 'acme-noir',
+        );
+        $api = new ApiClient('https://srv', new FakeTransport());
+        $app = App::boot($config, new AuthStore($api, TokenStore::default()), $api, new LibrariesStore($api), new MediaStore($api), new PosterLoader(Mosaic::halfBlock()));
+
+        $dispatched = $this->runCmdMsgs($app->init());
+        $toasts = array_values(array_filter($dispatched, static fn (Msg $m): bool => $m instanceof ShowToastMsg));
+
+        self::assertCount(1, $toasts, 'the has-server boot surfaces exactly one disclosure toast before the restore settles');
+        self::assertStringContainsString('acme-noir', (string) $toasts[0]->message);
+        Theme::resetServerCatalog();
+    }
+
+    public function testBootJoinsThePluginDisclosureIntoTheSingleWizardToast(): void
+    {
+        Theme::resetServerCatalog();
+        $config = new Config(
+            theme: 'acme-noir',
+            loadError: new LoadFailure(LoadErrorCode::ConfigEmpty, ['path' => '/tmp/x/config.json']),
+        );
+        $api = new ApiClient('', new FakeTransport());
+        $app = App::boot($config, new AuthStore($api, TokenStore::default()), $api, new LibrariesStore($api), new MediaStore($api), new PosterLoader(Mosaic::halfBlock()));
+
+        $dispatched = $this->runCmdMsgs($app->init());
+        $toasts = array_values(array_filter($dispatched, static fn (Msg $m): bool => $m instanceof ShowToastMsg));
+
+        self::assertCount(1, $toasts, 'same-frame law: the load warning and the disclosure join into ONE toast');
+        self::assertStringContainsString('is empty', (string) $toasts[0]->message, 'the config sentence survives');
+        self::assertStringContainsString('acme-noir', (string) $toasts[0]->message, 'the disclosure rides with it');
+        Theme::resetServerCatalog();
+    }
+
+    public function testBootWithAKnownThemeStaysSilent(): void
+    {
+        Theme::resetServerCatalog();
+        $config = new Config(
+            servers: [new ServerEntry(id: 's1', label: 'Server', url: 'https://srv')],
+            activeServerId: 's1',
+            theme: 'midnight',
+        );
+        $api = new ApiClient('https://srv', new FakeTransport());
+        $app = App::boot($config, new AuthStore($api, TokenStore::default()), $api, new LibrariesStore($api), new MediaStore($api), new PosterLoader(Mosaic::halfBlock()));
+
+        $dispatched = $this->runCmdMsgs($app->init());
+        $toasts = array_values(array_filter($dispatched, static fn (Msg $m): bool => $m instanceof ShowToastMsg));
+
+        self::assertCount(0, $toasts, 'a built-in id is not a fallback — the boot stays silent');
+        self::assertSame('Midnight', $app->theme()->name);
     }
 
     /**
