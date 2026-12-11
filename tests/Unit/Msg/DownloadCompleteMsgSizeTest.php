@@ -20,21 +20,22 @@ use PHPUnit\Framework\TestCase;
  * download-complete message had a behavioral toast test but its size string
  * was never exercised: sizeFormatted() now delegates to Bytes::human() after
  * S-msg-16 retired the message's private copy of a ladder that mixed
- * 1024-stepped values with decimal SI names. These pins are the last place
- * in the suite that walks that ladder end to end, so the delegation cannot
- * silently regress into the old mislabelled form.
+ * 1024-stepped values with decimal SI names. Since S-admin-20 the ladder law
+ * itself lives in sugar-core's Format::iecBytes (Bytes::human is the thin
+ * house seam), so these pins walk the delegated chain end to end and convict
+ * any future re-fork into a console-private ladder.
  */
 final class DownloadCompleteMsgSizeTest extends TestCase
 {
     /**
-     * The byte arm renders the raw integer with a plain " B" suffix — and
-     * zero/negative sizes clamp to "0 B" (a corrupt negative never renders
-     * as a negative download).
+     * The byte arm renders the raw integer with a plain " B" suffix — and a
+     * negative keeps its sign ("-7 B", the iecBytes law): a corrupt negative
+     * is rendered honestly rather than silently clamped into a fake zero.
      */
-    public function testByteArmPrintsRawIntegersAndClampsNonPositive(): void
+    public function testByteArmPrintsRawIntegersAndKeepsTheNegativeSign(): void
     {
         self::assertSame('0 B', self::formatted(0));
-        self::assertSame('0 B', self::formatted(-7));
+        self::assertSame('-7 B', self::formatted(-7));
         self::assertSame('1 B', self::formatted(1));
         self::assertSame('900 B', self::formatted(900));
         self::assertSame('1023 B', self::formatted(1023));
@@ -52,27 +53,29 @@ final class DownloadCompleteMsgSizeTest extends TestCase
     }
 
     /**
-     * One byte short of the next step still rounds up into the current
-     * unit — 1,048,575 renders as 1,024.0 KiB with the thousands comma the
-     * number_format arm genuinely produces (measured, not folklore), and
-     * only at 1,048,576 does the ladder step to MiB.
+     * One byte short of the next step rounds to "1024.0" in the lower unit,
+     * and the iecBytes law promotes that round-straddle to the next step:
+     * 1,048,575 renders as "1.0 MiB" (never the old "1,024.0 KiB" with the
+     * thousands comma) — the promotion keeps every rendered mantissa below
+     * four digits.
      */
-    public function testRoundingStraddleStaysInLowerUnitWithThousandsComma(): void
+    public function testRoundingStraddlePromotesToTheNextUnit(): void
     {
-        self::assertSame('1,024.0 KiB', self::formatted(1048575));
+        self::assertSame('1.0 MiB', self::formatted(1048575));
         self::assertSame('1.0 MiB', self::formatted(1048576));
     }
 
     /**
      * The full ladder tops and the final unit cap: the walk stops at PiB,
-     * so 2^60 renders as 1,024.0 PiB rather than inventing an EiB name.
+     * so 2^60 renders as "1024.0 PiB" rather than inventing an EiB name —
+     * and the no-separator law keeps it bare, never "1,024.0 PiB".
      */
     public function testLadderTopsAndUnitCap(): void
     {
         self::assertSame('1.0 GiB', self::formatted(1073741824));
         self::assertSame('1.0 TiB', self::formatted(1099511627776));
         self::assertSame('1.0 PiB', self::formatted(1125899906842624));
-        self::assertSame('1,024.0 PiB', self::formatted(1152921504606846976));
+        self::assertSame('1024.0 PiB', self::formatted(1152921504606846976));
     }
 
     /**

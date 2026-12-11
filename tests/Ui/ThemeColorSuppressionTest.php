@@ -1,13 +1,16 @@
 <?php
 
 /**
- * M-CONSOLE-04 (review console__a11y item 5) + [S-shell-09] — the colour
- * verdict is the vendor sugar-colorprofile DetectionChain run ONCE and cached
- * in Theme::detection(): NO_COLOR, CLICOLOR, CLICOLOR_FORCE and FORCE_COLOR
- * ride the canonical ladder, TERM=dumb stays suppression at the chain's own
- * step 5, and the console keeps ONE add-on (ncurses' 'unknown'). The 043
- * degrade law: an unset/empty TERM is no longer a suppression signal — the
- * chain's ANSI fallback keeps colour, depth-limited.
+ * M-CONSOLE-04 (review console__a11y item 5) + [S-shell-09] + [PLATE row 11] —
+ * the colour verdict is the vendor sugar-colorprofile DetectionChain run ONCE
+ * and cached in Theme::detection(): NO_COLOR, CLICOLOR, CLICOLOR_FORCE and
+ * FORCE_COLOR ride the canonical ladder, TERM=dumb stays suppression at the
+ * chain's own step 5, and — since the vendor CP-10 floor adopted with this
+ * lane's sugarcraft refresh — an uninformative TERM name (unset, empty,
+ * 'unknown', or any unfamiliar family) answers the colorless rung from the
+ * ladder itself: the console keeps NO add-on. The run-gate stays a separate
+ * law (Theme::basicTerminal refuses only the NAMED-basic 'dumb'/'unknown'):
+ * a colorless-but-decorated stream still boots.
  *
  * PHX_TERMINAL overrides TERM for the whole detection (colour + run-gate arm)
  * and Theme::forceColor() pins chain step 1 — both are asserted here because
@@ -238,52 +241,68 @@ final class ThemeColorSuppressionTest extends TestCase
         self::assertSame('env:TERM=dumb', Theme::colorSuppressionReason());
     }
 
-    // ---- basic-TERM breadth → the 043 degrade split ---------------------
+    // ---- uninformative TERM → the vendor CP-10 colorless floor ----------
     //
-    // 'unknown' stays suppressed as the console's own add-on (the chain
-    // grades it ordinary-ansi). unset/empty FLIPPED under S-shell-09: they
-    // degrade to the chain's safe ANSI fallback — colour survives — instead
-    // of the old hand-rolled "assume basic" suppression. The run-gate
-    // (Theme::basicTerminal) keeps them out of the REFUSE set for the same
-    // reason: a 16-colour stream is not escape garbage.
+    // CP-10 (sugar-colorprofile-101) moved the ladder's step-14 default from
+    // ansi to ascii: an unfamiliar family no longer over-detects 16-color
+    // support. This retired BOTH console-era positions at once — the pre-043
+    // "assume basic" suppression AND the S-shell-09 "safe ANSI fallback keeps
+    // colour" degrade: the chain now answers colorless for unset/empty/'x'
+    // names, while the run-gate (Theme::basicTerminal, keyed on the NAMED
+    // basic terms) keeps them bootable — colorless-but-decorated is not
+    // escape garbage.
 
-    public function testUnsetTermDegradesInsteadOfSuppressing(): void
+    public function testUnsetTermFloorsColorlessButStaysBootable(): void
     {
         // setUp already cleared TERM — the hermetic unset arm.
-        self::assertFalse(
+        self::assertTrue(
             Theme::colorSuppressed(),
-            'TERM unset now resolves to the safe ANSI fallback (finding 043)'
+            'TERM unset rides the CP-10 colorless floor (source fallback:default)'
         );
-        self::assertFalse(Theme::basicTerminal(), 'unset TERM no longer refuses `phlix run`');
-        self::assertNotNull(Theme::midnight()->brandStyle()->getForeground(), 'degrade keeps colour');
+        self::assertSame('fallback:default', Theme::colorSuppressionReason());
+        self::assertFalse(Theme::basicTerminal(), 'unset TERM still does not refuse `phlix run`');
+        self::assertNull(Theme::midnight()->brandStyle()->getForeground(), 'the floor drops colour');
     }
 
-    public function testEmptyTermDegradesInsteadOfSuppressing(): void
+    public function testEmptyTermFloorsColorlessButStaysBootable(): void
     {
         $this->setEnv('TERM', '');
 
-        self::assertFalse(Theme::colorSuppressed(), 'TERM= rides the same ANSI degrade');
+        self::assertTrue(Theme::colorSuppressed(), 'TERM= rides the same colorless floor');
+        self::assertSame('fallback:default', Theme::colorSuppressionReason());
         self::assertFalse(Theme::basicTerminal());
     }
 
-    public function testUnknownTermSuppressesColour(): void
+    public function testUnknownTermSuppressesColourOnTheChainItself(): void
     {
         $this->setEnv('TERM', 'unknown');
 
         self::assertTrue(
             Theme::colorSuppressed(),
-            "ncurses' own fallback name is the console's chain add-on"
+            "ncurses' own fallback name is floored by the chain (the console add-on is retired)"
         );
         self::assertTrue(Theme::basicTerminal(), "'unknown' still cannot address a screen");
-        self::assertSame('env:TERM=unknown', Theme::colorSuppressionReason());
+        self::assertSame('fallback:default', Theme::colorSuppressionReason());
     }
 
     public function testOrdinaryTermsDoNotTriggerTheDumbArm(): void
     {
-        foreach (['xterm-256color', 'screen-256color', 'alacritty', 'dumb-ish'] as $term) {
+        // Only the CP-10 KNOWN families stay colour-bearing on their bare
+        // name; anything else rides the floor leg tested just above.
+        foreach (['xterm-256color', 'screen-256color', 'vt220'] as $term) {
             $this->setEnv('TERM', $term);
             self::assertFalse(Theme::colorSuppressed(), "TERM={$term} must keep colour");
             self::assertFalse(Theme::basicTerminal(), "TERM={$term} may address a screen");
+        }
+    }
+
+    public function testUnfamiliarTermNamesFloorColorlessWithoutRefusingTheRun(): void
+    {
+        foreach (['alacritty', 'dumb-ish'] as $term) {
+            $this->setEnv('TERM', $term);
+            self::assertTrue(Theme::colorSuppressed(), "TERM={$term} is outside the known families — colorless floor");
+            self::assertSame('fallback:default', Theme::colorSuppressionReason(), "TERM={$term} floors, it is not suppressed by a named leg");
+            self::assertFalse(Theme::basicTerminal(), "TERM={$term} may still address a screen (decorated output survives)");
         }
     }
 

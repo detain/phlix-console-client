@@ -21,6 +21,7 @@ use Phlix\Console\Msg\AdminBackupScheduleUpdatedMsg;
 use Phlix\Console\Msg\AdminBackupsLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\ShowToastMsg;
+use Phlix\Console\Ui\Bytes;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\ConfirmGate;
 use Phlix\Console\Ui\EmbeddedForm;
@@ -572,7 +573,7 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
             $rows[] = [
                 $backup->displayLabel(),
                 $backup->createdAt ?? '—',
-                self::humanBytes($backup->sizeBytes),
+                Bytes::human($backup->sizeBytes),
                 $backup->isS3 ? '✓' : '–',
             ];
         }
@@ -642,31 +643,6 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
         // to the body height less those chrome rows so the selected row is never
         // clipped.
         return max(1, Chrome::bodyHeight($this->rows) - 5);
-    }
-
-    /**
-     * Humanize a byte count to a KiB/MiB/GiB/… string (binary 1024 steps),
-     * rounded to one decimal above bytes. A non-positive count clamps to "0 B".
-     * (Mirrors the AdminDashboardScreen helper — a small local copy avoids a
-     * cross-screen dependency.)
-     */
-    private static function humanBytes(int $bytes): string
-    {
-        if ($bytes <= 0) {
-            return '0 B';
-        }
-
-        $units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
-        $size = (float) $bytes;
-        $unit = 0;
-        while ($size >= 1024.0 && $unit < count($units) - 1) {
-            $size /= 1024.0;
-            ++$unit;
-        }
-
-        return $unit === 0
-            ? $bytes . ' B'
-            : number_format($size, 1) . ' ' . $units[$unit];
     }
 
     private function selectedBackup(): ?Backup

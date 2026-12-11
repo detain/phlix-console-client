@@ -44,6 +44,7 @@ use Phlix\Console\Api\Dto\Trickplay;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\I18n\ExceptionSentences;
 use Phlix\Console\I18n\Lang;
+use Phlix\Shared\Http\Envelope;
 use Psr\Http\Message\ResponseInterface;
 use React\Promise\Deferred;
 use React\Promise\PromiseInterface;
@@ -1976,52 +1977,60 @@ final class ApiClient
             }
             $decoded = [];
         }
-        $data = $decoded;
+        $verdict = Envelope::classify($status, $decoded);
 
         if ($status >= 200 && $status < 300) {
-            // Centralised envelope handling: {success:false} is an error,
-            // {success:true,data:{...}} is unwrapped, bare objects pass through.
-            if (array_key_exists('success', $data)) {
-                if ($data['success'] === false) {
-                    $message = isset($data['message']) && is_string($data['message'])
-                        ? Sanitize::untrustedForDisplay($data['message'])
-                        : (isset($data['error']) && is_string($data['error'])
-                            ? Sanitize::untrustedForDisplay($data['error'])
-                            : Lang::t('api.request_failed'));
-                    throw new ApiError($message, $status, self::sanitizeDisplayLeaves($data));
-                }
-                if ($data['success'] === true && array_key_exists('data', $data)) {
-                    // [review console-api-012] The envelope's data member must
-                    // be the object/array payload the ': array' return type
-                    // promises. {"success":true,"data":"x"|null|42} is a server
-                    // contract break, not a payload: it fails closed with the
-                    // typed ApiError (like the JsonException arm's posture)
-                    // instead of escaping as a raw TypeError through every
-                    // consumer's instanceof cascade.
-                    if (!is_array($data['data'])) {
-                        throw new ApiError(
-                            Lang::t('errors.invalid_response'),
-                            $status,
-                            self::sanitizeDisplayLeaves($data),
-                        );
-                    }
+            // [S-api-18] The classification decision itself — which envelope
+            // category a decoded body lands in, which server-supplied string
+            // it nominates, and what payload to carry forward — is the shared
+            // kernel's: {@see \Phlix\Shared\Http\Envelope::classify()}, the
+            // parse twin of ErrorEnvelope. Everything below this line is pure
+            // CONSUMER policy the kernel deliberately leaves open (its
+            // docblock names the boundary): display sanitization, the curated
+            // fallback copies, and the typed-error taxonomy.
+            switch ($verdict['kind']) {
+                case Envelope::KIND_UNWRAP:
+                    return $verdict['payload'];
 
-                    return $data['data'];
-                }
+                case Envelope::KIND_INVALID_DATA:
+                    // [review console-api-012] The kernel reads
+                    // {success:true,data:<non-array>} as a server contract
+                    // break, not a payload: it fails closed with the typed
+                    // ApiError (like the JsonException arm's posture) instead
+                    // of escaping as a raw TypeError through every consumer's
+                    // instanceof cascade.
+                    throw new ApiError(
+                        Lang::t('errors.invalid_response'),
+                        $status,
+                        self::sanitizeDisplayLeaves($verdict['payload']),
+                    );
+
+                case Envelope::KIND_ERROR:
+                    $message = $verdict['message'] !== null
+                        ? Sanitize::untrustedForDisplay($verdict['message'])
+                        : Lang::t('api.request_failed');
+                    throw new ApiError($message, $status, self::sanitizeDisplayLeaves($verdict['payload']));
+
+                default:
+                    // Envelope::KIND_BARE: bare objects and arrays pass
+                    // through unchanged — a top-level JSON LIST keeps its
+                    // integer keys.
+                    return $verdict['payload'];
             }
-
-            return $data;
         }
 
-        $message = isset($data['error']) && is_string($data['error'])
-            ? Sanitize::untrustedForDisplay($data['error'])
+        // Non-2xx is always an ERROR verdict in the kernel's table, with the
+        // `error` member as the sole nomination; the status-band fallback
+        // copy and the 401/429 specializations below are consumer taxonomy.
+        $message = $verdict['message'] !== null
+            ? Sanitize::untrustedForDisplay($verdict['message'])
             : Lang::t('api.request_failed_status', ['status' => $status]);
 
         if ($status === 401) {
-            throw new AuthError($message, 401, self::sanitizeDisplayLeaves($data));
+            throw new AuthError($message, 401, self::sanitizeDisplayLeaves($decoded));
         }
 
-        $body = self::sanitizeDisplayLeaves($data);
+        $body = self::sanitizeDisplayLeaves($decoded);
         if ($status === self::RATE_LIMITED) {
             // [finding console-api-008] The transport already retried once on
             // the server's Retry-After hint; a 429 that still reaches here is

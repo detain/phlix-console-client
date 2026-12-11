@@ -131,7 +131,7 @@ final class PosterGraphicsStreamTest extends TestCase
         $red = new Color(200, 30, 30);
 
         self::assertNotEmpty($palette, 'no palette entry at all');
-        $nearestToRed = $palette[(new NearestColor(ColorDistance::Euclidean))->closest($red, $palette)];
+        $nearestToRed = $palette[(NearestColor::forMetric(ColorDistance::Euclidean))->closest($red, $palette)];
 
         // Norm equivalence in R^3: ||x||_1 <= sqrt(3) * ||x||_2, so an
         // Euclidean bound of 40/sqrt(3) ⇒ the former L1-sum bound of 40 —

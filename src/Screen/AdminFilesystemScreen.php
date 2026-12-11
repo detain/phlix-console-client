@@ -14,6 +14,7 @@ use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\AdminFilesystemFailedMsg;
 use Phlix\Console\Msg\AdminFilesystemLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
+use Phlix\Console\Ui\Bytes;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\Table;
 use SugarCraft\Core\Cmd;
@@ -301,7 +302,7 @@ final class AdminFilesystemScreen implements Breadcrumbed, Themed
                 $name .= '/';
                 $name = $accent->render($name);
             } else {
-                $name .= '  ' . $this->formatSize($entry['size']);
+                $name .= '  ' . Bytes::human($entry['size']);
             }
 
             $line = $prefix . Width::truncate($name, $this->cols - 6);
@@ -313,25 +314,6 @@ final class AdminFilesystemScreen implements Breadcrumbed, Themed
         }
 
         return "\n" . implode("\n", $out);
-    }
-
-    private function formatSize(int $bytes): string
-    {
-        if ($bytes <= 0) {
-            return '0 B';
-        }
-
-        $units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
-        $size = (float) $bytes;
-        $unit = 0;
-        while ($size >= 1024.0 && $unit < count($units) - 1) {
-            $size /= 1024.0;
-            ++$unit;
-        }
-
-        return $unit === 0
-            ? $bytes . ' B'
-            : number_format($size, 1) . ' ' . $units[$unit];
     }
 
     // ---- immutable copies (clone-mutate) -------------------------------

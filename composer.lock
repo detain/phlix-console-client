@@ -4,20 +4,20 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "06724bbe5e50da45aff20152a2010a08",
+    "content-hash": "b460af7ef55a7c05b423b1aef69d05e1",
     "packages": [
         {
             "name": "detain/phlix-shared",
-            "version": "v0.59.0",
+            "version": "v0.60.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/detain/phlix-shared.git",
-                "reference": "6b43adb3ab3472e21c1edabf08ac1e1da6d5999b"
+                "reference": "c61cdd1d905c171dc9e107fa2996b90fa5b53b5d"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/detain/phlix-shared/zipball/6b43adb3ab3472e21c1edabf08ac1e1da6d5999b",
-                "reference": "6b43adb3ab3472e21c1edabf08ac1e1da6d5999b",
+                "url": "https://api.github.com/repos/detain/phlix-shared/zipball/c61cdd1d905c171dc9e107fa2996b90fa5b53b5d",
+                "reference": "c61cdd1d905c171dc9e107fa2996b90fa5b53b5d",
                 "shasum": ""
             },
             "require": {
@@ -37,6 +37,7 @@
             "suggest": {
                 "ext-curl": "Required only for the bundled blocking Arr\\Transport\\CurlArrTransport (CLI/test use). Event-loop (Workerman/Webman) consumers should inject an async ArrTransportInterface instead and do not need ext-curl.",
                 "ext-pdo": "The Database\\ transaction-mutex machine throws PDOException for catch-shape parity with the estate connections it was extracted from; the class itself performs no I/O, so the extension is only needed by consumers catching its refusals with the MySQL layer.",
+                "ext-sodium": "Required by Security\\Ed25519Pem to expand an RFC 8410 PKCS#8 Ed25519 seed into its 64-byte libsodium secret key (the native ED25519 PRIVATE KEY dialect and extractSeedFromPkcs8() work without it), and by Security\\SodiumTokenCipher to construct or derive a cipher at all — an extension-less runtime gets a named RuntimeException from the guarded seams and an honest null from fromConfig() (once-per-worker PLAINTEXT-degrade warning), never a fatal undefined-function error.",
                 "workerman/http-client": "Event-loop (Workerman/Webman) consumers should inject a workerman/http-client-backed Arr\\Transport\\ArrTransportInterface so *arr API calls do not block the worker; the bundled CurlArrTransport is blocking and for CLI/test only."
             },
             "type": "library",
@@ -52,9 +53,9 @@
             "description": "Shared interfaces, DTOs, event names, and protocol types used by both phlix-server and phlix-hub. Composer-installable, PHP 8.3+, zero I/O by charter — bundled I/O is confined to the Arr/ namespace: the blocking CurlArrTransport default (CLI/test posture) and TrashGuidesProvider's own blocking stream fetches (no transport seam there); event-loop consumers should inject an async ArrTransportInterface unless their runtime hooks curl (phlix-hub's S425 position).",
             "support": {
                 "issues": "https://github.com/detain/phlix-shared/issues",
-                "source": "https://github.com/detain/phlix-shared/tree/v0.59.0"
+                "source": "https://github.com/detain/phlix-shared/tree/v0.60.0"
             },
-            "time": "2026-11-20T17:53:48+00:00"
+            "time": "2026-12-11T00:08:02+00:00"
         },
         {
             "name": "dflydev/dot-access-data",
@@ -1602,20 +1603,22 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/sugarcraft/sugar-ansi-parser.git",
-                "reference": "e71821d462b32c22ea7ca5d392cbfd3a14708594"
+                "reference": "ab0bdd116ec6d1ae31e8c026626796dc7868ccf5"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/sugarcraft/sugar-ansi-parser/zipball/e71821d462b32c22ea7ca5d392cbfd3a14708594",
-                "reference": "e71821d462b32c22ea7ca5d392cbfd3a14708594",
+                "url": "https://api.github.com/repos/sugarcraft/sugar-ansi-parser/zipball/ab0bdd116ec6d1ae31e8c026626796dc7868ccf5",
+                "reference": "ab0bdd116ec6d1ae31e8c026626796dc7868ccf5",
                 "shasum": ""
             },
             "require": {
-                "ext-mbstring": "*",
                 "php": "^8.3"
             },
             "require-dev": {
                 "phpunit/phpunit": "^10.5"
+            },
+            "suggest": {
+                "ext-mbstring": "Required by the Parser's $replaceMalformed = true UTF-8 replacement mode (mb_check_encoding rune validation); the constructor fails loud when the mode is requested without it, and default parsing never touches the extension."
             },
             "default-branch": true,
             "type": "library",
@@ -1652,7 +1655,7 @@
                 "issues": "https://github.com/sugarcraft/sugar-ansi-parser/issues",
                 "source": "https://github.com/sugarcraft/sugar-ansi-parser"
             },
-            "time": "2026-11-03T22:44:30+00:00"
+            "time": "2026-11-18T22:10:17+00:00"
         },
         {
             "name": "sugarcraft/sugar-async",
@@ -1774,29 +1777,35 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/sugarcraft/sugar-colorprofile.git",
-                "reference": "9626e68010040c11aca1a9e751596a8679ae7aab"
+                "reference": "ebee74303a03a52ed89e77bc275d737068d34eed"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/sugarcraft/sugar-colorprofile/zipball/9626e68010040c11aca1a9e751596a8679ae7aab",
-                "reference": "9626e68010040c11aca1a9e751596a8679ae7aab",
+                "url": "https://api.github.com/repos/sugarcraft/sugar-colorprofile/zipball/ebee74303a03a52ed89e77bc275d737068d34eed",
+                "reference": "ebee74303a03a52ed89e77bc275d737068d34eed",
                 "shasum": ""
             },
             "require": {
+                "ext-mbstring": "*",
                 "php": "^8.3",
                 "react/child-process": "^0.6",
-                "react/event-loop": "^0.5 || ^1.2",
+                "react/event-loop": "^1.2",
                 "react/promise": "^3.3",
                 "sugarcraft/sugar-core": "dev-master"
             },
             "require-dev": {
+                "brianium/paratest": "~7.4.9",
                 "phpstan/phpstan": "^2.1",
                 "phpstan/phpstan-phpunit": "^2.0",
-                "phpunit/phpunit": "^10.5"
+                "phpunit/phpunit": "^10.5",
+                "sugarcraft/sugar-testing": "dev-master"
             },
             "default-branch": true,
             "type": "library",
             "autoload": {
+                "files": [
+                    "src/Profile.php"
+                ],
                 "psr-4": {
                     "SugarCraft\\ColorProfile\\": "src/"
                 }
@@ -1812,7 +1821,7 @@
                     "role": "Maintainer"
                 }
             ],
-            "description": "PHP port of charmbracelet/colorprofile — magical terminal color profile detection and color degradation (TrueColor → ANSI256 → ANSI → ASCII).",
+            "description": "Terminal color profile detection and color degradation (TrueColor → ANSI256 → ANSI → ASCII), inspired by charmbracelet/colorprofile.",
             "homepage": "https://github.com/sugarcraft/sugar-colorprofile",
             "keywords": [
                 "ansi",
@@ -1829,7 +1838,7 @@
                 "issues": "https://github.com/sugarcraft/sugar-colorprofile/issues",
                 "source": "https://github.com/sugarcraft/sugar-colorprofile"
             },
-            "time": "2026-11-03T19:12:42+00:00"
+            "time": "2026-11-21T21:33:23+00:00"
         },
         {
             "name": "sugarcraft/sugar-constraints",
@@ -1892,12 +1901,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/sugarcraft/sugar-core.git",
-                "reference": "49d118ef54c02159201b32cc82094f04a349db96"
+                "reference": "743716bf50c6a515115c4ed4dd57ee3f006093b4"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/sugarcraft/sugar-core/zipball/49d118ef54c02159201b32cc82094f04a349db96",
-                "reference": "49d118ef54c02159201b32cc82094f04a349db96",
+                "url": "https://api.github.com/repos/sugarcraft/sugar-core/zipball/743716bf50c6a515115c4ed4dd57ee3f006093b4",
+                "reference": "743716bf50c6a515115c4ed4dd57ee3f006093b4",
                 "shasum": ""
             },
             "require": {
@@ -1906,12 +1915,19 @@
                 "php": "^8.3",
                 "react/event-loop": "^1.6",
                 "react/promise": "^3.3",
+                "sugarcraft/sugar-ansi-parser": "dev-master",
                 "sugarcraft/sugar-pty": "dev-master"
             },
             "require-dev": {
+                "brianium/paratest": "~7.4.9",
                 "phpstan/phpstan": "^2.1",
                 "phpstan/phpstan-phpunit": "^2.0",
                 "phpunit/phpunit": "^10.5"
+            },
+            "suggest": {
+                "ext-ffi": "Required on Windows for raw TTY support (the sugar-pty termios backend).",
+                "ext-pcntl": "Graceful signal handling on POSIX: SIGINT/SIGTERM/SIGHUP routed through the program's stop path, SIGWINCH resize callbacks, and Ctrl-Z suspend/resume. Without it these degrade silently (native Windows never has it); see README, Signals, raw TTY and terminal degradation.",
+                "sugarcraft/sugar-colorprofile": "Single color-detection ladder; Util\\ColorProfile::detect() delegates to it when installed (CP-22). Not required: it depends on sugar-core."
             },
             "default-branch": true,
             "type": "library",
@@ -1931,7 +1947,7 @@
                     "role": "Maintainer"
                 }
             ],
-            "description": "PHP port of charmbracelet/bubbletea — Elm-architecture TUI runtime.",
+            "description": "MVC-style Model–Update–View TUI runtime for PHP 8.3+ (formerly sugarcraft/candy-core).",
             "homepage": "https://github.com/sugarcraft/sugar-core",
             "keywords": [
                 "ansi",
@@ -1951,7 +1967,7 @@
                 "issues": "https://github.com/sugarcraft/sugar-core/issues",
                 "source": "https://github.com/sugarcraft/sugar-core"
             },
-            "time": "2026-11-05T00:46:19+00:00"
+            "time": "2026-11-22T15:14:34+00:00"
         },
         {
             "name": "sugarcraft/sugar-focus",

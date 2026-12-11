@@ -257,40 +257,36 @@ final readonly class Theme
     /**
      * Whether every styled surface here renders COLOR-FREE: the vendor chain
      * answered `none` (NO_COLOR present, CLICOLOR=0, TERM=dumb, forced-off
-     * FORCE_COLOR) or `ascii` (no colour vocabulary at all), or the console
-     * add-on fires — ncurses' fallback name `TERM=unknown`, which the chain
-     * grades as ordinary-ansi but this client has always treated as basic.
+     * FORCE_COLOR) or `ascii` (no colour vocabulary at all).
+     *
+     * [PLATE row 11 / vendor CP-10, measured rotation]: the console's old
+     * `TERM=unknown` add-on is discharged — the vendor ladder itself now
+     * floors ANY uninformative TERM name (unset, empty, 'unknown', and every
+     * unfamiliar family) onto the colorless rung, so the add-on's whole domain
+     * is the chain's own answer. sugar-colorprofile is the fleet colour SSOT
+     * (CP-22); re-forking its verdict here was always the thing being retired.
      *
      * Suppression is colour-only by law: bold, faint and reverse attributes
      * survive (the class docblock; pinned by ThemeColorSuppressionTest).
      */
     public static function colorSuppressed(): bool
     {
-        $chain = self::detection();
+        $level = self::detection()->level();
 
-        if ($chain->level() === DetectionChain::LEVEL_NONE || $chain->level() === DetectionChain::LEVEL_ASCII) {
-            return true;
-        }
-
-        return strtolower($chain->term()) === 'unknown';
+        return $level === DetectionChain::LEVEL_NONE || $level === DetectionChain::LEVEL_ASCII;
     }
 
     /**
      * Machine-readable reason for the current {@see colorSuppressed()}
      * verdict — the chain's own source string ('env:NO_COLOR',
-     * 'env:TERM=dumb', 'env:CLICOLOR=0', 'env:FORCE_COLOR', ...) or the
-     * console add-on's 'env:TERM=unknown'. Doctor's colour line renders it;
-     * meaningful only while suppressed.
+     * 'env:TERM=dumb', 'env:CLICOLOR=0', 'env:FORCE_COLOR', ...). Since the
+     * vendor CP-10 floor the level alone no longer distinguishes an explicit
+     * suppression leg from the colorless default; the SOURCE does
+     * ('fallback:default' names the floor). Meaningful only while suppressed.
      */
     public static function colorSuppressionReason(): string
     {
-        $chain = self::detection();
-
-        if ($chain->level() === DetectionChain::LEVEL_NONE || $chain->level() === DetectionChain::LEVEL_ASCII) {
-            return $chain->source();
-        }
-
-        return 'env:TERM=unknown';
+        return self::detection()->source();
     }
 
     /**

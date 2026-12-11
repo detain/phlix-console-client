@@ -285,6 +285,15 @@ use RuntimeException;
  * Backup/Users pair idle:ad3349890c3a left the census entirely (a disappearance
  * by deletion, not a partial peel — the 18b law it served is discharged). Re-
  * pinned from this tree's measured walker red, never hand-edited.
+ *
+ * S-admin-20 PLATE row 11 iecBytes delegation (measured rotation, this lane):
+ * the humanBytes:c7e662758ab8 x3 family (AdminDashboard/AdminBackup/
+ * AdminLiveTv) folded onto Bytes::human, which now delegates to sugar-core
+ * Format::iecBytes; the private copies were deleted outright, so the family
+ * left the census entirely (a disappearance by deletion, not a partial peel —
+ * the consolidation law it served is discharged, pinned by the extinction arm
+ * of tests/Screen/AdminByteFormatterParityTest.php). Re-pinned from this
+ * tree's measured walker red, never hand-edited.
  */
 final class ScreenConcernSingleSourceTest extends TestCase
 {
@@ -352,7 +361,6 @@ final class ScreenConcernSingleSourceTest extends TestCase
         'handleKey:e784ac115b0d' => 2,
         'hasHero:1152db42ad5e' => 2,
         'heroPlaceholder:24a38261873b' => 2,
-        'humanBytes:c7e662758ab8' => 3,
         'idle:bb3eb9d21a13' => 2,
         'init:165595781cec' => 5,
         'init:604dc9070fd5' => 2,

@@ -15,6 +15,7 @@ use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\AdminDashboardFailedMsg;
 use Phlix\Console\Msg\AdminDashboardLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
+use Phlix\Console\Ui\Bytes;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\Panel;
 use SugarCraft\Core\Cmd;
@@ -177,12 +178,12 @@ final class AdminDashboardScreen implements Breadcrumbed, Themed
         }
         $storage = $dashboard->storage;
         $lines = [
-            Lang::t('admin.dashboard.storage_movies') . self::humanBytes($storage->movieBytes),
-            Lang::t('admin.dashboard.storage_series') . self::humanBytes($storage->seriesBytes),
-            Lang::t('admin.dashboard.storage_music') . self::humanBytes($storage->musicBytes),
-            Lang::t('admin.dashboard.storage_photos') . self::humanBytes($storage->photoBytes),
-            Lang::t('admin.dashboard.storage_transcode_cache') . self::humanBytes($storage->transcodeCacheBytes),
-            Lang::t('admin.dashboard.storage_total') . self::humanBytes($storage->totalBytes()),
+            Lang::t('admin.dashboard.storage_movies') . Bytes::human($storage->movieBytes),
+            Lang::t('admin.dashboard.storage_series') . Bytes::human($storage->seriesBytes),
+            Lang::t('admin.dashboard.storage_music') . Bytes::human($storage->musicBytes),
+            Lang::t('admin.dashboard.storage_photos') . Bytes::human($storage->photoBytes),
+            Lang::t('admin.dashboard.storage_transcode_cache') . Bytes::human($storage->transcodeCacheBytes),
+            Lang::t('admin.dashboard.storage_total') . Bytes::human($storage->totalBytes()),
         ];
 
         return Panel::titled(Lang::t('admin.dashboard.panel_storage'), $lines);
@@ -237,29 +238,6 @@ final class AdminDashboardScreen implements Breadcrumbed, Themed
         }
 
         return Panel::titled(Lang::t('admin.dashboard.panel_recent_activity'), $lines);
-    }
-
-    /**
-     * Humanize a byte count to a KiB/MiB/GiB/… string (binary 1024 steps),
-     * rounded to one decimal above bytes. A negative count clamps to "0 B".
-     */
-    private static function humanBytes(int $bytes): string
-    {
-        if ($bytes <= 0) {
-            return '0 B';
-        }
-
-        $units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
-        $size = (float) $bytes;
-        $unit = 0;
-        while ($size >= 1024.0 && $unit < count($units) - 1) {
-            $size /= 1024.0;
-            ++$unit;
-        }
-
-        return $unit === 0
-            ? $bytes . ' B'
-            : number_format($size, 1) . ' ' . $units[$unit];
     }
 
     // ---- immutable copies (clone-mutate) -------------------------------
