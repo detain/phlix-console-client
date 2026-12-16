@@ -72,7 +72,7 @@ final class PhotoAlbumScreen implements Breadcrumbed, Themed
 
         $this->grid = GridSweep::newGrid()
             ->withViewport(GridSweep::fitCols($cols), GridSweep::fitRows($rows))
-            ->reset(count($album->photos))
+            ->withReset(count($album->photos))
             ->withItems($cards);
         $this->sweep = GridSweep::start();
     }

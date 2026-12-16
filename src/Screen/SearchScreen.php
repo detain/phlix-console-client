@@ -537,7 +537,7 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
         // One builder for both legs [phlix-console-once-029]: text plus the
         // composed bar's sort/order/genres and the two chips' types/match.
         $next->query = $next->buildQuery();
-        $next->grid = $this->grid->reset(0);
+        $next->grid = $this->grid->withReset(0);
         $next->loaded = false;
         $next->loading = true;
         $next->error = null;
@@ -606,7 +606,7 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
         }
 
         $cards = $this->cards($range->items);
-        $grid = $this->loaded ? $this->grid->withTotal($range->total) : $this->grid->reset($range->total);
+        $grid = $this->loaded ? $this->grid->withTotal($range->total) : $this->grid->withReset($range->total);
         $grid = $grid->withItems($cards);
 
         $next = clone $this;

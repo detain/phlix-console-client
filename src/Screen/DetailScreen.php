@@ -1773,7 +1773,7 @@ final class DetailScreen implements Breadcrumbed, Themed
             return [$this, null]; // a result for a different stacked DetailScreen
         }
 
-        $grid = $this->childLoaded ? $this->childGrid->withTotal($range->total) : $this->childGrid->reset($range->total);
+        $grid = $this->childLoaded ? $this->childGrid->withTotal($range->total) : $this->childGrid->withReset($range->total);
         $grid = $grid->withItems($this->childCards($range->items));
 
         $next = clone $this;

@@ -87,7 +87,7 @@ final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
     ) {
         $this->grid = GridSweep::newGrid()
             ->withViewport(GridSweep::fitCols($cols), GridSweep::fitRows($rows))
-            ->reset(max(0, $total));
+            ->withReset(max(0, $total));
         $this->sweep = GridSweep::start()->withFreshWindow($this->grid);
     }
 

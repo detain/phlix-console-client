@@ -88,7 +88,7 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
     ) {
         $this->grid = GridSweep::newGrid()
             ->withViewport(GridSweep::fitCols($cols), GridSweep::fitRows($rows))
-            ->reset(0);
+            ->withReset(0);
         $this->sweep = GridSweep::start()->withFreshWindow($this->grid);
     }
 
@@ -373,7 +373,7 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
 
         $count = $range->total > 0 ? $range->total : count($next->albums);
 
-        $grid = $this->loaded ? $this->grid->withTotal($count) : $this->grid->reset($count);
+        $grid = $this->loaded ? $this->grid->withTotal($count) : $this->grid->withReset($count);
         $next->grid = $grid->withItems($cards);
 
         // The grid cursor owns the highlight: withTotal keeps (and clamps) it,

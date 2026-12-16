@@ -115,8 +115,8 @@ final class CommandPalette
         $next = clone $this;
         $next->winWidth = $w;
         $next->winHeight = $h;
-        // setWindowWidth/Height return clones that keep the filter/cursor/items.
-        $next->quickPick = $this->quickPick->setWindowWidth($w)->setWindowHeight($h);
+        // withWindowWidth/Height return clones that keep the filter/cursor/items.
+        $next->quickPick = $this->quickPick->withWindowWidth($w)->withWindowHeight($h);
 
         return $next;
     }
@@ -171,13 +171,13 @@ final class CommandPalette
     private static function buildQuickPick(array $actions, int $winWidth, int $winHeight): QuickPick
     {
         return QuickPick::new(self::items($actions))
-            ->setRanker(new SmithWatermanMatcher())
-            ->setPrompt('› ')
-            ->setMatchStyle("\e[1m") // bold the fuzzy-matched runes (ANSI-safe now)
-            ->setItemFormatter(static fn (string $value, bool $selected): string => ($selected ? '▶ ' : '  ') . $value)
-            ->setWindowWidth($winWidth)
-            ->setWindowHeight($winHeight)
-            ->setOffset(0, 0)
+            ->withRanker(new SmithWatermanMatcher())
+            ->withPrompt('› ')
+            ->withMatchStyle("\e[1m") // bold the fuzzy-matched runes (ANSI-safe now)
+            ->withItemFormatter(static fn (string $value, bool $selected): string => ($selected ? '▶ ' : '  ') . $value)
+            ->withWindowWidth($winWidth)
+            ->withWindowHeight($winHeight)
+            ->withOffset(0, 0)
             ->show();
     }
 

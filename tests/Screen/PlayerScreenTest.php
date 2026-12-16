@@ -77,8 +77,17 @@ final class PlayerScreenTest extends TestCase
         ]);
     }
 
-    /** @return list<RgbFrame> small RGB frames; content is irrelevant to these tests */
-    private function frames(int $count = 60): array
+    /**
+     * @return list<RgbFrame> small RGB frames; content is irrelevant to these tests
+     *
+     * The default list covers the WHOLE clip the harness declares (2400 frames
+     * @ 24fps = 100s, plus the final index the walk pulls to land ON frame
+     * 2400). Since sugar-video SV-H4/013 a seek records the LANDED walk truth,
+     * not the requested index: a double shorter than the declared clip would
+     * make every deep seek stall at the fake's last frame (59/24 = 2.458s) and
+     * the goldens would measure the double's capacity, not the player.
+     */
+    private function frames(int $count = 2401): array
     {
         $frames = [];
         for ($i = 0; $i < $count; $i++) {
@@ -1820,8 +1829,18 @@ final class PlayerScreenTest extends TestCase
 
     public function testUpNextCancelsWhenScrubbedBack(): void
     {
-        $first = $this->readyEpisode('ep1', frameCount: 0);
-        [$ended] = $first->update(new VideoTickMsg());
+        // One frame, not zero: an EMPTY double can never clear `ended` by a
+        // seek since SV-H4/013 (a seek that lands no frame keeps the ended
+        // row), and clearing ended on scrub-back is exactly what this law
+        // pins. The tick pump is wall-clock-gated (1/fps per pull), so drive
+        // real elapsed time until the double runs out.
+        $cur = $this->readyEpisode('ep1', frameCount: 1);
+        for ($i = 0; $i < 5 && !($cur->player()?->ended ?? false); $i++) {
+            usleep(60_000);
+            [$cur] = $cur->update(new VideoTickMsg());
+        }
+        $ended = $cur;
+        self::assertTrue($ended->player()?->ended ?? false, 'the one-frame stream ends the player');
         self::assertSame(8, $ended->upNextCountdown());
 
         // ← seeks back, clearing the ended state.

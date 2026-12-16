@@ -30,7 +30,7 @@ final class GridSweepTest extends TestCase
         // 80x40 chars: columns = intdiv(80+2, 14+2) = 5, visibleRows =
         // intdiv(40+1, 9+2+1) = 3 — the protocol always views the grid through
         // fitCols/fitRows-shaped char measurements, never raw card counts.
-        return GridSweep::newGrid()->withViewport($termCols, $termRows)->reset($total);
+        return GridSweep::newGrid()->withViewport($termCols, $termRows)->withReset($total);
     }
 
     public function testGeometryConstantsAreTheSingleSource(): void

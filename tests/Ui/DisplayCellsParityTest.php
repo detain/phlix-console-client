@@ -203,14 +203,19 @@ final class DisplayCellsParityTest extends TestCase
         $constructor = (new ReflectionMethod(GalleryRail::class, '__construct'))
             ->getParameters();
 
+        // sugar-gallery-036: the stored-geometry carrier ({railWidth,cardWidth,
+        // spacing} layout tuple) joined the carousel's own layout vocabulary —
+        // re-derived from vendor/Rail.php at the dep-wave 41709c0 pin. This is
+        // poster-carousel plumbing, NOT a letter-shaped API: the shell-055
+        // question is re-opened here and answered "stay".
         self::assertSame(
-            ['title', 'cards', 'cursor', 'scroll'],
+            ['title', 'cards', 'cursor', 'scroll', 'geometry'],
             array_map(static fn (ReflectionParameter $p): string => $p->getName(), $constructor),
             'vendor Rail must stay the poster carousel — a letter-shaped API here means re-open shell-055',
         );
 
         self::assertSame(
-            ['railWidth', 'focused', 'cardWidth', 'posterHeight', 'spacing'],
+            ['railWidth', 'focused', 'cardWidth', 'posterHeight', 'spacing', 'zones'],
             array_map(
                 static fn (ReflectionParameter $p): string => $p->getName(),
                 (new ReflectionMethod(GalleryRail::class, 'render'))->getParameters(),

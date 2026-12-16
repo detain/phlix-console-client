@@ -417,7 +417,7 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
         $next = clone $this;
         $next->filterBar = $bar;
         $next->query = $this->buildQuery($bar);
-        $next->grid = $this->grid->reset(0);
+        $next->grid = $this->grid->withReset(0);
         $next->loaded = false;
         $next->loading = true;
         $next->letterIndex = null;
@@ -446,7 +446,7 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
     {
         $this->media->invalidate();
         $next = clone $this;
-        $next->grid = $this->grid->reset(0);
+        $next->grid = $this->grid->withReset(0);
         $next->loaded = false;
         $next->loading = true;
         // [review console__enduser CONSOLIDATED M18] a retry must be able to
@@ -532,7 +532,7 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
         }
 
         $cards = $this->cards($range->items);
-        $grid = $this->loaded ? $this->grid->withTotal($range->total) : $this->grid->reset($range->total);
+        $grid = $this->loaded ? $this->grid->withTotal($range->total) : $this->grid->withReset($range->total);
         $grid = $grid->withItems($cards);
 
         $next = clone $this;

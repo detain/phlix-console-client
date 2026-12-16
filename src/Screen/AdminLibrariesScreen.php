@@ -890,11 +890,14 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
         }
 
         // Update mode
-        if ($this->formLibrary === null) {
+        $library = $this->formLibrary;
+        if ($library === null) {
             return [$this->closeForm(), Cmd::send(ShowToastMsg::error(Lang::t('admin.libraries.err_no_update')))];
         }
 
-        return [$this->closeForm(), $this->actionCmd(fn (): PromiseInterface => $this->admin->updateLibrary($this->formLibrary->id, [
+        // The id rides a by-value capture: formLibrary is a mutable property the
+        // deferred closure could otherwise re-read torn (or absent) at run time.
+        return [$this->closeForm(), $this->actionCmd(fn (): PromiseInterface => $this->admin->updateLibrary($library->id, [
             'name' => $name,
             'type' => $type,
             'paths' => [$path],
