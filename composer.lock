@@ -237,16 +237,16 @@
         },
         {
             "name": "league/commonmark",
-            "version": "2.10.7",
+            "version": "2.10.13",
             "source": {
                 "type": "git",
                 "url": "https://github.com/thephpleague/commonmark.git",
-                "reference": "8eb53e906fd60c67038d22f1f1cab420ed58b8be"
+                "reference": "3c3d4c57b257654f0d582cc06585717b8bd1dd99"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/thephpleague/commonmark/zipball/8eb53e906fd60c67038d22f1f1cab420ed58b8be",
-                "reference": "8eb53e906fd60c67038d22f1f1cab420ed58b8be",
+                "url": "https://api.github.com/repos/thephpleague/commonmark/zipball/3c3d4c57b257654f0d582cc06585717b8bd1dd99",
+                "reference": "3c3d4c57b257654f0d582cc06585717b8bd1dd99",
                 "shasum": ""
             },
             "require": {
@@ -334,13 +334,9 @@
                 {
                     "url": "https://github.com/colinodell",
                     "type": "github"
-                },
-                {
-                    "url": "https://tidelift.com/funding/github/packagist/league/commonmark",
-                    "type": "tidelift"
                 }
             ],
-            "time": "2026-10-31T13:35:37+00:00"
+            "time": "2026-12-16T03:04:03+00:00"
         },
         {
             "name": "league/config",
@@ -1541,28 +1537,36 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/sugarcraft/sugar-animation.git",
-                "reference": "7ffadc87bf189efaca43d0371944cfdffeed0eab"
+                "reference": "1871fe1e2b5c34aa6bea51fa8dbb1d0756832fc2"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/sugarcraft/sugar-animation/zipball/7ffadc87bf189efaca43d0371944cfdffeed0eab",
-                "reference": "7ffadc87bf189efaca43d0371944cfdffeed0eab",
+                "url": "https://api.github.com/repos/sugarcraft/sugar-animation/zipball/1871fe1e2b5c34aa6bea51fa8dbb1d0756832fc2",
+                "reference": "1871fe1e2b5c34aa6bea51fa8dbb1d0756832fc2",
                 "shasum": ""
             },
             "require": {
                 "php": "^8.3",
-                "sugarcraft/sugar-core": "dev-master",
-                "sugarcraft/sugar-pty": "dev-master"
+                "sugarcraft/sugar-colorprofile": "dev-master",
+                "sugarcraft/sugar-core": "dev-master"
             },
             "require-dev": {
-                "phpunit/phpunit": "^10.0",
+                "phpunit/phpunit": "^10.5",
+                "sugarcraft/sugar-pty": "dev-master",
                 "sugarcraft/sugar-testing": "dev-master"
             },
             "suggest": {
-                "ext-gd": "Required to decode GIF animations (Player/Decoder); ANSI art playback needs neither."
+                "ext-gd": "Required to decode GIFs (Decoder). The .ansi art playback side (AnsiArt/ArtLibrary/ArtLoop) and Player do not need it."
             },
             "default-branch": true,
             "type": "library",
+            "extra": {
+                "sugarcraft": {
+                    "deferred-wiring": {
+                        "sugarcraft/sugar-colorprofile": "P1-10a: ColorProfile::detect() delegates to sugarcraft/sugar-colorprofile's DetectionChain when that package is installed, behind a class_exists guard, so src/ never names its namespace. The require is what makes the chain answer colour; without it the call falls back to Ascii (no colour, text kept)."
+                    }
+                }
+            },
             "autoload": {
                 "psr-4": {
                     "SugarCraft\\Animation\\": "src/"
@@ -1595,7 +1599,7 @@
                 "issues": "https://github.com/sugarcraft/sugar-animation/issues",
                 "source": "https://github.com/sugarcraft/sugar-animation"
             },
-            "time": "2026-10-20T17:00:02+00:00"
+            "time": "2026-12-16T02:16:24+00:00"
         },
         {
             "name": "sugarcraft/sugar-ansi-parser",
@@ -1603,12 +1607,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/sugarcraft/sugar-ansi-parser.git",
-                "reference": "ab0bdd116ec6d1ae31e8c026626796dc7868ccf5"
+                "reference": "a021063d755b517248049a504de4ab7c5a1e14fb"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/sugarcraft/sugar-ansi-parser/zipball/ab0bdd116ec6d1ae31e8c026626796dc7868ccf5",
-                "reference": "ab0bdd116ec6d1ae31e8c026626796dc7868ccf5",
+                "url": "https://api.github.com/repos/sugarcraft/sugar-ansi-parser/zipball/a021063d755b517248049a504de4ab7c5a1e14fb",
+                "reference": "a021063d755b517248049a504de4ab7c5a1e14fb",
                 "shasum": ""
             },
             "require": {
@@ -1655,7 +1659,7 @@
                 "issues": "https://github.com/sugarcraft/sugar-ansi-parser/issues",
                 "source": "https://github.com/sugarcraft/sugar-ansi-parser"
             },
-            "time": "2026-11-18T22:10:17+00:00"
+            "time": "2026-12-16T00:08:56+00:00"
         },
         {
             "name": "sugarcraft/sugar-async",
@@ -1663,12 +1667,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/sugarcraft/sugar-async.git",
-                "reference": "d2741d182e5380780f552b90d9c05e4035f8c69c"
+                "reference": "be14d0f9d9f9eede5bb560f05a94f3dd889d1cff"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/sugarcraft/sugar-async/zipball/d2741d182e5380780f552b90d9c05e4035f8c69c",
-                "reference": "d2741d182e5380780f552b90d9c05e4035f8c69c",
+                "url": "https://api.github.com/repos/sugarcraft/sugar-async/zipball/be14d0f9d9f9eede5bb560f05a94f3dd889d1cff",
+                "reference": "be14d0f9d9f9eede5bb560f05a94f3dd889d1cff",
                 "shasum": ""
             },
             "require": {
@@ -1678,8 +1682,13 @@
                 "sugarcraft/sugar-core": "dev-master"
             },
             "require-dev": {
+                "brianium/paratest": "~7.4.9",
                 "phpunit/phpunit": "^10.5",
                 "sugarcraft/sugar-testing": "dev-master"
+            },
+            "suggest": {
+                "ext-pcntl": "Delivers SIGINT so a loop-driving program can map Ctrl-C onto CancellationSource::cancel() as ordinary teardown instead of a stack trace (see the README 'Cancellation' sketch).",
+                "ext-uv": "Drives the faster ReactPHP loop, but its deadline clock refreshes once per iteration: timers armed after a long synchronous idle are already overdue. Test suites that bound waits with timers need sugar-testing's LoopPin::pinStableClock() from tests/bootstrap.php (see the README 'Testing with AsyncOps' section)."
             },
             "default-branch": true,
             "type": "library",
@@ -1711,10 +1720,10 @@
             ],
             "support": {
                 "docs": "https://github.com/sugarcraft/sugar-async/blob/master/README.md",
-                "issues": "https://github.com/sugarcraft/sugar-async/issues",
+                "issues": "https://github.com/detain/sugarcraft/issues",
                 "source": "https://github.com/sugarcraft/sugar-async"
             },
-            "time": "2026-11-03T20:57:23+00:00"
+            "time": "2026-12-16T01:43:56+00:00"
         },
         {
             "name": "sugarcraft/sugar-cellbuffer",
@@ -1722,12 +1731,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/sugarcraft/sugar-cellbuffer.git",
-                "reference": "36905dda10e478d166df364cf63464f29b1cbe2d"
+                "reference": "4040ee753014f866d84a1e8df0f7175f838de430"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/sugarcraft/sugar-cellbuffer/zipball/36905dda10e478d166df364cf63464f29b1cbe2d",
-                "reference": "36905dda10e478d166df364cf63464f29b1cbe2d",
+                "url": "https://api.github.com/repos/sugarcraft/sugar-cellbuffer/zipball/4040ee753014f866d84a1e8df0f7175f838de430",
+                "reference": "4040ee753014f866d84a1e8df0f7175f838de430",
                 "shasum": ""
             },
             "require": {
@@ -1760,6 +1769,8 @@
             "keywords": [
                 "Buffer",
                 "Cell",
+                "candy-buffer",
+                "cellbuf",
                 "sugarcraft",
                 "terminal",
                 "tui"
@@ -1769,7 +1780,7 @@
                 "issues": "https://github.com/sugarcraft/sugar-cellbuffer/issues",
                 "source": "https://github.com/sugarcraft/sugar-cellbuffer/tree/master"
             },
-            "time": "2026-11-04T02:16:05+00:00"
+            "time": "2026-12-16T15:02:17+00:00"
         },
         {
             "name": "sugarcraft/sugar-colorprofile",
@@ -1777,12 +1788,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/sugarcraft/sugar-colorprofile.git",
-                "reference": "ebee74303a03a52ed89e77bc275d737068d34eed"
+                "reference": "c52d50eca9f8961e80ba23eb1a3fffa9b8d24087"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/sugarcraft/sugar-colorprofile/zipball/ebee74303a03a52ed89e77bc275d737068d34eed",
-                "reference": "ebee74303a03a52ed89e77bc275d737068d34eed",
+                "url": "https://api.github.com/repos/sugarcraft/sugar-colorprofile/zipball/c52d50eca9f8961e80ba23eb1a3fffa9b8d24087",
+                "reference": "c52d50eca9f8961e80ba23eb1a3fffa9b8d24087",
                 "shasum": ""
             },
             "require": {
@@ -1838,7 +1849,7 @@
                 "issues": "https://github.com/sugarcraft/sugar-colorprofile/issues",
                 "source": "https://github.com/sugarcraft/sugar-colorprofile"
             },
-            "time": "2026-11-21T21:33:23+00:00"
+            "time": "2026-12-15T23:38:41+00:00"
         },
         {
             "name": "sugarcraft/sugar-constraints",
@@ -1846,12 +1857,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/sugarcraft/sugar-constraints.git",
-                "reference": "f7b3a1f696873e58b7b597cda296587e3c49cae2"
+                "reference": "111c04d727f427e5e8f64ed561d7c129f7833833"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/sugarcraft/sugar-constraints/zipball/f7b3a1f696873e58b7b597cda296587e3c49cae2",
-                "reference": "f7b3a1f696873e58b7b597cda296587e3c49cae2",
+                "url": "https://api.github.com/repos/sugarcraft/sugar-constraints/zipball/111c04d727f427e5e8f64ed561d7c129f7833833",
+                "reference": "111c04d727f427e5e8f64ed561d7c129f7833833",
                 "shasum": ""
             },
             "require": {
@@ -1878,7 +1889,7 @@
                     "role": "Maintainer"
                 }
             ],
-            "description": "Constraint-based greedy layout solver for terminal grids (deprecated Cassowary shim retained for compatibility)",
+            "description": "Constraint-based layout solver for terminal grids (greedy default, real Cassowary two-phase simplex option)",
             "homepage": "https://github.com/sugarcraft/sugar-constraints",
             "keywords": [
                 "cassowary",
@@ -1893,7 +1904,7 @@
                 "issues": "https://github.com/sugarcraft/sugar-constraints/issues",
                 "source": "https://github.com/sugarcraft/sugar-constraints"
             },
-            "time": "2026-11-03T18:14:26+00:00"
+            "time": "2026-12-16T07:44:43+00:00"
         },
         {
             "name": "sugarcraft/sugar-core",
@@ -1901,12 +1912,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/sugarcraft/sugar-core.git",
-                "reference": "743716bf50c6a515115c4ed4dd57ee3f006093b4"
+                "reference": "c204f8b142f68041361a6124e575c8a241425916"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/sugarcraft/sugar-core/zipball/743716bf50c6a515115c4ed4dd57ee3f006093b4",
-                "reference": "743716bf50c6a515115c4ed4dd57ee3f006093b4",
+                "url": "https://api.github.com/repos/sugarcraft/sugar-core/zipball/c204f8b142f68041361a6124e575c8a241425916",
+                "reference": "c204f8b142f68041361a6124e575c8a241425916",
                 "shasum": ""
             },
             "require": {
@@ -1967,7 +1978,7 @@
                 "issues": "https://github.com/sugarcraft/sugar-core/issues",
                 "source": "https://github.com/sugarcraft/sugar-core"
             },
-            "time": "2026-11-22T15:14:34+00:00"
+            "time": "2026-12-16T04:18:20+00:00"
         },
         {
             "name": "sugarcraft/sugar-focus",
@@ -1975,12 +1986,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/sugarcraft/sugar-focus.git",
-                "reference": "2c65b6e92106df86d20054dcd8078e1b9154d937"
+                "reference": "ea2757c5795e14bdd3a177f433dbfd82ed6069b0"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/sugarcraft/sugar-focus/zipball/2c65b6e92106df86d20054dcd8078e1b9154d937",
-                "reference": "2c65b6e92106df86d20054dcd8078e1b9154d937",
+                "url": "https://api.github.com/repos/sugarcraft/sugar-focus/zipball/ea2757c5795e14bdd3a177f433dbfd82ed6069b0",
+                "reference": "ea2757c5795e14bdd3a177f433dbfd82ed6069b0",
                 "shasum": ""
             },
             "require": {
@@ -2022,7 +2033,7 @@
                 "issues": "https://github.com/sugarcraft/sugar-focus/issues",
                 "source": "https://github.com/sugarcraft/sugar-focus"
             },
-            "time": "2026-11-03T23:07:30+00:00"
+            "time": "2026-12-16T07:36:48+00:00"
         },
         {
             "name": "sugarcraft/sugar-forms",
@@ -2030,18 +2041,19 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/sugarcraft/sugar-forms.git",
-                "reference": "69f700285c70cbeb00a5fe8a4dc18479b323e53f"
+                "reference": "bb63897f05177fb05875195d05d9385a3003a0d2"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/sugarcraft/sugar-forms/zipball/69f700285c70cbeb00a5fe8a4dc18479b323e53f",
-                "reference": "69f700285c70cbeb00a5fe8a4dc18479b323e53f",
+                "url": "https://api.github.com/repos/sugarcraft/sugar-forms/zipball/bb63897f05177fb05875195d05d9385a3003a0d2",
+                "reference": "bb63897f05177fb05875195d05d9385a3003a0d2",
                 "shasum": ""
             },
             "require": {
                 "php": "^8.3",
                 "sugarcraft/sugar-async": "dev-master",
                 "sugarcraft/sugar-cellbuffer": "dev-master",
+                "sugarcraft/sugar-colorprofile": "dev-master",
                 "sugarcraft/sugar-constraints": "dev-master",
                 "sugarcraft/sugar-core": "dev-master",
                 "sugarcraft/sugar-fuzzy": "dev-master",
@@ -2053,6 +2065,13 @@
             },
             "default-branch": true,
             "type": "library",
+            "extra": {
+                "sugarcraft": {
+                    "deferred-wiring": {
+                        "sugarcraft/sugar-colorprofile": "P1-10a: ColorProfile::detect() delegates to sugarcraft/sugar-colorprofile's DetectionChain when that package is installed, behind a class_exists guard, so src/ never names its namespace. The require is what makes the chain answer colour; without it the call falls back to Ascii (no colour, text kept)."
+                    }
+                }
+            },
             "autoload": {
                 "psr-4": {
                     "SugarCraft\\Forms\\": "src/"
@@ -2069,7 +2088,7 @@
                     "role": "Maintainer"
                 }
             ],
-            "description": "Foundation lib for form primitives (TextInput, TextArea, ItemList, Viewport, FilePicker, Field interface, Confirm, Form) extracted from sugar-widgets, with the interactive huh-style form engine folded in.",
+            "description": "Canonical form engine (port of charmbracelet/huh) and foundation lib for form primitives (TextInput, TextArea, ItemList, Viewport, FilePicker, Field interface, Confirm, Form).",
             "homepage": "https://github.com/sugarcraft/sugar-forms",
             "keywords": [
                 "Forms",
@@ -2084,7 +2103,7 @@
                 "issues": "https://github.com/sugarcraft/sugar-forms/issues",
                 "source": "https://github.com/sugarcraft/sugar-forms"
             },
-            "time": "2026-11-04T00:03:10+00:00"
+            "time": "2026-12-15T23:48:05+00:00"
         },
         {
             "name": "sugarcraft/sugar-fuzzy",
@@ -2092,15 +2111,16 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/sugarcraft/sugar-fuzzy.git",
-                "reference": "2e4bd1ba82dcabaa5e6b8cad4bbdd6ff3a3d34ac"
+                "reference": "a18ffb411210102250900dbc5aebd5ec3193a7da"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/sugarcraft/sugar-fuzzy/zipball/2e4bd1ba82dcabaa5e6b8cad4bbdd6ff3a3d34ac",
-                "reference": "2e4bd1ba82dcabaa5e6b8cad4bbdd6ff3a3d34ac",
+                "url": "https://api.github.com/repos/sugarcraft/sugar-fuzzy/zipball/a18ffb411210102250900dbc5aebd5ec3193a7da",
+                "reference": "a18ffb411210102250900dbc5aebd5ec3193a7da",
                 "shasum": ""
             },
             "require": {
+                "ext-mbstring": "*",
                 "php": "^8.3"
             },
             "require-dev": {
@@ -2124,7 +2144,7 @@
                     "role": "Maintainer"
                 }
             ],
-            "description": "Fuzzy string matching with scored matched indices — Smith-Waterman + Sahilm algorithms. Unblocks filter-highlighting UI across the ecosystem.",
+            "description": "Fuzzy string matching with matched character indices plus the match score — Smith-Waterman + Sahilm algorithms. Enables filter-highlighting UIs across the ecosystem.",
             "homepage": "https://github.com/sugarcraft/sugar-fuzzy",
             "keywords": [
                 "charmbracelet",
@@ -2140,7 +2160,7 @@
                 "issues": "https://github.com/sugarcraft/sugar-fuzzy/issues",
                 "source": "https://github.com/sugarcraft/sugar-fuzzy"
             },
-            "time": "2026-10-17T07:19:07+00:00"
+            "time": "2026-12-16T14:28:38+00:00"
         },
         {
             "name": "sugarcraft/sugar-gallery",
@@ -2148,12 +2168,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/sugarcraft/sugar-gallery.git",
-                "reference": "eb09ad1777e86b3e718d9a59a96e3faf84f47bfa"
+                "reference": "41709c05fd61c4ee1f22458e7d63e5f46d1cfae4"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/sugarcraft/sugar-gallery/zipball/eb09ad1777e86b3e718d9a59a96e3faf84f47bfa",
-                "reference": "eb09ad1777e86b3e718d9a59a96e3faf84f47bfa",
+                "url": "https://api.github.com/repos/sugarcraft/sugar-gallery/zipball/41709c05fd61c4ee1f22458e7d63e5f46d1cfae4",
+                "reference": "41709c05fd61c4ee1f22458e7d63e5f46d1cfae4",
                 "shasum": ""
             },
             "require": {
@@ -2205,7 +2225,7 @@
                 "issues": "https://github.com/sugarcraft/sugar-gallery/issues",
                 "source": "https://github.com/sugarcraft/sugar-gallery"
             },
-            "time": "2026-11-03T17:44:11+00:00"
+            "time": "2026-12-16T02:45:57+00:00"
         },
         {
             "name": "sugarcraft/sugar-image",
@@ -2213,12 +2233,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/sugarcraft/sugar-image.git",
-                "reference": "277e165f54d75576d4784c169d59aa58b8340076"
+                "reference": "0d0106999dfbbe20755345424aa4a7f32d8394b0"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/sugarcraft/sugar-image/zipball/277e165f54d75576d4784c169d59aa58b8340076",
-                "reference": "277e165f54d75576d4784c169d59aa58b8340076",
+                "url": "https://api.github.com/repos/sugarcraft/sugar-image/zipball/0d0106999dfbbe20755345424aa4a7f32d8394b0",
+                "reference": "0d0106999dfbbe20755345424aa4a7f32d8394b0",
                 "shasum": ""
             },
             "require": {
@@ -2227,11 +2247,13 @@
                 "php": "^8.3",
                 "react/promise": "^3.3",
                 "sugarcraft/sugar-animation": "dev-master",
+                "sugarcraft/sugar-async": "dev-master",
                 "sugarcraft/sugar-cellbuffer": "dev-master",
                 "sugarcraft/sugar-colorprofile": "dev-master",
                 "sugarcraft/sugar-core": "dev-master"
             },
             "require-dev": {
+                "brianium/paratest": "~7.4.9",
                 "phpunit/phpunit": "^10.5",
                 "react/http": "^1.11",
                 "sugarcraft/sugar-testing": "dev-master"
@@ -2257,7 +2279,7 @@
                     "role": "Maintainer"
                 }
             ],
-            "description": "Image-to-cell renderer for terminals — PNG/JPEG/GIF/APNG/WebP decoded via ext-gd and rendered through the best available protocol: Sixel, Kitty, iTerm2, the chafa CLI, or Unicode text tiers (half/quarter block, character ramp, chafa-style symbol coverage).",
+            "description": "Image-to-cell renderer for terminals — PNG/JPEG/GIF/APNG/WebP/BMP decoded via ext-gd and pure-PHP animated-container decoders and rendered through the best available protocol: Sixel, Kitty, iTerm2, the chafa CLI, or Unicode text tiers (half/quarter block, ASCII character ramp, chafa-style symbol coverage).",
             "homepage": "https://github.com/sugarcraft/sugar-image",
             "keywords": [
                 "charmbracelet",
@@ -2275,7 +2297,7 @@
                 "issues": "https://github.com/sugarcraft/sugar-image/issues",
                 "source": "https://github.com/sugarcraft/sugar-image"
             },
-            "time": "2026-11-04T03:04:01+00:00"
+            "time": "2026-12-16T14:10:53+00:00"
         },
         {
             "name": "sugarcraft/sugar-input",
@@ -2283,17 +2305,19 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/sugarcraft/sugar-input.git",
-                "reference": "a0e9ab3e2f078b025d055930b729c1faf0726422"
+                "reference": "65868618bf9a666b18be5a28e04af2a751b125b3"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/sugarcraft/sugar-input/zipball/a0e9ab3e2f078b025d055930b729c1faf0726422",
-                "reference": "a0e9ab3e2f078b025d055930b729c1faf0726422",
+                "url": "https://api.github.com/repos/sugarcraft/sugar-input/zipball/65868618bf9a666b18be5a28e04af2a751b125b3",
+                "reference": "65868618bf9a666b18be5a28e04af2a751b125b3",
                 "shasum": ""
             },
             "require": {
                 "evenement/evenement": "^3.0",
+                "ext-mbstring": "*",
                 "php": "^8.3",
+                "react/event-loop": "^1.6",
                 "react/stream": "^1.2",
                 "sugarcraft/sugar-core": "dev-master"
             },
@@ -2340,7 +2364,7 @@
                 "issues": "https://github.com/sugarcraft/sugar-input/issues",
                 "source": "https://github.com/sugarcraft/sugar-input"
             },
-            "time": "2026-11-03T16:51:41+00:00"
+            "time": "2026-12-15T23:18:57+00:00"
         },
         {
             "name": "sugarcraft/sugar-markdown",
@@ -2348,12 +2372,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/sugarcraft/sugar-markdown.git",
-                "reference": "6d4a12e94dd1249722b7fbc0ddfee623465902dc"
+                "reference": "3f3dc2cffb1a6ad382c13b66322ed5d5ee67c833"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/sugarcraft/sugar-markdown/zipball/6d4a12e94dd1249722b7fbc0ddfee623465902dc",
-                "reference": "6d4a12e94dd1249722b7fbc0ddfee623465902dc",
+                "url": "https://api.github.com/repos/sugarcraft/sugar-markdown/zipball/3f3dc2cffb1a6ad382c13b66322ed5d5ee67c833",
+                "reference": "3f3dc2cffb1a6ad382c13b66322ed5d5ee67c833",
                 "shasum": ""
             },
             "require": {
@@ -2365,6 +2389,9 @@
             "require-dev": {
                 "phpunit/phpunit": "^10.5",
                 "sugarcraft/sugar-testing": "dev-master"
+            },
+            "suggest": {
+                "ext-dom": "Needed by SugarCraft\\Markdown\\Html\\HtmlToMarkdown; without it the converter returns null and the caller keeps the raw body."
             },
             "default-branch": true,
             "type": "library",
@@ -2384,7 +2411,7 @@
                     "role": "Maintainer"
                 }
             ],
-            "description": "PHP port of charmbracelet/glamour — Markdown → ANSI renderer with word-wrap, OSC 8 hyperlinks, syntax highlighting, and 9 stock themes (ansi/plain/dark/light/notty/dracula/tokyo-night/pink/ascii).",
+            "description": "Markdown → ANSI renderer for PHP terminals — word-wrap, OSC 8 hyperlinks, syntax highlighting, 9 stock themes (notty aliases plain); originally inspired by charmbracelet/glamour.",
             "homepage": "https://github.com/sugarcraft/sugar-markdown",
             "keywords": [
                 "ansi",
@@ -2402,7 +2429,7 @@
                 "issues": "https://github.com/sugarcraft/sugar-markdown/issues",
                 "source": "https://github.com/sugarcraft/sugar-markdown"
             },
-            "time": "2026-11-04T11:58:14+00:00"
+            "time": "2026-12-16T06:41:14+00:00"
         },
         {
             "name": "sugarcraft/sugar-mouse",
@@ -2410,12 +2437,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/sugarcraft/sugar-mouse.git",
-                "reference": "5a00cfa219a003a4f121c4817656b1fbd0d9836c"
+                "reference": "423d2ec9c6ef30f08ee641cfc6febe651ef85df8"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/sugarcraft/sugar-mouse/zipball/5a00cfa219a003a4f121c4817656b1fbd0d9836c",
-                "reference": "5a00cfa219a003a4f121c4817656b1fbd0d9836c",
+                "url": "https://api.github.com/repos/sugarcraft/sugar-mouse/zipball/423d2ec9c6ef30f08ee641cfc6febe651ef85df8",
+                "reference": "423d2ec9c6ef30f08ee641cfc6febe651ef85df8",
                 "shasum": ""
             },
             "require": {
@@ -2424,6 +2451,9 @@
             },
             "require-dev": {
                 "phpunit/phpunit": "^10.5"
+            },
+            "suggest": {
+                "ext-intl": "UAX #29 grapheme clustering in Scan::parse() — the PCRE \\X fallback already keeps cluster boundaries without it; the real divergence is sugar-core Width::string()'s per-code-point sums: a ZWJ family (U+1F468 U+200D U+1F469 U+200D U+1F467) measures 2 cells with intl and 6 without, a skin-tone emoji (U+1F44D U+1F3FD) 2 and 4, an Indic conjunct 1 and 2, U+0600 U+1F468 1 and 3, so zone columns after such glyphs shift host-to-host"
             },
             "default-branch": true,
             "type": "library",
@@ -2458,7 +2488,7 @@
                 "issues": "https://github.com/sugarcraft/sugar-mouse/issues",
                 "source": "https://github.com/sugarcraft/sugar-mouse"
             },
-            "time": "2026-11-03T17:18:46+00:00"
+            "time": "2026-12-16T06:26:55+00:00"
         },
         {
             "name": "sugarcraft/sugar-navstack",
@@ -2466,15 +2496,16 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/sugarcraft/sugar-navstack.git",
-                "reference": "3fba3db5f7dde0a71b6361c579852a52f68f980c"
+                "reference": "d155aa086de03be8bc89c295d9fbb45f59ec74bd"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/sugarcraft/sugar-navstack/zipball/3fba3db5f7dde0a71b6361c579852a52f68f980c",
-                "reference": "3fba3db5f7dde0a71b6361c579852a52f68f980c",
+                "url": "https://api.github.com/repos/sugarcraft/sugar-navstack/zipball/d155aa086de03be8bc89c295d9fbb45f59ec74bd",
+                "reference": "d155aa086de03be8bc89c295d9fbb45f59ec74bd",
                 "shasum": ""
             },
             "require": {
+                "ext-mbstring": "*",
                 "php": "^8.3",
                 "sugarcraft/sugar-core": "dev-master",
                 "sugarcraft/sugar-mouse": "dev-master"
@@ -2512,10 +2543,11 @@
                 "tui"
             ],
             "support": {
+                "docs": "https://sugarcraft.github.io/lib/sugar-navstack.html",
                 "issues": "https://github.com/sugarcraft/sugar-navstack/issues",
                 "source": "https://github.com/sugarcraft/sugar-navstack"
             },
-            "time": "2026-11-04T01:54:11+00:00"
+            "time": "2026-12-16T15:25:37+00:00"
         },
         {
             "name": "sugarcraft/sugar-overlay",
@@ -2523,12 +2555,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/sugarcraft/sugar-overlay.git",
-                "reference": "7fa87151e1e489413f79f53ed6b947f5363ed251"
+                "reference": "93fe41cb9caa559c8ac6cada5f4bc984aaa835ec"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/sugarcraft/sugar-overlay/zipball/7fa87151e1e489413f79f53ed6b947f5363ed251",
-                "reference": "7fa87151e1e489413f79f53ed6b947f5363ed251",
+                "url": "https://api.github.com/repos/sugarcraft/sugar-overlay/zipball/93fe41cb9caa559c8ac6cada5f4bc984aaa835ec",
+                "reference": "93fe41cb9caa559c8ac6cada5f4bc984aaa835ec",
                 "shasum": ""
             },
             "require": {
@@ -2572,10 +2604,11 @@
                 "tui"
             ],
             "support": {
+                "docs": "https://sugarcraft.github.io/lib/sugar-overlay.html",
                 "issues": "https://github.com/sugarcraft/sugar-overlay/issues",
                 "source": "https://github.com/sugarcraft/sugar-overlay"
             },
-            "time": "2026-11-04T05:42:12+00:00"
+            "time": "2026-12-16T00:48:47+00:00"
         },
         {
             "name": "sugarcraft/sugar-panels",
@@ -2583,15 +2616,16 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/sugarcraft/sugar-panels.git",
-                "reference": "9794bdfcbe3e6751bc31cf2823f25a9bb85f0ed7"
+                "reference": "07093d930d64ac0f8e173d95c23e3065d1331b60"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/sugarcraft/sugar-panels/zipball/9794bdfcbe3e6751bc31cf2823f25a9bb85f0ed7",
-                "reference": "9794bdfcbe3e6751bc31cf2823f25a9bb85f0ed7",
+                "url": "https://api.github.com/repos/sugarcraft/sugar-panels/zipball/07093d930d64ac0f8e173d95c23e3065d1331b60",
+                "reference": "07093d930d64ac0f8e173d95c23e3065d1331b60",
                 "shasum": ""
             },
             "require": {
+                "ext-mbstring": "*",
                 "php": "^8.3",
                 "sugarcraft/sugar-cellbuffer": "dev-master",
                 "sugarcraft/sugar-constraints": "dev-master",
@@ -2636,7 +2670,7 @@
                 "issues": "https://github.com/sugarcraft/sugar-panels/issues",
                 "source": "https://github.com/sugarcraft/sugar-panels"
             },
-            "time": "2026-11-03T16:24:24+00:00"
+            "time": "2026-12-15T23:28:09+00:00"
         },
         {
             "name": "sugarcraft/sugar-pty",
@@ -2644,12 +2678,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/sugarcraft/sugar-pty.git",
-                "reference": "ac81de437324d0dc3eb7de6223201409fe7534b8"
+                "reference": "31b72af3bc631ba940d06de0c1a71dedffc293c9"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/sugarcraft/sugar-pty/zipball/ac81de437324d0dc3eb7de6223201409fe7534b8",
-                "reference": "ac81de437324d0dc3eb7de6223201409fe7534b8",
+                "url": "https://api.github.com/repos/sugarcraft/sugar-pty/zipball/31b72af3bc631ba940d06de0c1a71dedffc293c9",
+                "reference": "31b72af3bc631ba940d06de0c1a71dedffc293c9",
                 "shasum": ""
             },
             "require": {
@@ -2657,18 +2691,19 @@
                 "php": "^8.3",
                 "react/event-loop": "^1.6",
                 "react/promise": "^3.3",
-                "sugarcraft/sugar-ansi-parser": "dev-master",
                 "sugarcraft/sugar-core": "dev-master",
                 "sugarcraft/sugar-input": "dev-master"
             },
             "require-dev": {
+                "brianium/paratest": "~7.4.9",
                 "phpunit/phpunit": "^10.5",
                 "sugarcraft/candy-vcr": "dev-master",
                 "sugarcraft/sugar-testing": "dev-master",
                 "sugarcraft/sugar-vterm": "dev-master"
             },
             "suggest": {
-                "ext-pcntl": "Enables cleaner SIGCHLD reaping and signal-driven resize forwarding; the lib polls waitpid() when pcntl is absent."
+                "ext-pcntl": "Enables cleaner SIGCHLD reaping and signal-driven resize forwarding; the lib polls waitpid() when pcntl is absent.",
+                "ext-posix": "Routes Libc::kill() through posix_kill() when loaded; without it the same signal dispatch goes through libc kill(2) over FFI, so behaviour is unchanged — the extension is a preference, not a requirement."
             },
             "default-branch": true,
             "type": "library",
@@ -2688,7 +2723,7 @@
                     "role": "Maintainer"
                 }
             ],
-            "description": "PHP pseudo-terminal layer (open / spawn / resize) inspired by creack/pty and charmbracelet/x/xpty for SugarCraft. Linux + macOS via FFI to libc, Windows via ConPTY.",
+            "description": "PHP pseudo-terminal primitives (open / spawn / resize) inspired by creack/pty and charmbracelet/x/xpty for SugarCraft. Linux + macOS via FFI to libc, Windows via ConPTY.",
             "homepage": "https://github.com/sugarcraft/sugar-pty",
             "keywords": [
                 "cli",
@@ -2707,7 +2742,7 @@
                 "issues": "https://github.com/sugarcraft/sugar-pty/issues",
                 "source": "https://github.com/sugarcraft/sugar-pty"
             },
-            "time": "2026-11-03T19:25:45+00:00"
+            "time": "2026-12-13T07:30:07+00:00"
         },
         {
             "name": "sugarcraft/sugar-quickpick",
@@ -2715,23 +2750,28 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/sugarcraft/sugar-quickpick.git",
-                "reference": "0dd21460e6055372acb141a935ad89dfa3e54d65"
+                "reference": "0f3141728d0ee8cf10a9a1e1ccd37746e056dbf0"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/sugarcraft/sugar-quickpick/zipball/0dd21460e6055372acb141a935ad89dfa3e54d65",
-                "reference": "0dd21460e6055372acb141a935ad89dfa3e54d65",
+                "url": "https://api.github.com/repos/sugarcraft/sugar-quickpick/zipball/0f3141728d0ee8cf10a9a1e1ccd37746e056dbf0",
+                "reference": "0f3141728d0ee8cf10a9a1e1ccd37746e056dbf0",
                 "shasum": ""
             },
             "require": {
                 "php": "^8.3",
                 "sugarcraft/sugar-core": "dev-master",
                 "sugarcraft/sugar-fuzzy": "dev-master",
-                "sugarcraft/sugar-pty": "dev-master",
+                "sugarcraft/sugar-mouse": "dev-master",
                 "sugarcraft/sugar-style": "dev-master"
             },
             "require-dev": {
-                "phpunit/phpunit": "^10.5"
+                "phpunit/phpunit": "^10.5",
+                "sugarcraft/sugar-pty": "dev-master"
+            },
+            "suggest": {
+                "ext-pcntl": "Required for QuickPick::attachSigwinch() to re-render the overlay on SIGWINCH terminal resizes.",
+                "sugarcraft/sugar-pty": "Installs the SIGWINCH handler automatically in QuickPick::attachSigwinch() (its SignalForwarder; brings an ext-ffi install floor with it). Without it attachSigwinch() returns false and the host drives resizes itself via QuickPick::invalidateAutoWidth() or its own installer callable."
             },
             "default-branch": true,
             "type": "library",
@@ -2751,7 +2791,7 @@
                     "role": "Maintainer"
                 }
             ],
-            "description": "Fuzzy finder / quick-pick overlay for terminal UIs. Wraps a background view, renders a filterable, rankable list overlay on top with borders and styles, background continues to update underneath. JSONL-backed selection history. Inspired by Genekkion/theHermit (Go); developed as a native PHP project.",
+            "description": "Fuzzy finder / quick-pick overlay for terminal UIs. Wraps a background view, renders a filterable, rankable list overlay on top with borders and styles, background continues to update underneath. Selection history rides sugar-readline. Inspired by Genekkion/theHermit (Go); developed as a native PHP project.",
             "homepage": "https://github.com/sugarcraft/sugar-quickpick",
             "keywords": [
                 "finder",
@@ -2766,7 +2806,7 @@
                 "issues": "https://github.com/sugarcraft/sugar-quickpick/issues",
                 "source": "https://github.com/sugarcraft/sugar-quickpick"
             },
-            "time": "2026-11-03T16:18:04+00:00"
+            "time": "2026-12-16T15:14:37+00:00"
         },
         {
             "name": "sugarcraft/sugar-spring",
@@ -2774,12 +2814,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/sugarcraft/sugar-spring.git",
-                "reference": "068e2a46febb2af1eafc81a6699591c443ffd0fa"
+                "reference": "5b7cdd09d24ee15db1ead2649a1f96b633bf990f"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/sugarcraft/sugar-spring/zipball/068e2a46febb2af1eafc81a6699591c443ffd0fa",
-                "reference": "068e2a46febb2af1eafc81a6699591c443ffd0fa",
+                "url": "https://api.github.com/repos/sugarcraft/sugar-spring/zipball/5b7cdd09d24ee15db1ead2649a1f96b633bf990f",
+                "reference": "5b7cdd09d24ee15db1ead2649a1f96b633bf990f",
                 "shasum": ""
             },
             "require": {
@@ -2809,7 +2849,7 @@
                     "role": "Maintainer"
                 }
             ],
-            "description": "Damped spring physics for PHP TUIs — spring core ported from charmbracelet/harmonica, extended with projectile simulation, easing/bezier timing, spring chains, collections and reduced-motion awareness.",
+            "description": "Damped spring physics for PHP — spring core mirrors charmbracelet/harmonica, extended with projectile simulation, easing/Bezier timing curves, spring chains, collections and reduced-motion snapping for spring-driven types; pure math, no terminal dependency.",
             "homepage": "https://github.com/sugarcraft/sugar-spring",
             "keywords": [
                 "animation",
@@ -2827,7 +2867,7 @@
                 "issues": "https://github.com/sugarcraft/sugar-spring/issues",
                 "source": "https://github.com/sugarcraft/sugar-spring"
             },
-            "time": "2026-11-03T19:56:40+00:00"
+            "time": "2026-12-16T14:28:38+00:00"
         },
         {
             "name": "sugarcraft/sugar-style",
@@ -2835,17 +2875,18 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/sugarcraft/sugar-style.git",
-                "reference": "1bd8d70661421a3adc9ee6d66b908c85729d8a60"
+                "reference": "0519648f9e08bac54e46da413d659963a03a0b89"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/sugarcraft/sugar-style/zipball/1bd8d70661421a3adc9ee6d66b908c85729d8a60",
-                "reference": "1bd8d70661421a3adc9ee6d66b908c85729d8a60",
+                "url": "https://api.github.com/repos/sugarcraft/sugar-style/zipball/0519648f9e08bac54e46da413d659963a03a0b89",
+                "reference": "0519648f9e08bac54e46da413d659963a03a0b89",
                 "shasum": ""
             },
             "require": {
                 "php": "^8.3",
                 "sugarcraft/sugar-cellbuffer": "dev-master",
+                "sugarcraft/sugar-colorprofile": "dev-master",
                 "sugarcraft/sugar-constraints": "dev-master",
                 "sugarcraft/sugar-core": "dev-master"
             },
@@ -2854,6 +2895,13 @@
             },
             "default-branch": true,
             "type": "library",
+            "extra": {
+                "sugarcraft": {
+                    "deferred-wiring": {
+                        "sugarcraft/sugar-colorprofile": "P1-10a: ColorProfile::detect() delegates to sugarcraft/sugar-colorprofile's DetectionChain when that package is installed, behind a class_exists guard, so src/ never names its namespace. The require is what makes the chain answer colour; without it the call falls back to Ascii (no colour, text kept)."
+                    }
+                }
+            },
             "autoload": {
                 "psr-4": {
                     "SugarCraft\\Style\\": "src/"
@@ -2870,7 +2918,7 @@
                     "role": "Maintainer"
                 }
             ],
-            "description": "PHP port of charmbracelet/lipgloss — declarative terminal styling and layout.",
+            "description": "Declarative styling and layout for terminal UIs, inspired by charmbracelet/lipgloss.",
             "homepage": "https://github.com/sugarcraft/sugar-style",
             "keywords": [
                 "ansi",
@@ -2891,7 +2939,7 @@
                 "issues": "https://github.com/sugarcraft/sugar-style/issues",
                 "source": "https://github.com/sugarcraft/sugar-style"
             },
-            "time": "2026-11-03T19:57:07+00:00"
+            "time": "2026-12-16T08:05:38+00:00"
         },
         {
             "name": "sugarcraft/sugar-table",
@@ -2899,18 +2947,20 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/sugarcraft/sugar-table.git",
-                "reference": "e5c37a7f0954a9c9744cd1dc79c1d06c377fdab1"
+                "reference": "f9020b3042b2a67a5a1df66a8909ee289c154647"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/sugarcraft/sugar-table/zipball/e5c37a7f0954a9c9744cd1dc79c1d06c377fdab1",
-                "reference": "e5c37a7f0954a9c9744cd1dc79c1d06c377fdab1",
+                "url": "https://api.github.com/repos/sugarcraft/sugar-table/zipball/f9020b3042b2a67a5a1df66a8909ee289c154647",
+                "reference": "f9020b3042b2a67a5a1df66a8909ee289c154647",
                 "shasum": ""
             },
             "require": {
                 "php": "^8.3",
                 "sugarcraft/sugar-cellbuffer": "dev-master",
                 "sugarcraft/sugar-core": "dev-master",
+                "sugarcraft/sugar-input": "dev-master",
+                "sugarcraft/sugar-mouse": "dev-master",
                 "sugarcraft/sugar-style": "dev-master"
             },
             "require-dev": {
@@ -2938,6 +2988,7 @@
             "description": "PHP port of Evertras/bubble-table — customizable interactive table component for terminal UIs. Supports column definitions with keys/titles/widths, rows as key-value maps, styled cells, selection, pagination, sorting, filtering, frozen columns, horizontal scrolling, zebra striping, and ANSI border styling.",
             "homepage": "https://github.com/sugarcraft/sugar-table",
             "keywords": [
+                "bubble-table",
                 "grid",
                 "interactive",
                 "pagination",
@@ -2951,7 +3002,7 @@
                 "issues": "https://github.com/sugarcraft/sugar-table/issues",
                 "source": "https://github.com/sugarcraft/sugar-table"
             },
-            "time": "2026-11-03T15:32:09+00:00"
+            "time": "2026-12-16T14:15:44+00:00"
         },
         {
             "name": "sugarcraft/sugar-toast",
@@ -2959,12 +3010,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/sugarcraft/sugar-toast.git",
-                "reference": "0ca9b99772225df19309ffb81d8a1935810e65d5"
+                "reference": "f98f20ff20d9e91ac0397470d99056ce720a4ed1"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/sugarcraft/sugar-toast/zipball/0ca9b99772225df19309ffb81d8a1935810e65d5",
-                "reference": "0ca9b99772225df19309ffb81d8a1935810e65d5",
+                "url": "https://api.github.com/repos/sugarcraft/sugar-toast/zipball/f98f20ff20d9e91ac0397470d99056ce720a4ed1",
+                "reference": "f98f20ff20d9e91ac0397470d99056ce720a4ed1",
                 "shasum": ""
             },
             "require": {
@@ -2994,11 +3045,12 @@
                     "role": "Maintainer"
                 }
             ],
-            "description": "PHP port of DaltonSW/bubbleup — floating alert notification component for terminal UIs. Supports error/warning/info/success alerts at 9 screen positions, dynamic width, NerdFont/Unicode/Ascii symbols, auto-dismiss timers.",
+            "description": "Floating alert notification component for terminal UIs (design antecedent: DaltonSW/bubbleup). Supports error/warning/info/success alerts at 9 screen positions, fixed or content-fit width (via minWidth), NerdFont/Unicode/Ascii symbols, host-driven auto-dismiss.",
             "homepage": "https://github.com/sugarcraft/sugar-toast",
             "keywords": [
                 "alert",
                 "bubble",
+                "bubbleup",
                 "notification",
                 "sugarcraft",
                 "toast",
@@ -3009,7 +3061,7 @@
                 "issues": "https://github.com/sugarcraft/sugar-toast/issues",
                 "source": "https://github.com/sugarcraft/sugar-toast"
             },
-            "time": "2026-11-03T17:31:08+00:00"
+            "time": "2026-12-16T14:52:28+00:00"
         },
         {
             "name": "sugarcraft/sugar-video",
@@ -3017,17 +3069,19 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/sugarcraft/sugar-video.git",
-                "reference": "eeb7fda4721334c34ac8bc65cb024943020b72d4"
+                "reference": "d8de6490a62be43594dc3413227298c8ad76a51c"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/sugarcraft/sugar-video/zipball/eeb7fda4721334c34ac8bc65cb024943020b72d4",
-                "reference": "eeb7fda4721334c34ac8bc65cb024943020b72d4",
+                "url": "https://api.github.com/repos/sugarcraft/sugar-video/zipball/d8de6490a62be43594dc3413227298c8ad76a51c",
+                "reference": "d8de6490a62be43594dc3413227298c8ad76a51c",
                 "shasum": ""
             },
             "require": {
+                "ext-mbstring": "*",
                 "php": "^8.3",
                 "sugarcraft/sugar-animation": "dev-master",
+                "sugarcraft/sugar-async": "dev-master",
                 "sugarcraft/sugar-cellbuffer": "dev-master",
                 "sugarcraft/sugar-colorprofile": "dev-master",
                 "sugarcraft/sugar-core": "dev-master",
@@ -3039,7 +3093,7 @@
             },
             "suggest": {
                 "ext-gd": "Required for .gif playback and animated .webp decoding (the pure-PHP routes; no ffmpeg needed). mp4/avi/webm need the ffmpeg and ffprobe binaries on $PATH — a runtime toolchain, not a Composer package.",
-                "ext-mbstring": "Used by the WebVTT subtitle parser for UTF-8-safe cue truncation in the caption overlay."
+                "sugarcraft/sugar-mouse": "Optional host-side integration: sugar-video's Player is keyboard-driven and consumes no mouse events itself, but its hover-thumbnail door (frameAt()/frameAtCmd()) is explicitly built for mouse scrubbing (see the Host contract in README). Install sugar-mouse when an embedding host wants pointer picking — zone hit-testing for scrub and click-to-seek over the player output."
             },
             "default-branch": true,
             "type": "library",
@@ -3070,6 +3124,7 @@
                 "ffmpeg",
                 "gif",
                 "kitty",
+                "mp4",
                 "sixel",
                 "sugarcraft",
                 "terminal",
@@ -3078,6 +3133,7 @@
                 "video",
                 "video-player",
                 "video-to-ascii",
+                "webm",
                 "webvtt"
             ],
             "support": {
@@ -3085,7 +3141,7 @@
                 "issues": "https://github.com/sugarcraft/sugar-video/issues",
                 "source": "https://github.com/sugarcraft/sugar-video"
             },
-            "time": "2026-11-04T05:37:21+00:00"
+            "time": "2026-12-16T09:18:16+00:00"
         },
         {
             "name": "symfony/deprecation-contracts",
@@ -3277,77 +3333,17 @@
     ],
     "packages-dev": [
         {
-            "name": "myclabs/deep-copy",
-            "version": "1.14.0",
-            "source": {
-                "type": "git",
-                "url": "https://github.com/myclabs/DeepCopy.git",
-                "reference": "8680aa248f8e07bc8fb43f56f0f5fc77a0c96aae"
-            },
-            "dist": {
-                "type": "zip",
-                "url": "https://api.github.com/repos/myclabs/DeepCopy/zipball/8680aa248f8e07bc8fb43f56f0f5fc77a0c96aae",
-                "reference": "8680aa248f8e07bc8fb43f56f0f5fc77a0c96aae",
-                "shasum": ""
-            },
-            "require": {
-                "php": "^8.0"
-            },
-            "conflict": {
-                "doctrine/collections": "<1.6.8",
-                "doctrine/common": "<2.13.3 || >=3 <3.2.2"
-            },
-            "require-dev": {
-                "doctrine/collections": "^1.6.8",
-                "doctrine/common": "^2.13.3 || ^3.2.2",
-                "phpspec/prophecy": "^1.10",
-                "phpunit/phpunit": "^7.5.20 || ^8.5.23 || ^9.5.13"
-            },
-            "type": "library",
-            "autoload": {
-                "files": [
-                    "src/DeepCopy/deep_copy.php"
-                ],
-                "psr-4": {
-                    "DeepCopy\\": "src/DeepCopy/"
-                }
-            },
-            "notification-url": "https://packagist.org/downloads/",
-            "license": [
-                "MIT"
-            ],
-            "description": "Create deep copies (clones) of your objects",
-            "keywords": [
-                "clone",
-                "copy",
-                "duplicate",
-                "object",
-                "object graph"
-            ],
-            "support": {
-                "issues": "https://github.com/myclabs/DeepCopy/issues",
-                "source": "https://github.com/myclabs/DeepCopy/tree/1.14.0"
-            },
-            "funding": [
-                {
-                    "url": "https://github.com/mnapoli",
-                    "type": "github"
-                }
-            ],
-            "time": "2026-08-11T10:17:44+00:00"
-        },
-        {
             "name": "nikic/php-parser",
-            "version": "v5.9.0",
+            "version": "v5.10.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/nikic/PHP-Parser.git",
-                "reference": "9e33da9553fe7786f0962b35f4e4ecf01be89def"
+                "reference": "95d3450d7b8421795182fb4e310aa3c949423fa7"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/nikic/PHP-Parser/zipball/9e33da9553fe7786f0962b35f4e4ecf01be89def",
-                "reference": "9e33da9553fe7786f0962b35f4e4ecf01be89def",
+                "url": "https://api.github.com/repos/nikic/PHP-Parser/zipball/95d3450d7b8421795182fb4e310aa3c949423fa7",
+                "reference": "95d3450d7b8421795182fb4e310aa3c949423fa7",
                 "shasum": ""
             },
             "require": {
@@ -3389,9 +3385,9 @@
             ],
             "support": {
                 "issues": "https://github.com/nikic/PHP-Parser/issues",
-                "source": "https://github.com/nikic/PHP-Parser/tree/v5.9.0"
+                "source": "https://github.com/nikic/PHP-Parser/tree/v5.10.0"
             },
-            "time": "2026-09-13T18:51:52+00:00"
+            "time": "2026-11-28T17:47:43+00:00"
         },
         {
             "name": "phar-io/manifest",
@@ -3513,11 +3509,11 @@
         },
         {
             "name": "phpstan/phpstan",
-            "version": "2.3.7",
+            "version": "2.4.0",
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/phpstan/phpstan/zipball/90c91c2498849ab8cc4e873864bbf1cb2bf6ea12",
-                "reference": "90c91c2498849ab8cc4e873864bbf1cb2bf6ea12",
+                "url": "https://api.github.com/repos/phpstan/phpstan/zipball/ea68c21b4f16a6969196a8c663dcf58e7bae5504",
+                "reference": "ea68c21b4f16a6969196a8c663dcf58e7bae5504",
                 "shasum": ""
             },
             "require": {
@@ -3573,37 +3569,37 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-11-19T10:31:11+00:00"
+            "time": "2026-12-04T09:27:29+00:00"
         },
         {
             "name": "phpunit/php-code-coverage",
-            "version": "12.5.8",
+            "version": "12.5.10",
             "source": {
                 "type": "git",
                 "url": "https://github.com/sebastianbergmann/php-code-coverage.git",
-                "reference": "7440368d94738d54f2c1de24dbd3871793bbb0dd"
+                "reference": "4eb46f07d1bb05e3823d75f901a43ba003a3d21e"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/sebastianbergmann/php-code-coverage/zipball/7440368d94738d54f2c1de24dbd3871793bbb0dd",
-                "reference": "7440368d94738d54f2c1de24dbd3871793bbb0dd",
+                "url": "https://api.github.com/repos/sebastianbergmann/php-code-coverage/zipball/4eb46f07d1bb05e3823d75f901a43ba003a3d21e",
+                "reference": "4eb46f07d1bb05e3823d75f901a43ba003a3d21e",
                 "shasum": ""
             },
             "require": {
                 "ext-dom": "*",
                 "ext-libxml": "*",
                 "ext-xmlwriter": "*",
-                "nikic/php-parser": "^5.9.0",
+                "nikic/php-parser": "^5.10.0",
                 "php": ">=8.3",
                 "phpunit/php-text-template": "^5.0.1",
-                "sebastian/complexity": "^5.0",
+                "sebastian/complexity": "^5.0.1",
                 "sebastian/environment": "^8.1.2",
                 "sebastian/lines-of-code": "^4.0.1",
-                "sebastian/version": "^6.0",
+                "sebastian/version": "^6.0.2",
                 "theseer/tokenizer": "^2.0.1"
             },
             "require-dev": {
-                "phpunit/phpunit": "^12.5.37"
+                "phpunit/phpunit": "^12.5.48"
             },
             "suggest": {
                 "ext-pcov": "PHP extension that provides line coverage",
@@ -3641,7 +3637,7 @@
             "support": {
                 "issues": "https://github.com/sebastianbergmann/php-code-coverage/issues",
                 "security": "https://github.com/sebastianbergmann/php-code-coverage/security/policy",
-                "source": "https://github.com/sebastianbergmann/php-code-coverage/tree/12.5.8"
+                "source": "https://github.com/sebastianbergmann/php-code-coverage/tree/12.5.10"
             },
             "funding": [
                 {
@@ -3655,13 +3651,9 @@
                 {
                     "url": "https://thanks.dev/u/gh/sebastianbergmann",
                     "type": "thanks_dev"
-                },
-                {
-                    "url": "https://tidelift.com/funding/github/packagist/phpunit/php-code-coverage",
-                    "type": "tidelift"
                 }
             ],
-            "time": "2026-10-03T14:03:50+00:00"
+            "time": "2026-12-16T08:45:55+00:00"
         },
         {
             "name": "phpunit/php-file-iterator",
@@ -3934,16 +3926,16 @@
         },
         {
             "name": "phpunit/phpunit",
-            "version": "12.5.45",
+            "version": "12.5.50",
             "source": {
                 "type": "git",
                 "url": "https://github.com/sebastianbergmann/phpunit.git",
-                "reference": "ca97be2931de6a0adf824da12889cbf935a016e9"
+                "reference": "f8fe9769e32df4a357c7c70a97c79907f41177b4"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/sebastianbergmann/phpunit/zipball/ca97be2931de6a0adf824da12889cbf935a016e9",
-                "reference": "ca97be2931de6a0adf824da12889cbf935a016e9",
+                "url": "https://api.github.com/repos/sebastianbergmann/phpunit/zipball/f8fe9769e32df4a357c7c70a97c79907f41177b4",
+                "reference": "f8fe9769e32df4a357c7c70a97c79907f41177b4",
                 "shasum": ""
             },
             "require": {
@@ -3953,17 +3945,16 @@
                 "ext-libxml": "*",
                 "ext-mbstring": "*",
                 "ext-xmlwriter": "*",
-                "myclabs/deep-copy": "^1.14.0",
                 "phar-io/manifest": "^2.0.4",
                 "phar-io/version": "^3.2.1",
                 "php": ">=8.3",
-                "phpunit/php-code-coverage": "^12.5.8",
+                "phpunit/php-code-coverage": "^12.5.10",
                 "phpunit/php-file-iterator": "^6.0.2",
                 "phpunit/php-invoker": "^6.0.0",
                 "phpunit/php-text-template": "^5.0.1",
                 "phpunit/php-timer": "^8.0.0",
                 "sebastian/cli-parser": "^4.2.1",
-                "sebastian/comparator": "^7.1.8",
+                "sebastian/comparator": "^7.1.9",
                 "sebastian/diff": "^7.0.1",
                 "sebastian/environment": "^8.1.2",
                 "sebastian/exporter": "^7.0.3",
@@ -4012,7 +4003,7 @@
             "support": {
                 "issues": "https://github.com/sebastianbergmann/phpunit/issues",
                 "security": "https://github.com/sebastianbergmann/phpunit/security/policy",
-                "source": "https://github.com/sebastianbergmann/phpunit/tree/12.5.45"
+                "source": "https://github.com/sebastianbergmann/phpunit/tree/12.5.50"
             },
             "funding": [
                 {
@@ -4020,7 +4011,7 @@
                     "type": "other"
                 }
             ],
-            "time": "2026-11-19T12:16:09+00:00"
+            "time": "2026-12-16T08:54:14+00:00"
         },
         {
             "name": "sebastian/cli-parser",
@@ -4093,27 +4084,27 @@
         },
         {
             "name": "sebastian/comparator",
-            "version": "7.1.8",
+            "version": "7.1.9",
             "source": {
                 "type": "git",
                 "url": "https://github.com/sebastianbergmann/comparator.git",
-                "reference": "7c65c1e79836812819705b473a90c12399542485"
+                "reference": "a5d42267255c15dd3a5367f4340d7fc6b240bdec"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/sebastianbergmann/comparator/zipball/7c65c1e79836812819705b473a90c12399542485",
-                "reference": "7c65c1e79836812819705b473a90c12399542485",
+                "url": "https://api.github.com/repos/sebastianbergmann/comparator/zipball/a5d42267255c15dd3a5367f4340d7fc6b240bdec",
+                "reference": "a5d42267255c15dd3a5367f4340d7fc6b240bdec",
                 "shasum": ""
             },
             "require": {
                 "ext-dom": "*",
                 "ext-mbstring": "*",
                 "php": ">=8.3",
-                "sebastian/diff": "^7.0",
+                "sebastian/diff": "^7.0.1",
                 "sebastian/exporter": "^7.0.3"
             },
             "require-dev": {
-                "phpunit/phpunit": "^12.5.25"
+                "phpunit/phpunit": "^12.5.48"
             },
             "suggest": {
                 "ext-bcmath": "For comparing BcMath\\Number objects"
@@ -4161,7 +4152,7 @@
             "support": {
                 "issues": "https://github.com/sebastianbergmann/comparator/issues",
                 "security": "https://github.com/sebastianbergmann/comparator/security/policy",
-                "source": "https://github.com/sebastianbergmann/comparator/tree/7.1.8"
+                "source": "https://github.com/sebastianbergmann/comparator/tree/7.1.9"
             },
             "funding": [
                 {
@@ -4175,34 +4166,30 @@
                 {
                     "url": "https://thanks.dev/u/gh/sebastianbergmann",
                     "type": "thanks_dev"
-                },
-                {
-                    "url": "https://tidelift.com/funding/github/packagist/sebastian/comparator",
-                    "type": "tidelift"
                 }
             ],
-            "time": "2026-05-21T04:45:25+00:00"
+            "time": "2026-12-14T09:35:54+00:00"
         },
         {
             "name": "sebastian/complexity",
-            "version": "5.0.0",
+            "version": "5.0.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/sebastianbergmann/complexity.git",
-                "reference": "bad4316aba5303d0221f43f8cee37eb58d384bbb"
+                "reference": "f742e9514621f7a2b89cb8e2b9881a498c6d391e"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/sebastianbergmann/complexity/zipball/bad4316aba5303d0221f43f8cee37eb58d384bbb",
-                "reference": "bad4316aba5303d0221f43f8cee37eb58d384bbb",
+                "url": "https://api.github.com/repos/sebastianbergmann/complexity/zipball/f742e9514621f7a2b89cb8e2b9881a498c6d391e",
+                "reference": "f742e9514621f7a2b89cb8e2b9881a498c6d391e",
                 "shasum": ""
             },
             "require": {
-                "nikic/php-parser": "^5.0",
+                "nikic/php-parser": "^5.10.0",
                 "php": ">=8.3"
             },
             "require-dev": {
-                "phpunit/phpunit": "^12.0"
+                "phpunit/phpunit": "^12.5.48"
             },
             "type": "library",
             "extra": {
@@ -4231,15 +4218,23 @@
             "support": {
                 "issues": "https://github.com/sebastianbergmann/complexity/issues",
                 "security": "https://github.com/sebastianbergmann/complexity/security/policy",
-                "source": "https://github.com/sebastianbergmann/complexity/tree/5.0.0"
+                "source": "https://github.com/sebastianbergmann/complexity/tree/5.0.1"
             },
             "funding": [
                 {
                     "url": "https://github.com/sebastianbergmann",
                     "type": "github"
+                },
+                {
+                    "url": "https://liberapay.com/sebastianbergmann",
+                    "type": "liberapay"
+                },
+                {
+                    "url": "https://thanks.dev/u/gh/sebastianbergmann",
+                    "type": "thanks_dev"
                 }
             ],
-            "time": "2025-02-07T04:55:25+00:00"
+            "time": "2026-12-15T13:29:35+00:00"
         },
         {
             "name": "sebastian/diff",
@@ -5097,12 +5092,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/sugarcraft/sugar-testing.git",
-                "reference": "190578044f24f206a8bfa0a07420b475a011ff8d"
+                "reference": "bdaa646342329d3ab6929591b716ccd6ecba5d04"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/sugarcraft/sugar-testing/zipball/190578044f24f206a8bfa0a07420b475a011ff8d",
-                "reference": "190578044f24f206a8bfa0a07420b475a011ff8d",
+                "url": "https://api.github.com/repos/sugarcraft/sugar-testing/zipball/bdaa646342329d3ab6929591b716ccd6ecba5d04",
+                "reference": "bdaa646342329d3ab6929591b716ccd6ecba5d04",
                 "shasum": ""
             },
             "require": {
@@ -5135,13 +5130,15 @@
                     "role": "Maintainer"
                 }
             ],
-            "description": "Test harness for SugarCraft terminal programs — golden snapshots, cell-grid assertions, program simulation, scripted input, VHS tape building, and graphics decoding.",
+            "description": "Test harness for SugarCraft programs — ProgramSimulator, scripted input, golden/snapshot assertions, VHS tape building, and graphics-stream decoding.",
             "homepage": "https://github.com/sugarcraft/sugar-testing",
             "keywords": [
                 "bubbletea",
                 "elm-architecture",
+                "golden",
                 "golden-file",
                 "sugarcraft",
+                "teatest",
                 "terminal",
                 "testing",
                 "tui"
@@ -5151,7 +5148,7 @@
                 "issues": "https://github.com/sugarcraft/sugar-testing/issues",
                 "source": "https://github.com/sugarcraft/sugar-testing"
             },
-            "time": "2026-11-03T15:32:21+00:00"
+            "time": "2026-12-13T07:30:42+00:00"
         },
         {
             "name": "theseer/tokenizer",
