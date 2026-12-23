@@ -33,9 +33,10 @@ usage:
                                             (default reads env only; --probe queries the terminal)
   phlix poster <image> [w] [h]              render an image at a cell size
   phlix frame  <video|gif> [n] [cols] [rows]  decode N frames to ANSI
-  phlix watch [--hub URL] [--server-id ID] [--once] [--timeout SECS]
+  phlix watch [--hub URL] [--server-id ID] [--hub-token-stdin | --relay-token-stdin]
+                    [--once] [--timeout SECS]
                     consume hub-relay "play X" commands
-                    (tokens: env PHLIX_*_TOKEN or --hub-token-stdin / --relay-token-stdin)
+                    (or env PHLIX_HUB_URL / PHLIX_HUB_SERVER_ID / PHLIX_HUB_TOKEN / PHLIX_RELAY_TOKEN)
   phlix run [--mode=…] [--selftest] [--force-color]   launch the full-window app (needs a TTY and a full-screen TERM);
                                             --selftest runs the wiring ladder headless
   phlix version  (-V|--version)            print version information

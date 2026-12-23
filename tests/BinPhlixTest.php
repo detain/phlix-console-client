@@ -256,6 +256,87 @@ final class BinPhlixTest extends TestCase
     }
 
     /**
+     * [finding console-023] the published `watch` help line and runWatch's
+     * STDERR usage must enumerate the same flag set: [--hub|--server-id|
+     * --once|--timeout] plus the required --hub-token-stdin |
+     * --relay-token-stdin carrier pair, with the env equivalents named in
+     * both strings. They drifted once (help omitted the carrier pair); this
+     * pin compares the extracted token sets for equality so they cannot
+     * drift again.
+     */
+    public function testWatchHelpLineAndRunWatchUsageListTheSameFlags(): void
+    {
+        $help = $this->runPhlix(['help']);
+        $this->assertSame(0, $help['exitCode'], 'help should exit with code 0');
+
+        // runWatch prints its usage only when parseWatchArgs rejects argv;
+        // an unknown option is the cheapest deterministic trigger (exit 2).
+        $usage = $this->runPhlix(['watch', '--bogus']);
+        $this->assertSame(2, $usage['exitCode'], 'unknown watch option should exit with code 2');
+
+        $helpFlags = $this->flagTokens(
+            $this->usageBlock($help['stdout'], 'phlix watch [', 'consume hub-relay', 'help'),
+        );
+        $usageFlags = $this->flagTokens(
+            $this->usageBlock($usage['stderr'], 'phlix watch [', '(or env', 'usage'),
+        );
+
+        foreach (['--hub', '--server-id', '--once', '--timeout'] as $flag) {
+            $this->assertContains($flag, $helpFlags, "help must list {$flag}");
+            $this->assertContains($flag, $usageFlags, "usage must list {$flag}");
+        }
+        foreach (['--hub-token-stdin', '--relay-token-stdin'] as $carrier) {
+            $this->assertContains($carrier, $helpFlags, "help must list the carrier {$carrier}");
+            $this->assertContains($carrier, $usageFlags, "usage must list the carrier {$carrier}");
+        }
+
+        sort($helpFlags);
+        sort($usageFlags);
+        $this->assertSame(
+            $usageFlags,
+            $helpFlags,
+            'the watch help line and runWatch usage drifted apart',
+        );
+
+        // Both strings must also name the env equivalents (the usage
+        // "(or env …)" tail and the help paragraph's env line).
+        foreach (['PHLIX_HUB_URL', 'PHLIX_HUB_SERVER_ID', 'PHLIX_HUB_TOKEN', 'PHLIX_RELAY_TOKEN'] as $env) {
+            $this->assertStringContainsString($env, $help['stdout'], "help must name env {$env}");
+            $this->assertStringContainsString($env, $usage['stderr'], "usage must name env {$env}");
+        }
+    }
+
+    /**
+     * The substring between two literal anchors of a usage paragraph. A
+     * missing anchor is itself the drift this pin guards, so it fails
+     * loudly instead of yielding an empty token set.
+     */
+    private function usageBlock(string $haystack, string $open, string $close, string $label): string
+    {
+        $start = strpos($haystack, $open);
+        if ($start === false) {
+            throw new \RuntimeException("{$label} output must contain '{$open}'");
+        }
+        $rest = substr($haystack, $start + strlen($open));
+        $end = strpos($rest, $close);
+        if ($end === false) {
+            throw new \RuntimeException("{$label} output must contain '{$close}'");
+        }
+
+        return substr($rest, 0, $end);
+    }
+
+    /**
+     * @return list<string> the distinct --flag tokens appearing in a usage block
+     */
+    private function flagTokens(string $block): array
+    {
+        preg_match_all('/--+[a-z][a-z0-9-]*/', $block, $matches);
+
+        return array_values(array_unique($matches[0]));
+    }
+
+    /**
      * Regression (M-CONSOLE-32): `phlix run` on non-TTY stdin used to render
      * the full TUI (escape sequences included) into the pipe and spin forever
      * against the dead input stream — only an external kill ended it (exit
