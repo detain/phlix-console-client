@@ -153,8 +153,7 @@ final class Config
             if (!is_string($home) || $home === '') {
                 throw new \RuntimeException(
                     'No config home: none of XDG_CONFIG_HOME, HOME or USERPROFILE resolves, and the console'
-                    . ' refuses to fall back to the shared temp dir — bearer credentials do not belong there'
-                    . ' [review console__shell #011]',
+                    . ' refuses to fall back to the shared temp dir — bearer credentials do not belong there',
                 );
             }
             $dir = self::join(self::join($home, '.config'), 'phlix');
