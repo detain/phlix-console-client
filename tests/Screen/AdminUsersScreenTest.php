@@ -716,6 +716,92 @@ final class AdminUsersScreenTest extends TestCase
         self::assertTrue($this->containsLoaded($msgs), 'the list is refetched after a create');
     }
 
+    /**
+     * [review phlix-console-admin-045] The is_admin flag rides the sentinel
+     * option VALUE ('yes'/'no'), not the localized 'admin.chrome.yes/no'
+     * label: a locale swap between building the form and submitting it must
+     * not flip the flag. Pre-fix the option strings WERE the labels, so
+     * choosing Yes in one locale and submitting in another read 'Yes' !== 'Ja'
+     * and silently created a plain user.
+     */
+    public function testAChosenAdminFlagSurvivesALocaleSwapBetweenBuildAndSubmit(): void
+    {
+        // Leg 1: choose yes in en, submit in de.
+        $transport = (new FakeTransport())
+            ->json(200, $this->usersPayload())  // init
+            ->json(201, ['user_id' => 'u-9', 'message' => 'User created successfully'])  // create
+            ->json(200, $this->usersPayload()); // refetch
+        $creating = $this->createFormChoosing($this->loaded($transport), true);
+
+        \SugarCraft\Core\I18n\T::setLocale('de');
+        try {
+            [$busy, $cmd] = $creating->update(new KeyMsg(KeyType::Enter));
+        } finally {
+            \SugarCraft\Core\I18n\T::setLocale('en');
+        }
+
+        self::assertTrue($busy->isBusy(), 'the de submit still fires the create');
+        self::assertInstanceOf(AdminUserActionDoneMsg::class, $this->runCmd($cmd));
+
+        /** @var array<string,mixed> $body */
+        $body = json_decode($transport->requestAt(1)['body'], true);
+        self::assertTrue($body['is_admin'], 'a yes chosen in en survives a de submit');
+
+        // Leg 2: choose yes in de, submit in en — the mirror direction.
+        $transport2 = (new FakeTransport())
+            ->json(200, $this->usersPayload())
+            ->json(201, ['user_id' => 'u-9', 'message' => 'User created successfully'])
+            ->json(200, $this->usersPayload());
+
+        \SugarCraft\Core\I18n\T::setLocale('de');
+        try {
+            $creating2 = $this->createFormChoosing($this->loaded($transport2), true);
+            // The swap: the form was built with the de labels, the submit
+            // resolves them under en.
+            \SugarCraft\Core\I18n\T::setLocale('en');
+            [$busy2, $cmd2] = $creating2->update(new KeyMsg(KeyType::Enter));
+        } finally {
+            \SugarCraft\Core\I18n\T::setLocale('en');
+        }
+
+        self::assertTrue($busy2->isBusy(), 'the en submit still fires the create');
+        self::assertInstanceOf(AdminUserActionDoneMsg::class, $this->runCmd($cmd2));
+
+        /** @var array<string,mixed> $body2 */
+        $body2 = json_decode($transport2->requestAt(1)['body'], true);
+        self::assertTrue($body2['is_admin'], 'a yes chosen in de survives an en submit');
+    }
+
+    /**
+     * [review phlix-console-admin-045] The FALSE arm: the untouched default
+     * (sentinel 'no') stays false across a locale swap, and the open form
+     * renders the sentinel pair — the flag never travels through display prose.
+     */
+    public function testTheDefaultNoChoiceSurvivesALocaleSwapAndOptionsAreNotLocalized(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->usersPayload())
+            ->json(201, ['user_id' => 'u-9', 'message' => 'User created successfully'])
+            ->json(200, $this->usersPayload());
+        $creating = $this->createFormChoosing($this->loaded($transport), false);
+
+        \SugarCraft\Core\I18n\T::setLocale('de');
+        try {
+            $view = $creating->view();
+            [, $cmd] = $creating->update(new KeyMsg(KeyType::Enter));
+        } finally {
+            \SugarCraft\Core\I18n\T::setLocale('en');
+        }
+
+        self::assertStringContainsString('no', $view, 'the is_admin options render the sentinel pair');
+        self::assertStringNotContainsString('Nein', $view, 'the selected option must not read the localized label');
+        self::assertInstanceOf(AdminUserActionDoneMsg::class, $this->runCmd($cmd));
+
+        /** @var array<string,mixed> $body */
+        $body = json_decode($transport->requestAt(1)['body'], true);
+        self::assertFalse($body['is_admin'], 'the default no choice stays false across a locale swap');
+    }
+
     public function testCreateSubmitWithAShortUsernameKeepsTheFormOpenAndSendsNoRequest(): void
     {
         $transport = (new FakeTransport())->json(200, $this->usersPayload());
@@ -1100,6 +1186,26 @@ final class AdminUsersScreenTest extends TestCase
     private function tab(AdminUsersScreen $screen): AdminUsersScreen
     {
         return $screen->update(new KeyMsg(KeyType::Tab))[0];
+    }
+
+    /**
+     * Fill a valid create form and land on the is_admin Select with the given
+     * choice (the default is the 'no' sentinel; Down moves to 'yes').
+     */
+    private function createFormChoosing(AdminUsersScreen $screen, bool $isAdmin): AdminUsersScreen
+    {
+        $creating = $screen->update(new KeyMsg(KeyType::Char, 'c'))[0];
+        $creating = $this->type($creating, 'alice_99');
+        $creating = $this->tab($creating);
+        $creating = $this->type($creating, 'alice@example.com');
+        $creating = $this->tab($creating);
+        $creating = $this->type($creating, 'sup3rsecret');
+        $creating = $this->tab($creating); // onto the is_admin Select (default no)
+        if ($isAdmin) {
+            [$creating] = $creating->update(new KeyMsg(KeyType::Down));
+        }
+
+        return $creating;
     }
 
     private function firstToast(array $msgs): ShowToastMsg

@@ -91,6 +91,21 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
     private const USERNAME_PATTERN = '/^[A-Za-z0-9_]{3,50}$/';
     private const MIN_PASSWORD = 8;
 
+    /**
+     * [review phlix-console-admin-045] The is_admin Select's option VALUES.
+     *
+     * sugar-forms' picker has no value/label split — the option string it
+     * holds IS what it reports — so those strings are locale-neutral
+     * sentinels (the pair {@see Form::getBool()} already understands, the same
+     * read ParentalControlsScreen uses), never the translated
+     * 'admin.chrome.yes/no' labels. Keying the flag off a label made it
+     * self-consistent only while build and submit shared one locale: a label
+     * reword, or a mixed-locale fixture, flipped it silently and created the
+     * wrong kind of account.
+     */
+    private const ADMIN_NO = 'no';
+    private const ADMIN_YES = 'yes';
+
     /** The status filter cycle: index → server status (null = all). */
     private const FILTERS = [null, 'pending', 'active', 'disabled'];
     // [S-admin-31bb] filter labels catalog-routed: the cycle positions map onto
@@ -269,7 +284,10 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
         $username = trim($form->getString('username'));
         $email = trim($form->getString('email'));
         $password = $form->getString('password');
-        $isAdmin = $form->getString('is_admin') === Lang::t('admin.chrome.yes');
+        // [review phlix-console-admin-045] the flag rides the sentinel option
+        // value ('yes'/'no'), never a label comparison: the same read
+        // ParentalControlsScreen's isActive Select uses.
+        $isAdmin = $form->getBool('is_admin');
 
         $error = self::validateUsername($username)
             ?? self::validateEmail($email)
@@ -352,7 +370,7 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
                 ->withPassword(),
             Select::new('is_admin')
                 ->withTitle(Lang::t('admin.users.label_administrator'))
-                ->withOptions(Lang::t('admin.chrome.no'), Lang::t('admin.chrome.yes')),
+                ->withOptions(self::ADMIN_NO, self::ADMIN_YES),
         );
     }
 
@@ -715,7 +733,7 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
             Input::new('username')->withTitle(Lang::t('admin.users.label_username'))->withValue($username),
             Input::new('email')->withTitle(Lang::t('admin.users.label_email'))->withValue($email),
             Input::new('password')->withTitle(Lang::t('admin.users.label_password'))->withPassword(),
-            Select::new('is_admin')->withTitle(Lang::t('admin.users.label_administrator'))->withOptions(Lang::t('admin.chrome.no'), Lang::t('admin.chrome.yes'))->withSelected($isAdmin ? Lang::t('admin.chrome.yes') : Lang::t('admin.chrome.no')),
+            Select::new('is_admin')->withTitle(Lang::t('admin.users.label_administrator'))->withOptions(self::ADMIN_NO, self::ADMIN_YES)->withSelected($isAdmin ? self::ADMIN_YES : self::ADMIN_NO),
         );
         $next = $this->withForm($form, null);
         $next->formError = $error;
