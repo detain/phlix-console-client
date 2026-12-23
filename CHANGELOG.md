@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Changed — the vendored route-manifest era on disk finally carries its changelog record: contracts@6335d81 / md5 c2111cd3, 418 tuples (S-api-034 [console-api-038]) — 2026-12-23
+
+Nothing changes for anyone running the client — this is a record-only entry: the fixture pin it describes shipped on 2026-11-11 and its gate is green; the CHANGELOG simply lacked the dated entry the repo's own forward-only discipline requires when the vendored contracts manifest rotates.
+
+- **Why:** the fold commit `f7a7e1f` (2026-11-11, the 5-client BANK lag cure at owner order) rotated the manifest and its gate pins but landed no CHANGELOG entry — a record gap only; the reviewer verified the pins are correct and consistent with the fixture and tests.
+- **What:** the era this entry records: `tests/fixtures/server-route-manifest.json` is the byte-for-byte copy of `@phlix/contracts` `dist/server-route-manifest.json` at untagged master `6335d81`, regenerated at phlix-server `413765b6` — 418 tuples (415 → 418: `+POST /api/v1/auth/logout`, `+GET`/`+DELETE /api/v1/auth/sessions`, none issued from this tree). `ServerRouteManifestGateTest` pins it by integrity md5 `c2111cd37f2d1f3148c7ff741e214570` plus the server sha, the pins having been rotated from the measured red at fold time (the md5 integrity assert convicted first; 12 tests / 285 assertions green after). The sibling trio (error-codes `5d1783a7`, mcp-scopes `8c92c070`) stayed frozen.
+- **Also:** docs-only diff — no code, fixture, gate pin or lock file is touched here; the history below is untouched, this entry is a top-append.
+
 ### Changed — every byte count in the console now follows the same ladder: negatives keep their sign, thousands separators are gone, and 1,048,575 bytes reads "1.0 MiB" (S-admin-20 [PLATE row 11]) — 2026-12-11
 
 The console's private byte-formatting copies (four admin screens plus the local `Bytes::human` ladder) collapsed onto one source: sugar-core's `Format::iecBytes`, the estate's published iec ladder law.
