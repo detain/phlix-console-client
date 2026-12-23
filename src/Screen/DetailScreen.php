@@ -2107,7 +2107,7 @@ final class DetailScreen implements Breadcrumbed, Themed
         // value, falling back to the snapshot when the press cleared it).
         $likeLevel = $this->likeLevel ?? 0;
         if ($this->likeRevert !== null) {
-            $pendingLevel = $likeLevel !== 0 ? $likeLevel : ($this->likeRevert ?? 0);
+            $pendingLevel = $likeLevel !== 0 ? $likeLevel : $this->likeRevert;
             $parts[] = $pendingLevel > 0 ? '👍…' : '👎…';
         } elseif ($likeLevel > 0) {
             $parts[] = '👍';
