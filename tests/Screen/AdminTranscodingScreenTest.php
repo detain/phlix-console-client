@@ -7,7 +7,7 @@
 
 declare(strict_types=1);
 
-namespace Phlix\Console\Tests\Unit\Screen;
+namespace Phlix\Console\Tests\Screen;
 
 use Phlix\Console\Api\Admin\AdminTranscodingClient;
 use Phlix\Console\Api\ApiClient;
