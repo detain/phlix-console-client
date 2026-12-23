@@ -67,6 +67,7 @@ use Phlix\Console\Store\MediaStore;
 use Phlix\Console\Ui\Bytes;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\DisplayCells;
+use Phlix\Console\Ui\KeyRune;
 use Phlix\Console\Ui\ListWindow;
 use Phlix\Console\Ui\RatingBadge;
 use Phlix\Console\Ui\Truncate;
@@ -1316,13 +1317,18 @@ final class DetailScreen implements Breadcrumbed, Themed
             return [$next, null];
         }
         // Number keys 1-6 directly select a position — absolutely, never
-        // relative to the pre-seeded or arrow-moved cursor [review M14].
-        if ($msg->type === KeyType::Char && $msg->rune >= '1' && $msg->rune <= '6') {
-            $index = (int) $msg->rune - 1; // 0 = clear, 1-5 = stars
+        // relative to the pre-seeded or arrow-moved cursor [review M14]. The
+        // gate is single-codepoint and compares codepoints, never bytes
+        // [review CONSOLE-SCREENS-PHP-007]: the old range compare admitted a
+        // pasted "12" (and any rune with a trailing selector or combining
+        // mark), which `(int)` then truncated to its leading digit — the
+        // shortcut acted on a digit nobody pressed.
+        $slot = $msg->type === KeyType::Char ? KeyRune::digitIndex($msg->rune, '1', '6') : null;
+        if ($slot !== null) { // '1' → 0 = clear, '6' → 5 = five stars
             $next = clone $this;
             // resizedTo keeps the box at current window dims; toCursor lands
             // the selection where the key says, whatever the cursor was on.
-            $next->ratingPicker = $picker->resizedTo($this->cols, $this->rows)->toCursor($index);
+            $next->ratingPicker = $picker->resizedTo($this->cols, $this->rows)->toCursor($slot);
 
             return [$next, null];
         }

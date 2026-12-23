@@ -49,6 +49,7 @@ use Phlix\Console\Store\MediaRange;
 use Phlix\Console\Store\MediaStore;
 use Phlix\Console\Tests\Api\FakeTransport;
 use Phlix\Console\Ui\UserRatingPicker;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ServerRequestInterface;
 use React\EventLoop\Loop;
@@ -1015,6 +1016,71 @@ final class DetailScreenTest extends TestCase
             $topped->view(),
             '`6` selects five stars directly from the pre-seeded cursor',
         );
+    }
+
+    /**
+     * The digit gate is codepoint-exact [review CONSOLE-SCREENS-PHP-007]: the
+     * byte range compare it replaces let a pasted "12" (and any rune trailed
+     * by a selector) through, and the (int) cast behind it then truncated the
+     * paste to its leading digit — the picker answered a key nobody pressed.
+     *
+     * @return array<string, array{0: string, 1: int}>
+     */
+    public static function digitSlotProvider(): array
+    {
+        return [
+            '`1` clears' => ['1', 0],
+            '`2` one star' => ['2', 1],
+            '`3` two stars' => ['3', 2],
+            '`4` three stars' => ['4', 3],
+            '`5` four stars' => ['5', 4],
+            '`6` five stars' => ['6', 5],
+        ];
+    }
+
+    #[DataProvider('digitSlotProvider')]
+    public function testEachDigitRuneRoutesToItsOwnPickerSlot(string $rune, int $slot): void
+    {
+        $loaded = $this->loaded();
+        [$opened] = $loaded->update(new KeyMsg(KeyType::Char, 'r'));
+        [$picked] = $opened->update(new KeyMsg(KeyType::Char, $rune));
+
+        $picker = $this->pickerOf($picked);
+        self::assertNotNull($picker, 'the picker stays open on a digit key');
+        self::assertSame($slot, $picker->cursor(), "`$rune` lands the cursor on slot $slot");
+    }
+
+    /** @return array<string, array{0: string}> */
+    public static function rejectedRuneProvider(): array
+    {
+        return [
+            'pasted "12"' => ['12'],
+            'pasted "16"' => ['16'],
+            'digit + variation selector' => ["1\u{FE0F}"],
+            'digit + combining mark' => ["4\u{0301}"],
+            'fullwidth one' => ['１'],
+            'Arabic-Indic three' => ['٣'],
+            'superscript three' => ['³'],
+            'out-of-band digit' => ['7'],
+            'zero' => ['0'],
+        ];
+    }
+
+    #[DataProvider('rejectedRuneProvider')]
+    public function testTheDigitGateRejectsAnythingButASingleAsciiDigit(string $rune): void
+    {
+        $loaded = $this->loaded();
+        [$opened] = $loaded->update(new KeyMsg(KeyType::Char, 'r'));
+        $before = $this->pickerOf($opened);
+        self::assertNotNull($before);
+
+        [$after, $cmd] = $opened->update(new KeyMsg(KeyType::Char, $rune));
+
+        self::assertNull($cmd, 'a rejected rune dispatches nothing');
+        self::assertSame($opened, $after, 'the picker state is untouched — the rune is not a digit key');
+        $afterPicker = $this->pickerOf($after);
+        self::assertNotNull($afterPicker);
+        self::assertSame($before->cursor(), $afterPicker->cursor(), 'the cursor did not move on a rejected rune');
     }
 
     public function testArrowMovesTheCompositedCursorAndReadout(): void

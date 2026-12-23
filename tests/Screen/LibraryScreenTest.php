@@ -318,6 +318,26 @@ final class LibraryScreenTest extends TestCase
         self::assertSame(0, $hash->grid()->cursorIndex(), 'digits jump to the # bucket at offset 0');
     }
 
+    public function testAPastedMultiCharRuneIsNotALetterKey(): void
+    {
+        // [review CONSOLE-SCREENS-PHP-007] the sibling of DetailScreen's
+        // rating gate: ctype_digit("77") is true, so a paste used to classify
+        // on its leading character and jump the rail as if `7` had been
+        // pressed. The A–Z gate is single-codepoint now, like every keyed
+        // shortcut that reads a rune as a command.
+        $screen = $this->loadedWithIndex()->update(new KeyMsg(KeyType::Char, 'm'))[0]; // cursor 100
+
+        [$pasted, $cmd] = $screen->update(new KeyMsg(KeyType::Char, '77'));
+
+        self::assertSame($screen, $pasted, 'a pasted pair of digits is not the key `7`');
+        self::assertNull($cmd);
+        self::assertSame(100, $pasted->grid()->cursorIndex(), 'the cursor stays where the last real key left it');
+
+        [$selector, $cmd] = $screen->update(new KeyMsg(KeyType::Char, "m\u{FE0F}"));
+        self::assertSame($screen, $selector, 'a letter trailed by a selector is not the key `m`');
+        self::assertNull($cmd);
+    }
+
     public function testDisabledLetterDoesNotJump(): void
     {
         $screen = $this->loadedWithIndex();

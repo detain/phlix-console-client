@@ -34,6 +34,7 @@ use Phlix\Console\Store\MediaRange;
 use Phlix\Console\Store\MediaStore;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\FilterBar;
+use Phlix\Console\Ui\KeyRune;
 use Phlix\Console\Ui\LetterRail;
 use Phlix\Console\Ui\Skeleton;
 use Phlix\Console\Ui\Truncate;
@@ -336,9 +337,16 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
             return [$this, Cmd::send(ShowToastMsg::info(Lang::t(self::LETTER_JUMP_NEEDS_ASCENDING_KEY)))];
         }
 
-        $letter = ctype_alpha($rune)
-            ? strtoupper($rune)
-            : ((ctype_digit($rune) || $rune === '#') ? '#' : null);
+        // [review CONSOLE-SCREENS-PHP-007] one codepoint only: this is a
+        // keyed shortcut, and a pasted rune ("77", a letter trailed by a
+        // variation selector) must not classify on its leading character —
+        // ctype_digit("77") is true and used to jump the rail as if `77`
+        // were the key `7`.
+        $letter = KeyRune::codepoint($rune) === null
+            ? null
+            : (ctype_alpha($rune)
+                ? strtoupper($rune)
+                : ((ctype_digit($rune) || $rune === '#') ? '#' : null));
 
         if ($letter === null || !in_array($letter, $this->letterIndex->enabledLetters(), true)) {
             return [$this, null];
