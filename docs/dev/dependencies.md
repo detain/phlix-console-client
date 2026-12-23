@@ -3,14 +3,14 @@
 ## The constraint, stated plainly
 
 All 26 `sugarcraft/*` packages in `composer.lock` resolve to `dev-master`:
-16 are required directly (`sugar-core`, `sugar-focus`, `sugar-forms`,
-`sugar-fuzzy`, `sugar-quickpick`, `sugar-image`, `sugar-colorprofile`,
-`sugar-markdown`, `sugar-style`, `sugar-panels`, `sugar-navstack`,
-`sugar-gallery`, `sugar-video`, `sugar-table`, `sugar-toast`,
-`sugar-overlay`), 1 is a direct development dependency (`sugar-testing`), and
-9 arrive transitively (`sugar-animation`, `sugar-ansi-parser`, `sugar-async`,
-`sugar-cellbuffer`, `sugar-constraints`, `sugar-input`, `sugar-mouse`,
-`sugar-pty`, `sugar-spring`) — and every transitive edge upstream also
+17 are required directly (`sugar-async`, `sugar-core`, `sugar-focus`,
+`sugar-forms`, `sugar-fuzzy`, `sugar-quickpick`, `sugar-image`,
+`sugar-colorprofile`, `sugar-markdown`, `sugar-style`, `sugar-panels`,
+`sugar-navstack`, `sugar-gallery`, `sugar-video`, `sugar-table`,
+`sugar-toast`, `sugar-overlay`), 1 is a direct development dependency
+(`sugar-testing`), and 8 arrive transitively (`sugar-animation`,
+`sugar-ansi-parser`, `sugar-cellbuffer`, `sugar-constraints`, `sugar-input`,
+`sugar-mouse`, `sugar-pty`, `sugar-spring`) — and every transitive edge upstream also
 requests `dev-master`, so the whole chain floats with upstream `master`
 together. This is a deliberate, measured exception, not drift.
 
@@ -77,6 +77,7 @@ Now, in force since 2026-10-29:
 | package | constraint | semver tags? | only tag | tag vs current `master` | decision |
 |---|---|---|---|---|---|
 | `sugarcraft/*` — direct runtime | | | | | |
+| sugar-async | dev-master | no | candy-async-final | diverged, −4 | keep dev-master (no usable tag) |
 | sugar-core | dev-master | no | candy-core-final | diverged, −12 | keep dev-master (no usable tag) |
 | sugar-focus | dev-master | no | candy-focus-final | diverged, −5 | keep dev-master (no usable tag) |
 | sugar-forms | dev-master | no | candy-forms-final | diverged, −27 | keep dev-master (no usable tag) |
@@ -98,7 +99,6 @@ Now, in force since 2026-10-29:
 | transitive (themselves dev-master-required by the direct packages) | | | | | |
 | sugar-animation | dev-master | no | candy-flip-final | diverged, −15 | keep dev-master (no usable tag) |
 | sugar-ansi-parser | dev-master | no | candy-ansi-final | diverged, −6 | keep dev-master (no usable tag) |
-| sugar-async | dev-master | no | candy-async-final | diverged, −4 | keep dev-master (no usable tag) |
 | sugar-cellbuffer | dev-master | no | candy-buffer-final | diverged, −6 | keep dev-master (no usable tag) |
 | sugar-constraints | dev-master | no | candy-layout-final | diverged, −8 | keep dev-master (no usable tag) |
 | sugar-input | dev-master | no | candy-input-final | diverged, −4 | keep dev-master (no usable tag) |
