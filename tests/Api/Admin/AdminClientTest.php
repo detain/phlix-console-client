@@ -108,6 +108,30 @@ final class AdminClientTest extends TestCase
         self::assertSame('s406-admin-restore-v1', AdminFilesystemLoadedMsg::RESTORE_PROVENANCE);
     }
 
+    public function testBrowseFilesystemPassesTheServerTypeThrough(): void
+    {
+        // console-admin-053 / S-cadmin-038: a row carrying type/size/modified
+        // keeps them — the mapping no longer force-types every row 'dir'.
+        $transport = (new FakeTransport())->json(200, [
+            'success' => true,
+            'data' => [
+                'path' => '/srv/media',
+                'parent' => '/srv',
+                'entries' => [
+                    ['name' => 'movies', 'path' => '/srv/media/movies', 'type' => 'dir'],
+                    ['name' => 'movie.mkv', 'path' => '/srv/media/movie.mkv', 'type' => 'file', 'size' => 1234567, 'modified' => '2026-12-01T00:00:00Z'],
+                ],
+            ],
+        ]);
+
+        $rows = $this->await($this->clientWith($transport)->browseFilesystem('/srv/media'));
+
+        self::assertSame([
+            ['name' => 'movies', 'path' => '/srv/media/movies', 'type' => 'dir', 'size' => 0, 'modified' => ''],
+            ['name' => 'movie.mkv', 'path' => '/srv/media/movie.mkv', 'type' => 'file', 'size' => 1234567, 'modified' => '2026-12-01T00:00:00Z'],
+        ], $rows, 'the server type rides through; absent metadata keeps the dir posture defaults');
+    }
+
     public function testBrowseFilesystemRootsViewToleratesNullServerPath(): void
     {
         // Roots view: no query is sent and the server answers with data.path null.

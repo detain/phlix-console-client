@@ -133,11 +133,16 @@ final class AdminClient
      * rejections by decode().
      *
      * The pre-S405 client parse (top-level `entries[]` rows carrying
-     * `type`/`size`/`modified`) described a response this server NEVER SENT —
-     * it is gone. Rows map to the screen's row shape with directory-only
-     * constants (`'dir'` / 0 / `''`). The wire's `parent` (null when the
-     * directory IS an allowed root) is NOT plumbed through: the resurrected
-     * screen keeps its local pathHistory for up-navigation.
+     * `type`/`size`/`modified`) described a response this server NEVER SENT.
+     * console-admin-053 (S-cadmin-038) un-hardcodes the remap: rows pass the
+     * server's `type`/`size`/`modified` through when a row carries them and
+     * default to the dir posture (`'dir'` / 0 / `''`) when absent — which is
+     * what the current dir-only wire sends, so today's listings are
+     * byte-identical. A row that ever does carry `type: 'file'` now reaches
+     * the screen's file branch instead of being force-typed a directory.
+     * The wire's `parent` (null when the directory IS an allowed root) is
+     * NOT plumbed through: the resurrected screen keeps its local
+     * pathHistory for up-navigation.
      *
      * @param string|null $path The absolute filesystem path to browse, or null for the roots view
      * @return PromiseInterface<list<array{name:string,path:string,type:string,size:int,modified:string}>>
@@ -147,7 +152,7 @@ final class AdminClient
         $query = $path !== null ? ['path' => $path] : [];
 
         return $this->api->send('GET', self::ADMIN . '/fs/browse', $query)->then(/**
-         * @param array{path?: ?string, parent?: ?string, entries?: list<array{name?:string, path?:string}>} $body
+         * @param array{path?: ?string, parent?: ?string, entries?: list<array{name?:string, path?:string, type?:string, size?:int|string, modified?:string}>} $body
          * @return list<array{name:string,path:string,type:string,size:int,modified:string}>
          */
             static function (array $body): array {
@@ -161,9 +166,9 @@ final class AdminClient
                     static fn (array $row): array => [
                     'name' => Coerce::str($row['name'] ?? ''),
                     'path' => Coerce::str($row['path'] ?? ''),
-                    'type' => 'dir',
-                    'size' => 0,
-                    'modified' => '',
+                    'type' => Coerce::str($row['type'] ?? 'dir', 'dir'),
+                    'size' => Coerce::int($row['size'] ?? 0),
+                    'modified' => Coerce::str($row['modified'] ?? ''),
                     ],
                 );
             }

@@ -369,6 +369,46 @@ final class AdminFilesystemScreenTest extends TestCase
         self::assertInstanceOf(\Closure::class, $navCmd, 'once the roots view is loaded the rail opens up');
     }
 
+    /**
+     * console-admin-053 / S-cadmin-038: the file branch is live. A row the
+     * server labels a file renders its name with the byte size (no dir
+     * slash, no accent) and Enter on it dispatches nothing — the dir-only
+     * constants the client mapping used to hardcode made this arm
+     * unreachable, so every row painted as a directory regardless.
+     */
+    public function testAFileRowRendersAsAFileAndCannotBeEntered(): void
+    {
+        $transport = (new FakeTransport())->json(200, [
+            'success' => true,
+            'data' => [
+                'path' => '/srv/media',
+                'parent' => null,
+                'entries' => [
+                    ['name' => 'movies', 'path' => '/srv/media/movies', 'type' => 'dir'],
+                    ['name' => 'movie.mkv', 'path' => '/srv/media/movie.mkv', 'type' => 'file', 'size' => 1234567],
+                ],
+            ],
+        ]);
+
+        $screen = $this->screenWith($transport);
+        $loaded = $this->runCmd($screen->init());
+        self::assertInstanceOf(AdminFilesystemLoadedMsg::class, $loaded);
+        [$screen] = $screen->update($loaded);
+        self::assertSame('file', $screen->entries()[1]['type'], 'the server type rides through to the screen');
+
+        $view = $screen->view();
+        self::assertStringContainsString('movie.mkv  1.2 MiB', $view, 'the unselected file row paints name + human size');
+        self::assertStringNotContainsString('movie.mkv/', $view, 'a file row never gets the dir slash');
+
+        // Select the file row: Enter must be a no-op, not a navigation.
+        [$screen] = $screen->update(new KeyMsg(KeyType::Down));
+        self::assertSame(1, $screen->selectedIndex());
+        [$at, $cmd] = $screen->update(new KeyMsg(KeyType::Enter));
+        self::assertNull($cmd, 'Enter on a file row dispatches nothing');
+        self::assertSame('/', $at->currentPath(), 'the screen stays on the path it loaded');
+        self::assertSame(1, $transport->requestCount(), 'no second request rode the wire');
+    }
+
     // ---- helpers (mirrors the AdminLibrariesScreenTest idiom) ----------
 
     private function runCmd(?\Closure $cmd): ?Msg

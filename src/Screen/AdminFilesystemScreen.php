@@ -33,11 +33,13 @@ use SugarCraft\Style\Style;
  * Opens on the ROOTS view: an empty-path request makes the server list its
  * configured browse roots (its `data.path` is null in that view; the screen
  * shows its own '/' header until the first real directory is entered). The
- * rail serves DIRECTORIES ONLY — it never returns files or the
- * `type`/`size`/`modified` metadata the pre-S405 client parsed, so every row
- * is mapped dir-only client-side. Jail semantics are the server's: outside
- * roots 403, unknown paths 404, non-directories 400 — all centralised into
- * failures by the client's decode seam.
+ * rail currently serves DIRECTORIES ONLY, and the client maps each row's
+ * `type`/`size`/`modified` straight through (console-admin-053 /
+ * S-cadmin-038: the dir-only constants this mapping used to hardcode made
+ * the file branch below dead) — so a row the server ever labels a file
+ * renders with its size and cannot be entered. Jail semantics are the
+ * server's: outside roots 403, unknown paths 404, non-directories 400 — all
+ * centralised into failures by the client's decode seam.
  *
  * Up-navigation (←) walks the LOCAL pathHistory, not the wire's `parent`: the
  * response does carry a `parent` (null when the directory IS a root), but it
