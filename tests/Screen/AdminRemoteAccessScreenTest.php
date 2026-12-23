@@ -1246,6 +1246,80 @@ final class AdminRemoteAccessScreenTest extends TestCase
         self::assertStringNotContainsString('still pending', $toast->message);
     }
 
+    public function testAPendingEnvelopeIsRecognisedByItsMachineVerdictNotItsProse(): void
+    {
+        // [review console-admin-049] The pending arm branches on the 200
+        // {success:false} envelope, never on the message text. A reworded (or
+        // non-English) server sentence that does NOT contain "pending" is still
+        // a pending poll: it spends all ten polls and reaches the timeout, so
+        // prose rewording cannot silently move it onto the transient path.
+        $transport = $this->statusTransport($this->inactivePayloads());
+        $transport->json(200, ['claimCode' => 'ABCD-1234', 'claimId' => 'claim-7', 'expiresIn' => 600]);
+        for ($i = 0; $i < 10; $i++) {
+            $transport->json(200, ['success' => false, 'message' => 'Awaiting the operator']);
+        }
+        $screen = $this->loaded($transport);
+
+        [$waiting] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
+        [$working, $cmd] = $this->typedHubUrl($waiting, 'hub.example')->update(new KeyMsg(KeyType::Enter));
+        [$polling, $pollCmd] = $working->update($this->runCmd($cmd));
+
+        $expired = $this->settleOnFakeClock($pollCmd);
+        self::assertInstanceOf(HubPairingExpiredMsg::class, $expired);
+        self::assertSame('Pairing timed out.', $expired->reason, 'the prose-less envelope is still a pending poll');
+        self::assertSame(15, $transport->requestCount(), 'four statuses, the claim, then ten pending polls');
+
+        [$after, $toastCmd] = $polling->update($expired);
+        self::assertStringNotContainsString('Claim code', $after->view(), 'the wizard closes');
+    }
+
+    public function testABodyStatusExpiredIsTheExpiryWithoutAProseSniff(): void
+    {
+        // [review console-admin-049] A hub that reports the claim as gone on a
+        // 200 envelope carrying the machine `status:'expired'` verdict is an
+        // expiry, not a pending poll: it short-circuits on the first poll (no
+        // retry) and surfaces the server's own sentence.
+        $transport = $this->statusTransport($this->inactivePayloads());
+        $transport->json(200, ['claimCode' => 'ABCD-1234', 'claimId' => 'claim-7', 'expiresIn' => 600]);
+        $transport->json(200, ['success' => false, 'message' => 'The claim lapsed', 'status' => 'expired']);
+        $screen = $this->loaded($transport);
+
+        [$waiting] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
+        [$working, $cmd] = $this->typedHubUrl($waiting, 'hub.example')->update(new KeyMsg(KeyType::Enter));
+        [$polling, $pollCmd] = $working->update($this->runCmd($cmd));
+
+        $expired = $this->runCmd($pollCmd);
+        self::assertInstanceOf(HubPairingExpiredMsg::class, $expired);
+        self::assertSame('The claim lapsed', $expired->reason);
+        self::assertSame(6, $transport->requestCount(), 'the expired verdict is terminal on the first poll');
+
+        [, $toastCmd] = $polling->update($expired);
+        $toast = $this->runCmd($toastCmd);
+        self::assertInstanceOf(ShowToastMsg::class, $toast);
+        self::assertStringContainsString('The claim lapsed', $toast->message);
+    }
+
+    public function testTheClaimBranchPredicatesReadMachineFieldsNotMessageProse(): void
+    {
+        // [review console-admin-049] Structural pin: the two predicates that
+        // decide a poll's expiry vs pending outcome must classify on the HTTP
+        // status and the body's structured verdicts only. A prose sniff
+        // (str_contains / stripos / getMessage) reintroduced here would let a
+        // locale change or a reworded server sentence flip the branch, so this
+        // test reddens if one ever returns.
+        $lines = file(__DIR__ . '/../../src/Screen/AdminRemoteAccessScreen.php');
+        foreach (['isClaimExpiry', 'isPendingAnswer'] as $method) {
+            $ref = new \ReflectionMethod(AdminRemoteAccessScreen::class, $method);
+            $src = implode(
+                "\n",
+                array_slice($lines, $ref->getStartLine() - 1, $ref->getEndLine() - $ref->getStartLine() + 1),
+            );
+            self::assertStringNotContainsString('str_contains', $src, $method . ' must not sniff prose');
+            self::assertStringNotContainsString('stripos', $src, $method . ' must not sniff prose');
+            self::assertStringNotContainsString('getMessage', $src, $method . ' must not read message text');
+        }
+    }
+
     public function testAPollAuthErrorSurfacesASessionExpiryWithoutRetrying(): void
     {
         // A token with no refresh half, so the 401 is not retried through a refresh.

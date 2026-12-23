@@ -96,6 +96,27 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
 
     private const MAX_POLLS = 10;
 
+    /** HTTP 410 Gone: the hub has dropped the claim, whatever its body says. */
+    private const CLAIM_GONE_STATUS = 410;
+
+    /**
+     * The poll answers a claim it has not seen consumed as a 200 `{success:false}`
+     * envelope rather than a failure status; ApiClient::decode() raises that
+     * envelope as an ApiError carrying the 200.
+     */
+    private const POLL_ENVELOPE_STATUS = 200;
+
+    /**
+     * The machine-readable claim verdicts, spelled as the hub's claim-status
+     * enum spells them (`pending` / `claimed` / `expired`), for a server that
+     * names one in its body's `status` member — the same structured carrier the
+     * register 202 `{status:'pending'}` rides (see App::onRegisterSubmitted()).
+     * Wire values, never display copy [review console-admin-049]. Only the
+     * terminal one is read here: a pending claim is already the poll's own
+     * envelope verdict, and a claimed one resolves through `paired`.
+     */
+    private const CLAIM_VERDICT_EXPIRED = 'expired';
+
     private ?RemoteAccessStatus $status = null;
     private bool $loaded = false;
     private ?string $error = null;
@@ -812,8 +833,8 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
                     );
                 },
                 static function (\Throwable $e) use ($remaining, $poll, $attempt): PromiseInterface {
-                    // Checked first: the session-expired text can contain "expired", which
-                    // isClaimExpiry() would otherwise read as the claim lapsing.
+                    // Checked first: AuthError is an ApiError subtype, so a 401 must be
+                    // escalated as a session loss before the claim-verdict arms can see it.
                     if (self::isSessionExpired($e)) {
                         return \React\Promise\Timer\sleep(0)->then(
                             static fn (): Msg => self::sessionExpired()
@@ -863,25 +884,34 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     }
 
     /**
-     * A 410 means the hub has dropped the claim, whatever its body says, so it is
-     * recognised by status. The message check covers any other status that carries
-     * the word.
+     * The claim is gone: recognised by the machine signals only — a 410 Gone
+     * status, or a body that names the `expired` verdict in its structured
+     * `status` member. The server's prose is display copy and never a branch
+     * condition [review console-admin-049]: a locale change or a reworded
+     * sentence cannot flip the branch, and a hub that drops the claim on a
+     * status other than 410 says so in `status`, not in the message.
      */
     private static function isClaimExpiry(\Throwable $e): bool
     {
-        return ($e instanceof ApiError && $e->statusCode === 410) || str_contains($e->getMessage(), 'expired');
+        return $e instanceof ApiError
+            && ($e->statusCode === self::CLAIM_GONE_STATUS
+                || ($e->body['status'] ?? null) === self::CLAIM_VERDICT_EXPIRED);
     }
 
     /**
-     * The poll's 200 {success:false,message:'Claim is still pending.'} answer. The
-     * status is 200 because the hub route reports pending as an envelope, not a failure
-     * status; the message check keeps other 200 envelopes on the transient path.
+     * The poll's 200 `{success:false}` envelope: the hub route reports a claim it
+     * has not seen consumed as an envelope, not a failure status, so a 200 whose
+     * body carries the machine `success:false` verdict IS the pending answer
+     * (decode() raises it as an ApiError carrying the 200). A body that names the
+     * `expired` verdict is excluded so a structured expiry is never read as
+     * pending; nothing here inspects the message [review console-admin-049].
      */
     private static function isPendingAnswer(\Throwable $e): bool
     {
         return $e instanceof ApiError
-            && $e->statusCode === 200
-            && str_contains(strtolower($e->getMessage()), 'pending');
+            && $e->statusCode === self::POLL_ENVELOPE_STATUS
+            && ($e->body['success'] ?? null) === false
+            && ($e->body['status'] ?? null) !== self::CLAIM_VERDICT_EXPIRED;
     }
 
     /**
@@ -890,7 +920,7 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
      */
     private static function expiryReason(\Throwable $e): string
     {
-        if ($e instanceof ApiError && $e->statusCode === 410) {
+        if ($e instanceof ApiError && $e->statusCode === self::CLAIM_GONE_STATUS) {
             $serverSentence = $e->body['message'] ?? $e->body['error'] ?? null;
             if (!is_string($serverSentence) || $serverSentence === '') {
                 return Lang::t('admin.remote_access.claim_expired');
