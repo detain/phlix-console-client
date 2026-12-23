@@ -625,6 +625,7 @@ return [
     'admin.backup.field_interval_title' => 'Auto-Backup-Intervall (Tage)',
     'admin.backup.field_retention_title' => 'Aufzubewahrende Sicherungen',
     'admin.backup.err_positive_int' => 'Ganze Zahl größer als 0 eingeben.',
+    'admin.backup.err_max_value' => 'Ein Wert höchstens {max} eingeben.',
     'admin.backup.loading' => 'Sicherungen werden geladen…',
     'admin.backup.empty' => 'Noch keine Sicherungen.',
     'admin.backup.col_label' => 'Bezeichnung / ID',

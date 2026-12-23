@@ -625,6 +625,7 @@ return [
     'admin.backup.field_interval_title' => 'Intervalle de sauvegarde auto (jours)',
     'admin.backup.field_retention_title' => 'Sauvegardes à conserver',
     'admin.backup.err_positive_int' => 'Saisis un nombre entier supérieur à 0.',
+    'admin.backup.err_max_value' => 'Saisis une valeur inférieure ou égale à {max}.',
     'admin.backup.loading' => 'Chargement des sauvegardes…',
     'admin.backup.empty' => 'Aucune sauvegarde pour le moment.',
     'admin.backup.col_label' => 'Étiquette / ID',

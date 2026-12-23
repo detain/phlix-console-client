@@ -606,6 +606,87 @@ final class AdminBackupScreenTest extends TestCase
         }
     }
 
+    public function testScheduleEditRejectsAnIntervalAboveTheServerMaximum(): void
+    {
+        // console-admin-044: the validator mirrors the server's int domain —
+        // PHP_INT_MAX + 1 typed as digits fails pre-submit, so the console can
+        // never PUT a value whose (int) cast saturates to a different number.
+        $transport = $this->loadTransport();
+        $screen = $this->loaded($transport);
+
+        [$editing] = $screen->update(new KeyMsg(KeyType::Char, 'e'));
+        // interval = PHP_INT_MAX + 1 (over the bound), advance, retention = 5, submit.
+        $editing = $this->retypeField($editing, '9223372036854775808');
+        [$onRetention] = $editing->update(new KeyMsg(KeyType::Enter));
+        $onRetention = $this->retypeField($onRetention, '5');
+        [$next, $cmd] = $onRetention->update(new KeyMsg(KeyType::Enter));
+
+        self::assertTrue($next->isEditingSchedule(), 'an over-max interval keeps the form open');
+        self::assertSame(2, $transport->requestCount(), 'no update request was made');
+        self::assertStringContainsString(
+            '! Enter a value no larger than 9223372036854775807',
+            $next->view(),
+            'the interval field surfaces its inline server-max error',
+        );
+        foreach ($this->collectCmd($cmd) as $msg) {
+            self::assertNotInstanceOf(ShowToastMsg::class, $msg, 'a blocked submit shows an inline error, not a toast');
+        }
+    }
+
+    public function testScheduleEditRejectsARetentionAboveTheServerMaximum(): void
+    {
+        $transport = $this->loadTransport();
+        $screen = $this->loaded($transport);
+
+        [$editing] = $screen->update(new KeyMsg(KeyType::Char, 'e'));
+        $editing = $this->retypeField($editing, '14');
+        [$onRetention] = $editing->update(new KeyMsg(KeyType::Enter));
+        // retention = a 20-digit string, well past PHP_INT_MAX.
+        $onRetention = $this->retypeField($onRetention, '99999999999999999999');
+        [$next, $cmd] = $onRetention->update(new KeyMsg(KeyType::Enter));
+
+        self::assertTrue($next->isEditingSchedule(), 'an over-max retention keeps the form open');
+        self::assertSame(2, $transport->requestCount(), 'no update request was made');
+        self::assertStringContainsString(
+            '! Enter a value no larger than 9223372036854775807',
+            $next->view(),
+            'the retention field surfaces its inline server-max error',
+        );
+        foreach ($this->collectCmd($cmd) as $msg) {
+            self::assertNotInstanceOf(ShowToastMsg::class, $msg, 'a blocked submit shows an inline error, not a toast');
+        }
+    }
+
+    public function testScheduleEditAcceptsAnIntervalOfExactlyTheServerMaximum(): void
+    {
+        // The bound is inclusive: PHP_INT_MAX itself is the largest value the
+        // server's int type stores unchanged, so it must pass and ship verbatim.
+        $transport = (new FakeTransport())
+            ->json(200, $this->backupsEnvelope())
+            ->json(200, $this->scheduleEnvelope())
+            ->json(200, ['success' => true, 'message' => 'Schedule updated successfully', 'data' => [
+                'auto_backup_interval_days' => PHP_INT_MAX,
+                'retention_count' => 5,
+            ]]);
+        $screen = $this->loaded($transport);
+
+        [$editing] = $screen->update(new KeyMsg(KeyType::Char, 'e'));
+        $editing = $this->retypeField($editing, '9223372036854775807');
+        [$onRetention] = $editing->update(new KeyMsg(KeyType::Enter));
+        $onRetention = $this->retypeField($onRetention, '5');
+        [$submitted, $cmd] = $onRetention->update(new KeyMsg(KeyType::Enter));
+
+        self::assertFalse($submitted->isEditingSchedule(), 'the form closes on submit');
+        self::assertTrue($submitted->isBusy());
+
+        $updated = $this->runCmd($cmd);
+        self::assertInstanceOf(AdminBackupScheduleUpdatedMsg::class, $updated);
+        /** @var array<string,mixed> $body */
+        $body = json_decode($transport->requestAt(2)['body'], true);
+        self::assertSame(PHP_INT_MAX, $body['auto_backup_interval_days']);
+        self::assertSame(5, $body['retention_count']);
+    }
+
     public function testScheduleEditServerRejectionTostsTheError(): void
     {
         $transport = (new FakeTransport())

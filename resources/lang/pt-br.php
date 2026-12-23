@@ -630,6 +630,7 @@ return [
     'admin.backup.field_interval_title' => 'Intervalo de backup automático (dias)',
     'admin.backup.field_retention_title' => 'Backups a reter',
     'admin.backup.err_positive_int' => 'Digite um número inteiro maior que 0.',
+    'admin.backup.err_max_value' => 'Digite um valor não maior que {max}.',
     'admin.backup.loading' => 'Carregando backups…',
     'admin.backup.empty' => 'Ainda não há backups.',
     'admin.backup.col_label' => 'Rótulo / ID',

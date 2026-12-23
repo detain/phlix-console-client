@@ -47,7 +47,7 @@ use SugarCraft\Forms\Form;
  * OVERWRITES current data — it fires only after the word `restore` is typed,
  * never on a reflex `y`), `s` upload to S3 (a y/n
  * confirm), `e` edit the schedule (a small two-field numeric sugar-forms form,
- * each validated > 0), `r` refresh. On success the server `message` is toasted
+ * each validated > 0 and within the server's int domain), `r` refresh. On success the server `message` is toasted
  * and the list (and schedule, when changed) refetched; on failure the server
  * `error` is toasted and the list left unchanged; an auth failure surfaces a
  * session expiry.
@@ -85,6 +85,20 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
 
     /** The fixed app word a restore demands [review phlix-console-admin-004]; a bare 'y' must never overwrite [review console__admin #009]. */
     private const RESTORE_WORD = 'restore';
+
+    /**
+     * The schedule fields' server ceiling, mirrored from the server schema.
+     * The server declares no maximum below its int type: PUT
+     * /api/v1/admin/backup/schedule is documented `auto_backup_interval_days`
+     * int >= 0 / `retention_count` int >= 1 (phlix-server README, API table) and
+     * BackupController::updateSchedule() enforces exactly that behind `(int)`
+     * casts, which {@see \Phlix\Admin\Dto\BackupConfig} then stores as readonly
+     * int properties. Above PHP_INT_MAX those casts saturate — and the console
+     * reads its own field through Form::int()'s `(int)` cast too — so an
+     * unbounded validator would ship a different number than the operator
+     * typed [review console-admin-044].
+     */
+    private const MAX_SCHEDULE_VALUE = PHP_INT_MAX;
 
     /** @var list<Backup> */
     private array $backups = [];
@@ -338,9 +352,10 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
 
         if ($state === 'submit') {
             // sugar-forms gates submit on field validation, so both fields are
-            // guaranteed whole numbers > 0 here (see their isPositiveInt
-            // validators): an invalid value keeps the form open with an inline
-            // error and never reaches this branch.
+            // guaranteed whole numbers > 0 within the server's int domain here
+            // (see their isPositiveInt / isWithinServerMax validators): an
+            // invalid value keeps the form open with an inline error and never
+            // reaches this branch.
             $interval = $next->getInt('interval');
             $retention = $next->getInt('retention');
 
@@ -363,17 +378,24 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
         $interval = $schedule !== null ? (string) $schedule->autoBackupIntervalDays : '';
         $retention = $schedule !== null ? (string) $schedule->retentionCount : '';
 
+        // sugar-forms chains validators in attach order and shows the first
+        // failure, so the > 0 rule keeps its message for zero/junk and the
+        // server-max rule owns the over-int-domain case.
+        $maxError = Lang::t('admin.backup.err_max_value', ['max' => self::MAX_SCHEDULE_VALUE]);
+
         return Form::new(
             Input::new('interval')
                 ->withTitle(Lang::t('admin.backup.field_interval_title'))
                 ->withPlaceholder('7')
                 ->withValue($interval)
-                ->validation(static fn (string $v): bool => self::isPositiveInt($v), Lang::t('admin.backup.err_positive_int')),
+                ->validation(static fn (string $v): bool => self::isPositiveInt($v), Lang::t('admin.backup.err_positive_int'))
+                ->validation(static fn (string $v): bool => self::isWithinServerMax($v), $maxError),
             Input::new('retention')
                 ->withTitle(Lang::t('admin.backup.field_retention_title'))
                 ->withPlaceholder('5')
                 ->withValue($retention)
-                ->validation(static fn (string $v): bool => self::isPositiveInt($v), Lang::t('admin.backup.err_positive_int')),
+                ->validation(static fn (string $v): bool => self::isPositiveInt($v), Lang::t('admin.backup.err_positive_int'))
+                ->validation(static fn (string $v): bool => self::isWithinServerMax($v), $maxError),
         );
     }
 
@@ -381,6 +403,33 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
     private static function isPositiveInt(string $value): bool
     {
         return ctype_digit($value) && (int) $value > 0;
+    }
+
+    /**
+     * A digit string the server can actually store: within the int domain the
+     * schedule endpoint casts into (see {@see self::MAX_SCHEDULE_VALUE} for the
+     * citation). Compared on the digit string — an `(int)` cast of an
+     * over-domain value saturates, which is the very drift this rule rejects.
+     */
+    private static function isWithinServerMax(string $value): bool
+    {
+        if (!ctype_digit($value)) {
+            return false;
+        }
+
+        $digits = ltrim($value, '0');
+        if ($digits === '') {
+            $digits = '0';
+        }
+        $max = (string) self::MAX_SCHEDULE_VALUE;
+
+        // Equal-length digit strings compare lexicographically; a longer one is
+        // always the larger number (leading zeros are gone).
+        if (strlen($digits) !== strlen($max)) {
+            return strlen($digits) < strlen($max);
+        }
+
+        return $digits <= $max;
     }
 
     // ---- actions -------------------------------------------------------

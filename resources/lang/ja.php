@@ -625,6 +625,7 @@ return [
     'admin.backup.field_interval_title' => '自動バックアップ間隔（日）',
     'admin.backup.field_retention_title' => '保持するバックアップ数',
     'admin.backup.err_positive_int' => '0より大きい整数を入力してください。',
+    'admin.backup.err_max_value' => '{max}以下の値を入力してください。',
     'admin.backup.loading' => 'バックアップを読み込み中…',
     'admin.backup.empty' => 'まだバックアップがありません。',
     'admin.backup.col_label' => 'ラベル / ID',

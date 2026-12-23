@@ -625,6 +625,7 @@ return [
     'admin.backup.field_interval_title' => 'Intervalo de copia automática (días)',
     'admin.backup.field_retention_title' => 'Copias a conservar',
     'admin.backup.err_positive_int' => 'Introduce un número entero mayor que 0.',
+    'admin.backup.err_max_value' => 'Introduce un valor no mayor que {max}.',
     'admin.backup.loading' => 'Cargando copias…',
     'admin.backup.empty' => 'Aún no hay copias.',
     'admin.backup.col_label' => 'Etiqueta / ID',

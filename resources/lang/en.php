@@ -625,6 +625,7 @@ return [
     'admin.backup.field_interval_title' => 'Auto-backup interval (days)',
     'admin.backup.field_retention_title' => 'Backups to retain',
     'admin.backup.err_positive_int' => 'Enter a whole number greater than 0.',
+    'admin.backup.err_max_value' => 'Enter a value no larger than {max}.',
     'admin.backup.loading' => 'Loading backups…',
     'admin.backup.empty' => 'No backups yet.',
     'admin.backup.col_label' => 'Label / ID',
