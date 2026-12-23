@@ -85,6 +85,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
     private const CONTINUE_ID = 'continue';
     private const MOST_WATCHED_ID = 'most-watched';
     private const NEXT_UP_ID = 'up-next';
+    private const FAVORITES_ID = 'favorites';
     private const SIDEBAR = 'sidebar';
     private const RAILS = 'rails';
     private const PER_LIBRARY_LIMIT = 18;
@@ -473,7 +474,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
                 return [$this, null];
             }
 
-            // The rail set collapses to ['favorites'] while the cursor and
+            // The rail set collapses to [self::FAVORITES_ID] while the cursor and
             // scroll may still sit deep in the cleared shelves; clamp so the
             // box always lands inside the window.
             $next = $this->withFavoritesRail(new Rail(Lang::t('browse.rail_favorites'), []));
@@ -496,7 +497,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
         $rail = new Rail(Lang::t('browse.rail_favorites'), $cards);
         $next = $this->withFavoritesRail($rail)->clampedRails();
 
-        return [$next, $next->loadPostersFor('favorites', $rail)];
+        return [$next, $next->loadPostersFor(self::FAVORITES_ID, $rail)];
     }
 
     /**
@@ -996,7 +997,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
     private function orderedRailIds(): array
     {
         if ($this->favoritesRail !== null) {
-            return ['favorites'];
+            return [self::FAVORITES_ID];
         }
 
         $ids = [];
@@ -1082,7 +1083,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
 
     private function railById(string $railId): ?Rail
     {
-        if ($railId === 'favorites') {
+        if ($railId === self::FAVORITES_ID) {
             return $this->favoritesRail;
         }
         if ($railId === self::MOST_WATCHED_ID) {
@@ -1103,7 +1104,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
             return $this->withContinueRail($rail);
         }
 
-        if ($railId === 'favorites') {
+        if ($railId === self::FAVORITES_ID) {
             return $this->withFavoritesRail($rail);
         }
 
