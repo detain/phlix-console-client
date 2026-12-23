@@ -34,6 +34,12 @@ use SugarCraft\Core\SubscriptionCapable;
  * copied via clone-mutate (the established screen idiom). The screen is the
  * scaffolding all later admin surfaces hang off — adding a surface is one
  * {@see SECTIONS} row plus its {@see Route} + screen.
+ *
+ * Defense in depth [finding console-admin-052]: the real gate is at route entry
+ * (the palette offers the Admin action only to an admin, and the App handlers
+ * re-check the flag before mounting anything); the listing itself is ALSO
+ * role-filtered at build time, so a screen mounted for a non-admin by a direct
+ * `:admin...` bind renders zero admin entries.
  */
 final class AdminMenuScreen implements Breadcrumbed, Themed
 {
@@ -75,6 +81,14 @@ final class AdminMenuScreen implements Breadcrumbed, Themed
         ['key' => 'adminmenu.filesystem', 'route' => Route::AdminFilesystem, 'available' => true],
     ];
 
+    /**
+     * The section rows visible to this screen's role — {@see SECTIONS} filtered
+     * once at build time [finding console-admin-052]; empty for a non-admin.
+     *
+     * @var list<array{key: string, route: ?Route, available: bool}>
+     */
+    private readonly array $sections;
+
     private int $selected = 0;
     /** @var list<string> */
     private array $crumbs = [];
@@ -82,7 +96,24 @@ final class AdminMenuScreen implements Breadcrumbed, Themed
     public function __construct(
         private int $cols = 80,
         private int $rows = 24,
+        bool $isAdmin = false,
     ) {
+        // Deny by default: a caller that has not established the admin role gets
+        // an empty listing; the App passes the live is_admin flag [console-admin-052].
+        $this->sections = self::sectionsFor($isAdmin);
+    }
+
+    /**
+     * The {@see SECTIONS} rows a role may see, filtered once at build time
+     * [finding console-admin-052]: the whole set for an admin, none for anyone
+     * else. Typed through the declared schema rather than the literal so the
+     * nullable `route` arm stays honest for the listing's readers.
+     *
+     * @return list<array{key: string, route: ?Route, available: bool}>
+     */
+    private static function sectionsFor(bool $isAdmin): array
+    {
+        return $isAdmin ? self::SECTIONS : [];
     }
 
     public function init(): ?\Closure
@@ -105,7 +136,7 @@ final class AdminMenuScreen implements Breadcrumbed, Themed
 
     public function view(): string
     {
-        return Chrome::frame(Lang::t('admin.chrome.root'), $this->body(), self::HINT . Table::positionIndicator(count(self::SECTIONS), $this->selected), $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame(Lang::t('admin.chrome.root'), $this->body(), self::HINT . Table::positionIndicator(count($this->sections), $this->selected), $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     // ---- input ---------------------------------------------------------
@@ -132,16 +163,22 @@ final class AdminMenuScreen implements Breadcrumbed, Themed
     /** @return array{self, ?\Closure} */
     private function openSelected(): array
     {
+        // With the listing role-filtered [console-admin-052] a non-admin mount has no
+        // row to open; Enter is then an honest no-op, never a forced Admin route.
+        $section = $this->sections[$this->selected] ?? null;
+        if ($section === null) {
+            return [$this, null];
+        }
         // Every section is wired now; Enter opens the selected one. The `?? Admin`
         // satisfies the nullable schema type — no live row has a null route.
-        $route = self::SECTIONS[$this->selected]['route'] ?? Route::Admin;
+        $route = $section['route'] ?? Route::Admin;
 
         return [$this, Cmd::send(new OpenAdminSectionMsg($route))];
     }
 
     private function moveSelection(int $delta): self
     {
-        $count = count(self::SECTIONS);
+        $count = count($this->sections);
         $selected = max(0, min($count - 1, $this->selected + $delta));
         if ($selected === $this->selected) {
             return $this;
@@ -157,7 +194,7 @@ final class AdminMenuScreen implements Breadcrumbed, Themed
     private function body(): string
     {
         $rows = [];
-        foreach (self::SECTIONS as $section) {
+        foreach ($this->sections as $section) {
             $rows[] = [Lang::t($section['key']), Lang::t('admin.menu.status_available')];
         }
 
@@ -197,14 +234,18 @@ final class AdminMenuScreen implements Breadcrumbed, Themed
         return $this->selected;
     }
 
-    /** The selected section's label (e.g. "Dashboard"). */
+    /** The selected section's label (e.g. "Dashboard"); '' when the listing is empty. */
     public function selectedLabel(): string
     {
-        return Lang::t(self::SECTIONS[$this->selected]['key']);
+        $key = $this->sections[$this->selected]['key'] ?? null;
+
+        return $key === null ? '' : Lang::t($key);
     }
 
     /**
-     * The full planned section set (label / route / availability), in display order.
+     * The section set visible to this screen's role (label / route / availability),
+     * in display order — the full planned set for an admin, none for anyone else
+     * [finding console-admin-052].
      *
      * @return list<array{label: string, route: ?Route, available: bool}>
      */
@@ -216,7 +257,7 @@ final class AdminMenuScreen implements Breadcrumbed, Themed
                 'route' => $s['route'],
                 'available' => $s['available'],
             ],
-            self::SECTIONS,
+            $this->sections,
         );
     }
 }

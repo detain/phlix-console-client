@@ -19,7 +19,7 @@ final class AdminMenuScreenTest extends TestCase
 {
     private function screen(): AdminMenuScreen
     {
-        return new AdminMenuScreen(cols: 120, rows: 40);
+        return new AdminMenuScreen(cols: 120, rows: 40, isAdmin: true);
     }
 
     private function runCmd(?\Closure $cmd): ?Msg
@@ -272,5 +272,35 @@ final class AdminMenuScreenTest extends TestCase
 
         self::assertSame($screen, $next);
         self::assertNull($cmd);
+    }
+
+    // Defense in depth [finding console-admin-052]: the route-entry gates in App
+    // refuse to mount the menu for a non-admin; the listing itself is ALSO
+    // role-filtered at build time, so even a directly-bound AdminMenuScreen
+    // shows zero admin entries for anyone whose role was not established.
+
+    public function testANonAdminListingRendersZeroAdminEntries(): void
+    {
+        $screen = new AdminMenuScreen(cols: 120, rows: 40);
+
+        self::assertSame([], $screen->sections(), 'no section row is visible without the admin role');
+
+        $view = $screen->view();
+        self::assertStringNotContainsString('Dashboard', $view);
+        self::assertStringNotContainsString('Users', $view);
+        self::assertStringNotContainsString('Live TV', $view);
+        self::assertSame('', $screen->selectedLabel());
+    }
+
+    public function testEnterAndArrowsAreNoOpsOnAnEmptyNonAdminListing(): void
+    {
+        $screen = new AdminMenuScreen(cols: 120, rows: 40);
+
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Enter));
+        self::assertNull($cmd, 'Enter on an empty listing emits no OpenAdminSectionMsg');
+
+        [$down] = $screen->update(new KeyMsg(KeyType::Down));
+        self::assertSame(0, $down->selectedIndex());
+        self::assertSame('', $down->selectedLabel());
     }
 }

@@ -2943,7 +2943,9 @@ final class App implements Model
             return [$this, Cmd::send(ShowToastMsg::warning(Lang::t('admin.gate_refusal')))];
         }
 
-        $screen = new AdminMenuScreen($this->cols, $this->rows);
+        // The gate above just proved the flag, so the menu mounts with its
+        // role-filtered listing populated [finding console-admin-052].
+        $screen = new AdminMenuScreen($this->cols, $this->rows, isAdmin: true);
 
         return [$this->push(Route::Admin, $screen), $screen->init()];
     }

@@ -209,7 +209,7 @@ final class AdminTableViewportTest extends TestCase
 
     public function testMenuHintCarriesThePositionTail(): void
     {
-        $screen = new AdminMenuScreen(cols: self::COLS, rows: self::ROWS);
+        $screen = new AdminMenuScreen(cols: self::COLS, rows: self::ROWS, isAdmin: true);
 
         self::assertMatchesRegularExpression('/ · 1\/\d+/', $screen->view(), 'the admin menu hint ends with the window position tail');
     }
