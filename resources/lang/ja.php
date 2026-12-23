@@ -1323,4 +1323,10 @@ return [
     // [S-shell-20 · shell-052] the brand rides in as a parameter so no
     // translated string ever bakes it; every locale passes it through.
     'syncplay.modal_title' => '{brand}',
+
+    // ---- ConfirmGate affordance wording [S-cadmin-047 / console-admin-047] --
+    'confirm.yn_suffix' => ' (y/n)',
+    'confirm.type' => '{word} を入力して確定',
+    'confirm.type_and_enter' => '{word} を入力して Enter を押すと確定',
+    'confirm.mismatch' => "「{word}」は一致しませんでした。何も行われませんでした。",
 ];

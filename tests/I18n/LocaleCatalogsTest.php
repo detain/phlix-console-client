@@ -326,6 +326,10 @@ final class LocaleCatalogsTest extends TestCase
             // cognates (Type/Version/Name/Media/Status/Panel/item), the FFmpeg brand
             // prefix and the wire event-token placeholder, mirrored byte-for-byte.
             'admin.transcoding.label_ffmpeg', 'admin.webhooks.placeholder_events',
+            // ' (y/n)' — the Latin y/n key affordance: Japanese software
+            // convention mirrors the letter pair byte-for-byte; the gate's
+            // prose around it is kana (S-cadmin-047).
+            'confirm.yn_suffix',
         ],
     ];
 
@@ -554,6 +558,10 @@ final class LocaleCatalogsTest extends TestCase
         // media.updated' — the wire event-token placeholder, protocol strings
         // that are never prose in any locale ([S-admin-31cb] 2026-12).
         'admin.transcoding.label_ffmpeg', 'admin.webhooks.placeholder_events',
+        // ' (y/n)' — the Latin y/n key affordance mirrored into ja (Japanese
+        // software convention keeps the letter pair); the gate's kana prose
+        // rides its sibling keys (S-cadmin-047).
+        'confirm.yn_suffix',
     ];
 
     public function testJapaneseCatalogContainsJapanese(): void

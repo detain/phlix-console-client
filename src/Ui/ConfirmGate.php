@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Ui;
 
+use Phlix\Console\I18n\Lang;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Style\Style;
@@ -36,7 +37,11 @@ use SugarCraft\Style\Style;
  *    M16]: handleKey() ignores modifier chords outright;
  *  - the typed budget bills DISPLAY CELLS of the fixed word
  *    [review console__screens-055] unless the site pins a CODEPOINT ceiling
- *    [M-CONSOLE-67] via the codepointBudget parameter.
+ *    [M-CONSOLE-67] via the codepointBudget parameter;
+ *  - the (y/n) suffix and the typed instruction prose resolve through the
+ *    catalogs [review console-admin-047] — English renders byte-identically
+ *    to the absorbed dialects, and no locale ever sees fixed-English
+ *    affordance prose.
  */
 final readonly class ConfirmGate
 {
@@ -160,7 +165,9 @@ final readonly class ConfirmGate
 
     /**
      * The confirm instruction, bold-wrapped fixed word [review
-     * phlix-console-admin-054]; Enter-submit gates say so in the prose.
+     * phlix-console-admin-054]; Enter-submit gates say so in the prose. The
+     * prose itself resolves through the catalogs [review console-admin-047] —
+     * English renders byte-identically to the absorbed dialects.
      * MODE_TYPED only — fails loud otherwise.
      */
     public function instruction(): string
@@ -170,22 +177,22 @@ final readonly class ConfirmGate
             throw new \LogicException('ConfirmGate: only a typed gate has a confirm instruction');
         }
 
-        return 'Type '
-            . Style::new()->bold()->render("'{$word}'")
-            . ($this->requiresEnter ? ' and press Enter' : '')
-            . ' to confirm';
+        return Lang::t(
+            $this->requiresEnter ? 'confirm.type_and_enter' : 'confirm.type',
+            ['word' => Style::new()->bold()->render("'{$word}'")],
+        );
     }
 
     /**
      * The full status-line prompt: consequence → instruction → live echo
      * [reviews phlix-console-admin-020, phlix-console-admin-029]. The (y/n)
-     * suffix and the `: {typed}` tail are byte-identical to the dialects this
-     * gate absorbs.
+     * suffix resolves through the catalogs [review console-admin-047] and the
+     * `: {typed}` tail is byte-identical to the dialects this gate absorbs.
      */
     public function prompt(): string
     {
         if ($this->mode === self::MODE_YESNO) {
-            return $this->question . ' (y/n)';
+            return $this->question . Lang::t('confirm.yn_suffix');
         }
 
         return $this->question . ' ' . $this->instruction() . ': ' . $this->typed;
@@ -194,7 +201,8 @@ final readonly class ConfirmGate
     /**
      * The mistype refusal sentence naming the expected token [review
      * phlix-console-admin-029] — the canonical `That didn't match 'x'.
-     * Nothing was done.` both Enter-submit screens converged on.
+     * Nothing was done.` both Enter-submit screens converged on, resolved
+     * through the catalogs [review console-admin-047].
      */
     public function mismatchSentence(): string
     {
@@ -203,7 +211,7 @@ final readonly class ConfirmGate
             throw new \LogicException('ConfirmGate: only a typed gate has a mistype sentence');
         }
 
-        return "That didn't match '{$word}'. Nothing was done.";
+        return Lang::t('confirm.mismatch', ['word' => $word]);
     }
 
     /** The exact-word test, with the non-empty belt [review phlix-console-admin-004]. */
