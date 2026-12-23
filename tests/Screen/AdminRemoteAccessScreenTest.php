@@ -7,6 +7,7 @@ namespace Phlix\Console\Tests\Screen;
 use Phlix\Console\Api\Admin\AdminHubClient;
 use Phlix\Console\Api\Admin\AdminRemoteAccessClient;
 use Phlix\Console\Api\ApiClient;
+use Phlix\Console\Api\ApiError;
 use Phlix\Console\Api\Dto\Admin\PortForwardCandidate;
 use Phlix\Console\Msg\AdminPortForwardCandidatesFailedMsg;
 use Phlix\Console\Msg\AdminPortForwardCandidatesLoadedMsg;
@@ -1219,9 +1220,15 @@ final class AdminRemoteAccessScreenTest extends TestCase
         self::assertStringContainsString('Pairing timed out.', $toast->message);
     }
 
-    public function testTheServersPendingEnvelopeIsAPendingPollAndTimesOutAfterTenPolls(): void
+    public function testTheRealPendingEnvelopeRidesTheTransientPathAndSurfacesTheServersSentence(): void
     {
-        // The real hub answers a claim it has not seen consumed as 200 {success:false}, not paired:false.
+        // [review console-admin-049 fix r1] The server's real pending answer is
+        // 200 {success:false,'Claim is still pending.'} with NO machine `status`
+        // member. Guessing pending for a bare envelope is what turned an expired
+        // claim into a "Pairing timed out." misdiagnosis, so an envelope without
+        // a positive pending verdict rides the transient path instead: all ten
+        // polls are spent, and the final attempt surfaces the server's own
+        // sentence — a true statement, not the console's guess.
         $transport = $this->statusTransport($this->inactivePayloads());
         $transport->json(200, ['claimCode' => 'ABCD-1234', 'claimId' => 'claim-7', 'expiresIn' => 600]);
         for ($i = 0; $i < 10; $i++) {
@@ -1235,28 +1242,29 @@ final class AdminRemoteAccessScreenTest extends TestCase
 
         $expired = $this->settleOnFakeClock($pollCmd);
         self::assertInstanceOf(HubPairingExpiredMsg::class, $expired);
-        self::assertSame('Pairing timed out.', $expired->reason);
-        self::assertSame(15, $transport->requestCount(), 'four statuses, the claim, then ten pending polls');
+        self::assertSame('Claim is still pending.', $expired->reason, 'the server sentence, not a guessed timeout');
+        self::assertSame(15, $transport->requestCount(), 'four statuses, the claim, then ten polls');
 
         [$after, $toastCmd] = $polling->update($expired);
         self::assertStringNotContainsString('Claim code', $after->view(), 'the wizard closes');
         $toast = $this->runCmd($toastCmd);
         self::assertInstanceOf(ShowToastMsg::class, $toast);
-        self::assertStringContainsString('Pairing timed out.', $toast->message);
-        self::assertStringNotContainsString('still pending', $toast->message);
+        self::assertStringContainsString('Claim is still pending.', $toast->message);
     }
 
-    public function testAPendingEnvelopeIsRecognisedByItsMachineVerdictNotItsProse(): void
+    public function testTheRealExpiredEnvelopeSurfacesTheServersSentenceNotATimeoutDiagnosis(): void
     {
-        // [review console-admin-049] The pending arm branches on the 200
-        // {success:false} envelope, never on the message text. A reworded (or
-        // non-English) server sentence that does NOT contain "pending" is still
-        // a pending poll: it spends all ten polls and reaches the timeout, so
-        // prose rewording cannot silently move it onto the transient path.
+        // [review console-admin-049 fix r1, critical] The server's expired answer
+        // on the wire today is 200 {success:false,'Claim has expired.'} with no
+        // `status` member (AdminHubController::hubPoll drops the hub's verdict
+        // when it re-emits). It must never be read as pending: with no positive
+        // machine verdict it rides the transient path, and the last attempt
+        // surfaces the server's sentence, so the operator learns the claim
+        // lapsed instead of being told a pairing timed out.
         $transport = $this->statusTransport($this->inactivePayloads());
         $transport->json(200, ['claimCode' => 'ABCD-1234', 'claimId' => 'claim-7', 'expiresIn' => 600]);
         for ($i = 0; $i < 10; $i++) {
-            $transport->json(200, ['success' => false, 'message' => 'Awaiting the operator']);
+            $transport->json(200, ['success' => false, 'message' => 'Claim has expired.']);
         }
         $screen = $this->loaded($transport);
 
@@ -1266,7 +1274,42 @@ final class AdminRemoteAccessScreenTest extends TestCase
 
         $expired = $this->settleOnFakeClock($pollCmd);
         self::assertInstanceOf(HubPairingExpiredMsg::class, $expired);
-        self::assertSame('Pairing timed out.', $expired->reason, 'the prose-less envelope is still a pending poll');
+        self::assertSame(
+            'Claim has expired.',
+            $expired->reason,
+            'the lapsed claim is diagnosed, not guessed as a timeout',
+        );
+        self::assertSame(15, $transport->requestCount(), 'four statuses, the claim, then ten polls');
+
+        [$after, $toastCmd] = $polling->update($expired);
+        self::assertStringNotContainsString('Claim code', $after->view(), 'the wizard closes');
+        $toast = $this->runCmd($toastCmd);
+        self::assertInstanceOf(ShowToastMsg::class, $toast);
+        self::assertStringContainsString('Claim has expired.', $toast->message);
+        self::assertStringNotContainsString('timed out', $toast->message);
+    }
+
+    public function testAStatusPendingEnvelopeIsAPendingPollWithoutAProseSniff(): void
+    {
+        // [review console-admin-049 fix r1] Pending is a POSITIVE machine
+        // verdict: the 200 {success:false} envelope naming status:'pending'.
+        // The message is prose and says nothing here — a reworded (or
+        // non-English) sentence carrying the machine verdict still spends all
+        // ten polls and reaches the timeout, and one without it never does.
+        $transport = $this->statusTransport($this->inactivePayloads());
+        $transport->json(200, ['claimCode' => 'ABCD-1234', 'claimId' => 'claim-7', 'expiresIn' => 600]);
+        for ($i = 0; $i < 10; $i++) {
+            $transport->json(200, ['success' => false, 'message' => 'Awaiting the operator', 'status' => 'pending']);
+        }
+        $screen = $this->loaded($transport);
+
+        [$waiting] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
+        [$working, $cmd] = $this->typedHubUrl($waiting, 'hub.example')->update(new KeyMsg(KeyType::Enter));
+        [$polling, $pollCmd] = $working->update($this->runCmd($cmd));
+
+        $expired = $this->settleOnFakeClock($pollCmd);
+        self::assertInstanceOf(HubPairingExpiredMsg::class, $expired);
+        self::assertSame('Pairing timed out.', $expired->reason, 'the prose-less machine verdict is a pending poll');
         self::assertSame(15, $transport->requestCount(), 'four statuses, the claim, then ten pending polls');
 
         [$after, $toastCmd] = $polling->update($expired);
@@ -1275,10 +1318,13 @@ final class AdminRemoteAccessScreenTest extends TestCase
 
     public function testABodyStatusExpiredIsTheExpiryWithoutAProseSniff(): void
     {
-        // [review console-admin-049] A hub that reports the claim as gone on a
-        // 200 envelope carrying the machine `status:'expired'` verdict is an
-        // expiry, not a pending poll: it short-circuits on the first poll (no
-        // retry) and surfaces the server's own sentence.
+        // [review console-admin-049 fix r1] Forward-looking machine arm: a poll
+        // body naming the `status:'expired'` verdict is an expiry, not a pending
+        // poll — it short-circuits on the first poll (no retry) and surfaces the
+        // server's own sentence. The server does not emit the member yet (see
+        // CLAIM_VERDICT_EXPIRED); the pin holds the arm honest for the day it
+        // does, and the real prose-only expired shape is pinned by
+        // testTheRealExpiredEnvelopeSurfacesTheServersSentenceNotATimeoutDiagnosis.
         $transport = $this->statusTransport($this->inactivePayloads());
         $transport->json(200, ['claimCode' => 'ABCD-1234', 'claimId' => 'claim-7', 'expiresIn' => 600]);
         $transport->json(200, ['success' => false, 'message' => 'The claim lapsed', 'status' => 'expired']);
@@ -1306,7 +1352,10 @@ final class AdminRemoteAccessScreenTest extends TestCase
         // status and the body's structured verdicts only. A prose sniff
         // (str_contains / stripos / getMessage) reintroduced here would let a
         // locale change or a reworded server sentence flip the branch, so this
-        // test reddens if one ever returns.
+        // test reddens if one ever returns. Fix r1 note: the pin is honest
+        // because the pending arm now demands a POSITIVE machine verdict — it
+        // no longer locks in a guess that misdiagnosed the prose-only expired
+        // answer as a timeout (see testTheRealExpiredEnvelope… pins).
         $lines = file(__DIR__ . '/../../src/Screen/AdminRemoteAccessScreen.php');
         foreach (['isClaimExpiry', 'isPendingAnswer'] as $method) {
             $ref = new \ReflectionMethod(AdminRemoteAccessScreen::class, $method);

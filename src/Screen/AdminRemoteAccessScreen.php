@@ -100,21 +100,24 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     private const CLAIM_GONE_STATUS = 410;
 
     /**
-     * The poll answers a claim it has not seen consumed as a 200 `{success:false}`
-     * envelope rather than a failure status; ApiClient::decode() raises that
-     * envelope as an ApiError carrying the 200.
+     * The poll answers an unconsumed claim as a 200 `{success:false}` envelope
+     * rather than a failure status; ApiClient::decode() raises that envelope as
+     * an ApiError carrying the 200. The server's envelope names NO `status`
+     * member today, so a bare `{success:false}` alone is never classified as
+     * pending or expired — see isPendingAnswer().
      */
     private const POLL_ENVELOPE_STATUS = 200;
 
     /**
      * The machine-readable claim verdicts, spelled as the hub's claim-status
-     * enum spells them (`pending` / `claimed` / `expired`), for a server that
-     * names one in its body's `status` member — the same structured carrier the
-     * register 202 `{status:'pending'}` rides (see App::onRegisterSubmitted()).
-     * Wire values, never display copy [review console-admin-049]. Only the
-     * terminal one is read here: a pending claim is already the poll's own
-     * envelope verdict, and a claimed one resolves through `paired`.
+     * enum spells them. FORWARD-LOOKING arms [review console-admin-049 fix r1]:
+     * the server's poll endpoint answers both pending and expired as 200
+     * `{success:false}` envelopes carrying only prose, and drops the hub's
+     * `status` member when it re-emits, so the console sees neither value on
+     * the wire until the server puts the verdict there (a phlix-server change,
+     * outside this seat's Files list). Wire values, never display copy.
      */
+    private const CLAIM_VERDICT_PENDING = 'pending';
     private const CLAIM_VERDICT_EXPIRED = 'expired';
 
     private ?RemoteAccessStatus $status = null;
@@ -847,10 +850,12 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
                         );
                     }
 
-                    // The server answers a claim it has not seen consumed as a 200 with
-                    // success:false, which decode() raises as an ApiError. That is the same
-                    // pending outcome as paired:false, so it spends a poll like one and the
-                    // timeout reason is reached instead of the pending sentence.
+                    // A 200 {success:false} envelope that POSITIVELY names the
+                    // machine `pending` verdict is the same outcome as
+                    // paired:false, so it spends a poll like one. An envelope
+                    // without the verdict falls through to the transient arm
+                    // below rather than being guessed at [review
+                    // console-admin-049 fix r1].
                     if (self::isPendingAnswer($e)) {
                         return \React\Promise\Timer\sleep(3)->then(
                             static function () use ($remaining, $poll): PromiseInterface {
@@ -886,10 +891,12 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     /**
      * The claim is gone: recognised by the machine signals only — a 410 Gone
      * status, or a body that names the `expired` verdict in its structured
-     * `status` member. The server's prose is display copy and never a branch
-     * condition [review console-admin-049]: a locale change or a reworded
-     * sentence cannot flip the branch, and a hub that drops the claim on a
-     * status other than 410 says so in `status`, not in the message.
+     * `status` member (forward-looking: the server's poll endpoint drops that
+     * member when it re-emits the hub's answer, see CLAIM_VERDICT_EXPIRED).
+     * The server's prose is display copy and never a branch condition [review
+     * console-admin-049]: a locale change or a reworded sentence cannot flip
+     * the branch. A prose-only expired answer therefore falls to the transient
+     * path, whose final attempt surfaces the server's own sentence.
      */
     private static function isClaimExpiry(\Throwable $e): bool
     {
@@ -899,19 +906,23 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     }
 
     /**
-     * The poll's 200 `{success:false}` envelope: the hub route reports a claim it
-     * has not seen consumed as an envelope, not a failure status, so a 200 whose
-     * body carries the machine `success:false` verdict IS the pending answer
-     * (decode() raises it as an ApiError carrying the 200). A body that names the
-     * `expired` verdict is excluded so a structured expiry is never read as
-     * pending; nothing here inspects the message [review console-admin-049].
+     * The pending answer, positively: the 200 `{success:false}` envelope
+     * (decode() raises it as an ApiError carrying the 200) naming the
+     * `pending` verdict in its structured `status` member — forward-looking,
+     * like CLAIM_VERDICT_EXPIRED, because the server's envelope carries only
+     * prose today. A bare `{success:false}` is NOT guessed as pending [review
+     * console-admin-049 fix r1]: the same shape is the server's expired answer,
+     * so guessing there misdiagnoses a lapsed claim as a timeout. An envelope
+     * without the machine verdict rides the transient path, which spends the
+     * same bounded polls and ends by surfacing the server's sentence — a true
+     * statement either way. Nothing here inspects the message.
      */
     private static function isPendingAnswer(\Throwable $e): bool
     {
         return $e instanceof ApiError
             && $e->statusCode === self::POLL_ENVELOPE_STATUS
             && ($e->body['success'] ?? null) === false
-            && ($e->body['status'] ?? null) !== self::CLAIM_VERDICT_EXPIRED;
+            && ($e->body['status'] ?? null) === self::CLAIM_VERDICT_PENDING;
     }
 
     /**
