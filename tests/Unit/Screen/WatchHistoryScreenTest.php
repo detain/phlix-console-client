@@ -171,4 +171,17 @@ final class WatchHistoryScreenTest extends TestCase
         $this->assertInstanceOf(WatchHistoryScreen::class, $nextScreen);
         $this->assertNull($continuation);
     }
+
+    public function testProgressBarClampsNegativeProgress(): void
+    {
+        $api = new ApiClient('https://srv', new FakeTransport());
+        $screen = new WatchHistoryScreen($api, 80, 24);
+
+        // Defense-in-depth [S-screens-060]: the DTO clamps every path today,
+        // but a negative fraction that bypasses it must render the empty bar
+        // instead of making str_repeat throw on a negative count.
+        $render = new \ReflectionMethod($screen, 'renderProgressBar');
+
+        $this->assertSame('[' . str_repeat('░', 10) . ']', $render->invoke($screen, -0.5));
+    }
 }

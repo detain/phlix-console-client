@@ -331,6 +331,10 @@ final class WatchHistoryScreen implements Model, Teardownable, Breadcrumbed, The
     private function renderProgressBar(float $progress): string
     {
         $barWidth = 10;
+        // Defense-in-depth clamp [S-screens-060]: the DTO clamps today, but a
+        // future producer or direct-set bypass must not make str_repeat throw
+        // on a negative count — pin the fraction into [0, 1] before rendering.
+        $progress = max(0.0, min(1.0, $progress));
         $filled = (int) round($progress * $barWidth);
         $empty = $barWidth - $filled;
 
