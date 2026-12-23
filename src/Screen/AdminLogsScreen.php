@@ -57,6 +57,11 @@ use SugarCraft\Style\Style;
  * UTF-8 encoding that byte can hide in; well-formed multibyte UTF-8 passes
  * the same belt byte-identical.
  *
+ * Those rows are flattened once per arrival rather than once per frame
+ * [finding 059]: the flatten plus belt sweep runs when a tail loads, and every
+ * later draw reads that cached slice, so a follow-mode viewport repainting a
+ * buffer that cannot have changed between ticks pays nothing for it.
+ *
  * The client is injected (built locally by the App from its shared ApiClient, so
  * the App holds no AdminDashboardClient field). Stable collaborators are readonly; the
  * loaded data, selection, focus, and scroll offset are private mutable view state
@@ -88,6 +93,16 @@ final class AdminLogsScreen implements Breadcrumbed, Themed
     private array $files = [];
     private bool $filesLoaded = false;
     private ?LogTail $tail = null;
+
+    /**
+     * The flattened physical rows of {@see self::$tail}, computed once when the
+     * tail arrives [finding 059]: the draw path reads this slice instead of
+     * re-running the flatten + belt sweep every frame. Set together with
+     * $tail in {@see self::withTail()}, so it always belongs to the tail shown.
+     *
+     * @var list<string>
+     */
+    private array $tailRowCache = [];
     private bool $tailing = false;
     private ?string $error = null;
 
@@ -470,7 +485,9 @@ final class AdminLogsScreen implements Breadcrumbed, Themed
         // [finding 037] Page over PHYSICAL rows, not entries: embedded newlines
         // are flattened (continuations hang-indented) so the slice, the scroll
         // range, and the readout below all count what the pane actually draws.
-        $allRows = $this->tailRows($tail);
+        // [finding 059] The rows were flattened on arrival; the draw path just
+        // slices the cached list.
+        $allRows = $this->tailRowCache;
         $rows = $this->viewerCapacity($tail);
         $offset = min($this->scroll, max(0, count($allRows) - $rows));
         $window = array_slice($allRows, $offset, $rows);
@@ -502,11 +519,12 @@ final class AdminLogsScreen implements Breadcrumbed, Themed
      * a `\n` inside an entry (stack traces, wrapped JSON) produces one row per
      * line, continuations hang-indented two spaces so entry boundaries stay
      * legible without a non-ASCII glyph. Every row passes the C0/DEL display
-     * belt [finding 019].
+     * belt [finding 019]. Run once per tail when it loads and the result
+     * cached [finding 059] — never from the per-frame draw path.
      *
      * @return list<string>
      */
-    private function tailRows(LogTail $tail): array
+    private static function tailRows(LogTail $tail): array
     {
         $rows = [];
         foreach ($tail->lines as $entry) {
@@ -578,21 +596,22 @@ final class AdminLogsScreen implements Breadcrumbed, Themed
     /** The greatest scroll offset that still shows a full window of rows. */
     private function maxScroll(): int
     {
+        return $this->scrollExtent();
+    }
+
+    /**
+     * The scroll range over the current tail's PHYSICAL rows (not entries) so
+     * paging and the readout agree with what the pane draws [finding 037].
+     * Counts the cached rows [finding 059]; 0 when nothing is tailed.
+     */
+    private function scrollExtent(): int
+    {
         $tail = $this->tail;
         if ($tail === null) {
             return 0;
         }
 
-        return $this->scrollExtent($tail);
-    }
-
-    /**
-     * The scroll range over a tail's PHYSICAL rows (not entries) so paging and
-     * the readout agree with what the pane draws [finding 037].
-     */
-    private function scrollExtent(LogTail $tail): int
-    {
-        return max(0, count($this->tailRows($tail)) - $this->viewerCapacity($tail));
+        return max(0, count($this->tailRowCache) - $this->viewerCapacity($tail));
     }
 
     /**
@@ -621,11 +640,14 @@ final class AdminLogsScreen implements Breadcrumbed, Themed
     {
         $next = clone $this;
         $next->tail = $tail;
+        // [finding 059] Flatten + belt-sweep the entries once, here on arrival,
+        // so every later frame reads the cached rows instead of recomputing.
+        $next->tailRowCache = self::tailRows($tail);
         $next->tailing = false;
         $next->error = null;
         // A manual open starts at the oldest shown row; a follow refresh pins to
         // the newest [finding 051] — incident-watching must never read stale air.
-        $next->scroll = $next->following ? $next->scrollExtent($tail) : 0;
+        $next->scroll = $next->following ? $next->scrollExtent() : 0;
 
         return $next;
     }

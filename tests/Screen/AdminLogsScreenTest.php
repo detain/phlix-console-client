@@ -606,6 +606,37 @@ final class AdminLogsScreenTest extends TestCase
         self::assertStringContainsString('stack-c', $view);
     }
 
+    public function testTailRowsAreMemoizedOnArrivalAndReadByTheDrawPath(): void
+    {
+        $screen = $this->withFiles((new FakeTransport())->json(200, $this->fileListPayload()));
+
+        // Two entries, four physical rows. The flatten + belt sweep must run
+        // once when the tail loads, not again on every frame [finding 059].
+        $tail = new LogTail('app.log', [], ["stack-a\nstack-b", "stack-c\nstack-d"], false);
+        [$viewed] = $screen->update(new AdminLogTailLoadedMsg($tail));
+
+        $cache = new \ReflectionProperty(AdminLogsScreen::class, 'tailRowCache');
+
+        // Computed on arrival: the cached slice already holds the flattened
+        // rows (continuations hang-indented) before any frame was drawn.
+        self::assertSame(['stack-a', '  stack-b', 'stack-c', '  stack-d'], $cache->getValue($viewed));
+
+        // The draw path reads the cache: swap the slice for a sentinel and the
+        // frame paints the sentinel — a per-frame recompute would ignore the
+        // cache and re-emit the tail's real rows.
+        $cache->setValue($viewed, ['memo-probe-row']);
+        $probe = $viewed->view();
+        self::assertStringContainsString('memo-probe-row', $probe);
+        self::assertStringNotContainsString('stack-a', $probe);
+
+        // Counter/render: with the real slice back, the position readout
+        // counts the cached rows and repeated draws agree.
+        $cache->setValue($viewed, ['stack-a', '  stack-b', 'stack-c', '  stack-d']);
+        $first = $viewed->view();
+        self::assertSame($first, $viewed->view());
+        self::assertStringContainsString('1-4 / 4', $first);
+    }
+
     public function testTheFileListWindowsAroundTheSelection(): void
     {
         $files = [];
