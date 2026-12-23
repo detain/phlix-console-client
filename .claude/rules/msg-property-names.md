@@ -8,7 +8,9 @@ one word across sibling classes:
   (`PosterLoadResult`) already speak `marker`; DetailPosterLoadedMsg and
   ChildPosterLoadedMsg set the precedent.
 - Open-command identifiers: `public string $mediaId` — never a bare `$id`.
-  Matches the 17 non-admin classes that already carry `$mediaId`.
+  The property-word census arm of the S-msg-18 harness is the living count of
+  the non-admin classes that already carry `$mediaId`; no numeral is pinned
+  here, because a landing-time snapshot drifts the moment the family grows.
 - Error-carrier text: `public string $reason` — never `$message`. Applies to
   the non-admin `src/Msg` classes (Cast*, Collections*, Federation*, Invite*,
   Playlist*, SharedWithMe*, Stats*, Transcoding*, Parental*).
