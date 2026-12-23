@@ -7,11 +7,74 @@
          failOnWarning="true"
          failOnRisky="true"
          beStrictAboutOutputDuringTests="false">
+    <!--
+      console-admin-040: the run is phase-split, and the coverage scope is
+      stated instead of implicit.
+
+      TWO SUITES, DISJOINT BY CONSTRUCTION. PHPUnit emits a phpunit warning
+      for any file two suites claim ("Cannot add file ... as it was already
+      added to test suite ...", TextUI/Configuration/Xml/TestSuiteMapper) and
+      failOnWarning above makes that warning red — so Integration takes all
+      of tests/ and subtracts tests/Unit with <exclude>, and Unit takes
+      exactly what was subtracted. A bare `vendor/bin/phpunit` (composer
+      test, ci.yml's test job, deps.yml's gate leg) therefore still runs
+      every test exactly once, while each phase can also be run alone:
+
+        vendor/bin/phpunit testsuite Unit         (or: group unit)
+        vendor/bin/phpunit testsuite Integration  (or: group integration)
+
+      Those flag names are written above without their leading hyphens
+      because an XML comment may not contain a double hyphen: the real
+      invocation is the double-hyphen form of `testsuite Unit`.
+
+      Integration is listed FIRST on purpose:
+      tests/Docs/ScreenGuideDocsTest::testTheTestSuiteDirectoryIsFlat pins
+      that this file points its suite at tests, and it reads the first
+      <directory> element it finds.
+    -->
     <testsuites>
-        <testsuite name="phlix-console-client">
-            <directory>tests</directory>
+        <testsuite name="Integration">
+            <directory suffix="Test.php" groups="integration">tests</directory>
+            <exclude>tests/Unit</exclude>
+        </testsuite>
+        <testsuite name="Unit">
+            <directory suffix="Test.php" groups="unit">tests/Unit</directory>
         </testsuite>
     </testsuites>
+    <!--
+      THE COVERAGE ELEMENT, AND WHY IT CARRIES NO REPORT.
+
+      Scope is <source> below — all of src/, so src/Screen and src/Api, the
+      admin surface this step names, sit inside the measured set (at minimum:
+      the whole of src is measured, not only those two trees).
+      includeUncoveredFiles is written out rather than left to its default so
+      a printout counts a file the suite never executes as 0%.
+
+      Print it on demand with the double-hyphen coverage-text form, plus
+      only-summary-for-coverage-text to keep the printout to the summary
+      block. Both are command-line flags, not entries in this file.
+
+      Deliberately NO <report> child: two workflows load this one file and
+      only one of them has a driver. ci.yml's test job installs pcov
+      (.github/workflows/ci.yml:23), while deps.yml runs the same bare
+      `vendor/bin/phpunit` under coverage: none
+      (.github/workflows/deps.yml:48 and :60). A configured <report> forces
+      collection in both, Runner/CodeCoverage::activate then finds no driver,
+      and "No code coverage driver available" is emitted as a phpunit warning
+      — a hard failure under failOnWarning. That is exactly what 0e3dbce
+      ("fix(ci): drop coverage report from phpunit.xml.dist") removed on
+      2026-08-22; keep it out of this file and put it on the command line of
+      a run that has a driver.
+
+      No coverage threshold element either: docs/steps/ci-baseline-C9.md
+      records that no coverage floor is enforced today, and
+      tests/Docs/CiBaselineClaimsDocsTest pins both that sentence and that
+      element's absence (its pin is a substring check over this whole file,
+      comments included — do not name the tag here even to say it is absent).
+      A floor has to land as an executable gate with the doc and that pin
+      moved in the same change.
+    -->
+    <coverage includeUncoveredFiles="true"/>
     <source>
         <include>
             <directory>src</directory>
