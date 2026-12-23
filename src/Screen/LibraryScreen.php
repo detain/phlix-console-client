@@ -81,6 +81,9 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
     /** The sweep/ownership protocol state: window dedup, digests [phlix-console-screens-012]. */
     private GridSweep $sweep;
     private ?LetterIndex $letterIndex = null;
+    /** The A–Z rail: glyph model built once when the index arrives, the frame
+     *  only mutates the selection [review console-screens-054]. */
+    private ?LetterRail $letterRail = null;
     private FilterBar $filterBar;
     private bool $filtering = false;
     private int $searchSeq = 0;
@@ -219,8 +222,12 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
             // fully inside the panel — unbounded, Chrome silently clips the
             // tail and the genre cursor walks out of sight.
             $secondLine = $this->filterBar->render($this->cols - 2);
-        } elseif ($this->letterIndex !== null && $this->isNameAscending()) {
-            $secondLine = (new LetterRail($this->letterIndex, $this->letterIndex->letterAt($this->grid->cursorIndex())))->render();
+        } elseif ($this->letterRail !== null && $this->isNameAscending()) {
+            // Selection-only change: the rail's glyph model was built when the
+            // index arrived, so the frame moves the highlight in place and
+            // renders the pre-computed line — no allocation per view().
+            $this->letterRail->setCurrent($this->letterRail->index->letterAt($this->grid->cursorIndex()));
+            $secondLine = $this->letterRail->render();
         }
 
         $body = $secondLine !== ''
@@ -421,6 +428,7 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
         $next->loaded = false;
         $next->loading = true;
         $next->letterIndex = null;
+        $next->letterRail = null;
         // New query generation: in-flight results from the old one are dropped
         // by the isCurrent gates. The reset grid holds none of the old cards'
         // art, so the digests go with it — surviving entries would pin
@@ -455,6 +463,7 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
         // the fetch below runs, succeeds, and the user still never sees it.
         $next->error = null;
         $next->letterIndex = null;
+        $next->letterRail = null;
         // Refresh rebuilds every card under a new generation: in-flight results
         // are dropped and the old window's digests are stale the moment the
         // reset lands (see the applyFilters trim) [phlix-console-screens-026].
@@ -665,6 +674,9 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
     {
         $next = clone $this;
         $next->letterIndex = $index;
+        // Build the rail's glyph model once, here; view() only mutates the
+        // selection [review console-screens-054].
+        $next->letterRail = new LetterRail($index);
 
         return $next;
     }
@@ -718,6 +730,11 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
     public function letterIndex(): ?LetterIndex
     {
         return $this->letterIndex;
+    }
+
+    public function letterRail(): ?LetterRail
+    {
+        return $this->letterRail;
     }
 
     public function isFiltering(): bool

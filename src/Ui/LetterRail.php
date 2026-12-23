@@ -30,32 +30,57 @@ use SugarCraft\Style\Style;
  * silently, and the vendor-API-shape pins there redden the suite the day a
  * real letter rail appears upstream.
  */
-final readonly class LetterRail
+final class LetterRail
 {
+    /** @var array<string, string> fully-rendered rail line, pre-computed per bucket letter. */
+    private readonly array $lines;
+    /** The rail line with no bucket selected. */
+    private readonly string $plain;
+
     public function __construct(
-        public LetterIndex $index,
+        public readonly LetterIndex $index,
         public ?string $current = null,
     ) {
+        // The glyph model is built once, here: every selection variant of the
+        // rail is pre-rendered so a frame only moves $current — the old shape
+        // rebuilt all 27 styled cells per view() though only the cursor's
+        // bucket changes [review console-screens-054].
+        $base = [];
+        foreach ($index->letters as $bucket) {
+            $base[] = $bucket->count > 0
+                ? $bucket->letter
+                : Style::new()->faint()->render($bucket->letter);
+        }
+        $this->plain = implode(' ', $base);
+
+        $lines = [];
+        foreach ($index->letters as $i => $bucket) {
+            $cells = $base;
+            $cells[$i] = Style::new()->reverse()->bold()->render($bucket->letter);
+            $lines[$bucket->letter] = implode(' ', $cells);
+        }
+        $this->lines = $lines;
     }
 
+    /** Immutable selection change; the clone shares the pre-built model (copy-on-write). */
     public function withCurrent(?string $letter): self
     {
-        return new self($this->index, $letter);
+        $next = clone $this;
+        $next->current = $letter;
+
+        return $next;
+    }
+
+    /** Move the highlight in place — the point of building the model once. */
+    public function setCurrent(?string $letter): void
+    {
+        $this->current = $letter;
     }
 
     public function render(): string
     {
-        $cells = [];
-        foreach ($this->index->letters as $bucket) {
-            if ($bucket->letter === $this->current) {
-                $cells[] = Style::new()->reverse()->bold()->render($bucket->letter);
-            } elseif ($bucket->count > 0) {
-                $cells[] = $bucket->letter;
-            } else {
-                $cells[] = Style::new()->faint()->render($bucket->letter);
-            }
-        }
-
-        return implode(' ', $cells);
+        return $this->current !== null && isset($this->lines[$this->current])
+            ? $this->lines[$this->current]
+            : $this->plain;
     }
 }

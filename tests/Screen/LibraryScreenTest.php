@@ -23,6 +23,7 @@ use Phlix\Console\Store\MediaRange;
 use Phlix\Console\Screen\LibraryScreen;
 use Phlix\Console\Store\MediaStore;
 use Phlix\Console\Tests\Api\FakeTransport;
+use Phlix\Console\Ui\LetterRail;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ServerRequestInterface;
 use React\EventLoop\Loop;
@@ -378,6 +379,30 @@ final class LibraryScreenTest extends TestCase
         $loaded = $this->loadedScreen(200); // range only, no letter index fed
 
         self::assertNull($loaded->letterIndex());
+    }
+
+    public function testTheLetterRailModelIsBuiltOnceAndOnlyItsSelectionMoves(): void
+    {
+        // [S-screens-052] The rail's glyph model is built when the index
+        // arrives; a cursor move mutates the selection in place instead of
+        // allocating a fresh rail per view(). The pin is object identity.
+        $loaded = $this->loadedWithIndex();
+        $rail = $loaded->letterRail();
+        self::assertInstanceOf(LetterRail::class, $rail);
+
+        $loaded->view();
+        self::assertSame('#', $rail->current, 'cursor 0 sits in the # bucket');
+
+        [$end] = $loaded->update(new KeyMsg(KeyType::End));
+        self::assertSame(199, $end->grid()->cursorIndex());
+        self::assertSame($rail, $end->letterRail(), 'the screen hands back the same rail object');
+
+        $end->view();
+        self::assertSame('M', $rail->current, 'cursor 199 sits in the M bucket');
+
+        // The rendered rail is identical to the old per-frame construction.
+        $fresh = new LetterRail($end->letterIndex(), 'M');
+        self::assertSame($fresh->render(), $rail->render());
     }
 
     // ---- filter mode ---------------------------------------------------
