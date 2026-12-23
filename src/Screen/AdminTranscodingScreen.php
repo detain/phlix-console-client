@@ -51,8 +51,8 @@ final class AdminTranscodingScreen implements Breadcrumbed, Themed
     use BusyRotationStates;
     use EmbeddedForm;
 
-    private const HINT = '↑↓  select      e/⏎  edit tone-mapping      r  refresh      q/Esc  back';
-    private const EDIT_HINT = '⏎  save      Esc  cancel';
+    private const HINT = '↑↓  select      e/↵  edit tone-mapping      r  refresh      q/Esc  back';
+    private const EDIT_HINT = '↵  save      Esc  cancel';
     private const TONE_MAPPING_SECTION = 0;
 
     private ?TranscodingAccelerators $accelerators = null;

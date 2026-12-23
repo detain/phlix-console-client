@@ -303,14 +303,19 @@ final readonly class Theme
      * heart suit U+2665, black right-pointing triangle U+25B6) plus the
      * restart arrow (U+21BA), the four navigation arrows (U+2190..2193),
      * the middle dot (U+00B7), the ellipsis (U+2026) and the en dash
-     * (U+2013) the census found in shipped hint text. strtr consults the
+     * (U+2013) the census found in shipped hint text. The house Enter glyph
+     * moved to U+21B5 (↵, denser font coverage) at
+     * phlix-console-screens-069, so both Enter marks are keyed: U+21B5 for
+     * the swept hint bars and U+23CE for the src/Ui widget (the rating
+     * picker's confirm bar) that still spells the old one. strtr consults the
      * keys longest-match-first per position, so single-codepoint entries
      * compose safely in any adjacency.
      *
      * @var array<string, string>
      */
     public const GLYPH_FALLBACKS = [
-        "\u{23CE}" => 'Enter', // the house Enter token in hint bars
+        "\u{23CE}" => 'Enter', // legacy Enter token (rating picker confirm bar)
+        "\u{21B5}" => 'Enter', // the house Enter glyph in hint bars [screens-069]
         "\u{21BA}" => 'Restart', // resume/start-over affordance mark
         "\u{2665}" => '+', // favorite marker (the classic ASCII plus)
         "\u{25B6}" => '>', // play / selection marker

@@ -239,7 +239,7 @@ installed the PHAR on your PATH, the same commands run as `phlix …`.
 bin/phlix run
 ```
 
-Keys: `↑↓←→` move · `⏎` open · `/` search (or filter, in a grid) · Ctrl-K / `:`
+Keys: `↑↓←→` move · `↵` open · `/` search (or filter, in a grid) · Ctrl-K / `:`
 command palette · A–Z jump · `PgUp` / `PgDn` page a grid · `Home` / `End` jump to
 a grid's first / last item · `p` play · `C` cast (on a detail screen) · `d`
 download (on a detail screen) · `R` refresh (home rails / library grids) · `s`
@@ -285,8 +285,8 @@ capability-gated: `←`/`→` step ∓10 s (`Shift`+arrow: ∓60 s) when the dev
 exposes its playback position (Chromecast and DLNA do; AirPlay and Roku don't —
 there the arrows stay inert and the on-screen hint omits them).
 
-**Music** — an album list → a track table; `⏎` plays a track (`Space` pause,
-`n`/`p` next/previous). **Audiobooks** — a list → a chapter table; `⏎` plays a
+**Music** — an album list → a track table; `↵` plays a track (`Space` pause,
+`n`/`p` next/previous). **Audiobooks** — a list → a chapter table; `↵` plays a
 chapter, `r` resumes from your saved spot, `Space` pauses (progress is saved
 back). **Books** — a cover grid → a detail screen with a copyable download URL.
 **Photos** — album covers (by date) → an album's thumbnails → a fullscreen photo

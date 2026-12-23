@@ -546,7 +546,7 @@ final class AudiobooksScreenTest extends TestCase
         self::assertStringContainsString('Keine Hörbücher in dieser Bibliothek.', $empty);
         self::assertStringNotContainsString('No audiobooks in this library.', $empty);
 
-        self::assertStringContainsString('↑↓  auswählen      ⏎  öffnen      q/Esc  zurück', $table, 'the hint rail translates select/open/back');
+        self::assertStringContainsString('↑↓  auswählen      ↵  öffnen      q/Esc  zurück', $table, 'the hint rail translates select/open/back');
         self::assertStringContainsString('Sprecher', $table, 'the narrator header is a catalog string');
         self::assertStringContainsString('Dauer', $table);
         self::assertStringNotContainsString('Narrator', $table);

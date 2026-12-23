@@ -47,7 +47,7 @@ final class AdminMenuScreen implements Breadcrumbed, Themed
     use ThemedScreen;
     use ResizesTo;
 
-    private const HINT = '↑↓  select      ⏎  open      q/Esc  back';
+    private const HINT = '↑↓  select      ↵  open      q/Esc  back';
     private const STATUS_WIDTH = 16;
 
     /**

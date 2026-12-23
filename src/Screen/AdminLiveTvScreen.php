@@ -100,7 +100,7 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
     use EmbeddedForm;
 
     private const HINT = 'Tab/←→  section      ↑↓  select      action keys below      r  refresh      q/Esc  back';
-    private const FORM_HINT = '⏎  save      Esc  cancel';
+    private const FORM_HINT = '↵  save      Esc  cancel';
 
     /** The edit-form kinds (which target a form's submit drives). */
     private const EDIT_TUNER = 'tuner';

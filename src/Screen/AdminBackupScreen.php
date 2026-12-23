@@ -75,8 +75,8 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
     // [review phlix-console-admin-005] the load failure routes through Lang::t at the
     // call site — a const would freeze the English sentence at class-load time.
     private const HINT = 'c  create      x  delete      R  restore      s  upload-S3      e  schedule      r  refresh      q/Esc  back';
-    private const LABEL_HINT = '⏎  create      Esc  cancel';
-    private const SCHEDULE_HINT = '⏎  save      Esc  cancel';
+    private const LABEL_HINT = '↵  create      Esc  cancel';
+    private const SCHEDULE_HINT = '↵  save      Esc  cancel';
 
     /** Confirmable actions armed before firing. */
     private const ACTION_DELETE = 'delete';

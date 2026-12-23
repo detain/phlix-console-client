@@ -78,8 +78,8 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput,
     use BusyRotationStates;
     use EmbeddedForm;
 
-    private const HINT = '↑↓  select      e/⏎  edit      r  refresh      q/Esc  back';
-    private const EDIT_HINT = '⏎  save      Esc  cancel';
+    private const HINT = '↑↓  select      e/↵  edit      r  refresh      q/Esc  back';
+    private const EDIT_HINT = '↵  save      Esc  cancel';
 
     /** @var list<ServerSetting> */
     private array $settings = [];

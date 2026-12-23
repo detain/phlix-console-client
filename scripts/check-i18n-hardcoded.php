@@ -258,8 +258,8 @@ $ratchetKeeps = [
     ],
     'AdminBackupScreen.php' => [
         'c  create      x  delete      R  restore      s  upload-S3      e  schedule      r  refresh      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
-        '⏎  create      Esc  cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
-        '⏎  save      Esc  cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        '↵  create      Esc  cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        '↵  save      Esc  cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
         'AdminBackupScreen: a backup gate must carry a Backup payload.' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
         'AdminBackupScreen: no gate for action \'' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
     ],
@@ -273,7 +273,7 @@ $ratchetKeeps = [
         '      r  refresh      Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
     ],
     'AdminDuplicatesScreen.php' => [
-        '⏎  view      r  refresh      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        '↵  view      r  refresh      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
         'm  arm-merge      Esc  close' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
         'AdminDuplicatesScreen: a merge gate must carry a merge-target payload.' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
         'AdminDuplicatesScreen: a merge gate must carry a string id and an id list.' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
@@ -281,25 +281,25 @@ $ratchetKeeps = [
     ],
 
     'AdminFilesystemScreen.php' => [
-        '↑↓  select      ⏎  enter dir      ←  parent      r  refresh      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        '↑↓  select      ↵  enter dir      ←  parent      r  refresh      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
     ],
     'AdminLibrariesScreen.php' => [
         'c  create      u  update      d  delete      p  prune      M  clear-metadata      A  clear-artwork      D  delete-all      s  scan      R  rescan      m  match      h  history      r  refresh      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
         '↑/↓  scroll      r  refresh      h/Esc  close' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
-        '↑↓  type      ⏎  next field      Esc  cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
-        '↑↓  type      ⏎  update      Esc  cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        '↑↓  type      ↵  next field      Esc  cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        '↑↓  type      ↵  update      Esc  cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
         '  ↑↓ navigate   Enter next/submit   Esc cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
         'AdminLibrariesScreen: a confirm gate must carry a Library payload.' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
         'AdminLibrariesScreen: no rail for gate label \'' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
         'AdminLibrariesScreen: no prompt for action \'' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
     ],
     'AdminLogsScreen.php' => [
-        'Tab  focus     ↑↓/PgUp/PgDn  move     ⏎  open     r  refresh     f  follow     q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        'Tab  focus     ↑↓/PgUp/PgDn  move     ↵  open     r  refresh     f  follow     q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
     ],
 
     'AdminLiveTvScreen.php' => [
         'Tab/←→  section      ↑↓  select      action keys below      r  refresh      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
-        '⏎  save      Esc  cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        '↵  save      Esc  cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
         's  scan      e  toggle-enabled      E  rename      x  delete' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
         'e  toggle-enabled      E  rename' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
         'g  refresh-guide      R  record      S  record-series' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
@@ -311,19 +311,19 @@ $ratchetKeeps = [
         'AdminLiveTvScreen: a create gate must carry a LiveTvPendingCreate payload.' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
     ],
     'AdminMenuScreen.php' => [
-        '↑↓  select      ⏎  open      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        '↑↓  select      ↵  open      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
     ],
     'AdminMetricsScreen.php' => [
         'r  refresh      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
     ],
     'AdminPluginCatalogScreen.php' => [
-        '↑↓  select      ⏎/i  install      a  add source      x  remove source      r  refresh      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
-        '⏎  add      Esc  cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        '↑↓  select      ↵/i  install      a  add source      x  remove source      r  refresh      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        '↵  add      Esc  cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
     ],
 
     'AdminPluginDetailScreen.php' => [
-        '↑↓  select      e/⏎  edit      r  refresh      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
-        '⏎  save      Esc  cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        '↑↓  select      e/↵  edit      r  refresh      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        '↵  save      Esc  cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
     ],
 
     'AdminPluginUpdateScreen.php' => [
@@ -331,7 +331,7 @@ $ratchetKeeps = [
     ],
     'AdminPluginsScreen.php' => [
         'e  enable/disable      D  detail/settings      C  catalog      x  uninstall      i  install URL      r  refresh      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
-        '⏎  install      Esc  cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        '↵  install      Esc  cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
         'AdminPluginsScreen: a y/n gate never types' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
         'AdminPluginsScreen: an uninstall gate must carry a Plugin payload.' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
     ],
@@ -353,20 +353,20 @@ $ratchetKeeps = [
         'r  restart server      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
     ],
     'AdminSettingsScreen.php' => [
-        '↑↓  select      e/⏎  edit      r  refresh      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
-        '⏎  save      Esc  cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        '↑↓  select      e/↵  edit      r  refresh      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        '↵  save      Esc  cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
         'phlix-console: admin settings value revealed for edit of secret-named key "%s"' => 'log-only notice (error_log sprintf format) — never rendered display prose',
     ],
 
     'AdminTranscodingScreen.php' => [
-        '↑↓  select      e/⏎  edit tone-mapping      r  refresh      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
-        '⏎  save      Esc  cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        '↑↓  select      e/↵  edit tone-mapping      r  refresh      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        '↵  save      Esc  cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
     ],
 
     'AdminUserProfilesScreen.php' => [
         'c  create      E  edit      x  delete      p  set-PIN      k  clear-PIN      r  refresh      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
-        'Tab/↑↓  field      ⏎  save      Esc  cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
-        '⏎  save      Esc  cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        'Tab/↑↓  field      ↵  save      Esc  cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        '↵  save      Esc  cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
         'AdminUserProfilesScreen: a y/n gate never types' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
         'AdminUserProfilesScreen: a confirm gate must carry a Profile payload.' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
         'AdminUserProfilesScreen: no fire for gate label \'' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
@@ -374,7 +374,7 @@ $ratchetKeeps = [
     ],
     'AdminUsersScreen.php' => [
         'c  create      E  edit      P  profiles      f  filter      a  approve      d  disable      x  delete      j  reject      m  admin      p  reset-pw      r  refresh      Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
-        'Tab/↑↓  field      ⏎  save      Esc  cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        'Tab/↑↓  field      ↵  save      Esc  cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
         'AdminUsersScreen: a y/n gate never types' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
         'AdminUsersScreen: a confirm gate must carry an AdminUser payload.' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
         'AdminUsersScreen: no prompt for action \'' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
@@ -385,7 +385,7 @@ $ratchetKeeps = [
 
     'AdminWebhooksScreen.php' => [
         'n  add      x  delete      r  refresh      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
-        '⏎  add      Esc  cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        '↵  add      Esc  cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
         'AdminWebhooksScreen: a y/n gate never types' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
         'AdminWebhooksScreen: a delete gate must carry a string id payload.' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
     ],
@@ -423,9 +423,9 @@ $ratchetKeeps = [
         'Could not load more books.' => 'load-more failure toast — screen-local by design [S-screens-24 era]',
     ],
     'BrowseScreen.php' => [
-        '↑↓  library      ⏎  open      H  history      P  playlists      Tab  rails      q  quit' => 'docs-parsing law: sidebar/rails hint bars — GridKeysDocsTest and README parse these source literals',
+        '↑↓  library      ↵  open      H  history      P  playlists      Tab  rails      q  quit' => 'docs-parsing law: sidebar/rails hint bars — GridKeysDocsTest and README parse these source literals',
         '↑↓  library' => 'docs-parsing law: sidebar/rails hint bars — GridKeysDocsTest and README parse these source literals',
-        '⏎  open' => 'docs-parsing law: sidebar/rails hint bars — GridKeysDocsTest and README parse these source literals',
+        '↵  open' => 'docs-parsing law: sidebar/rails hint bars — GridKeysDocsTest and README parse these source literals',
         'H  history' => 'docs-parsing law: sidebar/rails hint bars — GridKeysDocsTest and README parse these source literals',
         'P  playlists' => 'docs-parsing law: sidebar/rails hint bars — GridKeysDocsTest and README parse these source literals',
         'Tab  rails' => 'docs-parsing law: sidebar/rails hint bars — GridKeysDocsTest and README parse these source literals',
@@ -438,7 +438,7 @@ $ratchetKeeps = [
         's  shuffle' => 'docs-parsing law: sidebar/rails hint bars — GridKeysDocsTest and README parse these source literals',
         'u  up-next' => 'docs-parsing law: sidebar/rails hint bars — GridKeysDocsTest and README parse these source literals',
         '[ ]  page' => 'docs-parsing law: sidebar/rails hint bars — GridKeysDocsTest and README parse these source literals',
-        '↑↓  rails      ←→  items      ⏎  open      Tab  menu      a  filter(' => 'docs-parsing law: sidebar/rails hint bars — GridKeysDocsTest and README parse these source literals',
+        '↑↓  rails      ←→  items      ↵  open      Tab  menu      a  filter(' => 'docs-parsing law: sidebar/rails hint bars — GridKeysDocsTest and README parse these source literals',
         ')      R  refresh      s  shuffle      u  up-next      [ ]  page      q  quit' => 'docs-parsing law: sidebar/rails hint bars — GridKeysDocsTest and README parse these source literals',
     ],
     'CastBackend.php' => [
@@ -458,11 +458,11 @@ $ratchetKeeps = [
         'Confirm action on collection \'' => 'type-to-confirm prompt scaffold — multi-line confirm frames, catalog conversion is a follow-on wave [screens-032]',
     ],
     'CollectionsScreen.php' => [
-        'q/Esc  back      ↑↓  navigate      ⏎  open      d  delete      n  new' => 'reflection-pinned HINT/ERROR_HINT constants',
+        'q/Esc  back      ↑↓  navigate      ↵  open      d  delete      n  new' => 'reflection-pinned HINT/ERROR_HINT constants',
     ],
     'ComposesHintBars.php' => [
         '↑↓  navigate' => 'trait hint segment (ComposesHintBars) — reflection-bound composed hint bars',
-        '⏎  open' => 'trait hint segment (ComposesHintBars) — reflection-bound composed hint bars',
+        '↵  open' => 'trait hint segment (ComposesHintBars) — reflection-bound composed hint bars',
         'd  delete' => 'trait hint segment (ComposesHintBars) — reflection-bound composed hint bars',
         'n  new' => 'trait hint segment (ComposesHintBars) — reflection-bound composed hint bars',
     ],
@@ -548,7 +548,7 @@ $ratchetKeeps = [
         'Confirm action on playlist \'' => 'type-to-confirm prompt scaffold — multi-line confirm frames, catalog conversion is a follow-on wave [screens-032]',
     ],
     'PlaylistsScreen.php' => [
-        'q/Esc  back      ↑↓  navigate      ⏎  open      d  delete      n  new' => 'reflection-pinned HINT/ERROR_HINT constants',
+        'q/Esc  back      ↑↓  navigate      ↵  open      d  delete      n  new' => 'reflection-pinned HINT/ERROR_HINT constants',
     ],
     'ServerScreen.php' => [
         'Enter a server URL.' => 'single-source law: ServerScreen::EMPTY_URL_ERROR pinned against Lang keys by TranslatorTest',

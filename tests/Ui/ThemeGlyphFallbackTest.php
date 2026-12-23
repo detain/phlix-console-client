@@ -101,7 +101,10 @@ final class ThemeGlyphFallbackTest extends TestCase
 
         // Absolute census of the table (measure-from-red law: rotate ONLY
         // from a measured change to this vocabulary, never silently).
-        self::assertCount(12, Theme::GLYPH_FALLBACKS);
+        // 13 since phlix-console-screens-069 keyed both Enter marks: the
+        // swept hint-bar glyph U+21B5 and the legacy U+23CE the catalogs
+        // and widgets still carry.
+        self::assertCount(13, Theme::GLYPH_FALLBACKS);
     }
 
     public function testEverySubstituteIsPurePrintableAscii(): void
@@ -236,7 +239,7 @@ final class ThemeGlyphFallbackTest extends TestCase
     public function testGlyphTextIsIdentityWhileUnicodeIsAvailable(): void
     {
         $this->setEnv('LANG', 'en_US.UTF-8');
-        $hint = '⏎  open      ♥  favorite';
+        $hint = '↵  open      ♥  favorite';
         self::assertSame($hint, Theme::glyphText($hint));
         self::assertSame('', Theme::glyphText(''));
     }
@@ -261,16 +264,17 @@ final class ThemeGlyphFallbackTest extends TestCase
     {
         $this->setEnv('PHX_GLYPHS', 'ascii');
 
-        // The Collections/Playlists house bar verbatim (S-screens-21b era
-        // spelling): every glyph falls back, every ASCII token survives.
+        // The Collections/Playlists house bar verbatim (the S-screens-21b
+        // era spelling, Enter mark swept to ↵ at phlix-console-screens-069):
+        // every glyph falls back, every ASCII token survives.
         self::assertSame(
             'q/Esc  back      ^v  navigate      Enter  open      d  delete      n  new',
-            Theme::glyphText('q/Esc  back      ↑↓  navigate      ⏎  open      d  delete      n  new')
+            Theme::glyphText('q/Esc  back      ↑↓  navigate      ↵  open      d  delete      n  new')
         );
         self::assertSame(
             0,
             preg_match('/[\x80-\xFF]/', Theme::glyphText(Help::bar([
-                ['key' => '⏎', 'label' => 'open'],
+                ['key' => '↵', 'label' => 'open'],
                 ['key' => 'q/Esc', 'label' => 'back'],
             ]))),
             'a composer-built bar leaves no non-ASCII byte under suppression'
@@ -284,20 +288,20 @@ final class ThemeGlyphFallbackTest extends TestCase
         $this->setEnv('PHX_GLYPHS', 'ascii');
 
         $hint = Help::bar([
-            ['key' => '⏎', 'label' => 'open'],
+            ['key' => '↵', 'label' => 'open'],
             ['key' => 'Esc', 'label' => 'back'],
         ]);
         $frame = Chrome::frame('Movies', 'body', $hint, 80, 20);
 
         self::assertStringContainsString('Enter  open', $frame, 'the status line carries the ASCII form');
-        self::assertStringNotContainsString('⏎', $frame, 'no raw hint glyph reaches an ASCII terminal');
+        self::assertStringNotContainsString('↵', $frame, 'no raw hint glyph reaches an ASCII terminal');
     }
 
     public function testFrameIsByteIdenticalOnUnicodeTerminals(): void
     {
         $this->setEnv('PHX_GLYPHS', 'unicode');
 
-        $hint = '⏎  open      ♥  favorite      q/Esc  back';
+        $hint = '↵  open      ♥  favorite      q/Esc  back';
         $frame = Chrome::frame('Movies', 'body', $hint, 80, 20);
 
         self::assertStringContainsString($hint, $frame, 'the arm is pure identity when Unicode is available');
@@ -309,7 +313,7 @@ final class ThemeGlyphFallbackTest extends TestCase
         // fitHint must keep its own law: a hint that already fits returns
         // byte-identical, EVEN when the map would change it.
         $this->setEnv('PHX_GLYPHS', 'ascii');
-        $hint = '⏎  open';
+        $hint = '↵  open';
         self::assertSame($hint, Chrome::fitHint($hint, 80));
 
         $this->setEnv('PHX_GLYPHS', 'unicode');
@@ -320,7 +324,7 @@ final class ThemeGlyphFallbackTest extends TestCase
     {
         $this->setEnv('PHX_GLYPHS', 'ascii');
 
-        $long = 'type to search      ↑↓←→  move      ⏎  open      Esc  back';
+        $long = 'type to search      ↑↓←→  move      ↵  open      Esc  back';
         $fitted = Chrome::fitHint($long, 40);
 
         self::assertStringNotContainsString('…', $fitted, 'the omission signal itself is ASCII here');
@@ -331,12 +335,12 @@ final class ThemeGlyphFallbackTest extends TestCase
     public function testAnAsciiWidenedHintStillRespectsTheSafetyKeyLaw(): void
     {
         // The M-CONSOLE-45 reason the map must run BEFORE the fit in
-        // frame(): '⏎  open' widens to 'Enter  open' — fitting first would
+        // frame(): '↵  open' widens to 'Enter  open' — fitting first would
         // clip cells that no longer exist. The composed frame must keep the
         // tail key and stay inside the leaf.
         $this->setEnv('PHX_GLYPHS', 'ascii');
 
-        $frame = Chrome::frame('Movies', 'body', '⏎  open      ↑↓  navigate      Esc  back', 30, 20);
+        $frame = Chrome::frame('Movies', 'body', '↵  open      ↑↓  navigate      Esc  back', 30, 20);
 
         self::assertStringContainsString('Esc  back', $frame, 'the tail safety key survives the widened fit');
 
@@ -354,7 +358,7 @@ final class ThemeGlyphFallbackTest extends TestCase
         // one constant the map's Enter fallback mirrors, so a Help::ENTER
         // rename cannot silently desync the ASCII spelling from the glyph
         // it substitutes).
-        self::assertSame('⏎', Help::ENTER);
+        self::assertSame('↵', Help::ENTER);
         self::assertSame('Enter', Theme::GLYPH_FALLBACKS[Help::ENTER]);
     }
 }

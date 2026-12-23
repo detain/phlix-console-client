@@ -55,7 +55,7 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
     use LoadState;
     use RetriesFailedLoad;
 
-    private const HINT = '⏎  view      r  refresh      q/Esc  back';
+    private const HINT = '↵  view      r  refresh      q/Esc  back';
     private const GROUP_HINT = 'm  arm-merge      Esc  close';
 
     /** @var list<DuplicateGroup> */

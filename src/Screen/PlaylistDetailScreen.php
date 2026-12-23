@@ -38,7 +38,7 @@ use SugarCraft\Core\Util\Width;
  * The membership screen for one playlist or collection.
  *
  * Fetches its titles from GET /api/v1/collections/{id} via
- * {@see ApiClient::getPlaylist()} and lists them. `⏎` opens a title's media
+ * {@see ApiClient::getPlaylist()} and lists them. `↵` opens a title's media
  * detail; `r` removes the selected title from the list with a real
  * DELETE /api/v1/collections/{id}/items/{media_id} and re-reads the members,
  * so the post-removal view is the server's truth [S-console-once-14].

@@ -35,8 +35,9 @@ use SugarCraft\Core\Util\Width;
  * delta — {@see tests/Ui/DisplayCellsParityTest.php} sweeps the vendor scorer
  * across the codepoint ranges and pins it, so a re-introduced private table
  * reddens the suite first; the upstream ask to move the reservation into
- * vendor is recorded in docs/vendor-patches.md (item 3). U+23CE (⏎, the
- * hints' Enter key) is not Emoji=Yes at all and needs no reservation; CJK
+ * vendor is recorded in docs/vendor-patches.md (item 3). U+21B5 (↵, the
+ * hints' Enter key since phlix-console-screens-069, as the legacy U+23CE (⏎)
+ * before it) is not Emoji=Yes at all and needs no reservation; CJK
  * and the thumbs-up pair already score 2 in the vendor.
  *
  * This class is only for lines that ride the FULL terminal width. Rows inside

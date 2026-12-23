@@ -98,8 +98,8 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
     // call sites — a const would freeze the English sentence at class-load time.
     private const HINT = 'c  create      u  update      d  delete      p  prune      M  clear-metadata      A  clear-artwork      D  delete-all      s  scan      R  rescan      m  match      h  history      r  refresh      q/Esc  back';
     private const HISTORY_HINT = '↑/↓  scroll      r  refresh      h/Esc  close';
-    private const CREATE_HINT = '↑↓  type      ⏎  next field      Esc  cancel';
-    private const UPDATE_HINT = '↑↓  type      ⏎  update      Esc  cancel';
+    private const CREATE_HINT = '↑↓  type      ↵  next field      Esc  cancel';
+    private const UPDATE_HINT = '↑↓  type      ↵  update      Esc  cancel';
 
     /** The fields for the create/edit form, in order. */
     private const FORM_FIELDS = ['name', 'type', 'path'];

@@ -56,7 +56,7 @@ trait ComposesHintBars
         [$allLive, $live] = Help::segments([
             [Help::BACK_DUAL, true],
             ['↑↓  navigate', count($this->items) >= 2],
-            ['⏎  open', $this->items !== []],
+            ['↵  open', $this->items !== []],
             ['d  delete', $this->items !== []],
             ['n  new', !$this->loading],
         ]);

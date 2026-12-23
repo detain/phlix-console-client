@@ -74,8 +74,8 @@ final class AdminPluginDetailScreen implements Breadcrumbed, Themed, HostsTextIn
     use BusyRotationStates;
     use EmbeddedForm;
 
-    private const HINT = '↑↓  select      e/⏎  edit      r  refresh      q/Esc  back';
-    private const EDIT_HINT = '⏎  save      Esc  cancel';
+    private const HINT = '↑↓  select      e/↵  edit      r  refresh      q/Esc  back';
+    private const EDIT_HINT = '↵  save      Esc  cancel';
     private const SECRET_MASK = '••••••';
 
     private ?PluginDetail $detail = null;

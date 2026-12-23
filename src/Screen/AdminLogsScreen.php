@@ -74,7 +74,7 @@ final class AdminLogsScreen implements Breadcrumbed, Themed
     use ResizesTo;
     use TranslatesAuthErrors;
 
-    private const HINT = 'Tab  focus     ↑↓/PgUp/PgDn  move     ⏎  open     r  refresh     f  follow     q/Esc  back';
+    private const HINT = 'Tab  focus     ↑↓/PgUp/PgDn  move     ↵  open     r  refresh     f  follow     q/Esc  back';
 
     /** How many lines a tail request asks the server for. */
     private const LINES = 200;

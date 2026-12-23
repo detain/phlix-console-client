@@ -1789,7 +1789,7 @@ final class DetailScreenTest extends TestCase
         $view = $screen->view();
         self::assertStringContainsString('More Like This', $view);
         self::assertStringContainsString(
-            '←→  navigate      ⏎  open',
+            '←→  navigate      ↵  open',
             $view,
             'the navigate hint must not be pushed off the panel by an over-long similar list'
         );

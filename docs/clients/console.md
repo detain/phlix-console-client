@@ -393,7 +393,7 @@ silently keeps its default mode. Forms:
 
 A note on the character set: "universal" above means colour and protocol
 reach, not glyph reach. The block-drawing ramp (▀ ▘▝▖▗ ░) and the UI's
-punctuation glyphs (`⏎` for Enter, `›` in breadcrumbs, the middle-elision
+punctuation glyphs (`↵` for Enter, `›` in breadcrumbs, the middle-elision
 ` … `, rating/danger marks) are all non-ASCII and need a UTF-8 locale to
 render; in `LANG=C` or a legacy code-page terminal they arrive as mojibake
 or boxes. Set a UTF-8 locale (`LANG=en_US.UTF-8` is enough on virtually
@@ -628,8 +628,8 @@ keys each individual screen adds, consolidated from the handlers (the
 | Cast — device list | `↑`/`↓` select, `Enter` start casting, `r` rescan for devices, `q`/`Esc` leave |
 | Cast — transport (session live) | `Space` play/pause, `r` refresh status, `x` stop the session (when the device allows stopping), `←`/`→` seek ∓10 s (`Shift`+arrow: ∓60 s, when the device allows seeking), `Esc` back to the device list |
 | Music / Audiobooks | `↑`/`↓` select, `Enter` play; on the album track table `Space` pauses/resumes and `n`/`p` skip to the next/previous track; in Audiobooks `Space` pauses/resumes and `r` resumes the last chapter from your saved spot; from anywhere else, pause/resume and stop are palette actions (the palette carries no next/previous) |
-| Collections / Playlists | `↑`/`↓` (or `j`/`k`) select, `Enter` opens the membership screen, `d` delete (type the word `delete` to confirm), `n` creates a playlist (pick a library, type a name); on the membership screen `⏎` opens a title, `a` adds one and `r` removes one from the list |
-| Playlist membership | `↑`/`↓` (or `j`/`k`) select, `⏎` opens the title's detail, `a` adds a title from the playlist's library (the server list is re-read after), `r` removes it from the list (the server list is re-read after), `q`/`Esc` back |
+| Collections / Playlists | `↑`/`↓` (or `j`/`k`) select, `Enter` opens the membership screen, `d` delete (type the word `delete` to confirm), `n` creates a playlist (pick a library, type a name); on the membership screen `↵` opens a title, `a` adds one and `r` removes one from the list |
+| Playlist membership | `↑`/`↓` (or `j`/`k`) select, `↵` opens the title's detail, `a` adds a title from the playlist's library (the server list is re-read after), `r` removes it from the list (the server list is re-read after), `q`/`Esc` back |
 | Servers | `↑`/`↓` select, `Enter` switch to it, `a` add one manually, `h` reload the list from the saved config, `r` remove |
 | Settings | Move between the fields per the on-screen hints; `s` opens **Servers**, `d` opens **Device sessions**, `l` signs out (both letter cases accepted) |
 | Recommendations | `↑`/`↓` (or `j`/`k`) navigate, `Enter` opens, `x`/`X` dismiss a suggestion, `q`/`Q`/`Esc` back |

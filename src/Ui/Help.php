@@ -36,7 +36,8 @@ use SugarCraft\Style\Bar\HelpBar;
  * - mid-action unwinding is `Esc  cancel` (the colon form is extinct);
  * - app-level exit keeps its own token `q  quit` (BrowseScreen), a different
  *   affordance from back;
- * - inside hint bars Enter is the ⏎ glyph — the word 'Enter' belongs to the
+ * - inside hint bars Enter is the ↵ (U+21B5) glyph — the denser-coverage
+ *   arrow [phlix-console-screens-069]; the word 'Enter' belongs to the
  *   key-reference table and manual prose, which are not hint bars;
  * - a bar lists ONLY keys the current state arms (057): compose with
  *   {@see segments()} and let dead affordances drop out.
@@ -53,8 +54,12 @@ final class Help
     /** Gap between two entries — the whitespace run Chrome::fitHint drops on. */
     public const ENTRY_GAP = '      ';
 
-    /** The house Enter glyph for hint bars. */
-    public const ENTER = '⏎';
+    /**
+     * The house Enter glyph for hint bars: ↵ (U+21B5). The old ⏎ (U+23CE)
+     * renders as tofu or double-width in many terminal fonts and hint bars
+     * are where users first meet it [phlix-console-screens-069].
+     */
+    public const ENTER = '↵';
 
     /** Canonical back affordance, Escape-only. */
     public const BACK = 'Esc  back';

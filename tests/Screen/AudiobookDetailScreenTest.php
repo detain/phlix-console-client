@@ -719,8 +719,8 @@ final class AudiobookDetailScreenTest extends TestCase
         }
 
         self::assertStringContainsString('Wird geladen…', $loading, 'the loading leg reuses the detail.loading key');
-        self::assertStringContainsString('↑↓  auswählen      ⏎  abspielen      r  fortsetzen      space  pausieren      q/Esc  zurück', $loading, 'the hint rail translates every verb leg');
-        self::assertStringNotContainsString('⏎  play', $loading);
+        self::assertStringContainsString('↑↓  auswählen      ↵  abspielen      r  fortsetzen      space  pausieren      q/Esc  zurück', $loading, 'the hint rail translates every verb leg');
+        self::assertStringNotContainsString('↵  play', $loading);
 
         self::assertStringContainsString('Dieses Hörbuch konnte nicht geladen werden.', $failed, 'the producer resolves the failure reason in the active locale');
         self::assertStringNotContainsString('Could not load this audiobook.', $failed);

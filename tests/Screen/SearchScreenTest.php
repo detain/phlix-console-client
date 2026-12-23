@@ -1345,7 +1345,7 @@ final class SearchScreenTest extends TestCase
         self::assertStringContainsString('Tippen, um alle Medienbibliotheken zu durchsuchen.', $initial);
         self::assertStringNotContainsString('Type to search across', $initial, 'the English prompt must not leak');
         self::assertStringContainsString('tippen zum Suchen', $initial, 'the hint rail translates its own lead');
-        self::assertStringNotContainsString('⏎  open', $initial, 'the English hint leg must not leak');
+        self::assertStringNotContainsString('↵  open', $initial, 'the English hint leg must not leak');
 
         self::assertStringContainsString('Tab  Feld', $filterView, 'filter mode swaps in the translated filter grammar');
         self::assertStringNotContainsString('Tab  field', $filterView);

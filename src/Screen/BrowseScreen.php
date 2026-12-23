@@ -94,7 +94,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
     private const FILTER_UNWATCHED = 2;
     private const FILTER_FAVORITES = 3;
 
-    private const SIDEBAR_HINT = '↑↓  library      ⏎  open      H  history      P  playlists      Tab  rails      q  quit';
+    private const SIDEBAR_HINT = '↑↓  library      ↵  open      H  history      P  playlists      Tab  rails      q  quit';
 
     private int $watchFilter = self::FILTER_ALL;
     private ?Rail $continueRail = null;
@@ -1047,7 +1047,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
     }
 
     /**
-     * Whether the sidebar's ⏎ genuinely opens: the list holds at least one
+     * Whether the sidebar's ↵ genuinely opens: the list holds at least one
      * entry and EVERY entry resolves to a live rail — the exact arms
      * openLibrary() acts on (unknown id, the reserved continue key and a
      * cleared libraryRails entry all null-cmd) [review w13L8 round-5, R5-3:
@@ -1144,7 +1144,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
      * state actually serves [review w13 L8 round-3, the no-dead-keys law;
      * per-segment form per round-5, R5-3]. '↑↓ library' needs at least TWO
      * entries — Sidebar::up()/down() clamp at a one-entry list, the general
-     * form of the empty-sidebar pair the str_replace era trimmed. '⏎ open'
+     * form of the empty-sidebar pair the str_replace era trimmed. '↵ open'
      * needs every entry to resolve to a live rail — the Favorites step and
      * the 'R' refresh hide the shelves the stale entries still name.
      * 'H'/'P' stay advertised because their arms live pre-routing; 'Tab
@@ -1156,7 +1156,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
     {
         $segments = [
             ['↑↓  library', count($this->sidebar->entries) >= 2],
-            ['⏎  open', $this->sidebarEntriesOpenable()],
+            ['↵  open', $this->sidebarEntriesOpenable()],
             ['H  history', true],
             ['P  playlists', true],
             ['Tab  rails', RailStack::railsFit($this->cols)],
@@ -1214,7 +1214,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
         $segments = [
             ['↑↓  rails', count($ids) >= 2],
             ['←→  items', $focusedCards >= 2],
-            ['⏎  open', $focusedCards >= 1],
+            ['↵  open', $focusedCards >= 1],
             ['Tab  menu', true],
             ["a  filter({$filter})", true],
             ['R  refresh', true],
@@ -1231,7 +1231,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
         // by anchor and non-greedy regex — nothing may reorder past it. The
         // composition is byte-identical to it when every segment is live.
         if ($allLive) {
-            return "↑↓  rails      ←→  items      ⏎  open      Tab  menu      a  filter({$filter})      R  refresh      s  shuffle      u  up-next      [ ]  page      q  quit";
+            return "↑↓  rails      ←→  items      ↵  open      Tab  menu      a  filter({$filter})      R  refresh      s  shuffle      u  up-next      [ ]  page      q  quit";
         }
 
         return $live;

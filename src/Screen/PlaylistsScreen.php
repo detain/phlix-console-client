@@ -53,7 +53,7 @@ final class PlaylistsScreen implements Model, Teardownable, Breadcrumbed, Themed
     use ComposesHintBars;
     use TranslatesAuthErrors;
 
-    private const HINT = 'q/Esc  back      ↑↓  navigate      ⏎  open      d  delete      n  new';
+    private const HINT = 'q/Esc  back      ↑↓  navigate      ↵  open      d  delete      n  new';
     /** Failed-load hint: names only keys the error state arms [CON-44]. */
     private const ERROR_HINT = Help::RETRY . Help::ENTRY_GAP . Help::BACK_DUAL;
 

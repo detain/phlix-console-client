@@ -74,8 +74,8 @@ final class AdminUserProfilesScreen implements Breadcrumbed, Themed, HostsTextIn
     // [review phlix-console-admin-005] the load failure routes through Lang::t at the
     // call site — a const would freeze the English sentence at class-load time.
     private const HINT = 'c  create      E  edit      x  delete      p  set-PIN      k  clear-PIN      r  refresh      q/Esc  back';
-    private const FORM_HINT = 'Tab/↑↓  field      ⏎  save      Esc  cancel';
-    private const PIN_HINT = '⏎  save      Esc  cancel';
+    private const FORM_HINT = 'Tab/↑↓  field      ↵  save      Esc  cancel';
+    private const PIN_HINT = '↵  save      Esc  cancel';
 
     private const MAX_NAME = 50;
 

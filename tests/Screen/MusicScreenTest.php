@@ -559,7 +559,7 @@ final class MusicScreenTest extends TestCase
         self::assertStringContainsString('Keine Alben in dieser Bibliothek.', $empty);
         self::assertStringNotContainsString('No albums in this library.', $empty);
 
-        self::assertStringContainsString('↑↓  auswählen      ⏎  öffnen      q/Esc  zurück', $table, 'the hint rail translates select/open/back');
+        self::assertStringContainsString('↑↓  auswählen      ↵  öffnen      q/Esc  zurück', $table, 'the hint rail translates select/open/back');
         self::assertStringContainsString('Künstler', $table);
         self::assertStringContainsString('Jahr', $table);
         self::assertStringContainsString('Titel', $table, "the Tracks header is German's spelling-identical catalogue word");

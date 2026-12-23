@@ -35,7 +35,7 @@ use SugarCraft\Image\Mosaic;
  * response is EMPTY. onFavorites() still raised a card-less rail, so
  * railIds()===["favorites"] bypassed CU-049's honest empty arm, focus
  * defaulted to RAILS, and railsHint() published "↑↓ rails / ←→ items /
- * ⏎ open / s shuffle / u up-next / [ ] page" over cards that do not exist —
+ * ↵ open / s shuffle / u up-next / [ ] page" over cards that do not exist —
  * every press a null-cmd over a byte-identical view (6/6 inert, executed by
  * the review). The cure mirrors the sibling doctrine (onContinueWatching /
  * onMostWatched / onNextUp: "Empty: render nothing (not an empty box)"), so
@@ -66,7 +66,7 @@ use SugarCraft\Image\Mosaic;
  * empty arm and printed "No libraries yet." over the shelves the Favorites
  * step had hidden. (R5-3) Law A survived in the SIDEBAR zone: the card-less
  * favorites box keeps the stale one-entry sidebar, whose hint still published
- * '↑↓ library' (clamps over a single entry) and '⏎ open' (railById over the
+ * '↑↓ library' (clamps over a single entry) and '↵ open' (railById over the
  * cleared libraryRails — the null-cmd the reviewer executed). (R5-4) the root
  * card: railsHint()'s trim was a binary ANY-cards gate — a populated
  * single-rail favorites box advertised ↑↓ (one rail clamps), ←→ (one card
@@ -91,7 +91,7 @@ final class BrowseScreenZeroCardFavoritesTest extends TestCase
     private const PROBES = [
         ['↑↓  rails', KeyType::Down, ''],
         ['←→  items', KeyType::Right, ''],
-        ['⏎  open', KeyType::Enter, ''],
+        ['↵  open', KeyType::Enter, ''],
         ['s  shuffle', KeyType::Char, 's'],
         ['u  up-next', KeyType::Char, 'u'],
         ['[ ]  page', KeyType::Char, '['],
@@ -354,7 +354,7 @@ final class BrowseScreenZeroCardFavoritesTest extends TestCase
         // published five keys the stale focus could not serve. RED at parent
         // 4a60f8ca: the cursor pin and the '♥ Favorites' containment are the
         // invisible box; the audit carries the reviewer's five convictions
-        // ({←→ items, ⏎ open, s shuffle, u up-next, [ ] page} — only ↑↓
+        // ({←→ items, ↵ open, s shuffle, u up-next, [ ] page} — only ↑↓
         // rescued, exactly as recorded). The cure routes the populated raise
         // through the same single-source clamp the empty branch uses.
         $transport = (new FakeTransport())->json(200, [
@@ -437,7 +437,7 @@ final class BrowseScreenZeroCardFavoritesTest extends TestCase
         // R5 cure state: the sidebar still carries the single shelf the
         // Favorites step hid — its rail is gone, its entry is stale. The
         // un-trimmed hint published '↑↓  library' (Sidebar::down clamps over
-        // a one-entry list) and '⏎  open' (openLibrary -> railById over the
+        // a one-entry list) and '↵  open' (openLibrary -> railById over the
         // cleared libraryRails -> null) — both null-cmds over byte-identical
         // views, the reviewer's executed C3 pair. RED at parent on both
         // containment flips AND the audit; post-cure the hint composes to
@@ -449,7 +449,7 @@ final class BrowseScreenZeroCardFavoritesTest extends TestCase
 
         $view = $screen->view();
         self::assertStringNotContainsString('↑↓  library', $view, 'one stale entry — the arrows move nothing');
-        self::assertStringNotContainsString('⏎  open', $view, 'the rail behind the stale entry is gone');
+        self::assertStringNotContainsString('↵  open', $view, 'the rail behind the stale entry is gone');
         self::assertStringContainsString('H  history', $view, 'the user-riding arms stay published');
         self::assertStringContainsString('P  playlists', $view);
         self::assertStringContainsString('Tab  rails', $view);
@@ -468,7 +468,7 @@ final class BrowseScreenZeroCardFavoritesTest extends TestCase
         // WITH one card. anyRailHasCards() published the FULL row over: ↑↓
         // (a one-rail set clamps the cursor both ways), ←→ (Rail::moveCursor
         // clamps on a single card), u (no up-next rail exists) and [ ]
-        // (paging belongs to the Most Watched rail alone) — while ⏎ and s
+        // (paging belongs to the Most Watched rail alone) — while ↵ and s
         // ARE genuinely served by the focused card. RED at parent on the
         // four containment flips and the four-token audit (exactly the
         // reviewer's conviction set). cols 240 so the FULL row publishes
@@ -485,7 +485,7 @@ final class BrowseScreenZeroCardFavoritesTest extends TestCase
 
         $view = $screen->view();
         self::assertStringContainsString(
-            '⏎  open',
+            '↵  open',
             $view,
             'the focused card is real — open and shuffle stay published',
         );
@@ -530,7 +530,7 @@ final class BrowseScreenZeroCardFavoritesTest extends TestCase
 
         $view = $screen->view();
         self::assertStringContainsString('←→  items', $view, 'two cards — the pair is live and stays advertised');
-        self::assertStringContainsString('⏎  open', $view);
+        self::assertStringContainsString('↵  open', $view);
 
         [$next, $cmd] = $screen->update(new KeyMsg(KeyType::Right));
         self::assertNull($cmd, 'the movement is a pure state move');

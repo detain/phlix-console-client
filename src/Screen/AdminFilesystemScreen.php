@@ -84,7 +84,7 @@ final class AdminFilesystemScreen implements Breadcrumbed, Themed
 
     // Glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection
     // law); disclosed in scripts/check-i18n-hardcoded.php ratchet keeps.
-    private const HINT = '↑↓  select      ⏎  enter dir      ←  parent      r  refresh      q/Esc  back';
+    private const HINT = '↑↓  select      ↵  enter dir      ←  parent      r  refresh      q/Esc  back';
 
     /** @var list<array{name:string,path:string,type:string,size:int,modified:string}> */
     private array $entries = [];

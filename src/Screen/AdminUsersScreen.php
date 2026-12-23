@@ -85,7 +85,7 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
     use EmbeddedForm;
 
     private const HINT = 'c  create      E  edit      P  profiles      f  filter      a  approve      d  disable      x  delete      j  reject      m  admin      p  reset-pw      r  refresh      Esc  back';
-    private const FORM_HINT = 'Tab/↑↓  field      ⏎  save      Esc  cancel';
+    private const FORM_HINT = 'Tab/↑↓  field      ↵  save      Esc  cancel';
 
     /** The username rule mirrors the server: 3–50 of [A-Za-z0-9_]. */
     private const USERNAME_PATTERN = '/^[A-Za-z0-9_]{3,50}$/';

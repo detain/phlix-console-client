@@ -293,7 +293,7 @@ final class KeyReferenceTest extends TestCase
 
         $chords = [];
         foreach ($matches[1] as $cell) {
-            if ($cell === '⏎') {
+            if ($cell === '↵') {
                 $chords[] = 'Enter';
                 continue;
             }

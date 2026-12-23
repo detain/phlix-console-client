@@ -311,7 +311,7 @@ final class BrowseScreenTest extends TestCase
         $view = $screen->view();
 
         self::assertStringNotContainsString('↑↓  library', $view, 'no entries, no advertised movement');
-        self::assertStringNotContainsString('⏎  open', $view, 'nothing selected, no advertised open');
+        self::assertStringNotContainsString('↵  open', $view, 'nothing selected, no advertised open');
         self::assertStringContainsString('Tab  rails', $view, 'Tab still fits and still toggles at 120 cols');
         self::assertStringContainsString('q  quit', $view, 'the escape stays published');
     }
@@ -328,7 +328,7 @@ final class BrowseScreenTest extends TestCase
 
         $view = $screen->view();
         self::assertStringContainsString('↑↓  library', $view);
-        self::assertStringContainsString('⏎  open', $view);
+        self::assertStringContainsString('↵  open', $view);
         self::assertStringContainsString('H  history', $view);
         self::assertStringContainsString('P  playlists', $view);
 
@@ -341,7 +341,7 @@ final class BrowseScreenTest extends TestCase
         self::assertSame('lib-b', $moved->sidebar()->selectedId(), 'the advertised ↑↓ arms move');
 
         [, $cmd] = $screen->update(new KeyMsg(KeyType::Enter));
-        self::assertInstanceOf(OpenLibraryMsg::class, $cmd?->__invoke(), 'the advertised ⏎ opens');
+        self::assertInstanceOf(OpenLibraryMsg::class, $cmd?->__invoke(), 'the advertised ↵ opens');
     }
 
     public function testPopulatedRailsFocusDeliversAAndRAndMovement(): void

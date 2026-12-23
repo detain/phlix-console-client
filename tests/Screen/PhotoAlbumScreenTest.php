@@ -431,8 +431,8 @@ final class PhotoAlbumScreenTest extends TestCase
 
         self::assertStringContainsString('12 Fotos   ·   1/12', $grid, 'the count line interpolates through the catalog');
         self::assertStringNotContainsString('12 photos', $grid);
-        self::assertStringContainsString('⏎  ansehen', $grid, 'the hint rail translates its action verb');
-        self::assertStringNotContainsString('⏎  view', $grid);
+        self::assertStringContainsString('↵  ansehen', $grid, 'the hint rail translates its action verb');
+        self::assertStringNotContainsString('↵  view', $grid);
 
         self::assertStringContainsString('Keine Fotos', $empty, 'the empty-album label resolves through the catalog');
         self::assertStringNotContainsString('No photos', $empty);

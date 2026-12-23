@@ -65,7 +65,7 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, HostsTextInput,
     use EmbeddedForm;
 
     private const HINT = 'n  add      x  delete      r  refresh      q/Esc  back';
-    private const ADD_HINT = '⏎  add      Esc  cancel';
+    private const ADD_HINT = '↵  add      Esc  cancel';
 
     /**
      * Subscription rows arrive parsed: the {@see WebhookSubscription} boundary

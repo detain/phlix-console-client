@@ -111,7 +111,7 @@ final class HintVocabularyTest extends TestCase
 
     /**
      * The glyph sweep landed at S-screens-21b: every hint-bar string literal
-     * in src/Screen spells the Enter key as the ⏎ mark. The roster must stay
+     * in src/Screen spells the Enter key as the ↵ mark. The roster must stay
      * EMPTY — any NEW 'Enter  ' literal fails the census on sight.
      *
      * @var list<string>
@@ -346,7 +346,7 @@ final class HintVocabularyTest extends TestCase
         foreach ([$collections, $playlists] as $screen) {
             $hint = self::hintOf($screen->view());
             self::assertStringNotContainsString('d  delete', $hint, 'empty frame must not promise delete [057]');
-            self::assertStringNotContainsString('⏎  open', $hint, 'empty frame must not promise open [057]');
+            self::assertStringNotContainsString('↵  open', $hint, 'empty frame must not promise open [057]');
             self::assertStringNotContainsString('↑↓  navigate', $hint, 'nothing to navigate [057]');
             self::assertSame('q/Esc  back      n  new', $hint);
         }
@@ -384,7 +384,7 @@ final class HintVocabularyTest extends TestCase
 
         foreach ([$collections, $playlists] as $screen) {
             $hint = self::hintOf($screen->view());
-            self::assertSame('q/Esc  back      ↑↓  navigate      ⏎  open      d  delete      n  new', $hint);
+            self::assertSame('q/Esc  back      ↑↓  navigate      ↵  open      d  delete      n  new', $hint);
         }
 
         // The literals the docs census parses must still carry the affordances.
@@ -436,13 +436,13 @@ final class HintVocabularyTest extends TestCase
             PlaylistCreateState::PHASE_LIBRARY,
             [['id' => 'l1', 'name' => 'Library One']],
         ));
-        self::assertSame('⏎  name      Esc  cancel', self::hintOf($one->view()));
+        self::assertSame('↵  name      Esc  cancel', self::hintOf($one->view()));
 
         $two = self::setCreate($collections, new PlaylistCreateState(
             PlaylistCreateState::PHASE_LIBRARY,
             [['id' => 'l1', 'name' => 'Library One'], ['id' => 'l2', 'name' => 'Library Two']],
         ));
-        self::assertSame('↑↓  choose      ⏎  name      Esc  cancel', self::hintOf($two->view()));
+        self::assertSame('↑↓  choose      ↵  name      Esc  cancel', self::hintOf($two->view()));
     }
 
     public function testCreateNamePhaseSubmitKeyFollowsTheGate(): void
@@ -463,7 +463,7 @@ final class HintVocabularyTest extends TestCase
             PlaylistCreateState::PHASE_NAME,
             [['id' => 'l1', 'name' => 'Library One']],
         ))->withNameTyped('M')->withNameTyped('y'));
-        self::assertSame('⏎  create      Esc  back', self::hintOf($ready->view()));
+        self::assertSame('↵  create      Esc  back', self::hintOf($ready->view()));
     }
 
     public function testInFlightCreatePhasesCarryNoKeysAtAll(): void

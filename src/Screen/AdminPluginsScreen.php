@@ -67,7 +67,7 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
     use EmbeddedForm;
 
     private const HINT = 'e  enable/disable      D  detail/settings      C  catalog      x  uninstall      i  install URL      r  refresh      q/Esc  back';
-    private const INSTALL_HINT = '⏎  install      Esc  cancel';
+    private const INSTALL_HINT = '↵  install      Esc  cancel';
 
     /** @var list<Plugin> */
     private array $plugins = [];

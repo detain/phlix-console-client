@@ -88,7 +88,7 @@ final class HelpTest extends TestCase
         [$allLive, $live] = Help::segments([
             [Help::BACK_DUAL, true],
             ['↑↓  navigate', true],
-            ['⏎  open', true],
+            ['↵  open', true],
             ['d  delete', true],
             ['n  new', true],
         ]);
@@ -96,17 +96,17 @@ final class HelpTest extends TestCase
         self::assertTrue($allLive);
         // Byte-identity contract with the Collections/Playlists HINT literals
         // that the docs census parses from source.
-        self::assertSame('q/Esc  back      ↑↓  navigate      ⏎  open      d  delete      n  new', $live);
+        self::assertSame('q/Esc  back      ↑↓  navigate      ↵  open      d  delete      n  new', $live);
     }
 
     public function testVocabularyConstantsObeyTheSpellingLaw(): void
     {
         // Slash order is fixed ('q/Esc'), the colon form is extinct, and the
-        // hint Enter glyph is ⏎ [phlix-console-screens-036].
+        // hint Enter glyph is ↵ [phlix-console-screens-036].
         self::assertSame('q/Esc  back', Help::BACK_DUAL);
         self::assertSame('Esc  back', Help::BACK);
         self::assertSame('Esc  cancel', Help::CANCEL);
-        self::assertSame('⏎', Help::ENTER);
+        self::assertSame('↵', Help::ENTER);
         self::assertSame('r  revoke', Help::REVOKE);
         self::assertStringNotContainsString(':', Help::BACK . Help::BACK_DUAL . Help::CANCEL . Help::REVOKE);
     }
