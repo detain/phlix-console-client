@@ -25,7 +25,10 @@ use ReflectionClass;
  *     calls its factories) and HANDLED (an App::msgHandlers() key or a screen
  *     instanceof arm) — KEEP_UNWIRED below is the escape hatch and it is
  *     EMPTY at landing, exactly because the delete steps swept the dead six,
- *     the download trio, InitMsg and the subtitle pair out of existence;
+ *     the download trio, InitMsg and the subtitle pair out of existence; the
+ *     pair came back half-way, since SubtitleDownloadedMsg was re-landed with
+ *     a producer (src/Screen/DetailScreen.php:1045) while SyncPlayLeftMsg
+ *     stayed removed, and a wired carrier needs no entry here;
  * (b) tests: every carrier is named somewhere under tests/ except the
  *     documented seed set (admin panels and the transcoding/next-up/similar/
  *     trickplay surfaces whose screens are exercised only end-to-end);
@@ -159,7 +162,11 @@ final class MsgCatalogCrossReferenceTest extends TestCase
      * EMPTY at landing by design: the S-msg delete waves (dead six,
      * download trio, InitMsg, SubtitleDownloaded/SyncPlayLeft) removed every
      * carrier that was not wired, and S-msg-13b retired
-     * ShufflePlayMsg behind its enum parse. A future genuine keep-unwired
+     * ShufflePlayMsg behind its enum parse. The subtitle pair came back
+     * half-way: SubtitleDownloadedMsg was re-landed with a producer by
+     * [S-console-once-15] (src/Screen/DetailScreen.php:1045) while
+     * SyncPlayLeftMsg stayed removed, so the wired survivor needs no entry
+     * here and the list is still empty. A future genuine keep-unwired
      * decision lands HERE with a finding token, never as a silent red.
      */
     private const KEEP_UNWIRED = [];
