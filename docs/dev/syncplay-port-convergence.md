@@ -3,7 +3,7 @@
 - **Status:** PROPOSED — recommendation **VECTORS-ONLY** (ratify or overrule)
 - **Step:** S-console-once-53 (part 2/2 of the finding phlix-console-once-066 remedy)
 - **Finding:** phlix-console-once-066 [low] — the console hand-ports the
-  SyncPlay protocol in PHP (`src/Api/SyncPlay/`, 9 files + 49 DTO files in
+  SyncPlay protocol in PHP (`src/Api/SyncPlay/`, 8 files + 47 DTO files in
   `src/Api/Dto/`), duplicating contracts the estate already versions centrally.
 - **Contract SSOT:** `phlix-syncplay/SPEC.md` (the versioned wire contract) and
   `@phlix/syncplay` (its reference TypeScript implementation).
@@ -21,9 +21,10 @@ Verified against the estate checkouts (2026-12):
 | phlix-roku-client | hand port: `source/lib/SyncPlayManager.brs`, `SyncPlayProtocol.brs` | **ported — vectors candidate** |
 | phlix-console-client | hand port: PHP `src/Api/SyncPlay/` | **ported — vectors imported here** |
 
-Four of five clients are already converged through the versioned package.
-Only the two hand ports (console PHP, roku BrightScript) can re-diverge from
-the SPEC — and no mechanism today tells them they drifted.
+Four of six clients are already converged through the versioned package
+(three by dependency, one by delegation). Only the two hand ports (console
+PHP, roku BrightScript) can re-diverge from the SPEC — and no mechanism
+today tells them they drifted.
 
 ## Option A — extract a shared PHP package from the console port
 
