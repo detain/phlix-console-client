@@ -9,7 +9,6 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Msg;
 
-use Phlix\Console\Api\Dto\Album;
 use Phlix\Console\Store\MusicRange;
 use SugarCraft\Core\Msg;
 
