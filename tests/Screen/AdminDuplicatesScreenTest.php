@@ -22,6 +22,7 @@ use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\Admin\DuplicateGroup;
 use Phlix\Console\Api\Dto\Admin\DuplicateItem;
 use Phlix\Console\Msg\AdminDuplicatesLoadedMsg;
+use Phlix\Console\Msg\AdminMergeDoneMsg;
 use Phlix\Console\Screen\AdminDuplicatesScreen;
 use Phlix\Console\Tests\Api\FakeTransport;
 use Phlix\Console\Ui\ConfirmGate;
@@ -270,6 +271,108 @@ final class AdminDuplicatesScreenTest extends TestCase
 
         // The stale, re-armable group is gone from the landed list.
         self::assertStringContainsString('No duplicate groups found.', Ansi::strip($final->view()));
+    }
+
+    // ---- [admin-024] the post-merge refetch keeps the operator's place ---
+
+    /**
+     * Groups with hand-picked canonical keys, so a refetch can re-shuffle the
+     * list while keeping the merged group's id identifiable (wireGroups keys
+     * rows by position, which is the opposite of what these tests need).
+     *
+     * @param list<array{string, string, string}> $specs key, primary id, primary name
+     *
+     * @return list<DuplicateGroup>
+     */
+    private function keyedGroups(array $specs): array
+    {
+        $groups = [];
+        foreach ($specs as [$key, $id, $name]) {
+            $groups[] = new DuplicateGroup($key, 'movie', 'l1', new DuplicateItem($id, $name), [new DuplicateItem("{$id}-dup", 'd')]);
+        }
+
+        return $groups;
+    }
+
+    public function testAPostMergeRefetchLandsTheCursorOnTheSurvivingGroup(): void
+    {
+        // The dedupe sweep used to drop the cursor to 0 after every merge.
+        // The merged group's canonical item survives (the duplicates are what
+        // the merge deletes), so its id is the anchor: wherever the fresh
+        // list put it, that is where the cursor lands.
+        $groups = $this->keyedGroups([
+            ['k0', 'm1', 'Film A'],
+            ['k1', 'm2', 'Film B'],
+            ['k2', 'm3', 'Film C'],
+        ]);
+        $screen = $this->loadedScreen(new FakeTransport(), $groups);
+
+        [$atLast] = $screen->update($this->key('j'));
+        [$atLast] = $atLast->update($this->key('j'));
+        self::assertSame(2, $atLast->selectedIndex(), 'cursor parked on the last group');
+
+        [$afterMerge, $cmd] = $atLast->update(new AdminMergeDoneMsg(1, 1));
+        self::assertNotNull($cmd, 'a successful merge still refetches the groups [admin-047]');
+
+        // The server answers with a reshuffled list: k2 (the merged group)
+        // now sits at slot 1.
+        $refetched = $this->keyedGroups([
+            ['k9', 'm9', 'Film Z'],
+            ['k2', 'm3', 'Film C'],
+            ['k0', 'm1', 'Film A'],
+        ]);
+        [$landed] = $afterMerge->update(new AdminDuplicatesLoadedMsg('l1', $refetched));
+
+        self::assertSame(1, $landed->selectedIndex(), 'the cursor follows the merged group to its new slot, not to 0');
+    }
+
+    public function testAPostMergeRefetchClampsWhenTheMergedGroupVanishes(): void
+    {
+        // A whole-group merge can retire the canonical row too. The fallback
+        // is the slot the group held, clamped into the surviving range — the
+        // next group up — never the top of the list.
+        $groups = $this->keyedGroups([
+            ['k0', 'm1', 'Film A'],
+            ['k1', 'm2', 'Film B'],
+            ['k2', 'm3', 'Film C'],
+        ]);
+        $screen = $this->loadedScreen(new FakeTransport(), $groups);
+
+        [$atLast] = $screen->update($this->key('j'));
+        [$atLast] = $atLast->update($this->key('j'));
+
+        [$afterMerge] = $atLast->update(new AdminMergeDoneMsg(2, 2));
+
+        $refetched = $this->keyedGroups([
+            ['k0', 'm1', 'Film A'],
+            ['k1', 'm2', 'Film B'],
+        ]);
+        [$landed] = $afterMerge->update(new AdminDuplicatesLoadedMsg('l1', $refetched));
+
+        self::assertSame(1, $landed->selectedIndex(), 'the cursor clamps onto the last surviving group');
+    }
+
+    public function testAManualRefreshStillLandsTheCursorAtTheTop(): void
+    {
+        // The preservation is merge-scoped: a deliberate 'r' reload starts at
+        // the top, and a stale armed key must not re-jump the operator.
+        $groups = $this->keyedGroups([
+            ['k0', 'm1', 'Film A'],
+            ['k1', 'm2', 'Film B'],
+            ['k2', 'm3', 'Film C'],
+        ]);
+        $screen = $this->loadedScreen(new FakeTransport(), $groups);
+
+        [$atLast] = $screen->update($this->key('j'));
+        [$atLast] = $atLast->update($this->key('j'));
+        [$afterMerge] = $atLast->update(new AdminMergeDoneMsg(1, 1));
+
+        [$refreshing, $cmd] = $afterMerge->update($this->key('r'));
+        self::assertNotNull($cmd, "'r' re-runs the fetch");
+
+        [$landed] = $refreshing->update(new AdminDuplicatesLoadedMsg('l1', $groups));
+
+        self::assertSame(0, $landed->selectedIndex(), 'a manual refresh resets the cursor to the top');
     }
 
     public function testTheWrongWordNeverTouchesTheMergeRail(): void

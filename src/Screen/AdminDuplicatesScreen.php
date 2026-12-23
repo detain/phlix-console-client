@@ -73,6 +73,12 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
     /** An armed merge awaiting typed confirmation, or null. */
     private ?ConfirmGate $pendingMerge = null;
 
+    /** The group id the cursor lands on after a post-merge refetch, or null [phlix-console-admin-024]. */
+    private ?string $preserveKey = null;
+
+    /** The slot the merged group held — the fallback when even the preserved id is gone. */
+    private int $preserveIndex = 0;
+
     public function __construct(
         private readonly AdminLibrariesClient $admin,
         private readonly string $libraryId,
@@ -111,7 +117,9 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
             $next->groups = $msg->groups;
             $next->loading = false;
             $next->error = null;
-            $next->selectedIndex = 0;
+            $next->selectedIndex = $this->restoredSelection($msg->groups);
+            $next->preserveKey = null;
+            $next->preserveIndex = 0;
             $next->groupOpen = false;
             $next->pendingMerge = null;
 
@@ -124,8 +132,12 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
             // Success refetches the groups [phlix-console-admin-047]: the merge
             // deleted duplicate rows server-side, so the stale list must not
             // stay selectable for a re-merge of dead ids. The batched
-            // toast-then-fetch is the house pattern (AdminDlnaScreen).
-            return [$this, Cmd::batch(
+            // toast-then-fetch is the house pattern (AdminDlnaScreen). The
+            // cursor's group id rides along to the arrival [phlix-console-admin-024]:
+            // a merge deletes duplicate rows but leaves the canonical item, so
+            // the same group survives the refetch, and jumping to 0 dropped the
+            // operator's place in a long list after every merge.
+            return [$this->armPostMergePreservation(), Cmd::batch(
                 Cmd::send(ShowToastMsg::success(Lang::t('admin.duplicates.merge_complete', ['moved' => $msg->moved, 'deleted' => $msg->deleted]))),
                 $this->fetchCmd(),
             )];
@@ -185,7 +197,14 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
             return [$this, Cmd::send(new NavigateBackMsg())];
         }
         if ($msg->type === KeyType::Char && $msg->rune === 'r') {
-            return $this->retryLoad();
+            // A manual refresh is a deliberate full reload: the cursor goes to
+            // the top, so any half-armed post-merge preservation dies here and
+            // its arrival cannot silently re-jump the operator to an old id.
+            $clear = clone $this;
+            $clear->preserveKey = null;
+            $clear->preserveIndex = 0;
+
+            return $clear->retryLoad();
         }
         if ($msg->type === KeyType::Enter) {
             return $this->openGroup();
@@ -271,6 +290,48 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
         $next->selectedIndex = $index;
 
         return $next;
+    }
+
+    /**
+     * Record where the cursor sits so the post-merge refetch can land back on
+     * it [phlix-console-admin-024]. The group id is the anchor; the current
+     * slot is the fallback when even that id is gone.
+     */
+    private function armPostMergePreservation(): self
+    {
+        $next = clone $this;
+        $anchor = $this->groups[$this->selectedIndex] ?? null;
+        $next->preserveKey = $anchor === null ? '' : $anchor->canonicalKey;
+        $next->preserveIndex = $this->selectedIndex;
+
+        return $next;
+    }
+
+    /**
+     * Where the cursor lands when a group list arrives. A refetch armed by a
+     * merge keeps the operator's place: the merged group's canonical item
+     * survives the dedupe sweep, so its id is looked up in the fresh list; an
+     * id that really vanished falls back to the slot it held, clamped into the
+     * surviving range (FavoritesScreen::withRemoved shape) — never 0. Every
+     * other arrival (init, a manual 'r') lands at the top as before.
+     *
+     * @param list<DuplicateGroup> $groups
+     */
+    private function restoredSelection(array $groups): int
+    {
+        if ($this->preserveKey === null) {
+            return 0;
+        }
+        if ($this->preserveKey !== '') {
+            foreach ($groups as $i => $group) {
+                if ($group->canonicalKey === $this->preserveKey) {
+                    return $i;
+                }
+            }
+        }
+        $count = count($groups);
+
+        return $count === 0 ? 0 : min($this->preserveIndex, $count - 1);
     }
 
     // ---- group sub-view ------------------------------------------------
