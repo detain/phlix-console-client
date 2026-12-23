@@ -62,6 +62,12 @@ final class LocaleCatalogsTest extends TestCase
         // de/it 'Server: {url}', de 'Name:'.
         'es' => [
             'adminmenu.dlna', 'adminmenu.webhooks', 'filter.order_asc', 'filter.order_desc',
+            // 'Plugins' — the es catalog's established term for the concept: the
+            // admin.plugins.* rows and the page title already carried the
+            // international loanword, and the menu row was the lone
+            // 'Complementos' outlier (console-admin-056 drift, unified by
+            // S-cadmin-040). Same class as the CON-S19 product terms above.
+            'adminmenu.plugins',
             'player.hint_sleep', 'syncplay.modal_error_title',
             // 'No' — Spanish negation is spelled identically to English
             // (S-screens-23 active-toggle option; same class as es 'Error').
