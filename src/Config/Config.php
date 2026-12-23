@@ -237,8 +237,7 @@ final class Config
         $owner = @fileowner($dir);
         if (is_int($owner) && $owner !== getmyuid()) {
             throw new \RuntimeException(
-                "Credential directory {$dir} is owned by another user — refusing to read or write tokens there"
-                . ' [review console__shell #011]',
+                "Credential directory {$dir} is owned by another user — refusing to read or write tokens there",
             );
         }
 
@@ -249,7 +248,7 @@ final class Config
         if (((int) $perms & 0o022) !== 0) {
             throw new \RuntimeException(
                 "Credential directory {$dir} is group/world-writable — run 'chmod 700 {$dir}' or point"
-                . ' XDG_CONFIG_HOME at a private directory [review console__shell #011]',
+                . ' XDG_CONFIG_HOME at a private directory',
             );
         }
     }
