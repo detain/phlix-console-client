@@ -1039,8 +1039,8 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
                 ? Lang::t('parental.intro_limits_edit')
                 : ($this->editing !== null
                     ? match (true) {
-                        $this->editing instanceof AccessSchedule => Lang::t('parental.intro_edit_schedule', ['label' => "'{$this->editing->name}'"]),
-                        default => Lang::t('parental.intro_edit_tag', ['label' => "'{$this->editing->tag}'"]),
+                        $this->editing instanceof AccessSchedule => Lang::t('parental.intro_edit_schedule', ['label' => $this->editing->name]),
+                        default => Lang::t('parental.intro_edit_tag', ['label' => $this->editing->tag]),
                     }
                     : Lang::t('parental.intro_create', ['kind' => match ($this->section) {
                         'schedules' => Lang::t('parental.kind_schedule'),
