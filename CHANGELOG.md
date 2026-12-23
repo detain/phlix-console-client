@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Fixed — the manifest-era record is corrected: all three added tuples ARE client-issued, the DELETE leg is per-session `{id}`, and contracts `6335d81` has since been released as v0.5.8 (S-api-034 r1 cure [console-api-038]) — 2026-12-23
+
+Nothing changes for anyone running the client — this is a record-only correction of the entry directly below, whose own review round convicted three statements about the code on disk; the fixture, gate and pins it describes are untouched and still green.
+
+- **Why:** the r1 verdict on S-api-034 found the new entry (1 major, 2 minor) asserting "`none issued from this tree`" for the 415 → 418 tuple delta — false at fold time for the logout leg and false today for all three — writing the DELETE tuple without its `{id}` template, and calling contracts `6335d81` "untagged" when it had been tagged six weeks before the entry was dated. The "none issued" clause was copied verbatim from the fold commit message `f7a7e1f`, but the entry stated it in its own voice, not as a quotation [review S-api-034 r1].
+- **What:** the corrected facts. All three added tuples are issued from this tree: `POST /api/v1/auth/logout` is the JSON-twin revoke fallback since `eab11354` (2026-11-09 — already an ancestor of the fold `f7a7e1f`, so the clause was false the day it described), today at `src/Api/ApiClient.php:341`; `GET /api/v1/auth/sessions` and `DELETE /api/v1/auth/sessions/{id}` have been issued since `4507ac3f` (2026-12-04, the sign-in devices screen), today at `src/Api/ApiClient.php:1547` and `:1581`, consumed by `src/Screen/DeviceSessionsScreen.php`. The fold diff's added tuples are `["GET","/api/v1/auth/sessions"]` and `["DELETE","/api/v1/auth/sessions/{id}"]` — the DELETE leg revokes one session by id, not the collection path. Contracts `6335d81` was untagged at fold time and has since been released: `git -C phlix-contracts tag --contains 6335d81` returns `v0.5.8` (tagged 2026-11-12) and `v0.5.9` (2026-11-24).
+- **Also:** forward-only discipline — the entry below stands verbatim; this is the dated correction, not a rewrite. Docs-only diff: no code, fixture, gate pin or lock file touched here.
+
 ### Changed — the vendored route-manifest era on disk finally carries its changelog record: contracts@6335d81 / md5 c2111cd3, 418 tuples (S-api-034 [console-api-038]) — 2026-12-23
 
 Nothing changes for anyone running the client — this is a record-only entry: the fixture pin it describes shipped on 2026-11-11 and its gate is green; the CHANGELOG simply lacked the dated entry the repo's own forward-only discipline requires when the vendored contracts manifest rotates.
