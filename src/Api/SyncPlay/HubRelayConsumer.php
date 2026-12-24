@@ -147,6 +147,17 @@ final class HubRelayConsumer
     private \Closure $connectionFactory;
 
     /**
+     * Time source in unix seconds, shared by the two ingestion horizons —
+     * the stale-command horizon and the dedupe window. Production reads the
+     * wall clock; tests inject a scripted clock so a fixture's distance from
+     * "now" is a stated number rather than a race against the runner
+     * (finding console-api-045).
+     *
+     * @var \Closure(): int
+     */
+    private readonly \Closure $clock;
+
+    /**
      * @param string  $hubBaseUrl     Hub base origin, e.g. `https://hub.example.com`.
      *                                Its port is honored as the relay port
      *                                when present (S-playback-10); absent,
@@ -180,6 +191,14 @@ final class HubRelayConsumer
      *                                for deployments where the relay is
      *                                reachable on a port unrelated to the
      *                                origin it was configured from.
+     * @param \Closure(): int|null $clock
+     *                                Optional time source in unix seconds
+     *                                (console-api-045): production omits it
+     *                                and reads the wall clock; tests inject
+     *                                a scripted clock so the stale-command
+     *                                horizon and the dedupe window are
+     *                                driven by stated numbers, never by
+     *                                wall-clock drift during the run.
      */
     public function __construct(
         private readonly string $hubBaseUrl,
@@ -189,12 +208,14 @@ final class HubRelayConsumer
         ?\Closure $onStatusChange = null,
         ?\Closure $connectionFactory = null,
         private readonly ?int $relayPort = null,
+        ?\Closure $clock = null,
     ) {
         $this->tokenProvider = $tokenProvider;
         $this->onPendingCommand = $onPendingCommand;
         $this->onStatusChange = $onStatusChange;
         $this->connectionFactory = $connectionFactory
             ?? static fn (string $url): AsyncTcpConnection => WebSocketDialer::dial($url);
+        $this->clock = $clock ?? static fn (): int => time();
     }
 
     // ---- lifecycle -------------------------------------------------------
@@ -550,7 +571,7 @@ final class HubRelayConsumer
         // {@see STALE_COMMAND_HORIZON_SECONDS}): a well-formed but stale
         // frame is a replay, not an instruction. Running BEFORE the dedupe
         // window keeps stale replays out of the idempotence map entirely.
-        if (time() - $command->issuedAt > self::STALE_COMMAND_HORIZON_SECONDS) {
+        if (($this->clock)() - $command->issuedAt > self::STALE_COMMAND_HORIZON_SECONDS) {
             return;
         }
 
@@ -599,7 +620,7 @@ final class HubRelayConsumer
      */
     private function wasAnsweredWithinDedupeWindow(PendingPlayMediaCommand $command): bool
     {
-        $now = time();
+        $now = ($this->clock)();
 
         foreach ($this->answeredCommands as $answeredKey => $answeredAt) {
             if ($now - $answeredAt >= self::DUPLICATE_COMMAND_WINDOW_SECONDS) {

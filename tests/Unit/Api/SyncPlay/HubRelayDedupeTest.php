@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Phlix\Console\Tests\Api\Hub;
+namespace Phlix\Console\Tests\Unit\Api\SyncPlay;
 
 use Phlix\Console\Api\SyncPlay\HubRelayConsumer;
 use Phlix\Console\Api\SyncPlay\PendingPlayMediaCommand;
@@ -22,11 +22,22 @@ use ReflectionClass;
  *
  * Pure-logic pins through the private `handleFrame()` (same reflection
  * convention as Unit/Api/SyncPlay/HubRelayConsumerTest) — no socket, no
- * event loop. All fixtures stamp `issued_at = time()` so every case lives
- * well inside the 60s stale horizon and cannot be convicted by it.
+ * event loop. Every horizon is driven by an INJECTED clock (finding
+ * console-api-045): fixtures stamp `issued_at` from the scripted epoch
+ * anchor {@see self::NOW} and move that anchor forward in whole seconds,
+ * so a case can never be convicted by the wall clock advancing under it,
+ * and the window-expiry leg needs no reflection into the stamp map.
  */
 final class HubRelayDedupeTest extends TestCase
 {
+    /**
+     * The scripted clock's anchor — a fixed epoch second every fixture is
+     * measured against. The relay's horizons are relative (a frame is
+     * stale once the clock reads past `issued_at + 60`), so the absolute
+     * value carries no meaning; only the offsets do.
+     */
+    private const NOW = 1_750_000_000;
+
     /**
      * The relay's fan-out double-push: two identical frames inside the
      * window answer exactly once (a third for good measure).
@@ -34,9 +45,10 @@ final class HubRelayDedupeTest extends TestCase
     public function testIdenticalTripleInsideTheWindowAnswersOnce(): void
     {
         $received = [];
-        $consumer = $this->newConsumer($received);
+        $now = self::NOW;
+        $consumer = $this->newConsumer($received, $now);
 
-        $frame = $this->frame('srv-123', 'media-1', time());
+        $frame = $this->frame('srv-123', 'media-1', $now);
         $this->invokeHandleFrame($consumer, $frame);
         $this->invokeHandleFrame($consumer, $frame);
         $this->invokeHandleFrame($consumer, $frame);
@@ -56,11 +68,11 @@ final class HubRelayDedupeTest extends TestCase
     public function testTripleKeyNotFrameIdentity(): void
     {
         $received = [];
-        $consumer = $this->newConsumer($received);
+        $now = self::NOW;
+        $consumer = $this->newConsumer($received, $now);
 
-        $issued = time();
-        $this->invokeHandleFrame($consumer, $this->frame('srv-123', 'media-1', $issued, 'Dune'));
-        $this->invokeHandleFrame($consumer, $this->frame('srv-123', 'media-1', $issued, 'Dune Part Two'));
+        $this->invokeHandleFrame($consumer, $this->frame('srv-123', 'media-1', $now, 'Dune'));
+        $this->invokeHandleFrame($consumer, $this->frame('srv-123', 'media-1', $now, 'Dune Part Two'));
 
         self::assertCount(1, $received, 'title is not part of the idempotence triple');
     }
@@ -73,49 +85,44 @@ final class HubRelayDedupeTest extends TestCase
     public function testDistinctTriplesAllAnswer(): void
     {
         $received = [];
-        $consumer = $this->newConsumer($received);
+        $now = self::NOW;
+        $consumer = $this->newConsumer($received, $now);
 
-        $issued = time();
-        $this->invokeHandleFrame($consumer, $this->frame('srv-123', 'media-1', $issued));
-        $this->invokeHandleFrame($consumer, $this->frame('srv-123', 'media-2', $issued));
-        $this->invokeHandleFrame($consumer, $this->frame('srv-999', 'media-1', $issued));
-        $this->invokeHandleFrame($consumer, $this->frame('srv-123', 'media-1', $issued + 1));
+        $this->invokeHandleFrame($consumer, $this->frame('srv-123', 'media-1', $now));
+        $this->invokeHandleFrame($consumer, $this->frame('srv-123', 'media-2', $now));
+        $this->invokeHandleFrame($consumer, $this->frame('srv-999', 'media-1', $now));
+        $this->invokeHandleFrame($consumer, $this->frame('srv-123', 'media-1', $now + 1));
 
         // Separator-collision probe: the naive ':' join of ('a:b','c',t)
         // equals the join of ('a','b:c',t); the parser-sanitized fields are
         // NUL-free and the key joins on NUL, so these stay distinct triples.
-        $this->invokeHandleFrame($consumer, $this->frame('a:b', 'c', $issued));
-        $this->invokeHandleFrame($consumer, $this->frame('a', 'b:c', $issued));
+        $this->invokeHandleFrame($consumer, $this->frame('a:b', 'c', $now));
+        $this->invokeHandleFrame($consumer, $this->frame('a', 'b:c', $now));
 
         self::assertCount(6, $received, 'every distinct triple must reach the dispatch point');
     }
 
     /**
      * Window expiry re-admits: once the window stamp is older than the
-     * window, the same triple answers again. The stamp is aged through
-     * reflection with a five-second margin instead of a wall-clock sleep,
-     * so the case is deterministic and the frames themselves stay fresh
-     * (a late echo of the ORIGINAL triple — same `issued_at` — is exactly
-     * the "re-delivered after the window" shape the re-admit governs).
+     * window, the same triple answers again. The scripted clock moves
+     * forward past the window with a five-second margin — no wall-clock
+     * sleep, no reflection into the stamp map — while the frames themselves
+     * stay inside the stale horizon (a late echo of the ORIGINAL triple —
+     * same `issued_at` — is exactly the "re-delivered after the window"
+     * shape the re-admit governs).
      */
     public function testWindowExpiryReadmitsTheSameTriple(): void
     {
         $received = [];
-        $consumer = $this->newConsumer($received);
+        $now = self::NOW;
+        $consumer = $this->newConsumer($received, $now);
 
-        $frame = $this->frame('srv-123', 'media-1', time());
+        $frame = $this->frame('srv-123', 'media-1', $now);
         $this->invokeHandleFrame($consumer, $frame);
         $this->invokeHandleFrame($consumer, $frame);
         self::assertCount(1, $received, 'precondition: the duplicate answered suppressed');
 
-        $property = (new ReflectionClass($consumer))->getProperty('answeredCommands');
-        /** @var array<string,int> $map */
-        $map = $property->getValue($consumer);
-        self::assertCount(1, $map, 'precondition: exactly one window stamp is held');
-
-        $key = (string) array_key_first($map);
-        $map[$key] = time() - HubRelayConsumer::DUPLICATE_COMMAND_WINDOW_SECONDS - 5;
-        $property->setValue($consumer, $map);
+        $now += HubRelayConsumer::DUPLICATE_COMMAND_WINDOW_SECONDS + 5;
 
         $this->invokeHandleFrame($consumer, $frame);
 
@@ -131,6 +138,7 @@ final class HubRelayDedupeTest extends TestCase
      */
     public function testThrowingFirstAnswerStillSuppressesTheWindowDuplicate(): void
     {
+        $now = self::NOW;
         $calls = 0;
         $consumer = new HubRelayConsumer(
             hubBaseUrl: 'http://hub.example.com',
@@ -140,9 +148,12 @@ final class HubRelayDedupeTest extends TestCase
                 $calls++;
                 throw new \RuntimeException('loader exploded');
             },
+            clock: static function () use (&$now): int {
+                return $now;
+            },
         );
 
-        $frame = $this->frame('srv-123', 'media-1', time());
+        $frame = $this->frame('srv-123', 'media-1', $now);
 
         $logFile = tempnam(sys_get_temp_dir(), 'phlix-hr-');
         self::assertIsString($logFile);
@@ -169,13 +180,14 @@ final class HubRelayDedupeTest extends TestCase
     public function testStaleDropNeverStampsTheWindow(): void
     {
         $received = [];
-        $consumer = $this->newConsumer($received);
+        $now = self::NOW;
+        $consumer = $this->newConsumer($received, $now);
 
-        $stale = time() - HubRelayConsumer::STALE_COMMAND_HORIZON_SECONDS - 5;
+        $stale = $now - HubRelayConsumer::STALE_COMMAND_HORIZON_SECONDS - 5;
         $this->invokeHandleFrame($consumer, $this->frame('srv-123', 'media-1', $stale));
         self::assertSame([], $received, 'precondition: the stale frame dropped');
 
-        $fresh = $this->frame('srv-123', 'media-2', time());
+        $fresh = $this->frame('srv-123', 'media-2', $now);
         $this->invokeHandleFrame($consumer, $fresh);
         $this->invokeHandleFrame($consumer, $fresh);
 
@@ -184,8 +196,12 @@ final class HubRelayDedupeTest extends TestCase
 
     /**
      * @param list<array{string,string,int}> $received
+     * @param int                            $now The scripted clock's
+     *                                            reading, captured by
+     *                                            reference so a test can
+     *                                            advance time
      */
-    private function newConsumer(array &$received): HubRelayConsumer
+    private function newConsumer(array &$received, int &$now): HubRelayConsumer
     {
         return new HubRelayConsumer(
             hubBaseUrl: 'http://hub.example.com',
@@ -193,6 +209,9 @@ final class HubRelayDedupeTest extends TestCase
             tokenProvider: static fn (): string => 'relay-token',
             onPendingCommand: static function (PendingPlayMediaCommand $command) use (&$received): void {
                 $received[] = [$command->serverId, $command->mediaId, $command->issuedAt];
+            },
+            clock: static function () use (&$now): int {
+                return $now;
             },
         );
     }
