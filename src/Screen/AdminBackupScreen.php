@@ -19,6 +19,7 @@ use Phlix\Console\Msg\AdminBackupActionFailedMsg;
 use Phlix\Console\Msg\AdminBackupFailedMsg;
 use Phlix\Console\Msg\AdminBackupScheduleUpdatedMsg;
 use Phlix\Console\Msg\AdminBackupsLoadedMsg;
+use Phlix\Console\Msg\AdminBackupsPartialMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Bytes;
@@ -50,7 +51,9 @@ use SugarCraft\Forms\Form;
  * each validated > 0 and within the server's int domain), `r` refresh. On success the server `message` is toasted
  * and the list (and schedule, when changed) refetched; on failure the server
  * `error` is toasted and the list left unchanged; an auth failure surfaces a
- * session expiry.
+ * session expiry. The two fetch legs fail independently: a rejected schedule
+ * leg keeps the loaded list and shows its own message inline on the schedule
+ * line [review console-admin-012].
  *
  * The client is injected (built locally by the App from its shared ApiClient, so
  * the App holds no AdminClient god-client field — the sub-client is local too).
@@ -106,6 +109,9 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
     private bool $loaded = false;
     private ?string $error = null;
 
+    /** The schedule leg of the last fetch was rejected — the inline schedule-line error [review console-admin-012]. */
+    private ?string $scheduleError = null;
+
     private int $selected = 0;
 
     /** A fetch is in flight (a dispatched mutation rides `$actionBusy`). */
@@ -134,7 +140,13 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
 
     // ---- fetch ---------------------------------------------------------
 
-    /** Fetch the list AND the schedule together; surface both via one Msg. */
+    /**
+     * Fetch the list AND the schedule together; surface both via one Msg.
+     * The legs fail independently [review console-admin-012]: a rejected
+     * list leg blanks the screen with the whole-surface error, while a
+     * rejected schedule leg keeps the list and shows its own distinct
+     * message inline on the schedule line.
+     */
     private function fetchCmd(): \Closure
     {
         $admin = $this->admin;
@@ -146,6 +158,10 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
              */
             static fn (array $backups): PromiseInterface => $admin->backupSchedule()->then(
                 static fn (BackupSchedule $schedule): Msg => new AdminBackupsLoadedMsg($backups, $schedule),
+                static fn (\Throwable $e): Msg => self::expiredOr(
+                    $e,
+                    new AdminBackupsPartialMsg($backups, Lang::t('admin.backup.schedule_load_failed')),
+                ),
             ),
         )->then(
             static fn (Msg $msg): Msg => $msg,
@@ -191,6 +207,9 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
         }
         if ($msg instanceof AdminBackupsLoadedMsg) {
             return [$this->withBackups($msg->backups, $msg->schedule), null];
+        }
+        if ($msg instanceof AdminBackupsPartialMsg) {
+            return [$this->withPartialBackups($msg->backups, $msg->message), null];
         }
         if ($msg instanceof AdminBackupFailedMsg) {
             return [$this->withError($msg->message), null];
@@ -464,6 +483,7 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
     {
         $next = $this->actionSettled();
         $next->schedule = $msg->schedule;
+        $next->scheduleError = null;
 
         return [$next, Cmd::send(ShowToastMsg::success(Lang::t('admin.backup.toast_schedule_updated')))];
     }
@@ -474,6 +494,7 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
         $next = clone $this;
         $next->loaded = false;
         $next->error = null;
+        $next->scheduleError = null;
         $next->pending = null;
 
         return [$next, $next->fetchCmd()];
@@ -490,6 +511,29 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
         $next->loaded = true;
         $next->busy = false;
         $next->error = null;
+        $next->scheduleError = null;
+        $next->pending = null;
+        $next->selected = $backups === [] ? 0 : min($this->selected, count($backups) - 1);
+
+        return $next;
+    }
+
+    /**
+     * The list landed but the schedule leg was rejected [review
+     * console-admin-012]: keep the table, remember the inline schedule
+     * error, and clear any stale schedule so the line cannot show old data.
+     *
+     * @param list<Backup> $backups
+     */
+    private function withPartialBackups(array $backups, string $scheduleError): self
+    {
+        $next = clone $this;
+        $next->backups = $backups;
+        $next->schedule = null;
+        $next->loaded = true;
+        $next->busy = false;
+        $next->error = null;
+        $next->scheduleError = $scheduleError;
         $next->pending = null;
         $next->selected = $backups === [] ? 0 : min($this->selected, count($backups) - 1);
 
@@ -502,6 +546,7 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
         $next->error = $error;
         $next->loaded = false;
         $next->busy = false;
+        $next->scheduleError = null;
         $next->pending = null;
 
         return $next;
@@ -642,6 +687,12 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
     {
         $schedule = $this->schedule;
         if ($schedule === null) {
+            // The schedule leg of the last fetch was rejected — the error
+            // rides on this line, never on the list [review console-admin-012].
+            if ($this->scheduleError !== null) {
+                return '  ' . Chrome::errorLine($this->scheduleError, $this->cols - 2, $this->theme());
+            }
+
             return Lang::t('admin.backup.schedule_none');
         }
 
@@ -735,6 +786,11 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
     public function error(): ?string
     {
         return $this->error;
+    }
+
+    public function scheduleError(): ?string
+    {
+        return $this->scheduleError;
     }
 
     public function selectedIndex(): int

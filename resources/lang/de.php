@@ -612,6 +612,7 @@ return [
     'admin.backup.title_create' => 'Admin · Sicherungen · Anlegen',
     'admin.backup.title_schedule' => 'Admin · Sicherungen · Zeitplan',
     'admin.backup.load_failed' => 'Die Sicherungen konnten nicht geladen werden.',
+    'admin.backup.schedule_load_failed' => 'Der Sicherungszeitplan konnte nicht geladen werden.',
     'admin.backup.confirm_delete' => '\'{name}\' löschen? Die Sicherungsdatei wird endgültig gelöscht.',
     'admin.backup.confirm_restore' => '\'{name}\' wiederherstellen? Das ÜBERSCHREIBT aktuelle Daten.',
     'admin.backup.confirm_upload_s3' => '\'{name}\' zu S3 hochladen? Eine Kopie geht in den konfigurierten Bucket.',

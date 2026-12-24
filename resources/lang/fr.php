@@ -612,6 +612,7 @@ return [
     'admin.backup.title_create' => 'Admin · Sauvegardes · Créer',
     'admin.backup.title_schedule' => 'Admin · Sauvegardes · Planification',
     'admin.backup.load_failed' => 'Impossible de charger les sauvegardes.',
+    'admin.backup.schedule_load_failed' => 'Impossible de charger la planification des sauvegardes.',
     'admin.backup.confirm_delete' => 'Supprimer \'{name}\' ? Le fichier de sauvegarde sera définitivement effacé.',
     'admin.backup.confirm_restore' => 'Restaurer \'{name}\' ? Cela ÉCRASE les données actuelles.',
     'admin.backup.confirm_upload_s3' => 'Téléverser \'{name}\' vers S3 ? Une copie ira dans le bucket configuré.',

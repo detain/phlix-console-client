@@ -612,6 +612,7 @@ return [
     'admin.backup.title_create' => 'Admin · Backup · Create',
     'admin.backup.title_schedule' => 'Admin · Backup · Schedule',
     'admin.backup.load_failed' => 'Could not load the backups.',
+    'admin.backup.schedule_load_failed' => 'Could not load the backup schedule.',
     'admin.backup.confirm_delete' => 'Delete \'{name}\'? The backup file is deleted for good.',
     'admin.backup.confirm_restore' => 'Restore \'{name}\'? This OVERWRITES current data.',
     'admin.backup.confirm_upload_s3' => 'Upload \'{name}\' to S3? A copy goes to the configured bucket.',

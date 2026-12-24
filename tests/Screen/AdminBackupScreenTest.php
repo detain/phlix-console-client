@@ -13,6 +13,7 @@ use Phlix\Console\Msg\AdminBackupActionFailedMsg;
 use Phlix\Console\Msg\AdminBackupFailedMsg;
 use Phlix\Console\Msg\AdminBackupScheduleUpdatedMsg;
 use Phlix\Console\Msg\AdminBackupsLoadedMsg;
+use Phlix\Console\Msg\AdminBackupsPartialMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShowToastMsg;
@@ -165,6 +166,88 @@ final class AdminBackupScreenTest extends TestCase
     public function testAuthErrorMapsToSessionExpired(): void
     {
         $api = new ApiClient('https://srv', (new FakeTransport())->json(401, ['error' => 'expired']));
+        $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
+        $screen = new AdminBackupScreen(new AdminBackupsClient($api), cols: 120, rows: 40);
+
+        $msg = $this->runCmd($screen->init());
+
+        self::assertInstanceOf(SessionExpiredMsg::class, $msg);
+    }
+
+    // ---- per-leg load fallback (review console-admin-012) --------------
+
+    public function testScheduleLegFailureKeepsTheListWithAnInlineError(): void
+    {
+        // A rejected backupSchedule() leg must not blank the backups() list:
+        // the table survives and the schedule line carries its own error.
+        $transport = (new FakeTransport())
+            ->json(200, $this->backupsEnvelope())
+            ->json(500, ['error' => 'schedule boom']);
+        $screen = $this->screenWith($transport);
+
+        $msg = $this->runCmd($screen->init());
+        self::assertInstanceOf(AdminBackupsPartialMsg::class, $msg);
+        [$partial] = $screen->update($msg);
+
+        self::assertTrue($partial->isLoaded(), 'the list still counts as loaded');
+        self::assertCount(2, $partial->backupList(), 'the list survives the failed schedule leg');
+        self::assertNull($partial->schedule());
+        self::assertSame('Could not load the backup schedule.', $partial->scheduleError());
+
+        $view = $partial->view();
+        self::assertStringContainsString('nightly', $view, 'the table still renders');
+        self::assertStringContainsString('Could not load the backup schedule.', $view);
+        self::assertStringNotContainsString('Could not load the backups.', $view, 'the legs keep distinct messages');
+    }
+
+    public function testListLegFailureKeepsTheWholeSurfaceErrorMessage(): void
+    {
+        // The other leg: a rejected backups() still blanks the surface with
+        // its OWN message — never the schedule-line sentence.
+        $transport = (new FakeTransport())->json(500, ['error' => 'boom']);
+        $screen = $this->screenWith($transport);
+
+        $msg = $this->runCmd($screen->init());
+        self::assertInstanceOf(AdminBackupFailedMsg::class, $msg);
+        self::assertSame('Could not load the backups.', $msg->message);
+        [$failed] = $screen->update($msg);
+
+        self::assertFalse($failed->isLoaded());
+        self::assertNull($failed->scheduleError(), 'a list-leg failure is not a schedule-line error');
+        $view = $failed->view();
+        self::assertStringContainsString('Could not load the backups.', $view);
+        self::assertStringNotContainsString('Could not load the backup schedule.', $view);
+    }
+
+    public function testASuccessfulReloadClearsTheInlineScheduleError(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->backupsEnvelope())      // init list
+            ->json(500, ['error' => 'schedule boom'])  // init schedule leg rejected
+            ->json(200, $this->backupsEnvelope())      // refresh list
+            ->json(200, $this->scheduleEnvelope());    // refresh schedule
+        $screen = $this->screenWith($transport);
+        [$partial] = $screen->update($this->runCmd($screen->init()));
+        self::assertNotNull($partial->scheduleError());
+
+        [$refreshing, $cmd] = $partial->update(new KeyMsg(KeyType::Char, 'r'));
+        $msg = $this->runCmd($cmd);
+        self::assertInstanceOf(AdminBackupsLoadedMsg::class, $msg);
+        [$loaded] = $refreshing->update($msg);
+
+        self::assertNull($loaded->scheduleError());
+        $view = $loaded->view();
+        self::assertStringContainsString('Auto-backup every 7 days', $view);
+        self::assertStringNotContainsString('Could not load the backup schedule.', $view);
+    }
+
+    public function testScheduleLegAuthErrorMapsToSessionExpired(): void
+    {
+        // The fallback must not swallow a session expiry raised on the
+        // schedule leg alone.
+        $api = new ApiClient('https://srv', (new FakeTransport())
+            ->json(200, $this->backupsEnvelope())
+            ->json(401, ['error' => 'expired']));
         $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
         $screen = new AdminBackupScreen(new AdminBackupsClient($api), cols: 120, rows: 40);
 

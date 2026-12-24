@@ -612,6 +612,7 @@ return [
     'admin.backup.title_create' => 'Admin · Copias de seguridad · Crear',
     'admin.backup.title_schedule' => 'Admin · Copias de seguridad · Programación',
     'admin.backup.load_failed' => 'No se pudieron cargar las copias de seguridad.',
+    'admin.backup.schedule_load_failed' => 'No se pudo cargar la programación de copias de seguridad.',
     'admin.backup.confirm_delete' => '¿Eliminar \'{name}\'? El archivo de copia se borra para siempre.',
     'admin.backup.confirm_restore' => '¿Restaurar \'{name}\'? Esto SOBRESCRIBE los datos actuales.',
     'admin.backup.confirm_upload_s3' => '¿Subir \'{name}\' a S3? Una copia va al bucket configurado.',

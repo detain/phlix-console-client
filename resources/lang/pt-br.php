@@ -617,6 +617,7 @@ return [
     'admin.backup.title_create' => 'Admin · Backups · Criar',
     'admin.backup.title_schedule' => 'Admin · Backups · Agendamento',
     'admin.backup.load_failed' => 'Não foi possível carregar os backups.',
+    'admin.backup.schedule_load_failed' => 'Não foi possível carregar o agendamento dos backups.',
     'admin.backup.confirm_delete' => 'Excluir \'{name}\'? O arquivo de backup será excluído definitivamente.',
     'admin.backup.confirm_restore' => 'Restaurar \'{name}\'? Isso SOBRESCREVE os dados atuais.',
     'admin.backup.confirm_upload_s3' => 'Enviar \'{name}\' para o S3? Uma cópia vai para o bucket configurado.',

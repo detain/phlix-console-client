@@ -612,6 +612,7 @@ return [
     'admin.backup.title_create' => 'Admin · Backup · Crea',
     'admin.backup.title_schedule' => 'Admin · Backup · Pianificazione',
     'admin.backup.load_failed' => 'Impossibile caricare i backup.',
+    'admin.backup.schedule_load_failed' => 'Impossibile caricare la pianificazione dei backup.',
     'admin.backup.confirm_delete' => 'Eliminare \'{name}\'? Il file di backup verrà eliminato definitivamente.',
     'admin.backup.confirm_restore' => 'Ripristinare \'{name}\'? Questo SOVRASCRIVE i dati attuali.',
     'admin.backup.confirm_upload_s3' => 'Caricare \'{name}\' su S3? Una copia finirà nel bucket configurato.',

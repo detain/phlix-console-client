@@ -294,6 +294,15 @@ use RuntimeException;
  * the consolidation law it served is discharged, pinned by the extinction arm
  * of tests/Screen/AdminByteFormatterParityTest.php). Re-pinned from this
  * tree's measured walker red, never hand-edited.
+ *
+ * S-cadmin-023 per-leg backup load fallback (measured rotation, this lane):
+ * AdminBackupScreen::withError() now also clears the screen's inline
+ * schedule-error state, so the pinned Backup/Users pair
+ * withError:8d3aaa6a1ae5 diverged on the Backup side — AdminUsersScreen
+ * carries the old body alone and the family drops out of the duplicate
+ * census (a disappearance by deliberate divergence, not a partial peel: the
+ * second leg's state is exactly what the step adds). Re-pinned from this
+ * tree's measured walker red, never hand-edited.
  */
 final class ScreenConcernSingleSourceTest extends TestCase
 {
@@ -415,7 +424,6 @@ final class ScreenConcernSingleSourceTest extends TestCase
         'viewportRows:aa8990831669' => 2,
         'viewportRows:ce5064a54ecb' => 6,
         'withCrumbs:1c62c2ce3e24' => 51,
-        'withError:8d3aaa6a1ae5' => 2,
         'withGrid:618a99b61c5d' => 4,
         'withHero:ced471cbb73c' => 2,
         'withPendingCreate:bf67159b0e16' => 2,

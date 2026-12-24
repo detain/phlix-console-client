@@ -612,6 +612,7 @@ return [
     'admin.backup.title_create' => '管理 · バックアップ · 作成',
     'admin.backup.title_schedule' => '管理 · バックアップ · スケジュール',
     'admin.backup.load_failed' => 'バックアップを読み込めませんでした。',
+    'admin.backup.schedule_load_failed' => 'バックアップのスケジュールを読み込めませんでした。',
     'admin.backup.confirm_delete' => '\'{name}\' を削除しますか？バックアップファイルは完全に削除されます。',
     'admin.backup.confirm_restore' => '\'{name}\' を復元しますか？現在のデータが上書きされます。',
     'admin.backup.confirm_upload_s3' => '\'{name}\' をS3にアップロードしますか？設定されたバケットにコピーが保存されます。',
