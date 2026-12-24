@@ -74,16 +74,14 @@ final class HubClient
      */
     public function sharedWithMe(): PromiseInterface
     {
-        if ($this->api->hubRailsBlocked()) {
-            $this->api->warnHubOnly('sharedWithMe');
-
-            return resolve([]);
-        }
-
-        return $this->api
-            ->send('GET', self::FEDERATION . '/library-shares/incoming')
-            ->then(static fn (array $body): array => self::incomingOfferRows($body))
-            ->otherwise(fn (\Throwable $error): never => $this->api->noteMissingHubRoute($error));
+        return $this->guardAndCall(
+            'sharedWithMe',
+            fn (): PromiseInterface => $this->api
+                ->send('GET', self::FEDERATION . '/library-shares/incoming')
+                ->then(static fn (array $body): array => self::incomingOfferRows($body))
+                ->otherwise(fn (\Throwable $error): never => $this->api->noteMissingHubRoute($error)),
+            static fn (): PromiseInterface => resolve([]),
+        );
     }
 
     // ---- invite links ----------------------------------------------------
@@ -101,15 +99,13 @@ final class HubClient
      */
     public function inviteLinks(): PromiseInterface
     {
-        if ($this->api->hubRailsBlocked()) {
-            $this->api->warnHubOnly('inviteLinks');
-
-            return resolve([]);
-        }
-
-        return $this->api->send('GET', self::INVITE_LINKS)
-            ->then(static fn (array $body): array => self::mapList($body['invite_links'] ?? null))
-            ->otherwise(fn (\Throwable $error): never => $this->api->noteMissingHubRoute($error));
+        return $this->guardAndCall(
+            'inviteLinks',
+            fn (): PromiseInterface => $this->api->send('GET', self::INVITE_LINKS)
+                ->then(static fn (array $body): array => self::mapList($body['invite_links'] ?? null))
+                ->otherwise(fn (\Throwable $error): never => $this->api->noteMissingHubRoute($error)),
+            static fn (): PromiseInterface => resolve([]),
+        );
     }
 
     /**
@@ -163,19 +159,21 @@ final class HubClient
      */
     public function createInvite(string $serverId, ?int $expiresInSeconds = null): PromiseInterface
     {
-        if ($this->api->hubRailsBlocked()) {
-            $this->api->warnHubOnly('createInvite');
+        return $this->guardAndCall(
+            'createInvite',
+            function () use ($serverId, $expiresInSeconds): PromiseInterface {
+                $body = ['server_id' => $serverId];
+                if ($expiresInSeconds !== null) {
+                    $body['expires_in'] = $expiresInSeconds;
+                }
 
-            return reject(new ApiError('The hub invite-link endpoint is unreachable on a server-origin connection', 0));
-        }
-
-        $body = ['server_id' => $serverId];
-        if ($expiresInSeconds !== null) {
-            $body['expires_in'] = $expiresInSeconds;
-        }
-
-        return $this->api->send('POST', self::INVITE_LINKS, [], $body)
-            ->then(static fn (array $resp): array => Coerce::sanitizedMap(Coerce::map($resp)));
+                return $this->api->send('POST', self::INVITE_LINKS, [], $body)
+                    ->then(static fn (array $resp): array => Coerce::sanitizedMap(Coerce::map($resp)));
+            },
+            static fn (): PromiseInterface => reject(
+                new ApiError('The hub invite-link endpoint is unreachable on a server-origin connection', 0),
+            ),
+        );
     }
 
     /**
@@ -193,14 +191,14 @@ final class HubClient
      */
     public function revokeInvite(string $id): PromiseInterface
     {
-        if ($this->api->hubRailsBlocked()) {
-            $this->api->warnHubOnly('revokeInvite');
-
-            return reject(new ApiError('The hub invite-link endpoint is unreachable on a server-origin connection', 0));
-        }
-
-        return $this->api->send('DELETE', self::INVITE_LINKS . '/' . rawurlencode($id))
-            ->then(static fn (array $resp): string => Coerce::str($resp['message'] ?? ''));
+        return $this->guardAndCall(
+            'revokeInvite',
+            fn (): PromiseInterface => $this->api->send('DELETE', self::INVITE_LINKS . '/' . rawurlencode($id))
+                ->then(static fn (array $resp): string => Coerce::str($resp['message'] ?? '')),
+            static fn (): PromiseInterface => reject(
+                new ApiError('The hub invite-link endpoint is unreachable on a server-origin connection', 0),
+            ),
+        );
     }
 
     // ---- federation shares -----------------------------------------------
@@ -220,15 +218,13 @@ final class HubClient
      */
     public function federationSharesOutgoing(): PromiseInterface
     {
-        if ($this->api->hubRailsBlocked()) {
-            $this->api->warnHubOnly('federationSharesOutgoing');
-
-            return resolve([]);
-        }
-
-        return $this->api->send('GET', self::FEDERATION . '/library-shares/outgoing')
-            ->then(static fn (array $body): array => self::mapList($body['outgoing_shares'] ?? null))
-            ->otherwise(fn (\Throwable $error): never => $this->api->noteMissingHubRoute($error));
+        return $this->guardAndCall(
+            'federationSharesOutgoing',
+            fn (): PromiseInterface => $this->api->send('GET', self::FEDERATION . '/library-shares/outgoing')
+                ->then(static fn (array $body): array => self::mapList($body['outgoing_shares'] ?? null))
+                ->otherwise(fn (\Throwable $error): never => $this->api->noteMissingHubRoute($error)),
+            static fn (): PromiseInterface => resolve([]),
+        );
     }
 
     /**
@@ -250,15 +246,13 @@ final class HubClient
      */
     public function federationSharesIncoming(): PromiseInterface
     {
-        if ($this->api->hubRailsBlocked()) {
-            $this->api->warnHubOnly('federationSharesIncoming');
-
-            return resolve([]);
-        }
-
-        return $this->api->send('GET', self::FEDERATION . '/library-shares/incoming')
-            ->then(static fn (array $body): array => self::incomingOfferRows($body))
-            ->otherwise(fn (\Throwable $error): never => $this->api->noteMissingHubRoute($error));
+        return $this->guardAndCall(
+            'federationSharesIncoming',
+            fn (): PromiseInterface => $this->api->send('GET', self::FEDERATION . '/library-shares/incoming')
+                ->then(static fn (array $body): array => self::incomingOfferRows($body))
+                ->otherwise(fn (\Throwable $error): never => $this->api->noteMissingHubRoute($error)),
+            static fn (): PromiseInterface => resolve([]),
+        );
     }
 
     /**
@@ -281,14 +275,15 @@ final class HubClient
      */
     public function acceptShare(string $id): PromiseInterface
     {
-        if ($this->api->hubRailsBlocked()) {
-            $this->api->warnHubOnly('acceptShare');
-
-            return reject(new ApiError('The hub federation endpoint is unreachable on a server-origin connection', 0));
-        }
-
-        return $this->api->send('POST', self::FEDERATION . '/library-shares/incoming/' . rawurlencode($id) . '/accept')
-            ->then(static fn (array $resp): string => Coerce::str($resp['message'] ?? ''));
+        return $this->guardAndCall(
+            'acceptShare',
+            fn (): PromiseInterface => $this->api
+                ->send('POST', self::FEDERATION . '/library-shares/incoming/' . rawurlencode($id) . '/accept')
+                ->then(static fn (array $resp): string => Coerce::str($resp['message'] ?? '')),
+            static fn (): PromiseInterface => reject(
+                new ApiError('The hub federation endpoint is unreachable on a server-origin connection', 0),
+            ),
+        );
     }
 
     /**
@@ -304,14 +299,15 @@ final class HubClient
      */
     public function rejectShare(string $id): PromiseInterface
     {
-        if ($this->api->hubRailsBlocked()) {
-            $this->api->warnHubOnly('rejectShare');
-
-            return reject(new ApiError('The hub federation endpoint is unreachable on a server-origin connection', 0));
-        }
-
-        return $this->api->send('POST', self::FEDERATION . '/library-shares/incoming/' . rawurlencode($id) . '/reject')
-            ->then(static fn (array $resp): string => Coerce::str($resp['message'] ?? ''));
+        return $this->guardAndCall(
+            'rejectShare',
+            fn (): PromiseInterface => $this->api
+                ->send('POST', self::FEDERATION . '/library-shares/incoming/' . rawurlencode($id) . '/reject')
+                ->then(static fn (array $resp): string => Coerce::str($resp['message'] ?? '')),
+            static fn (): PromiseInterface => reject(
+                new ApiError('The hub federation endpoint is unreachable on a server-origin connection', 0),
+            ),
+        );
     }
 
     /**
@@ -330,17 +326,43 @@ final class HubClient
      */
     public function removeShare(string $id): PromiseInterface
     {
-        if ($this->api->hubRailsBlocked()) {
-            $this->api->warnHubOnly('removeShare');
-
-            return reject(new ApiError('The hub federation endpoint is unreachable on a server-origin connection', 0));
-        }
-
-        return $this->api->send('DELETE', self::FEDERATION . '/library-shares/outgoing/' . rawurlencode($id))
-            ->then(static fn (array $resp): string => Coerce::str($resp['message'] ?? ''));
+        return $this->guardAndCall(
+            'removeShare',
+            fn (): PromiseInterface => $this->api->send('DELETE', self::FEDERATION . '/library-shares/outgoing/' . rawurlencode($id))
+                ->then(static fn (array $resp): string => Coerce::str($resp['message'] ?? '')),
+            static fn (): PromiseInterface => reject(
+                new ApiError('The hub federation endpoint is unreachable on a server-origin connection', 0),
+            ),
+        );
     }
 
     // ---- helpers --------------------------------------------------------
+
+    /**
+     * The single hubRailsBlocked preamble for every rail on this class
+     * (phlix-console-api-047): read the latch once, disclose through
+     * {@see ApiClient::warnHubOnly()}, and hand back either the rail's honest
+     * off-hub answer or its real dial. The nine rails used to repeat the
+     * four-line preamble verbatim, so a guard change could drift across the
+     * class; now the latch is consulted in exactly one place. The dials stay
+     * physical per rail on purpose — the GateScanner HUB_TUPLES census counts
+     * `send` sites per path.
+     *
+     * @template T
+     * @param \Closure(): PromiseInterface<T> $call    The rail's real dial.
+     * @param \Closure(): PromiseInterface<T> $blocked The honest off-hub answer.
+     * @return PromiseInterface<T>
+     */
+    private function guardAndCall(string $rail, \Closure $call, \Closure $blocked): PromiseInterface
+    {
+        if ($this->api->hubRailsBlocked()) {
+            $this->api->warnHubOnly($rail);
+
+            return $blocked();
+        }
+
+        return $call();
+    }
 
     /**
      * Map a mixed hub list payload to a list of row maps — THE ingest
