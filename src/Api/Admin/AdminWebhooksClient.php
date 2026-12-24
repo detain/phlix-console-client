@@ -57,10 +57,13 @@ final class AdminWebhooksClient
     }
 
     /**
-     * Create a new webhook subscription. The POST body is `{url, events}`; on
-     * 201 the server resolves the call. Rejects with the server `error` on a
-     * 400 (validation) — the {@see \Phlix\Console\Api\ApiError} carries it as
-     * the exception message.
+     * Create a new webhook subscription. The POST body is `{url, events}`; the
+     * URL is trimmed at this boundary (the shared validator's trim arm,
+     * S-cadmin-011 — the scheme policy for webhooks is http(s) and is warned
+     * about at the screen, where a refusal would fight the server's accepted
+     * cleartext delivery). On 201 the server resolves the call. Rejects with
+     * the server `error` on a 400 (validation) — the
+     * {@see \Phlix\Console\Api\ApiError} carries it as the exception message.
      *
      * @param string        $url    The webhook endpoint URL
      * @param list<string>  $events The event types to subscribe to
@@ -69,7 +72,7 @@ final class AdminWebhooksClient
     public function createWebhook(string $url, array $events): PromiseInterface
     {
         return $this->api->send('POST', self::WEBHOOKS . '/subscriptions', [], [
-            'url' => $url,
+            'url' => trim($url),
             'events' => $events,
         ])->then(static fn (array $resp): string => self::messageOr($resp, 'Webhook created'));
     }

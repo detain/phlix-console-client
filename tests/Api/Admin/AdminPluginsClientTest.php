@@ -499,6 +499,52 @@ final class AdminPluginsClientTest extends TestCase
         self::assertSame('Unknown source', $error->getMessage());
     }
 
+    public function testRemoveCatalogSourceRefusesAnInsecureUrlLocallyWithoutARequest(): void
+    {
+        // S-cadmin-011 / console-admin-050: remove rides the same belt as add —
+        // a plaintext source URL never leaves the client.
+        $transport = new FakeTransport();
+
+        $error = $this->awaitError($this->clientWith($transport)->removeCatalogSource('http://nope.example/catalog.json'));
+
+        self::assertInstanceOf(ApiError::class, $error);
+        self::assertSame(AdminPluginsClient::INSECURE_URL_WARNING, $error->getMessage());
+        self::assertSame(0, $transport->requestCount(), 'a non-https URL must never leave the client');
+    }
+
+    public function testRemoveCatalogSourceTrimsTheUrlBeforeSendingIt(): void
+    {
+        $transport = (new FakeTransport())->json(200, ['sources' => []]);
+
+        $this->await($this->clientWith($transport)->removeCatalogSource('  https://b.com/catalog.json '));
+
+        /** @var array<string,mixed> $body */
+        $body = json_decode($transport->requestAt(0)['body'], true);
+        self::assertSame(['url' => 'https://b.com/catalog.json'], $body, 'whitespace cannot drift the DELETE away from the stored value');
+    }
+
+    public function testAddCatalogSourceTrimsTheUrlBeforeSendingIt(): void
+    {
+        $transport = (new FakeTransport())->json(200, ['sources' => []]);
+
+        $this->await($this->clientWith($transport)->addCatalogSource('  https://new.example/catalog.json '));
+
+        /** @var array<string,mixed> $body */
+        $body = json_decode($transport->requestAt(0)['body'], true);
+        self::assertSame(['url' => 'https://new.example/catalog.json'], $body);
+    }
+
+    public function testInstallPluginTrimsTheUrlBeforeSendingIt(): void
+    {
+        $transport = (new FakeTransport())->json(201, ['plugin' => ['name' => 'trakt', 'version' => '1.0', 'type' => 'scrobbler', 'enabled' => true]]);
+
+        $this->await($this->clientWith($transport)->installPlugin('  https://github.com/owner/repo  '));
+
+        /** @var array<string,mixed> $body */
+        $body = json_decode($transport->requestAt(0)['body'], true);
+        self::assertSame('https://github.com/owner/repo', $body['url']);
+    }
+
     // ---- helpers -------------------------------------------------------
 
     private function await(PromiseInterface $promise, float $timeout = 2.0): mixed

@@ -15,6 +15,7 @@ use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\AdminWebhooksFailedMsg;
 use Phlix\Console\Msg\AdminWebhooksLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
+use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\ConfirmGate;
 use Phlix\Console\Ui\EmbeddedForm;
@@ -245,8 +246,31 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, HostsTextInput,
             $url = trim($next->getString('url'));
             $events = self::parseEvents($next->getString('events'));
 
+            if (!AdminWebhooksClient::isTransportOperatorUrl($url)) {
+                // Local refusal: the shared belt rejects a URL that is not a
+                // web transport at all before any request is sent — the same
+                // shape as the plugins rail (S-cadmin-011). The form reopens
+                // fresh with the warning toasted; nothing left the client.
+                $fresh = self::buildCreateForm();
+
+                return [$this->withCreateForm($fresh), Cmd::batch(
+                    Cmd::send(ShowToastMsg::error(AdminWebhooksClient::INVALID_URL_WARNING)),
+                    $fresh->init(),
+                )];
+            }
+
             $closing = $this->withCreateForm(null);
             $closing->mutating = true;
+
+            if (!AdminWebhooksClient::isSecureOperatorUrl($url)) {
+                // http:// is sendable here — the server accepts and delivers
+                // cleartext webhook targets as-is — so the belt warns and
+                // sends rather than refusing (S-cadmin-011).
+                return [$closing, Cmd::batch(
+                    Cmd::send(ShowToastMsg::warning(AdminWebhooksClient::PLAINTEXT_URL_WARNING)),
+                    $this->createCmd($url, $events),
+                )];
+            }
 
             return [$closing, $this->createCmd($url, $events)];
         }

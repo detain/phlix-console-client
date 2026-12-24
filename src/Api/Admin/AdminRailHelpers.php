@@ -20,13 +20,68 @@ use SugarCraft\Core\Util\Sanitize;
  * {@see AdminWebhooksClient} and {@see AdminAuthProvidersClient} share
  * one copy now), the mapList row mapper, the messageOr curated-fallback
  * seam (R-011), and the reThrowFriendly error normalizer. Members are
- * private — each using class gets its own private copy; the bodies are
- * byte-identical to the pre-split AdminClient originals.
+ * private — each using class gets its own copy; the bodies are
+ * byte-identical to the pre-split AdminClient originals. The one public
+ * surface is the operator-URL belt ({@see self::INSECURE_URL_WARNING} and
+ * {@see self::isSecureOperatorUrl()}, S-cadmin-011): screens reach it
+ * through the client classes that use this trait, so the scheme policy and
+ * the refusal warning have exactly one home.
  */
 trait AdminRailHelpers
 {
     /** The fixed display stand-in for a write-only secret. */
     private const SECRET_MASK = '********';
+
+    /**
+     * Explicit warning carried by the local refusal of an operator-typed URL
+     * that fails the https-only scheme policy (plugin install, catalog
+     * add/remove, hub pairing). The rails that refuse take https:// sources
+     * only, so a foreign scheme is refused HERE — before any request leaves
+     * the client — while the server stays the authority for everything that
+     * is actually sent. One home for the text and the policy (S-cadmin-011);
+     * the plugins rail's former private copy now rides on this trait.
+     */
+    public const INSECURE_URL_WARNING = 'This URL must be an https:// address; refused locally, no request was sent.';
+
+    /**
+     * Warning for an operator-typed URL that IS sendable but plaintext: the
+     * webhook rail accepts http:// endpoints (the server delivers them
+     * as-is), so the belt warns and sends rather than refusing — the same
+     * surface, the honest verdict for this site's scheme policy
+     * (S-cadmin-011).
+     */
+    public const PLAINTEXT_URL_WARNING = '⚠ This http:// endpoint is delivered unencrypted;'
+        . ' prefer an https:// address.';
+
+    /**
+     * Warning for an operator-typed URL whose scheme is not a web transport at
+     * all (neither http:// nor https://) — it can never succeed, so the rails
+     * that accept cleartext (webhooks) refuse it locally with this sentence
+     * instead of the https-only one (S-cadmin-011).
+     */
+    public const INVALID_URL_WARNING = 'This URL must be an http:// or https:// address;'
+        . ' refused locally, no request was sent.';
+
+    /**
+     * The shared URL-input validator: trim, then parse the scheme at this
+     * boundary. True only for https:// — the policy of every rail that
+     * refuses plaintext locally (install, catalog add/remove, hub pair).
+     */
+    public static function isSecureOperatorUrl(string $url): bool
+    {
+        return preg_match('#^https://#i', trim($url)) === 1;
+    }
+
+    /**
+     * The transport-scheme arm of the shared validator: true for http:// or
+     * https:// (trimmed). The webhook rail's policy is transport-only —
+     * plaintext is warned about, not refused — and this is how the screen
+     * tells "sendable but insecure" from "not a web URL at all".
+     */
+    public static function isTransportOperatorUrl(string $url): bool
+    {
+        return preg_match('#^https?://#i', trim($url)) === 1;
+    }
 
     /**
      * The single display-mask primitive: replace every present, non-empty

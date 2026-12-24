@@ -11,6 +11,7 @@ use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Msg\AdminWebhooksFailedMsg;
 use Phlix\Console\Msg\AdminWebhooksLoadedMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
+use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Screen\AdminWebhooksScreen;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
@@ -22,6 +23,7 @@ use SugarCraft\Core\BatchMsg;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
+use SugarCraft\Toast\ToastType;
 
 /**
  * S-admin-22b pins for AdminWebhooksScreen after the DTO swap: rows cross the
@@ -354,6 +356,59 @@ final class AdminWebhooksScreenTest extends TestCase
         self::assertSame('GET', $transport->requestAt(2)['method'], 'a create is followed by the list refetch');
     }
 
+    public function testAPlaintextHttpUrlWarnsAndStillSubmits(): void
+    {
+        // S-cadmin-011: the webhook rail's policy is transport-only — the
+        // server accepts and delivers http:// targets as-is — so the shared
+        // belt warns and sends rather than refusing.
+        $transport = (new FakeTransport())
+            ->json(200, $this->envelope([], 0))
+            ->json(200, ['message' => 'Webhook created'])
+            ->json(200, $this->envelope([], 0));
+        $screen = $this->loaded($transport);
+
+        [$adding] = $screen->update(new KeyMsg(KeyType::Char, 'n'));
+        $onEvents = $this->typeInto($adding, 'http://insecure.test/hook')->update(new KeyMsg(KeyType::Enter))[0];
+        [$busy, $cmd] = $onEvents->update(new KeyMsg(KeyType::Enter));
+
+        self::assertTrue($busy->isBusy(), 'the submit goes through — http is warned about, not refused');
+
+        $batch = $cmd();
+        self::assertInstanceOf(BatchMsg::class, $batch, 'the warning toast rides beside the create command');
+        $toast = $this->runCmd($batch->cmds[0]);
+        self::assertInstanceOf(ShowToastMsg::class, $toast);
+        self::assertSame(ToastType::Warning, $toast->type);
+        self::assertSame(AdminWebhooksClient::PLAINTEXT_URL_WARNING, $toast->message);
+
+        $msg = $this->runCmd($batch->cmds[1]);
+        self::assertInstanceOf(AdminWebhooksLoadedMsg::class, $msg);
+        self::assertSame(
+            ['url' => 'http://insecure.test/hook', 'events' => []],
+            json_decode($transport->requestAt(1)['body'], true, flags: JSON_THROW_ON_ERROR),
+        );
+    }
+
+    public function testASchemelessUrlIsRefusedLocallyWithNoRequest(): void
+    {
+        // S-cadmin-011: not a web transport at all — refused before anything
+        // leaves the client, the form reopens fresh with the warning toasted
+        // (the plugins-rail shape).
+        $transport = (new FakeTransport())->json(200, $this->envelope([], 0));
+        $screen = $this->loaded($transport);
+
+        [$adding] = $screen->update(new KeyMsg(KeyType::Char, 'n'));
+        $onEvents = $this->typeInto($adding, 'insecure.test/hook')->update(new KeyMsg(KeyType::Enter))[0];
+        [$still, $cmd] = $onEvents->update(new KeyMsg(KeyType::Enter));
+
+        self::assertTrue($still->isAdding(), 'the refusal reopens the add form instead of submitting');
+
+        $toast = $this->runCmd($cmd);
+        self::assertInstanceOf(ShowToastMsg::class, $toast);
+        self::assertSame(ToastType::Error, $toast->type);
+        self::assertSame(AdminWebhooksClient::INVALID_URL_WARNING, $toast->message);
+        self::assertSame(1, $transport->requestCount(), 'the refused URL never leaves the client');
+    }
+
     public function testAnEmptyEventsFieldPostsAnEmptyList(): void
     {
         $transport = (new FakeTransport())
@@ -387,11 +442,11 @@ final class AdminWebhooksScreenTest extends TestCase
         $screen = $this->loaded($transport);
 
         [$adding] = $screen->update(new KeyMsg(KeyType::Char, 'n'));
-        $onEvents = $this->typeInto($adding, 'http://insecure.test/hook')->update(new KeyMsg(KeyType::Enter))[0];
+        $onEvents = $this->typeInto($adding, 'https://insecure.test/hook')->update(new KeyMsg(KeyType::Enter))[0];
         [$busy, $cmd] = $onEvents->update(new KeyMsg(KeyType::Enter));
 
         $msg = $this->runCmd($cmd);
-        self::assertInstanceOf(AdminWebhooksFailedMsg::class, $msg, 'the http rejection rides the server 422 back as a failure line');
+        self::assertInstanceOf(AdminWebhooksFailedMsg::class, $msg, 'the server 422 rides back as a failure line');
 
         [$failed] = $busy->update($msg);
         self::assertStringContainsString('Could not update the webhooks.', $failed->view());

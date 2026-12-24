@@ -711,10 +711,22 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
                 if ($this->busy || $this->actionBusy) {
                     return [$this, null];
                 }
-                $url = $this->wizard->inputBuffer();
+                $url = trim($this->wizard->inputBuffer());
                 if ($url === '') {
                     // Empty URL — stay in the wizard, no-op.
                     return [$this, null];
+                }
+
+                if (!AdminHubClient::isSecureOperatorUrl($url)) {
+                    // Local refusal (S-cadmin-011): a hub URL that is not
+                    // https:// never leaves the client. The shared belt's
+                    // warning toasts and the wizard closes — the plugins-rail
+                    // shape, so a plaintext hub target is refused identically
+                    // to a plaintext catalog URL.
+                    return [
+                        $this->cancelPairingWizard(),
+                        Cmd::send(ShowToastMsg::error(AdminHubClient::INSECURE_URL_WARNING)),
+                    ];
                 }
 
                 return [$this->working()->withAction(), $this->hubPairingRequestCmd($url, $this->pairingAttempt)];

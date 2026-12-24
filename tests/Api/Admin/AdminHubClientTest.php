@@ -104,6 +104,43 @@ final class AdminHubClientTest extends TestCase
         );
     }
 
+    public function testHubPairRefusesAnInsecureUrlLocallyWithoutARequest(): void
+    {
+        // S-cadmin-011: the shared belt — a plaintext hub target is refused
+        // identically to a plaintext catalog URL; nothing leaves the client.
+        $transport = new FakeTransport();
+
+        $error = $this->awaitError($this->clientWith($transport)->hubPair('http://hub.example'));
+
+        self::assertInstanceOf(ApiError::class, $error);
+        self::assertSame(AdminHubClient::INSECURE_URL_WARNING, $error->getMessage());
+        self::assertSame(0, $transport->requestCount(), 'a non-https hub URL must never leave the client');
+    }
+
+    public function testHubPairRefusesASchemelessUrlLocallyWithoutARequest(): void
+    {
+        $transport = new FakeTransport();
+
+        $error = $this->awaitError($this->clientWith($transport)->hubPair('hub.example'));
+
+        self::assertInstanceOf(ApiError::class, $error);
+        self::assertSame(AdminHubClient::INSECURE_URL_WARNING, $error->getMessage());
+        self::assertSame(0, $transport->requestCount());
+    }
+
+    public function testHubPairTrimsTheHubUrlBeforeSendingIt(): void
+    {
+        $transport = (new FakeTransport())->json(200, ['success' => true, 'claimCode' => '111-111']);
+
+        $this->await($this->clientWith($transport)->hubPair('  https://hub.example  '));
+
+        self::assertSame(
+            ['hubUrl' => 'https://hub.example', 'serverName' => 'Phlix Server'],
+            json_decode($transport->requestAt(0)['body'], true),
+            'the shared validator trims on the submit path',
+        );
+    }
+
     public function testHubPairSurfacesTheFriendlyBodyMessageOnA502NotTheGenericHttpText(): void
     {
         // LANDMINE: remote failure bodies ride `message`; without the friendly

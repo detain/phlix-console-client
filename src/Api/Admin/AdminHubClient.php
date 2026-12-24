@@ -15,6 +15,8 @@ use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\Coerce;
 use React\Promise\PromiseInterface;
 
+use function React\Promise\reject;
+
 /**
  *
  * Typed client for the hub-pairing rails on the remote-access surface
@@ -58,12 +60,23 @@ final class AdminHubClient
      * POST /api/v1/admin/remote/hub/pair → {success:true, claimCode, claimId, expiresIn}
      * or {success:false, message:'...'}
      *
+     * A URL that is not https:// is refused LOCALLY with
+     * {@see self::INSECURE_URL_WARNING} before any request is sent — the
+     * shared operator-URL belt (S-cadmin-011), the same policy the plugins
+     * rail enforces, so a plaintext hub target can no longer slip through
+     * while a plaintext catalog URL is refused.
+     *
      * @param string $hubUrl     The hub base URL (e.g. https://hub.example.com)
      * @param string $serverName The friendly server name shown on the hub dashboard
      * @return PromiseInterface<array{claimCode:string,claimId:string,expiresIn:int}>
      */
     public function hubPair(string $hubUrl, string $serverName = 'Phlix Server'): PromiseInterface
     {
+        $hubUrl = trim($hubUrl);
+        if (!self::isSecureOperatorUrl($hubUrl)) {
+            return reject(new ApiError(self::INSECURE_URL_WARNING));
+        }
+
         return $this->api->send('POST', self::REMOTE . '/hub/pair', [], [
             'hubUrl' => $hubUrl,
             'serverName' => $serverName,

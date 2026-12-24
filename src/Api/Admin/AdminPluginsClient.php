@@ -34,15 +34,6 @@ final class AdminPluginsClient
     /** The base path every plugin-management endpoint hangs off. */
     private const PLUGINS = '/api/v1/admin/plugins';
 
-    /**
-     * Explicit warning carried by the local refusal of a plugin-install or
-     * catalog-source URL that is not https://. The server accepts https://
-     * sources only, so a foreign scheme is refused HERE — before any request
-     * leaves the client — while the server stays the authority for everything
-     * that is actually sent.
-     */
-    public const INSECURE_URL_WARNING = 'This URL must be an https:// address; refused locally, no request was sent.';
-
     public function __construct(
         private readonly ApiClient $api,
     ) {
@@ -82,6 +73,7 @@ final class AdminPluginsClient
      */
     public function installPlugin(string $url): PromiseInterface
     {
+        $url = trim($url);
         if (!self::isSecureSourceUrl($url)) {
             return reject(new ApiError(self::INSECURE_URL_WARNING));
         }
@@ -223,6 +215,7 @@ final class AdminPluginsClient
      */
     public function addCatalogSource(string $url): PromiseInterface
     {
+        $url = trim($url);
         if (!self::isSecureSourceUrl($url)) {
             return reject(new ApiError(self::INSECURE_URL_WARNING));
         }
@@ -234,12 +227,21 @@ final class AdminPluginsClient
     /**
      * Remove a catalog source URL. The body is `{url}`; on success the server
      * returns the updated `{sources}` list, read TOP-LEVEL from `$body['sources']`.
-     * Rejects with the server `error` on a 400.
+     * The URL goes through the same belt as add: trimmed so whitespace cannot
+     * drift the DELETE away from the server's stored value, and a URL that is
+     * not https:// is refused LOCALLY with {@see self::INSECURE_URL_WARNING}
+     * before any request is sent (S-cadmin-011 / console-admin-050). What is
+     * sent still rejects with the server `error` on a 400.
      *
      * @return PromiseInterface<list<string>>
      */
     public function removeCatalogSource(string $url): PromiseInterface
     {
+        $url = trim($url);
+        if (!self::isSecureSourceUrl($url)) {
+            return reject(new ApiError(self::INSECURE_URL_WARNING));
+        }
+
         return $this->api->send('DELETE', self::PLUGINS . '/catalog/sources', [], ['url' => $url])
             ->then(static fn (array $body): array => Coerce::stringList($body['sources'] ?? null));
     }
@@ -334,12 +336,14 @@ final class AdminPluginsClient
             ->then(static fn (array $body): string => Coerce::str($body['message'] ?? ''));
     }
     /**
-     * Is this plugin / catalog URL sendable? The server takes https:// sources
-     * only, so the scheme is parsed at this boundary; anything else can never
-     * succeed and is refused without a round-trip.
+     * Is this plugin / catalog URL sendable? Delegates to the shared
+     * operator-URL validator in {@see AdminRailHelpers} (S-cadmin-011) — the
+     * trim + https:// scheme policy and its refusal warning now live there
+     * once for the whole admin rail; this name stays as the plugins-rail
+     * spelling used by the screens and tests.
      */
     public static function isSecureSourceUrl(string $url): bool
     {
-        return preg_match('#^https://#i', trim($url)) === 1;
+        return self::isSecureOperatorUrl($url);
     }
 }

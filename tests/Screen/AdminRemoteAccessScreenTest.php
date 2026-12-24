@@ -771,7 +771,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
         $screen = $this->loaded($transport);
 
         [$waiting] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
-        $typing = $this->typedHubUrl($waiting, 'hub.example');
+        $typing = $this->typedHubUrl($waiting, 'https://hub.example');
         [$working, $cmd] = $typing->update(new KeyMsg(KeyType::Enter));
 
         $msg = $this->runCmd($cmd);
@@ -825,7 +825,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
         $screen = $this->loaded($transport);
 
         [$waiting] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
-        $typing = $this->typedHubUrl($waiting, 'hub.example');
+        $typing = $this->typedHubUrl($waiting, 'https://hub.example');
         [$working, $cmd] = $typing->update(new KeyMsg(KeyType::Enter));
 
         $msg = $this->runCmd($cmd);
@@ -850,7 +850,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
         $screen = $this->loaded($transport);
 
         [$waiting] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
-        [$working, $cmd] = $this->typedHubUrl($waiting, 'hub.example')->update(new KeyMsg(KeyType::Enter));
+        [$working, $cmd] = $this->typedHubUrl($waiting, 'https://hub.example')->update(new KeyMsg(KeyType::Enter));
         [$polling] = $working->update($this->runCmd($cmd));
         self::assertFalse($polling->isBusy(), 'the claim clears the request busy flag');
 
@@ -871,7 +871,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
         $screen = $this->loaded($transport);
 
         [$waiting] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
-        [$working, $cmd] = $this->typedHubUrl($waiting, 'hub.example')->update(new KeyMsg(KeyType::Enter));
+        [$working, $cmd] = $this->typedHubUrl($waiting, 'https://hub.example')->update(new KeyMsg(KeyType::Enter));
         [$polling, $pollCmd] = $working->update($this->runCmd($cmd));
 
         $expired = $this->runCmd($pollCmd);
@@ -895,7 +895,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
         $screen = $this->loaded($transport);
 
         [$waiting] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
-        [$working, $cmd] = $this->typedHubUrl($waiting, 'hub.example')->update(new KeyMsg(KeyType::Enter));
+        [$working, $cmd] = $this->typedHubUrl($waiting, 'https://hub.example')->update(new KeyMsg(KeyType::Enter));
         $claim = $this->runCmd($cmd);
         self::assertInstanceOf(HubPairingDoneMsg::class, $claim);
         [$polling] = $working->update($claim);
@@ -919,7 +919,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
         $screen = $this->loaded($transport);
 
         [$waiting] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
-        [$working, $cmd] = $this->typedHubUrl($waiting, 'hub.example')->update(new KeyMsg(KeyType::Enter));
+        [$working, $cmd] = $this->typedHubUrl($waiting, 'https://hub.example')->update(new KeyMsg(KeyType::Enter));
         self::assertTrue($working->isBusy(), 'the request is in flight');
 
         // Esc lands before the hub answers: the wizard closes and the request is abandoned.
@@ -943,7 +943,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
         $screen = $this->loaded($transport);
 
         [$waiting] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
-        [$working, $cmd] = $this->typedHubUrl($waiting, 'hub.example')->update(new KeyMsg(KeyType::Enter));
+        [$working, $cmd] = $this->typedHubUrl($waiting, 'https://hub.example')->update(new KeyMsg(KeyType::Enter));
         self::assertNotNull($cmd, 'the first Enter dispatches the claim request');
         self::assertTrue($working->isBusy(), 'the request is in flight');
 
@@ -967,18 +967,73 @@ final class AdminRemoteAccessScreenTest extends TestCase
         $screen = $this->loaded($transport);
 
         [$waiting] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
-        [$working, $cmd] = $this->typedHubUrl($waiting, 'hub.example')->update(new KeyMsg(KeyType::Enter));
+        [$working, $cmd] = $this->typedHubUrl($waiting, 'https://hub.example')->update(new KeyMsg(KeyType::Enter));
         self::assertNotNull($cmd);
         self::assertTrue($working->isBusy(), 'the claim request is in flight');
 
         // The URL prompt stays on screen, and the in-flight state must show beside it.
         $view = $working->view();
-        self::assertStringContainsString('Hub URL: hub.example_', $view);
+        self::assertStringContainsString('Hub URL: https://hub.example_', $view);
         self::assertStringContainsString('Working…', $view, 'the wizard view shows the in-flight request');
 
         // Once the claim arrives the request is done, so the Working note leaves the view.
         [$live] = $working->update($this->runCmd($cmd));
         self::assertStringNotContainsString('Working…', $live->view());
+    }
+
+    public function testAPlaintextHubUrlIsRefusedByTheBeltWithoutARequest(): void
+    {
+        // S-cadmin-011: a plaintext hub target is refused identically to a
+        // plaintext catalog URL — the shared belt's warning toasts, the
+        // wizard closes, and no pair request is made.
+        $transport = $this->statusTransport($this->inactivePayloads());
+        $screen = $this->loaded($transport);
+
+        [$waiting] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
+        [$after, $toastCmd] = $this->typedHubUrl($waiting, 'http://hub.example')->update(new KeyMsg(KeyType::Enter));
+
+        self::assertStringNotContainsString('Hub URL:', $after->view(), 'the refusal closes the wizard');
+
+        $toast = $this->runCmd($toastCmd);
+        self::assertInstanceOf(ShowToastMsg::class, $toast);
+        self::assertSame(ToastType::Error, $toast->type);
+        self::assertSame(AdminHubClient::INSECURE_URL_WARNING, $toast->message);
+        self::assertSame(4, $transport->requestCount(), 'the refused URL never leaves the client');
+    }
+
+    public function testASchemelessHubUrlIsRefusedByTheBeltWithoutARequest(): void
+    {
+        $transport = $this->statusTransport($this->inactivePayloads());
+        $screen = $this->loaded($transport);
+
+        [$waiting] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
+        [$after, $toastCmd] = $this->typedHubUrl($waiting, 'hub.example')->update(new KeyMsg(KeyType::Enter));
+
+        self::assertStringNotContainsString('Hub URL:', $after->view());
+
+        $toast = $this->runCmd($toastCmd);
+        self::assertInstanceOf(ShowToastMsg::class, $toast);
+        self::assertSame(AdminHubClient::INSECURE_URL_WARNING, $toast->message);
+        self::assertSame(4, $transport->requestCount());
+    }
+
+    public function testTheWizardTrimsTheTypedHubUrlBeforePairing(): void
+    {
+        // Submit-time trim (console-admin-010): whitespace around the typed
+        // buffer never rides the POST body.
+        $transport = $this->statusTransport($this->inactivePayloads());
+        $transport->json(200, ['claimCode' => 'ABCD-1234', 'claimId' => 'claim-7', 'expiresIn' => 600]);
+        $screen = $this->loaded($transport);
+
+        [$waiting] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
+        [$working, $cmd] = $this->typedHubUrl($waiting, ' https://hub.example ')->update(new KeyMsg(KeyType::Enter));
+
+        $msg = $this->runCmd($cmd);
+        self::assertInstanceOf(HubPairingDoneMsg::class, $msg);
+        self::assertSame(
+            ['hubUrl' => 'https://hub.example', 'serverName' => 'Phlix Server'],
+            json_decode($transport->requestAt(4)['body'], true, flags: JSON_THROW_ON_ERROR),
+        );
     }
 
     public function testAPollOutcomeFromACancelledAttemptDoesNotTouchTheReopenedWizard(): void
@@ -989,7 +1044,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
         $screen = $this->loaded($transport);
 
         [$waiting] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
-        [$working, $cmd] = $this->typedHubUrl($waiting, 'hub.example')->update(new KeyMsg(KeyType::Enter));
+        [$working, $cmd] = $this->typedHubUrl($waiting, 'https://hub.example')->update(new KeyMsg(KeyType::Enter));
         [$polling, $pollCmd] = $working->update($this->runCmd($cmd));
 
         // Esc during POLLING, then `p` opens a second wizard while poll A is still running.
@@ -1014,7 +1069,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
         $screen = $this->loaded($transport);
 
         [$waiting] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
-        [$working, $cmd] = $this->typedHubUrl($waiting, 'hub.example')->update(new KeyMsg(KeyType::Enter));
+        [$working, $cmd] = $this->typedHubUrl($waiting, 'https://hub.example')->update(new KeyMsg(KeyType::Enter));
         [$polling, $pollCmd] = $working->update($this->runCmd($cmd));
 
         // The expiry is recognised on the first poll, so there is no retry and no 'Request failed (HTTP 410)'.
@@ -1040,7 +1095,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
         $screen = $this->loaded($transport);
 
         [$waiting] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
-        [$working, $cmd] = $this->typedHubUrl($waiting, 'hub.example')->update(new KeyMsg(KeyType::Enter));
+        [$working, $cmd] = $this->typedHubUrl($waiting, 'https://hub.example')->update(new KeyMsg(KeyType::Enter));
         [$polling, $pollCmd] = $working->update($this->runCmd($cmd));
 
         // Esc during POLLING, then `p` reopens the wizard while poll A is still running.
@@ -1081,7 +1136,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
         $screen = $this->loaded($transport);
 
         [$waiting] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
-        [$working, $cmd] = $this->typedHubUrl($waiting, 'hub.example')->update(new KeyMsg(KeyType::Enter));
+        [$working, $cmd] = $this->typedHubUrl($waiting, 'https://hub.example')->update(new KeyMsg(KeyType::Enter));
         [$polling, $pollCmd] = $working->update($this->runCmd($cmd));
 
         // Esc during POLLING, then `p` reopens the wizard while poll A is still running.
@@ -1117,13 +1172,13 @@ final class AdminRemoteAccessScreenTest extends TestCase
         $screen = $this->loaded($transport);
 
         [$waiting] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
-        [$working, $cmd] = $this->typedHubUrl($waiting, 'hub.example')->update(new KeyMsg(KeyType::Enter));
+        [$working, $cmd] = $this->typedHubUrl($waiting, 'https://hub.example')->update(new KeyMsg(KeyType::Enter));
         [$polling, $pollCmd] = $working->update($this->runCmd($cmd));
 
         // Esc, then `p` and a second claim for attempt C, which is now POLLING.
         [$cancelled] = $polling->update(new KeyMsg(KeyType::Escape));
         [$reopened] = $cancelled->update(new KeyMsg(KeyType::Char, 'p'));
-        [$claiming, $secondCmd] = $this->typedHubUrl($reopened, 'hub.example')->update(new KeyMsg(KeyType::Enter));
+        [$claiming, $secondCmd] = $this->typedHubUrl($reopened, 'https://hub.example')->update(new KeyMsg(KeyType::Enter));
         [$live] = $claiming->update($this->runCmd($secondCmd));
         self::assertStringContainsString('Claim code: EFGH-5678', $live->view());
 
@@ -1146,13 +1201,13 @@ final class AdminRemoteAccessScreenTest extends TestCase
         $screen = $this->loaded($transport);
 
         [$waiting] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
-        [$working, $cmd] = $this->typedHubUrl($waiting, 'hub.example')->update(new KeyMsg(KeyType::Enter));
+        [$working, $cmd] = $this->typedHubUrl($waiting, 'https://hub.example')->update(new KeyMsg(KeyType::Enter));
         [$polling, $pollCmd] = $working->update($this->runCmd($cmd));
 
         // Esc during POLLING, `p` reopens, and Enter sends a second claim that is still in flight.
         [$cancelled] = $polling->update(new KeyMsg(KeyType::Escape));
         [$reopened] = $cancelled->update(new KeyMsg(KeyType::Char, 'p'));
-        [$inFlight, $secondCmd] = $this->typedHubUrl($reopened, 'hub.example')->update(new KeyMsg(KeyType::Enter));
+        [$inFlight, $secondCmd] = $this->typedHubUrl($reopened, 'https://hub.example')->update(new KeyMsg(KeyType::Enter));
         self::assertNotNull($secondCmd, 'the reopened wizard sends its own claim');
         self::assertTrue($inFlight->isBusy(), 'the reopened claim is in flight');
 
@@ -1175,10 +1230,10 @@ final class AdminRemoteAccessScreenTest extends TestCase
         $current = $this->loaded($transport);
 
         [$earlierWaiting] = $earlier->update(new KeyMsg(KeyType::Char, 'p'));
-        [, $earlierCmd] = $this->typedHubUrl($earlierWaiting, 'hub.example')->update(new KeyMsg(KeyType::Enter));
+        [, $earlierCmd] = $this->typedHubUrl($earlierWaiting, 'https://hub.example')->update(new KeyMsg(KeyType::Enter));
 
         [$currentWaiting] = $current->update(new KeyMsg(KeyType::Char, 'p'));
-        [$currentWorking, $currentCmd] = $this->typedHubUrl($currentWaiting, 'hub.example')
+        [$currentWorking, $currentCmd] = $this->typedHubUrl($currentWaiting, 'https://hub.example')
             ->update(new KeyMsg(KeyType::Enter));
         self::assertNotNull($currentCmd, 'the current screen sends its own claim');
 
@@ -1200,7 +1255,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
         $screen = $this->loaded($transport);
 
         [$waiting] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
-        [$working, $cmd] = $this->typedHubUrl($waiting, 'hub.example')->update(new KeyMsg(KeyType::Enter));
+        [$working, $cmd] = $this->typedHubUrl($waiting, 'https://hub.example')->update(new KeyMsg(KeyType::Enter));
         [$polling, $pollCmd] = $working->update($this->runCmd($cmd));
 
         $expired = $this->runCmd($pollCmd);
@@ -1225,7 +1280,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
         $screen = $this->loaded($transport);
 
         [$waiting] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
-        [$working, $cmd] = $this->typedHubUrl($waiting, 'hub.example')->update(new KeyMsg(KeyType::Enter));
+        [$working, $cmd] = $this->typedHubUrl($waiting, 'https://hub.example')->update(new KeyMsg(KeyType::Enter));
         [$polling, $pollCmd] = $working->update($this->runCmd($cmd));
 
         $expired = $this->settleOnFakeClock($pollCmd);
@@ -1253,7 +1308,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
         $screen = $this->loaded($transport);
 
         [$waiting] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
-        [$working, $cmd] = $this->typedHubUrl($waiting, 'hub.example')->update(new KeyMsg(KeyType::Enter));
+        [$working, $cmd] = $this->typedHubUrl($waiting, 'https://hub.example')->update(new KeyMsg(KeyType::Enter));
         [$polling, $pollCmd] = $working->update($this->runCmd($cmd));
 
         $expired = $this->settleOnFakeClock($pollCmd);
@@ -1285,7 +1340,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
         $screen = $this->loaded($transport);
 
         [$waiting] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
-        [$working, $cmd] = $this->typedHubUrl($waiting, 'hub.example')->update(new KeyMsg(KeyType::Enter));
+        [$working, $cmd] = $this->typedHubUrl($waiting, 'https://hub.example')->update(new KeyMsg(KeyType::Enter));
         [$polling, $pollCmd] = $working->update($this->runCmd($cmd));
 
         $expired = $this->settleOnFakeClock($pollCmd);
@@ -1317,7 +1372,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
         $screen = $this->loaded($transport);
 
         [$waiting] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
-        [$working, $cmd] = $this->typedHubUrl($waiting, 'hub.example')->update(new KeyMsg(KeyType::Enter));
+        [$working, $cmd] = $this->typedHubUrl($waiting, 'https://hub.example')->update(new KeyMsg(KeyType::Enter));
         [$polling, $pollCmd] = $working->update($this->runCmd($cmd));
 
         $expired = $this->settleOnFakeClock($pollCmd);
@@ -1352,7 +1407,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
         $screen = $this->loaded($transport);
 
         [$waiting] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
-        [$working, $cmd] = $this->typedHubUrl($waiting, 'hub.example')->update(new KeyMsg(KeyType::Enter));
+        [$working, $cmd] = $this->typedHubUrl($waiting, 'https://hub.example')->update(new KeyMsg(KeyType::Enter));
         [$polling, $pollCmd] = $working->update($this->runCmd($cmd));
 
         $expired = $this->settleOnFakeClock($pollCmd);
@@ -1379,7 +1434,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
         $screen = $this->loaded($transport);
 
         [$waiting] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
-        [$working, $cmd] = $this->typedHubUrl($waiting, 'hub.example')->update(new KeyMsg(KeyType::Enter));
+        [$working, $cmd] = $this->typedHubUrl($waiting, 'https://hub.example')->update(new KeyMsg(KeyType::Enter));
         [$polling, $pollCmd] = $working->update($this->runCmd($cmd));
 
         $expired = $this->runCmd($pollCmd);
@@ -1427,7 +1482,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
         $screen = $screen->update($this->runCmd($screen->init()))[0];
 
         [$waiting] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
-        [$working, $cmd] = $this->typedHubUrl($waiting, 'hub.example')->update(new KeyMsg(KeyType::Enter));
+        [$working, $cmd] = $this->typedHubUrl($waiting, 'https://hub.example')->update(new KeyMsg(KeyType::Enter));
         [, $pollCmd] = $working->update($this->runCmd($cmd));
 
         $expired = $this->settleOnFakeClock($pollCmd);
@@ -1443,7 +1498,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
         $screen = $this->loaded($transport);
 
         [$waiting] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
-        [$working, $cmd] = $this->typedHubUrl($waiting, 'hub.example')->update(new KeyMsg(KeyType::Enter));
+        [$working, $cmd] = $this->typedHubUrl($waiting, 'https://hub.example')->update(new KeyMsg(KeyType::Enter));
         [$polling, $pollCmd] = $working->update($this->runCmd($cmd));
 
         $paired = $this->settleOnFakeClock($pollCmd);
