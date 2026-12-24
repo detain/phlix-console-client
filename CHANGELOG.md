@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Changed — the Photos cover-load-on-navigation test runs every CI pass instead of skipping itself away (phlix-console-client__screens::S-screens-015 [console-screens-016]) — 2026-12-24
+
+Nothing changes on screen: the Photos grid already loaded covers as you paged. What changes is that a regression in that path now reddens CI — the one test guarding it no longer excuses itself out of every run.
+
+- **Why:** [console-screens-016] `testNavigationLoadsNewlyVisibleCovers` was a bare `markTestSkipped('PosterLoader requires live cover server …')` — a vacuous pin under the repo's no-vacuous-tests law. The skip's premise was stale: the same file already runs an in-process cover server (`startCoverServer()`, used by the direct-cover and broken-cover siblings), so the "needs integration infrastructure" escape was never true of this test bed.
+- **What:** the fixture deterministically forces a cover-load demand on navigation — a pending transport (the page is fed directly, so only the key press can demand covers), 30 thumbnail-bearing `albumDto` cards against the two-row 120x40 viewport, the first window's covers landed and asserted present, then `End` pages to the bottom. The test executes every run and asserts the grid-move schedules a cover Cmd, it resolves to `GridPosterLoadedMsg`s whose indices all sit past the pre-page window, and the cursor cell ends up with its poster. Mutation-checked: stubbing the fill in `afterGridChange` reddens the navigation assertion; stubbing `loadVisibleCovers` wholesale reddens the premise pin.
+- **Also:** `CHANGELOG.md` sits outside the seat's declared Files list, following this repo's landing practice (the S-screens-014 landing likewise carried its entry).
+
 ### Changed — the "For You" screen asks the client for recommendations instead of spelling the route, and a census guard keeps every screen from spelling one (phlix-console-client__screens::S-screens-014 [console-screens-015]) — 2026-12-24
 
 Nothing changes on screen: "For You" loads the same suggestions. What changes is where the wire contract lives — the route now exists in one file that the server route manifest gate checks, instead of in a screen that it never looked at.

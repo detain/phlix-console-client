@@ -261,12 +261,53 @@ final class PhotosScreenTest extends TestCase
         // A grid taller than one screen: paging to the bottom must load the covers
         // for the cells now on screen (the thumbnails are known upfront).
         //
-        // SKIP: PosterLoader::load() makes real HTTP requests via ImageSource::fromUrlAsync()
-        // which requires the cover server to be fully operational and reachable within the
-        // React event loop. In unit test context without a live network, the async HTTP
-        // requests to the cover server fail to complete in time, causing $posterMsgs to
-        // be empty. This test requires integration test infrastructure with a real server.
-        $this->markTestSkipped('PosterLoader requires live cover server - not available in unit test context');
+        // [S-screens-015] The old markTestSkipped escape ("PosterLoader needs a live
+        // cover server") is dead: this file's in-process cover server makes the demand
+        // deterministic. Every card's thumbnail points at it, so navigation MUST
+        // schedule the fills for the newly visible cells, they MUST resolve, and the
+        // cursor cell must end up with a poster — any cover-loading regression on the
+        // navigation path reddens this pin (repo no-vacuous-tests law).
+        $port = $this->startCoverServer();
+        $thumb = "http://127.0.0.1:{$port}/cover.png";
+        $loader = new PosterLoader(Mosaic::halfBlock(), serverBaseUrl: static fn (): string => "http://127.0.0.1:{$port}");
+        $screen = $this->screenWith((new FakeTransport())->pending(), $loader);
+
+        // 30 albums against a two-row viewport: the first window (cells 0..20 at
+        // 120x40) lands covered, the last row is off screen until End pages
+        // there. The transport never answers — the page is fed directly, so the
+        // second cover demand can only come from navigation.
+        $cards = [];
+        for ($i = 0; $i < 30; $i++) {
+            $cards[$i] = $this->albumDto("a{$i}", $thumb);
+        }
+        [$loaded, $firstWindow] = $screen->update(new PhotoRangeLoadedMsg(new PhotoRange($cards, 30), 0));
+        self::assertNotNull($firstWindow, 'premise: the landing page demands covers for its visible cells');
+        foreach ($this->runBatch($firstWindow) as $poster) {
+            self::assertInstanceOf(GridPosterLoadedMsg::class, $poster);
+            [$loaded] = $loaded->update($poster);
+        }
+        [, $preWindowEnd] = $loaded->grid()->visibleRange(1);
+        self::assertLessThan(29, $preWindowEnd, 'premise: the last cell is off screen before the page');
+        self::assertTrue($loaded->grid()->item($preWindowEnd)?->hasPoster(), 'premise: the last visible cell is covered');
+
+        [$atEnd, $coverCmd] = $loaded->update(new KeyMsg(KeyType::End));
+        self::assertSame(29, $atEnd->grid()->cursorIndex());
+        self::assertNotNull($coverCmd, 'paging to the bottom demands cover loads for the newly visible cells');
+
+        $posterMsgs = array_values(array_filter(
+            $this->runBatch($coverCmd),
+            static fn (Msg $m): bool => $m instanceof GridPosterLoadedMsg,
+        ));
+        self::assertNotEmpty($posterMsgs, 'the demanded covers resolved against the cover server');
+
+        $withCovers = $atEnd;
+        foreach ($posterMsgs as $poster) {
+            self::assertInstanceOf(GridPosterLoadedMsg::class, $poster);
+            self::assertGreaterThan($preWindowEnd, $poster->index, 'navigation queues only the newly visible cells');
+            [$withCovers] = $withCovers->update($poster);
+        }
+
+        self::assertTrue($withCovers->grid()->item(29)?->hasPoster(), 'the cursor cell ends up with its cover');
     }
 
     public function testEnterOpensTheFocusedAlbum(): void
