@@ -19,7 +19,11 @@ final class Motion
 {
     private const VARIABLES = ['NO_MOTION', 'PHLIX_NO_ANIMATION'];
 
-    /** True when animation is allowed (neither opt-out variable is set). */
+    /**
+     * True when animation is allowed: each opt-out variable is unset or set to
+     * a value trimming to one of `''`, `0`, `false`, `no` or `off`
+     * (case-insensitive) — so `NO_MOTION=false` still animates.
+     */
     public static function enabled(): bool
     {
         foreach (self::VARIABLES as $name) {

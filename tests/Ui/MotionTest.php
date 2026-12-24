@@ -33,6 +33,17 @@ final class MotionTest extends TestCase
         $this->assertTrue(Motion::enabled());
     }
 
+    public function testNegationSetStillAnimates(): void
+    {
+        foreach (['', '0', 'false', 'no', 'off', 'FALSE', 'Off', ' no '] as $value) {
+            putenv('NO_MOTION=' . $value);
+            $this->assertTrue(Motion::enabled(), "NO_MOTION='{$value}' should still animate");
+        }
+        putenv('NO_MOTION');
+        putenv('PHLIX_NO_ANIMATION=off');
+        $this->assertTrue(Motion::enabled());
+    }
+
     public function testSkeletonIsStaticWhenOptedOut(): void
     {
         putenv('NO_MOTION=1');
