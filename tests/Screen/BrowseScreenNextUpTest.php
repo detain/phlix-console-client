@@ -36,7 +36,7 @@ use SugarCraft\Image\Mosaic;
  * zero behavior tests. These pin the three handler arms (empty renders no
  * rail, populated builds the "up-next" rail, failure clears a seeded rail)
  * and both fetch arms (the init batch's next-up leg emits Loaded on resolve
- * and Failed on reject, carrying the browse.load_failed_up_next sentence).
+ * and Failed on reject, carrying the browse.load_failed sentence).
  */
 final class BrowseScreenNextUpTest extends TestCase
 {
@@ -159,9 +159,9 @@ final class BrowseScreenNextUpTest extends TestCase
         ));
         self::assertCount(1, $carriers, 'the reject arm must emit the failed carrier');
         self::assertSame(
-            Lang::t('browse.load_failed_up_next'),
+            Lang::t('browse.load_failed', ['section' => Lang::t('browse.rail_up_next')]),
             $carriers[0]->reason,
-            'the failure carries the browse.load_failed_up_next sentence',
+            'the failure carries the browse.load_failed sentence for the up-next rail',
         );
 
         [$next] = $screen->update($carriers[0]);

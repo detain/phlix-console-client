@@ -26,6 +26,14 @@ use RecursiveIteratorIterator;
  * prefix handed to ExceptionSentences::composed() ('Could not load rooms')
  * carries no terminal period and is outside the family by construction.
  *
+ * [S-screens-010] added the parameterized rail template 'Could not load
+ * {section}.': the article cannot sit in the catalog there because the
+ * interpolated value is a displayed section TITLE ('Continue Watching',
+ * 'Up Next'), so a baked 'the' strands it — exactly the defect that step
+ * cured. The placeholder-headed form is the family's article-free arm:
+ * grammatical because the noun phrase carries its own determination, and
+ * uniform across the browse rail legs that share it.
+ *
  * The scan is tokenized (never grep-of-prose): every quoted literal ending
  * in 'Could not load ….' in src/ and the en.php catalog must follow the
  * template, so drift fails CI at the exact file:line that drifted.
@@ -35,7 +43,7 @@ final class LoadFailureSentenceTest extends TestCase
     /** Literal bodies in the family (period-terminated) must start so. */
     private const FAMILY = '/^Could not load (.+)\.$/u';
 
-    private const LAWFUL_PREFIXES = ['the ', 'more ', 'this '];
+    private const LAWFUL_PREFIXES = ['the ', 'more ', 'this ', '{section}'];
 
     public function testEveryLoadFailureSentenceFollowsTheTemplate(): void
     {

@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Fixed — browse rail load-failure copy no longer strands an article ("Could not load the continue watching.") (phlix-console-client__screens::S-screens-010 [console-screens-011]) — 2026-12-24
+
+When a browse rail fails to load, the toast now reads like the section it names — "Could not load Continue Watching.", "Could not load Up Next." — instead of the ungrammatical "Could not load the continue watching." family, in every shipped locale.
+
+- **Why:** [console-screens-011] `en.php` baked a definite article into three per-rail keys (`browse.load_failed_continue_watching` / `_most_watched` / `_up_next`) whose tails are rail titles, not nouns — "the continue watching" is stranded English, and the mirrors inherited the awkwardness in their own ways (de/fr/it wrapped the rail name in a "Die Liste / la liste / la lista" frame with quotes, es/pt-br picked per-rail paraphrases, ja dropped the article entirely).
+- **What:** the three keys collapse into one template `browse.load_failed` = "Could not load {section}." in en.php + all 7 mirrors; the `BrowseScreen` reject arms interpolate the rail's own displayed title (`browse.rail_continue_watching` / `browse.rail_most_watched` / `browse.rail_up_next`), so the sentence names exactly what the user sees and each locale reuses its existing rail label — de renders "{section} konnte nicht geladen werden." with no list-frame needed, ja needs no patch at all. Call sites supply article-free section names per the seat's acceptance.
+- **Also:** `browse.load_failed_libraries` and `browse.load_failed_library_contents` stay as-is — their nouns ("the libraries", "the library contents") already take the article grammatically; the seat scopes the cure to the three stranded keys. Test pins rotated to the rendered sentences (`BrowseScreenTest`, `BrowseScreenNextUpTest`). `CHANGELOG.md` sits outside the seat's declared Files list, following this repo's landing practice (sibling screens landings likewise carried it).
+
 ### Fixed — the i18n guide's guard census is current again (120 files / 255 keeps) and a test reddens when it goes stale (phlix-console-client__playback::S-playback-046 [console-playback-056]) — 2026-12-24
 
 Someone reading the i18n guide's converted-files section or its guard-keeps ledger now gets the totals the guard itself emits at this tip, and CI fails if the guard's emitted file/keep pair ever moves without the document rotating with it — the class of staleness that let the guide advertise "240 keeps / 118-file scope" against a live 120/247 is now mechanically impossible.

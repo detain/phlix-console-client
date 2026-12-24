@@ -287,7 +287,11 @@ final class BrowseScreen implements Breadcrumbed, Themed
             // [S-screens-09] non-auth rejections used to resolve to null —
             // silence. The App-level ShowToastMsg consumer now surfaces them,
             // matching the sibling failure sentences in this file.
-            static fn (\Throwable $e): Msg => self::expiredOr($e, ShowToastMsg::error(Lang::t('browse.load_failed_continue_watching'))),
+            // [S-screens-010] the sentence is one article-free template fed the
+            // displayed rail title, so no locale strands an article on it.
+            static fn (\Throwable $e): Msg => self::expiredOr($e, ShowToastMsg::error(
+                Lang::t('browse.load_failed', ['section' => Lang::t('browse.rail_continue_watching')]),
+            )),
         ));
     }
 
@@ -303,7 +307,9 @@ final class BrowseScreen implements Breadcrumbed, Themed
     {
         return Cmd::promise(fn (): \React\Promise\PromiseInterface => $this->media->api()->mostWatched(offset: $offset)->then(
             static fn (array $items): BrowseMostWatchedLoadedMsg => new BrowseMostWatchedLoadedMsg($items),
-            static fn (\Throwable $e): Msg => self::expiredOr($e, new BrowseMostWatchedFailedMsg(Lang::t('browse.load_failed_most_watched'))),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new BrowseMostWatchedFailedMsg(
+                Lang::t('browse.load_failed', ['section' => Lang::t('browse.rail_most_watched')]),
+            )),
         ));
     }
 
@@ -311,7 +317,9 @@ final class BrowseScreen implements Breadcrumbed, Themed
     {
         return Cmd::promise(fn (): \React\Promise\PromiseInterface => $this->media->api()->nextUp()->then(
             static fn (array $items): NextUpLoadedMsg => new NextUpLoadedMsg($items),
-            static fn (\Throwable $e): Msg => self::expiredOr($e, new NextUpFailedMsg(Lang::t('browse.load_failed_up_next'))),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new NextUpFailedMsg(
+                Lang::t('browse.load_failed', ['section' => Lang::t('browse.rail_up_next')]),
+            )),
         ));
     }
 

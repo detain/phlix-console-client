@@ -1560,7 +1560,7 @@ final class BrowseScreenTest extends TestCase
 
         self::assertCount(1, $toasts, 'the continue-watching rejection produces exactly one toast');
         self::assertSame(ToastType::Error, $toasts[0]->type);
-        self::assertSame('Could not load the continue watching.', $toasts[0]->message);
+        self::assertSame('Could not load Continue Watching.', $toasts[0]->message);
     }
 
     public function testLibraryMediaRejectToastsInsteadOfFallingSilent(): void
@@ -1740,7 +1740,7 @@ final class BrowseScreenTest extends TestCase
             }
         }
         self::assertInstanceOf(NextUpFailedMsg::class, $failed, 'the failing leg emits its failure carrier');
-        self::assertSame('Could not load the up next.', $failed->reason, 'the reason is the catalogue sentence, not the raw throw');
+        self::assertSame('Could not load Up Next.', $failed->reason, 'the reason is the catalogue sentence, not the raw throw');
     }
 
     public function testNextUpFailureClearsTheRailAndAnEmptyListRendersNothing(): void

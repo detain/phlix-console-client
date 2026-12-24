@@ -229,9 +229,10 @@ return [
     'browse.rail_most_watched' => 'Most Watched',
     'browse.rail_up_next' => 'Up Next',
     'browse.load_failed_libraries' => 'Could not load the libraries.',
-    'browse.load_failed_continue_watching' => 'Could not load the continue watching.',
-    'browse.load_failed_most_watched' => 'Could not load the most watched.',
-    'browse.load_failed_up_next' => 'Could not load the up next.',
+    // [S-screens-010] one article-free template for the rail load failures;
+    // call sites interpolate the displayed section name (browse.rail_* keys),
+    // so the sentence never strands an article on a non-noun label.
+    'browse.load_failed' => 'Could not load {section}.',
     'browse.load_failed_library_contents' => 'Could not load the library contents.',
     'browse.filter_all' => 'All',
     'browse.filter_watched' => 'Watched',
