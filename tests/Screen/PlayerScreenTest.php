@@ -3870,6 +3870,28 @@ final class PlayerScreenTest extends TestCase
         self::assertSame(0.0, $adopted->position(), 'the group sitting at the start IS an anchor — the getter value 0 is adopted, not mistaken for "no anchor"');
     }
 
+    public function testJoinWhilePausedAdoptsTheGroupsPausedState(): void
+    {
+        [$ready, $connection] = $this->readyInSyncPlayRoom(asHost: false);
+        self::assertTrue($ready->isPlaying(), 'the fixture auto-plays: the joiner arrives playing');
+
+        // SPEC §10.2 with the paused-state clause (finding
+        // phlix-console-playback-036): the anchor adoption consults the
+        // folded playback state, and a paused group's anchor is HELD — the
+        // arm chains pause() on top of the seek exactly like the commanded
+        // pause arm. An auto-playing joiner that only sought would run on
+        // past the position it just adopted.
+        [$adopted] = $this->adoptGroupState($ready, $connection, [
+            'host_id' => 'member_host',
+            'members' => ['member_host' => ['id' => 'member_host', 'name' => 'Host One', 'is_host' => true]],
+            'playback_position' => 30_000,
+            'playback_state' => 'paused',
+        ]);
+
+        self::assertFalse($adopted->isPlaying(), 'joining mid-pause adopts the group\'s paused state: the adopted player must not be playing');
+        self::assertSame(30.0, $adopted->position(), 'the pause lands ON the adopted anchor, verbatim — not wherever the joiner happened to be');
+    }
+
     /**
      * Seed the shared transport exactly as the readyWithSession callers do
      * (markers, continue-watching, the playback ladder, then ONE session ack

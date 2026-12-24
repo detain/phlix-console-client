@@ -3196,6 +3196,13 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
      * field with no as-of stamp and a §5 interpolation would be invented
      * precision. Later states are overlay-only (see syncPlayAnchorAdopted).
      *
+     * The adoption arm also consults the folded playback state: a group that
+     * is PAUSED holds its anchor, so joining mid-pause chains pause() on top
+     * of the seek — exactly what the pause arm of
+     * {@see self::onSyncPlayPlaybackCommand()} does for a commanded pause
+     * (finding phlix-console-playback-036, step S-playback-030). Without it
+     * an auto-playing joiner would run on past the anchor it just adopted.
+     *
      * @return array{self, ?\Closure}
      */
     private function onSyncPlayGroupState(): array
@@ -3205,7 +3212,11 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         $next->syncPlayStatus = $this->syncPlayService->getSyncStatus();
 
         if (!$this->syncPlayAnchorAdopted && $this->inner !== null && $this->syncPlayService->isInRoom()) {
-            $next->inner = $this->inner->seekToSeconds($this->syncPlayService->getPlaybackPosition() / 1000.0);
+            $adopted = $this->inner->seekToSeconds($this->syncPlayService->getPlaybackPosition() / 1000.0);
+            if ($this->syncPlayService->getPlaybackState() === 'paused') {
+                $adopted = $adopted->pause();
+            }
+            $next->inner = $adopted;
             $next->syncPlayAnchorAdopted = true;
         }
 
