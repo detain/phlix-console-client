@@ -331,8 +331,8 @@ the backlog row in the developer guide tracks it.
 
 | Command | What it does |
 | --- | --- |
-| `run [--mode=NAME] [--selftest]` | Launch the full-window app (needs a TTY). `--selftest` walks the wiring ladder headless and exits — config loaded, object graph wired (container build, boot, player factory), server reachable over HTTP, response JSON decoded. There is no renderer rung. |
-| `watch [--hub URL] [--server-id ID] [--once] [--timeout SECS]` | Consume hub-relay `play_media` deliveries, headless (see below). |
+| `run [--mode=NAME] [--selftest] [--force-color]` | Launch the full-window app (needs a TTY). `--selftest` walks the wiring ladder headless and exits — config loaded, object graph wired (container build, boot, player factory), server reachable over HTTP, response JSON decoded. There is no renderer rung. `--force-color` pins full colour and bypasses the basic-TERM start refusal; it takes no value — `--force-color=…` is a usage error (exit 2). See [Accessibility and basic terminals](#accessibility-and-basic-terminals). |
+| `watch [--hub URL] [--server-id ID] [--hub-token-stdin \| --relay-token-stdin] [--once] [--timeout SECS]` | Consume hub-relay `play_media` deliveries, headless (see below). `--hub-token-stdin` reads a hub user access token from STDIN and `--relay-token-stdin` a ready-made relay token; they are the only flag carriers for a secret (the argv forms `--hub-token` / `--relay-token` were removed — CWE-214), at most one of them may be given, and neither takes a value. |
 | `doctor [--probe]` | Print terminal, extension (gd/intl/mbstring/ffi/json/curl/pcntl), ffmpeg/ffplay/mpv PATH, colour, config and server diagnostics; `--probe` opts into the live DA1/XTWINOPS terminal query (writes escape sequences to the terminal); also names the token and poster-cache paths to remove. |
 | `poster <image> [w] [h]` | Render one image at a cell size and exit — graphics-protocol probe. |
 | `frame <video\|gif> [n] [cols] [rows]` | Decode N video frames to ANSI and exit. |
@@ -561,7 +561,7 @@ and will never press Enter for you.
 | Key | Action |
 | --- | --- |
 | `↑↓←→` | Move focus / scroll |
-| `PgUp` / `PgDn` | Page up / down a poster grid (library, search, photos, albums, detail rails, admin logs) |
+| `PgUp` / `PgDn` | Page up / down a poster grid (library, search, photos, albums, books, detail rails, admin logs) |
 | `Home` / `End` | Jump to the first / last item in a grid |
 | `Enter` | Open selected item |
 | `Esc` | Go back / dismiss |
@@ -711,7 +711,7 @@ screens add their own back aliases:
 | Plugin Updates | `a` toggle auto-update, `c` set channel (then `s` stable / `d` dev), `u` arms the apply — type the word `update` and press `Enter`, `Esc` cancels |
 | Auth Providers | `e` toggle, `r` refresh |
 | Backup | `c` create, `x` delete (wants `y`), `R` restore (wants `y`), `s` upload to S3, `e` schedule, `r` refresh; the label field takes `Enter` to create, the schedule form `Enter` to save |
-| Logs | `Tab` focus, `↑`/`↓`/`PgUp`/`PgDn` move, `Enter` open an entry, `r` refresh |
+| Logs | `Tab` focus, `↑`/`↓`/`PgUp`/`PgDn` move, `Enter` open an entry, `r` refresh, `f` follow (a repeating refresh that pins the viewport to the newest row; the first `Esc` while following stops following instead of leaving), `q`/`Esc` back |
 | Metrics | `r` refresh |
 | Dlna | `s` start / `t` stop (the hint shows whichever fits the server's state), `r` refresh |
 | Remote Access | `↑`/`↓` switch panel, `r` refresh; per panel — Hub: `p` pair or `u` unenroll; Subdomain: `c` claim or `x` release; Relay: `e` enable, `d` disable, `p` ping; Port-forward: `e` enable, `d` disable, `c` open the candidates overlay (`↑`/`↓` scroll, `r` refresh, `c`/`Esc` close) — every action arms and wants `y`, `n` cancels |
