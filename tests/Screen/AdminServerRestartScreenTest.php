@@ -152,25 +152,44 @@ final class AdminServerRestartScreenTest extends TestCase
     }
 
     /**
-     * Source-level pin against regrowth of the bug class: restartCmd() must
-     * keep its Cmd::promise wrapper and must not return a bare
-     * PromiseInterface closure again.
+     * console-admin-039: the shape promise the old source-text scan grepped
+     * for — restartCmd() riding its Cmd::promise wrapper — is pinned
+     * behaviorally instead. The wrapper's observable contract is deferral:
+     * confirming only arms the effect, and dispatching the Cmd yields an
+     * AsyncCmd (a Msg, never a bare promise — the phlix-console-admin-001
+     * crash class) while arming exactly one request.
      */
-    public function testRestartCmdStaysWrappedInCmdPromiseAtTheSourceLevel(): void
+    public function testTheAcceptedRestartRidesTheCmdRailDeferredUntilDispatched(): void
     {
-        $source = (string) file_get_contents(dirname(__DIR__, 2) . '/src/Screen/AdminServerRestartScreen.php');
+        $transport = (new FakeTransport())->json(200, ['success' => true, 'message' => 'Restart signal sent']);
 
-        $start = strpos($source, 'private function restartCmd');
-        self::assertIsInt($start, 'restartCmd() must exist');
-        $end = strpos($source, 'public function update', $start);
-        self::assertIsInt($end);
-        $body = substr($source, $start, $end - $start);
+        [, $cmd] = $this->confirm($this->screen($transport), 'restart');
 
-        self::assertStringContainsString('Cmd::promise(', $body, 'the restart Cmd must ride the AsyncCmd rail');
-        self::assertSame(
-            0,
-            preg_match('/return\s+function\s*\(\s*\)\s*:\s*[^\n{]*PromiseInterface/', $body),
-            'a closure returning a bare PromiseInterface is the phlix-console-admin-001 crash class',
-        );
+        self::assertSame(0, $transport->requestCount(), 'confirming must only arm the effect; the request fires when the Program dispatches the Cmd');
+
+        $async = $cmd();
+
+        self::assertInstanceOf(AsyncCmd::class, $async, 'dispatching the accepted restart must yield an AsyncCmd — the Cmd::promise wrapper, not a bare promise');
+        self::assertSame(1, $transport->requestCount(), 'dispatching the Cmd must arm exactly one restart request');
+    }
+
+    /**
+     * console-admin-039: the reject arm the source scan read off the code
+     * (the promise resolves to a Msg rather than rejecting the AsyncCmd) is
+     * pinned at the render instead — a refused restart reaches the screen as
+     * a dispatchable Msg whose copy the operator can read and retry.
+     */
+    public function testTheRefusedRestartRendersOperatorCopyAndTheRetryHint(): void
+    {
+        $transport = (new FakeTransport())->json(500, ['success' => false, 'error' => 'restart_failed', 'message' => 'Restart failed']);
+
+        [$screen, $cmd] = $this->confirm($this->screen($transport), 'restart');
+        [$failed] = $screen->update($this->settle($cmd()->promise));
+
+        self::assertInstanceOf(AdminServerRestartScreen::class, $failed);
+        $view = Ansi::strip($failed->view());
+
+        self::assertStringContainsString('Server restart failed.', $view, 'the failure arm must render the catalog copy');
+        self::assertStringContainsString('Press r to retry.', $view, 'the failure arm must offer the retry path');
     }
 }
