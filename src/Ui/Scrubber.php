@@ -21,6 +21,15 @@ use SugarCraft\Style\Style;
  * playback position, and chapter boundaries are overlaid as `│` ticks so they
  * read on any terminal (the glyphs carry the meaning, not colour). Progress is
  * glyph-based (`█` vs `░`) so it survives a monochrome / NO_COLOR terminal.
+ *
+ * NARROW-WIDTH DEGRADATION (console-shell-028): the full layout needs
+ * `W(pos) + W(dur) + 5` cells — both clocks, the brackets, the spaces, and at
+ * least one bar cell (21 cells once either clock crosses ten hours). Below
+ * that the scrubber degrades explicitly to **bars-only mode**: the clocks are
+ * dropped entirely and the bar fills every available cell, so the line never
+ * exceeds the width. Bars-only was chosen over compacted MM:SS clocks because
+ * a compacted clock would mis-report any time past an hour; the bar is the
+ * one element whose meaning survives truncation of the decoration.
  */
 final class Scrubber
 {
@@ -44,7 +53,7 @@ final class Scrubber
      */
     public static function of(float $position, float $duration, int $width, array $chapters = []): self
     {
-        return new self(max(0.0, $position), max(0.0, $duration), max(8, $width), $chapters);
+        return new self(max(0.0, $position), max(0.0, $duration), max(1, $width), $chapters);
     }
 
     public function render(): string
@@ -53,26 +62,37 @@ final class Scrubber
         $dur = $this->duration > 0.0 ? self::clock($this->duration) : '--:--';
 
         // Bar fills the width minus the two clocks, two surrounding spaces, and
-        // the two brackets.
-        $barWidth = max(1, $this->width - Width::of($pos) - Width::of($dur) - 4);
+        // the two brackets. The old max(1) floor papered over a fit failure:
+        // when the clocks plus decoration already spend the box, forcing one
+        // bar cell makes the line WIDER than the caller's width (console-shell-028).
+        // Check the fit instead, and degrade explicitly to bars-only mode — the
+        // clocks are dropped and the bar takes every cell (see the class note).
+        $barWidth = $this->width - Width::of($pos) - Width::of($dur) - 4;
+        if ($barWidth < 1) {
+            return $this->renderBar($this->width);
+        }
 
+        return sprintf('%s [%s] %s', $pos, $this->renderBar($barWidth), $dur);
+    }
+
+    /** The bar alone, filling exactly $cells (>= 1), with chapter ticks overlaid. */
+    private function renderBar(int $cells): string
+    {
         $fraction = $this->duration > 0.0 ? max(0.0, min(1.0, $this->position / $this->duration)) : 0.0;
-        $filled = (int) round($fraction * $barWidth);
+        $filled = (int) round($fraction * $cells);
 
-        $cells = [];
-        for ($i = 0; $i < $barWidth; $i++) {
-            $cells[$i] = $i < $filled ? self::FILLED : self::EMPTY;
+        $bar = [];
+        for ($i = 0; $i < $cells; $i++) {
+            $bar[$i] = $i < $filled ? self::FILLED : self::EMPTY;
         }
         foreach ($this->chapters as $chapter) {
-            $idx = $this->chapterCell($chapter, $barWidth);
+            $idx = $this->chapterCell($chapter, $cells);
             if ($idx !== null) {
-                $cells[$idx] = self::TICK;
+                $bar[$idx] = self::TICK;
             }
         }
 
-        $bar = Style::new()->bold()->render(implode('', $cells));
-
-        return sprintf('%s [%s] %s', $pos, $bar, $dur);
+        return Style::new()->bold()->render(implode('', $bar));
     }
 
     /** The bar cell a chapter boundary maps to, or null if at/outside the ends. */
