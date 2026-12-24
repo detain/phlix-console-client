@@ -103,7 +103,14 @@ The commands below are verified against the live rolling release; swap
 # Download the rolling master-build PHAR (tag path — not releases/latest)
 curl -fsSL https://github.com/detain/phlix-console-client/releases/download/latest/phlix.phar -o phlix.phar
 
-# Make it executable
+# Fetch the checksums file (the asset is named SHA256SUMS, no .txt)
+curl -fsSL https://github.com/detain/phlix-console-client/releases/download/latest/SHA256SUMS -o SHA256SUMS
+
+# Verify BEFORE installing — run it in the directory the download landed in
+# (Linux; on macOS use `shasum -a 256 -c SHA256SUMS`)
+sha256sum -c SHA256SUMS
+
+# Only once that passes: make it executable
 chmod +x phlix.phar
 
 # Run it (first run prompts for server URL)
@@ -114,15 +121,10 @@ sudo mv phlix.phar /usr/local/bin/phlix
 phlix run
 ```
 
-**Verify the download** (recommended):
-
-```sh
-# Fetch the checksums file (the asset is named SHA256SUMS, no .txt)
-curl -fsSL https://github.com/detain/phlix-console-client/releases/download/latest/SHA256SUMS -o SHA256SUMS
-
-# Verify (Linux; on macOS use `shasum -a 256 -c SHA256SUMS`)
-sha256sum -c SHA256SUMS
-```
+Verification is ordered, not optional: `sha256sum -c SHA256SUMS` checks the files
+named in `SHA256SUMS` **in the current directory**, so running it after `chmod`
+/ `sudo mv` verifies a file that is no longer where it was downloaded (it fails
+with "No such file") while the unverified PHAR is already installed.
 
 **PHAR requirements:**
 
@@ -308,6 +310,13 @@ an account on that server yet, press `s` at the sign-in prompt to open the
 **Register** form and sign up in place (username, email, password — sent to
 `POST /api/v1/auth/register`); a server that requires approval reports your
 account as pending, and one with signups disabled says so.
+
+**First sign-up on a brand-new server wins the admin election:** the server's
+first registered account becomes an active admin automatically, whatever its
+signup mode is, and every later self-service sign-up then waits for that
+admin's approval (the shipped default). So when you set up a fresh server,
+register from here first — see step 2 of the server quickstart,
+[Create the admin account](https://github.com/detain/phlix-server/blob/master/docs/user/quickstart.md#2-create-the-admin-account).
 
 **Connect by code — web/TV only today.** Other Phlix surfaces offer a
 quick-connect pairing flow for keyboardless sign-in: the unsigned-in device

@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Fixed — the PHAR install snippet now verifies the download before it installs, and the setup docs say who becomes the first admin (S-cononce-034 [console-once-045, console-once-046]) — 2026-12-24
+
+Anyone following the install steps literally now verifies the checksum while the file is still where it was downloaded — and a fresh server's very first sign-up is documented as the one that becomes admin.
+
+- **Why:** the README's install block ran `chmod +x` and `sudo mv phlix.phar /usr/local/bin/phlix` first and put "**Verify the download** (recommended)" *after* them, so a reader who followed it in order ran `sha256sum -c SHA256SUMS` against a file that had already moved out of the download directory — it fails with "No such file", and the unverified PHAR was already on PATH. Separately, the server's first-admin election (`AuthManager::claimFirstAdminElection()`, phlix-server `src/Auth/AuthManager.php:644`) decides the console's first sign-in experience — the first registered account becomes an active admin regardless of signup mode, and every later self-service sign-up waits for approval — yet no grep of README.md or docs/clients/console.md returned a single mention of it.
+- **What:** in README.md and docs/clients/console.md the `SHA256SUMS` fetch and `sha256sum -c` now sit inside the single install snippet, between the two `curl` lines and `chmod`, with a "Only once that passes" gate on the install moves and a sentence naming why the order is load-bearing (the check reads the current directory). The setup prose in both files gains one first-admin-election paragraph pointing at step 2 of the server quickstart.
+- **Also:** the README's new pointer is the third site carrying the canonical `https://github.com/detain/phlix-server` URL, so `tests/Docs/WhatIsPhlixDocsTest::testTheServerUrlIsCarriedAtExactlyTheTwoPinnedSites` was rotated to three (renamed `...ThreePinnedSites`, message updated to name the new site) — the census's own instruction to "add new sites deliberately and rotate". `tests/Docs/ManualLinkingDocsTest.php` (which resolves every relative link and heading anchor in both pages) stays green untouched; the new links are absolute `https://` GitHub URLs, outside that test's relative-link scope. No source, fixture or lock file touched.
+
 ### Changed — the README's extension claims now say what composer actually enforces, and the PHAR boot story is corrected (S-cononce-020 [console-once-021]) — 2026-12-24
 
 Anyone reading the install docs now gets the true story: five extensions are hard-required by this package itself, `ext-ffi` is enforced transitively through sugar-pty, and a PHAR on a PHP without `ext-ffi` boots and keeps running on `stty`-backed terminal control — it does not "die at boot".

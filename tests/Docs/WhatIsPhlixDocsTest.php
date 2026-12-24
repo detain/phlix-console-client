@@ -14,7 +14,7 @@
  * server-project coordinates, and the server URL is an exact-match constant —
  * a rewording that drops the definition, the self-host statement, or the link
  * reddens this suite with a message naming both surfaces. If the server repo
- * ever moves, rotate SERVER_REPO_URL and both README sites together (same law
+ * ever moves, rotate SERVER_REPO_URL and all three README sites together (same law
  * as the extension census in RuntimeRequirementsDocsTest).
  */
 
@@ -112,16 +112,17 @@ final class WhatIsPhlixDocsTest extends TestCase
         );
     }
 
-    public function testTheServerUrlIsCarriedAtExactlyTheTwoPinnedSites(): void
+    public function testTheServerUrlIsCarriedAtExactlyTheThreePinnedSites(): void
     {
         $count = substr_count(self::read('README.md'), self::SERVER_REPO_URL);
 
         self::assertSame(
-            2,
+            3,
             $count,
             'README.md names ' . self::SERVER_REPO_URL . ' ' . $count
-            . ' times; the pin expects exactly the opening-block link and the '
-            . 'Requirements bullet. Add new sites deliberately and rotate this census.'
+            . ' times; the pin expects exactly the opening-block link, the '
+            . 'Requirements bullet and the first-admin pointer in "## Run it". '
+            . 'Add new sites deliberately and rotate this census.'
         );
     }
 
