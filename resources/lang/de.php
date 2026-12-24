@@ -1141,6 +1141,7 @@ return [
     'download.stream_error' => 'Download-Stream-Fehler: {message}',
     'download.interrupted' => 'Download unterbrochen: Die Verbindung wurde geschlossen, bevor die Datei fertig war.',
     'download.request_failed' => 'Download-Anfrage fehlgeschlagen: {message}',
+    'download.aborted' => 'Download abgebrochen: {message}',
     // ---- Album screen (S-screens-23d, finding screens-003) ------------------------------------------------------------------
     'album.hint' => '↑↓  auswählen      ↵  abspielen      Space  pausieren · n/p  weiter/zurück      q/Esc  zurück',
     'album.col_title' => 'Titel',

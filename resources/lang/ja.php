@@ -1141,6 +1141,7 @@ return [
     'download.stream_error' => 'ダウンロードストリームのエラー：{message}',
     'download.interrupted' => 'ダウンロードが中断されました：ファイルが完了する前に接続が閉じられました。',
     'download.request_failed' => 'ダウンロードのリクエストに失敗しました：{message}',
+    'download.aborted' => 'ダウンロードが中止されました：{message}',
     // ---- Album screen (S-screens-23d, finding screens-003) ------------------------------------------------------------------
     'album.hint' => '↑↓  選択      ↵  再生      space  一時停止 · n/p  次/前      q/Esc  戻る',
     'album.col_title' => 'タイトル',

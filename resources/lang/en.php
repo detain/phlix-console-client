@@ -1141,6 +1141,7 @@ return [
     'download.stream_error' => 'Download stream error: {message}',
     'download.interrupted' => 'Download interrupted: the connection closed before the file finished.',
     'download.request_failed' => 'Download request failed: {message}',
+    'download.aborted' => 'Download aborted: {message}',
     // ---- Album screen (S-screens-23d, finding screens-003) ------------------------------------------------------------------
     'album.hint' => '↑↓  select      ↵  play      space  pause · n/p  next/prev      q/Esc  back',
     'album.col_title' => 'Title',

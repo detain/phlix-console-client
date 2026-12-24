@@ -9,6 +9,8 @@ use Phlix\Console\Download\DownloadResult;
 use Phlix\Console\Download\DownloadService;
 use Phlix\Console\Tests\Api\FakeClockLoop;
 use PHPUnit\Framework\TestCase;
+use React\EventLoop\LoopInterface;
+use React\EventLoop\TimerInterface;
 use React\Http\Browser;
 use React\Promise\PromiseInterface;
 use React\Stream\ThroughStream;
@@ -426,6 +428,73 @@ final class DownloadServiceFailClosedTest extends TestCase
         self::assertFalse($body->isReadable(), 'nowhere to write: the body is closed');
     }
 
+    /**
+     * [console-playback-010] The result of the top-level then() is discarded —
+     * the caller holds the Deferred's promise — so a synchronous throw out of
+     * that handler settled NOTHING: the derived promise was rejected unheld,
+     * the Deferred stayed pending and the caller hung forever. getHeaderLine()
+     * is the earliest throw-capable site and sits above the fail-closed funnel,
+     * which is exactly why the funnel had to be hoisted over the body.
+     */
+    public function testAResponseThatThrowsOnItsFirstReadSettlesTheDownloadRejected(): void
+    {
+        $body = new ThroughStream();
+        $response = new class ($body) {
+            public function __construct(
+                private readonly ThroughStream $body,
+            ) {
+            }
+
+            public function getStatusCode(): int
+            {
+                return 200;
+            }
+
+            public function getHeaderLine(string $name): string
+            {
+                throw new \RuntimeException('malformed header block');
+            }
+
+            public function getBody(): ThroughStream
+            {
+                return $this->body;
+            }
+        };
+        $service = new DownloadService(
+            browser: $this->stubBrowser(resolve($response)),
+            loop: new FakeClockLoop(),
+        );
+        [$resolved, $rejected] = $this->start($service);
+
+        self::assertCount(0, $resolved, 'a response that cannot be read never resolves');
+        $this->assertSingleRejection($rejected, 'Download aborted');
+        self::assertSame([], $this->scratchFiles(), 'nothing was minted, so nothing is left behind');
+    }
+
+    /**
+     * [console-playback-010] The other half of the stranding: a throw AFTER the
+     * tmp file has been minted orphaned a '.tmp.<hex>' fragment on disk on top
+     * of hanging the caller. The loop's addTimer() is the site the finding
+     * names, and it runs last — handle open, tmp on disk, every listener
+     * armed — so this arm convicts the funnel's whole release list, including
+     * that the body's own 'close' listener (fired by the funnel's close()) must
+     * not settle the download a second time.
+     */
+    public function testAThrowingTimerArmingUnlinksTheTmpAndSettlesExactlyOnce(): void
+    {
+        $body = new ThroughStream();
+        $service = new DownloadService(
+            browser: $this->stubBrowser(resolve($this->response(['Content-Type' => 'video/mp4'], $body))),
+            loop: new ThrowingTimerLoop(),
+        );
+        [$resolved, $rejected] = $this->start($service);
+
+        self::assertCount(0, $resolved, 'a handler that died arming its timer never resolves');
+        $this->assertSingleRejection($rejected, 'Download aborted');
+        self::assertSame([], $this->scratchFiles(), 'the minted tmp file is unlinked');
+        self::assertFalse($body->isReadable(), 'the abandoned body is closed');
+    }
+
     /** Create this suite's scratch download directory (download() does it otherwise). */
     private function makeScratchDir(): void
     {
@@ -585,6 +654,76 @@ final class DownloadServiceFailClosedTest extends TestCase
             $source,
             'App::boot() must sweep crash fragments on every launch [phlix-console-playback-025]',
         );
+    }
+}
+
+/**
+ * Loop double whose timer arming throws — the [console-playback-010] arm the
+ * download body runs LAST, after the tmp file has been minted. Every other
+ * LoopInterface member is the same out-of-scope LogicException FakeClockLoop
+ * uses; only addTimer() carries the fault this test plants.
+ */
+final class ThrowingTimerLoop implements LoopInterface
+{
+    public function addTimer($interval, $callback): TimerInterface
+    {
+        throw new \RuntimeException('event loop cannot arm a timer');
+    }
+
+    public function addPeriodicTimer($interval, $callback): TimerInterface
+    {
+        throw new \LogicException('ThrowingTimerLoop: periodic timers are outside unit-test scope.');
+    }
+
+    public function cancelTimer(TimerInterface $timer): void
+    {
+        // Never reached: arming threw. Kept as a no-op so the funnel's release
+        // leg cannot fault on a timer it never got back.
+    }
+
+    public function futureTick($listener)
+    {
+        throw new \LogicException('ThrowingTimerLoop: tick queueing is outside unit-test scope.');
+    }
+
+    public function addReadStream($stream, $listener)
+    {
+        throw new \LogicException('ThrowingTimerLoop: stream scheduling is outside unit-test scope.');
+    }
+
+    public function addWriteStream($stream, $listener)
+    {
+        throw new \LogicException('ThrowingTimerLoop: stream scheduling is outside unit-test scope.');
+    }
+
+    public function removeReadStream($stream)
+    {
+        throw new \LogicException('ThrowingTimerLoop: stream scheduling is outside unit-test scope.');
+    }
+
+    public function removeWriteStream($stream)
+    {
+        throw new \LogicException('ThrowingTimerLoop: stream scheduling is outside unit-test scope.');
+    }
+
+    public function addSignal($signal, $listener)
+    {
+        throw new \LogicException('ThrowingTimerLoop: signal handling is outside unit-test scope.');
+    }
+
+    public function removeSignal($signal, $listener)
+    {
+        throw new \LogicException('ThrowingTimerLoop: signal handling is outside unit-test scope.');
+    }
+
+    public function run()
+    {
+        throw new \LogicException('ThrowingTimerLoop: the test drives nothing; run() must not be reached.');
+    }
+
+    public function stop()
+    {
+        throw new \LogicException('ThrowingTimerLoop: the test drives nothing; stop() must not be reached.');
     }
 }
 

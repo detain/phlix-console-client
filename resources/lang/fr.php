@@ -1141,6 +1141,7 @@ return [
     'download.stream_error' => 'Erreur de flux du téléchargement : {message}',
     'download.interrupted' => 'Téléchargement interrompu : la connexion s\'est fermée avant la fin du fichier.',
     'download.request_failed' => 'Échec de la requête de téléchargement : {message}',
+    'download.aborted' => 'Téléchargement interrompu : {message}',
     // ---- Album screen (S-screens-23d, finding screens-003) ------------------------------------------------------------------
     'album.hint' => '↑↓  sélectionner      ↵  lire      espace  pause · n/p  suivant/précédent      q/Esc  retour',
     'album.col_title' => 'Titre',

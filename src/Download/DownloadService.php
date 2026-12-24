@@ -18,6 +18,8 @@ use React\EventLoop\TimerInterface;
 use React\Http\Browser;
 use React\Promise\PromiseInterface;
 use React\Promise\Deferred;
+use React\Stream\ReadableStreamInterface;
+use Psr\Http\Message\StreamInterface;
 
 use function React\Promise\reject;
 
@@ -28,7 +30,10 @@ use function React\Promise\reject;
  * Fails closed [CON-9]: a failed or short write, a body that ends off its
  * declared Content-Length, a stream that errors, closes early or stalls past
  * the idle timeout all reject the download and unlink the partial file — only
- * a complete, fully written body is renamed into place.
+ * a complete, fully written body is renamed into place. A synchronous throw
+ * out of the response handler is a failure leg too [console-playback-010]:
+ * the handler runs inside a try/catch that routes to the same funnel, so the
+ * caller's promise always settles and no '.tmp.<hex>' survives the throw.
  *
  * Publishes never clobber [phlix-console-playback-024]: the destination is
  * reserved as the first free version of the name (an already-downloaded file
@@ -312,87 +317,42 @@ final class DownloadService
         $this->fetch($signedUrl, 0)
             ->then(
                 function ($response) use ($filepath, $deferred, $onProgress): void {
-                    // Get content length if available. A declared length is a
-                    // promise the body must keep [CON-9]: $declared records
-                    // whether one was made at all (0 is a valid declaration).
-                    $totalBytes = 0;
-                    $declared = false;
-                    $contentLength = $response->getHeaderLine('Content-Length');
-                    if (is_numeric($contentLength)) {
-                        $totalBytes = (int) $contentLength;
-                        $declared = true;
-                    }
-
-                    // Declared-size guard [review console__secaudit m5, M-CONSOLE-54]:
-                    // a server that announces more than the ceiling is refused
-                    // before it opens a single file — no head start on the disk.
-                    if ($totalBytes > $this->maxBytes) {
-                        $deferred->reject(new DownloadException(
-                            Lang::t('download.declared_too_large', ['declared' => $totalBytes, 'limit' => $this->maxBytes]),
-                            0,
-                        ));
-                        // Stop the refused body streaming in behind the reject.
-                        $response->getBody()->close();
-                        return;
-                    }
-
-                    // Adjust filepath for content type if needed
-                    $contentType = $response->getHeaderLine('Content-Type');
-                    $finalFilepath = $this->ensureExtension($filepath, $contentType);
-                    $finalTmpFilepath = $finalFilepath . '.tmp.' . bin2hex(random_bytes(8));
-
-                    // The body from requestStreaming is a ReadableStreamInterface
-                    $body = $response->getBody();
-
-                    if (!method_exists($body, 'on')) {
-                        // Not a React stream: refused before a file is opened.
-                        $deferred->reject(new DownloadException(
-                            Lang::t('download.not_streamable'),
-                            0,
-                        ));
-                        // Stop the refused body behind the reject like every
-                        // other early-exit arm [phlix-console-playback-052]:
-                        // a PSR-7 body is a StreamInterface, and close() is
-                        // part of that contract even when it is not React.
-                        $body->close();
-                        return;
-                    }
-
-                    $handle = @fopen($finalTmpFilepath, 'wb');
-
-                    if ($handle === false) {
-                        $deferred->reject(new DownloadException(
-                            Lang::t('download.tmp_open_failed', ['file' => $finalTmpFilepath]),
-                            0,
-                        ));
-                        // Nowhere to write: stop pulling the body too.
-                        $body->close();
-                        return;
-                    }
-
-                    // Downloads are written private regardless of the process
-                    // umask — 0600 (advisory on NTFS; see the PRIVATE modes
-                    // note [phlix-console-playback-074]). (chmod-by-path, not
-                    // fchmod: this estate's PHP build has no fchmod — measured
-                    // function_exists false.)
-                    @chmod($finalTmpFilepath, self::PRIVATE_FILE_MODE);
-
-                    $maxBytes = $this->maxBytes;
-                    $idleTimeout = $this->idleTimeout;
-                    $loop = $this->loop ?? Loop::get();
-                    $nowFn = $this->now;
-                    $receivedBytes = 0;
+                    // Derived-promise custody [console-playback-010]: the result
+                    // of this then() is discarded on purpose — the caller holds
+                    // the Deferred's promise — so a synchronous throw anywhere
+                    // below used to land in an unobserved rejection: nothing
+                    // settled, the caller hung forever, and the '.tmp.<hex>'
+                    // this body had already minted was orphaned. The
+                    // throw-capable sites are ordinary (getHeaderLine() on a
+                    // malformed message, ensureExtension(), random_bytes() if
+                    // the CSPRNG fails, Loop::get()/addTimer() if no loop can
+                    // be built), so the settle state and the fail-closed funnel
+                    // are declared BEFORE the body — a funnel defined mid-body
+                    // cannot catch what throws above it — and the body runs
+                    // inside a try/catch routing every escape through it, the
+                    // TrickplayCache CON-S38 shape: settle rejected, never
+                    // strand. Every resource the funnel releases is optional,
+                    // because a throw can precede all of them.
                     $settled = false;
-                    $deadline = $nowFn() + $idleTimeout;
+                    /** @var resource|false $handle */
+                    $handle = false;
+                    /** @var StreamInterface|ReadableStreamInterface|null $body */
+                    $body = null;
+                    /** @var LoopInterface|null $loop */
+                    $loop = null;
                     /** @var TimerInterface|null $idleTimer */
                     $idleTimer = null;
+                    /** @var string|null $finalTmpFilepath */
+                    $finalTmpFilepath = null;
 
                     // Fail-closed settle [CON-9]: every failure leg — cap
                     // breach, failed or short write, size mismatch, stream
-                    // error, dead stream, stall — funnels through here, so the
-                    // download settles exactly once, the tmp file is always
-                    // unlinked, and the body is closed so no further byte is
-                    // pulled off the wire.
+                    // error, dead stream, stall, and since
+                    // [console-playback-010] a synchronous throw out of the
+                    // body itself — funnels through here, so the download
+                    // settles exactly once, the tmp file is always unlinked,
+                    // and the body is closed so no further byte is pulled off
+                    // the wire.
                     $fail = static function (
                         string $message,
                         ?\Throwable $previous = null,
@@ -400,188 +360,288 @@ final class DownloadService
                         &$settled,
                         &$handle,
                         &$idleTimer,
-                        $loop,
-                        $body,
-                        $finalTmpFilepath,
+                        &$loop,
+                        &$body,
+                        &$finalTmpFilepath,
                         $deferred,
                     ): void {
                         if ($settled) {
                             return;
                         }
                         $settled = true;
-                        if ($idleTimer !== null) {
+                        if ($idleTimer !== null && $loop !== null) {
                             $loop->cancelTimer($idleTimer);
                             $idleTimer = null;
                         }
                         if (is_resource($handle)) {
                             @fclose($handle);
                         }
-                        @unlink($finalTmpFilepath);
+                        if ($finalTmpFilepath !== null) {
+                            @unlink($finalTmpFilepath);
+                        }
+                        // Rejected BEFORE the body is touched: even a throwing
+                        // close() cannot re-strand the caller.
                         $deferred->reject(new DownloadException($message, 0, $previous));
-                        $body->close();
+                        if ($body !== null) {
+                            $body->close();
+                        }
                     };
 
-                    // Streaming (idle) timeout [CON-9, phlix-console-playback-066]:
-                    // the Browser's own timeout stops at the response headers, so
-                    // a server that goes silent mid-body would otherwise hold the
-                    // Deferred open forever. One one-shot deadline tick is armed
-                    // and simply rescheduled from its own callback; every chunk
-                    // only refreshes $deadline — no per-chunk cancel+add churn.
-                    $idleTick = static function () use (
-                        &$idleTick,
-                        &$idleTimer,
-                        &$settled,
-                        &$deadline,
-                        $loop,
-                        $idleTimeout,
-                        $nowFn,
-                        $fail,
-                    ): void {
-                        if ($settled) {
-                            $idleTimer = null;
-                            return;
+                    try {
+                        // Get content length if available. A declared length is a
+                        // promise the body must keep [CON-9]: $declared records
+                        // whether one was made at all (0 is a valid declaration).
+                        $totalBytes = 0;
+                        $declared = false;
+                        $contentLength = $response->getHeaderLine('Content-Length');
+                        if (is_numeric($contentLength)) {
+                            $totalBytes = (int) $contentLength;
+                            $declared = true;
                         }
-                        // The deadline is the last moment new bytes may land;
-                        // an early fire (activity refreshed it since arming)
-                        // simply re-arms the remaining budget.
-                        $remaining = $deadline - $nowFn();
-                        if ($remaining <= 0.0) {
-                            $idleTimer = null;
-                            $fail(Lang::t('download.stalled', ['seconds' => $idleTimeout]));
-                            return;
-                        }
-                        $idleTimer = $loop->addTimer($remaining, $idleTick);
-                    };
 
-                    $body->on('data', static function ($chunk) use (
-                        &$handle,
-                        &$receivedBytes,
-                        &$settled,
-                        &$deadline,
-                        $maxBytes,
-                        $fail,
-                        $nowFn,
-                        $idleTimeout,
-                        $onProgress,
-                        $totalBytes,
-                        $declared,
-                    ): void {
-                        if ($settled) {
-                            return; // Already settled: discard.
-                        }
-                        $chunk = (string) $chunk;
-                        $length = strlen($chunk);
-                        // Streamed-size guard: checked BEFORE the write,
-                        // so an absent or lying Content-Length cannot smuggle
-                        // an unbounded body and the disk never holds a byte
-                        // past the ceiling.
-                        if ($receivedBytes + $length > $maxBytes) {
-                            $fail(Lang::t('download.past_limit', ['limit' => $maxBytes]));
+                        // Declared-size guard [review console__secaudit m5, M-CONSOLE-54]:
+                        // a server that announces more than the ceiling is refused
+                        // before it opens a single file — no head start on the disk.
+                        if ($totalBytes > $this->maxBytes) {
+                            $deferred->reject(new DownloadException(
+                                Lang::t('download.declared_too_large', ['declared' => $totalBytes, 'limit' => $this->maxBytes]),
+                                0,
+                            ));
+                            // Stop the refused body streaming in behind the reject.
+                            $response->getBody()->close();
                             return;
                         }
-                        // Write guard [CON-9]: a failed (false) or short write —
-                        // disk full, quota, I/O error — is a failed download,
-                        // never a silently truncated file that later resolves.
-                        $written = @fwrite($handle, $chunk);
-                        if ($written === false || $written !== $length) {
-                            $fail(Lang::t('download.write_failed'));
+
+                        // Adjust filepath for content type if needed
+                        $contentType = $response->getHeaderLine('Content-Type');
+                        $finalFilepath = $this->ensureExtension($filepath, $contentType);
+                        $finalTmpFilepath = $finalFilepath . '.tmp.' . bin2hex(random_bytes(8));
+
+                        // The body from requestStreaming is a ReadableStreamInterface
+                        $body = $response->getBody();
+
+                        if (!method_exists($body, 'on')) {
+                            // Not a React stream: refused before a file is opened.
+                            $deferred->reject(new DownloadException(
+                                Lang::t('download.not_streamable'),
+                                0,
+                            ));
+                            // Stop the refused body behind the reject like every
+                            // other early-exit arm [phlix-console-playback-052]:
+                            // a PSR-7 body is a StreamInterface, and close() is
+                            // part of that contract even when it is not React.
+                            $body->close();
                             return;
                         }
-                        $receivedBytes += $written;
-                        // One deadline refresh, not a timer operation: the
-                        // armed tick reads this on its next fire.
+
+                        // Past that gate the body IS a React readable stream —
+                        // the duck-type check keeps working on doubles, this
+                        // alias only gives the static analyser the interface
+                        // the listener registrations below need.
+                        /** @var ReadableStreamInterface $stream */
+                        $stream = $body;
+
+                        $handle = @fopen($finalTmpFilepath, 'wb');
+
+                        if ($handle === false) {
+                            $deferred->reject(new DownloadException(
+                                Lang::t('download.tmp_open_failed', ['file' => $finalTmpFilepath]),
+                                0,
+                            ));
+                            // Nowhere to write: stop pulling the body too.
+                            $body->close();
+                            return;
+                        }
+
+                        // Downloads are written private regardless of the process
+                        // umask — 0600 (advisory on NTFS; see the PRIVATE modes
+                        // note [phlix-console-playback-074]). (chmod-by-path, not
+                        // fchmod: this estate's PHP build has no fchmod — measured
+                        // function_exists false.)
+                        @chmod($finalTmpFilepath, self::PRIVATE_FILE_MODE);
+
+                        $maxBytes = $this->maxBytes;
+                        $idleTimeout = $this->idleTimeout;
+                        $loop = $this->loop ?? Loop::get();
+                        $nowFn = $this->now;
+                        $receivedBytes = 0;
                         $deadline = $nowFn() + $idleTimeout;
-                        // Live observation [step S-console-once-16]: report the
-                        // newest count after a successful write. A broken
-                        // observer must never abort a healthy transfer — the
-                        // outcome of the download is the writer's business,
-                        // not the UI callback's, so anything it throws dies
-                        // right here.
-                        if ($onProgress !== null) {
-                            try {
-                                $onProgress($receivedBytes, $declared ? $totalBytes : null);
-                            } catch (\Throwable) {
-                                // Deliberately swallowed: see above.
+
+                        // Streaming (idle) timeout [CON-9, phlix-console-playback-066]:
+                        // the Browser's own timeout stops at the response headers, so
+                        // a server that goes silent mid-body would otherwise hold the
+                        // Deferred open forever. One one-shot deadline tick is armed
+                        // and simply rescheduled from its own callback; every chunk
+                        // only refreshes $deadline — no per-chunk cancel+add churn.
+                        $idleTick = static function () use (
+                            &$idleTick,
+                            &$idleTimer,
+                            &$settled,
+                            &$deadline,
+                            $loop,
+                            $idleTimeout,
+                            $nowFn,
+                            $fail,
+                        ): void {
+                            if ($settled) {
+                                $idleTimer = null;
+                                return;
                             }
-                        }
-                    });
+                            // The deadline is the last moment new bytes may land;
+                            // an early fire (activity refreshed it since arming)
+                            // simply re-arms the remaining budget.
+                            $remaining = $deadline - $nowFn();
+                            if ($remaining <= 0.0) {
+                                $idleTimer = null;
+                                $fail(Lang::t('download.stalled', ['seconds' => $idleTimeout]));
+                                return;
+                            }
+                            $idleTimer = $loop->addTimer($remaining, $idleTick);
+                        };
 
-                    $body->on('end', static function () use (
-                        &$handle,
-                        &$receivedBytes,
-                        &$settled,
-                        &$idleTimer,
-                        $loop,
-                        $fail,
-                        $finalTmpFilepath,
-                        $finalFilepath,
-                        $deferred,
-                        $totalBytes,
-                        $declared,
-                    ): void {
-                        if ($settled) {
-                            return;
-                        }
-                        // Size law [CON-9]: a body that ends short of (or past)
-                        // its declared Content-Length is truncated or corrupt.
-                        if ($declared && $receivedBytes !== $totalBytes) {
-                            $fail(Lang::t('download.incomplete', ['received' => $receivedBytes, 'total' => $totalBytes]));
-                            return;
-                        }
-                        // Reserve the publish destination BEFORE moving: it must
-                        // be vacant. A rename onto an existing path silently
-                        // clobbers the prior download on POSIX and dies EEXIST
-                        // on Windows [phlix-console-playback-024]. While the
-                        // handle is still open, a refusal routes through $fail,
-                        // which closes the handle and unlinks our tmp.
-                        $publishedFilepath = self::reservePublishPath($finalFilepath);
-                        if ($publishedFilepath === null) {
-                            $fail(Lang::t('download.name_taken', ['file' => $finalFilepath]));
-                            return;
-                        }
-                        if (!@fclose($handle)) {
-                            $fail(Lang::t('download.write_failed'));
-                            return;
-                        }
-                        if (!@rename($finalTmpFilepath, $publishedFilepath)) {
-                            // The reserved path was vacant at check time; a
-                            // failure here means another process claimed the
-                            // name in the race window or an I/O fault. Either
-                            // way only OUR tmp is unlinked by $fail — nothing
-                            // that already exists on disk is disturbed.
-                            $fail(Lang::t('download.move_failed', ['file' => $publishedFilepath]));
-                            return;
-                        }
-                        $settled = true;
-                        if ($idleTimer !== null) {
-                            $loop->cancelTimer($idleTimer);
-                            $idleTimer = null;
-                        }
-                        // The result reports the name ACTUALLY published — the
-                        // file the user finds may be a version of the one they
-                        // asked for, and a lie about the path is worse than a
-                        // rename they can see.
-                        $deferred->resolve(new DownloadResult(
-                            url: $publishedFilepath,
-                            filename: basename($publishedFilepath),
-                            size: $receivedBytes,
-                            totalBytes: $totalBytes,
-                        ));
-                    });
+                        $stream->on('data', static function ($chunk) use (
+                            &$handle,
+                            &$receivedBytes,
+                            &$settled,
+                            &$deadline,
+                            $maxBytes,
+                            $fail,
+                            $nowFn,
+                            $idleTimeout,
+                            $onProgress,
+                            $totalBytes,
+                            $declared,
+                        ): void {
+                            if ($settled) {
+                                return; // Already settled: discard.
+                            }
+                            $chunk = (string) $chunk;
+                            $length = strlen($chunk);
+                            // Streamed-size guard: checked BEFORE the write,
+                            // so an absent or lying Content-Length cannot smuggle
+                            // an unbounded body and the disk never holds a byte
+                            // past the ceiling.
+                            if ($receivedBytes + $length > $maxBytes) {
+                                $fail(Lang::t('download.past_limit', ['limit' => $maxBytes]));
+                                return;
+                            }
+                            // Write guard [CON-9]: a failed (false) or short write —
+                            // disk full, quota, I/O error — is a failed download,
+                            // never a silently truncated file that later resolves.
+                            $written = @fwrite($handle, $chunk);
+                            if ($written === false || $written !== $length) {
+                                $fail(Lang::t('download.write_failed'));
+                                return;
+                            }
+                            $receivedBytes += $written;
+                            // One deadline refresh, not a timer operation: the
+                            // armed tick reads this on its next fire.
+                            $deadline = $nowFn() + $idleTimeout;
+                            // Live observation [step S-console-once-16]: report the
+                            // newest count after a successful write. A broken
+                            // observer must never abort a healthy transfer — the
+                            // outcome of the download is the writer's business,
+                            // not the UI callback's, so anything it throws dies
+                            // right here.
+                            if ($onProgress !== null) {
+                                try {
+                                    $onProgress($receivedBytes, $declared ? $totalBytes : null);
+                                } catch (\Throwable) {
+                                    // Deliberately swallowed: see above.
+                                }
+                            }
+                        });
 
-                    $body->on('error', static function (\Throwable $error) use ($fail): void {
-                        $fail(Lang::t('download.stream_error', ['message' => $error->getMessage()]), $error);
-                    });
+                        // The tmp path exists by now — fopen() above proved it —
+                        // and the publish leg wants the plain string, not the
+                        // nullable state the funnel shares.
+                        $tmpPath = $finalTmpFilepath;
+                        $stream->on('end', static function () use (
+                            &$handle,
+                            &$receivedBytes,
+                            &$settled,
+                            &$idleTimer,
+                            $loop,
+                            $fail,
+                            $tmpPath,
+                            $finalFilepath,
+                            $deferred,
+                            $totalBytes,
+                            $declared,
+                        ): void {
+                            if ($settled) {
+                                return;
+                            }
+                            // Size law [CON-9]: a body that ends short of (or past)
+                            // its declared Content-Length is truncated or corrupt.
+                            if ($declared && $receivedBytes !== $totalBytes) {
+                                $fail(Lang::t('download.incomplete', ['received' => $receivedBytes, 'total' => $totalBytes]));
+                                return;
+                            }
+                            // Reserve the publish destination BEFORE moving: it must
+                            // be vacant. A rename onto an existing path silently
+                            // clobbers the prior download on POSIX and dies EEXIST
+                            // on Windows [phlix-console-playback-024]. While the
+                            // handle is still open, a refusal routes through $fail,
+                            // which closes the handle and unlinks our tmp.
+                            $publishedFilepath = self::reservePublishPath($finalFilepath);
+                            if ($publishedFilepath === null) {
+                                $fail(Lang::t('download.name_taken', ['file' => $finalFilepath]));
+                                return;
+                            }
+                            if (!@fclose($handle)) {
+                                $fail(Lang::t('download.write_failed'));
+                                return;
+                            }
+                            if (!@rename($tmpPath, $publishedFilepath)) {
+                                // The reserved path was vacant at check time; a
+                                // failure here means another process claimed the
+                                // name in the race window or an I/O fault. Either
+                                // way only OUR tmp is unlinked by $fail — nothing
+                                // that already exists on disk is disturbed.
+                                $fail(Lang::t('download.move_failed', ['file' => $publishedFilepath]));
+                                return;
+                            }
+                            $settled = true;
+                            if ($idleTimer !== null) {
+                                $loop->cancelTimer($idleTimer);
+                                $idleTimer = null;
+                            }
+                            // The result reports the name ACTUALLY published — the
+                            // file the user finds may be a version of the one they
+                            // asked for, and a lie about the path is worse than a
+                            // rename they can see.
+                            $deferred->resolve(new DownloadResult(
+                                url: $publishedFilepath,
+                                filename: basename($publishedFilepath),
+                                size: $receivedBytes,
+                                totalBytes: $totalBytes,
+                            ));
+                        });
 
-                    // Dead-stream settle [CON-9]: a stream that closes without
-                    // 'end' (connection dropped, upstream cancelled) must still
-                    // settle the Deferred — never leave the caller hanging. A
-                    // close after end/error/failure is a no-op.
-                    $body->on('close', static function () use ($fail): void {
-                        $fail(Lang::t('download.interrupted'));
-                    });
+                        $stream->on('error', static function (\Throwable $error) use ($fail): void {
+                            $fail(Lang::t('download.stream_error', ['message' => $error->getMessage()]), $error);
+                        });
 
-                    $idleTimer = $loop->addTimer($idleTimeout, $idleTick);
+                        // Dead-stream settle [CON-9]: a stream that closes without
+                        // 'end' (connection dropped, upstream cancelled) must still
+                        // settle the Deferred — never leave the caller hanging. A
+                        // close after end/error/failure is a no-op.
+                        $stream->on('close', static function () use ($fail): void {
+                            $fail(Lang::t('download.interrupted'));
+                        });
+
+                        $idleTimer = $loop->addTimer($idleTimeout, $idleTick);
+                    } catch (\Throwable $error) {
+                        // Nothing escapes to the discarded derived promise any
+                        // more: the caller's Deferred settles rejected through
+                        // the same funnel, and whatever the body managed to
+                        // mint — handle, '.tmp.<hex>' — is released with it.
+                        $fail(
+                            Lang::t('download.aborted', ['message' => $error->getMessage()]),
+                            $error,
+                        );
+                    }
                 },
                 function (\Throwable $error) use ($deferred): void {
                     $deferred->reject(new DownloadException(
