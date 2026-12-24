@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Fixed — the i18n guide's guard census is current again (120 files / 255 keeps) and a test reddens when it goes stale (phlix-console-client__playback::S-playback-046 [console-playback-056]) — 2026-12-24
+
+Someone reading the i18n guide's converted-files section or its guard-keeps ledger now gets the totals the guard itself emits at this tip, and CI fails if the guard's emitted file/keep pair ever moves without the document rotating with it — the class of staleness that let the guide advertise "240 keeps / 118-file scope" against a live 120/247 is now mechanically impossible.
+
+- **Why:** [S-cononce-013] rotated the prose to the then-live scanner run (120 files / 251 disclosed keeps) and stated the regeneration law, but nothing enforced it: the very next playback wave ([S-playback-045]) enrolled four new ratchet keeps and the document sat at 251 while the guard emitted 255. The finding asked for the figures to be *pinned*, not just re-copied.
+- **What:** both dated spots in docs/i18n.md — the *Converted Files* scope sentence and the *Guard Keeps* ledger row under *Remaining Screens* — rotate to the fresh `php scripts/check-i18n-hardcoded.php` emit on this tip (guard run 2026-12-24: 120 files / 255 disclosed keeps), and the "Regenerate after scope changes" note becomes forward-only in the enforced sense: the two prose spots and the new `PINNED_GUARD_FILES`/`PINNED_GUARD_KEEPS` constants must name the same run, so a partial rotation reddens CI instead of drifting.
+- **Also:** `tests/Docs/I18nGuardScopeTest.php::testGuardEmittedCountsMatchThePinnedSnapshotAndDocs` executes the guard, parses its printed "(N files, M disclosed ratchet keeps)" summary, asserts the pair equals the pin, and asserts both docs phrases carry the pinned pair verbatim — a guard-output change and a stale-doc change each redden it. `CHANGELOG.md` sits outside the seat's declared Files list, following this repo's landing practice (the S-cononce-013 rotation likewise landed docs + CHANGELOG).
+
 ### Fixed — a download whose response handler throws now fails with a message instead of hanging forever (phlix-console-client__playback::S-playback-010 [console-playback-010]) — 2026-12-24
 
 A download that dies while its response is being handled — a malformed header block, a temp name that cannot be minted, an event loop that refuses to arm its idle timer — now ends as a `Download aborted: …` rejection and leaves no `.tmp.<hex>` fragment behind. Before this it simply never finished: the progress line hung and the partial file stayed in the download directory.

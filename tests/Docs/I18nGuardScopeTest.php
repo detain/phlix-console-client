@@ -35,6 +35,9 @@
  * The guard's own detection surface is pinned too: it must scan BOTH
  * quote forms and interpolated fragments — the single-quote-only filter
  * was how double-quoted display prose escaped the net for a whole era.
+ * And [S-playback-046] the guard's EMITTED file/keep pair is pinned
+ * against the dated snapshot in docs/i18n.md, so the census prose cannot
+ * stale silently again the way "240 keeps / 118-file" did.
  */
 
 declare(strict_types=1);
@@ -59,6 +62,14 @@ final class I18nGuardScopeTest extends TestCase
         'src/Ui/SyncPlayOverlay.php',
         'src/Ui/AudioTrackList.php',
     ];
+
+    /**
+     * [S-playback-046] The guard run the dated snapshot in docs/i18n.md
+     * names (2026-12-24): the pair the guard prints and both doc figures
+     * must equal. Rotate deliberately with every scope/keep change.
+     */
+    private const PINNED_GUARD_FILES = 120;
+    private const PINNED_GUARD_KEEPS = 255;
 
     public function testGuardFileListEqualsTheDerivedNonAdminScreenCensus(): void
     {
@@ -236,6 +247,73 @@ final class I18nGuardScopeTest extends TestCase
             $total,
             'the guard carries no ratchet keeps at all — if the converted screens really '
             . 'went to zero disclosed literals, drop the block and say so in docs/i18n.md.'
+        );
+    }
+
+    /**
+     * [S-playback-046, console-playback-056] The guard's EMITTED counts are
+     * pinned: docs/i18n.md carries a dated, forward-only snapshot of the
+     * guard run, and this test executes the guard and reddens when its
+     * printed file/keep pair moves, or when the doc prose rotates to a
+     * different pair. The drift this closes: the finding measured the prose
+     * claiming "240 keeps / 118-file" against a live 120/247, the S-cononce-013
+     * rotation moved the prose to 120/251 without a pin, and S-playback-045
+     * then added four keeps (live 255) leaving the doc at 251 again — a
+     * snapshot with no pin re-stales within one wave.
+     */
+    public function testGuardEmittedCountsMatchThePinnedSnapshotAndDocs(): void
+    {
+        exec(
+            escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(self::repoRoot() . '/' . self::GUARD) . ' 2>&1',
+            $lines,
+            $status
+        );
+        $output = implode("\n", $lines);
+        self::assertSame(
+            0,
+            $status,
+            "the i18n guard is failing at this tip, so it emits no counts to pin:\n" . $output
+        );
+
+        self::assertSame(
+            1,
+            preg_match('/\((\d+) files, (\d+) disclosed ratchet keeps\)/', $output, $m),
+            'the guard no longer prints a "(N files, M disclosed ratchet keeps)" summary — '
+            . 'update this pin, the guard and the dated totals in docs/i18n.md together.'
+        );
+        self::assertSame(
+            self::PINNED_GUARD_FILES,
+            (int) $m[1],
+            'the guard now scans ' . $m[1] . ' files but the pin says ' . self::PINNED_GUARD_FILES
+            . ' — a scope change must rotate PINNED_GUARD_FILES and both dated docs/i18n.md totals '
+            . 'in the same commit (see the "Regenerate after scope changes" note).'
+        );
+        self::assertSame(
+            self::PINNED_GUARD_KEEPS,
+            (int) $m[2],
+            'the guard now emits ' . $m[2] . ' disclosed keeps but the pin says ' . self::PINNED_GUARD_KEEPS
+            . ' — enroll/retire work must rotate PINNED_GUARD_KEEPS and both dated docs/i18n.md '
+            . 'totals (and the run date) in the same commit.'
+        );
+
+        $docs = file_get_contents(self::repoRoot() . '/docs/i18n.md');
+        self::assertIsString($docs, 'docs/i18n.md is unreadable — the pinned census snapshot lives there.');
+        self::assertStringContainsString(
+            sprintf('%d files / %d disclosed keeps', self::PINNED_GUARD_FILES, self::PINNED_GUARD_KEEPS),
+            $docs,
+            'the Converted Files scope sentence drifted from the guard run this test pins — '
+            . 'rotate the dated figures in docs/i18n.md to the live pair.'
+        );
+        self::assertStringContainsString(
+            sprintf(
+                'emits %d disclosed keeps over the %d-file scope',
+                self::PINNED_GUARD_KEEPS,
+                self::PINNED_GUARD_FILES
+            ),
+            $docs,
+            'the Guard Keeps ledger row drifted from the guard run this test pins — '
+            . 'rotate the dated figures in docs/i18n.md to the live pair; both doc spots must '
+            . 'name the same run.'
         );
     }
 
