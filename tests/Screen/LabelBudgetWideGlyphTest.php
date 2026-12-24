@@ -32,19 +32,25 @@ use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Util\Width;
 
 /**
- * [review console-screens-060 / S-screens-058] behavior half of the
- * label-budget standardisation: the Favorites/Collections/Playlists/
- * WatchHistory windowing call sites and the two create-flow picker lines now
- * bill their label budget in {@see DisplayCells} instead of the vendor
- * {@see Width}.
+ * [review console-screens-060 / S-screens-058, r1 cure] the six windowing/
+ * picker sites are panel-interior rows and stay on the vendor {@see Width}.
  *
- * The observable delta is exactly the CU-054 reservation: U+23F8 ⏸ and U+25B6
- * ▶ score 1 cell under the vendor but 2 on an emoji-aware terminal, so a
- * Width-budgeted name could bill up to twice its budget in real columns.
- * Under the cell budget those names cut earlier and the row never over-spends.
- * Narrow labels (ASCII, CJK) are unaffected — the vendor already scores them
- * right — and that is pinned here too: the fix must not re-flow what already
- * fit.
+ * The r1 review convicted the first cure for converting exactly the two
+ * things the DisplayCells docblock (src/Ui/DisplayCells.php:43-46) exempts —
+ * table cells (`renderItem` in Favorites/Collections/Playlists/WatchHistory)
+ * and the cursor-prefixed picker line inside a panel. The panel clips with
+ * the SAME vendor scorer the app budgeted with (sugar-panels
+ * SugarPanels.php:2118-2121 `strWidth()` -> `Width::string`; the placement
+ * test at :1342-1345 is in the same unit), so a Width-budgeted label cannot
+ * overrun the clip; billing the ⏸/▶ reservation here buys nothing and costs
+ * a needless one-cell early cut on names carrying those glyphs. The
+ * reservation belongs only to lines that ride the FULL terminal width
+ * (NowPlayingBar, PlayerScreen's status/up-next lines — the CU-054
+ * register).
+ *
+ * These pins therefore convict a re-conversion: each site must cut exactly
+ * where `Width::truncate` cuts — red if `DisplayCells::truncate` ever lands
+ * back on a panel row, because the reservation would shorten the kept name.
  */
 final class LabelBudgetWideGlyphTest extends TestCase
 {
@@ -69,23 +75,29 @@ final class LabelBudgetWideGlyphTest extends TestCase
         return $screen;
     }
 
-    public function testFavoritesRowBillsItsLabelBudgetInCells(): void
+    public function testFavoritesRowStaysOnTheVendorScorerThePanelClipUses(): void
     {
         $screen = $this->favorites(40); // budget: cols-30 = 10
         $item = MediaItem::fromArray(['id' => 'f1', 'name' => self::wideName(), 'type' => 'movie']);
         $row = $this->renderItem($screen, 'renderItem', $item);
         $name = explode('  ♥  ', $row)[0];
 
-        self::assertNotSame(self::wideName(), $name, 'the name is over budget and must be cut');
-        self::assertLessThanOrEqual(
+        // Width keeps 'ab' + 8 ⏸ = exactly the 10-column budget the panel clip
+        // scores; DisplayCells would cut 1 glyph (2 cells) earlier.
+        self::assertSame(
+            Width::truncate(self::wideName(), 10),
+            $name,
+            'the panel row bills the vendor Width — the same scorer SugarPanels clips with; '
+            . 'DisplayCells here over-trims a cell early (r1 major)',
+        );
+        self::assertGreaterThan(
             10,
             DisplayCells::string($name),
-            'the cut name bills at most 10 CELLS — Width::truncate kept 8 surviving ⏸ at 18 cells (red-on-parent)',
+            "the kept name carrying ⏸ may exceed the cell budget — the reservation is not this row's law",
         );
-        self::assertNotSame('', $name, 'the cut keeps the prefix, not an empty cell');
     }
 
-    public function testWatchHistoryRowBillsItsLabelBudgetInCells(): void
+    public function testWatchHistoryRowStaysOnTheVendorScorer(): void
     {
         $screen = new WatchHistoryScreen(new ApiClient('https://srv', new FakeTransport()), 40, 24);
         [$screen] = $screen->update(new WatchHistoryLoadedMsg([
@@ -101,27 +113,27 @@ final class LabelBudgetWideGlyphTest extends TestCase
         $row = $this->renderItem($screen, 'renderItem', $screen->items()[0]);
         $name = explode('  ', $row)[0];
 
-        self::assertLessThanOrEqual(10, DisplayCells::string($name), 'cols-30 billed in cells, not vendor columns');
+        self::assertSame(Width::truncate(self::wideName(), 10), $name, 'cols-30 billed in vendor columns, as the panel clips');
         self::assertNotSame('', $name);
     }
 
-    public function testCollectionsRowBillsItsLabelBudgetInCells(): void
+    public function testCollectionsRowStaysOnTheVendorScorer(): void
     {
         $screen = new CollectionsScreen(new ApiClient('https://srv', new FakeTransport()), 14, 24); // budget: cols-4
         $item = MediaItem::fromArray(['id' => 'c1', 'name' => self::wideName(), 'type' => 'collection']);
         $row = $this->renderItem($screen, 'renderItem', $item);
 
-        self::assertLessThanOrEqual(10, DisplayCells::string($row), 'cols-4 billed in cells, not vendor columns');
+        self::assertSame(Width::truncate(self::wideName(), 10), $row, 'cols-4 billed in vendor columns, as the panel clips');
         self::assertNotSame('', $row);
     }
 
-    public function testPlaylistsRowBillsItsLabelBudgetInCells(): void
+    public function testPlaylistsRowStaysOnTheVendorScorer(): void
     {
         $screen = new PlaylistsScreen(new ApiClient('https://srv', new FakeTransport()), 14, 24); // budget: cols-4
         $item = MediaItem::fromArray(['id' => 'p1', 'name' => self::wideName(), 'type' => 'playlist']);
         $row = $this->renderItem($screen, 'renderItem', $item);
 
-        self::assertLessThanOrEqual(10, DisplayCells::string($row), 'cols-4 billed in cells, not vendor columns');
+        self::assertSame(Width::truncate(self::wideName(), 10), $row, 'cols-4 billed in vendor columns, as the panel clips');
         self::assertNotSame('', $row);
     }
 
@@ -157,37 +169,38 @@ final class LabelBudgetWideGlyphTest extends TestCase
             $pos = strpos($line, '▶ ');
             self::assertIsInt($pos, 'the selected-library line carries the ▶ cursor');
 
-            return rtrim(str_replace('│', '', substr($line, $pos + 2)));
+            // '▶ ' is 4 BYTES (3 for U+25B6, 1 for the space): the r1 test cut
+            // at $pos + 2, stranding a partial glyph that its threshold
+            // assertions never noticed. These pins compare exact bytes, so the
+            // cut skips the full cursor.
+            return rtrim(str_replace('│', '', substr($line, $pos + 4)));
         }
 
         self::fail('the picker never rendered the library line');
     }
 
-    public function testCollectionsPickerLineBillsItsLabelBudgetInCells(): void
+    public function testCollectionsPickerLineStaysOnTheVendorScorer(): void
     {
-        $name = $this->pickerNameLine('collections', str_repeat("\u{23F8}", 60)); // 60 vendor, 120 cells
+        $name = $this->pickerNameLine('collections', str_repeat("\u{23F8}", 60)); // 60 vendor cells, budget max(8, cols-6)=74
 
-        self::assertLessThanOrEqual(
-            74, // max(8, cols-6) at cols=80
-            DisplayCells::string($name),
-            'the picker name bills cells — Width::truncate kept all 60 ⏸ at 120 cells (red-on-parent)',
-        );
-        self::assertNotSame('', $name, 'the picker keeps a visible name');
+        // The picker panel clips at 74 VENDOR columns; 60 ⏸ fit inside, so the
+        // name survives whole. DisplayCells would cut it to 37 glyphs — the
+        // r1-major over-trim, convicted red here.
+        self::assertSame(str_repeat("\u{23F8}", 60), $name, 'the picker name bills vendor columns, as the panel clips');
     }
 
-    public function testPlaylistsPickerLineBillsItsLabelBudgetInCells(): void
+    public function testPlaylistsPickerLineStaysOnTheVendorScorer(): void
     {
         $name = $this->pickerNameLine('playlists', str_repeat("\u{23F8}", 60));
 
-        self::assertLessThanOrEqual(74, DisplayCells::string($name), 'the picker name bills cells, not vendor columns');
-        self::assertNotSame('', $name);
+        self::assertSame(str_repeat("\u{23F8}", 60), $name, 'the picker name bills vendor columns, as the panel clips');
     }
 
-    public function testNarrowLabelsAreByteIdenticalUnderTheCellBudget(): void
+    public function testNarrowLabelsAreByteIdenticalUnderEitherScorer(): void
     {
-        // The law must not re-flow what already fit: with no reserved glyph in
-        // the name, DisplayCells == the vendor scorer, so every windowing site
-        // cuts exactly where it cut before. ASCII and CJK cover both halves.
+        // With no reserved glyph in the name, DisplayCells == the vendor
+        // scorer, so these sites cut identically either way: the revert must
+        // not re-flow anything the conversion had not visibly changed.
         $ascii = str_repeat('x', 50);
         $cjk = str_repeat('花', 20); // 20 codepoints, 40 cells — the vendor scores it right already
 

@@ -333,14 +333,38 @@ final class ParentalControlsScreenTest extends TestCase
         );
     }
 
-    public function testTagBudgetBillsDisplayCellsNotBytes(): void
+    public function testTagGateMirrorsTheServerByteCeiling(): void
     {
-        // [review console-screens-060] the tag gate used to measure UTF-8 BYTES
-        // (strlen) while its schedule-name sibling measured codepoints (mb_strlen)
-        // and the list screens measured display cells — one rule, three units. The
-        // family now bills display cells. 60 'é' runes are 120 bytes (the old byte
-        // math WRONGLY rejected them) but only 60 cells, inside the 100-cell budget,
-        // so the tag must POST.
+        // [S-screens-058 r1 cure] this gate is a MIRROR of the live server
+        // contract, not a display budget: ProfileTagController::createForProfile
+        // (phlix-server/src/Server/Http/Controllers/ProfileTagController.php:151)
+        // refuses strlen($tag) > 100 with a 400. 60 'é' runes are 120 BYTES, so
+        // the server rejects them; the client must refuse them inline with
+        // parental.err_tag_length rather than POST into that 400. (The r1-
+        // convicted landing billed display cells here — 60 cells fits 100 — and
+        // shipped a tag the server answers with a raw API failure; red there.)
+        $transport = (new FakeTransport())
+            ->json(200, ['schedules' => []])
+            ->json(200, ['tags' => []]);
+        $screen = $this->screenWith($transport);
+        $msg = $this->runCmd($screen->init());
+
+        $s1 = $screen->update($msg)[0]->update(new KeyMsg(KeyType::Right))[0];
+        $form = $s1->update(new KeyMsg(KeyType::Char, 'c'))[0];
+        $form = $this->type($form, str_repeat('é', 60));
+        $form = $this->tab($form, 2);
+        [$next, $cmd] = $form->update(new KeyMsg(KeyType::Enter));
+
+        self::assertNull($cmd, 'a 120-byte tag is refused client-side — the server 400s it');
+        self::assertStringContainsString('Tag must be 1–100 characters.', $next->view());
+        self::assertSame(2, $transport->requestCount(), 'the refused tag issues no POST');
+    }
+
+    public function testTagGateAcceptsATagAtTheServerByteBoundary(): void
+    {
+        // The accept leg of the same mirror: 50 'é' are exactly 100 bytes, inside
+        // the server's strlen ceiling, so the tag must POST — the byte gate is a
+        // mirror of the server's unit, not a blanket ban on multibyte tags.
         $transport = (new FakeTransport())
             ->json(200, ['schedules' => []])
             ->json(200, ['tags' => []])
@@ -350,39 +374,39 @@ final class ParentalControlsScreenTest extends TestCase
 
         $s1 = $screen->update($msg)[0]->update(new KeyMsg(KeyType::Right))[0];
         $form = $s1->update(new KeyMsg(KeyType::Char, 'c'))[0];
-        $form = $this->type($form, str_repeat('é', 60));
+        $form = $this->type($form, str_repeat('é', 50));
         $form = $this->tab($form, 2);
         [, $cmd] = $form->update(new KeyMsg(KeyType::Enter));
 
-        self::assertNotNull(
-            $cmd,
-            'a 60-cell (120-byte) tag fits the cell budget — the byte math would have rejected it',
-        );
+        self::assertNotNull($cmd, 'a 100-byte tag is inside the server contract and must POST');
         $this->runCmd($cmd);
         self::assertSame('POST', $transport->requestAt(2)['method']);
     }
 
-    public function testTagBudgetRejectsWideCharsOverTheCellBudget(): void
+    public function testScheduleNameGateCountsCodepointsNotCells(): void
     {
-        // The mixed-unit guard in the other direction: 60 花 are 60 CODEPOINTS
-        // (the old mb_strlen math would ACCEPT them) but 120 display cells — over
-        // the 100-cell budget, so the tag is refused. A wide label now passes
-        // exactly when it will fit, never when a byte or codepoint count says so.
+        // [S-screens-058 r1 cure] the schedule-name gate is a STORAGE limit
+        // mirror: access_schedules.name is VARCHAR(100) under utf8mb4 — 100
+        // CHARACTERS — and AccessScheduleController enforces no length at all.
+        // 60 花 are 60 codepoints (server-legal) but 120 display cells; the
+        // r1-convicted landing billed cells here and refused a name the server
+        // accepts and the column stores. Red under the cell math.
         $transport = (new FakeTransport())
             ->json(200, ['schedules' => []])
-            ->json(200, ['tags' => []]);
+            ->json(201, ['schedule_id' => 2, 'message' => 'Schedule created']);
         $screen = $this->screenWith($transport);
         $msg = $this->runCmd($screen->init());
+        $loaded = $screen->update($msg)[0];
 
-        $s1 = $screen->update($msg)[0]->update(new KeyMsg(KeyType::Right))[0];
-        $form = $s1->update(new KeyMsg(KeyType::Char, 'c'))[0];
-        $form = $this->type($form, str_repeat('花', 60));
-        $form = $this->tab($form, 2);
-        [$next, $cmd] = $form->update(new KeyMsg(KeyType::Enter));
+        $form = $this->tab($this->type($loaded->update(new KeyMsg(KeyType::Char, 'c'))[0], str_repeat('花', 60)), 4);
+        [, $cmd] = $form->update(new KeyMsg(KeyType::Enter));
 
-        self::assertNull($cmd, 'a 60-codepoint / 120-cell tag is refused on cells, not codepoints');
-        self::assertStringContainsString('Tag must be 1–100 characters.', $next->view());
-        self::assertSame(2, $transport->requestCount(), 'the rejected tag issues no POST');
+        self::assertNotNull($cmd, 'a 60-codepoint / 120-cell name is server-legal and must POST');
+        $this->runCmd($cmd);
+        self::assertSame(2, $transport->requestCount());
+        self::assertSame('POST', $transport->requestAt(1)['method']);
+        $body = json_decode($transport->requestAt(1)['body'], true);
+        self::assertSame(str_repeat('花', 60), $body['name']);
     }
 
     public function testDeleteProfileTagDeletesToCorrectEndpoint(): void

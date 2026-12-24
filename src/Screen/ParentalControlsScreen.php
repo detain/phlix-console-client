@@ -23,7 +23,6 @@ use Phlix\Console\Msg\ParentalTagsLoadedMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\ConfirmGate;
-use Phlix\Console\Ui\DisplayCells;
 use Phlix\Console\Ui\Table;
 use React\Promise\PromiseInterface;
 use SugarCraft\Core\Cmd;
@@ -467,12 +466,14 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
         $tag = trim($form->getString('tag'));
         $tagType = $form->getString('tagType');
 
-        // [review console-screens-060] one unit for the label-fit rule: this gate
-        // billed UTF-8 BYTES while its schedule-name sibling two methods down
-        // billed codepoints and the list screens bill display cells. A 60-rune
-        // 'é' tag is 120 bytes but 60 cells, so the byte math rejected a tag the
-        // field can show; the cell budget is what the row actually spends.
-        if ($tag === '' || DisplayCells::string($tag) > 100) {
+        // [S-screens-058 r1 cure] this gate mirrors the LIVE SERVER contract, not
+        // a display budget: ProfileTagController::createForProfile answers
+        // strlen($tag) > 100 with a 400 (phlix-server/src/Server/Http/Controllers/
+        // ProfileTagController.php:151), so the client must bill BYTES too — the
+        // cell budget the r1 landing tried here let a 60-rune 'é' tag (120 bytes,
+        // 60 cells) through to that 400, turning the inline parental.err_tag_length
+        // error into a raw API failure. DisplayCells belongs to display sites only.
+        if ($tag === '' || strlen($tag) > 100) {
             return [$this->reopenTagCreate($tag, $tagType, Lang::t('parental.err_tag_length')), null];
         }
         if ($tagType !== ProfileTag::TYPE_BLOCKED && $tagType !== ProfileTag::TYPE_ALLOWED) {
@@ -606,10 +607,13 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
         if ($name === '') {
             return Lang::t('parental.err_name_required');
         }
-        // [review console-screens-060] cell budget, not codepoints — see the tag
-        // gate above: one unit for the whole family so a wide label passes
-        // exactly when it will fit.
-        if (DisplayCells::string($name) > 100) {
+        // [S-screens-058 r1 cure] a STORAGE limit, not a terminal-fit budget:
+        // access_schedules.name is VARCHAR(100) under utf8mb4 (100 characters)
+        // and AccessScheduleController enforces no length at all, so the
+        // codepoint count is the server's unit — the cell math the r1 landing
+        // tried here refused a server-legal 60-glyph CJK name (60 codepoints,
+        // 120 cells) that the old mb_strlen gate accepted and the column stores.
+        if (mb_strlen($name) > 100) {
             return Lang::t('parental.err_name_length');
         }
         $startError = self::validateTime($startTime, Lang::t('parental.label_start'));
