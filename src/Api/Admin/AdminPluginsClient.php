@@ -227,19 +227,24 @@ final class AdminPluginsClient
     /**
      * Remove a catalog source URL. The body is `{url}`; on success the server
      * returns the updated `{sources}` list, read TOP-LEVEL from `$body['sources']`.
-     * The URL goes through the same belt as add: trimmed so whitespace cannot
-     * drift the DELETE away from the server's stored value, and a URL that is
-     * not https:// is refused LOCALLY with {@see self::INSECURE_URL_WARNING}
-     * before any request is sent (S-cadmin-011 / console-admin-050). What is
-     * sent still rejects with the server `error` on a 400.
+     * The URL is trimmed so whitespace cannot drift the DELETE away from the
+     * server's stored value (console-admin-050), and the scheme belt is
+     * TRANSPORT-ONLY, unlike add's https-only one: the server's catalog policy
+     * (requireHttpUrl) accepts http:// sources, and sources added through the
+     * SPA or API land in this very list — refusing an http:// row locally
+     * would make it permanently unremovable from the console, a stranded-state
+     * dead-end (S-cadmin-011 fix round). A scheme that is neither http:// nor
+     * https:// could never succeed, so it is refused LOCALLY with
+     * {@see self::INVALID_URL_WARNING}. What is sent still rejects with the
+     * server `error` on a 400.
      *
      * @return PromiseInterface<list<string>>
      */
     public function removeCatalogSource(string $url): PromiseInterface
     {
         $url = trim($url);
-        if (!self::isSecureSourceUrl($url)) {
-            return reject(new ApiError(self::INSECURE_URL_WARNING));
+        if (!self::isTransportOperatorUrl($url)) {
+            return reject(new ApiError(self::INVALID_URL_WARNING));
         }
 
         return $this->api->send('DELETE', self::PLUGINS . '/catalog/sources', [], ['url' => $url])

@@ -981,24 +981,35 @@ final class AdminRemoteAccessScreenTest extends TestCase
         self::assertStringNotContainsString('Working…', $live->view());
     }
 
-    public function testAPlaintextHubUrlIsRefusedByTheBeltWithoutARequest(): void
+    public function testAPlaintextHubUrlWarnsAndStillPairs(): void
     {
-        // S-cadmin-011: a plaintext hub target is refused identically to a
-        // plaintext catalog URL — the shared belt's warning toasts, the
-        // wizard closes, and no pair request is made.
+        // S-cadmin-011 fix round: the server's pairing policy is transport-only
+        // (HubUrlPolicy::isHttpScheme; the hub's documented default is
+        // http://localhost:<port>), so the wizard warns about cleartext and
+        // ships the request — the https-only arm used to block the estate's
+        // default local hub URL outright.
         $transport = $this->statusTransport($this->inactivePayloads());
+        $transport->json(200, ['claimCode' => 'ABCD-1234', 'claimId' => 'claim-7', 'expiresIn' => 600]);
         $screen = $this->loaded($transport);
 
         [$waiting] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
-        [$after, $toastCmd] = $this->typedHubUrl($waiting, 'http://hub.example')->update(new KeyMsg(KeyType::Enter));
+        [$working, $cmd] = $this->typedHubUrl($waiting, 'http://localhost:8800')->update(new KeyMsg(KeyType::Enter));
 
-        self::assertStringNotContainsString('Hub URL:', $after->view(), 'the refusal closes the wizard');
+        self::assertStringContainsString('Working…', $working->view(), 'the submit goes through — http is warned about, not refused');
 
-        $toast = $this->runCmd($toastCmd);
+        $batch = $cmd();
+        self::assertInstanceOf(BatchMsg::class, $batch, 'the warning toast rides beside the pair command');
+        $toast = $this->runCmd($batch->cmds[0]);
         self::assertInstanceOf(ShowToastMsg::class, $toast);
-        self::assertSame(ToastType::Error, $toast->type);
-        self::assertSame(AdminHubClient::INSECURE_URL_WARNING, $toast->message);
-        self::assertSame(4, $transport->requestCount(), 'the refused URL never leaves the client');
+        self::assertSame(ToastType::Warning, $toast->type);
+        self::assertSame(AdminHubClient::PLAINTEXT_URL_WARNING, $toast->message);
+
+        $msg = $this->runCmd($batch->cmds[1]);
+        self::assertInstanceOf(HubPairingDoneMsg::class, $msg);
+        self::assertSame(
+            ['hubUrl' => 'http://localhost:8800', 'serverName' => 'Phlix Server'],
+            json_decode($transport->requestAt(4)['body'], true, flags: JSON_THROW_ON_ERROR),
+        );
     }
 
     public function testASchemelessHubUrlIsRefusedByTheBeltWithoutARequest(): void
@@ -1009,11 +1020,16 @@ final class AdminRemoteAccessScreenTest extends TestCase
         [$waiting] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
         [$after, $toastCmd] = $this->typedHubUrl($waiting, 'hub.example')->update(new KeyMsg(KeyType::Enter));
 
-        self::assertStringNotContainsString('Hub URL:', $after->view());
+        // S-cadmin-011 fix round: the refusal keeps the wizard open on its URL
+        // prompt with the typed buffer intact — the plugins/webhook recovery
+        // shape — instead of discarding the operator's input.
+        self::assertStringContainsString('Hub URL:', $after->view(), 'the refusal stays in the wizard');
+        self::assertStringContainsString('hub.example', $after->view(), 'the typed buffer survives the refusal');
 
         $toast = $this->runCmd($toastCmd);
         self::assertInstanceOf(ShowToastMsg::class, $toast);
-        self::assertSame(AdminHubClient::INSECURE_URL_WARNING, $toast->message);
+        self::assertSame(ToastType::Error, $toast->type);
+        self::assertSame(AdminHubClient::INVALID_URL_WARNING, $toast->message);
         self::assertSame(4, $transport->requestCount());
     }
 

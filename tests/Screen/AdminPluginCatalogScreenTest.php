@@ -63,6 +63,27 @@ final class AdminPluginCatalogScreenTest extends TestCase
         return ['default_source' => '', 'sources' => [], 'catalogs' => [], 'errors' => []];
     }
 
+    /**
+     * A one-plugin catalog whose SOURCE is $source — used to drive the
+     * remove belt at the screen with a plaintext / schemeless stored row
+     * (S-cadmin-011 fix round).
+     *
+     * @return array<string,mixed>
+     */
+    private function catalogWithSource(string $source): array
+    {
+        return [
+            'default_source' => $source,
+            'sources' => [$source],
+            'catalogs' => [
+                ['source' => $source, 'name' => 'P', 'plugins' => [
+                    ['name' => 'trakt', 'title' => 'Trakt', 'type' => 'scrobbler', 'author' => 'Alice', 'repo' => 'https://github.com/owner/trakt', 'installed' => false, 'enabled' => false],
+                ]],
+            ],
+            'errors' => [],
+        ];
+    }
+
     private function screenWith(FakeTransport $transport): AdminPluginCatalogScreen
     {
         $api = new ApiClient('https://srv', $transport);
@@ -475,6 +496,56 @@ final class AdminPluginCatalogScreenTest extends TestCase
 
         $msgs = $this->collectCmd($busy->update($done)[1]);
         self::assertTrue($this->containsLoaded($msgs), 'the catalog is refetched after removal');
+    }
+
+    public function testRemovingAPlaintextSourceWarnsAndStillDeletes(): void
+    {
+        // S-cadmin-011 fix round / console-admin-050: the server's catalog
+        // policy accepts http:// sources and SPA-added rows land in this
+        // list, so the remove belt must not refuse them locally — that
+        // stranded the row as permanently unremovable from the console. The
+        // screen warns and sends, mirroring the webhooks rail.
+        $source = 'http://insecure.example/catalog.json';
+        $transport = (new FakeTransport())
+            ->json(200, $this->catalogWithSource($source))  // init
+            ->json(200, ['sources' => []])  // remove
+            ->json(200, $this->emptyCatalog()); // refetch
+        $screen = $this->loaded($transport);
+
+        [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'x'));
+        [$busy, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'y'));
+
+        self::assertTrue($busy->isBusy(), 'the plaintext delete goes through — warned, not refused');
+
+        $msgs = $this->collectCmd($cmd);
+        $toast = $this->firstToast($msgs);
+        self::assertSame(ToastType::Warning, $toast->type);
+        self::assertSame(AdminPluginsClient::PLAINTEXT_URL_WARNING, $toast->message);
+        self::assertSame('DELETE', $transport->requestAt(1)['method']);
+        /** @var array<string,mixed> $body */
+        $body = json_decode($transport->requestAt(1)['body'], true);
+        self::assertSame($source, $body['url']);
+    }
+
+    public function testRemovingASchemelessSourceIsRefusedLocallyWithNoRequest(): void
+    {
+        // Not a web transport at all — the DELETE could only come back
+        // invalid, so the confirm refuses it HERE with the shared belt's
+        // sentence and the catalog is never hit (S-cadmin-011 fix round).
+        $transport = (new FakeTransport())
+            ->json(200, $this->catalogWithSource('nope.example/catalog.json')); // init only
+        $screen = $this->loaded($transport);
+
+        [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'x'));
+        [$after, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'y'));
+
+        self::assertFalse($after->isBusy(), 'the refusal does not spin a doomed request');
+        self::assertNull($after->pendingRemoveSource(), 'the confirm is dropped');
+
+        $toast = $this->firstToast($this->collectCmd($cmd));
+        self::assertSame(ToastType::Error, $toast->type);
+        self::assertSame(AdminPluginsClient::INVALID_URL_WARNING, $toast->message);
+        self::assertSame(1, $transport->requestCount(), 'the refused URL never leaves the client');
     }
 
     public function testRemoveSourceConfirmNCancels(): void

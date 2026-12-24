@@ -60,11 +60,15 @@ final class AdminHubClient
      * POST /api/v1/admin/remote/hub/pair → {success:true, claimCode, claimId, expiresIn}
      * or {success:false, message:'...'}
      *
-     * A URL that is not https:// is refused LOCALLY with
-     * {@see self::INSECURE_URL_WARNING} before any request is sent — the
-     * shared operator-URL belt (S-cadmin-011), the same policy the plugins
-     * rail enforces, so a plaintext hub target can no longer slip through
-     * while a plaintext catalog URL is refused.
+     * The belt here mirrors the SERVER's pairing policy, not the plugins
+     * rail's: the pair endpoint runs HubUrlPolicy::isHttpScheme and 400s a
+     * scheme that is neither http:// nor https://, while cleartext http://
+     * targets (the documented default for a locally hosted hub) are legal.
+     * So a non-transport URL is refused LOCALLY with
+     * {@see self::INVALID_URL_WARNING} before any request is sent — it could
+     * only ever come back as that 400 — while http:// rides the wire and the
+     * server judges it; the wizard toasts the plaintext warning on the way
+     * out (S-cadmin-011 fix round).
      *
      * @param string $hubUrl     The hub base URL (e.g. https://hub.example.com)
      * @param string $serverName The friendly server name shown on the hub dashboard
@@ -73,8 +77,8 @@ final class AdminHubClient
     public function hubPair(string $hubUrl, string $serverName = 'Phlix Server'): PromiseInterface
     {
         $hubUrl = trim($hubUrl);
-        if (!self::isSecureOperatorUrl($hubUrl)) {
-            return reject(new ApiError(self::INSECURE_URL_WARNING));
+        if (!self::isTransportOperatorUrl($hubUrl)) {
+            return reject(new ApiError(self::INVALID_URL_WARNING));
         }
 
         return $this->api->send('POST', self::REMOTE . '/hub/pair', [], [

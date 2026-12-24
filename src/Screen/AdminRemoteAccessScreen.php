@@ -717,15 +717,33 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
                     return [$this, null];
                 }
 
-                if (!AdminHubClient::isSecureOperatorUrl($url)) {
-                    // Local refusal (S-cadmin-011): a hub URL that is not
-                    // https:// never leaves the client. The shared belt's
-                    // warning toasts and the wizard closes — the plugins-rail
-                    // shape, so a plaintext hub target is refused identically
-                    // to a plaintext catalog URL.
+                if (!AdminHubClient::isTransportOperatorUrl($url)) {
+                    // Local refusal (S-cadmin-011 fix round): a URL that is
+                    // not a web transport at all could only ever come back as
+                    // the server's 400, so it never leaves the client. The
+                    // wizard STAYS open on its URL prompt with the buffer
+                    // intact — the plugins/webhook recovery shape — so the
+                    // operator fixes the scheme instead of pressing `p`
+                    // again and retyping.
                     return [
-                        $this->cancelPairingWizard(),
-                        Cmd::send(ShowToastMsg::error(AdminHubClient::INSECURE_URL_WARNING)),
+                        $this,
+                        Cmd::send(ShowToastMsg::error(AdminHubClient::INVALID_URL_WARNING)),
+                    ];
+                }
+
+                if (!AdminHubClient::isSecureOperatorUrl($url)) {
+                    // http:// is sendable here — the server's pairing policy
+                    // accepts cleartext (HubUrlPolicy::isHttpScheme; the hub's
+                    // documented default is http://localhost) — so the belt
+                    // warns and sends rather than refusing (S-cadmin-011 fix
+                    // round: the https-only arm blocked the estate's default
+                    // local hub URL).
+                    return [
+                        $this->working()->withAction(),
+                        Cmd::batch(
+                            Cmd::send(ShowToastMsg::warning(AdminHubClient::PLAINTEXT_URL_WARNING)),
+                            $this->hubPairingRequestCmd($url, $this->pairingAttempt),
+                        ),
                     ];
                 }
 

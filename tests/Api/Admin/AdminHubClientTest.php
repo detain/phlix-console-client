@@ -104,17 +104,23 @@ final class AdminHubClientTest extends TestCase
         );
     }
 
-    public function testHubPairRefusesAnInsecureUrlLocallyWithoutARequest(): void
+    public function testHubPairSendsAPlaintextHubUrlForTheServerToJudge(): void
     {
-        // S-cadmin-011: the shared belt — a plaintext hub target is refused
-        // identically to a plaintext catalog URL; nothing leaves the client.
-        $transport = new FakeTransport();
+        // S-cadmin-011 fix round: the server's pairing policy is transport-only
+        // (HubUrlPolicy::isHttpScheme accepts http://; the hub README's default
+        // is http://localhost:<port>), so the client belt must NOT refuse a
+        // plaintext hub target — the wizard warns and ships it, and the server
+        // stays the authority for everything that is actually sent.
+        $transport = (new FakeTransport())->json(200, ['success' => true, 'claimCode' => '111-111']);
 
-        $error = $this->awaitError($this->clientWith($transport)->hubPair('http://hub.example'));
+        $claim = $this->await($this->clientWith($transport)->hubPair('http://localhost:8800'));
 
-        self::assertInstanceOf(ApiError::class, $error);
-        self::assertSame(AdminHubClient::INSECURE_URL_WARNING, $error->getMessage());
-        self::assertSame(0, $transport->requestCount(), 'a non-https hub URL must never leave the client');
+        self::assertSame(['claimCode' => '111-111', 'claimId' => '', 'expiresIn' => 600], $claim);
+        self::assertSame(
+            ['hubUrl' => 'http://localhost:8800', 'serverName' => 'Phlix Server'],
+            json_decode($transport->requestAt(0)['body'], true),
+            'a plaintext hub target rides the wire — the server judges it',
+        );
     }
 
     public function testHubPairRefusesASchemelessUrlLocallyWithoutARequest(): void
@@ -124,7 +130,7 @@ final class AdminHubClientTest extends TestCase
         $error = $this->awaitError($this->clientWith($transport)->hubPair('hub.example'));
 
         self::assertInstanceOf(ApiError::class, $error);
-        self::assertSame(AdminHubClient::INSECURE_URL_WARNING, $error->getMessage());
+        self::assertSame(AdminHubClient::INVALID_URL_WARNING, $error->getMessage(), 'not a web transport at all — the belt refuses with the transport sentence');
         self::assertSame(0, $transport->requestCount());
     }
 

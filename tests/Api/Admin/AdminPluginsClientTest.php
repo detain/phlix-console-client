@@ -499,17 +499,35 @@ final class AdminPluginsClientTest extends TestCase
         self::assertSame('Unknown source', $error->getMessage());
     }
 
-    public function testRemoveCatalogSourceRefusesAnInsecureUrlLocallyWithoutARequest(): void
+    public function testRemoveCatalogSourceSendsAPlaintextUrlForTheServerToJudge(): void
     {
-        // S-cadmin-011 / console-admin-050: remove rides the same belt as add —
-        // a plaintext source URL never leaves the client.
+        // S-cadmin-011 fix round / console-admin-050: the server's catalog
+        // policy (requireHttpUrl) accepts http:// sources, and sources added
+        // through the SPA or API land in this very list — an https-only local
+        // refusal on REMOVE would strand such a row as permanently
+        // unremovable from the console. The belt is transport-only here.
+        $transport = (new FakeTransport())->json(200, ['sources' => []]);
+
+        $sources = $this->await($this->clientWith($transport)->removeCatalogSource('http://nope.example/catalog.json'));
+
+        self::assertSame([], $sources);
+        self::assertSame('DELETE', $transport->requestAt(0)['method']);
+        /** @var array<string,mixed> $body */
+        $body = json_decode($transport->requestAt(0)['body'], true);
+        self::assertSame(['url' => 'http://nope.example/catalog.json'], $body, 'a plaintext stored source is sendable; the server judges it');
+    }
+
+    public function testRemoveCatalogSourceRefusesASchemelessUrlLocallyWithoutARequest(): void
+    {
+        // Not a web transport at all — it could only come back invalid, so it
+        // never leaves the client (S-cadmin-011 fix round).
         $transport = new FakeTransport();
 
-        $error = $this->awaitError($this->clientWith($transport)->removeCatalogSource('http://nope.example/catalog.json'));
+        $error = $this->awaitError($this->clientWith($transport)->removeCatalogSource('nope.example/catalog.json'));
 
         self::assertInstanceOf(ApiError::class, $error);
-        self::assertSame(AdminPluginsClient::INSECURE_URL_WARNING, $error->getMessage());
-        self::assertSame(0, $transport->requestCount(), 'a non-https URL must never leave the client');
+        self::assertSame(AdminPluginsClient::INVALID_URL_WARNING, $error->getMessage());
+        self::assertSame(0, $transport->requestCount(), 'a non-transport URL must never leave the client');
     }
 
     public function testRemoveCatalogSourceTrimsTheUrlBeforeSendingIt(): void

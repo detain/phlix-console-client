@@ -34,12 +34,15 @@ trait AdminRailHelpers
 
     /**
      * Explicit warning carried by the local refusal of an operator-typed URL
-     * that fails the https-only scheme policy (plugin install, catalog
-     * add/remove, hub pairing). The rails that refuse take https:// sources
-     * only, so a foreign scheme is refused HERE — before any request leaves
-     * the client — while the server stays the authority for everything that
-     * is actually sent. One home for the text and the policy (S-cadmin-011);
-     * the plugins rail's former private copy now rides on this trait.
+     * that fails the https-only scheme policy (plugin install, catalog add —
+     * the two sites whose SERVER policy is https-only). The rails that
+     * refuse https-only do it HERE — before any request leaves the client —
+     * while the server stays the authority for everything that is actually
+     * sent. Rails whose server policy is transport-only (hub pair, catalog
+     * remove, webhooks) refuse a non-web scheme with
+     * {@see self::INVALID_URL_WARNING} and let http:// through, warned. One
+     * home for the text and the policy (S-cadmin-011); the plugins rail's
+     * former private copy now rides on this trait.
      */
     public const INSECURE_URL_WARNING = 'This URL must be an https:// address; refused locally, no request was sent.';
 
@@ -56,16 +59,19 @@ trait AdminRailHelpers
     /**
      * Warning for an operator-typed URL whose scheme is not a web transport at
      * all (neither http:// nor https://) — it can never succeed, so the rails
-     * that accept cleartext (webhooks) refuse it locally with this sentence
-     * instead of the https-only one (S-cadmin-011).
+     * that accept cleartext (webhooks, hub pairing, catalog remove) refuse it
+     * locally with this sentence instead of the https-only one (S-cadmin-011).
      */
     public const INVALID_URL_WARNING = 'This URL must be an http:// or https:// address;'
         . ' refused locally, no request was sent.';
 
     /**
      * The shared URL-input validator: trim, then parse the scheme at this
-     * boundary. True only for https:// — the policy of every rail that
-     * refuses plaintext locally (install, catalog add/remove, hub pair).
+     * boundary. True only for https:// — the policy of the rails whose
+     * server refuses plaintext (install, catalog add). The rails whose
+     * server accepts http:// (hub pair, catalog remove, webhooks) take the
+     * transport arm below instead, so the belt never refuses what the
+     * server would have accepted.
      */
     public static function isSecureOperatorUrl(string $url): bool
     {
@@ -74,9 +80,10 @@ trait AdminRailHelpers
 
     /**
      * The transport-scheme arm of the shared validator: true for http:// or
-     * https:// (trimmed). The webhook rail's policy is transport-only —
-     * plaintext is warned about, not refused — and this is how the screen
-     * tells "sendable but insecure" from "not a web URL at all".
+     * https:// (trimmed). The webhooks, hub-pair and catalog-remove rails'
+     * policy is transport-only — the server accepts cleartext there, so
+     * plaintext is warned about, not refused — and this is how those sites
+     * tell "sendable but insecure" from "not a web URL at all".
      */
     public static function isTransportOperatorUrl(string $url): bool
     {

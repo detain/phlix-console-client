@@ -300,6 +300,32 @@ final class AdminPluginCatalogScreen implements Breadcrumbed, Themed, HostsTextI
     private function handleRemoveConfirm(KeyMsg $msg, string $source): array
     {
         if ($msg->type === KeyType::Char && $msg->rune === 'y') {
+            if (!AdminPluginsClient::isTransportOperatorUrl($source)) {
+                // The stored row's scheme is not a web transport — the DELETE
+                // could only ever come back invalid, so refuse it HERE with
+                // the shared belt's sentence (S-cadmin-011 fix round). The
+                // confirm is dropped but the row stays selected: `x` re-arms
+                // the flow.
+                return [$this->cancelPending(), Cmd::send(
+                    ShowToastMsg::error(AdminPluginsClient::INVALID_URL_WARNING),
+                )];
+            }
+
+            if (!AdminPluginsClient::isSecureSourceUrl($source)) {
+                // http:// rows are legitimately removable — the server's
+                // catalog policy accepts cleartext sources, and sources added
+                // via the SPA land in this list — so the belt warns and sends
+                // rather than refusing (S-cadmin-011 fix round: the https-only
+                // arm stranded an http:// row as unremovable from the console).
+                return [$this->working(), Cmd::batch(
+                    Cmd::send(ShowToastMsg::warning(AdminPluginsClient::PLAINTEXT_URL_WARNING)),
+                    $this->actionCmd(
+                        fn (): PromiseInterface => $this->admin->removeCatalogSource($source),
+                        Lang::t('admin.plugin_catalog.removed_source', ['source' => $source]),
+                    ),
+                )];
+            }
+
             return [$this->working(), $this->actionCmd(
                 fn (): PromiseInterface => $this->admin->removeCatalogSource($source),
                 Lang::t('admin.plugin_catalog.removed_source', ['source' => $source]),
