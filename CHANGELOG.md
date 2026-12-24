@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Fixed — docs/i18n.md's guard totals now state the live scanner run (120 files / 250 keeps) and say how to keep them true (phlix-console-client__once::S-cononce-013 [console-once-013]) — 2026-12-24
+
+Someone reading the i18n guide's converted-files section and guard-keeps ledger now gets the same file/keep totals the guard itself emits today, and a note telling the next wave to re-run the scanner and rotate both figures together whenever guard scope changes.
+
+- **Why:** the scope sentence still said "105-file" and the ledger row still said "240 disclosed keeps over the 118-file scope" — figures copied from older tips that drifted after the playback and admin enrollment waves widened the scan. The two spots also disagreed with each other, so the document no longer named a single scanner run.
+- **What:** both figures rotated to the fresh `php scripts/check-i18n-hardcoded.php` emit on this tip — 120 files / 250 disclosed keeps — each spot stamped with the same run date (2026-12-24) and the ledger row cross-references the *Converted Files* citation so the two can be checked against one another. A blockquote note after the scope sentence states the regeneration law: totals are a snapshot, and any wave that enrolls a file or retires a keep must re-run the guard and rotate the figures and the run date in both spots.
+- **Also:** the seat's acceptance predicted 247 keeps from the scanner at seat-generation time; the live guard on this tip emits 250, so the document cites the measured truth. No enforcement code changed — `tests/Docs/I18nGuardScopeTest.php` pins the lists, not the prose totals.
+
 ### Fixed — the README and build script no longer claim box is a composer dev dependency (phlix-console-client__once::S-cononce-004 [console-once-004, console-once-030]) — 2026-12-24
 
 Someone following the README's build-your-own-PHAR instructions no longer reads that `humbug/box` ships as a declared dev dependency auto-detected at `vendor/bin/box` — both docs now describe what the build actually does: resolve `box` from `PATH`, else download the version-tagged 4.7.1 release and refuse to run it unless it hashes to the pinned `BOX_PHAR_SHA256`.
