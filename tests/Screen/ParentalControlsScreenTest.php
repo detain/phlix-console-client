@@ -549,7 +549,7 @@ final class ParentalControlsScreenTest extends TestCase
         $done = $this->runCmd($cmd);
         self::assertInstanceOf(\Phlix\Console\Msg\ParentalActionDoneMsg::class, $done);
         self::assertSame(
-            'Schedule saved, but the previous schedule could not be removed - delete the duplicate.',
+            'Schedule saved, but the previous schedule could not be removed. Delete the duplicate.',
             $done->reason,
         );
     }

@@ -449,7 +449,10 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
                         static function (\Throwable $e): string {
                             error_log('parental schedule delete-after-create failed: ' . $e->getMessage());
 
-                            return Lang::t('parental.toast_saved_delete_failed');
+                            return Lang::t('parental.toast_saved_delete_failed', [
+                                'ok' => Lang::t('parental.toast_saved_delete_failed_ok'),
+                                'failed' => Lang::t('parental.toast_saved_delete_failed_failed'),
+                            ]);
                         },
                     ),
             );
