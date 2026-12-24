@@ -1337,6 +1337,42 @@ final class ApiClientTest extends TestCase
 
         self::assertSame($vtt, $body);
         self::assertStringEndsWith('/api/v1/media/m1/subtitles/2', $t->requestAt(0)['url']);
+        // [S-api-027] The rail declares the media type it wants, not opaque bytes.
+        self::assertSame('text/vtt', $t->requestAt(0)['headers']['Accept']);
+    }
+
+    /**
+     * [review console-api-031] A 2xx body that does not open with the WEBVTT
+     * token (e.g. a captive-portal/proxy HTML error page served with status
+     * 200) is a contract break, not a subtitle: it must reject with the typed
+     * ApiError instead of reaching the caption renderer as garbled text.
+     */
+    public function testSubtitleVttRejectsNonWebvttBodyWithTypedError(): void
+    {
+        $html = "<!DOCTYPE html>\n<html><head><title>Sign in</title></head><body>Please log in.</body></html>";
+        $t = (new FakeTransport())->raw(200, $html);
+        $client = new ApiClient(self::BASE, $t);
+        $client->setToken(new TokenBundle('t', 'r'));
+
+        $error = $this->awaitError($client->subtitleVtt('m1', 0));
+
+        self::assertInstanceOf(ApiError::class, $error);
+        self::assertNotInstanceOf(NetworkError::class, $error);
+        self::assertSame(200, $error->statusCode);
+        self::assertSame(Lang::t('errors.invalid_response'), $error->getMessage());
+    }
+
+    /** A UTF-8 BOM before the WEBVTT token is legal per the spec and must pass the sniff. */
+    public function testSubtitleVttAcceptsBomPrefixedWebvttBody(): void
+    {
+        $vtt = "\xEF\xBB\xBFWEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHi";
+        $t = (new FakeTransport())->raw(200, $vtt);
+        $client = new ApiClient(self::BASE, $t);
+        $client->setToken(new TokenBundle('t', 'r'));
+
+        $body = $this->await($client->subtitleVtt('m1', 1));
+
+        self::assertSame($vtt, $body, 'the body passes through unchanged, BOM included');
     }
 
     public function testSubtitleVttThrowsOnNon2xx(): void

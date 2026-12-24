@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Fixed — subtitles that are not actually WebVTT are refused instead of rendered as garbage (phlix-console-client__api::S-api-027 [console-api-031]) — 2026-12-24
+
+Selecting a caption track in the player can no longer show a captive-portal or proxy HTML page as "subtitles": the console now asks the server for `text/vtt` and checks the body it gets back really opens with the `WEBVTT` token, refusing anything else with a clear error.
+
+- **Why:** `vttExchange()` sent `Accept: application/octet-stream` — it asked for opaque bytes, not for the media type the endpoint documents — and then returned any 2xx body verbatim. A network middlebox (captive portal, filtering proxy) that answers with an HTTP 200 HTML page therefore flowed straight into `WebVtt::parse()` and the caption renderer as garbled subtitles instead of failing.
+- **What:** the request header is now `Accept: text/vtt`, and the 2xx arm magic-sniffs the body: it must begin with `WEBVTT` (an optional leading UTF-8 BOM, which the spec allows, is skipped before the check). A non-matching body throws the typed `ApiError` carrying the curated `errors.invalid_response` sentence — the same fail-closed posture as the JSON envelope's invalid-data arm [review console-api-012] — so `PlayerScreen`'s existing rejection path toasts the load failure rather than painting markup on screen.
+- **Also:** the vtt arm of `ApiClientTest` pins the acceptance criteria: the sent `Accept` header is asserted `text/vtt`, an HTML-error-page 2xx body rejects with the typed `ApiError` (status 200, not a `NetworkError`), and a BOM-prefixed `WEBVTT` body still passes through unchanged.
+
 ### Fixed — a backwards clock adjustment can no longer keep stale library data alive (phlix-console-client__api::S-api-017 [console-api-020]) — 2026-12-24
 
 The console's library caches now expire on a monotonic clock, so an NTP correction or a manual change that sets the system clock backwards can never extend how long a cached page, detail or facet set is trusted — stale data refetches instead of squatting in the cache past its TTL.

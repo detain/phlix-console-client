@@ -1001,7 +1001,7 @@ final class ApiClient
      */
     private function vttExchange(string $id, int $index): PromiseInterface
     {
-        $headers = ['Accept' => 'application/octet-stream'];
+        $headers = ['Accept' => 'text/vtt'];
         if ($this->token !== null) {
             $headers['Authorization'] = $this->token->authorizationHeader();
         }
@@ -1015,7 +1015,21 @@ final class ApiClient
             static function (ResponseInterface $response): string {
                 $status = $response->getStatusCode();
                 if ($status >= 200 && $status < 300) {
-                    return (string) $response->getBody();
+                    $body = (string) $response->getBody();
+                    // [S-api-027 / review console-api-031] Magic sniff: a 2xx
+                    // body must actually open with the WebVTT token (an
+                    // optional UTF-8 BOM may precede it, per the spec). A
+                    // captive-portal or proxy HTML error page arrives with
+                    // status 200, and passing it through served it to the
+                    // caption renderer as garbled subtitles. Fail closed with
+                    // the typed ApiError — the same posture as the JSON
+                    // envelope's invalid-data arm.
+                    $probe = str_starts_with($body, "\xEF\xBB\xBF") ? substr($body, 3) : $body;
+                    if (!str_starts_with($probe, 'WEBVTT')) {
+                        throw new ApiError(Lang::t('errors.invalid_response'), $status);
+                    }
+
+                    return $body;
                 }
                 if ($status === 401) {
                     throw new AuthError('Unauthorized', 401);
