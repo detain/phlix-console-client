@@ -53,14 +53,14 @@ return [
     'recommendations.error_hint' => 'r  tentar de novo      q/Esc  voltar',
     'recommendations.load_failed' => 'Não foi possível carregar as recomendações.',
     'recommendations.loading' => 'Carregando recomendações…',
-    'recommendations.empty' => "Ainda não há recomendações. Comece a assistir para receber sugestões personalizadas!",
+    'recommendations.empty' => "Ainda não há recomendações. Comece a assistir para receber sugestões personalizadas.",
     'recommendations.dismiss_failed' => 'Não foi possível dispensar a recomendação.',
     'recommendations.crumb' => 'Para você',
     // ---- WatchHistory / Favorites list writes [S-console-once-21] --
     'history.hint' => 'q/Esc  voltar      ↑↓  navegar      ↵  abrir      d  remover      D  limpar',
     'history.error_hint' => 'r  tentar de novo      q/Esc  voltar',
     'history.loading' => 'Carregando histórico…',
-    'history.empty' => 'Nenhum histórico ainda. Comece a assistir para construí-lo!',
+    'history.empty' => 'Nenhum histórico ainda. Comece a assistir para construí-lo.',
     'history.remove_failed' => 'Não foi possível remover o item do histórico de reprodução.',
     'history.clear_failed' => 'Não foi possível limpar o histórico de reprodução.',
     'history.clear_prompt' => "LIMPAR TODO o histórico de reprodução? Isso não pode ser desfeito. Digite 'clear' para confirmar: ",
@@ -68,7 +68,7 @@ return [
     'favorites.hint' => 'q/Esc  voltar      ↑↓  navegar      ↵  abrir      f  remover',
     'favorites.error_hint' => 'r  tentar de novo      q/Esc  voltar',
     'favorites.loading' => 'Carregando favoritos…',
-    'favorites.empty' => 'Nenhum favorito ainda. Abra um item e pressione F para adicioná-lo aqui!',
+    'favorites.empty' => 'Nenhum favorito ainda. Abra um item e pressione F para adicioná-lo aqui.',
     'favorites.remove_failed' => 'Não foi possível remover o favorito.',
 
     // ---- DetailScreen -------------------------------------------------

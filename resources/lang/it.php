@@ -48,14 +48,14 @@ return [
     'recommendations.error_hint' => 'r  riprova      q/Esc  indietro',
     'recommendations.load_failed' => 'Impossibile caricare i consigli.',
     'recommendations.loading' => 'Caricamento consigli…',
-    'recommendations.empty' => "Ancora nessun consiglio. Inizia a guardare per ricevere suggerimenti personalizzati!",
+    'recommendations.empty' => "Ancora nessun consiglio. Inizia a guardare per ricevere suggerimenti personalizzati.",
     'recommendations.dismiss_failed' => 'Impossibile ignorare il consiglio.',
     'recommendations.crumb' => 'Per te',
     // ---- WatchHistory / Favorites list writes [S-console-once-21] --
     'history.hint' => 'q/Esc  indietro      ↑↓  sfoglia      ↵  apri      d  rimuovi      D  svuota',
     'history.error_hint' => 'r  riprova      q/Esc  indietro',
     'history.loading' => 'Caricamento cronologia…',
-    'history.empty' => 'Nessuna cronologia ancora. Inizia a guardare per riempirla!',
+    'history.empty' => 'Nessuna cronologia ancora. Inizia a guardare per riempirla.',
     'history.remove_failed' => 'Impossibile rimuovere la voce dalla cronologia visualizzazioni.',
     'history.clear_failed' => 'Impossibile svuotare la cronologia visualizzazioni.',
     'history.clear_prompt' => "SVUOTARE tutta la cronologia visualizzazioni? Non è possibile annullare. Digita 'clear' per confermare: ",
@@ -63,7 +63,7 @@ return [
     'favorites.hint' => 'q/Esc  indietro      ↑↓  sfoglia      ↵  apri      f  rimuovere',
     'favorites.error_hint' => 'r  riprova      q/Esc  indietro',
     'favorites.loading' => 'Caricamento preferiti…',
-    'favorites.empty' => 'Nessun preferito ancora. Apri un elemento e premi F per aggiungerlo qui!',
+    'favorites.empty' => 'Nessun preferito ancora. Apri un elemento e premi F per aggiungerlo qui.',
     'favorites.remove_failed' => 'Impossibile rimuovere il preferito.',
 
     // ---- DetailScreen -------------------------------------------------

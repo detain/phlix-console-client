@@ -48,14 +48,14 @@ return [
     'recommendations.error_hint' => 'r  erneut versuchen      q/Esc  zurück',
     'recommendations.load_failed' => 'Empfehlungen konnten nicht geladen werden.',
     'recommendations.loading' => 'Empfehlungen werden geladen…',
-    'recommendations.empty' => "Noch keine Empfehlungen. Fange an zu schauen, um personalisierte Vorschläge zu erhalten!",
+    'recommendations.empty' => "Noch keine Empfehlungen. Fange an zu schauen, um personalisierte Vorschläge zu erhalten.",
     'recommendations.dismiss_failed' => 'Empfehlung konnte nicht verworfen werden.',
     'recommendations.crumb' => 'Für dich',
     // ---- WatchHistory / Favorites list writes [S-console-once-21] --
     'history.hint' => 'q/Esc  zurück      ↑↓  navigieren      ↵  öffnen      d  entfernen      D  leeren',
     'history.error_hint' => 'r  erneut versuchen      q/Esc  zurück',
     'history.loading' => 'Verlauf wird geladen…',
-    'history.empty' => 'Noch kein Verlauf. Schau weiter, um deinen Verlauf zu füllen!',
+    'history.empty' => 'Noch kein Verlauf. Schau weiter, um deinen Verlauf zu füllen.',
     'history.remove_failed' => 'Der Eintrag konnte nicht aus dem Wiedergabeverlauf entfernt werden.',
     'history.clear_failed' => 'Der Wiedergabeverlauf konnte nicht geleert werden.',
     'history.clear_prompt' => "GESAMTEN Wiedergabeverlauf leeren? Das lässt sich nicht rückgängig machen. Tippe 'clear', um zu bestätigen: ",
@@ -63,7 +63,7 @@ return [
     'favorites.hint' => 'q/Esc  zurück      ↑↓  navigieren      ↵  öffnen      f  entfernen',
     'favorites.error_hint' => 'r  erneut versuchen      q/Esc  zurück',
     'favorites.loading' => 'Favoriten werden geladen…',
-    'favorites.empty' => 'Noch keine Favoriten. Öffne einen Eintrag und drücke F, um ihn hier hinzuzufügen!',
+    'favorites.empty' => 'Noch keine Favoriten. Öffne einen Eintrag und drücke F, um ihn hier hinzuzufügen.',
     'favorites.remove_failed' => 'Der Favorit konnte nicht entfernt werden.',
 
     // ---- DetailScreen -------------------------------------------------

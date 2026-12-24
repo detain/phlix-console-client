@@ -48,7 +48,7 @@ return [
     'recommendations.error_hint' => 'r  reintentar      q/Esc  volver',
     'recommendations.load_failed' => 'No se pudieron cargar las recomendaciones.',
     'recommendations.loading' => 'Cargando recomendaciones…',
-    'recommendations.empty' => "Aún no hay recomendaciones. ¡Empieza a ver para recibir sugerencias personalizadas!",
+    'recommendations.empty' => "Aún no hay recomendaciones. Empieza a ver para recibir sugerencias personalizadas.",
     'recommendations.dismiss_failed' => 'No se pudo descartar la recomendación.',
     'recommendations.crumb' => 'Para ti',
     // ---- WatchHistory / Favorites list writes [S-console-once-21] --

@@ -48,14 +48,14 @@ return [
     'recommendations.error_hint' => 'r  réessayer      q/Esc  retour',
     'recommendations.load_failed' => 'Impossible de charger les recommandations.',
     'recommendations.loading' => 'Chargement des recommandations…',
-    'recommendations.empty' => "Pas encore de recommandations. Regardez des titres pour recevoir des suggestions personnalisées !",
+    'recommendations.empty' => "Pas encore de recommandations. Regardez des titres pour recevoir des suggestions personnalisées.",
     'recommendations.dismiss_failed' => "Impossible d’ignorer la recommandation.",
     'recommendations.crumb' => 'Pour vous',
     // ---- WatchHistory / Favorites list writes [S-console-once-21] --
     'history.hint' => 'q/Esc  retour      ↑↓  naviguer      ↵  ouvrir      d  retirer      D  effacer',
     'history.error_hint' => 'r  réessayer      q/Esc  retour',
     'history.loading' => 'Chargement de l’historique…',
-    'history.empty' => 'Aucun historique pour le moment. Regardez du contenu pour le remplir !',
+    'history.empty' => 'Aucun historique pour le moment. Regardez du contenu pour le remplir.',
     'history.remove_failed' => "Impossible de retirer l'élément de l'historique de lecture.",
     'history.clear_failed' => "Impossible d'effacer l'historique de lecture.",
     'history.clear_prompt' => "EFFACER TOUT l'historique de lecture ? Action irréversible. Tapez 'clear' pour confirmer : ",
@@ -63,7 +63,7 @@ return [
     'favorites.hint' => 'q/Esc  retour      ↑↓  naviguer      ↵  ouvrir      f  retirer',
     'favorites.error_hint' => 'r  réessayer      q/Esc  retour',
     'favorites.loading' => 'Chargement des favoris…',
-    'favorites.empty' => 'Aucun favori pour le moment. Ouvrez un élément et appuyez sur F pour l’ajouter ici !',
+    'favorites.empty' => 'Aucun favori pour le moment. Ouvrez un élément et appuyez sur F pour l’ajouter ici.',
     'favorites.remove_failed' => "Impossible de retirer le favori.",
 
     // ---- DetailScreen -------------------------------------------------
