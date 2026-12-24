@@ -73,6 +73,13 @@ feature that needs it rather than a refusal to start — see
 [The PHAR exits immediately about missing requirements](#the-phar-exits-immediately-about-missing-requirements)
 below.
 
+**OS support:** `ext-pcntl` is **POSIX-only** — it cannot be installed on
+native Windows PHP, so composer's platform check refuses a source install
+there. A **source install requires Linux, macOS or WSL**. On Windows the
+supported posture is the published **PHAR** (no platform preflight, every
+pcntl call `function_exists()`-guarded) or a source install inside **WSL**;
+bare-Windows `composer install` is not supported.
+
 ### PHAR (for end users)
 
 There are two download paths and the durable one is preferred:
