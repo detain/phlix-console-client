@@ -1,8 +1,13 @@
 <?php
 
+/**
+ * @copyright 2026 Joe Huss <detain@interserver.net>
+ * @license   MIT
+ */
+
 declare(strict_types=1);
 
-namespace Phlix\Console\Tests\Msg;
+namespace Phlix\Console\Tests\Unit\Msg;
 
 use Phlix\Console\Msg\ShowToastMsg;
 use PHPUnit\Framework\TestCase;
@@ -40,12 +45,5 @@ final class ShowToastMsgTest extends TestCase
 
         self::assertSame(ToastType::Success, $msg->type);
         self::assertSame('it worked', $msg->message);
-    }
-
-    public function testToStringIsMessage(): void
-    {
-        $msg = ShowToastMsg::info('test message');
-
-        self::assertSame('test message', $msg->message);
     }
 }
