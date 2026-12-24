@@ -197,9 +197,14 @@ with "No such file") while the unverified PHAR is already installed.
 - ffmpeg + ffprobe (for video frame grabs)
 - ffplay or mpv (audio playback — video, music, audiobooks)
 
-To build your own PHAR from source (`humbug/box` is already a declared dev
-dependency and `scripts/build-phar.sh` auto-detects `vendor/bin/box`, so no
-separate box install step is needed):
+To build your own PHAR from source (`scripts/build-phar.sh` resolves the `box`
+binary from `PATH`, falling back to a version-tagged release download pinned to
+`BOX_PHAR_URL` (box 4.7.1) and gated by a `BOX_PHAR_SHA256` digest check before
+the binary ever runs, so no separate box install step is needed; `humbug/box`
+is deliberately *not* a composer dependency — the former `require-dev` entry
+was retired because box 4.7.x's `replace` of symfony/polyfill-php80
+double-claims the root dedupe entry and made every dev-inclusive
+`composer install` fail):
 
 ```sh
 composer install

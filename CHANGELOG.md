@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Fixed — the README and build script no longer claim box is a composer dev dependency (phlix-console-client__once::S-cononce-004 [console-once-004, console-once-030]) — 2026-12-24
+
+Someone following the README's build-your-own-PHAR instructions no longer reads that `humbug/box` ships as a declared dev dependency auto-detected at `vendor/bin/box` — both docs now describe what the build actually does: resolve `box` from `PATH`, else download the version-tagged 4.7.1 release and refuse to run it unless it hashes to the pinned `BOX_PHAR_SHA256`.
+
+- **Why:** `composer.json` declares no `humbug/box` in either `require` or `require-dev` — the entry was retired in the 2026-12-08 CI sweep because box 4.7.x unconditionally replaces symfony/polyfill-php80, the same virtual the root polyfill dedupe claim replaces, and two replacers of one virtual cannot coexist in a locked graph. README.md:200-202 still told the pre-retirement story, and `scripts/build-phar.sh`'s VENDOR PURITY note justified the dev-ful staging tree with "box is a dev dependency" in the present tense. `docs/clients/console.md:147-151` already carried the true copy; the two stale passages contradicted it and the `BuildPharScriptGuardTest::testBoxIsRetiredFromTheComposerGraph` pin's own reasoning.
+- **What:** README's from-source parenthetical rewritten to the PATH-probe + pinned `BOX_PHAR_URL` 4.7.1 + SHA256 ladder, naming box's retirement and its cause; the VENDOR PURITY note re-tensed to "humbug/box was THEN a declared require-dev dependency", keeping the finding's actual point intact — the dev tooling (phpunit/phpstan/squizlabs) still rides in beside a plain `composer install`, which is why the compile runs in the staged `--no-dev` tree.
+- **Also:** `grep -i box` over README.md and build-phar.sh comment prose is now consistent with `composer.json`: every remaining mention is either the `box.json` build config, box's baked platform check, or an explicitly-marked historical retirement. No executable line changed, so every `BuildPharScriptGuardTest` shape pin (ladder arms, digest gate ordering, staging tree, purity gate position) holds untouched.
+
 ### Changed — a playback denial now carries only the classification; the player renders its own sentence (phlix-console-client__msg::S-msg-020 [console-msg-021]) — 2026-12-24
 
 Nothing visible changes for someone running the client: an access-schedule or stream-limit denial still shows the same message on the player. What changed is that the message is no longer frozen into the event that announces the denial — the player screen says the sentence when it renders the error, so rewording it is a one-place edit again.

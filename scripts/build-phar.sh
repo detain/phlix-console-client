@@ -22,12 +22,16 @@
 #
 # VENDOR PURITY [review phlix-console-once-050, step S-console-once-41]: box
 # compiles every vendor *.php it can see, and the historical shape ran the
-# compile against the PROJECT vendor tree — the box ladder itself makes that
-# tree dev-ful (box is a dev dependency, so `composer install` pulls
-# phpunit/phpstan/squizlabs in beside it), and the documented one-command
-# local build silently shipped test and tooling code inside the distributed
-# PHAR while CI (`composer install --no-dev` + bare `box compile`) shipped a
-# pure one. The fix is structural: both compiles now run in build/phar-staging,
+# compile against the PROJECT vendor tree — the box ladder itself made that
+# tree dev-ful (humbug/box was THEN a declared require-dev dependency, so
+# `composer install` pulled phpunit/phpstan/squizlabs in beside it). Box has
+# since been retired from require-dev (see the header: its replace of
+# symfony/polyfill-php80 collides with the root dedupe claim) and the binary
+# now resolves from PATH or the pinned, digest-verified 4.7.1 download — but
+# the dev tooling still rides in beside a plain `composer install`, and the
+# documented one-command local build silently shipped test and tooling code
+# inside the distributed PHAR while CI (`composer install --no-dev` + bare
+# `box compile`) shipped a pure one. The fix is structural: both compiles now run in build/phar-staging,
 # a copy of the box.json compile inputs whose vendor tier is freshly installed
 # with `composer install --no-dev` (mirroring the CI posture). An enumerated
 # dev-detector gate then re-checks the staged tree against the require-dev
