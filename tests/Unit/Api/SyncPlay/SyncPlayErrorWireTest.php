@@ -514,6 +514,46 @@ final class SyncPlayErrorWireTest extends TestCase
         self::assertLessThanOrEqual(5000.0, $offset, 'the estimator must never apply more than the advisory claimed');
     }
 
+    public function testTimeSyncAdvisoryQuadIsPinnedExactlyByTheScriptedClock(): void
+    {
+        $service = $this->service();
+
+        // [S-playback-058, finding phlix-console-playback-079] The t4 leg of
+        // the synthesized advisory quad must ride the estimator's own
+        // now-seam. Pre-fix the call site read raw `microtime(true)*1000`
+        // for t4, so a scripted clock could pin t1..t3 while the fourth
+        // timestamp drifted with the real wall clock — rtt (and with it
+        // offset and latency) stayed unpinable noise, and against a
+        // historical scripted instant the raw t4 blew rtt past
+        // MAX_ACCEPTABLE_RTT so the sample was REFUSED outright.
+        $t4Ms = 1_700_000_004_200;
+        $scripted = new \Phlix\Console\Api\SyncPlay\TimeSync(
+            static fn (): int => $t4Ms,
+            static fn (): int => 4242,
+        );
+        (new \ReflectionProperty(SyncPlayService::class, 'timeSync'))
+            ->setValue($service, $scripted);
+
+        // The quad the handler must build: server_time is SECONDS and
+        // $t4Ms + 800 is an exact second boundary, so t2 = t3 =
+        // 1_700_000_005_000 verbatim, t1 = serverTimeMs - offset_ms =
+        // 1_700_000_004_200 = the seam's t4 ⇒ rtt = 0, oneWay = 0,
+        // offset = 800 — every leg a whole number the scripted clock alone
+        // produced, with zero quantization slack.
+        $this->dispatch($service, [
+            'type' => SyncPlayDialect::TYPE_TIME_SYNC,
+            'server_time' => intdiv($t4Ms + 800, 1000),
+            'offset_ms' => 800,
+            'latency_ms' => 20,
+            'drift_rate' => 1.0,
+            'is_stable' => true,
+        ]);
+
+        self::assertSame(1, $scripted->getSampleCount(), 'the scripted quad must be accepted');
+        self::assertSame(800, $scripted->getOffset(), 'rtt is exactly 0 — t4 rode the seam, not the wall');
+        self::assertSame(0, $scripted->getLatency(), 'one-way latency is intdiv(rtt, 2) with rtt pinned to 0');
+    }
+
     public function testTimeSyncMsScaleServerTimeIsRefusedNotFoldedIntoSeconds(): void
     {
         $service = $this->service();

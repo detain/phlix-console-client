@@ -2010,7 +2010,11 @@ final class SyncPlayService
             $serverTimeMs - $offsetMs,
             $serverTimeMs,
             $serverTimeMs,
-            (int) (microtime(true) * 1000),
+            // t4 rides the estimator's own now-seam, never a raw microtime:
+            // the wall leg is the one clock the seam owns, so a scripted
+            // clock pins all four timestamps exactly (finding
+            // phlix-console-playback-079).
+            $this->timeSync->nowMs(),
         );
     }
 

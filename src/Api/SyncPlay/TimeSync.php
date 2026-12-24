@@ -190,6 +190,18 @@ final class TimeSync
     }
 
     /**
+     * Read the wall leg of this clock's own seam (epoch ms). Collaborators
+     * that synthesize a quad against this estimator — the service's
+     * TIME_SYNC advisory lane — must stamp t4 through here instead of
+     * reading `microtime()` directly, so a scripted-clock test pins every
+     * leg exactly (finding phlix-console-playback-079).
+     */
+    public function nowMs(): int
+    {
+        return ($this->now)();
+    }
+
+    /**
      * Add a sample from a completed ping/pong round, using the full NTP quad.
      *
      * @param int $clientSend    t1 — client send time (ms)
