@@ -15,6 +15,7 @@ use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\AdminWatchHistoryFailedMsg;
 use Phlix\Console\Msg\AdminWatchHistoryLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
+use Phlix\Console\Ui\CellBar;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\Skeleton;
 use Phlix\Console\Ui\Table;
@@ -270,11 +271,10 @@ final class AdminWatchHistoryScreen implements Breadcrumbed, Themed, Loadable, S
 
     private function renderProgress(float $percent): string
     {
-        $barWidth = 6;
-        $filled = (int) round(($percent / 100.0) * $barWidth);
-        $empty = $barWidth - $filled;
-
-        return '[' . str_repeat('█', $filled) . str_repeat('░', $empty) . ']';
+        // The shared helper owns the clamp and rounding [S-cadmin-016]; this
+        // local fork drew 6 cells over an unclamped percent, so a wire 120
+        // filled 7 cells and str_repeat() threw on the negative remainder.
+        return CellBar::fromPercent($percent, 6);
     }
 
     private function formatTimestamp(string $ts): string

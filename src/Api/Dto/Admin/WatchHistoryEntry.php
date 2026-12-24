@@ -52,7 +52,11 @@ final readonly class WatchHistoryEntry
             profileName: Coerce::str($data['profile_name'] ?? ''),
             lastWatchedAt: Coerce::str($data['last_watched_at'] ?? ''),
             completedAt: Coerce::str($data['completed_at'] ?? ''),
-            progressPercent: Coerce::float($data['progress_percent'] ?? null),
+            // Clamp the wire percent at the DTO source [console-admin-029]:
+            // an out-of-range value (a 120 from a buggy producer) must not
+            // reach the admin table, whose bar math turns it into a negative
+            // str_repeat() count and a draw-time ValueError.
+            progressPercent: max(0.0, min(100.0, Coerce::float($data['progress_percent'] ?? null))),
             playbackStatus: Coerce::str($data['playback_status'] ?? ''),
         );
     }

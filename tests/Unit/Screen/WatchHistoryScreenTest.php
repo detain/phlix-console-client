@@ -10,6 +10,7 @@ use Phlix\Console\Msg\WatchHistoryLoadedMsg;
 use Phlix\Console\Msg\WatchHistoryFailedMsg;
 use Phlix\Console\Screen\WatchHistoryScreen;
 use Phlix\Console\Tests\Api\FakeTransport;
+use Phlix\Console\Ui\CellBar;
 use PHPUnit\Framework\TestCase;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
@@ -174,14 +175,11 @@ final class WatchHistoryScreenTest extends TestCase
 
     public function testProgressBarClampsNegativeProgress(): void
     {
-        $api = new ApiClient('https://srv', new FakeTransport());
-        $screen = new WatchHistoryScreen($api, 80, 24);
-
         // Defense-in-depth [S-screens-060]: the DTO clamps every path today,
         // but a negative fraction that bypasses it must render the empty bar
-        // instead of making str_repeat throw on a negative count.
-        $render = new \ReflectionMethod($screen, 'renderProgressBar');
-
-        $this->assertSame('[' . str_repeat('░', 10) . ']', $render->invoke($screen, -0.5));
+        // instead of making str_repeat throw on a negative count. The bar
+        // math lifted into the shared helper [S-cadmin-016], so the pin
+        // moved off the screen's private renderer onto the helper itself.
+        $this->assertSame('[' . str_repeat('░', 10) . ']', CellBar::fromFraction(-0.5, 10));
     }
 }

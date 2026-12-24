@@ -22,6 +22,7 @@ use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Msg\WatchHistoryLoadedMsg;
 use Phlix\Console\Msg\WatchHistoryFailedMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
+use Phlix\Console\Ui\CellBar;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\Skeleton;
 use SugarCraft\Core\Cmd;
@@ -330,15 +331,10 @@ final class WatchHistoryScreen implements Model, Teardownable, Breadcrumbed, The
 
     private function renderProgressBar(float $progress): string
     {
-        $barWidth = 10;
-        // Defense-in-depth clamp [S-screens-060]: the DTO clamps today, but a
-        // future producer or direct-set bypass must not make str_repeat throw
-        // on a negative count — pin the fraction into [0, 1] before rendering.
-        $progress = max(0.0, min(1.0, $progress));
-        $filled = (int) round($progress * $barWidth);
-        $empty = $barWidth - $filled;
-
-        return '[' . str_repeat('█', $filled) . str_repeat('░', $empty) . ']';
+        // The [0,1] defense-in-depth clamp [S-screens-060] and the rounding
+        // now live in the one shared helper [S-cadmin-016]; this fork and the
+        // admin table's diverged on width and clamp until the lift.
+        return CellBar::fromFraction($progress, 10);
     }
 
     private function shortStatus(string $status): string
