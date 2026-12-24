@@ -16,6 +16,6 @@ use SugarCraft\Core\Msg;
  * expiry (via sugar-toast's {@see \SugarCraft\Toast\Toast::secondsUntilNextExpiry()});
  * on receipt it prunes expired alerts and reschedules while any remain.
  */
-final readonly class ToastTickMsg implements Msg
+final readonly class ToastPruneTickMsg implements Msg
 {
 }

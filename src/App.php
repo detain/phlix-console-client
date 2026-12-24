@@ -102,7 +102,7 @@ use Phlix\Console\Msg\StopAudioMsg;
 use Phlix\Console\Msg\SubmitLoginMsg;
 use Phlix\Console\Msg\SubmitRegisterMsg;
 use Phlix\Console\Msg\SubmitServerMsg;
-use Phlix\Console\Msg\ToastTickMsg;
+use Phlix\Console\Msg\ToastPruneTickMsg;
 use Phlix\Console\Msg\ToggleAudioMsg;
 use Phlix\Console\Msg\ToggleMetricsMsg;
 use Phlix\Console\Msg\TrackResolvedMsg;
@@ -1176,7 +1176,7 @@ final class App implements Model
 
                 return $app->showToast($msg);
             },
-            ToastTickMsg::class => static fn (App $app, Msg $msg): array => $app->onToastTick(),
+            ToastPruneTickMsg::class => static fn (App $app, Msg $msg): array => $app->onToastTick(),
             ShimmerTickMsg::class => static fn (App $app, Msg $msg): array => $app->onShimmerTick(),
         ];
     }
@@ -1404,7 +1404,7 @@ final class App implements Model
         // host's default duration); TOAST_DURATION is a defensive fallback only.
         $delay = $toast->secondsUntilNextExpiry() ?? self::TOAST_DURATION;
 
-        return Cmd::tick($delay, static fn (): Msg => new ToastTickMsg());
+        return Cmd::tick($delay, static fn (): Msg => new ToastPruneTickMsg());
     }
 
     private function withToast(Toast $toast, bool $ticking): self

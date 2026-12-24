@@ -85,7 +85,7 @@ use Phlix\Console\Msg\StopAudioMsg;
 use Phlix\Console\Msg\SubmitLoginMsg;
 use Phlix\Console\Msg\SubmitRegisterMsg;
 use Phlix\Console\Msg\SubmitServerMsg;
-use Phlix\Console\Msg\ToastTickMsg;
+use Phlix\Console\Msg\ToastPruneTickMsg;
 use Phlix\Console\Msg\ToggleAudioMsg;
 use Phlix\Console\Msg\ToggleMetricsMsg;
 use Phlix\Console\Msg\TrackResolvedMsg;
@@ -1966,7 +1966,7 @@ final class AppTest extends TestCase
     {
         $app = $this->appWithStack([], $this->toastExpiringAt('old', microtime(true) - 10.0));
 
-        [$next, $cmd] = $app->update(new ToastTickMsg());
+        [$next, $cmd] = $app->update(new ToastPruneTickMsg());
 
         self::assertFalse($next->toast()->hasActiveAlert(), 'the expired alert is gone');
         self::assertNull($cmd, 'with nothing left to expire the loop stops');
@@ -1978,7 +1978,7 @@ final class AppTest extends TestCase
             ->alert(ToastType::Info, 'fresh', microtime(true) + 60.0);
         $app = $this->appWithStack([], $toast);
 
-        [$next, $cmd] = $app->update(new ToastTickMsg());
+        [$next, $cmd] = $app->update(new ToastPruneTickMsg());
 
         self::assertTrue($next->toast()->hasActiveAlert(), 'the fresh alert stays');
         self::assertInstanceOf(\Closure::class, $cmd, 'the tick reschedules for the remaining alert');
