@@ -303,7 +303,11 @@ final readonly class Theme
      * heart suit U+2665, black right-pointing triangle U+25B6) plus the
      * restart arrow (U+21BA), the four navigation arrows (U+2190..2193),
      * the middle dot (U+00B7), the ellipsis (U+2026) and the en dash
-     * (U+2013) the census found in shipped hint text. The house Enter glyph
+     * (U+2013) the census found in shipped hint text, plus the
+     * multiplication sign (U+00D7) Chrome's collapsed too-small size
+     * notice spells [review console-shell-035] — the size warning is
+     * chrome vocabulary too, and the one line a shrunken terminal is
+     * guaranteed to read must not garble there. The house Enter glyph
      * moved to U+21B5 (↵, denser font coverage) at
      * phlix-console-screens-069, so both Enter marks are keyed: U+21B5 for
      * the swept hint bars and U+23CE for the src/Ui widget (the rating
@@ -327,6 +331,7 @@ final readonly class Theme
         "\u{00B7}" => '-', // middle dot separator
         "\u{2026}" => '...', // ellipsis (also Chrome's hint-elision gap)
         "\u{2013}" => '-', // en dash separator
+        "\u{00D7}" => 'x', // multiplication sign (collapsed size notice) [console-shell-035]
     ];
 
     /**

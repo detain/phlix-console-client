@@ -427,10 +427,12 @@ separators, the middle-elision ` … ` and the skeleton fill `░` — is
 non-ASCII, and it is not left to the terminal's mercy: on a locale that
 positively reports no Unicode the hint composer substitutes an ASCII form
 for every one of them (`↵  open` arrives as `Enter  open`, ` … ` as
-` ... `). The substitutes live in one table, `Theme::GLYPH_FALLBACKS`
-(thirteen entries), consulted at the single composition choke point in
-`Chrome` — screens keep their Unicode hint constants, and on a Unicode
-terminal the bytes emitted are identical to the source.
+` ... `). The size notice of the too-small frame (`12×4<20×9`) rides the
+same table, so a plain terminal reads `12x4<20x9`. The substitutes live in
+one table, `Theme::GLYPH_FALLBACKS` (fourteen entries), consulted at the
+single composition choke point in `Chrome` — screens keep their Unicode
+hint constants, and on a Unicode terminal the bytes emitted are identical
+to the source.
 
 The locale is a ladder, not a demand. `PHX_GLYPHS` is read first: `ascii`
 forces the substitutes, `unicode` pins the real glyphs whatever the

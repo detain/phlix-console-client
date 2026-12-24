@@ -27,8 +27,14 @@ use SugarCraft\Panels\SugarPanels;
  */
 final class PanelRender
 {
-    /** Cursor-home prefix sugar-panels may put in front of a frame. */
-    private const HOME = "\x1b[H";
+    /**
+     * The leading cursor-home a host may prefix a frame with: the bare
+     * `ESC[H` this app's sugar-panels producer emits, and its
+     * parameterised CUP spelling `ESC[<row>;<col>H` — both are the same
+     * move to origin, and [review console-shell-035] the strip is a belt,
+     * so neither may slip past into the composite.
+     */
+    private const HOME_PATTERN = '/^\x1b\[[0-9;]*H/';
 
     /** Render a layout tree to plain frame text (no leading cursor-home). */
     public static function render(Node $root, int $width, int $height): string
@@ -36,9 +42,14 @@ final class PanelRender
         return self::plain(SugarPanels::new()->render($root, $width, $height));
     }
 
-    /** Drop one leading cursor-home from an already-rendered panels frame. */
+    /**
+     * Drop one leading cursor-home from an already-rendered panels frame.
+     * The anchored pattern removes the bare `ESC[H` byte-exactly, exactly
+     * as the literal-prefix strip did — the internal producer's removal
+     * law is unchanged; only the belt got wider.
+     */
     public static function plain(string $frame): string
     {
-        return str_starts_with($frame, self::HOME) ? substr($frame, strlen(self::HOME)) : $frame;
+        return (string) preg_replace(self::HOME_PATTERN, '', $frame, 1);
     }
 }

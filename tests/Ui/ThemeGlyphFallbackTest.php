@@ -94,8 +94,11 @@ final class ThemeGlyphFallbackTest extends TestCase
 
         // The census also found the navigation arrows, the middle dot, the
         // en dash and the ellipsis (Chrome's own elision marker) in hint
-        // text; the table covers them too.
-        foreach (['↑', '↓', '←', '→', '·', '–', '…'] as $glyph) {
+        // text; the table covers them too. The multiplication sign joined
+        // at [review console-shell-035]: Chrome's collapsed too-small size
+        // notice spells it, and the one line a shrunken terminal is
+        // guaranteed to read is chrome vocabulary like any other.
+        foreach (['↑', '↓', '←', '→', '·', '–', '…', '×'] as $glyph) {
             self::assertArrayHasKey($glyph, Theme::GLYPH_FALLBACKS, "fallback for {$glyph}");
         }
 
@@ -103,8 +106,9 @@ final class ThemeGlyphFallbackTest extends TestCase
         // from a measured change to this vocabulary, never silently).
         // 13 since phlix-console-screens-069 keyed both Enter marks: the
         // swept hint-bar glyph U+21B5 and the legacy U+23CE the catalogs
-        // and widgets still carry.
-        self::assertCount(13, Theme::GLYPH_FALLBACKS);
+        // and widgets still carry. 14 since S-shell-036 keyed the size
+        // notice's U+00D7.
+        self::assertCount(14, Theme::GLYPH_FALLBACKS);
     }
 
     public function testEverySubstituteIsPurePrintableAscii(): void
@@ -305,6 +309,40 @@ final class ThemeGlyphFallbackTest extends TestCase
         $frame = Chrome::frame('Movies', 'body', $hint, 80, 20);
 
         self::assertStringContainsString($hint, $frame, 'the arm is pure identity when Unicode is available');
+    }
+
+    public function testTheCollapsedSizeNoticePrintsItsDigitsInAsciiUnderSuppression(): void
+    {
+        // [review console-shell-035] the too-small notice is the ONE line a
+        // shrunken terminal is guaranteed to read, and both its arms spell
+        // the size with U+00D7 — on a plain ANSI terminal the multiplication
+        // sign garbles exactly where the geometry fact must be legible. The
+        // notice falls back through the table like the hint does: identity
+        // on a Unicode locale, 'x' on a plain one.
+        $this->setEnv('PHX_GLYPHS', 'ascii');
+
+        $out = Chrome::frame('Movies', 'body', 'hint', 12, 4);
+
+        self::assertStringContainsString('12x4<20x9', $out, 'the degrade frame prints COLSxROWS');
+        self::assertStringNotContainsString('×', $out, 'no raw U+00D7 reaches a no-Unicode terminal');
+
+        $this->setEnv('PHX_GLYPHS', 'unicode');
+        $out = Chrome::frame('Movies', 'body', 'hint', 12, 4);
+
+        self::assertStringContainsString('12×4<20×9', $out, 'a Unicode frame keeps the real sign byte-exact');
+    }
+
+    public function testTheSentenceArmOfTheNoticeFallsBackToo(): void
+    {
+        // Wider sub-floor frames keep the catalog sentence, which spells
+        // × inside the interpolation — the choke point in tooSmallNotice
+        // maps it after interpolation, so the same table covers both arms.
+        $this->setEnv('PHX_GLYPHS', 'ascii');
+
+        $out = Chrome::frame('Movies', 'body', 'hint', 40, 6);
+
+        self::assertStringNotContainsString('×', $out, 'the interpolated sentence loses U+00D7 as well');
+        self::assertStringContainsString('40x6', $out, 'the digits survive the substitution');
     }
 
     public function testFitHintByteIdentityContractIsUntouched(): void

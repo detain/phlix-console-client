@@ -86,6 +86,12 @@ final class Chrome
             $size = $cols . '×' . $rows . '<' . self::MIN_COLS . '×' . self::MIN_ROWS;
         }
 
+        // [review console-shell-035] both arms spell the size with U+00D7 —
+        // the fallback table, not the terminal, decides how it prints:
+        // identity on a Unicode locale, 'x' on a plain one. One choke
+        // point, exactly like the hint arm in frame().
+        $size = Theme::glyphText($size);
+
         $lines = [
             Lang::t('chrome.too_small_title'),
             $size,

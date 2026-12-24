@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Fixed — the "terminal too small" size line reads clean on a plain ASCII terminal (phlix-console-client__shell::S-shell-036 [console-shell-035]) — 2026-12-24
+
+Resize the window below the floor on a terminal that cannot render Unicode and the size warning now prints `12x4<20x9` in plain letters instead of garbling the `×` between the numbers — the one line a shrunken terminal is guaranteed to read no longer breaks there.
+
+- **Why:** the glyph-fallback table [screens-054] covered the hint-bar vocabulary only; Chrome's `tooSmallNotice()` spells the geometry with U+00D7 in both of its arms (the collapsed short form and the catalog sentence's interpolation) and never passed the string through `Theme::glyphText()`, so the size warning itself garbled on an ANSI-16/no-Unicode terminal (XPLAT-001/005). The same finding's second half: `PanelRender`'s home-strip matched the literal `\x1b[H` prefix only, so a parameterised CSI-H (`ESC[<row>;<col>H`, the same move to origin) would slip the strip and corrupt the line splice (XPLAT-006).
+- **What:** `Theme::GLYPH_FALLBACKS` gains `U+00D7 => 'x'` (the census rotates 13 → 14, measure-from-red pin updated with its dated reason); `tooSmallNotice()` routes `$size` through `glyphText()` at the single choke point after interpolation, so both arms fall back and a Unicode terminal stays byte-identical. `PanelRender::plain()` swaps the literal `str_starts_with` strip for the anchored pattern `/^\x1b\[[0-9;]*H/` with a limit of 1 — the internal bare-`ESC[H` producer's removal stays byte-exact, and the belt now catches `ESC[1;1H`/`ESC[4;20H`/`ESC[;H` while leaving a non-leading home and every other CSI sequence (`ESC[2J`, SGR) untouched.
+- **Also:** new `tests/Unit/Ui/PanelRenderTest.php` pins the strip law from both sides; `ThemeGlyphFallbackTest` gains the degrade-mode frame pin (`12x4<20x9` under `PHX_GLYPHS=ascii`, `12×4<20×9` under `unicode`, plus the sentence arm) and the × key in the vocabulary census. `docs/clients/console.md`'s glyph paragraph names the size notice and the fourteen-entry count.
+
 ### Changed — the `phlix doctor` closing sentences now speak your language (phlix-console-client__shell::S-shell-015 [console-shell-015]) — 2026-12-24
 
 Running `phlix doctor` in a German, Spanish, French, Italian, Brazilian-Portuguese or Japanese locale now prints the two explanatory sentences under the capability table in that language; an English run is byte-identical to before.
