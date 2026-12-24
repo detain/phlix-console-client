@@ -2674,6 +2674,13 @@ final class App implements Model
         return [$this->withConfig($newConfig), Cmd::promise(
             fn () => $this->auth->restore()->then(
                 static fn (?AuthUser $user): Msg => new BootResolvedMsg($user),
+                // The same belt restoreCmd carries: restore() is contractually
+                // non-rejecting; guard anyway so an unexpected throw becomes
+                // "show login", never a crashed program. Without it the switch
+                // promise rejects and Cmd::promise dispatches ExceptionMsg —
+                // the user stranded mid-switch with a raw error toast
+                // [finding console-shell-006].
+                static fn (\Throwable $e): Msg => new BootResolvedMsg(null),
             ),
         )];
     }
