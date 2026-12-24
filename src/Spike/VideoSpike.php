@@ -29,7 +29,13 @@ final class VideoSpike
     public function probeReport(string $src): string
     {
         if (!is_file($src)) {
-            return "source: {$src} (not a local file — passed straight to ffmpeg)";
+            // [review console__shell #022] The two later arms of this report
+            // already print basename($src); echoing the raw caller-supplied
+            // string here leaked a full local path into terminal output for
+            // the one input class (a non-file argument) that is most likely to
+            // be a URL or a mistyped path. The name identifies the source;
+            // the rest is custody of whoever supplied it.
+            return 'source: ' . basename($src) . ' (not a local file — passed straight to ffmpeg)';
         }
         $noMetadata = sprintf(
             'source: %s (no video metadata — ffprobe unavailable or found no video stream)',

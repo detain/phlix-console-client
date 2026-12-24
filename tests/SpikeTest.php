@@ -52,7 +52,31 @@ final class SpikeTest extends TestCase
         $report = (new VideoSpike())->probeReport('https://example.com/video.mkv');
 
         self::assertStringContainsString('not a local file', $report);
-        self::assertStringContainsString('https://example.com/video.mkv', $report);
+        self::assertStringContainsString('video.mkv', $report);
+    }
+
+    /**
+     * [review console__shell #022] The non-file arm is the one that used to
+     * echo the caller's raw string, so a mistyped local path printed its whole
+     * private layout onto the terminal while both later arms already printed
+     * basename(). Pin the name-only law for both input classes.
+     */
+    public function testProbeReportForNonFileNeverLeaksTheDirectoryPortion(): void
+    {
+        $hidden = '/home/private/user/Downloads/secret-name.mkv';
+        $report = (new VideoSpike())->probeReport($hidden);
+
+        self::assertStringContainsString('source: secret-name.mkv', $report);
+        self::assertStringNotContainsString(
+            '/home/private/user',
+            $report,
+            'the report must name the file, not its path'
+        );
+        self::assertStringNotContainsString($hidden, $report);
+
+        $url = (new VideoSpike())->probeReport('https://cdn.example.com/a/b/stream.mp4');
+        self::assertStringContainsString('source: stream.mp4', $url);
+        self::assertStringNotContainsString('cdn.example.com', $url);
     }
 
     public function testProbeReportForVideoFileReturnsVideoMetadata(): void

@@ -98,10 +98,18 @@ final class AtomicJsonPublisher
             return;
         }
 
-        $handle = @fopen(self::lockPath($path), 'cb');
+        $lockPath = self::lockPath($path);
+        $handle = @fopen($lockPath, 'cb');
         if ($handle === false) {
             return;
         }
+        // The same reach law locked() obeys: this fopen can be the one that
+        // CREATES the sidecar, and a sidecar born at the fopen default mode
+        // (0666 & ~umask) advertises more reach than the document it guards
+        // [review console__shell #022]. Placed before the flock arm so the
+        // mode is healed even when the lock cannot be taken — the file exists
+        // either way.
+        @chmod($lockPath, 0o600);
         if (flock($handle, LOCK_EX)) {
             self::sweepOwnDebris($path);
             flock($handle, LOCK_UN);

@@ -585,8 +585,11 @@ final class App implements Model
      * every later diagnostic to disk instead.
      *
      * Same custody idiom as {@see Config::preparePosterCacheDir()}: 0700 at
-     * construction, heal-on-existing, silent when the path cannot be honoured
-     * — a missed redirect must never block boot, stderr remains the fallback.
+     * construction, heal-on-existing, silent-success when the path cannot be
+     * honoured — a missed redirect must never block boot, stderr remains the
+     * fallback. Silent-success is not muteness: since [review console__shell
+     * #022] each @-arm reports its own failure through the sink, so a boot
+     * that lost its redirect leaves a trace instead of a mystery.
      * Honouring that promise since [review console__shell #011] requires the
      * catch below: Config::dir() may REFUSE to resolve, and logs are not
      * credentials — the vault refusal stands at the real doors.
@@ -596,12 +599,19 @@ final class App implements Model
         try {
             $dir = Config::dir() . '/logs';
             if (!is_dir($dir)) {
-                @mkdir($dir, 0o700, true);
+                // A concurrent boot can win the race, which is why a false
+                // return is only a failure when the directory still is not
+                // there.
+                if (!@mkdir($dir, 0o700, true) && !is_dir($dir)) {
+                    error_log('phlix-console: could not create the log directory: ' . $dir);
+                }
             }
             if (!is_dir($dir)) {
                 return;
             }
-            @chmod($dir, 0o700);
+            if (!@chmod($dir, 0o700)) {
+                error_log('phlix-console: could not tighten the log directory to 0700: ' . $dir);
+            }
 
             ini_set('error_log', $dir . '/phlix-error.log');
         } catch (\Throwable) {

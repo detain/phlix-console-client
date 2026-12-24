@@ -261,6 +261,10 @@ final class Config
      * caches made 0775 by older builds) keeps rendered posters out of
      * co-group reach [review console__secaudit m45 — 0700 at construction].
      *
+     * The @-arms stay silent-success — a cache dir that cannot be honoured is
+     * DiskCache's failure to report — but since [review console__shell #022]
+     * each one leaves a trace in the sanctioned sink rather than a mystery.
+     *
      * @return string the cache directory path (not created-verified: DiskCache
      *                 still owns the failure path and reports mkdir errors)
      */
@@ -270,13 +274,18 @@ final class Config
         $existed = is_dir($dir);
         if (!$existed) {
             // 0700 survives any umask (umask can only strip group/other bits,
-            // which 0700 already lacks).
-            @mkdir($dir, 0o700, true);
+            // which 0700 already lacks). A false return is only a failure when
+            // the directory still is not there — a concurrent boot can win.
+            if (!@mkdir($dir, 0o700, true) && !is_dir($dir)) {
+                error_log('phlix-console: could not create the poster cache directory: ' . $dir);
+            }
         }
         if (is_dir($dir)) {
             // Heal pre-existing 0775-era caches; a foreign-owned dir simply
             // keeps its mode — DiskCache surfaces a genuine failure later.
-            @chmod($dir, 0o700);
+            if (!@chmod($dir, 0o700)) {
+                error_log('phlix-console: could not tighten the poster cache directory to 0700: ' . $dir);
+            }
         }
 
         return $dir;
