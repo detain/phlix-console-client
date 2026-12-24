@@ -31,7 +31,8 @@ use SugarCraft\Core\SubscriptionCapable;
 /**
  * Displays personalized "For You" recommendations.
  *
- * Fetches from GET /api/v1/me/recommendations and displays
+ * Fetches from GET /api/v1/me/recommendations via
+ * {@see ApiClient::recommendations()} and displays
  * recommendation cards in a scrollable list.
  */
 final class RecommendationsScreen implements Model, Teardownable, CapturesSlash, Themed, TakesModifierChords, Loadable, Shimmering
@@ -65,20 +66,8 @@ final class RecommendationsScreen implements Model, Teardownable, CapturesSlash,
     public function init(): \Closure
     {
         return Cmd::promise(function (): \React\Promise\PromiseInterface {
-            return $this->api->send('GET', '/api/v1/me/recommendations', ['limit' => 20])->then(
-                function (array $data): Msg {
-                    /** @var list<array<string, mixed>> $recommendations */
-                    $recommendations = [];
-                    if (isset($data['recommendations']) && is_array($data['recommendations'])) {
-                        foreach ($data['recommendations'] as $item) {
-                            if (is_array($item)) {
-                                $recommendations[] = $item;
-                            }
-                        }
-                    }
-
-                    return new RecommendationsLoadedMsg($recommendations);
-                },
+            return $this->api->recommendations()->then(
+                static fn (array $rows): Msg => new RecommendationsLoadedMsg($rows),
                 static fn (\Throwable $e): Msg => self::expiredOr($e, new RecommendationsFailedMsg(Lang::t(self::LOAD_FAILED_KEY))),
             );
         });

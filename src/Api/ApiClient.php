@@ -1260,6 +1260,30 @@ final class ApiClient
     }
 
     /**
+     * The user's personalized "For You" recommendations, as raw server-shaped
+     * rows. Row coercion to cards stays screen-side per
+     * docs/dev/client-console.md Step 2, so the seam hands back rows, not UI
+     * value objects. Rides send() so the client deadline budget applies
+     * (finding console-admin-042).
+     *
+     * @return PromiseInterface<list<array<string, mixed>>>
+     */
+    public function recommendations(int $limit = 20): PromiseInterface
+    {
+        return $this->send('GET', '/api/v1/me/recommendations', ['limit' => (string) $limit])
+            ->then(static function (array $data): array {
+                $rows = [];
+                foreach (Coerce::map($data['recommendations'] ?? null) as $row) {
+                    if (is_array($row)) {
+                        $rows[] = Coerce::map($row);
+                    }
+                }
+
+                return $rows;
+            });
+    }
+
+    /**
      * Dismiss a "because you watched" recommendation so it no longer appears.
      *
      * @return PromiseInterface<bool>

@@ -154,9 +154,15 @@ final class ServerRouteManifestGateTest extends TestCase
         // added the GET /api/v1/auth/sessions and DELETE /api/v1/auth/sessions/{id}
         // anchor sites (the sign-in device rails). Measured red, tuple-exact
         // against the manifest fixture, rotated.
-        'src/Api/ApiClient.php' => 71,
+        // [S-screens-014]: 71 → 72 — RecommendationsScreen's raw
+        // send('GET', '/api/v1/me/recommendations') re-homed here as the typed
+        // ApiClient::recommendations() seam, so the anchor site moved files
+        // rather than entering the estate (TOTAL_COMPARED held at 223). The
+        // screen-side entry left with it: src/Screen now carries zero route
+        // literals, pinned by tests/Unit/Screen/
+        // ScreensNeverCarryRouteLiteralsTest.php. Measured red, rotated.
+        'src/Api/ApiClient.php' => 72,
         'src/Api/Hub/HubClient.php' => 9,
-        'src/Screen/RecommendationsScreen.php' => 1,
     ];
 
     /** url()-anchored sites (GET semantics). */
@@ -278,7 +284,11 @@ final class ServerRouteManifestGateTest extends TestCase
         // [S-console-once-18]: 70 → 72 — the two device-session rails' path
         // literals (sessions list + the DELETE prefix) entered the sweep.
         // Measured red, rotated.
-        'src/Api/ApiClient.php' => 72,
+        // [S-screens-014]: 72 → 73 — the recommendations GET literal re-homed
+        // here from RecommendationsScreen (the typed seam); the estate total
+        // held, this file gained the one occurrence the screen lost. Measured
+        // red, rotated.
+        'src/Api/ApiClient.php' => 73,
         'src/Api/Cast/CastBackend.php' => 4,
         // CU-005: 3 → 2 — the fabricated '/api/v1/me/shares' SHARES const left
         // the file with the shared-with-me rail's move to the federation
@@ -289,7 +299,6 @@ final class ServerRouteManifestGateTest extends TestCase
         // literal (accounted by the SyncPlayService.php carve-out in
         // GateScanner::sweep()). Measured red, rotated.
         'src/Api/SyncPlay/SyncPlayService.php' => 1,
-        'src/Screen/RecommendationsScreen.php' => 1,
     ];
 
     /** Total server-manifest-compared sites (anchors − glue − hub + expansions + cast + serve-url). */
