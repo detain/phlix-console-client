@@ -107,13 +107,11 @@ Issues and questions:
   `stty`, no extension needed.
 - `posix` is **optional**: Ctrl-Z suspend needs it too, and two fork-based
   tests self-skip without it.
-- **OS support:** `ext-pcntl` is **POSIX-only** — it cannot be installed on
-  native Windows PHP, so composer's platform check refuses a source install
-  there. A **source install requires Linux, macOS or WSL**. On Windows the
-  supported posture is the published **PHAR** (no platform preflight, every
-  pcntl call `function_exists()`-guarded — see **Requirements for PHAR**
-  below) or a source install inside **WSL**; bare-Windows `composer
-  install` is not supported.
+- **OS support:** `ext-pcntl` is **POSIX-only**; the optional `posix`
+  extension rides the same platforms, so a source install requires Linux,
+  macOS or WSL. On Windows the supported posture is the published PHAR or
+  a source install inside WSL — bare-Windows `composer install` is not
+  supported.
 - **ffmpeg** + **ffprobe** (video decode + frame grabs).
 - **ffplay** or **mpv** (audio playback — video, music, audiobooks).
 - A terminal of at least **80×24** (designed size). Below the hard floor of
