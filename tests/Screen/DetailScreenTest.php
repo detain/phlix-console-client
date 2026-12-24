@@ -578,6 +578,27 @@ final class DetailScreenTest extends TestCase
         self::assertSame($loaded, $up, 'up at the top is a no-op (clamped at 0)');
     }
 
+    public function testScrollingPastTheEndPinsAtTheLastPage(): void
+    {
+        // [review console-screens-033] bottom clamp: the offset may never run
+        // past contentRows - viewportRows.
+        $loaded = $this->loaded(['overview' => str_repeat('word ', 400) . 'THE-END']);
+
+        $screen = $loaded;
+        for ($i = 0; $i < 60; $i++) {
+            [$screen] = $screen->update(new KeyMsg(KeyType::Down));
+        }
+
+        [$pinned] = $screen->update(new KeyMsg(KeyType::Down));
+        self::assertSame($screen, $pinned, '↓ at the bottom clamp is a no-op — the offset is pinned at the last page');
+
+        $view = $screen->view();
+        self::assertStringContainsString('THE-END', $view, 'the pinned window paints the tail of the synopsis, not a blank pane');
+
+        [$up] = $screen->update(new KeyMsg(KeyType::Up));
+        self::assertNotSame($screen, $up, '↑ from the pin moves the window immediately — no invisible drift to burn presses on');
+    }
+
     public function testFetchFailureShowsAnError(): void
     {
         $transport = (new FakeTransport())->fail(new \RuntimeException('boom'));

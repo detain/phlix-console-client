@@ -1598,7 +1598,17 @@ final class DetailScreen implements Breadcrumbed, Themed
 
     private function scrollSynopsis(int $delta): self
     {
-        $scroll = max(0, $this->synopsisScroll + $delta);
+        $item = $this->item;
+        $scroll = $this->synopsisScroll + $delta;
+        // Bottom clamp [review console-screens-033]: pin the offset at the last
+        // page (contentRows - viewportRows) so scrolling past the end cannot
+        // accumulate invisible drift that burns ↑ presses before the pane
+        // visibly moves. Only the leaf body paints the synopsis, so a
+        // container's scroll state stays top-clamped as before.
+        if ($item !== null && !$item->isContainer()) {
+            $scroll = min($scroll, $this->synopsisMaxScroll($item));
+        }
+        $scroll = max(0, $scroll);
         if ($scroll === $this->synopsisScroll) {
             return $this;
         }
@@ -1966,18 +1976,7 @@ final class DetailScreen implements Breadcrumbed, Themed
     private function metadataColumn(MediaItem $item): string
     {
         $width = $this->columnWidth();
-        $accent = Style::new()->bold();
-
-        $lines = [$accent->render(Width::truncate($item->name, $width))];
-        $lines[] = $this->metaLine($item);
-
-        if ($item->genres !== []) {
-            $lines[] = Width::truncate(implode(', ', $item->genres), $width);
-        }
-        $lines = $this->appendCrewLines($lines, $item, $width);
-        $lines = $this->appendCastLines($lines, $item, $width);
-
-        $header = $lines;
+        $header = $this->leafHeaderLines($item, $width);
         // The actions row carries one live state notice at a time: a refused
         // play/cast first, otherwise the in-flight download marker so the
         // silent waiting period after 'd' says so out loud [review console-screens-023].
@@ -2010,6 +2009,30 @@ final class DetailScreen implements Breadcrumbed, Themed
         $body = [...$body, '', $actions];
 
         return implode("\n", $body);
+    }
+
+    /**
+     * The leaf panel's header block: title, meta line, genres, director, cast.
+     * Shared by metadataColumn() and synopsisMaxScroll() so the rows the
+     * scroll clamp reserves can never drift from what the body actually draws
+     * [review console-screens-033].
+     *
+     * @return list<string>
+     */
+    private function leafHeaderLines(MediaItem $item, int $width): array
+    {
+        $accent = Style::new()->bold();
+
+        $lines = [$accent->render(Width::truncate($item->name, $width))];
+        $lines[] = $this->metaLine($item);
+
+        if ($item->genres !== []) {
+            $lines[] = Width::truncate(implode(', ', $item->genres), $width);
+        }
+        $lines = $this->appendCrewLines($lines, $item, $width);
+        $lines = $this->appendCastLines($lines, $item, $width);
+
+        return $lines;
     }
 
     /**
@@ -2223,6 +2246,39 @@ final class DetailScreen implements Breadcrumbed, Themed
         $m = $minutes % 60;
 
         return $h > 0 ? ($m > 0 ? "{$h}h {$m}m" : "{$h}h") : "{$m}m";
+    }
+
+    /**
+     * Bottom bound for synopsisScroll: rendered content rows minus the
+     * viewport rows, derived from the same header/similar blocks the leaf
+     * body draws. Pinning the offset here means scrolling past the end can
+     * never accumulate invisible drift [review console-screens-033].
+     */
+    private function synopsisMaxScroll(MediaItem $item): int
+    {
+        $overview = $item->overview;
+        if ($overview === null || trim($overview) === '') {
+            return 0;
+        }
+
+        $width = $this->columnWidth();
+        try {
+            $rendered = $this->renderSynopsis($overview, $width);
+        } catch (\Throwable) {
+            // synopsisWindow() falls back to a single truncated line.
+            return 0;
+        }
+        $contentRows = count(explode("\n", rtrim($rendered, "\n")));
+
+        $headerCount = count($this->leafHeaderLines($item, $width));
+        $reserved = $headerCount + 3; // a blank above + a blank + the actions line below
+        if ($this->similar !== null && $this->similar !== []) {
+            $maxSimilarItems = max(1, $this->bodyHeight() - $headerCount - 7);
+            $reserved += count($this->renderSimilarSection($width, $maxSimilarItems)) + 2;
+        }
+        $viewportRows = max(1, $this->bodyHeight() - $reserved);
+
+        return max(0, $contentRows - $viewportRows);
     }
 
     /**
