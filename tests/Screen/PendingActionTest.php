@@ -8,11 +8,13 @@ use Phlix\Console\Api\Dto\Admin\AdminUser;
 use Phlix\Console\Api\Dto\Admin\Backup;
 use Phlix\Console\Api\Dto\Library;
 use Phlix\Console\Api\Dto\MediaItem;
+use Phlix\Console\I18n\Lang;
 use Phlix\Console\Screen\AdminBackupScreen;
 use Phlix\Console\Screen\AdminDuplicatesScreen;
 use Phlix\Console\Screen\AdminLibrariesScreen;
 use Phlix\Console\Screen\AdminUsersScreen;
 use Phlix\Console\Screen\CollectionPendingAction;
+use Phlix\Console\Screen\HistoryClearPendingAction;
 use Phlix\Console\Screen\PlaylistPendingAction;
 use Phlix\Console\Ui\ConfirmGate;
 use PHPUnit\Framework\TestCase;
@@ -235,6 +237,61 @@ final class PendingActionTest extends TestCase
     // strip the ANSI and the `Type 'merge' to confirm` adjacency must hold,
     // and the source literal must equal the word — this pin reddens if any
     // one of the three drifts.
+    // [review console-screens-050] One typed-confirm prompt template: every
+    // gate's instruction half is minted from the single `confirm.type` key
+    // and every gate's byte-exact compare runs against the resolved catalog
+    // word — the instruction the user reads and the bytes the gate accepts
+    // cannot drift apart. The English rows below pin the collapsed prompts
+    // byte-identical to the frames the three divergent phrasings replaced.
+    public function testTheTypedGatesShareTheOneConfirmInstructionTemplate(): void
+    {
+        \SugarCraft\Core\I18n\T::reset();
+
+        $deleteWord = Lang::t('confirm.word.delete');
+        $clearWord = Lang::t('confirm.word.clear');
+        self::assertSame('delete', $deleteWord, 'the catalog mints the fixed delete word');
+        self::assertSame('clear', $clearWord, 'the catalog mints the fixed clear word');
+
+        $playlist = MediaItem::fromArray(['id' => 'p1', 'name' => 'Charlie', 'type' => 'playlist']);
+        $collection = MediaItem::fromArray(['id' => 'c1', 'name' => 'Road Trip', 'type' => 'collection']);
+
+        $pl = (new PlaylistPendingAction('delete', $playlist))->withTyped($deleteWord);
+        $co = (new CollectionPendingAction('delete', $collection))->withTyped($deleteWord);
+        $hist = (new HistoryClearPendingAction())->withTyped($clearWord);
+
+        // gate == Lang::t output, byte-exact, for all three delete/clear gates.
+        self::assertTrue($pl->isConfirmed(), 'the playlist gate accepts exactly the resolved catalog word');
+        self::assertTrue($co->isConfirmed(), 'the collection gate accepts exactly the resolved catalog word');
+        self::assertTrue($hist->isConfirmed(), 'the history gate accepts exactly the resolved catalog word');
+
+        $deleteInstruction = Lang::t('confirm.type', ['word' => "'{$deleteWord}'"]);
+        $clearInstruction = Lang::t('confirm.type', ['word' => "'{$clearWord}'"]);
+        self::assertSame(
+            "DELETE playlist 'Charlie'? This action cannot be undone. {$deleteInstruction}: " . $deleteWord,
+            $pl->prompt(),
+        );
+        self::assertSame(
+            "DELETE collection 'Road Trip'? This action cannot be undone. {$deleteInstruction}: " . $deleteWord,
+            $co->prompt(),
+        );
+        self::assertSame(
+            "Clear ALL watch history? This cannot be undone. {$clearInstruction}: " . $clearWord,
+            $hist->prompt(),
+        );
+
+        // The instruction template is one key for the whole family: each
+        // prompt carries the byte-exact resolved `confirm.type` output.
+        self::assertStringContainsString($deleteInstruction, $pl->prompt());
+        self::assertStringContainsString($deleteInstruction, $co->prompt());
+        self::assertStringContainsString($clearInstruction, $hist->prompt());
+
+        // A gate never accepts the sibling word: the compare is per-gate
+        // against that gate's own resolved token. 'delete' (6 cells) overshoots
+        // the clear gate's 5-cell budget and the buffer freezes — the word
+        // can never land.
+        self::assertFalse((new HistoryClearPendingAction())->withTyped($deleteWord)->isConfirmed(), 'clear gate refuses the delete word');
+    }
+
     public function testTheFixedWordLiteralIsCarriedByTheArms(): void
     {
         $prompt = self::mergeGate('Film A', ['m2'])->prompt();

@@ -102,6 +102,10 @@ final class LocaleCatalogsTest extends TestCase
             // cognates (Type/Version/Name/Media/Status/Panel/item), the FFmpeg brand
             // prefix and the wire event-token placeholder, mirrored byte-for-byte.
             'admin.plugin_detail.crumb', 'admin.plugin_detail.title', 'admin.plugins.count_many', 'admin.plugins.count_one', 'admin.plugins.title', 'admin.transcoding.col_panel', 'admin.transcoding.label_ffmpeg', 'admin.webhooks.placeholder_events', 'admin.webhooks.title',
+            // [S-screens-048] confirm.word.delete / confirm.word.clear — the fixed
+            // app confirm tokens a user TYPES are Latin key text on any locale;
+            // every catalog mirrors en byte-for-byte (confirm.yn_suffix law).
+            'confirm.word.delete', 'confirm.word.clear',
         ],
         'fr' => [
             'adminmenu.dlna', 'adminmenu.webhooks',
@@ -162,6 +166,8 @@ final class LocaleCatalogsTest extends TestCase
             // cognates (Type/Version/Name/Media/Status/Panel/item), the FFmpeg brand
             // prefix and the wire event-token placeholder, mirrored byte-for-byte.
             'admin.duplicates.col_type', 'admin.plugin_catalog.col_type', 'admin.plugin_detail.col_type', 'admin.plugin_detail.crumb', 'admin.plugin_detail.title', 'admin.plugins.col_type', 'admin.plugins.col_version', 'admin.plugins.count_many', 'admin.plugins.count_one', 'admin.plugins.title', 'admin.settings.col_type', 'admin.webhooks.placeholder_events', 'admin.webhooks.title',
+            // [S-screens-048] the typed confirm tokens mirror en (see es).
+            'confirm.word.delete', 'confirm.word.clear',
         ],
         'de' => [
             'adminmenu.dashboard', 'adminmenu.plugins', 'adminmenu.dlna', 'adminmenu.webhooks',
@@ -224,6 +230,8 @@ final class LocaleCatalogsTest extends TestCase
             // cognates (Type/Version/Name/Media/Status/Panel/item), the FFmpeg brand
             // prefix and the wire event-token placeholder, mirrored byte-for-byte.
             'admin.plugin_detail.crumb', 'admin.plugin_detail.title', 'admin.plugins.col_name', 'admin.plugins.col_version', 'admin.plugins.title', 'admin.transcoding.col_panel', 'admin.transcoding.label_ffmpeg', 'admin.watch_history.col_status', 'admin.webhooks.placeholder_events', 'admin.webhooks.title',
+            // [S-screens-048] the typed confirm tokens mirror en (see es).
+            'confirm.word.delete', 'confirm.word.clear',
         ],
         'it' => [
             'adminmenu.dashboard', 'adminmenu.backup', 'adminmenu.dlna',
@@ -272,6 +280,8 @@ final class LocaleCatalogsTest extends TestCase
             // cognates (Type/Version/Name/Media/Status/Panel/item), the FFmpeg brand
             // prefix and the wire event-token placeholder, mirrored byte-for-byte.
             'admin.plugin_detail.crumb', 'admin.plugin_detail.title', 'admin.plugins.count_one', 'admin.transcoding.label_ffmpeg', 'admin.watch_history.col_media', 'admin.webhooks.placeholder_events',
+            // [S-screens-048] the typed confirm tokens mirror en (see es).
+            'confirm.word.delete', 'confirm.word.clear',
         ],
         'pt-br' => [
             'adminmenu.plugins', 'adminmenu.logs', 'adminmenu.backup', 'adminmenu.dlna', 'adminmenu.webhooks',
@@ -310,6 +320,8 @@ final class LocaleCatalogsTest extends TestCase
             // cognates (Type/Version/Name/Media/Status/Panel/item), the FFmpeg brand
             // prefix and the wire event-token placeholder, mirrored byte-for-byte.
             'admin.duplicates.items_one', 'admin.logs.title', 'admin.plugin_detail.crumb', 'admin.plugin_detail.title', 'admin.plugins.count_many', 'admin.plugins.count_one', 'admin.plugins.title', 'admin.transcoding.label_ffmpeg', 'admin.watch_history.col_status', 'admin.webhooks.placeholder_events', 'admin.webhooks.title',
+            // [S-screens-048] the typed confirm tokens mirror en (see es).
+            'confirm.word.delete', 'confirm.word.clear',
         ],
         'ja' => ['photo_viewer.exif_header', 'player.hint_sleep',
             // 'SyncPlay:' — product brand prefix carried verbatim into the
@@ -330,6 +342,10 @@ final class LocaleCatalogsTest extends TestCase
             // convention mirrors the letter pair byte-for-byte; the gate's
             // prose around it is kana (S-cadmin-047).
             'confirm.yn_suffix',
+            // [S-screens-048] the typed confirm tokens ride the same law as
+            // ' (y/n)': the word is Latin key text the user types, mirrored
+            // byte-for-byte into ja.
+            'confirm.word.delete', 'confirm.word.clear',
         ],
     ];
 
@@ -562,6 +578,9 @@ final class LocaleCatalogsTest extends TestCase
         // software convention keeps the letter pair); the gate's kana prose
         // rides its sibling keys (S-cadmin-047).
         'confirm.yn_suffix',
+        // [S-screens-048] the typed confirm tokens ('delete' / 'clear') are
+        // Latin key text typed on any locale — same class as confirm.yn_suffix.
+        'confirm.word.delete', 'confirm.word.clear',
     ];
 
     public function testJapaneseCatalogContainsJapanese(): void

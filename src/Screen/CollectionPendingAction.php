@@ -10,6 +10,8 @@ declare(strict_types=1);
 namespace Phlix\Console\Screen;
 
 use Phlix\Console\Api\Dto\MediaItem;
+use Phlix\Console\I18n\Lang;
+use Phlix\Console\Ui\DisplayCells;
 
 /**
  * Tracks the typed "delete" confirmation for a collection deletion.
@@ -17,6 +19,20 @@ use Phlix\Console\Api\Dto\MediaItem;
  */
 final readonly class CollectionPendingAction
 {
+    /** The action token this VO knows. */
+    public const ACTION_DELETE = 'delete';
+
+    /**
+     * The fixed app confirmation word, resolved from the catalog [review
+     * console-screens-050]: the prompt names this string and {@see
+     * self::isConfirmed()} compares against it, so the instruction the user
+     * reads and the bytes the gate accepts cannot drift apart.
+     */
+    public static function word(): string
+    {
+        return Lang::t('confirm.word.delete');
+    }
+
     /**
      * @param string    $action     One of: 'delete'
      * @param MediaItem $collection The collection being acted upon
@@ -34,17 +50,17 @@ final readonly class CollectionPendingAction
      */
     public function withTyped(string $rune): self
     {
-        // Only accumulate up to 6 characters ("delete" = 6 chars) — the
+        // Only accumulate up to the word's display cells — the
         // PlaylistPendingAction donor cap (the Library sibling retired): overshooting
         // keeps the frozen prefix instead of a string that can never confirm.
         $next = $this->typed . $rune;
 
-        return new self($this->action, $this->collection, mb_strlen($next, 'UTF-8') > 6 ? $this->typed : $next);
+        return new self($this->action, $this->collection, DisplayCells::string($next) > DisplayCells::string(self::word()) ? $this->typed : $next);
     }
 
     public function isConfirmed(): bool
     {
-        return $this->typed === 'delete';
+        return $this->typed !== '' && $this->typed === self::word();
     }
 
     /**
@@ -61,14 +77,16 @@ final readonly class CollectionPendingAction
         $name = $this->collection->name === '' ? $this->collection->id : $this->collection->name;
 
         // [review console__writer CONSOLIDATED M19] the sentence is written
-        // per action like the PlaylistPendingAction sibling: the old
-        // "{$action}ing" suffix built "deleteing" out of the only action
-        // that exists. The echo of $typed is the family's visible contract
-        // (playlist's prompt carries it; without it the user's keystrokes
-        // vanish from a prompt that asks them to type).
+        // per action like the PlaylistPendingAction sibling. The consequence
+        // half rides the catalog and the instruction half is minted from the
+        // one `confirm.type` key every typed gate shares [review
+        // console-screens-050]; the echo of $typed is the family's visible
+        // contract (playlist's prompt carries it; without it the user's
+        // keystrokes vanish from a prompt that asks them to type).
         return match ($this->action) {
-            'delete' => "DELETE collection '{$name}'? This action cannot be undone. Type 'delete' to confirm: " . $this->typed,
-            default => "Confirm action on collection '{$name}'?",
+            self::ACTION_DELETE => Lang::t('pending.collection_delete', ['name' => $name]) . ' '
+                . Lang::t('confirm.type', ['word' => "'" . self::word() . "'"]) . ': ' . $this->typed,
+            default => Lang::t('pending.collection_generic', ['name' => $name]),
         };
     }
 

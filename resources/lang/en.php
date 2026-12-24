@@ -55,7 +55,10 @@ return [
     'history.empty' => 'No watch history yet. Start watching to build your history.',
     'history.remove_failed' => 'Could not remove the item from your watch history.',
     'history.clear_failed' => 'Could not clear the watch history.',
-    'history.clear_prompt' => "Clear ALL watch history? This cannot be undone. Type 'clear' to confirm: ",
+    // [review console-screens-050] consequence half only: the typed-confirm
+    // instruction is minted from the single `confirm.type` key at the call
+    // site, so the prompt voice exists in exactly one place per locale.
+    'history.clear_prompt' => 'Clear ALL watch history? This cannot be undone.',
     'history.clear_cancelled' => 'Clear cancelled.',
     'favorites.hint' => 'q/Esc  back      ↑↓  navigate      ↵  open      f  unfavorite',
     'favorites.error_hint' => 'r  retry      q/Esc  back',
@@ -950,7 +953,9 @@ return [
     'keys.row.rec_back' => 'Back from recommendations',
     'keys.row.favorites_unfavorite' => 'Unfavorite the selected item',
     'keys.row.history_remove' => 'Remove the selected entry',
-    'keys.row.history_clear' => 'Clear all history (type the word clear to confirm)',
+    // [review console-screens-050] same parenthetical voice as keys.row.delete_list
+    // — "type the word X" was the third divergent phrasing of the gate.
+    'keys.row.history_clear' => 'Clear all history (type clear to confirm)',
     'quality.auto' => 'Auto (recommended)',
     'books.read_hint' => 'Open this URL in a browser to read:',
     // ---- Theme fallback disclosure (S-shell-10, finding 014) ----------------
@@ -1175,6 +1180,14 @@ return [
     // ---- Pending actions (S-screens-23d, finding screens-003) ---------------------------------------------------------------
     'pending.this_item' => 'this item',
     'pending.item_one' => '1 item',
+    // [review console-screens-050] the consequence halves of the typed-delete
+    // gates; the instruction half rides the shared confirm.type key. The
+    // quoted-name shape lives here, not in PHP, so each locale can carry its
+    // own quote convention.
+    'pending.playlist_delete' => "DELETE playlist '{name}'? This action cannot be undone.",
+    'pending.playlist_generic' => "Confirm action on playlist '{name}'?",
+    'pending.collection_delete' => "DELETE collection '{name}'? This action cannot be undone.",
+    'pending.collection_generic' => "Confirm action on collection '{name}'?",
     // ---- Favorites screen (S-screens-23d, finding screens-003) --------------------------------------------------------------
     // ---- FederationShares screen (S-screens-23d, finding screens-003) -------------------------------------------------------
     'federation_shares.error_hint' => 'r  retry      q/Esc  back',
@@ -1340,6 +1353,13 @@ return [
     'confirm.type' => 'Type {word} to confirm',
     'confirm.type_and_enter' => 'Type {word} and press Enter to confirm',
     'confirm.mismatch' => "That didn't match '{word}'. Nothing was done.",
+    // [review console-screens-050] the fixed app confirm tokens ride the
+    // catalogs so every gate's byte-exact compare and the prompt it shows
+    // resolve from one source. The word itself is Latin key text a user
+    // types on any locale — every catalog mirrors these byte-for-byte,
+    // the same law as confirm.yn_suffix.
+    'confirm.word.delete' => 'delete',
+    'confirm.word.clear' => 'clear',
 
     // ---- Doctor report closing sentences [S-shell-015 / console-shell-015] --
     // The two prose lines under the capability table are read by default, so

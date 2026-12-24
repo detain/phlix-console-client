@@ -58,7 +58,9 @@ return [
     'history.empty' => 'Nessuna cronologia ancora. Inizia a guardare per riempirla.',
     'history.remove_failed' => 'Impossibile rimuovere la voce dalla cronologia visualizzazioni.',
     'history.clear_failed' => 'Impossibile svuotare la cronologia visualizzazioni.',
-    'history.clear_prompt' => "SVUOTARE tutta la cronologia visualizzazioni? Non è possibile annullare. Digita 'clear' per confermare: ",
+    // [review console-screens-050] consequence half only; the typed-confirm
+    // instruction rides the shared confirm.type key at the call site.
+    'history.clear_prompt' => 'SVUOTARE tutta la cronologia visualizzazioni? Non è possibile annullare.',
     'history.clear_cancelled' => 'Svuotamento annullato.',
     'favorites.hint' => 'q/Esc  indietro      ↑↓  sfoglia      ↵  apri      f  rimuovere',
     'favorites.error_hint' => 'r  riprova      q/Esc  indietro',
@@ -947,7 +949,7 @@ return [
     'keys.row.rec_back' => 'Indietro dai suggerimenti',
     'keys.row.favorites_unfavorite' => 'Rimuovi il selezionato dai preferiti',
     'keys.row.history_remove' => 'Rimuovi la voce selezionata',
-    'keys.row.history_clear' => 'Svuota tutta la cronologia (digita la parola clear per confermare)',
+    'keys.row.history_clear' => 'Svuota tutta la cronologia (digita clear per confermare)',
     'quality.auto' => 'Auto (consigliato)',
     'books.read_hint' => 'Apri questo URL nel browser per leggere:',
     // ---- Theme fallback disclosure (S-shell-10, finding 014) ----------------
@@ -1172,6 +1174,12 @@ return [
     // ---- Pending actions (S-screens-23d, finding screens-003) ---------------------------------------------------------------
     'pending.this_item' => 'questo elemento',
     'pending.item_one' => '1 elemento',
+    // [review console-screens-050] consequence halves; the instruction half
+    // rides the shared confirm.type key.
+    'pending.playlist_delete' => "Eliminare la playlist '{name}'? Questa azione non può essere annullata.",
+    'pending.playlist_generic' => "Confermare l'azione sulla playlist '{name}'?",
+    'pending.collection_delete' => "Eliminare la collezione '{name}'? Questa azione non può essere annullata.",
+    'pending.collection_generic' => "Confermare l'azione sulla collezione '{name}'?",
     // ---- Favorites screen (S-screens-23d, finding screens-003) --------------------------------------------------------------
     // ---- FederationShares screen (S-screens-23d, finding screens-003) -------------------------------------------------------
     'federation_shares.error_hint' => 'r  riprova      q/Esc  indietro',
@@ -1334,6 +1342,10 @@ return [
     'confirm.type' => 'Immetti {word} per confermare',
     'confirm.type_and_enter' => 'Immetti {word} e premi Invio per confermare',
     'confirm.mismatch' => "Non corrispondeva a '{word}'. Nessuna azione eseguita.",
+    // Fixed app confirm tokens — Latin key text typed on any locale,
+    // mirrored byte-for-byte like confirm.yn_suffix [review console-screens-050].
+    'confirm.word.delete' => 'delete',
+    'confirm.word.clear' => 'clear',
 
     // ---- Doctor report closing sentences [S-shell-015 / console-shell-015] --
     'doctor.survey_only' => 'Solo una verifica delle capacità — `phlix run`/`phlix poster` vengono renderizzati con la modalità a celle a semiblocco universale, a meno che non si passi --mode.',

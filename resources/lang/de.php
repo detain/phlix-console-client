@@ -58,7 +58,9 @@ return [
     'history.empty' => 'Noch kein Verlauf. Schau weiter, um deinen Verlauf zu füllen.',
     'history.remove_failed' => 'Der Eintrag konnte nicht aus dem Wiedergabeverlauf entfernt werden.',
     'history.clear_failed' => 'Der Wiedergabeverlauf konnte nicht geleert werden.',
-    'history.clear_prompt' => "GESAMTEN Wiedergabeverlauf leeren? Das lässt sich nicht rückgängig machen. Tippe 'clear', um zu bestätigen: ",
+    // [review console-screens-050] consequence half only; the typed-confirm
+    // instruction rides the shared confirm.type key at the call site.
+    'history.clear_prompt' => 'GESAMTEN Wiedergabeverlauf leeren? Das lässt sich nicht rückgängig machen.',
     'history.clear_cancelled' => 'Leeren abgebrochen.',
     'favorites.hint' => 'q/Esc  zurück      ↑↓  navigieren      ↵  öffnen      f  entfernen',
     'favorites.error_hint' => 'r  erneut versuchen      q/Esc  zurück',
@@ -947,7 +949,7 @@ return [
     'keys.row.rec_back' => 'Zurück von den Empfehlungen',
     'keys.row.favorites_unfavorite' => 'Den ausgewählten Eintrag aus den Favoriten entfernen',
     'keys.row.history_remove' => 'Den ausgewählten Eintrag entfernen',
-    'keys.row.history_clear' => 'Gesamten Verlauf leeren (das Wort clear zum Bestätigen tippen)',
+    'keys.row.history_clear' => 'Gesamten Verlauf leeren (zum Bestätigen clear tippen)',
     'quality.auto' => 'Auto (empfohlen)',
     'books.read_hint' => 'Diese URL im Browser öffnen, um zu lesen:',
     // ---- Theme fallback disclosure (S-shell-10, finding 014) ----------------
@@ -1172,6 +1174,12 @@ return [
     // ---- Pending actions (S-screens-23d, finding screens-003) ---------------------------------------------------------------
     'pending.this_item' => 'diesen Eintrag',
     'pending.item_one' => '1 Eintrag',
+    // [review console-screens-050] consequence halves; the instruction half
+    // rides the shared confirm.type key.
+    'pending.playlist_delete' => "Playlist '{name}' wirklich löschen? Das lässt sich nicht rückgängig machen.",
+    'pending.playlist_generic' => "Aktion für Playlist '{name}' bestätigen?",
+    'pending.collection_delete' => "Sammlung '{name}' wirklich löschen? Das lässt sich nicht rückgängig machen.",
+    'pending.collection_generic' => "Aktion für Sammlung '{name}' bestätigen?",
     // ---- Favorites screen (S-screens-23d, finding screens-003) --------------------------------------------------------------
     // ---- FederationShares screen (S-screens-23d, finding screens-003) -------------------------------------------------------
     'federation_shares.error_hint' => 'r  erneut versuchen      q/Esc  zurück',
@@ -1334,6 +1342,10 @@ return [
     'confirm.type' => '{word} eingeben, um zu bestätigen',
     'confirm.type_and_enter' => '{word} eingeben und Enter drücken, um zu bestätigen',
     'confirm.mismatch' => "Das passte nicht zu '{word}'. Es wurde nichts getan.",
+    // Fixed app confirm tokens — Latin key text typed on any locale,
+    // mirrored byte-for-byte like confirm.yn_suffix [review console-screens-050].
+    'confirm.word.delete' => 'delete',
+    'confirm.word.clear' => 'clear',
 
     // ---- Doctor report closing sentences [S-shell-015 / console-shell-015] --
     'doctor.survey_only' => 'Nur eine Fähigkeitserfassung — `phlix run`/`phlix poster` rendern im universellen Halbblock-Zellenmodus, sofern du nicht --mode übergibst.',

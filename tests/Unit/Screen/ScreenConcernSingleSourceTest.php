@@ -395,6 +395,16 @@ final class ScreenConcernSingleSourceTest extends TestCase
         'initialWindowEnd:a846b8a5acdf' => 4,
         'inputWidth:26a080404feb' => 2,
         'isBusy:6ac4254d769d' => 9,
+        // [S-screens-048]: 0 → 2 — the typed-confirm gate law makes the
+        // byte-exact compare identical across the delete/clear VOs by design:
+        // Collection/HistoryClear isConfirmed() are the one resolved-word
+        // compare (`$this->typed !== '' && $this->typed === self::word()`),
+        // the Playlist copy keeps its action guard and stays a singleton.
+        // Measured red, re-pinned; hand-varying the bodies would recreate the
+        // drift this guard exists to stop. Named follow-up debt: the three
+        // VOs want one typed-confirm concern; owned by the next consolidation
+        // lane.
+        'isConfirmed:6354cd64eaa1' => 2,
         'isCreating:b364a5cd3ed2' => 2,
         'isEditing:4b72f14022a8' => 2,
         'isEditing:7de7a84db62b' => 2,
@@ -446,6 +456,13 @@ final class ScreenConcernSingleSourceTest extends TestCase
         'working:0ccdf20fbb06' => 2,
         'working:0d0f93489d35' => 2,
         'working:2574aa17e123' => 6,
+        // [S-screens-048]: 0 → 2 — the catalog-resolved confirm-word accessor
+        // is the one-line `return Lang::t('confirm.word.delete');` on both
+        // delete VOs; identical by design (the seat's own acceptance asks the
+        // gates to share one minted token). Measured red, re-pinned. Named
+        // follow-up debt: one typed-confirm concern owning word()/isConfirmed()
+        // across the PendingAction family; owned by the next consolidation lane.
+        'word:22c80e3c9847' => 2,
     ];
 
     public function testTheExtractedFamiliesAreDefinedExactlyOnceInTheTraits(): void

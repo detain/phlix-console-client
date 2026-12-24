@@ -58,7 +58,9 @@ return [
     'history.empty' => 'Aucun historique pour le moment. Regardez du contenu pour le remplir.',
     'history.remove_failed' => "Impossible de retirer l'élément de l'historique de lecture.",
     'history.clear_failed' => "Impossible d'effacer l'historique de lecture.",
-    'history.clear_prompt' => "EFFACER TOUT l'historique de lecture ? Action irréversible. Tapez 'clear' pour confirmer : ",
+    // [review console-screens-050] consequence half only; the typed-confirm
+    // instruction rides the shared confirm.type key at the call site.
+    'history.clear_prompt' => "EFFACER TOUT l'historique de lecture ? Action irréversible.",
     'history.clear_cancelled' => 'Effacement annulé.',
     'favorites.hint' => 'q/Esc  retour      ↑↓  naviguer      ↵  ouvrir      f  retirer',
     'favorites.error_hint' => 'r  réessayer      q/Esc  retour',
@@ -947,7 +949,7 @@ return [
     'keys.row.rec_back' => 'Retour depuis les recommandations',
     'keys.row.favorites_unfavorite' => "Retirer l'élément sélectionné des favoris",
     'keys.row.history_remove' => "Retirer l'entrée sélectionnée",
-    'keys.row.history_clear' => "Effacer tout l'historique (tapez le mot clear pour confirmer)",
+    'keys.row.history_clear' => "Effacer tout l'historique (tapez clear pour confirmer)",
     'quality.auto' => 'Auto (recommandé)',
     'books.read_hint' => 'Ouvrez cette URL dans un navigateur pour lire :',
     // ---- Theme fallback disclosure (S-shell-10, finding 014) ----------------
@@ -1172,6 +1174,13 @@ return [
     // ---- Pending actions (S-screens-23d, finding screens-003) ---------------------------------------------------------------
     'pending.this_item' => 'cet élément',
     'pending.item_one' => '1 élément',
+    // [review console-screens-050] consequence halves; the instruction half
+    // rides the shared confirm.type key. French quote convention rides here,
+    // not in PHP.
+    'pending.playlist_delete' => "Supprimer la playlist « {name} » ? Cette action est irréversible.",
+    'pending.playlist_generic' => "Confirmer l'action sur la playlist « {name} » ?",
+    'pending.collection_delete' => "Supprimer la collection « {name} » ? Cette action est irréversible.",
+    'pending.collection_generic' => "Confirmer l'action sur la collection « {name} » ?",
     // ---- Favorites screen (S-screens-23d, finding screens-003) --------------------------------------------------------------
     // ---- FederationShares screen (S-screens-23d, finding screens-003) -------------------------------------------------------
     'federation_shares.error_hint' => 'r  réessayer      q/Esc  retour',
@@ -1334,6 +1343,10 @@ return [
     'confirm.type' => 'Tapez {word} pour confirmer',
     'confirm.type_and_enter' => 'Tapez {word} puis appuyez sur Entrée pour confirmer',
     'confirm.mismatch' => "Cela ne correspondait pas à « {word} ». Rien n'a été fait.",
+    // Fixed app confirm tokens — Latin key text typed on any locale,
+    // mirrored byte-for-byte like confirm.yn_suffix [review console-screens-050].
+    'confirm.word.delete' => 'delete',
+    'confirm.word.clear' => 'clear',
 
     // ---- Doctor report closing sentences [S-shell-015 / console-shell-015] --
     'doctor.survey_only' => 'Étude des capacités uniquement — `phlix run`/`phlix poster` s’affichent avec le mode cellule demi-bloc universel sauf si vous passez --mode.',

@@ -63,7 +63,9 @@ return [
     'history.empty' => 'Nenhum histórico ainda. Comece a assistir para construí-lo.',
     'history.remove_failed' => 'Não foi possível remover o item do histórico de reprodução.',
     'history.clear_failed' => 'Não foi possível limpar o histórico de reprodução.',
-    'history.clear_prompt' => "LIMPAR TODO o histórico de reprodução? Isso não pode ser desfeito. Digite 'clear' para confirmar: ",
+    // [review console-screens-050] consequence half only; the typed-confirm
+    // instruction rides the shared confirm.type key at the call site.
+    'history.clear_prompt' => 'LIMPAR TODO o histórico de reprodução? Isso não pode ser desfeito.',
     'history.clear_cancelled' => 'Limpeza cancelada.',
     'favorites.hint' => 'q/Esc  voltar      ↑↓  navegar      ↵  abrir      f  remover',
     'favorites.error_hint' => 'r  tentar de novo      q/Esc  voltar',
@@ -952,7 +954,7 @@ return [
     'keys.row.rec_back' => 'Voltar das recomendações',
     'keys.row.favorites_unfavorite' => 'Remover dos favoritos o item selecionado',
     'keys.row.history_remove' => 'Remover a entrada selecionada',
-    'keys.row.history_clear' => 'Limpar todo o histórico (digite a palavra clear para confirmar)',
+    'keys.row.history_clear' => 'Limpar todo o histórico (digite clear para confirmar)',
     'quality.auto' => 'Auto (recomendado)',
     'books.read_hint' => 'Abra esta URL em um navegador para ler:',
     // ---- Theme fallback disclosure (S-shell-10, finding 014) ----------------
@@ -1177,6 +1179,12 @@ return [
     // ---- Pending actions (S-screens-23d, finding screens-003) ---------------------------------------------------------------
     'pending.this_item' => 'este item',
     'pending.item_one' => '1 item',
+    // [review console-screens-050] consequence halves; the instruction half
+    // rides the shared confirm.type key.
+    'pending.playlist_delete' => "EXCLUIR a playlist '{name}'? Esta ação não pode ser desfeita.",
+    'pending.playlist_generic' => "Confirmar a ação na playlist '{name}'?",
+    'pending.collection_delete' => "EXCLUIR a coleção '{name}'? Esta ação não pode ser desfeita.",
+    'pending.collection_generic' => "Confirmar a ação na coleção '{name}'?",
     // ---- Favorites screen (S-screens-23d, finding screens-003) --------------------------------------------------------------
     // ---- FederationShares screen (S-screens-23d, finding screens-003) -------------------------------------------------------
     'federation_shares.error_hint' => 'r  tentar de novo      q/Esc  voltar',
@@ -1339,6 +1347,10 @@ return [
     'confirm.type' => 'Digite {word} para confirmar',
     'confirm.type_and_enter' => 'Digite {word} e pressione Enter para confirmar',
     'confirm.mismatch' => "Não corresponde a '{word}'. Nada foi feito.",
+    // Fixed app confirm tokens — Latin key text typed on any locale,
+    // mirrored byte-for-byte like confirm.yn_suffix [review console-screens-050].
+    'confirm.word.delete' => 'delete',
+    'confirm.word.clear' => 'clear',
 
     // ---- Doctor report closing sentences [S-shell-015 / console-shell-015] --
     'doctor.survey_only' => 'Somente um levantamento de capacidades — `phlix run`/`phlix poster` renderizam com o modo de célula de semibloco universal, a menos que você passe --mode.',

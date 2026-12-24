@@ -455,11 +455,9 @@ $ratchetKeeps = [
     'CastScreen.php' => [
         'Press r to rescan.' => 'single-source law: CastScreen::RESCAN_PROMPT pinned against Lang keys by TranslatorTest',
     ],
-    'CollectionPendingAction.php' => [
-        'DELETE collection \'' => 'type-to-confirm prompt scaffold — multi-line confirm frames, catalog conversion is a follow-on wave [screens-032]',
-        '\'? This action cannot be undone. Type \'delete\' to confirm: ' => 'type-to-confirm prompt scaffold — multi-line confirm frames, catalog conversion is a follow-on wave [screens-032]',
-        'Confirm action on collection \'' => 'type-to-confirm prompt scaffold — multi-line confirm frames, catalog conversion is a follow-on wave [screens-032]',
-    ],
+    // [S-screens-048] CollectionPendingAction's three prompt scaffolds retired:
+    // the VO now composes its prompt from catalog keys (pending.collection_*
+    // + the shared confirm.type), so nothing here flags anymore.
     'CollectionsScreen.php' => [
         'q/Esc  back      ↑↓  navigate      ↵  open      d  delete      n  new' => 'reflection-pinned HINT/ERROR_HINT constants',
     ],
@@ -550,11 +548,9 @@ $ratchetKeeps = [
         'Could not load rooms' => 'ExceptionSentences::composed() tail noun — the localized prefix comes from Lang::t syncplay ctx keys',
         'Could not create room' => 'ExceptionSentences::composed() tail noun — the localized prefix comes from Lang::t syncplay ctx keys',
     ],
-    'PlaylistPendingAction.php' => [
-        'DELETE playlist \'' => 'type-to-confirm prompt scaffold — multi-line confirm frames, catalog conversion is a follow-on wave [screens-032]',
-        '\'? This action cannot be undone. Type \'delete\' to confirm: ' => 'type-to-confirm prompt scaffold — multi-line confirm frames, catalog conversion is a follow-on wave [screens-032]',
-        'Confirm action on playlist \'' => 'type-to-confirm prompt scaffold — multi-line confirm frames, catalog conversion is a follow-on wave [screens-032]',
-    ],
+    // [S-screens-048] PlaylistPendingAction's three prompt scaffolds retired:
+    // the VO now composes its prompt from catalog keys (pending.playlist_*
+    // + the shared confirm.type), so nothing here flags anymore.
     'PlaylistsScreen.php' => [
         'q/Esc  back      ↑↓  navigate      ↵  open      d  delete      n  new' => 'reflection-pinned HINT/ERROR_HINT constants',
     ],

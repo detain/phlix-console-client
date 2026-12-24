@@ -58,7 +58,9 @@ return [
     'history.empty' => '視聴履歴はまだありません。視聴して履歴を作りましょう。',
     'history.remove_failed' => '視聴履歴からアイテムを削除できませんでした。',
     'history.clear_failed' => '視聴履歴をクリアできませんでした。',
-    'history.clear_prompt' => "すべての視聴履歴をクリアしますか？この操作は元に戻せません。'clear' と入力して確認: ",
+    // [review console-screens-050] consequence half only; the typed-confirm
+    // instruction rides the shared confirm.type key at the call site.
+    'history.clear_prompt' => 'すべての視聴履歴をクリアしますか？この操作は元に戻せません。',
     'history.clear_cancelled' => 'クリアを取り消しました。',
     'favorites.hint' => 'q/Esc  戻る      ↑↓  移動      ↵  開く      f  解除',
     'favorites.error_hint' => 'r  再試行      q/Esc  戻る',
@@ -1172,6 +1174,12 @@ return [
     // ---- Pending actions (S-screens-23d, finding screens-003) ---------------------------------------------------------------
     'pending.this_item' => 'この項目',
     'pending.item_one' => '1 項目',
+    // [review console-screens-050] consequence halves; the instruction half
+    // rides the shared confirm.type key. 「」 quoting lives here, not in PHP.
+    'pending.playlist_delete' => "プレイリスト「{name}」を削除しますか？この操作は元に戻せません。",
+    'pending.playlist_generic' => "プレイリスト「{name}」への操作を確認しますか？",
+    'pending.collection_delete' => "コレクション「{name}」を削除しますか？この操作は元に戻せません。",
+    'pending.collection_generic' => "コレクション「{name}」への操作を確認しますか？",
     // ---- Favorites screen (S-screens-23d, finding screens-003) --------------------------------------------------------------
     // ---- FederationShares screen (S-screens-23d, finding screens-003) -------------------------------------------------------
     'federation_shares.error_hint' => 'r  再試行      q/Esc  戻る',
@@ -1334,6 +1342,10 @@ return [
     'confirm.type' => '{word} を入力して確定',
     'confirm.type_and_enter' => '{word} を入力して Enter を押すと確定',
     'confirm.mismatch' => "「{word}」は一致しませんでした。何も行われませんでした。",
+    // 確定語 — Latin key text typed on any locale, mirrored byte-for-byte
+    // like confirm.yn_suffix [review console-screens-050].
+    'confirm.word.delete' => 'delete',
+    'confirm.word.clear' => 'clear',
 
     // ---- Doctor report closing sentences [S-shell-015 / console-shell-015] --
     'doctor.survey_only' => 'これは能力調査のみです — `phlix run`/`phlix poster` は --mode を指定しない限り、普遍的なハーフブロックのセルモードで描画されます。',
