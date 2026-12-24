@@ -40,15 +40,21 @@
 # of distributing dev code. The gate runs before the first compile, so the
 # reproducibility rebuild is covered by the same tree it gates.
 #
-# PHAR CONTENTS CONSTRAINT [review phlix-console-once-056]: the vendor finder
-# in box.json ships *.php only. A dependency that reads non-PHP data files at
-# runtime (schema .json, .pem roots, ...) would silently 404 inside the PHAR.
-# That is a deliberate purity trade-off, not an oversight: measured at review
-# time the build was clean at 1957 entries with zero vendor data files needed
-# (the 7 locale catalogs ride the resources/*.php finder). If a future
-# dependency does need its data files shipped, widen the box.json vendor
-# finder deliberately, rebuild, re-measure the entry census, and rotate the
-# BuildPharScriptGuardTest vendor-finder pin together with this note — the
+# PHAR CONTENTS CONSTRAINT [review phlix-console-once-056; license arm added
+# by review phlix-console-once-032, step S-cononce-029]: the vendor finder in
+# box.json ships *.php plus license texts (a second vendor arm matching
+# LICENSE*, COPYING* and NOTICE*), and a depth-0 project-root finder adds the
+# repo's own LICENSE — open-source redistribution must carry its
+# attributions. Beyond those inert texts, runtime data files are still NOT
+# shipped: a dependency that reads non-PHP data at runtime (schema .json, .pem
+# roots, ...) would silently 404 inside the PHAR. That remains a deliberate
+# purity trade-off, not an oversight: measured at review time the build was
+# clean at 1957 entries with zero vendor data files needed (the 7 locale
+# catalogs ride the resources/*.php finder). Widening the license arm to the
+# 2491-entry build (48 license texts) re-measured the census on 2026-12-24. If
+# a future dependency does need its data files shipped, widen the box.json
+# vendor finder deliberately, rebuild, re-measure the entry census, and rotate
+# the BuildPharScriptGuardTest vendor-finder pin together with this note — the
 # guard test reddens on finder/doc drift so the constraint cannot rot silently.
 
 set -euo pipefail

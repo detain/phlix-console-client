@@ -12,6 +12,15 @@
             "in": ["vendor"]
         },
         {
+            "name": ["LICENSE*", "COPYING*", "NOTICE*"],
+            "in": ["vendor"]
+        },
+        {
+            "name": "LICENSE*",
+            "depth": "== 0",
+            "in": ["."]
+        },
+        {
             "name": ["*.php", "*.stub"],
             "exclude": ["Tests", "tests", "test", ".phpstorm.meta.php", "phpstan.stubs.php"],
             "in": ["src"]

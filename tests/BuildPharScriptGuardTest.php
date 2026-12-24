@@ -359,15 +359,22 @@ final class BuildPharScriptGuardTest extends TestCase
 
     /**
      * Pin of the box.json vendor-finder shape [review phlix-console-once-056,
-     * step S-console-once-45]: the vendor tier ships *.php only — a deliberate
-     * purity trade-off documented in the scripts/build-phar.sh header. The
-     * finding's measured state (1957 phar entries, zero vendor data files
-     * loaded at runtime) is only preserved while the shape stays pinned AND the
-     * header note stays present; either side drifting alone reddens this test,
-     * so widening the finder must be a conscious act that re-measures the
-     * entry census and updates the documentation in the same commit.
+     * step S-console-once-45; widened by review phlix-console-once-032, step
+     * S-cononce-029]: the vendor tier ships *.php plus license texts
+     * (LICENSE, COPYING and NOTICE globs), and a depth-0 project-root finder
+     * adds the repo LICENSE — open-source redistribution must carry its
+     * attributions.
+     * Runtime data files (schema .json, .pem roots, ...) are still NOT
+     * shipped; that purity trade-off stays deliberate and documented. The
+     * census is DERIVED from box.json, never restated from prose: splitting a
+     * pinned tier, dropping the license arm or the root finder, or widening a
+     * name list beyond the documented set reddens exactly one named assertion
+     * here, and the header note must stay present beside the shape — so any
+     * further widening must be a conscious act that re-measures the entry
+     * census and rotates this pin plus the scripts/build-phar.sh note in the
+     * same commit.
      */
-    public function testTheVendorFinderIsPhpOnlyAndTheConstraintIsDocumented(): void
+    public function testTheVendorTierShipsPhpPlusLicenseTextsAndTheConstraintIsDocumented(): void
     {
         $box = json_decode(
             (string) file_get_contents(self::repoPath('box.json')),
@@ -382,32 +389,77 @@ final class BuildPharScriptGuardTest extends TestCase
             static fn (array $finder): bool => in_array('vendor', (array) ($finder['in'] ?? []), true)
         ));
         self::assertCount(
-            1,
+            2,
             $vendor,
-            'box.json is expected to carry exactly one vendor finder: a split tier '
-            . 'would let a non-PHP arm bypass the shape pin below.'
+            'box.json is expected to carry exactly two vendor finders: the *.php code tier '
+            . '[phlix-console-once-056] and the license-text tier [phlix-console-once-032]. '
+            . 'A third arm would bypass the shape pins below.'
         );
 
-        $patterns = array_values((array) ($vendor[0]['name'] ?? []));
-        sort($patterns);
-        self::assertSame(
+        $arms = array_map(
+            static fn (array $finder): array => array_values((array) ($finder['name'] ?? [])),
+            $vendor
+        );
+        self::assertContains(
             ['*.php'],
-            $patterns,
-            'The box.json vendor finder ships *.php only (phlix-console-once-056). '
-            . 'If a dependency needs data files inside the PHAR, widen the finder '
-            . 'on purpose, rebuild, re-measure the 1957-entry census, rotate this '
-            . 'pin, and update the scripts/build-phar.sh header note in the same commit.'
+            $arms,
+            'The vendor *.php finder disappeared — the PHAR would ship zero dependency code.'
+        );
+
+        $licenseArm = null;
+        foreach ($arms as $arm) {
+            if (in_array('LICENSE*', $arm, true)) {
+                $licenseArm = $arm;
+            }
+        }
+        self::assertNotNull(
+            $licenseArm,
+            'The vendor license-text finder disappeared — the distributed PHAR must carry '
+            . 'dependency attributions [review phlix-console-once-032, step S-cononce-029].'
+        );
+        sort($licenseArm);
+        self::assertSame(
+            ['COPYING*', 'LICENSE*', 'NOTICE*'],
+            $licenseArm,
+            'The vendor license finder ships exactly LICENSE*/COPYING*/NOTICE* '
+            . '(phlix-console-once-032). Widening it beyond the documented inert-text set '
+            . 're-opens the once-056 runtime-data constraint: rebuild, re-measure the entry '
+            . 'census, rotate this pin, and update the scripts/build-phar.sh header note '
+            . 'in the same commit.'
+        );
+
+        $root = array_values(array_filter(
+            $box['finder'] ?? [],
+            static fn (array $finder): bool => in_array('.', (array) ($finder['in'] ?? []), true)
+        ));
+        self::assertCount(
+            1,
+            $root,
+            'box.json must carry exactly one project-root finder: the root LICENSE arm '
+            . '[phlix-console-once-032].'
+        );
+        self::assertSame(
+            ['LICENSE*'],
+            array_values((array) ($root[0]['name'] ?? [])),
+            'The root finder matches LICENSE* only — a broader root tier would sweep '
+            . 'untracked tree files into the distributed PHAR.'
+        );
+        self::assertSame(
+            ['== 0'],
+            array_values((array) ($root[0]['depth'] ?? [])),
+            'The root finder must stay depth-0: without the pin it recurses into vendor/ '
+            . '(duplicating the license tier) and into build/ artifacts.'
         );
 
         // The pin guards the documented-constraint branch of the finding: the
-        // php-only shape is safe for consumers only while the build script
-        // header says so. Check the raw script (the note lives in comments,
-        // which executableCode() strips by design).
+        // shape is safe for consumers only while the build script header says
+        // so. Check the raw script (the note lives in comments, which
+        // executableCode() strips by design).
         $script = (string) file_get_contents(self::repoPath(self::SCRIPT_SOURCE));
         self::assertStringContainsString(
-            'ships *.php only',
+            'ships *.php plus license texts',
             $script,
-            'The php-only vendor finder is only safe while the constraint is '
+            'The vendor finder shape is only safe while the constraint is '
             . 'documented: the scripts/build-phar.sh header note disappeared.'
         );
     }

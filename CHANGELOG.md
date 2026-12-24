@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Changed — the distributed PHAR now carries dependency and project license texts (phlix-console-client__once::S-cononce-029 [console-once-032]) — 2026-12-24
+
+Someone who receives a built `phlix.phar` can now read the licenses it redistributes: the artifact ships the LICENSE/COPYING/NOTICE texts of every bundled dependency plus (on the CI build) the project's own root LICENSE.
+
+- **Why:** the box.json finders matched `*.php` only across vendor/src/resources, so the distributed artifact carried exactly one license file — box's own `vendor/composer/LICENSE` (measured at finding time: 2050 entries). Open-source redistribution should ship its attributions.
+- **What:** two finders added to box.json — a second vendor arm matching `LICENSE*`, `COPYING*`, `NOTICE*`, and a `depth: "== 0"` project-root arm matching `LICENSE*` so it cannot recurse into vendor (duplicating the tier) or sweep build artifacts. Re-measured census on this tip: 2491 entries / 48 license texts from the staged `--no-dev` tree (49 with the root LICENSE present, as CI's repo-root `box compile` has it); the artifact boots (`php build/phlix.phar --version` exits 0, reproducible double-build sha256 equal). Runtime data files stay deliberately unshipped — the once-056 purity trade-off is unchanged.
+- **Also:** the `BuildPharScriptGuardTest` vendor-finder pin is rotated in the same commit, as its own rotation ritual demands: the test now asserts the derived two-arm vendor shape, the exact license glob set, the single depth-0 root arm, and the renamed header note. `scripts/build-phar.sh` gained a comment-only header rotation (zero executable lines touched, so every ladder/purity/staging pin holds); the seat's "build-phar.sh unchanged" predates the pin's own same-commit doc clause. The root arm matches nothing in the script's staging tree (LICENSE is not a staged compile input) — box tolerates the empty finder, proven by the green build above — so the root LICENSE rides the CI-built phar.
+
 ### Fixed — both docs now state the quality selector's real condition, in the same words (phlix-console-client__once::S-cononce-026 [console-once-028]) — 2026-12-24
 
 Someone reading the README's player-keys line or the console manual's keybindings table now gets one identical, code-true account of when `v` opens the quality picker and what happens when it cannot.
