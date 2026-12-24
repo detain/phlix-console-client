@@ -152,6 +152,13 @@ final class HubClient
      * — the {@see \Phlix\Console\Api\ApiError} carries it as the exception
      * message.
      *
+     * The row is hub-controlled text (url and token ride to the screen via
+     * InviteLinkCreatedMsg): every string key and leaf passes
+     * {@see \Phlix\Console\Api\Dto\Coerce::sanitizedMap()} HERE, at the wire
+     * boundary, in the same call shape {@see self::mapList()} pins for hub
+     * list rows — consumers treat the row as trusted display text and never
+     * re-sanitize [review console-api-008].
+     *
      * @return PromiseInterface<array<string, mixed>>
      */
     public function createInvite(string $serverId, ?int $expiresInSeconds = null): PromiseInterface
@@ -168,7 +175,7 @@ final class HubClient
         }
 
         return $this->api->send('POST', self::INVITE_LINKS, [], $body)
-            ->then(static fn (array $resp): array => Coerce::map($resp));
+            ->then(static fn (array $resp): array => Coerce::sanitizedMap(Coerce::map($resp)));
     }
 
     /**

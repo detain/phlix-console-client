@@ -441,6 +441,13 @@ final class ApiClient
      * short-circuit). The guard adds no wire site: the dial below stays the
      * single canonical send site in the GateScanner HUB_TUPLES census.
      *
+     * Rows are hub-controlled text (serverName and friends reach the screens
+     * through these arrays): every string key and leaf passes
+     * {@see \Phlix\Console\Api\Dto\Coerce::sanitizedMap()} HERE, at the wire
+     * boundary, in the same call shape HubClient::mapList() pins for hub list
+     * rows — consumers treat the rows as trusted display text and never
+     * re-sanitize [review console-api-008].
+     *
      * @return PromiseInterface<list<array<string, mixed>>>
      */
     public function myServers(): PromiseInterface
@@ -453,7 +460,10 @@ final class ApiClient
 
         return $this->authed('GET', '/api/v1/me/servers')->then(static function (array $data): array {
             /** @var list<array<string, mixed>> $servers */
-            $servers = Coerce::map($data['servers'] ?? null);
+            $servers = [];
+            foreach (Coerce::map($data['servers'] ?? null) as $row) {
+                $servers[] = Coerce::sanitizedMap(Coerce::map($row));
+            }
 
             return $servers;
         })->otherwise(fn (\Throwable $error): never => $this->noteMissingHubRoute($error));
