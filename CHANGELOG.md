@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Fixed — a hub-relay reconnect that fails at dial time now ends the watch's relay lane, not the whole client (phlix-console-client__playback::S-playback-004 [console-playback-004]) — 2026-12-24
+
+Running `bin/phlix watch` against a hub whose relay URL cannot be built no longer takes the terminal client down with it: the reconnect attempt reports `exhausted` and logs one line, and the rest of the TUI keeps running.
+
+- **Why:** the reconnect ladder's `Timer` callback called `connect()` bare. Two of `connect()`'s steps sit OUTSIDE its only try block — `buildRelayUrl()` throws on a hostless hub base (src/Api/SyncPlay/HubRelayConsumer.php:394) and the injected connection seam can throw while constructing the socket (:438) — so a synchronous throw from a timer callback escaped into Workerman's timer dispatch, where the vendor error funnel reaches `Worker::stopAll()` and the pump the whole interface runs on stops. The socket's `errorHandler` pin (:451) covers throwing user CALLBACKS only; nothing guarded the dial itself.
+- **What:** the callback now wraps `connect()` in `try { … } catch (Throwable)` mirroring the syncplay ladder (`SyncPlayService::attemptReconnect()`, src/Api/SyncPlay/SyncPlayService.php:1465-1478), and on the throw path sets status `exhausted` and writes exactly one `error_log` line. The rung is terminal rather than retried on purpose: the socket was never constructed, so climbing the ladder would spend the remaining budget on the same deterministic failure — and `open()` restarting the ladder with a fresh budget is already the documented meaning of `exhausted` (:504-506).
+- **Also:** the logged line carries the throwable's CLASS only, never its message — a `buildRelayUrl()` message embeds the hub base URL, and this is an inherited-stderr sink — and the class passes through `Sanitize::untrustedForDisplay()` length-bounded to 96 chars, the console-playback-084 shape. Behavioural pinning waits on S-playback-024's connection seam as the seat states; `php -l` and the full suite are green.
+
 ### Changed — the manual and the in-app key reference now state the j/k split instead of leaving it a silent inconsistency (phlix-console-client__once::S-cononce-035 [console-once-047]) — 2026-12-24
 
 A reader of the keybindings chapter (or the `?` overlay) now learns that `j`/`k` navigate rows on the list screens but are letters — not navigation — on the library grid and the search query box, and why.

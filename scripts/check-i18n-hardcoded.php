@@ -505,6 +505,7 @@ $ratchetKeeps = [
         'Hub relay URL has no host: "%s"' => 'internal invariant message (InvalidArgumentException throw arm) — developer-facing, never rendered display prose [S-playback-43]',
         'Hub relay WS callback error: ' => 'log-only prefix (error_log) — never rendered display prose [S-playback-43]',
         'Hub relay pending-command handler error: ' => 'log-only prefix (error_log) — never rendered display prose [S-playback-43]',
+        'Hub relay reconnect error: ' => 'log-only prefix (error_log) — never rendered display prose [S-playback-004]',
     ],
     'InviteLinksScreen.php' => [
         '↑↓  navigate' => 'help/error constants composed into the header bar by design',

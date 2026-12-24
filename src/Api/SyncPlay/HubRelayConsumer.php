@@ -528,7 +528,34 @@ final class HubRelayConsumer
 
         $this->reconnectTimerId = Timer::add($delay, function (): void {
             $this->reconnectTimerId = null;
-            $this->connect();
+
+            // A dial that throws SYNCHRONOUSLY must not escape into Workerman's
+            // timer dispatch: the throw surfaces through the vendor error
+            // funnel on the pump the whole TUI runs on, and one bad rung would
+            // take the process with it. `connect()` has two such calls outside
+            // its only try block — `buildRelayUrl()` (a hostless base) and the
+            // injected connection seam (socket construction) — so this rung
+            // really can throw rather than reject. Mirrors the syncplay
+            // ladder ({@see SyncPlayService::attemptReconnect()}).
+            //
+            // This rung is TERMINAL, not retried: the socket never got built,
+            // so climbing the ladder would burn the remaining budget on the
+            // same deterministic failure. The caller restarts the whole ladder
+            // by re-invoking {@see open()}, which is what the `exhausted`
+            // status means to the UI.
+            try {
+                $this->connect();
+            } catch (Throwable $throwable) {
+                // One line, class only — never the message, which can carry
+                // the relay URL and therefore the connection scope. Run through
+                // the display sanitizer and length-bounded so nothing reaching
+                // this sink can splice the terminal (console-playback-084).
+                error_log(
+                    'Hub relay reconnect error: '
+                    . substr(Sanitize::untrustedForDisplay($throwable::class), 0, 96)
+                );
+                $this->setStatus('exhausted');
+            }
         }, [], false);
     }
 
