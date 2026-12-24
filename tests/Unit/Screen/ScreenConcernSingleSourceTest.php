@@ -303,6 +303,16 @@ use RuntimeException;
  * census (a disappearance by deliberate divergence, not a partial peel: the
  * second leg's state is exactly what the step adds). Re-pinned from this
  * tree's measured walker red, never hand-edited.
+ *
+ * S-shell-013 single-owner insecure banner (measured rotation, this lane):
+ * the single-owner law dropped the promoted property $insecureServer from
+ * LoginScreen::__construct — App::withInsecureBanner() is now the one layer
+ * rendering auth.insecure_warning. The pinned Login/Register twin pair
+ * __construct:9c6e4b19ba43 diverged on the Login side (RegisterScreen keeps
+ * the old shape alone and the family drops out of the duplicate census — a
+ * disappearance by deliberate divergence, not a partial peel: the flag's
+ * removal is exactly what the step commands). Re-pinned from this tree's
+ * measured walker red, never hand-edited.
  */
 final class ScreenConcernSingleSourceTest extends TestCase
 {
@@ -336,7 +346,10 @@ final class ScreenConcernSingleSourceTest extends TestCase
         // red, re-pinned (no method body was copied into the file).
         '__construct:7301c5ce50ce' => 5,
         '__construct:837a51fc92a4' => 2,
-        '__construct:9c6e4b19ba43' => 2,
+        // [S-shell-013]: 2 → 1 — the Login/Register twin pair above left the
+        // duplicate census when LoginScreen's $insecureServer constructor leg
+        // was removed (single-owner banner law); RegisterScreen carries the
+        // old shape alone. Measured red, re-pinned.
         '__construct:b26a51baffce' => 2,
         'afterGridChange:21343209dc0a' => 2,
         'albumsByIndex:4243b72bcb43' => 2,

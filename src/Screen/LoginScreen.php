@@ -43,15 +43,12 @@ final class LoginScreen implements Model, Themed, CapturesSlash, TakesModifierCh
         public readonly bool $submitting = false,
         public readonly int $cols = 80,
         public readonly int $rows = 24,
-        // True when the active server URL is plain http [M-CONSOLE-52] — the
-        // plaintext credential form must not be silent about it.
-        public readonly bool $insecureServer = false,
     ) {
     }
 
-    public static function create(?string $error = null, int $cols = 80, int $rows = 24, bool $insecureServer = false, string $prefillUsername = ''): self
+    public static function create(?string $error = null, int $cols = 80, int $rows = 24, string $prefillUsername = ''): self
     {
-        return new self(self::buildForm($cols, $prefillUsername), $error, false, $cols, $rows, $insecureServer);
+        return new self(self::buildForm($cols, $prefillUsername), $error, false, $cols, $rows);
     }
 
     /**
@@ -114,7 +111,7 @@ final class LoginScreen implements Model, Themed, CapturesSlash, TakesModifierCh
     public function update(Msg $msg): array
     {
         if ($msg instanceof WindowSizeMsg) {
-            return [new self($this->resizedForm($msg->cols), $this->error, $this->submitting, $msg->cols, $msg->rows, $this->insecureServer), null];
+            return [new self($this->resizedForm($msg->cols), $this->error, $this->submitting, $msg->cols, $msg->rows), null];
         }
 
         // 's' → go to the registration screen.
@@ -140,22 +137,20 @@ final class LoginScreen implements Model, Themed, CapturesSlash, TakesModifierCh
         if ($form->isSubmitted()) {
             $submit = new SubmitLoginMsg($form->getString('username'), $form->getString('password'));
 
-            return [new self($form, null, true, $this->cols, $this->rows, $this->insecureServer), Cmd::send($submit)];
+            return [new self($form, null, true, $this->cols, $this->rows), Cmd::send($submit)];
         }
 
-        return [new self($form, $this->error, false, $this->cols, $this->rows, $this->insecureServer), $cmd];
+        return [new self($form, $this->error, false, $this->cols, $this->rows), $cmd];
     }
 
     public function view(): string
     {
         $lines = [Lang::t('auth.signin_heading'), ''];
-        // The credential form must say what the transport means [review
-        // console__secaudit, M-CONSOLE-52]: on an http server the password
-        // typed below crosses the wire unencrypted.
-        if ($this->insecureServer) {
-            $lines[] = '  ' . Lang::t('auth.insecure_warning');
-            $lines[] = '';
-        }
+        // Single-owner law [review console-shell-013]: the persistent
+        // auth.insecure_warning is spliced onto the top border of every
+        // ordinary frame by App::withInsecureBanner — this frame included —
+        // so the screen layer must not paint it again. The old M-CONSOLE-52
+        // body line made the same sentence render twice on an http server.
         if ($this->submitting) {
             $lines[] = '  ' . Lang::t('auth.signin_progress');
             $lines[] = '';

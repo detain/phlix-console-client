@@ -217,9 +217,11 @@ permanent for device-class clients, not a stopgap awaiting cookie custody.
 An `http://` URL stays accepted — LAN and dev servers are a real user's
 reality — but it is never silent: the setup and add-server forms warn while you
 type one, saving one fires a warning toast, saved entries carry a `⚠` mark in
-the server switcher, and the Login/Sign-up screens repeat the exposure where the
+the server switcher, and the Sign-up screen repeats the exposure where the
 password is about to be typed. While an `http://` server is active, every
-ordinary frame carries an `⚠ insecure http` banner on its top border. Login
+ordinary frame carries an `⚠ insecure http` banner on its top border — the
+banner is the single owner of that warning, so the Login screen shows it only
+there, not again in its body. Login
 passwords and session tokens on such a connection travel unencrypted; prefer
 `https://` anywhere the wire is not wholly under your control.
 

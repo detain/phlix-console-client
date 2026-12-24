@@ -1925,12 +1925,14 @@ final class App implements Model
     private function goLogin(?string $error, ?Config $config = null, string $prefillUsername = ''): array
     {
         $config ??= $this->config;
-        $active = $config->activeServer();
+        // [review console-shell-013] No insecureServer argument: the App's
+        // withInsecureBanner() splice in view() is the single owner of the
+        // persistent auth.insecure_warning on every ordinary frame, so the
+        // login screen must not paint the sentence a second time.
         $screen = LoginScreen::create(
             $error,
             $this->cols,
             $this->rows,
-            insecureServer: $active !== null && Config::isInsecureUrl($active->url),
             prefillUsername: $prefillUsername,
         );
 

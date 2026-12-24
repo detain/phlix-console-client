@@ -651,6 +651,32 @@ final class AppTest extends TestCase
         self::assertStringNotContainsString('insecure connection', $view, 'TLS gets no banner');
     }
 
+    /**
+     * [review console-shell-013] Acceptance: boot an insecure server (unit
+     * frame render, no live TTY) and the auth.insecure_warning sentence must
+     * occur EXACTLY ONCE in the composed screen — the App's
+     * withInsecureBanner() top-border splice is the single owning layer.
+     * Before this step LoginScreen also painted the sentence into its body,
+     * so the composed http login frame carried it twice.
+     */
+    public function testInsecureWarningOccursExactlyOnceOnTheComposedLoginFrame(): void
+    {
+        [$app] = $this->makeApp('http://lab.local:8096', new FakeTransport());
+        $resolved = $this->runCmd($app->init());
+        self::assertInstanceOf(BootResolvedMsg::class, $resolved);
+
+        [$next] = $app->update($resolved);
+        self::assertSame(Route::Login, $next->route(), 'the composed frame under test is the login screen');
+
+        $view = $next->view();
+        // Count the sentence's stable leading clause: every layer that paints
+        // auth.insecure_warning renders it, and the banner's width truncation
+        // never reaches this far.
+        $clause = 'This server uses an insecure connection';
+        self::assertStringStartsWith('╭ ⚠ ' . $clause, $view, 'the single occurrence rides the top border');
+        self::assertSame(1, substr_count($view, $clause), 'the warning renders exactly once — the banner layer owns it');
+    }
+
     public function testEmptyServerSubmissionReturnsToWizardWithError(): void
     {
         [$app] = $this->makeApp(null, new FakeTransport());
