@@ -1011,7 +1011,14 @@ try {
             // Deliberately AFTER the --selftest short-circuit and the refusal gate,
             // and ONLY on this path — poster/frame/watch and the phpunit process
             // keep the vendor default (TrueColor), so no golden ever moves.
-            Style::setDefaultProfile(Theme::detection()->toColorProfile());
+            // [S-shell-001 / finding console-shell-001] toColorProfile() answers
+            // the newer SugarCraft\ColorProfile\ColorProfile enum while
+            // Style::setDefaultProfile() still takes the deprecated five-rung
+            // SugarCraft\Core\Util\ColorProfile — a bare pass-through TypeErrors
+            // the boot. toCore() is the codebase's existing cross-boundary
+            // projection, the same bridge sugar-core's own
+            // ColorProfile::fromEnvironment() uses.
+            Style::setDefaultProfile(Theme::detection()->toColorProfile()->toCore());
             $container = buildContainer($mode);
             // Enable bracketed paste (terminal mode 2004): the terminal then
             // wraps a paste in ESC[200~…ESC[201~ and sugar-core surfaces it as
