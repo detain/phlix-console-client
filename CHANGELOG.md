@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Changed — scrolling a multi-page library window serializes the cache key once, not once per page (phlix-console-client__api::S-api-032 [console-api-036]) — 2026-12-24
+
+Paging through the library grid no longer re-encodes the same filter string for every covering page: one window pays the 13-field `http_build_query` a single time, so a ten-page scroll does ten times less key work.
+
+- **Why:** `MediaQuery::cacheKey()` is paging-independent, but `MediaStore::ensureRange()` built each page via `withOffset()` clones and `page()` re-serialized the key per lookup — the identical serialization ran once per covering page, pure repeated cost on every scroll tick. Memoizing the string on the query was off the table: `MediaQuery` is a readonly value object and a cache write on read would mutate it.
+- **What:** `ensureRange()` hoists `$query->cacheKey()` above the page loop and hands it to `page()`, which gained an optional third parameter (a precomputed filter key) forwarded to `pageKey()`; `pageKey()` falls back to serializing when no key is passed, so every other caller (screens, `BrowseScreen`) is byte-for-byte unchanged.
+- **Also:** `MediaQuery::keySerializationCount()` is the counter seam [S-api-032] — `cacheKey()` bumps a function-local static (a readonly class cannot hold a mutable static property); `MediaStoreTest::testEnsureRangeSerializesCacheKeyOncePerWindow()` pins the delta at exactly 1 for a three-page window (red-on-parent: 3) and at 1 for the direct `page()` fallback leg.
+
 ### Changed — CI's test job runs sharded by testsuite with a wall-clock ceiling, and a count-conservation gate proves the shards still cover the whole suite (phlix-console-client__api::S-api-037 [console-api-044]) — 2026-12-24
 
 The CI test job now finishes in bounded time and says which half of the suite it was running: six named legs (`Test (PHP 8.3, Unit)`, `Test (PHP 8.5, Integration)`, …) each capped at 20 minutes, instead of one unbounded 3-version job that could hang for six hours before GitHub killed it.

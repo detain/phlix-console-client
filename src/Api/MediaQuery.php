@@ -158,10 +158,14 @@ final readonly class MediaQuery
      * arg_separator.output ini — byte-stability across hosts demands an
      * explicit '&'. The value differs from the retired sha1 era; that is a
      * process-local cache-invalidation event only, no persisted keys exist.
-     * Memoizing the string instead would mutate this readonly object on read.
+     * Memoizing the string instead would mutate this readonly object on read;
+     * page loops hoist the key out of the loop and serialize once per window
+     * [S-api-032 / finding console-api-036, {@see \Phlix\Console\Store\MediaStore::ensureRange()}].
      */
     public function cacheKey(): string
     {
+        self::keySerializationCount(1);
+
         return http_build_query([
             'libraryId' => $this->libraryId,
             'search' => $this->search,
@@ -177,6 +181,26 @@ final readonly class MediaQuery
             'types' => $this->types,
             'match' => $this->match,
         ], arg_separator: '&');
+    }
+
+    /**
+     * [S-api-032 / finding console-api-036] Serializations actually run by
+     * {@see cacheKey()} in this process — the counter seam the store tests
+     * pin with: one ensureRange window must pay the 13-field
+     * http_build_query once, not once per covering page. cacheKey() bumps
+     * it; a zero-argument read never does. The counter is process-wide and
+     * never resets, so callers assert on deltas. It lives in a function-
+     * local static because a readonly class cannot hold a mutable static
+     * property — the class marker makes every declared property readonly.
+     *
+     * @internal Test seam; not part of the query's public shape.
+     */
+    public static function keySerializationCount(int $bump = 0): int
+    {
+        static $count = 0;
+        $count += $bump;
+
+        return $count;
     }
 
     /**

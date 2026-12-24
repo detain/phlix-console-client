@@ -220,6 +220,45 @@ final class MediaStoreTest extends TestCase
     }
 
     /**
+     * [S-api-032 / finding console-api-036] The filter key is paging-
+     * independent, so one ensureRange window must serialize it ONCE: the
+     * counter seam pins that a three-page window pays one http_build_query,
+     * not three. The fallback leg pins that a direct page() call (no hoisted
+     * key) still serializes exactly once — the hoist must not zero out the
+     * single-fetch path.
+     */
+    public function testEnsureRangeSerializesCacheKeyOncePerWindow(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->pageResponse(0, 10, 100, 10))
+            ->json(200, $this->pageResponse(10, 10, 100, 10))
+            ->json(200, $this->pageResponse(20, 10, 100, 10));
+        $store = new MediaStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
+        $query = MediaQuery::forLibrary('lib', limit: 10);
+
+        $before = MediaQuery::keySerializationCount();
+        $range = $this->await($store->ensureRange($query, 0, 25));
+
+        self::assertCount(26, $range->items, 'window [0,25] splices 26 items from 3 pages');
+        self::assertSame(3, $transport->requestCount(), 'three covering pages fetched');
+        self::assertSame(
+            1,
+            MediaQuery::keySerializationCount() - $before,
+            'the paging-independent key is serialized once for the whole window, not once per page',
+        );
+
+        // Fallback leg: a direct page() fetch with no hoisted key serializes once.
+        $transport->json(200, $this->pageResponse(30, 10, 100, 10));
+        $before = MediaQuery::keySerializationCount();
+        $this->await($store->page($query->withOffset(30)));
+        self::assertSame(
+            1,
+            MediaQuery::keySerializationCount() - $before,
+            'page() without a hoisted key still serializes exactly once',
+        );
+    }
+
+    /**
      * Single item at the start of a page boundary: item 50 is the first item on page 50.
      * Verifies that requesting a single item at a page boundary correctly fetches
      * only the covering page.

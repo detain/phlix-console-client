@@ -105,9 +105,9 @@ final class MediaStore
     /**
      * @return PromiseInterface<MediaPage>
      */
-    public function page(MediaQuery $query, bool $force = false): PromiseInterface
+    public function page(MediaQuery $query, bool $force = false, ?string $cacheKey = null): PromiseInterface
     {
-        $key = $this->pageKey($query);
+        $key = $this->pageKey($query, $cacheKey);
         $flightKey = 'page:' . $key;
         $now = ($this->clock)();
 
@@ -270,10 +270,17 @@ final class MediaStore
         // dropping the boundary item [S-api-07 / phlix-console-api-001].
         $lastOffset = intdiv($end, $limit) * $limit;
 
+        // [S-api-032 / finding console-api-036] The filter key is paging-
+        // independent, so every page in this window shares ONE serialization:
+        // hoist it out of the loop and hand it to page(). Each withOffset()
+        // clone used to re-run the identical 13-field http_build_query per
+        // covering page — a ten-page window paid for it ten times.
+        $cacheKey = $query->cacheKey();
+
         /** @var array<int, PromiseInterface<MediaPage>> $promises */
         $promises = [];
         for ($offset = $firstOffset; $offset <= $lastOffset; $offset += $limit) {
-            $promises[$offset] = $this->page($query->withOffset($offset));
+            $promises[$offset] = $this->page($query->withOffset($offset), false, $cacheKey);
         }
 
         return all($promises)->then(static function (array $pages) use ($start, $end): MediaRange {
@@ -431,8 +438,14 @@ final class MediaStore
         }
     }
 
-    private function pageKey(MediaQuery $query): string
+    /**
+     * @param string|null $cacheKey  Precomputed filter key for the SAME query
+     *                               (paging-independent); null serializes it
+     *                               here. [S-api-032] ensureRange hoists the
+     *                               serialization once per window.
+     */
+    private function pageKey(MediaQuery $query, ?string $cacheKey = null): string
     {
-        return $query->cacheKey() . ':' . $query->offset . ':' . $query->limit;
+        return ($cacheKey ?? $query->cacheKey()) . ':' . $query->offset . ':' . $query->limit;
     }
 }
