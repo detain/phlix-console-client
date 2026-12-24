@@ -5,10 +5,16 @@ declare(strict_types=1);
 namespace Phlix\Console\Tests\Api;
 
 use Phlix\Console\Api\ApiClient;
+use Phlix\Console\Api\ApiError;
+use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\AuthResult;
+use Phlix\Console\Api\Transport;
 use Phlix\Console\Config\TokenBundle;
+use Phlix\Console\I18n\Lang;
 use PHPUnit\Framework\TestCase;
 use React\EventLoop\Loop;
+use React\Http\Message\Response;
+use React\Promise\Deferred;
 use React\Promise\PromiseInterface;
 
 /**
@@ -18,6 +24,11 @@ use React\Promise\PromiseInterface;
  * failures. Before the fix a throwing hook left refreshInFlight unsettled
  * forever — every later refresh joined the wedge and auth died until restart
  * [review console-api-014].
+ *
+ * The file also carries the refresh-and-retry ladder's server-switch arms: a
+ * setBaseUrl() that lands between the refresh and the retried leg must re-type
+ * that leg's 401 as a server-switch failure, never a session-expired of the
+ * wrong server [review console-api-022].
  */
 final class ApiClientRefreshWedgeTest extends TestCase
 {
@@ -97,6 +108,74 @@ final class ApiClientRefreshWedgeTest extends TestCase
 
         $log = (string) file_get_contents($this->errorLogFile);
         self::assertStringContainsString('onTokenChanged hook failed: read-only fs', $log);
+    }
+
+    /**
+     * [review console-api-022] The retried leg of retryOnAuthError must carry
+     * the same [CON-S7] generation recheck as the first leg and the
+     * refresh-failure leg: if setBaseUrl() lands while the retry is in flight,
+     * the second 401 is a wrong-server artifact (the retried dial carries the
+     * PREVIOUS server's rotated token to the NEW base URL), not an expiry of
+     * the new server's session. Before the fix it surfaced raw — an AuthError
+     * the App renders as auth.session_expired, bouncing the user to login on
+     * the wrong server; it must instead re-type as the non-auth
+     * api.server_changed ApiError.
+     */
+    public function testServerSwitchBetweenRefreshAndRetryRetypesTheSecondFourOne(): void
+    {
+        $transport = new class () implements Transport {
+            /** @var Deferred<ResponseInterface> */
+            public Deferred $pending;
+
+            public int $sends = 0;
+
+            public function send(string $method, string $url, array $headers, string $body): PromiseInterface
+            {
+                $this->sends++;
+                $this->pending = new Deferred();
+
+                return $this->pending->promise();
+            }
+        };
+        $client = new ApiClient(self::BASE, $transport);
+        $client->setToken(new TokenBundle('stale', 'ref-A', 'Bearer', null));
+
+        $outcome = null;
+        $client->libraries()->then(
+            static function () use (&$outcome): void {
+                $outcome = 'resolved';
+            },
+            static function (\Throwable $e) use (&$outcome): void {
+                $outcome = $e;
+            },
+        );
+
+        // Leg 1: server A answers 401, so the ladder starts a refresh against A.
+        $transport->pending->resolve(new Response(401, [], ''));
+        self::assertSame(2, $transport->sends, 'the refresh dial is in flight');
+
+        // A's refresh settles; the retried leg goes out while the client
+        // still points at A.
+        $transport->pending->resolve(new Response(
+            200,
+            ['Content-Type' => 'application/json'],
+            (string) json_encode($this->authResponse('access-A', 'refresh-A')),
+        ));
+        self::assertSame(3, $transport->sends, 'the retried leg went out after the refresh');
+
+        // The user switches to server B while the retried leg is in flight,
+        // and that leg comes back 401.
+        $client->setBaseUrl('https://other.example');
+        $transport->pending->resolve(new Response(401, [], ''));
+
+        self::assertInstanceOf(ApiError::class, $outcome);
+        self::assertNotInstanceOf(
+            AuthError::class,
+            $outcome,
+            "the retried leg's stale 401 must not surface as a session-expired AuthError (the App would bounce B to login)",
+        );
+        self::assertSame(Lang::t('api.server_changed'), $outcome->getMessage());
+        self::assertSame(0, $outcome->statusCode, 'the re-typed server-switch error carries no HTTP status');
     }
 
     /** Login/refresh response fixture (same shape as ApiClientTest). */

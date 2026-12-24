@@ -1838,7 +1838,24 @@ final class ApiClient
 
                 if ($error instanceof AuthError && ($this->token?->hasRefreshToken() ?? false)) {
                     return $this->refresh()->then(
-                        fn (): PromiseInterface => $produce(),
+                        function () use ($produce, $generation): PromiseInterface {
+                            // [review console-api-022] The retried leg carries
+                            // the same [CON-S7] generation recheck as the first
+                            // leg and the refresh-failure arm: a setBaseUrl()
+                            // landing between the refresh and this retry (or
+                            // while it is in flight) makes its 401 a stale
+                            // wrong-server artifact — the dial below goes out
+                            // to the NEW base URL with the PREVIOUS server's
+                            // rotated bearer — never an expiry of the new
+                            // server's session.
+                            return $produce()->otherwise(
+                                function (\Throwable $retryError) use ($generation): never {
+                                    self::rejectIfServerChanged($retryError, $generation, $this->generation);
+
+                                    throw $retryError;
+                                },
+                            );
+                        },
                         function (\Throwable $refreshError) use ($generation): never {
                             // The server switched while the refresh was in
                             // flight: this is the OLD server's failure, not
