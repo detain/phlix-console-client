@@ -29,10 +29,20 @@ enum ShufflePlayMode: string
      * unrecognised value falls back to {@see self::Shuffle}, mirroring the
      * same default {@see \Phlix\Console\Api\Dto\ShuffleResult::fromArray()}
      * applies to a missing key, so the shuffle carrier's $mode is never a
-     * stray string that escaped the documented set.
+     * stray string that escaped the documented set. The fallback never
+     * happens dark: one error_log line names the unknown value — the TUI
+     * keeps playing (it must not fail closed) while the log surface records
+     * the wire surprise [S-msg-16].
      */
     public static function fromWire(string $mode): self
     {
-        return self::tryFrom($mode) ?? self::Shuffle;
+        $parsed = self::tryFrom($mode);
+        if ($parsed === null) {
+            error_log('phlix-console: unrecognized shuffle play mode on the wire: ' . $mode);
+
+            return self::Shuffle;
+        }
+
+        return $parsed;
     }
 }
