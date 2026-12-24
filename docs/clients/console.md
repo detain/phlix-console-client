@@ -173,8 +173,19 @@ a missing piece there rather than at boot.)
 The client stores configuration in:
 
 - `$XDG_CONFIG_HOME/phlix/` whenever `XDG_CONFIG_HOME` is set — on every platform
-- otherwise `~/.config/phlix/` — on Windows `~` resolves to `%USERPROFILE%` when
-  `HOME` is unset, and to the system temp directory when neither variable is set
+- otherwise `~/.config/phlix/` — the home anchor is `HOME`, or `%USERPROFILE%`
+  on Windows when `HOME` is unset
+
+If none of `XDG_CONFIG_HOME`, `HOME` or `USERPROFILE` resolves, the console
+refuses to fall back to the shared system temp directory: `Config::dir()`
+throws a `RuntimeException` ("No config home: none of XDG_CONFIG_HOME, HOME or
+USERPROFILE resolves, and the console refuses to fall back to the shared temp
+dir — bearer credentials do not belong there"). There is deliberately no
+temp fallback — the old `sys_get_temp_dir()` leg minted the whole credential
+vault (config, tokens, device id) inside world-reachable `/tmp` under
+env-stripped invocations (cron, some systemd units, container shells), so the
+absence of a home anchor is a loud refusal naming the three settable anchors,
+not a silent downgrade.
 
 Within that directory:
 
