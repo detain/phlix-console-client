@@ -75,7 +75,7 @@ final class PhotosStore
         private readonly float $ttl = 60.0,
         ?\Closure $clock = null,
     ) {
-        $this->clock = $clock ?? static fn (): float => microtime(true);
+        $this->clock = $clock ?? CachePolicy::monotonicClock();
         $this->pages = LruMap::new(CachePolicy::PAGE_CAPACITY);
         $this->photos = LruMap::new(CachePolicy::ITEM_CAPACITY);
         // The ledger's TTL/clock never fire: adoption is always preempted

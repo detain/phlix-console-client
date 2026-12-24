@@ -81,7 +81,7 @@ final class AudiobooksStore
         private readonly float $ttl = 60.0,
         ?\Closure $clock = null,
     ) {
-        $this->clock = $clock ?? static fn (): float => microtime(true);
+        $this->clock = $clock ?? CachePolicy::monotonicClock();
         $this->pages = LruMap::new(CachePolicy::PAGE_CAPACITY);
         $this->audiobooks = LruMap::new(CachePolicy::ITEM_CAPACITY);
         $this->chapters = LruMap::new(CachePolicy::ITEM_CAPACITY);

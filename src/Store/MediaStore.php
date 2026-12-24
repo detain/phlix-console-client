@@ -86,7 +86,7 @@ final class MediaStore
         private readonly float $ttl = 60.0,
         ?\Closure $clock = null,
     ) {
-        $this->clock = $clock ?? static fn (): float => microtime(true);
+        $this->clock = $clock ?? CachePolicy::monotonicClock();
         $this->pages = LruMap::new(CachePolicy::PAGE_CAPACITY);
         $this->letterIndexes = LruMap::new(CachePolicy::PAGE_CAPACITY);
         $this->items = LruMap::new(CachePolicy::ITEM_CAPACITY);
@@ -336,7 +336,7 @@ final class MediaStore
 
         // Expire-on-touch (CachePolicy law): a stale single-slot entry is
         // dropped when read, never left resident behind a refused hit.
-        if ($this->continue !== null && ($now - $this->continue['at']) >= $this->ttl) {
+        if ($this->continue !== null && !CachePolicy::isFresh($now, $this->continue['at'], $this->ttl)) {
             $this->continue = null;
         }
 

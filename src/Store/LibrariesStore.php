@@ -46,7 +46,7 @@ final class LibrariesStore
         private readonly float $ttl = 60.0,
         ?\Closure $clock = null,
     ) {
-        $this->clock = $clock ?? static fn (): float => microtime(true);
+        $this->clock = $clock ?? CachePolicy::monotonicClock();
         $this->cache = LruMap::new(self::CACHE_CAPACITY);
     }
 
@@ -67,7 +67,7 @@ final class LibrariesStore
 
         $entry = $this->cache->peek($key);
         /** @var array{cache: list<Library>, at: float}|null $entry */
-        if (!$force && $entry !== null && ($now - $entry['at']) < $this->ttl) {
+        if (!$force && $entry !== null && CachePolicy::isFresh($now, $entry['at'], $this->ttl)) {
             $cached = $this->cache->get($key);
             /** @var array{cache: list<Library>, at: float} $cached */
             return resolve($cached['cache']);

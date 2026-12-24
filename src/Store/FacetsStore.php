@@ -58,7 +58,7 @@ final class FacetsStore
         private readonly float $ttl = 60.0,
         ?\Closure $clock = null,
     ) {
-        $this->clock = $clock ?? static fn (): float => microtime(true);
+        $this->clock = $clock ?? CachePolicy::monotonicClock();
         // The ledger's TTL/clock never fire: adoption is always preempted
         // (see class docblock), so the value store stays empty by construction.
         $this->flights = AsyncCache::new($this->ttl, false, $this->clock);
@@ -81,7 +81,7 @@ final class FacetsStore
         $flightKey = 'facets:' . $libraryId;
         $now = ($this->clock)();
 
-        if (!$force && isset($this->cache[$libraryId]) && ($now - $this->cache[$libraryId]['at']) < $this->ttl) {
+        if (!$force && isset($this->cache[$libraryId]) && CachePolicy::isFresh($now, $this->cache[$libraryId]['at'], $this->ttl)) {
             return resolve($this->cache[$libraryId]['facets']);
         }
 

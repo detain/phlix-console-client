@@ -60,7 +60,7 @@ final class MusicStore
         private readonly float $ttl = 60.0,
         ?\Closure $clock = null,
     ) {
-        $this->clock = $clock ?? static fn (): float => microtime(true);
+        $this->clock = $clock ?? CachePolicy::monotonicClock();
         $this->pages = LruMap::new(CachePolicy::PAGE_CAPACITY);
         // The ledger's TTL/clock never fire: adoption is always preempted
         // (see class docblock), so the value store stays empty by construction.

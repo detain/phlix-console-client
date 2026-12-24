@@ -57,7 +57,7 @@ final class FavoritesStore
         private readonly float $ttl = 60.0,
         ?\Closure $clock = null,
     ) {
-        $this->clock = $clock ?? static fn (): float => microtime(true);
+        $this->clock = $clock ?? CachePolicy::monotonicClock();
         // The ledger's TTL/clock never fire: adoption is always preempted
         // (see class docblock), so the value store stays empty by construction.
         $this->flights = AsyncCache::new($this->ttl, false, $this->clock);
@@ -74,7 +74,7 @@ final class FavoritesStore
     public function page(bool $force = false): PromiseInterface
     {
         $now = ($this->clock)();
-        if (!$force && $this->cache !== null && ($now - $this->cache['at']) < $this->ttl) {
+        if (!$force && $this->cache !== null && CachePolicy::isFresh($now, $this->cache['at'], $this->ttl)) {
             return resolve($this->cache['page']);
         }
 

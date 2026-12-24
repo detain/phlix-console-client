@@ -36,6 +36,17 @@ use SugarCraft\Core\Util\LruMap;
  * revisits those keys, so the memory never comes back. {@see freshEntry()}
  * is the single read path for store caches: an entry found expired is
  * removed on the touch, never promoted.
+ *
+ * ## Why the default clock is monotonic
+ *
+ * Freshness is `now - at`, which measures real elapsed time only while the
+ * clock runs at one rate in one direction. A wall clock can step backwards
+ * (NTP correction, manual change): an entry stamped after the step sits at
+ * `at > now`, its age goes negative, and it stays fresh for its TTL *plus*
+ * the size of the step. `hrtime(true)` is monotonic on every supported
+ * platform, so the default {@see self::monotonicClock()} takes the step out
+ * of the store's world entirely: elapsed only ever grows, and a TTL can
+ * never be extended by an event outside the process [phlix-console-api-020].
  */
 final class CachePolicy
 {
@@ -54,11 +65,43 @@ final class CachePolicy
     public const ITEM_CAPACITY = 500;
 
     /**
+     * The house default store clock: monotonic seconds.
+     *
+     * Every store's `$clock` seam defaults to this (tests inject their own
+     * scripted reading); see the class docblock for why the wall clock is
+     * not the default [phlix-console-api-020].
+     *
+     * @return \Closure(): float
+     */
+    public static function monotonicClock(): \Closure
+    {
+        return static fn (): float => hrtime(true) * 1e-9;
+    }
+
+    /**
+     * The freshness test every store read applies to an entry's `at` stamp.
+     *
+     * `now - at < ttl` alone is not honest: a clock that stepped backwards
+     * leaves an entry stamped after the step with a NEGATIVE age, which is
+     * below any TTL, so the stale entry would be served for its TTL plus the
+     * size of the step — the step EXTENDS freshness. The `now >= $at` term is
+     * what closes that: an entry stamped ahead of the current reading is
+     * never fresh [phlix-console-api-020].
+     */
+    public static function isFresh(float $now, float $at, float $ttl): bool
+    {
+        return $now >= $at && ($now - $at) < $ttl;
+    }
+
+    /**
      * The one lawful way to read a store TTL entry. Policy, in order:
      *  - absent key → null (fetch);
      *  - present but aged past $ttl → REMOVED from the map (expire-on-touch,
      *    never promoted) and null (fetch), so the dead entry stops paying
      *    rent in RAM;
+     *  - present but stamped in the clock's future (the clock stepped back
+     *    under it) → same treatment as expired: removed and null (fetch),
+     *    so a backward step can never extend freshness [phlix-console-api-020];
      *  - present and fresh while the caller forced a refetch → null (fetch),
      *    entry left resident and unpromoted;
      *  - present and fresh → the entry, promoted to most-recently-used.
@@ -86,7 +129,7 @@ final class CachePolicy
             return null;
         }
 
-        if (($now - $entry['at']) >= $ttl) {
+        if (!self::isFresh($now, $entry['at'], $ttl)) {
             $map->remove($key);
 
             return null;

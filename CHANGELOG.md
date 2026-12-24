@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Fixed — a backwards clock adjustment can no longer keep stale library data alive (phlix-console-client__api::S-api-017 [console-api-020]) — 2026-12-24
+
+The console's library caches now expire on a monotonic clock, so an NTP correction or a manual change that sets the system clock backwards can never extend how long a cached page, detail or facet set is trusted — stale data refetches instead of squatting in the cache past its TTL.
+
+- **Why:** every store's TTL freshness test was `now - at < ttl`, and the default clock was `microtime(true)` — the wall clock. A step backwards leaves an entry stamped after the step with a NEGATIVE age, which is below any TTL, so the entry stayed fresh for its remaining TTL *plus* the size of the step. The same math sat in the shared `CachePolicy::freshEntry()` read path and in four inline store sites.
+- **What:** `CachePolicy` gained the house default clock — `monotonicClock()`, seconds from `hrtime(true)`, which cannot run backwards — and a single shared freshness predicate `isFresh($now, $at, $ttl)` whose `now >= $at` term refuses a negative age outright. All ten stores with a clock seam (`MediaStore`, `LibrariesStore`, `FacetsStore`, `FavoritesStore`, `BooksStore`, `PhotosStore`, `MusicStore`, `AudiobooksStore`, `MusicArtistsStore`, `ArtistAlbumsStore`) now default to the monotonic clock, and `freshEntry()` plus the four inline sites (`LibrariesStore::all()`, `FacetsStore::facets()`, `FavoritesStore`, `MediaStore::continueWatching()`) route through `isFresh()`. The injectable `$clock` seam is unchanged, so tests still script time.
+- **Also:** `CachePolicyTest` pins the law three ways — a unit pin (a future-stamped entry is refused and evicted on the touch), the acceptance proof through a real store (an injected clock that steps 30 s back forces a refetch instead of serving the entry), and a source-scan pin that no store clock default returns to `microtime` (same machine-grep style as the existing capacity-constant pin).
+
 ### Fixed — a plaintext hub URL and an http:// catalog source are sendable again: the belt warns instead of blocking them (phlix-console-client__admin::S-cadmin-011 fix round [console-admin-010, console-admin-050]) — 2026-12-24
 
 Pairing this console to a locally hosted hub over its documented default `http://localhost:<port>` works again, an `http://` catalog source listed by the server can be removed from the console, and a refused hub URL now stays on screen for correction instead of vanishing — the belt still trims every operator URL and still refuses a scheme that could never succeed.
