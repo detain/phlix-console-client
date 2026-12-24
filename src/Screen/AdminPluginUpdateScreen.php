@@ -473,7 +473,14 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
             ) . "\n\n";
         }
 
-        $status = Lang::t('admin.plugin_update.status_auto_update') . ($this->autoUpdate ? 'ON' : 'OFF') . Lang::t('admin.plugin_update.status_channel') . $this->channel;
+        // Render honesty [review phlix-console-admin-027]: until the snapshot
+        // lands (and after a failed load) this screen never learned the
+        // auto-update flag or the channel, so the status segments carry the
+        // estate's unknown glyph — asserting the property defaults as data
+        // would be the UI claiming state it cannot know.
+        $auto = $this->loaded ? ($this->autoUpdate ? 'ON' : 'OFF') : '—';
+        $channelView = $this->loaded ? $this->channel : '—';
+        $status = Lang::t('admin.plugin_update.status_auto_update') . $auto . Lang::t('admin.plugin_update.status_channel') . $channelView;
         $out .= "  {$status}\n";
 
         if ($this->busy) {

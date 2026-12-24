@@ -176,6 +176,28 @@ final class AdminPluginUpdateScreenTest extends TestCase
         self::assertFalse($loaded->isLoading(), 'the tick stops once the table is up');
     }
 
+    public function testPreLoadedStatusShowsDashesNotPropertyDefaults(): void
+    {
+        $screen = new AdminPluginUpdateScreen(new AdminPluginsClient(new ApiClient('https://srv', new FakeTransport())));
+
+        // [review phlix-console-admin-027] render honesty: while the first fetch
+        // is outstanding the screen never learned the auto-update flag or the
+        // channel, so the status segments must carry the unknown glyph — not
+        // the property defaults dressed up as data.
+        $view = $screen->view();
+        self::assertStringContainsString('Auto-update: —   Channel: —', $view, 'pre-load status is honest about knowing nothing');
+        self::assertStringNotContainsString('Auto-update: OFF', $view, 'the default flag must not render as a real reading');
+        self::assertStringNotContainsString('Channel: stable', $view, 'the default channel must not render as a real reading');
+
+        // A failed load is still a not-learned state: the dashes stay.
+        [$failed] = $screen->update(new AdminPluginUpdateFailedMsg('Could not load the plugin updates.'));
+        self::assertStringContainsString('Auto-update: —   Channel: —', $failed->view(), 'the error body is no more honest than the loading one was');
+
+        // Once the snapshot lands, the real values replace the dashes.
+        [$loaded] = $screen->update(self::loadedMsg());
+        self::assertStringContainsString('Auto-update: OFF   Channel: stable', $loaded->view(), 'the loaded snapshot carries the learned values');
+    }
+
     public function testTheHintAdvertisesRefresh(): void
     {
         $screen = new AdminPluginUpdateScreen(new AdminPluginsClient(new ApiClient('https://srv', new FakeTransport())));

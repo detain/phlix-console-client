@@ -488,6 +488,28 @@ final class AdminUsersScreenTest extends TestCase
         self::assertNull($afterX->pendingAction());
     }
 
+    public function testRevealedPasswordExpiresOnResize(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->usersPayload())  // init
+            ->json(200, ['message' => 'Password reset successfully', 'new_password' => 'Hunter2!xyz'])  // reset
+            ->json(200, $this->usersPayload()); // refetch
+        $screen = $this->loaded($transport);
+        [$busy, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
+        $done = $this->runCmd($cmd);
+        [$revealed, $batch] = $busy->update($done);
+        $this->collectCmd($batch); // drain refetch
+        self::assertStringContainsString('Hunter2!xyz', (string) $revealed->note());
+
+        // [review phlix-console-admin-046] a resize is not a keystroke, so the
+        // keypress expiry never fires — the plaintext note must be retired by
+        // the WindowSizeMsg arm itself, not re-rendered in the new geometry.
+        [$resized, $resizeCmd] = $revealed->update(new WindowSizeMsg(100, 30));
+        self::assertNull($resizeCmd, 'the resize dispatches nothing');
+        self::assertNull($resized->note(), 'the reveal does not survive a resize');
+        self::assertStringNotContainsString('Hunter2!xyz', $resized->view());
+    }
+
     public function testResetWithEmptyNewPasswordPayloadFailsDistinctly(): void
     {
         $transport = (new FakeTransport())

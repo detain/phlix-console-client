@@ -429,7 +429,12 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
     public function update(Msg $msg): array
     {
         if ($msg instanceof WindowSizeMsg) {
-            return [$this->resizedTo($msg->cols, $msg->rows), null];
+            // A revealed one-time password must not survive a resize [review
+            // phlix-console-admin-046]: resizedTo clones the whole state, and a
+            // resize is not a keystroke, so the keypress expiry in handleKey
+            // never fires — the plaintext note re-rendered in the new
+            // geometry. The resized copy retires the reveal.
+            return [$this->resizedTo($msg->cols, $msg->rows)->withoutNote(), null];
         }
         // An open embedded form captures every other message.
         if ($this->form !== null) {
@@ -665,6 +670,15 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
         $next = clone $this;
         $next->busy = true;
         $next->pending = null;
+
+        return $next;
+    }
+
+    /** Retire the transient status-line note [review phlix-console-admin-046]. */
+    private function withoutNote(): self
+    {
+        $next = clone $this;
+        $next->note = null;
 
         return $next;
     }
