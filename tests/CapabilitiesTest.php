@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace Phlix\Console\Tests;
 
 use Phlix\Console\Capabilities;
+use Phlix\Console\I18n\Lang;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use SugarCraft\Core\I18n\T;
+use SugarCraft\Core\Util\Width;
 use SugarCraft\Image\TermDb;
 use SugarCraft\Image\TermInfo;
 
@@ -414,5 +417,66 @@ final class CapabilitiesTest extends TestCase
         self::assertSame($sixel, $d['sixel']);
         self::assertSame($info->passthroughMode() === TermInfo::PASSTHROUGH_TMUX, $d['tmux']);
         self::assertSame($key === 'TERM' ? $value : '', $d['term']);
+    }
+
+    /**
+     * [S-shell-015] The two closing sentences under the capability table are
+     * prose a member reads by default, so they left the diagnostic-surface
+     * exemption [S-shell-21] and ride the catalog whole-sentence. The en
+     * control pins the rotation byte-for-byte: the wrapped catalog value
+     * renders exactly the five-line block the hand-set English carried
+     * before routing (T::reset() lands on the default 'en' locale).
+     */
+    public function testClosingSentencesRenderTheHandsetEnglishLayout(): void
+    {
+        T::reset();
+        Lang::t('doctor.survey_only'); // registers the real catalog directory
+
+        $report = (new Capabilities())->report();
+
+        self::assertStringContainsString(
+            "  Capability survey only — `phlix run`/`phlix poster` render with\n"
+            . "  the universal half-block cell mode unless you pass --mode.\n"
+            . "  Pass --probe to run the live terminal query (it writes escape\n"
+            . "  sequences to this terminal; env-only inference misdetects inside\n"
+            . "  tmux and on generic terminals).",
+            $report
+        );
+    }
+
+    /**
+     * [S-shell-015] Every shipped non-en locale renders the closing sentences
+     * from its own catalog: the expectation is derived from the catalog file
+     * itself through the same whole-sentence wrap law the report applies, and
+     * the baked-in English must be gone — a report still carrying its own
+     * strings would fail both arms here, in every locale at once.
+     */
+    public function testClosingSentencesRotateThroughEveryShippedLocale(): void
+    {
+        foreach (['es', 'fr', 'de', 'it', 'pt-br', 'ja'] as $locale) {
+            /** @var array<string,string> $catalog */
+            $catalog = require __DIR__ . '/../resources/lang/' . $locale . '.php';
+
+            T::reset();
+            T::setLocale($locale);
+
+            $report = (new Capabilities())->report();
+
+            $survey = '  ' . str_replace("\n", "\n  ", Width::wrap($catalog['doctor.survey_only'], 64));
+            $probe = '  ' . str_replace("\n", "\n  ", Width::wrap($catalog['doctor.probe_hint'], 64));
+
+            self::assertStringContainsString(
+                $survey . "\n" . $probe,
+                $report,
+                "$locale: closing sentences did not resolve through the catalog"
+            );
+            self::assertStringNotContainsString(
+                'Capability survey only',
+                $report,
+                "$locale: the report still carries baked-in English"
+            );
+        }
+
+        T::reset();
     }
 }

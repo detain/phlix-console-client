@@ -1332,4 +1332,8 @@ return [
     'confirm.type' => '{word} eingeben, um zu bestätigen',
     'confirm.type_and_enter' => '{word} eingeben und Enter drücken, um zu bestätigen',
     'confirm.mismatch' => "Das passte nicht zu '{word}'. Es wurde nichts getan.",
+
+    // ---- Doctor report closing sentences [S-shell-015 / console-shell-015] --
+    'doctor.survey_only' => 'Nur eine Fähigkeitserfassung — `phlix run`/`phlix poster` rendern im universellen Halbblock-Zellenmodus, sofern du nicht --mode übergibst.',
+    'doctor.probe_hint' => 'Gib --probe mit, um die Live-Terminalabfrage auszuführen (sie schreibt Escape-Sequenzen in dieses Terminal; die reine Env-Ableitung erkennt innerhalb von tmux und auf generischen Terminals falsch).',
 ];

@@ -88,6 +88,7 @@ use Phlix\Console\App;
 use Phlix\Console\Capabilities;
 use Phlix\Console\Config\Config;
 use Phlix\Console\Config\TokenStore;
+use Phlix\Console\I18n\Locale;
 use Phlix\Console\Media\MosaicFactory;
 use Phlix\Console\Media\PosterLoader;
 use Phlix\Console\Spike\PosterSpike;
@@ -97,6 +98,7 @@ use Phlix\Console\Store\AuthStore;
 use Phlix\Console\Store\LibrariesStore;
 use Phlix\Console\Store\MediaStore;
 use Phlix\Console\Ui\Theme;
+use SugarCraft\Core\I18n\T;
 use SugarCraft\Core\Program;
 use SugarCraft\Core\ProgramOptions;
 use SugarCraft\Image\DiskCache;
@@ -888,6 +890,11 @@ try {
             // probe queries into the user's terminal. The live DA1/XTWINOPS
             // probe (retired from default paths, CONSOLIDATED M17) rides behind
             // an explicit --probe opt-in.
+            // [S-shell-015] the report's two closing sentences are catalog
+            // prose, so the doctor arm installs the same env locale chain the
+            // interactive boot does (App::boot) — without it the routing could
+            // never fire on this, the report's only caller.
+            T::setLocale(Locale::current());
             echo (new Capabilities())->report(in_array('--probe', $argv, true)), "\n";
             echo "\n";
             echo "Poster cache directory: {$cacheDir}\n";

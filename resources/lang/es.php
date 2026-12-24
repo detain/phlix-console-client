@@ -1332,4 +1332,8 @@ return [
     'confirm.type' => 'Escribe {word} para confirmar',
     'confirm.type_and_enter' => 'Escribe {word} y pulsa Intro para confirmar',
     'confirm.mismatch' => "No coincidía con '{word}'. No se hizo nada.",
+
+    // ---- Doctor report closing sentences [S-shell-015 / console-shell-015] --
+    'doctor.survey_only' => 'Solo un estudio de capacidades — `phlix run`/`phlix poster` se renderizan con el modo de celda de semibloque universal salvo que pases --mode.',
+    'doctor.probe_hint' => 'Pasa --probe para ejecutar la consulta en vivo al terminal (escribe secuencias de escape en este terminal; la inferencia solo por el entorno detecta mal dentro de tmux y en terminales genéricos).',
 ];

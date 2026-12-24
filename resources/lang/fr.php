@@ -1332,4 +1332,8 @@ return [
     'confirm.type' => 'Tapez {word} pour confirmer',
     'confirm.type_and_enter' => 'Tapez {word} puis appuyez sur Entrée pour confirmer',
     'confirm.mismatch' => "Cela ne correspondait pas à « {word} ». Rien n'a été fait.",
+
+    // ---- Doctor report closing sentences [S-shell-015 / console-shell-015] --
+    'doctor.survey_only' => 'Étude des capacités uniquement — `phlix run`/`phlix poster` s’affichent avec le mode cellule demi-bloc universel sauf si vous passez --mode.',
+    'doctor.probe_hint' => 'Passez --probe pour exécuter la requête en direct du terminal (elle écrit des suites d’échappement dans ce terminal ; l’inférence par le seul environnement se trompe dans tmux et sur les terminaux génériques).',
 ];

@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Changed — the `phlix doctor` closing sentences now speak your language (phlix-console-client__shell::S-shell-015 [console-shell-015]) — 2026-12-24
+
+Running `phlix doctor` in a German, Spanish, French, Italian, Brazilian-Portuguese or Japanese locale now prints the two explanatory sentences under the capability table in that language; an English run is byte-identical to before.
+
+- **Why:** the diagnostic-surface exemption [S-shell-21] covers the doctor report's *labels* (they name protocol values bug reports quote byte-for-byte), but its own escape clause says a line that "grows prose a member reads by default" leaves the exemption — and the two closing blocks (`Capability survey only — …` and `Pass --probe to run the live terminal query …`) are exactly that default-read prose. The 'Protocol source' label sub-claim was NOT actioned: docs:600-604 already exempt it by name.
+- **What:** the six hand-set literal lines in `Capabilities::report()` collapse to two `Lang::t()` calls — `doctor.survey_only` and `doctor.probe_hint`, added to all seven catalogs as whole sentences (the translation unit is the sentence, not the hand-broken line). `report()` re-wraps each value with `Width::wrap(…, 64)` and a two-space continuation indent, which reproduces the old English block byte-for-byte (pinned by `testClosingSentencesRenderTheHandsetEnglishLayout`), and a locale-rotation test derives every expectation from the catalog files themselves and convicts baked-in English. `bin/phlix`'s doctor arm now installs the same env locale chain interactive boot does (`T::setLocale(Locale::current())`) — without it the routing could never fire on the report's only caller.
+- **Also:** the exemption block in `docs/dev/client-console.md` gains the dated amendment naming the two keys that left it. No snapshot test pinned the old closing lines, so the "doctor snapshot tests rotate from red" acceptance clause was already satisfied on disk — the existing English-asserting pins hold untouched through the byte-identical en wrap.
+
 ### Changed — the manual's key and command tables now list every flag and key the client ships (S-cononce-038 [console-once-051, console-once-052]) — 2026-12-24
 
 A reader of `phlix help`-style docs now sees the real flag set for `run` and `watch`, the Books grid's paging keys, and the Logs screen's follow key — nothing the client accepts is missing from the tables.

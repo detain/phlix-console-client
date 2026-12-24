@@ -1332,4 +1332,8 @@ return [
     'confirm.type' => '{word} を入力して確定',
     'confirm.type_and_enter' => '{word} を入力して Enter を押すと確定',
     'confirm.mismatch' => "「{word}」は一致しませんでした。何も行われませんでした。",
+
+    // ---- Doctor report closing sentences [S-shell-015 / console-shell-015] --
+    'doctor.survey_only' => 'これは能力調査のみです — `phlix run`/`phlix poster` は --mode を指定しない限り、普遍的なハーフブロックのセルモードで描画されます。',
+    'doctor.probe_hint' => '--probe を渡すとライブのターミナルクエリが実行されます（このターミナルにエスケープシーケンスを書き込みます。環境変数だけの推論は tmux の内部や汎用ターミナルでは誤検出します）。',
 ];

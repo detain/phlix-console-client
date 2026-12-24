@@ -1335,4 +1335,12 @@ return [
     'confirm.type' => 'Type {word} to confirm',
     'confirm.type_and_enter' => 'Type {word} and press Enter to confirm',
     'confirm.mismatch' => "That didn't match '{word}'. Nothing was done.",
+
+    // ---- Doctor report closing sentences [S-shell-015 / console-shell-015] --
+    // The two prose lines under the capability table are read by default, so
+    // they left the diagnostic-surface exemption [S-shell-21]: the full
+    // sentence is the translation unit and Capabilities::report() wraps it to
+    // the column the hand-set English held. Keep each value one line.
+    'doctor.survey_only' => 'Capability survey only — `phlix run`/`phlix poster` render with the universal half-block cell mode unless you pass --mode.',
+    'doctor.probe_hint' => 'Pass --probe to run the live terminal query (it writes escape sequences to this terminal; env-only inference misdetects inside tmux and on generic terminals).',
 ];

@@ -606,7 +606,14 @@ map of which estate clients these vectors could later guard.
   bug reports quote byte-for-byte to a maintainer, so translating them
   would put a locale between the reporter and the reader. If such a line
   ever grows prose a member reads by default, it has left the diagnostic
-  surface and the routing rule applies again. Catalog prose values follow
+  surface and the routing rule applies again — the doctor report's two
+  closing sentences are exactly that case and left the exemption
+  [S-shell-015, 2026-12-24]: `doctor.survey_only` and `doctor.probe_hint`
+  ride the catalog in all seven locales, routed whole-sentence through
+  `Lang::t()` and re-wrapped by `Capabilities::report()` to the column
+  the hand-set English held (en renders byte-identically), and
+  `phlix doctor` installs the env locale chain before printing them.
+  Catalog prose values follow
   one sentence-casing law: a value that renders as a standalone sentence
   or table description starts upper-case; mid-sentence interpolations
   (`parental.label_*`, `kind_*`), placeholders, shortcut legends and

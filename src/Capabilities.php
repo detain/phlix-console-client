@@ -9,6 +9,8 @@ declare(strict_types=1);
 
 namespace Phlix\Console;
 
+use Phlix\Console\I18n\Lang;
+use SugarCraft\Core\Util\Width;
 use SugarCraft\Image\Mosaic;
 use SugarCraft\Image\TermDb;
 use SugarCraft\Image\TermInfo;
@@ -175,11 +177,21 @@ final class Capabilities
             sprintf('    iterm2    : %s', $ynGfx($d['iterm2'])),
             sprintf('    halfblock : %s', $yn($d['halfblock'])),
             '',
-            '  Capability survey only — `phlix run`/`phlix poster` render with',
-            '  the universal half-block cell mode unless you pass --mode.',
-            '  Pass --probe to run the live terminal query (it writes escape',
-            '  sequences to this terminal; env-only inference misdetects inside',
-            '  tmux and on generic terminals).',
+            self::closingLine('doctor.survey_only'),
+            self::closingLine('doctor.probe_hint'),
         ]);
+    }
+
+    /**
+     * One closing sentence of the report [S-shell-015]: the two prose blocks
+     * under the capability table are read by default, so they left the
+     * diagnostic-surface exemption [S-shell-21] and ride the catalog whole —
+     * the full sentence is the translation unit, wrapped here to the column
+     * the hand-set lines held, every continuation line carrying the report's
+     * two-space indent.
+     */
+    private static function closingLine(string $key): string
+    {
+        return '  ' . str_replace("\n", "\n  ", Width::wrap(Lang::t($key), 64));
     }
 }

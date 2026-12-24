@@ -1332,4 +1332,8 @@ return [
     'confirm.type' => 'Immetti {word} per confermare',
     'confirm.type_and_enter' => 'Immetti {word} e premi Invio per confermare',
     'confirm.mismatch' => "Non corrispondeva a '{word}'. Nessuna azione eseguita.",
+
+    // ---- Doctor report closing sentences [S-shell-015 / console-shell-015] --
+    'doctor.survey_only' => 'Solo una verifica delle capacità — `phlix run`/`phlix poster` vengono renderizzati con la modalità a celle a semiblocco universale, a meno che non si passi --mode.',
+    'doctor.probe_hint' => 'Passa --probe per eseguire la query live del terminale (scrive sequenze di escape in questo terminale; l’inferenza basata solo sull’ambiente rileva male dentro tmux e sui terminali generici).',
 ];
