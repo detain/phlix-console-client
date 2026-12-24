@@ -2061,6 +2061,76 @@ final class ApiClientTest extends TestCase
         self::assertNull($client->token());
     }
 
+    // ---- request body encoding [review console-api-011] ----------------
+
+    /**
+     * console-api-011: an unencodable body must reject with a typed ApiError
+     * BEFORE any dial is issued. Unguarded, json_encode returned false on
+     * invalid UTF-8, the (string) cast turned that into '' and the client
+     * POSTed a silently EMPTY body — the mutation was lost and the server 400s
+     * opaquely. Mutation teeth: drop JSON_THROW_ON_ERROR and the transport
+     * records a request whose body is '', failing both assertions below.
+     */
+    public function testInvalidUtf8RequestBodyRejectsTypedWithoutDialling(): void
+    {
+        $t = new FakeTransport();
+        $client = new ApiClient(self::BASE, $t);
+        $client->setToken(new TokenBundle('t', 'r'));
+
+        $error = $this->awaitError($client->send('POST', '/api/v1/media/m1/ratings', [], [
+            'score' => 8.5,
+            'comment' => "kept \xFF\xFE invalid utf-8",
+        ]));
+
+        self::assertInstanceOf(ApiError::class, $error);
+        self::assertNotInstanceOf(NetworkError::class, $error, 'a local encode failure is not a transport failure');
+        self::assertNotInstanceOf(AuthError::class, $error, 'an unencodable body says nothing about the session');
+        self::assertSame('Request failed', $error->getMessage());
+        self::assertSame(0, $error->statusCode);
+        self::assertNull($error->body);
+        // ExceptionSentences doctrine: the JsonException diagnostic rides the
+        // previous chain to the log only, never into the message.
+        self::assertInstanceOf(\JsonException::class, $error->getPrevious());
+        self::assertSame(0, $t->requestCount(), 'the client never dials with an unencodable body');
+    }
+
+    /**
+     * The same guard on a typed rail: a non-finite float score is as
+     * unencodable as invalid UTF-8, and the caller must learn that from the
+     * promise rather than from an opaque server 400.
+     */
+    public function testNonFiniteFloatRequestBodyRejectsTypedWithoutDialling(): void
+    {
+        $t = new FakeTransport();
+        $client = new ApiClient(self::BASE, $t);
+        $client->setToken(new TokenBundle('t', 'r'));
+
+        $error = $this->awaitError($client->setMediaRating('m1', NAN));
+
+        self::assertInstanceOf(ApiError::class, $error);
+        self::assertSame('Request failed', $error->getMessage());
+        self::assertInstanceOf(\JsonException::class, $error->getPrevious());
+        self::assertSame(0, $t->requestCount());
+    }
+
+    /**
+     * The guard must not cost the healthy path anything: an ordinary body is
+     * still encoded once and sent byte-for-byte.
+     */
+    public function testEncodableRequestBodyStillSendsItsPayload(): void
+    {
+        $t = (new FakeTransport())->json(200, []);
+        $client = new ApiClient(self::BASE, $t);
+        $client->setToken(new TokenBundle('t', 'r'));
+
+        $this->await($client->setMediaRating('m1', 8.5));
+
+        self::assertSame(1, $t->requestCount());
+        $req = $t->requestAt(0);
+        self::assertSame('application/json', $req['headers']['Content-Type']);
+        self::assertSame(['score' => 8.5], json_decode($req['body'], true));
+    }
+
     // ---- auth bundle guards [reviews console-api-003 / 004 / 022] -----
 
     public function testLoginSettlingAfterServerSwitchDoesNotApplyOrPersistBundle(): void

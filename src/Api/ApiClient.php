@@ -1967,6 +1967,10 @@ final class ApiClient
      * a typed error, and a transport failure or an unparseable 2xx body
      * [review CON-6] to a {@see NetworkError}.
      *
+     * The write path is symmetric with the read path: a request body that
+     * cannot be encoded at all rejects with a typed {@see ApiError} without
+     * ever reaching the transport [review console-api-011].
+     *
      * @param array<string,scalar|list<string>> $query
      * @param array<string,mixed>|null          $body
      * @return PromiseInterface<array<array-key,mixed>>
@@ -1977,7 +1981,19 @@ final class ApiClient
         $payload = '';
         if ($body !== null) {
             $headers['Content-Type'] = 'application/json';
-            $payload = (string) json_encode($body);
+            try {
+                // [review console-api-011] JSON_THROW_ON_ERROR: unguarded, an
+                // unencodable body (invalid UTF-8 round-tripped from server
+                // text, a non-finite float) made json_encode return false and
+                // the (string) cast POST a silently EMPTY body — the mutation
+                // was lost and the server 400s opaquely. The encode now
+                // rejects with a typed ApiError BEFORE any dial is issued,
+                // and the JsonException diagnostic rides the previous chain
+                // to the log only (ExceptionSentences doctrine).
+                $payload = json_encode($body, JSON_THROW_ON_ERROR);
+            } catch (\JsonException $error) {
+                return reject(new ApiError(Lang::t('api.request_failed'), 0, null, $error));
+            }
         }
         if ($auth && $this->token !== null) {
             $headers['Authorization'] = $this->token->authorizationHeader();
