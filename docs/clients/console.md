@@ -405,14 +405,36 @@ silently keeps its default mode. Forms:
 `run`/`poster`/`frame` — the bare form counts only names that command accepts.
 
 A note on the character set: "universal" above means colour and protocol
-reach, not glyph reach. The block-drawing ramp (▀ ▘▝▖▗ ░) and the UI's
-punctuation glyphs (`↵` for Enter, `›` in breadcrumbs, the middle-elision
-` … `, rating/danger marks) are all non-ASCII and need a UTF-8 locale to
-render; in `LANG=C` or a legacy code-page terminal they arrive as mojibake
-or boxes. Set a UTF-8 locale (`LANG=en_US.UTF-8` is enough on virtually
-every modern system). `--mode=ascii` switches the **poster ramp** to pure
-ASCII, but the interface glyphs themselves are not mode-switched — they
-follow the terminal's character set.
+reach, not glyph reach. The UI's punctuation vocabulary — the Enter mark
+(`↵`, and the legacy `⏎` the catalogs still carry), the arrows (`↑↓←→`),
+the favorite `♥`, the play/selection `▶`, the resume `↺`, the `·`/`–`
+separators, the middle-elision ` … ` and the skeleton fill `░` — is
+non-ASCII, and it is not left to the terminal's mercy: on a locale that
+positively reports no Unicode the hint composer substitutes an ASCII form
+for every one of them (`↵  open` arrives as `Enter  open`, ` … ` as
+` ... `). The substitutes live in one table, `Theme::GLYPH_FALLBACKS`
+(thirteen entries), consulted at the single composition choke point in
+`Chrome` — screens keep their Unicode hint constants, and on a Unicode
+terminal the bytes emitted are identical to the source.
+
+The locale is a ladder, not a demand. `PHX_GLYPHS` is read first: `ascii`
+forces the substitutes, `unicode` pins the real glyphs whatever the
+environment claims, and any other value is ignored. Otherwise the first
+non-empty of `LC_ALL`, `LC_CTYPE`, `LANG` decides — POSIX precedence, not
+a union — and suppression requires POSITIVE evidence of a non-Unicode
+charset: the exact `C`/`POSIX` locale, or a locale naming an explicit
+non-UTF-8 codeset (`en_US.ISO-8859-1`). Unset or empty values, a bare
+language tag (`de_DE`) and `C.UTF-8` all keep the full glyphs, so no
+locale setting is required to run the client — a UTF-8 locale is simply
+the case where the ladder never fires. The verdict is read once per
+process and cached, exactly like the colour chain.
+
+What the table does not carry: the poster block ramp (`▀ ▘▝▖▗`), which is
+mode-switched rather than locale-switched — `--mode=ascii` renders the
+**poster ramp** in pure ASCII — and the rating stars (`★☆½`), the
+breadcrumb and command-palette separator `›` and the box-drawing overlay
+borders (`┌ ─ │ └`), which still follow the terminal's character set.
+Residual coverage of those glyphs is the [S-cononce-017] note.
 
 ```sh
 # List what your terminal supports
