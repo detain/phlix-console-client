@@ -66,7 +66,8 @@ Straight to the answers:
 | `NO_COLOR`, `TERM=dumb`, tiny or basic terminal? | [Accessibility and basic terminals](docs/clients/console.md#accessibility-and-basic-terminals) |
 
 Further reading: [the full manual](docs/clients/console.md) (keys, screens,
-configuration), [i18n](docs/i18n.md) (the env locale chain),
+configuration), [contributing](CONTRIBUTING.md) (developer pointer: the gates
+and the `.claude/rules/` laws), [i18n](docs/i18n.md) (the env locale chain),
 [terminal graphics](docs/terminal-graphics.md) (protocol capabilities),
 [upgrade notes](docs/upgrade/v1.md),
 [development guide](docs/dev/client-console.md) (architecture and gates),
