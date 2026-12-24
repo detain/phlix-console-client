@@ -85,15 +85,20 @@ Issues and questions:
   Step-by-step guides on the phlix-docs site:
   [install on Linux](https://detain.github.io/phlix-docs/install/linux)
   (Docker, Windows and macOS variants there too).
-- **PHP ≥ 8.3** with `ext-gd` (image decode), `ext-mbstring` (multibyte text
-  width — src/ and sugar-image), `ext-intl` (sugar-core), `ext-ffi` (PTY
-  control via sugar-pty), `ext-json` (required by workerman; bundled in
-  PHP ≥ 8.0) and `ext-pcntl` (the exit-signal teardown that stops
-  ffplay/ffmpeg children on `kill` or a closed terminal, plus Ctrl-Z
-  suspend). Composer enforces all six at install. `ext-ffi` is not
-  peripheral: sugar-pty drives the terminal through it, so a lean PHP build
-  without it hard-fails `composer install` at the platform check — and inside
-  a PHAR (which skips that check) the client dies at boot.
+- **PHP ≥ 8.3** with the five extensions this package's own `composer.json`
+  require block names — `ext-gd` (image decode), `ext-mbstring` (multibyte
+  text width — src/ and sugar-image), `ext-intl` (sugar-core), `ext-json`
+  (required by workerman; bundled in PHP ≥ 8.0) and `ext-pcntl` (the
+  exit-signal teardown that stops ffplay/ffmpeg children on `kill` or a
+  closed terminal, plus Ctrl-Z suspend) — plus `ext-ffi`, which composer
+  enforces **transitively** rather than at the root: `sugarcraft/sugar-pty`
+  requires it, so a lean PHP build still hard-fails `composer install` at
+  the platform check.
+- `ext-ffi` is the fast path for terminal control, not a boot precondition.
+  A PHAR skips the platform check, and there sugar-pty's termios ladder
+  opens its FFI backend first and falls back to the `stty` shell-out
+  (`SttyTermios`) on any failure, so a PHP without `ext-ffi` boots and
+  runs — it loses the FFI fast path, not the client.
 - `ext-curl` — the `doctor` / `run --selftest` server-reachability probes and
   `watch`'s hub relay-token mint call it; the TUI itself needs no curl.
 - `ext-pcntl` is composer-enforced (soft only in PHAR): every pcntl call is
@@ -113,13 +118,17 @@ Issues and questions:
 ## Install
 
 Step 0 before either route below: **You need PHP 8.3+ with `ext-gd`,
-`ext-mbstring`, `ext-intl`, `ext-json` and `ext-ffi` installed** (plus
-`ext-curl` for the `doctor` / `run --selftest` reachability probes and
-`watch`'s hub relay-token mint). The full list with reasons sits in
+`ext-mbstring`, `ext-intl`, `ext-json` and `ext-pcntl` installed — the five
+this package's `composer.json` require block names — plus `ext-ffi`**, which
+composer enforces transitively via sugar-pty (and `ext-curl` for the
+`doctor` / `run --selftest` reachability probes and `watch`'s hub
+relay-token mint). The full list with reasons sits in
 [Requirements](#requirements) above. The published PHAR boots without a
 platform preflight (the baked box check is disabled in `box.json`), so a
 missing extension surfaces as a runtime failure of the feature that needs it
-rather than a refusal to start; see
+rather than a refusal to start — raw mode is plain `stty` and sugar-pty's
+termios ladder falls back to `SttyTermios`, so a missing `ext-ffi` costs the
+FFI fast path, not the boot; see
 [Troubleshooting](docs/clients/console.md#troubleshooting) in the manual.
 
 ### PHAR (end user)

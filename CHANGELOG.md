@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Changed — the README's extension claims now say what composer actually enforces, and the PHAR boot story is corrected (S-cononce-020 [console-once-021]) — 2026-12-24
+
+Anyone reading the install docs now gets the true story: five extensions are hard-required by this package itself, `ext-ffi` is enforced transitively through sugar-pty, and a PHAR on a PHP without `ext-ffi` boots and keeps running on `stty`-backed terminal control — it does not "die at boot".
+
+- **Why:** the README's Requirements said "Composer enforces all six at install" while the root `composer.json` require block names only gd/intl/json/mbstring/pcntl (ffi rides in only via sugar-pty), and the same bullet contradicted the pcntl bullet two lines down: one said the PHAR "dies at boot" without ffi, the other said raw mode is plain `stty`, no extension needed. sugar-pty's `TermiosFactory` is the shipped tie-breaker — `PosixTermios` (FFI) first, `SttyTermios` fallback on any Throwable — and the Step-0 install paragraph carried a third, different list (the five minus `ext-pcntl`, ffi counted as root-enforced).
+- **What:** README.md "## Requirements" now states the five root-enforced extensions plus `ext-ffi`'s transitive enforcement, with a dedicated bullet reconciling the boot narrative to the FFI→stty ladder; the Install "Step 0" paragraph names the identical extension set. Docs-only: no composer.json, lock or code change — the enforcement graph was already correct.
+- **Also:** `tests/Docs/RuntimeRequirementsDocsTest.php` (the census pin over both README lists) stays green untouched. The composer.json `suggest` ext-ffi reason still repeats the retired "dies at boot" phrasing — outside this step's Files list, reported not rewritten.
+
 ### Changed — the artist card stops carrying fields nobody reads, and library options are neutralised the moment they arrive (S-api-022 [console-api-026]) — 2026-12-24
 
 Nothing visible changes for anyone running the client: the artist image and truncation flag were never shown by any screen, and library options are not yet displayed anywhere — but the client now holds less unsanitized server text in memory than before.
