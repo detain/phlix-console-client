@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\I18n;
 
+use Phlix\Console\I18n\Locale;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
@@ -45,9 +46,15 @@ final class ToastSentencePunctuationTest extends TestCase
     /**
      * Sentence-final characters; ':' marks a concatenation prefix template
      * (whose trailing space before the `.` is lawful). One ellipsis form
-     * only [review w12 L1 round-2 info 2].
+     * only [review w12 L1 round-2 info 2]. The CJK full-width marks `。！？`
+     * join the Latin class [S-screens-009 r1 Major]: without them the measure
+     * is blind to the ideographic full stop this step swept from the ja
+     * catalog, and the ja arm of the period-free catalog pin below would be
+     * vacuous — a re-added 。 would survive green. Widening is conviction-only:
+     * the scanner and terminated-shape legs only ever see Latin `.`-terminated
+     * English, so the added marks cannot loosen them.
      */
-    private const TERMINATED = '/[.!?:…]\s*$/u';
+    private const TERMINATED = '/[.!?:…。！？]\s*$/u';
 
     /**
      * The four ShowToastMsg factories, grouped by the punctuation law they
@@ -96,6 +103,38 @@ final class ToastSentencePunctuationTest extends TestCase
     }
 
     /**
+     * [S-screens-009 r1 Major] the widened TERMINATED class must actually SEE
+     * the CJK terminal marks, or the ja arm of the period-free catalog pin
+     * below is vacuous — a re-added 。 would survive green. Plant each mark and
+     * demand conviction, and prove the swept value still measures period-free;
+     * the scanner leg (this class's other consumer) is shown convicting a
+     * success toast closed by the ideographic full stop, so the widening is
+     * proven in the direction that matters.
+     */
+    public function testTheTerminatedMeasureConvictsItsOwnCjkFixture(): void
+    {
+        foreach (['。', '！', '？'] as $mark) {
+            $this->assertSame(
+                1,
+                preg_match(self::TERMINATED, '追加しました' . $mark),
+                "TERMINATED must convict a sentence ending in the CJK mark $mark",
+            );
+        }
+
+        $this->assertSame(
+            0,
+            preg_match(self::TERMINATED, 'プレイリスト「{name}」に追加しました'),
+            'the swept ja success value must measure period-free under the widened law',
+        );
+
+        $this->assertSame(
+            ["2: '追加しました。' (a success toast must carry no trailing punctuation)"],
+            self::scanSource("<?php\nShowToastMsg::success('追加しました。');\n"),
+            'the scanner leg must convict a success toast closed by the ideographic full stop',
+        );
+    }
+
+    /**
      * [S-shell-19] the two App-level playback failure sentences retired their
      * `self::CONST` carriers into the catalog — re-anchored to the en.php
      * values the Lang::t calls now render (the sanctioned [S-screens-23]
@@ -125,7 +164,7 @@ final class ToastSentencePunctuationTest extends TestCase
     public function testAddedToPlaylistToastIsPeriodFreeInEveryCatalog(): void
     {
         $dir = dirname(__DIR__, 2) . '/resources/lang';
-        foreach (['en', 'es', 'fr', 'de', 'it', 'pt-br', 'ja'] as $locale) {
+        foreach (Locale::SUPPORTED as $locale) {
             /** @var array<string, string> $catalog */
             $catalog = require $dir . '/' . $locale . '.php';
             $value = $catalog['detail.added_to_playlist'] ?? null;
