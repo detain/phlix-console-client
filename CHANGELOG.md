@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Changed — the artist card stops carrying fields nobody reads, and library options are neutralised the moment they arrive (S-api-022 [console-api-026]) — 2026-12-24
+
+Nothing visible changes for anyone running the client: the artist image and truncation flag were never shown by any screen, and library options are not yet displayed anywhere — but the client now holds less unsanitized server text in memory than before.
+
+- **Why:** the grep census behind console-api-026 found zero readers for `MusicArtist::$imageUrl` / `$albumsTruncated` in src/, bin/ or tests/, while `Library::$options` was carried raw through `Coerce::map` (an is_array gate, not a sanitizer) and read only by tests — a dead server-sourced field is dead attack surface, and a live-but-unread map should still obey the C22 neutralize-at-ingest law.
+- **What:** deleted the dead MusicArtist pair (constructor params, `fromArray()` parse arms, docblock now names the modelled subset with a re-add-with-a-reader note); `Library::fromArray()` routes options through `Coerce::sanitizedMap(Coerce::map(...))` — the `RecentlyWatchedItem` / `ApiClient::servers` precedent — and `ServerTextControlInjectionTest::testLibraryOptionsAreInertAtTheParseBoundary` pins the sanitized state.
+- **Also:** the one positional `new MusicArtist(...)` in `MusicArtistsScreenTest` was re-shaped to the four-field constructor; the r2-issue-4 albums pin is untouched — `albums` stays modeled and `Coerce::stringList`-routed.
+
 ### Fixed — the manifest-era record is corrected: all three added tuples ARE client-issued, the DELETE leg is per-session `{id}`, and contracts `6335d81` has since been released as v0.5.8 (S-api-034 r1 cure [console-api-038]) — 2026-12-23
 
 Nothing changes for anyone running the client — this is a record-only correction of the entry directly below, whose own review round convicted three statements about the code on disk; the fixture, gate and pins it describes are untouched and still green.

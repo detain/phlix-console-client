@@ -69,7 +69,7 @@ final class MusicArtistsScreenTest extends TestCase
 
     private function artist(int $albumCount = 1): \Phlix\Console\Api\Dto\MusicArtist
     {
-        return new \Phlix\Console\Api\Dto\MusicArtist('Splice', null, $albumCount, 0, false, []);
+        return new \Phlix\Console\Api\Dto\MusicArtist('Splice', $albumCount, 0, []);
     }
 
     // ---- init / loading -------------------------------------------------

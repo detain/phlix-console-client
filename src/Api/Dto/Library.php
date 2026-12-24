@@ -12,6 +12,10 @@ namespace Phlix\Console\Api\Dto;
 /**
  * A media library, mirroring the server's `GET /api/v1/libraries` shape
  * (each row plus the router-added `item_count`). Immutable.
+ *
+ * `options` is a free-form server map, so it enters sanitized leaf-by-leaf
+ * ({@see Coerce::sanitizedMap()}) [console-api-026] — the DTO-state-inert
+ * ingest law applies even while the only reader is the pin test itself.
  */
 final readonly class Library
 {
@@ -42,7 +46,7 @@ final readonly class Library
             name: Coerce::str($data['name'] ?? ''),
             type: Coerce::str($data['type'] ?? ''),
             paths: Coerce::stringList($data['paths'] ?? []),
-            options: Coerce::map($data['options'] ?? null),
+            options: Coerce::sanitizedMap(Coerce::map($data['options'] ?? null)),
             displayOrder: Coerce::int($data['display_order'] ?? 0),
             itemCount: Coerce::int($data['item_count'] ?? 0),
             createdAt: Coerce::nstr($data['created_at'] ?? null),

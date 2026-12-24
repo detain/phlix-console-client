@@ -16,6 +16,7 @@ use Phlix\Console\Api\Dto\Admin\Parental\AccessSchedule;
 use Phlix\Console\Api\Dto\Admin\PluginSettingField;
 use Phlix\Console\Api\Dto\Admin\ServerSetting;
 use Phlix\Console\Api\Dto\Coerce;
+use Phlix\Console\Api\Dto\Library;
 use Phlix\Console\Api\Dto\MediaItem;
 use Phlix\Console\Api\Dto\MusicArtist;
 use Phlix\Console\Api\Dto\SyncPlayGroup;
@@ -605,6 +606,66 @@ final class ServerTextControlInjectionTest extends TestCase
         self::assertSame(['BestOf', '31mNeon', '7'], $artist->albums);
         foreach ($artist->albums as $album) {
             self::assertTerminalInert($album, 'MusicArtist album title');
+        }
+    }
+
+    /**
+     * console-api-026: Library.options was a raw `Coerce::map` carry (an
+     * is_array gate, not a sanitizer). It now enters through
+     * Coerce::sanitizedMap() — pinned DTO-state-inert with the same measured
+     * Coerce semantics as the tree test above (BEL/ESC-stripped keys, neutralised
+     * string leaves, non-string leaves keep their JSON type), so the ingest law
+     * holds before any reader ever displays it.
+     */
+    public function testLibraryOptionsAreInertAtTheParseBoundary(): void
+    {
+        $lib = Library::fromArray([
+            'id' => 'lib-1',
+            'name' => 'Movies',
+            'options' => [
+                "map\x07key" => "\x9b[31mNeon\x07",
+                'nested' => ["a\x07b" => "\x1b[31mRed\x1b[0m"],
+                'count' => 7,
+                'flag' => true,
+                'none' => null,
+            ],
+        ]);
+
+        // Non-vacuity: the hostile payload reached the parse (keys and leaves
+        // are the measured neutralisations, not the raw input).
+        self::assertSame(
+            [
+                'mapkey' => '31mNeon',
+                'nested' => ['ab' => 'Red'],
+                'count' => 7,
+                'flag' => true,
+                'none' => null,
+            ],
+            $lib->options,
+        );
+        // Byte-level inertness (the assertSame above already pins the exact
+        // neutralised shape). Read-only iteration by design:
+        // array_walk_recursive() walks its subject by reference, and PHP
+        // refuses writes through the implicit deep-readonly mark on an array
+        // stored in a readonly property.
+        foreach ($lib->options as $key => $value) {
+            if (is_string($key)) {
+                self::assertTerminalInert($key, 'Library options key');
+            }
+            if (is_array($value)) {
+                foreach ($value as $nestedKey => $nestedLeaf) {
+                    if (is_string($nestedKey)) {
+                        self::assertTerminalInert($nestedKey, 'Library options nested key');
+                    }
+                    if (is_string($nestedLeaf)) {
+                        self::assertTerminalInert($nestedLeaf, 'Library options nested leaf');
+                    }
+                }
+                continue;
+            }
+            if (is_string($value)) {
+                self::assertTerminalInert($value, 'Library options leaf');
+            }
         }
     }
 
