@@ -2558,4 +2558,84 @@ final class DetailScreenTest extends TestCase
         self::assertInstanceOf(MissingEpisodesFailedMsg::class, $carrier);
         self::assertSame('m1', $carrier->mediaId);
     }
+
+    /**
+     * [step S-screens-021 / finding console-screens-023] The toggle-family
+     * failure arms build their fallback through self::expiredOr: a 401
+     * mid-action escalates to SessionExpiredMsg — the App routes it back to
+     * the login screen — instead of toasting a failure sentence over a dead
+     * session. The finding's four cited arms are favorite/watched/like/rating
+     * (the acceptance text names shuffle, which was already on the choke
+     * point); all five now share the shape, so the pin walks every rail. The
+     * non-auth half of each arm stays pinned above (a transport failure still
+     * lands on the screen's own failure message).
+     *
+     * @return array<string, array{0:string, 1:string, 2:string}>
+     */
+    public static function authRejectToggleArmProvider(): array
+    {
+        return [
+            'favorite toggle' => ['f', 'POST', '/api/v1/media/m1/favorite'],
+            'watched toggle' => ['w', 'POST', '/api/v1/media/m1/watched'],
+            'like toggle' => ['l', 'PUT', '/api/v1/media/m1/like'],
+            'shuffle' => ['s', 'POST', '/api/v1/shuffle'],
+        ];
+    }
+
+    #[DataProvider('authRejectToggleArmProvider')]
+    public function testAToggleAuthRejectEscalatesToSessionExpired(string $rune, string $method, string $path): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->detailResponse())
+            ->json(401, ['error' => 'unauthorized']);
+        $screen = $this->screenWith($transport);
+
+        $loadMsg = $this->runBatch($screen->init())[0];
+        self::assertInstanceOf(DetailLoadedMsg::class, $loadMsg);
+        [$loaded] = $screen->update($loadMsg);
+
+        [, $cmd] = $loaded->update(new KeyMsg(KeyType::Char, $rune));
+        self::assertInstanceOf(\Closure::class, $cmd, "the '$rune' press dispatches the request");
+
+        $msg = $this->runBatch($cmd)[0];
+        self::assertInstanceOf(
+            SessionExpiredMsg::class,
+            $msg,
+            "a 401 on the $path rail escalates to SessionExpiredMsg, not the screen's failure VO",
+        );
+        self::assertSame($method, $transport->lastRequest()['method'], 'one request, on the named rail');
+        self::assertStringEndsWith($path, $transport->lastRequest()['url']);
+        self::assertSame(2, $transport->requestCount(), 'the escalation issues no retry beyond the 401 itself');
+    }
+
+    /**
+     * The rating arm's 401 half [step S-screens-021]: committing the picker
+     * over a dead session navigates to login instead of reverting with a
+     * toast. The picker flow (open with 'r', move, Enter) is the same one
+     * the commit pins above walk.
+     */
+    public function testARatingCommitAuthRejectEscalatesToSessionExpired(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->detailResponse())
+            ->json(401, ['error' => 'unauthorized']);
+        $screen = $this->screenWith($transport);
+
+        $loadMsg = $this->runBatch($screen->init())[0];
+        self::assertInstanceOf(DetailLoadedMsg::class, $loadMsg);
+        [$loaded] = $screen->update($loadMsg);
+
+        [$opened] = $loaded->update(new KeyMsg(KeyType::Char, 'r'));
+        [$moved] = $opened->update(new KeyMsg(KeyType::Right));
+        [, $cmd] = $moved->update(new KeyMsg(KeyType::Enter));
+        self::assertInstanceOf(\Closure::class, $cmd, 'Enter dispatches the rating POST');
+
+        $msg = $this->runBatch($cmd)[0];
+        self::assertInstanceOf(
+            SessionExpiredMsg::class,
+            $msg,
+            'a 401 on the rating rail escalates to SessionExpiredMsg, not RatingSetFailedMsg',
+        );
+        self::assertStringEndsWith('/api/v1/media/m1/ratings', $transport->lastRequest()['url']);
+    }
 }

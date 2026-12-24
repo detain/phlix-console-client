@@ -1381,7 +1381,10 @@ final class DetailScreen implements Breadcrumbed, Themed
                 static fn (bool $result): Msg => $result
                     ? new RatingSetMsg()
                     : new RatingSetFailedMsg($id, Lang::t('detail.rating_save_unconfirmed')),
-                static fn (\Throwable $e): Msg => new RatingSetFailedMsg($id, ExceptionSentences::sentence($e, 'detail-screen')),
+                static fn (\Throwable $e): Msg => self::expiredOr(
+                    $e,
+                    new RatingSetFailedMsg($id, ExceptionSentences::sentence($e, 'detail-screen'))
+                ),
             )),
         ];
     }
@@ -1464,7 +1467,10 @@ final class DetailScreen implements Breadcrumbed, Themed
             $next,
             Cmd::promise(fn () => $apiPromise->then(
                 static fn (bool $_): Msg => new FavoriteToggledMsg($id, !$wasFavorited),
-                static fn (\Throwable $e): Msg => new FavoriteToggleFailedMsg($id, ExceptionSentences::sentence($e, 'detail-screen')),
+                static fn (\Throwable $e): Msg => self::expiredOr(
+                    $e,
+                    new FavoriteToggleFailedMsg($id, ExceptionSentences::sentence($e, 'detail-screen'))
+                ),
             )),
         ];
     }
@@ -1501,7 +1507,10 @@ final class DetailScreen implements Breadcrumbed, Themed
             $next,
             Cmd::promise(fn () => $apiPromise->then(
                 static fn (bool $_): Msg => new WatchedToggledMsg($id, !$wasWatched),
-                static fn (\Throwable $e): Msg => new WatchedToggleFailedMsg($id, ExceptionSentences::sentence($e, 'detail-screen')),
+                static fn (\Throwable $e): Msg => self::expiredOr(
+                    $e,
+                    new WatchedToggleFailedMsg($id, ExceptionSentences::sentence($e, 'detail-screen'))
+                ),
             )),
         ];
     }
@@ -1545,7 +1554,10 @@ final class DetailScreen implements Breadcrumbed, Themed
             $next,
             Cmd::promise(fn () => $apiPromise->then(
                 static fn (bool $_): Msg => new LikeToggledMsg($id, $newLevel),
-                static fn (\Throwable $e): Msg => new LikeToggleFailedMsg($id, ExceptionSentences::sentence($e, 'detail-screen')),
+                static fn (\Throwable $e): Msg => self::expiredOr(
+                    $e,
+                    new LikeToggleFailedMsg($id, ExceptionSentences::sentence($e, 'detail-screen'))
+                ),
             )),
         ];
     }

@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Fixed — a mid-action sign-out on the detail screen takes you to the login screen instead of toasting a failure (phlix-console-client__screens::S-screens-021 [console-screens-023]) — 2026-12-24
+
+Marking a title watched, thumbs-upping it, saving a star rating or shuffle-playing it while the session has expired now bounces the client to the login screen like every other auth failure does — previously those four actions just toasted "…failed" over a dead session and left the optimistic heart/checkmark/stars stuck on screen with no way to re-authenticate.
+
+- **Why:** [console-screens-023] `DetailScreen` composes `TranslatesAuthErrors` and the screen's load arms all route their reject closures through `self::expiredOr()`, but the four toggle arms built their failure message unconditionally — `FavoriteToggleFailedMsg` / `WatchedToggleFailedMsg` / `LikeToggleFailedMsg` / `RatingSetFailedMsg` wrapped the exception sentence with no session check, so a 401 landed on the ordinary failure path: a revert plus a toast, and the user stayed in an app that could no longer reach the server. (The finding's cited shuffle site was already on the choke point at this tip; the seat's acceptance names it, so it joins the pin family.)
+- **What:** the favorite, watched, like and rating reject closures now build their fallback inside `self::expiredOr($e, …)`, matching the shuffle arm's shape verbatim — an `AuthError` escalates to the single-source `SessionExpiredMsg` and anything else keeps the same failure VO and sentence as before, so the revert-and-toast law the sibling tests pin is untouched for non-auth failures.
+- **Also:** five new pins carry the acceptance text — a `#[DataProvider]` test walks the favorite (`POST …/favorite`), watched (`POST …/watched`), like (`PUT …/like`) and shuffle (`POST /api/v1/shuffle`) rails on a queued 401 and asserts the emitted message is `SessionExpiredMsg` with exactly one request issued, and a rating test drives the real picker flow (`r`, arrow, Enter) over a 401 on `POST …/ratings`. `CHANGELOG.md` sits outside the seat's declared Files list, following this repo's landing practice (the S-screens-020 landing likewise carried its entry).
+
 ### Changed — the photo viewer no longer fetches EXIF for slides whose panel you never open (phlix-console-client__screens::S-screens-020 [console-screens-022]) — 2026-12-24
 
 Opening a photo in the terminal viewer and paging or running a slideshow no longer spends a server round-trip on metadata you never asked to see: the EXIF detail is fetched the first time the `i` panel is opened, and every later look at that photo comes from a per-photo cache.
