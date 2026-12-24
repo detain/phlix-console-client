@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Changed — a playback denial now carries only the classification; the player renders its own sentence (phlix-console-client__msg::S-msg-020 [console-msg-021]) — 2026-12-24
+
+Nothing visible changes for someone running the client: an access-schedule or stream-limit denial still shows the same message on the player. What changed is that the message is no longer frozen into the event that announces the denial — the player screen says the sentence when it renders the error, so rewording it is a one-place edit again.
+
+- **Why:** `AccessScheduleDeniedMsg` and `StreamLimitExceededMsg` had `reason` as their ONLY field, and `PlayerScreen` emitted them with a fixed `Lang::t` sentence it then read straight back at its own render arm — the carrier named wording the renderer already owned. The family's docblocks contradicted each other on the same point: two Done carriers said "app-supplied sentence, never raw server prose", the third said "carrying the toast-ready server sentence".
+- **What:** adjudicated one posture for toast prose on `*DoneMsg` carriers — the word is `reason` (the one text word the non-admin family speaks for error and success prose; the `ShowToastMsg` `message` exception is about the toast envelope, not a second word), and a carrier keeps the field only where the sentence genuinely varies. `ParentalActionDoneMsg` (server message + per-action fallback) and the two action-token carriers keep it; their three contradicting docblocks now state the same ruling. `AccessScheduleDeniedMsg`/`StreamLimitExceededMsg` are the constant-sentence case, so the field is dropped: the emit sites construct them bare and `onAccessScheduleDenied()`/`onStreamLimitExceeded()` build the `Lang::t` sentences. No new Lang keys — `player.access_schedule_denied` and `player.stream_limit_denied` moved location only.
+- **Also:** `.claude/rules/msg-property-names.md` carries the same adjudication in the rule text, which previously listed these families under the reason-word rule without resolving the success-carrier case. The drop applies to denial/marker carriers whose classification is the whole payload; `TranscodingActionDoneMsg` stays a Done carrier on the chosen word — its sentence is constant today, but the finding's freeze defect is the pass-through shape the two player carriers had.
+
 ### Changed — scrolling a multi-page library window serializes the cache key once, not once per page (phlix-console-client__api::S-api-032 [console-api-036]) — 2026-12-24
 
 Paging through the library grid no longer re-encodes the same filter string for every covering page: one window pays the 13-field `http_build_query` a single time, so a ten-page scroll does ten times less key work.

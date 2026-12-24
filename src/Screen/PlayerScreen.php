@@ -689,10 +689,10 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
             return $this->onSessionStarted($msg->sessionId);
         }
         if ($msg instanceof AccessScheduleDeniedMsg) {
-            return $this->onAccessScheduleDenied($msg->reason);
+            return $this->onAccessScheduleDenied();
         }
         if ($msg instanceof StreamLimitExceededMsg) {
-            return $this->onStreamLimitExceeded($msg->reason);
+            return $this->onStreamLimitExceeded();
         }
         if ($msg instanceof SyncPlayGroupsLoadedMsg) {
             return $this->onSyncPlayGroupsLoaded($msg->rooms);
@@ -1604,10 +1604,12 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
                         ? $e->body['code']
                         : '';
                     if ($e->statusCode === 403 && ($code === 'access.scheduled' || str_contains($e->getMessage(), 'AccessSchedule'))) {
-                        return new AccessScheduleDeniedMsg(Lang::t('player.access_schedule_denied'));
+                        // Constant-sentence denial [S-msg-020]: the carrier is the
+                        // classification; the render arm owns the wording.
+                        return new AccessScheduleDeniedMsg();
                     }
                     if ($e->statusCode === 429 && ($code === 'stream.limit_exceeded' || str_contains($e->getMessage(), 'StreamLimit'))) {
-                        return new StreamLimitExceededMsg(Lang::t('player.stream_limit_denied'));
+                        return new StreamLimitExceededMsg();
                     }
                 }
 
@@ -1638,21 +1640,27 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     /**
      * P5-S5: Access schedule blocked playback — show error and allow the user to go back.
      *
+     * The sentence is rendered HERE, not carried [S-msg-020, finding
+     * console-msg-021]: the denial is a constant sentence, so freezing it at
+     * the emit site duplicated wording the screen already owns.
+     *
      * @return array{self, ?\Closure}
      */
-    private function onAccessScheduleDenied(string $reason): array
+    private function onAccessScheduleDenied(): array
     {
-        return [$this->withError($reason), null];
+        return [$this->withError(Lang::t('player.access_schedule_denied')), null];
     }
 
     /**
      * P5-S5: Stream limit reached — show error and allow the user to go back.
      *
+     * Rendered at the arm for the same reason as {@see self::onAccessScheduleDenied()}.
+     *
      * @return array{self, ?\Closure}
      */
-    private function onStreamLimitExceeded(string $reason): array
+    private function onStreamLimitExceeded(): array
     {
-        return [$this->withError($reason), null];
+        return [$this->withError(Lang::t('player.stream_limit_denied')), null];
     }
 
     /** @return array{self, ?\Closure} */

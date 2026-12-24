@@ -15,6 +15,22 @@ one word across sibling classes:
   the non-admin `src/Msg` classes (Cast*, Collections*, Federation*, Invite*,
   Playlist*, SharedWithMe*, Stats*, Transcoding*, Parental*).
 
+Adjudicated: success-carrier text [S-msg-020, finding console-msg-021]. `reason`
+is the ONE text word the non-admin family speaks, for error prose and for the
+toast prose on a `*DoneMsg` alike — there is no separate success word, and the
+ShowToastMsg `message` exception below is about the toast envelope, not licence
+to name a Done carrier's field something else. A Done carrier keeps the field:
+where the sentence varies per action it rides the server message with a
+per-action fallback (`ParentalActionDoneMsg`) or an action token the screen
+turns into a `Lang::t` sentence (`FederationShareActionDoneMsg`,
+`SharedWithMeActionDoneMsg`, `TranscodingActionDoneMsg`). A denial/marker
+carrier whose classification is its whole payload carries NO prose field:
+freezing a `Lang::t` sentence into it duplicates wording the same screen
+renders, so the screen builds the sentence at its own arm —
+`AccessScheduleDeniedMsg` and `StreamLimitExceededMsg` are that shape [S-msg-020],
+emitted bare by `PlayerScreen` from the classified session-create arms and
+rendered there.
+
 Documented exception: `src/Msg/ShowToastMsg.php` keeps `$message` because it
 carries the toast text, not an error reason (noted in the class docblock and
 allowlisted in the S-msg-18 harness). Admin* message classes keep `$message`
