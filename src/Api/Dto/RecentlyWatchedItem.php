@@ -38,12 +38,13 @@ final readonly class RecentlyWatchedItem
         $rawJson = $row['metadata_json'] ?? null;
         $metadata = null;
         if (is_string($rawJson) && $rawJson !== '') {
-            $decoded = json_decode($rawJson, true);
-            if (is_array($decoded)) {
-                $metadata = $decoded;
-            }
+            // console-api-025: strict decode — malformed metadata_json rejects
+            // (JsonException) instead of arriving as a silent null-shaped DTO,
+            // and a well-formed non-object scalar folds to [] via Coerce::map.
+            $decoded = json_decode($rawJson, true, 512, JSON_THROW_ON_ERROR);
+            $metadata = Coerce::sanitizedMap(Coerce::map($decoded));
         } elseif (isset($row['metadata']) && is_array($row['metadata'])) {
-            $metadata = $row['metadata'];
+            $metadata = Coerce::sanitizedMap(Coerce::map($row['metadata']));
         }
 
         return new self(
