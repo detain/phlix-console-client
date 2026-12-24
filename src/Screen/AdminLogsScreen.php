@@ -25,6 +25,7 @@ use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Core\SubscriptionCapable;
+use SugarCraft\Core\Util\Sanitize;
 use SugarCraft\Core\Util\Width;
 use SugarCraft\Style\Style;
 
@@ -439,7 +440,11 @@ final class AdminLogsScreen implements Breadcrumbed, Themed
         foreach ($visible as $i => $label) {
             $index = $offset + $i;
             $marker = $index === $this->selected ? '› ' : '  ';
-            $text = Width::truncate($marker . self::scrubDisplay($label), $width);
+            // [console-admin-048 / S-cadmin-031] the file label is a cell in a
+            // fixed-geometry pane: scrubDisplay deliberately spares TAB and a
+            // surviving LF would split the row, so the label also passes
+            // Sanitize::cellValue (newlines → ↵, control bytes → ·).
+            $text = Width::truncate($marker . Sanitize::cellValue(self::scrubDisplay($label)), $width);
             if ($index === $this->selected && $this->focus === self::FOCUS_LIST) {
                 $text = $accent->render($text);
             }

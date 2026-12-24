@@ -32,6 +32,7 @@ use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Core\SubscriptionCapable;
+use SugarCraft\Core\Util\Sanitize;
 use SugarCraft\Forms\Field\Input;
 use SugarCraft\Forms\Field\Select;
 use SugarCraft\Forms\Form;
@@ -830,17 +831,22 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
 
         $rows = [];
         foreach ($this->users as $user) {
+            // [console-admin-048 / S-cadmin-031] every wire-sourced cell passes
+            // Sanitize::cellValue at the table boundary: untrustedForDisplay
+            // deliberately keeps LF/TAB, and a display name or filename with
+            // either would split a row or shift column geometry. cellValue
+            // collapses newlines to ↵ and control bytes to ·.
             $rows[] = [
-                $user->label(),
-                $user->email,
+                Sanitize::cellValue($user->label()),
+                Sanitize::cellValue($user->email),
                 $user->roleLabel(),
-                match ($user->status) {
+                Sanitize::cellValue(match ($user->status) {
                     'pending' => Lang::t('admin.users.filter_pending'),
                     'active' => Lang::t('admin.users.filter_active'),
                     'disabled' => Lang::t('admin.users.filter_disabled'),
                     default => ucfirst($user->status),
-                },
-                $user->lastLoginAt ?? '—',
+                }),
+                Sanitize::cellValue($user->lastLoginAt ?? '—'),
             ];
         }
 

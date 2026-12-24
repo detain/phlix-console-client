@@ -30,6 +30,7 @@ use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Core\SubscriptionCapable;
+use SugarCraft\Core\Util\Sanitize;
 use SugarCraft\Forms\Field\Input;
 use SugarCraft\Forms\Form;
 
@@ -509,10 +510,15 @@ final class AdminPluginCatalogScreen implements Breadcrumbed, Themed, HostsTextI
 
         $rows = [];
         foreach ($plugins as $entry) {
+            // [console-admin-048 / S-cadmin-031] the catalog cells are remote
+            // text: Sanitize::cellValue at the table boundary collapses any
+            // LF/TAB a hostile plugin title, type or author carries, so it
+            // cannot split a row or shift the column geometry. The ✓/– marks
+            // are app-authored and stay as they are.
             $rows[] = [
-                $entry->displayTitle(),
-                $entry->type === '' ? '—' : $entry->type,
-                $entry->author === '' ? '—' : $entry->author,
+                Sanitize::cellValue($entry->displayTitle()),
+                Sanitize::cellValue($entry->type === '' ? '—' : $entry->type),
+                Sanitize::cellValue($entry->author === '' ? '—' : $entry->author),
                 $entry->installed ? '✓' : '–',
                 $entry->enabled ? '✓' : '–',
             ];
