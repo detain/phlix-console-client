@@ -24,6 +24,7 @@ use Phlix\Console\Msg\WatchHistoryFailedMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Ui\CellBar;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\DisplayCells;
 use Phlix\Console\Ui\Skeleton;
 use SugarCraft\Core\Cmd;
 use SugarCraft\Core\KeyType;
@@ -32,7 +33,6 @@ use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Core\SubscriptionCapable;
-use SugarCraft\Core\Util\Width;
 
 /**
  * Displays the user's recently watched items.
@@ -321,7 +321,13 @@ final class WatchHistoryScreen implements Model, Teardownable, Breadcrumbed, The
 
     private function renderItem(RecentlyWatchedItem $item): string
     {
-        $name = Width::truncate($item->name, $this->cols - 30);
+        // [review console-screens-060] the label budget is billed in DisplayCells,
+        // the one unit this family measures in: the vendor scores ⏸/▶ (Emoji=Yes,
+        // Emoji_Presentation=No) as 1 cell while an emoji-aware terminal charges 2,
+        // so a Width-budgeted name can overrun the panel's Width-scored clip and
+        // lose its tail one glyph early. ASCII and CJK are unaffected — the
+        // reservation only moves for those two glyphs.
+        $name = DisplayCells::truncate($item->name, $this->cols - 30);
         $progress = $item->progress();
         $progressBar = $this->renderProgressBar($progress);
         $status = $this->shortStatus($item->playbackStatus);

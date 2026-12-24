@@ -359,7 +359,12 @@ final class ScreenConcernSingleSourceTest extends TestCase
         'closeForm:d34a890eb71f' => 3,
         'coerce:a822c509e3a0' => 2,
         'coerceJson:07adebc467f8' => 2,
-        'createOverlay:545f60b6ecd6' => 2,
+        // [S-screens-058]: re-hashed 545f60b6ecd6 → 70a43ade6bc3 — the Collections/
+        // Playlists createOverlay twin pair (already a known x2 duplicate) had its
+        // shared picker line moved from Width::truncate to DisplayCells::truncate
+        // by the label-budget standardisation, which rotates the body hash without
+        // adding a copy. Measured red, re-pinned.
+        'createOverlay:70a43ade6bc3' => 2,
         'crumbLabel:a26cf16aa513' => 3,
         'crumbLabel:d5115694604e' => 3,
         'editingKey:c8c0a39d4bcf' => 2,

@@ -22,6 +22,7 @@ use Phlix\Console\Msg\PlaylistsLoadedMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\DisplayCells;
 use Phlix\Console\Ui\Help;
 use Phlix\Console\Ui\Skeleton;
 use Phlix\Console\Api\ApiClient;
@@ -32,7 +33,6 @@ use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Core\SubscriptionCapable;
-use SugarCraft\Core\Util\Width;
 
 /**
  * Displays the user's playlists.
@@ -487,7 +487,7 @@ final class PlaylistsScreen implements Model, Teardownable, Breadcrumbed, Themed
             }
 
             return '  ' . Lang::t('playlist.create_picker_title') . "\n"
-                . '  ▶ ' . Width::truncate($state->libraryName(), max(8, $this->cols - 6)) . "\n"
+                . '  ▶ ' . DisplayCells::truncate($state->libraryName(), max(8, $this->cols - 6)) . "\n"
                 . '  ' . Lang::t('playlist.create_picker_hint') . "\n\n";
         }
 
@@ -564,7 +564,13 @@ final class PlaylistsScreen implements Model, Teardownable, Breadcrumbed, Themed
 
     private function renderItem(MediaItem $item): string
     {
-        $name = Width::truncate($item->name ?: Lang::t('playlists.unnamed'), $this->cols - 4);
+        // [review console-screens-060] the label budget is billed in DisplayCells,
+        // the one unit this family measures in: the vendor scores ⏸/▶ (Emoji=Yes,
+        // Emoji_Presentation=No) as 1 cell while an emoji-aware terminal charges 2,
+        // so a Width-budgeted name can overrun the panel's Width-scored clip and
+        // lose its tail one glyph early. ASCII and CJK are unaffected — the
+        // reservation only moves for those two glyphs.
+        $name = DisplayCells::truncate($item->name ?: Lang::t('playlists.unnamed'), $this->cols - 4);
 
         return "{$name}";
     }

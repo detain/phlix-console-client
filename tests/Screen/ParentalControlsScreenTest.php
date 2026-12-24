@@ -333,6 +333,58 @@ final class ParentalControlsScreenTest extends TestCase
         );
     }
 
+    public function testTagBudgetBillsDisplayCellsNotBytes(): void
+    {
+        // [review console-screens-060] the tag gate used to measure UTF-8 BYTES
+        // (strlen) while its schedule-name sibling measured codepoints (mb_strlen)
+        // and the list screens measured display cells — one rule, three units. The
+        // family now bills display cells. 60 'é' runes are 120 bytes (the old byte
+        // math WRONGLY rejected them) but only 60 cells, inside the 100-cell budget,
+        // so the tag must POST.
+        $transport = (new FakeTransport())
+            ->json(200, ['schedules' => []])
+            ->json(200, ['tags' => []])
+            ->json(200, ['message' => 'Tag added']);
+        $screen = $this->screenWith($transport);
+        $msg = $this->runCmd($screen->init());
+
+        $s1 = $screen->update($msg)[0]->update(new KeyMsg(KeyType::Right))[0];
+        $form = $s1->update(new KeyMsg(KeyType::Char, 'c'))[0];
+        $form = $this->type($form, str_repeat('é', 60));
+        $form = $this->tab($form, 2);
+        [, $cmd] = $form->update(new KeyMsg(KeyType::Enter));
+
+        self::assertNotNull(
+            $cmd,
+            'a 60-cell (120-byte) tag fits the cell budget — the byte math would have rejected it',
+        );
+        $this->runCmd($cmd);
+        self::assertSame('POST', $transport->requestAt(2)['method']);
+    }
+
+    public function testTagBudgetRejectsWideCharsOverTheCellBudget(): void
+    {
+        // The mixed-unit guard in the other direction: 60 花 are 60 CODEPOINTS
+        // (the old mb_strlen math would ACCEPT them) but 120 display cells — over
+        // the 100-cell budget, so the tag is refused. A wide label now passes
+        // exactly when it will fit, never when a byte or codepoint count says so.
+        $transport = (new FakeTransport())
+            ->json(200, ['schedules' => []])
+            ->json(200, ['tags' => []]);
+        $screen = $this->screenWith($transport);
+        $msg = $this->runCmd($screen->init());
+
+        $s1 = $screen->update($msg)[0]->update(new KeyMsg(KeyType::Right))[0];
+        $form = $s1->update(new KeyMsg(KeyType::Char, 'c'))[0];
+        $form = $this->type($form, str_repeat('花', 60));
+        $form = $this->tab($form, 2);
+        [$next, $cmd] = $form->update(new KeyMsg(KeyType::Enter));
+
+        self::assertNull($cmd, 'a 60-codepoint / 120-cell tag is refused on cells, not codepoints');
+        self::assertStringContainsString('Tag must be 1–100 characters.', $next->view());
+        self::assertSame(2, $transport->requestCount(), 'the rejected tag issues no POST');
+    }
+
     public function testDeleteProfileTagDeletesToCorrectEndpoint(): void
     {
         $transport = (new FakeTransport())

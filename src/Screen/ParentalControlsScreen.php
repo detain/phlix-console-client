@@ -23,6 +23,7 @@ use Phlix\Console\Msg\ParentalTagsLoadedMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\ConfirmGate;
+use Phlix\Console\Ui\DisplayCells;
 use Phlix\Console\Ui\Table;
 use React\Promise\PromiseInterface;
 use SugarCraft\Core\Cmd;
@@ -466,7 +467,12 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
         $tag = trim($form->getString('tag'));
         $tagType = $form->getString('tagType');
 
-        if ($tag === '' || strlen($tag) > 100) {
+        // [review console-screens-060] one unit for the label-fit rule: this gate
+        // billed UTF-8 BYTES while its schedule-name sibling two methods down
+        // billed codepoints and the list screens bill display cells. A 60-rune
+        // 'é' tag is 120 bytes but 60 cells, so the byte math rejected a tag the
+        // field can show; the cell budget is what the row actually spends.
+        if ($tag === '' || DisplayCells::string($tag) > 100) {
             return [$this->reopenTagCreate($tag, $tagType, Lang::t('parental.err_tag_length')), null];
         }
         if ($tagType !== ProfileTag::TYPE_BLOCKED && $tagType !== ProfileTag::TYPE_ALLOWED) {
@@ -600,7 +606,10 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
         if ($name === '') {
             return Lang::t('parental.err_name_required');
         }
-        if (mb_strlen($name) > 100) {
+        // [review console-screens-060] cell budget, not codepoints — see the tag
+        // gate above: one unit for the whole family so a wide label passes
+        // exactly when it will fit.
+        if (DisplayCells::string($name) > 100) {
             return Lang::t('parental.err_name_length');
         }
         $startError = self::validateTime($startTime, Lang::t('parental.label_start'));
