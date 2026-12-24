@@ -34,9 +34,11 @@ suppression to add.
 
 ## Repo rules (`.claude/rules/`)
 
-`.claude/rules/` holds the per-surface laws kept for this client. Each file
-names the paths it guards in its frontmatter, so read the rule that covers the
-directory you are about to edit before you edit it.
+`.claude/rules/` holds the per-surface laws kept for this client. Most rule
+files name the paths they guard in their frontmatter, so read the rule that
+covers the directory you are about to edit before you edit it;
+`msg-property-names.md` is the exception — read it before touching any `Msg`
+class.
 
 | Rule | What it pins |
 | --- | --- |
