@@ -602,7 +602,7 @@ and will never press Enter for you.
 | `a` | Audio-track picker (when the item exposes audio tracks) |
 | `S` | Subtitle-track picker (shift; when the item has subtitle tracks — lowercase `s` stays skip intro/outro) |
 | `C` | Chapter picker (shift; when the item has chapters — lowercase `c` stays toggle captions) |
-| `v` | Quality selector (only shown during transcoded playback) |
+| `v` | Quality selector (opens when the active transcode advertises an ABR ladder; without one — direct-play and legacy items — the press answers with a "Nothing available for this item." toast) |
 | `n` / `p` | Next / previous episode |
 | `w` | "For You" recommendations (opens the recommendations screen) |
 | `y` | SyncPlay modal (create or join a group; while naming a new group, `p` toggles the public/private label) |

@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Fixed — both docs now state the quality selector's real condition, in the same words (phlix-console-client__once::S-cononce-026 [console-once-028]) — 2026-12-24
+
+Someone reading the README's player-keys line or the console manual's keybindings table now gets one identical, code-true account of when `v` opens the quality picker and what happens when it cannot.
+
+- **Why:** the README said the picker was "only shown when the active transcode advertises an ABR ladder — direct-play and legacy items skip it" while the manual said "only shown during transcoded playback" — two different predicates for one UI gate, and neither matched the code: `PlayerScreen::openQualityMenu()` (src/Screen/PlayerScreen.php:2264-2274) accepts the press whenever the player is ready, opens the picker only when the active transcode exposed ABR rungs, and otherwise answers with the localized "Nothing available for this item." toast rather than vanishing silently (the [S-playback-42] behavior).
+- **What:** both passages rewritten to the same sentence stating the code's actual predicate — the picker opens when the active transcode advertises an ABR ladder; without one (direct-play and legacy items) the press answers with the "Nothing available for this item." toast.
+- **Also:** no code changed, and no test pins either passage's prose. The README's later "Also working today" mention ("`v` selects the playback **quality** of a transcoded item") states no gate condition, so it stays — it is consistent with the aligned copy.
+
 ### Fixed — docs/i18n.md's guard totals now state the live scanner run (120 files / 250 keeps) and say how to keep them true (phlix-console-client__once::S-cononce-013 [console-once-013]) — 2026-12-24
 
 Someone reading the i18n guide's converted-files section and guard-keeps ledger now gets the same file/keep totals the guard itself emits today, and a note telling the next wave to re-run the scanner and rotate both figures together whenever guard scope changes.

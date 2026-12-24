@@ -299,8 +299,9 @@ every live screen it reaches is listed with how to reach it in the manual's
 `c` captions · `a` audio-track picker (when the item exposes audio tracks) ·
 `S` subtitle-track picker (shift; when the item has subtitle tracks — `s`
 stays skip intro/outro) · `C` chapter picker (shift; when the item has
-chapters — `c` stays captions) · `v` quality (only shown when the active
-transcode advertises an ABR ladder — direct-play and legacy items skip it) ·
+chapters — `c` stays captions) · `v` quality (opens when the active transcode
+advertises an ABR ladder; without one — direct-play and legacy items — the
+press answers with a "Nothing available for this item." toast) ·
 `n` / `p` next / previous episode · `w` "For You" recommendations ·
 `y` SyncPlay watch group (create/join) · `l` leave the group · `z` sleep timer (pause playback after a
 15–120 min preset) · `f` toggle chrome · `q`/`Esc` back. Transport keys are
