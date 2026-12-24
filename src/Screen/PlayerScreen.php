@@ -1126,7 +1126,11 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
          * previous page: its first episode, or none once the season ends
          * (a short page is the season tail; an empty page ends the hunt).
          *
-         * @return PromiseInterface<SiblingsLoadedMsg>
+         * A rejected probe is abandoned LOUDLY [finding console-playback-055]:
+         * one error_log line naming the class, then null — the same never-silent
+         * best-effort posture as the session-create arm [finding 029].
+         *
+         * @return PromiseInterface<SiblingsLoadedMsg|null>
          */
         $fetchNext = function (int $offset, ?MediaItem $prev, MediaItem $current) use ($parentId, $limit): PromiseInterface {
             return $this->api->media(new MediaQuery(parentId: $parentId, limit: $limit, offset: $offset))
@@ -1134,6 +1138,10 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
                     $items = $page->items;
 
                     return self::siblingWindow($prev, $current, $items === [] ? null : $items[0]);
+                }, static function (\Throwable $e): ?SiblingsLoadedMsg {
+                    error_log('phlix-player: sibling hunt next-page probe failed: ' . $e::class);
+
+                    return null; // a lost probe never interrupts playback
                 });
         };
 
@@ -1146,7 +1154,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
          * @param int $offset Current page offset
          * @param ?MediaItem $carry Last episode seen on the previous page
          * @param int $pageCount Number of pages fetched
-         * @return PromiseInterface<Msg>
+         * @return PromiseInterface<Msg|null>
          */
         $fetchPage = null;
         $fetchPage = function (int $offset, ?MediaItem $carry, int $pageCount) use ($parentId, $currentId, $limit, &$fetchPage, &$fetchNext): \React\Promise\PromiseInterface {
@@ -1189,7 +1197,13 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
             };
 
             return $this->api->media(new MediaQuery(parentId: $parentId, limit: $limit, offset: $offset))
-                ->then($onPage);
+                ->then($onPage, static function (\Throwable $e): ?Msg {
+                    // A rejected hunt is abandoned loudly, never silently
+                    // [finding console-playback-055].
+                    error_log('phlix-player: sibling hunt page fetch failed: ' . $e::class);
+
+                    return null;
+                });
         };
 
         return Cmd::promise(fn () => $fetchPage(0, null, 0));
@@ -1704,7 +1718,13 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
 
         return Cmd::promise(fn (): PromiseInterface => $this->api->reportProgress($sessionId, $mediaId, $positionTicks, $durationTicks, $isPaused)->then(
             static fn (bool $ok): ?Msg => null,
-            static fn (\Throwable $e): ?Msg => null, // never interrupt playback on a telemetry error
+            static function (\Throwable $e): ?Msg {
+                // Never interrupt playback on a telemetry error — but never
+                // silently [finding console-playback-081].
+                error_log('phlix-player: progress report failed: ' . $e::class);
+
+                return null;
+            },
         ));
     }
 
@@ -1731,7 +1751,13 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         }
         $cmds[] = Cmd::promise(fn (): PromiseInterface => $this->api->endSession($sessionId)->then(
             static fn (bool $ok): ?Msg => null,
-            static fn (\Throwable $e): ?Msg => null,
+            static function (\Throwable $e): ?Msg {
+                // Best-effort exit telemetry, never silent
+                // [finding console-playback-081].
+                error_log('phlix-player: session end failed: ' . $e::class);
+
+                return null;
+            },
         ));
 
         return $cmds;

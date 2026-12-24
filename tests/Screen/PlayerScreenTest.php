@@ -11,6 +11,7 @@ use Phlix\Console\Api\Dto\MediaPage;
 use Phlix\Console\Api\Dto\Rendition;
 use Phlix\Console\Api\Dto\TranscodeJob;
 use Phlix\Console\Api\MediaQuery;
+use Phlix\Console\Api\NetworkError;
 use Phlix\Console\Api\SyncPlay\Framing;
 use Phlix\Shared\Relay\SyncPlayDialect;
 use Phlix\Console\Api\SyncPlay\SyncPlayService;
@@ -2037,6 +2038,92 @@ final class PlayerScreenTest extends TestCase
         self::assertSame(19, $transport->requestCount(), 'bounded page hunt: 3 open requests + 16 season pages, never 100');
     }
 
+    /** @return list<string> the non-empty lines one error_log sink captured */
+    private function errorLogLines(string $log): array
+    {
+        $raw = file_get_contents($log);
+
+        return array_values(array_filter(
+            explode("\n", $raw === false ? '' : $raw),
+            static fn (string $line): bool => trim($line) !== '',
+        ));
+    }
+
+    /**
+     * [finding console-playback-055] A rejected sibling hunt must leave exactly
+     * ONE error_log line naming the failure class: the old shape was then($ok)
+     * only, so the rejection was abandoned silently. Mutation: strip the
+     * rejection arm and the harness await() rethrows it, reddening this test.
+     */
+    public function testARejectedSiblingHuntLogsExactlyOneLineAndNeverInterrupts(): void
+    {
+        $log = tempnam(sys_get_temp_dir(), 'errlog');
+        self::assertNotFalse($log);
+        $previous = ini_get('error_log');
+        ini_set('error_log', $log);
+        try {
+            $transport = (new FakeTransport())
+                ->json(200, $this->markersResponse())                      // 1: markers
+                ->json(200, $this->continueWatching())                     // 2: resume (none)
+                ->json(200, $this->playbackResponse('ep2', 'episode'))     // 3: audio tracks
+                ->fail(new \RuntimeException('season page exploded'));     // 4: siblings fetch rejects
+
+            $screen = $this->episodeScreenWithParent('ep2', 'season-1', $transport);
+
+            self::assertFalse($screen->hasNext(), 'a lost hunt leaves no up-next');
+            self::assertFalse($screen->hasPrev(), 'a lost hunt leaves no predecessor');
+
+            $lines = $this->errorLogLines($log);
+            self::assertCount(1, $lines, 'a rejected hunt logs exactly one line — silent was the defect [055]');
+            self::assertStringContainsString('sibling hunt page fetch failed', $lines[0]);
+            self::assertStringContainsString(NetworkError::class, $lines[0], 'the line names the failure class');
+        } finally {
+            ini_set('error_log', is_string($previous) ? $previous : '');
+            @unlink($log);
+        }
+    }
+
+    /**
+     * [finding console-playback-055] The successor probe is a second chain
+     * reaching for the server: its rejection logs its own one line and the
+     * resolved half-window survives — the prev item is already in hand.
+     */
+    public function testARejectedNextPageProbeLogsExactlyOneLineAndKeepsThePrev(): void
+    {
+        $log = tempnam(sys_get_temp_dir(), 'errlog');
+        self::assertNotFalse($log);
+        $previous = ini_get('error_log');
+        ini_set('error_log', $log);
+        try {
+            // ep100 is the LAST item of a full page, so the hunt reaches for
+            // the successor probe — and that probe is what explodes.
+            $page1Items = [];
+            for ($i = 1; $i <= 100; $i++) {
+                $page1Items[] = ['id' => 'ep' . $i, 'name' => 'Episode ' . $i, 'type' => 'episode', 'season_number' => 1, 'episode_number' => $i];
+            }
+
+            $transport = $this->multiPageTransport('ep100', [
+                ['items' => $page1Items, 'total' => 250],
+            ]);
+            $transport->fail(new \RuntimeException('probe page exploded')); // the successor probe rejects
+
+            $screen = $this->episodeScreenWithParent('ep100', 'season-1', $transport);
+
+            // The probe lost the window before it could land: best-effort, no
+            // siblings at all — but the hunt itself never interrupted playback.
+            self::assertFalse($screen->hasNext(), 'a lost probe leaves no successor');
+            self::assertFalse($screen->hasPrev(), 'the window never landed, so there is no prev either');
+
+            $lines = $this->errorLogLines($log);
+            self::assertCount(1, $lines, 'the probe rejection logs exactly one line, not one per leg [finding 055]');
+            self::assertStringContainsString('sibling hunt next-page probe failed', $lines[0]);
+            self::assertStringContainsString(NetworkError::class, $lines[0], 'the line names the failure class');
+        } finally {
+            ini_set('error_log', is_string($previous) ? $previous : '');
+            @unlink($log);
+        }
+    }
+
     // ---- resume --------------------------------------------------------
 
     /** A ready screen whose continue-watching says this item is $atSeconds into a 100s clip. */
@@ -2954,6 +3041,82 @@ final class PlayerScreenTest extends TestCase
                 strlen((string) file_get_contents($log)),
                 'a classified denial is visible in the UI — nothing to log [finding 029]',
             );
+        } finally {
+            ini_set('error_log', is_string($previous) ? $previous : '');
+            @unlink($log);
+        }
+    }
+
+    /**
+     * [finding console-playback-081] The progress-report reject arm swallowed
+     * with no log line at all, violating the group's never-silent posture.
+     * Playback must continue (the swallow stays) but leave exactly one
+     * error_log line naming the class. Mutation: strip the arm and await()
+     * rethrows the rejection, reddening this test.
+     */
+    public function testARejectedProgressReportLogsOneLineAndNeverInterrupts(): void
+    {
+        $log = tempnam(sys_get_temp_dir(), 'errlog');
+        self::assertNotFalse($log);
+        $previous = ini_get('error_log');
+        ini_set('error_log', $log);
+        try {
+            $transport = (new FakeTransport())
+                ->json(200, $this->markersResponse())
+                ->json(200, $this->continueWatching())
+                ->json(200, $this->playbackResponse())
+                ->json(201, ['session_id' => 'sess-1'])
+                ->fail(new \RuntimeException('progress POST exploded')); // reportProgress rejects
+            $ready = $this->readyWithSession($transport);
+
+            [$moved] = $ready->update(new KeyMsg(KeyType::Right)); // → 10s, reportable
+            [, $cmd] = $moved->update(new ProgressTickMsg());
+            $this->runBatch($cmd);
+
+            self::assertSame('sess-1', $moved->sessionId(), 'a lost telemetry POST never drops the session');
+            self::assertTrue($moved->isPlaying(), 'playback continues regardless');
+
+            $lines = $this->errorLogLines($log);
+            self::assertCount(1, $lines, 'the swallow must still leave its diagnostic [finding 081]');
+            self::assertStringContainsString('progress report failed', $lines[0]);
+            self::assertStringContainsString(NetworkError::class, $lines[0], 'the line names the failure class');
+        } finally {
+            ini_set('error_log', is_string($previous) ? $previous : '');
+            @unlink($log);
+        }
+    }
+
+    /**
+     * [finding console-playback-081] The exit-time endSession reject arm was the
+     * other silent swallow: best-effort teardown, but the class must be logged
+     * exactly once. The final progress POST succeeds here so the single line
+     * can only come from the endSession arm.
+     */
+    public function testARejectedSessionEndLogsOneLineAndStillNavigatesBack(): void
+    {
+        $log = tempnam(sys_get_temp_dir(), 'errlog');
+        self::assertNotFalse($log);
+        $previous = ini_get('error_log');
+        ini_set('error_log', $log);
+        try {
+            $transport = (new FakeTransport())
+                ->json(200, $this->markersResponse())
+                ->json(200, $this->continueWatching())
+                ->json(200, $this->playbackResponse())
+                ->json(201, ['session_id' => 'sess-1'])
+                ->json(200, ['message' => 'ok'])                // final progress succeeds
+                ->fail(new \RuntimeException('endSession exploded')); // endSession rejects
+            $ready = $this->readyWithSession($transport);
+
+            [, $cmd] = $ready->update(new KeyMsg(KeyType::Escape));
+            $msgs = $this->runBatch($cmd);
+
+            self::assertNotNull($this->firstOfType($msgs, NavigateBackMsg::class), 'the exit still navigates back');
+
+            $lines = $this->errorLogLines($log);
+            self::assertCount(1, $lines, 'the endSession swallow must still leave its diagnostic [finding 081]');
+            self::assertStringContainsString('session end failed', $lines[0]);
+            self::assertStringContainsString(NetworkError::class, $lines[0], 'the line names the failure class');
         } finally {
             ini_set('error_log', is_string($previous) ? $previous : '');
             @unlink($log);
