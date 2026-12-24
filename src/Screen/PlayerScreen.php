@@ -178,6 +178,19 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     private bool $tornDown = false;
     private ?PlaybackMarkers $markers = null;
     /**
+     * The scrubber's chapter-starts fingerprint, computed ONCE when the
+     * markers load [finding phlix-console-playback-063, S-playback-050]:
+     * {@see scrubberLine()} keys its memo on this string instead of
+     * re-imploding the starts every tick, so the O(chapters) work rides the
+     * marker-set change, not the frame clock.
+     */
+    private string $chapterFingerprint = '';
+    /**
+     * How many times the chapter fingerprint has been built — the test seam
+     * pinning "once per marker-set change, not per tick" [S-playback-050].
+     */
+    private int $chapterFingerprintBuilds = 0;
+    /**
      * Watch-session state SHARED by reference across every clone of this screen
      * (the {@see $pendingSyncPlayEvents} \ArrayObject idiom): `sessionId` holds
      * the live playback session, or null once it has been retired. The
@@ -628,6 +641,10 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         if ($msg instanceof PlaybackMarkersLoadedMsg) {
             $next = clone $this;
             $next->markers = $msg->markers;
+            // The scrubber fingerprint is stored WITH the markers at load —
+            // the only site that ever rebuilds it [S-playback-050].
+            $next->chapterFingerprint = self::chapterStartsFingerprint($msg->markers->chapters);
+            $next->chapterFingerprintBuilds = $this->chapterFingerprintBuilds + 1;
 
             return [$next, null];
         }
@@ -3399,17 +3416,29 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     {
         $position = $inner->position();
         $duration = $inner->duration();
-        // Only chapter starts land in the bar (Scrubber::chapterCell); this
-        // fingerprint is that dependency list — O(chapters) per tick against an
-        // O(cols) rebuild.
+        // Only chapter starts land in the bar (Scrubber::chapterCell); the
+        // fingerprint is that dependency list, stored WITH the markers at load
+        // so the O(chapters) implode rides a marker-set change instead of
+        // running per tick [finding phlix-console-playback-063, S-playback-050].
         $chapters = $this->chapters();
-        $starts = implode(',', array_map(static fn (Chapter $chapter): float => $chapter->start, $chapters));
 
         return $this->chromeLine(
             'scrubber',
-            $position . '|' . $duration . '|' . $this->cols . '|' . $starts,
+            $position . '|' . $duration . '|' . $this->cols . '|' . $this->chapterFingerprint,
             fn (): string => Scrubber::of($position, $duration, $this->cols, $chapters)->render(),
         );
+    }
+
+    /**
+     * The scrubber's chapter dependency list: the comma-joined starts of the
+     * marker set. Built once at marker load ({@see handleMsg()}), never per
+     * frame [S-playback-050].
+     *
+     * @param list<Chapter> $chapters
+     */
+    private static function chapterStartsFingerprint(array $chapters): string
+    {
+        return implode(',', array_map(static fn (Chapter $chapter): float => $chapter->start, $chapters));
     }
 
     /** play/pause glyph + title + a contextual resume/skip prompt + the key hints. */
@@ -3655,6 +3684,16 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     public function chromeBuildCount(): int
     {
         return $this->chromeBuildCount;
+    }
+
+    /**
+     * Chapter-fingerprint builds so far — test seam pinning that the scrubber
+     * fingerprint implode runs once per marker-set change, not per tick
+     * [S-playback-050].
+     */
+    public function chapterFingerprintBuilds(): int
+    {
+        return $this->chapterFingerprintBuilds;
     }
 
     public function isTranscoding(): bool

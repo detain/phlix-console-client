@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace Phlix\Console\Tests\Screen;
 
 use Phlix\Console\Api\ApiClient;
+use Phlix\Console\Api\Dto\Chapter;
 use Phlix\Console\Api\Dto\ContinueWatchingItem;
 use Phlix\Console\Api\Dto\MediaItem;
 use Phlix\Console\Api\Dto\MediaPage;
+use Phlix\Console\Api\Dto\PlaybackMarkers;
 use Phlix\Console\Api\Dto\Rendition;
 use Phlix\Console\Api\Dto\TranscodeJob;
 use Phlix\Console\Api\MediaQuery;
@@ -3237,6 +3239,51 @@ final class PlayerScreenTest extends TestCase
             $built + 4,
             $resized->chromeBuildCount(),
             'the moved width rides both keys — status and scrubber recompose once each on resize',
+        );
+    }
+
+    // ---- S-playback-050: scrubber fingerprint stored with the markers (phlix-console-playback-063) ----
+
+    public function testScrubberFingerprintIsBuiltOncePerMarkerSetNotPerTick(): void
+    {
+        $ready = $this->ready($this->screen()[0]);
+        self::assertSame(1, $ready->chapterFingerprintBuilds(), 'the fingerprint is built when the markers load');
+
+        // The ready screen is playing, so every tick moves the position — the
+        // scrubber memo key changes each frame, which is exactly what used to
+        // re-implode the chapter starts per tick.
+        $screen = $ready;
+        for ($tick = 0; $tick < 5; $tick++) {
+            [$screen] = $screen->update(new VideoTickMsg());
+            $screen->view();
+        }
+
+        self::assertSame(
+            1,
+            $screen->chapterFingerprintBuilds(),
+            'five moving ticks rebuilt the fingerprint zero times [finding phlix-console-playback-063]',
+        );
+
+        // A new marker set rebuilds the fingerprint exactly once, at load…
+        [$reloaded] = $screen->update(new PlaybackMarkersLoadedMsg(new PlaybackMarkers(
+            'm1',
+            null,
+            null,
+            [
+                new Chapter(0.0, 25.0, 'Part 1'),
+                new Chapter(25.0, 50.0, 'Part 2'),
+                new Chapter(50.0, 100.0, 'Part 3'),
+            ],
+        )));
+        self::assertSame(2, $reloaded->chapterFingerprintBuilds(), 'a marker-set change rebuilds the fingerprint once');
+
+        // …and the changed fingerprint rides the scrubber memo key: one rebuild.
+        $built = $screen->chromeBuildCount();
+        $reloaded->view();
+        self::assertSame(
+            $built + 1,
+            $reloaded->chromeBuildCount(),
+            'the new chapter set recomposes the scrubber exactly once',
         );
     }
 
