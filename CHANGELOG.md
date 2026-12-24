@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Changed — the photo viewer no longer fetches EXIF for slides whose panel you never open (phlix-console-client__screens::S-screens-020 [console-screens-022]) — 2026-12-24
+
+Opening a photo in the terminal viewer and paging or running a slideshow no longer spends a server round-trip on metadata you never asked to see: the EXIF detail is fetched the first time the `i` panel is opened, and every later look at that photo comes from a per-photo cache.
+
+- **Why:** [console-screens-022] `PhotoViewerScreen::loadCmdList()` appended the `store->photo()` EXIF promise unconditionally, so `init()`, every manual settle and every slideshow tick paid a `/photo/photos/{id}` round-trip for a panel that was closed — and often never opened. A slideshow over a 42-photo album spent 42 detail fetches per loop, and each resize re-armed the whole pair on top of them.
+- **What:** the EXIF cmd is now gated on the panel being open and this photo's detail being uncached (`showExif && !array_key_exists($photo->id, $this->exifCache)`), so a closed panel arms nothing, the first open fetches once, and the result — including a null, meaning no EXIF block or a degraded fetch — lands in a per-photo `exifCache` that `seedExif()` replays on a toggle or a paging revisit, which then paints with no fetch at all. The generation-checked `PhotoExifLoadedMsg` arm is untouched, and because a lazy fetch is armed on an open panel with an unloaded detail, a resize while one is in flight re-arms it instead of orphaning it on a stale-generation drop.
+- **Also:** the suite rotates to the new law rather than pinning the old one — `testInitLoadsTheImageAndExif` becomes the init-fetches-no-EXIF pin, and the malformed/absent `full_url`, navigation, arrow-burst and EXIF-error tests now demand the detail through a panel open. Four new tests put the acceptance text on a `FakeTransport` request spy: zero round-trips across manual paging plus two slideshow advances, exactly one on first open, none on reopen or on paging back to a visited photo, and the resize re-arm. `AppTest`'s viewer-push comment rotated with the law. `CHANGELOG.md` sits outside the seat's declared Files list, following this repo's landing practice (the S-screens-015 landing likewise carried its entry).
+
 ### Changed — the Photos cover-load-on-navigation test runs every CI pass instead of skipping itself away (phlix-console-client__screens::S-screens-015 [console-screens-016]) — 2026-12-24
 
 Nothing changes on screen: the Photos grid already loaded covers as you paged. What changes is that a regression in that path now reddens CI — the one test guarding it no longer excuses itself out of every run.

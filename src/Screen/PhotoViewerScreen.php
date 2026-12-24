@@ -44,7 +44,10 @@ use SugarCraft\Style\Style;
  * The album carries every photo (each with a signed `full_url`), so paging and
  * the slideshow cycle CLIENT-SIDE with no extra round-trip; the image renders
  * asynchronously via {@see PosterLoader} (a dim placeholder shows meanwhile) and
- * the EXIF map is fetched lazily off the photo DETAIL ({@see PhotosStore::photo}).
+ * the EXIF map is fetched lazily off the photo DETAIL ({@see PhotosStore::photo})
+ * only on the panel's FIRST open and cached per photo after that
+ * (phlix-console-screens-020): advancing slides with the panel closed spends
+ * zero EXIF round-trips, and a revisit renders from the cache without refetching.
  * Both loads are strictly best-effort and never crash: a failed image fetch/decode
  * replaces the placeholder with a distinct "cannot display" notice
  * (phlix-console-screens-056), a failed EXIF leaves the "No EXIF data" panel, and
@@ -111,6 +114,15 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
     private bool $imageFailed = false;
     private ?PhotoExif $exif = null;
     private bool $exifLoaded = false;
+    /**
+     * [phlix-console-screens-020] Per-photo EXIF cache keyed by photo id: the
+     * first panel open fetches the detail once, every later open or paging
+     * revisit renders from here. A null value is a cached result too (no EXIF
+     * block / degraded fetch), hence the array_key_exists membership tests.
+     *
+     * @var array<string, ?PhotoExif>
+     */
+    private array $exifCache = [];
     private bool $showExif = false;
     private bool $slideshow = false;
     /** The image+EXIF load generation (bumped on nav / EXIF toggle / resize). */
@@ -254,9 +266,12 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
         $next->imageAnsi = null;
         $next->imageDigest = null;
         $next->imageFailed = false;
-        $next->exif = null;
-        $next->exifLoaded = false;
         $next->gen = $this->gen + 1;
+        // [phlix-console-screens-020] Paging back to a photo whose EXIF was
+        // already fetched renders it from the per-photo cache; a fresh photo
+        // leaves the loading notice up for the settle's lazy fetch — and with
+        // the panel closed the settle arms no EXIF round-trip at all.
+        $next->seedExif();
 
         // [phlix-console-screens-062] The fetch is armed off a settle timer, not the
         // keystroke: holding an arrow key pages through many slides, and the old
@@ -278,8 +293,10 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
     /**
      * Toggle the EXIF side panel. The image width changes (it shares the body
      * with the panel), so the image reloads at the new width under a fresh
-     * generation; the placeholder shows in the meantime. EXIF is already cached
-     * (or in flight) so its refetch is free — keeping the reload uniform.
+     * generation; the placeholder shows in the meantime. [phlix-console-screens-020]
+     * Opening the panel is where the EXIF fetch is LAZILY armed: a photo whose
+     * detail is already cached renders at once, a first open shows the loading
+     * notice until the fetch lands.
      *
      * @return array{self, ?\Closure}
      */
@@ -293,6 +310,7 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
         $next->imageAnsi = null;
         $next->imageDigest = null;
         $next->imageFailed = false;
+        $next->seedExif();
 
         return [$next, $this->batchOrNull($next->loadCmdList())];
     }
@@ -334,9 +352,11 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
         $next->imageAnsi = null;
         $next->imageDigest = null;
         $next->imageFailed = false;
-        $next->exif = null;
-        $next->exifLoaded = false;
         $next->gen = $this->gen + 1;
+        // [phlix-console-screens-020] Same lazy law as manual paging: a slide
+        // advance with the panel closed fetches no EXIF, and the slideshow's
+        // wrap back onto a visited photo renders it from the cache.
+        $next->seedExif();
 
         $cmds = $next->loadCmdList();
         // Continue the SAME slide epoch (do NOT bump) so one chain stays alive.
@@ -354,8 +374,10 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
         $next->cols = $cols;
         $next->rows = $rows;
         // The rendered ANSI is sized to the old viewport, so invalidate it and
-        // reload under a fresh generation (EXIF is cached, so its refetch is free
-        // — keeping the reload uniform).
+        // reload under a fresh generation. [phlix-console-screens-020] The EXIF
+        // view state carries over untouched (a resize is not a photo change):
+        // loadCmdList() re-arms a fetch only for a panel left open before its
+        // first result landed, which the store de-duplicates.
         $next->gen = $this->gen + 1;
         $next->imageAnsi = null;
         $next->imageDigest = null;
@@ -368,17 +390,21 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
 
     /**
      * Build the load Cmds for the current photo under the current generation: the
-     * full image (only when it has a fetchable `full_url`) and its EXIF (off the
-     * detail). [phlix-console-screens-016] The transport policy (resolve →
-     * http/https scheme check, PosterFetchPolicy) runs BEFORE the image promise
-     * is constructed, as the card-shaped screens do at queue time: a missing,
-     * empty, malformed or non-http(s) full_url keeps the placeholder without a
-     * loader round-trip. Both loads are best-effort — only an EXIF AuthError
-     * surfaces (as a session expiry); a non-auth EXIF error becomes a null-EXIF
-     * result so the panel shows "No EXIF data" rather than hanging on
-     * "Loading EXIF…". A failed image load resolves a PhotoImageFailedMsg so the
-     * body shows a distinct notice instead of the placeholder
-     * (phlix-console-screens-056).
+     * full image (only when it has a fetchable `full_url`) and — only while the
+     * EXIF panel is open and this photo's detail is not yet cached — its EXIF
+     * (off the detail). [phlix-console-screens-020] EXIF is lazy: advancing
+     * slides with the panel closed spends zero EXIF round-trips, the first open
+     * fetches once, and the per-photo cache makes every later open or paging
+     * revisit render without a fetch. [phlix-console-screens-016] The transport
+     * policy (resolve → http/https scheme check, PosterFetchPolicy) runs BEFORE
+     * the image promise is constructed, as the card-shaped screens do at queue
+     * time: a missing, empty, malformed or non-http(s) full_url keeps the
+     * placeholder without a loader round-trip. Both loads are best-effort — only
+     * an EXIF AuthError surfaces (as a session expiry); a non-auth EXIF error
+     * becomes a null-EXIF result so the panel shows "No EXIF data" rather than
+     * hanging on "Loading EXIF…". A failed image load resolves a
+     * PhotoImageFailedMsg so the body shows a distinct notice instead of the
+     * placeholder (phlix-console-screens-056).
      *
      * @return list<\Closure>
      */
@@ -407,12 +433,35 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
             ));
         }
 
-        $cmds[] = Cmd::promise(fn () => $this->store->photo($photo->id)->then(
-            static fn (Photo $p): Msg => new PhotoExifLoadedMsg($gen, $p->exif),
-            static fn (\Throwable $e): Msg => self::expiredOr($e, new PhotoExifLoadedMsg($gen, null)),
-        ));
+        if ($this->showExif && !array_key_exists($photo->id, $this->exifCache)) {
+            $cmds[] = Cmd::promise(fn () => $this->store->photo($photo->id)->then(
+                static fn (Photo $p): Msg => new PhotoExifLoadedMsg($gen, $p->exif),
+                static fn (\Throwable $e): Msg => self::expiredOr($e, new PhotoExifLoadedMsg($gen, null)),
+            ));
+        }
 
         return $cmds;
+    }
+
+    /**
+     * [phlix-console-screens-020] Seed the EXIF view state for the current photo
+     * from the per-photo cache, after a clone changed index or panel visibility:
+     * a hit fills the panel without any round-trip, a miss clears it to the
+     * loading notice for the fetch {@see loadCmdList()} arms under an open panel
+     * (and to nothing at all while the panel stays closed).
+     */
+    private function seedExif(): void
+    {
+        $photo = $this->currentPhoto();
+        if ($photo !== null && array_key_exists($photo->id, $this->exifCache)) {
+            $this->exif = $this->exifCache[$photo->id];
+            $this->exifLoaded = true;
+
+            return;
+        }
+
+        $this->exif = null;
+        $this->exifLoaded = false;
     }
 
     private function slideTickCmd(int $epoch): \Closure
@@ -603,6 +652,13 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
         $next = clone $this;
         $next->exif = $exif;
         $next->exifLoaded = true;
+        // [phlix-console-screens-020] The result lands in the per-photo cache
+        // (a null is a cached result too — "No EXIF data" never refetches), so
+        // reopening the panel or paging back to this photo is round-trip-free.
+        $photo = $this->currentPhoto();
+        if ($photo !== null) {
+            $next->exifCache[$photo->id] = $exif;
+        }
 
         return $next;
     }

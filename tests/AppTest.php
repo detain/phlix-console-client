@@ -1159,9 +1159,10 @@ final class AppTest extends TestCase
         self::assertInstanceOf(PhotoViewerScreen::class, $screen);
         self::assertSame(2, $viewer->stackDepth(), 'the viewer is pushed on top, not replaced');
         self::assertSame(1, $screen->index(), 'the viewer opens at the requested index');
-        // The photo carries a signed full_url + EXIF detail to fetch, so init
-        // returns a load Cmd.
-        self::assertInstanceOf(\Closure::class, $cmd, 'the viewer loads the photo image + EXIF on push');
+        // The photo carries a signed full_url to fetch, so init returns a load
+        // Cmd (the EXIF detail is lazy [phlix-console-screens-020] and rides the
+        // first panel open, not the push).
+        self::assertInstanceOf(\Closure::class, $cmd, 'the viewer loads the photo image on push');
     }
 
     public function testOpenAlbumPushesTheAlbumScreen(): void

@@ -127,25 +127,39 @@ final class PhotoViewerScreenTest extends TestCase
         self::assertSame(0, $this->screen($this->album(0), 4)->index(), 'an empty album floors to 0');
     }
 
-    // ---- init: image + exif --------------------------------------------
+    // ---- init: image eager, EXIF lazy ------------------------------------
 
-    public function testInitLoadsTheImageAndExif(): void
+    public function testInitLoadsTheImageAndTheFirstPanelOpenFetchesTheExif(): void
     {
+        // [phlix-console-screens-020] init with the panel closed loads the image
+        // only; the EXIF detail rides the first open.
         $port = $this->startImageServer();
-        $screen = $this->screen($this->album(3, "http://127.0.0.1:{$port}/f.png"), posters: new PosterLoader(Mosaic::halfBlock(), serverBaseUrl: static fn (): string => "http://127.0.0.1:{$port}"));
+        $transport = (new FakeTransport())->json(200, $this->exifResponse('p0'));
+        $screen = $this->screen(
+            $this->album(3, "http://127.0.0.1:{$port}/f.png"),
+            store: $this->wrap($transport),
+            posters: new PosterLoader(Mosaic::halfBlock(), serverBaseUrl: static fn (): string => "http://127.0.0.1:{$port}"),
+        );
 
         $msgs = $this->runBatch($screen->init());
 
         $image = $this->firstOf($msgs, PhotoImageLoadedMsg::class);
         self::assertInstanceOf(PhotoImageLoadedMsg::class, $image, 'the full image rendered');
         self::assertSame($screen->gen(), $image->generation);
+        self::assertNull(
+            $this->firstOf($msgs, PhotoExifLoadedMsg::class),
+            'init fetches no EXIF while the panel is closed',
+        );
+        self::assertSame(0, $transport->requestCount(), 'zero EXIF round-trips before the first open');
 
         [$withImage] = $screen->update($image);
         self::assertTrue($withImage->hasImage());
 
-        $exif = $this->firstOf($msgs, PhotoExifLoadedMsg::class);
-        self::assertInstanceOf(PhotoExifLoadedMsg::class, $exif, 'the EXIF detail resolved');
+        [$open, $openCmd] = $withImage->update(new KeyMsg(KeyType::Char, 'i'));
+        $exif = $this->firstOf($this->runBatch($openCmd), PhotoExifLoadedMsg::class);
+        self::assertInstanceOf(PhotoExifLoadedMsg::class, $exif, 'the first open fetches the EXIF detail');
         self::assertSame('Canon EOS R5', $exif->exif?->displayPairs()[0][1] ?? null);
+        self::assertSame(1, $transport->requestCount(), 'the first open costs exactly one round-trip');
     }
 
     public function testInitResolvesARelativeFullUrlAgainstTheBase(): void
@@ -162,13 +176,17 @@ final class PhotoViewerScreenTest extends TestCase
     {
         // [phlix-console-screens-016] The transport policy runs BEFORE the
         // promise is constructed: a malformed full_url (an unparseable port that
-        // parse_url cannot give a scheme) is not fetchable, so the init batch
-        // carries only the EXIF cmd — the dead load is never built, let alone
-        // rejected inside its closure. Pre-fix this queued a second Cmd.
+        // parse_url cannot give a scheme) is not fetchable, so the dead load is
+        // never built, let alone rejected inside its closure. [phlix-console-
+        // screens-020] With the panel closed there is nothing to build at all —
+        // init returns null — and the batch the panel open arms carries exactly
+        // one cmd: the EXIF detail fetch.
         $store = $this->store((new FakeTransport())->json(200, $this->noExifResponse()));
         $screen = $this->screen($this->album(1, 'http://srv:BAD/f.png'), store: $store);
 
-        $cmd = $screen->init();
+        self::assertNull($screen->init(), 'a closed panel over a malformed full_url builds no load Cmd');
+
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'i'));
         self::assertInstanceOf(\Closure::class, $cmd);
         $batch = $cmd();
         self::assertInstanceOf(BatchMsg::class, $batch);
@@ -211,14 +229,23 @@ final class PhotoViewerScreenTest extends TestCase
 
     public function testFullUrlNullLoadsNoImageAndKeepsThePlaceholder(): void
     {
-        // A photo with no full_url → only the EXIF cmd is built (no image load).
+        // A photo with no full_url → the open panel builds only the EXIF cmd (no
+        // image load). [phlix-console-screens-020] With the panel closed init
+        // builds nothing.
         $store = $this->store((new FakeTransport())->json(200, $this->noExifResponse()));
         $screen = $this->screen($this->album(1, null), store: $store);
 
-        $msgs = $this->runBatch($screen->init());
+        self::assertNull($screen->init(), 'a closed panel over a null full_url builds no load Cmd');
+
+        [, $openCmd] = $screen->update(new KeyMsg(KeyType::Char, 'i'));
+        $msgs = $this->runBatch($openCmd);
 
         self::assertNull($this->firstOf($msgs, PhotoImageLoadedMsg::class), 'no image is loaded with a null full_url');
-        self::assertInstanceOf(PhotoExifLoadedMsg::class, $this->firstOf($msgs, PhotoExifLoadedMsg::class), 'EXIF still loads');
+        self::assertInstanceOf(
+            PhotoExifLoadedMsg::class,
+            $this->firstOf($msgs, PhotoExifLoadedMsg::class),
+            'the panel open fetches EXIF',
+        );
         self::assertFalse($screen->hasImage());
         self::assertStringContainsString('░', $screen->view(), 'the placeholder stays');
     }
@@ -284,6 +311,127 @@ final class PhotoViewerScreenTest extends TestCase
         self::assertStringContainsString('NARROW', $afterLive->view());
     }
 
+    // ---- lazy EXIF (phlix-console-screens-020) --------------------------
+
+    public function testAdvancingSlidesWithThePanelClosedSpendsZeroExifRoundTrips(): void
+    {
+        // The acceptance law, on a request spy: EXIF rides the PANEL, not the
+        // slide. Manual paging (settles applied) plus two slideshow advances that
+        // never open the panel must leave the transport's request log empty; the
+        // first open then spends the one and only round-trip.
+        $transport = (new FakeTransport())->json(200, $this->exifResponse('p3'));
+        $screen = $this->screen($this->album(4, null), store: $this->wrap($transport));
+
+        self::assertNull($screen->init(), 'a closed panel over a photo with no fetchable image arms nothing');
+
+        [$at1, $cmd] = $screen->update(new KeyMsg(KeyType::Right));
+        $settle = $this->settleTick($cmd);
+        self::assertInstanceOf(PhotoViewerSettleMsg::class, $settle);
+        [$at1, $cmd] = $at1->update($settle);
+        $this->runBatch($cmd);
+
+        [$on, $cmd] = $at1->update(new KeyMsg(KeyType::Char, 's'));
+        $this->runBatch($cmd);
+        [$slide, $cmd] = $on->update(new PhotoSlideTickMsg($on->slideEpoch()));
+        $this->runBatch($cmd);
+        [$slide, $cmd] = $slide->update(new PhotoSlideTickMsg($slide->slideEpoch()));
+        $this->runBatch($cmd);
+
+        self::assertSame(3, $slide->index(), 'precondition: the slides really moved');
+        self::assertSame(0, $transport->requestCount(), 'zero EXIF round-trips while the panel stays closed');
+
+        [, $openCmd] = $slide->update(new KeyMsg(KeyType::Char, 'i'));
+        $exif = $this->firstOf($this->runBatch($openCmd), PhotoExifLoadedMsg::class);
+        self::assertInstanceOf(PhotoExifLoadedMsg::class, $exif, 'the first open fetches the detail');
+        self::assertSame(1, $transport->requestCount(), 'the first open spends exactly one round-trip');
+    }
+
+    public function testReopeningThePanelRendersFromTheCacheWithoutRefetching(): void
+    {
+        $transport = (new FakeTransport())->json(200, $this->exifResponse('p0'));
+        $screen = $this->screen($this->album(1, null), store: $this->wrap($transport));
+
+        [$open, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'i'));
+        $exif = $this->firstOf($this->runBatch($cmd), PhotoExifLoadedMsg::class);
+        self::assertInstanceOf(PhotoExifLoadedMsg::class, $exif, 'precondition: the first open fetched the detail');
+        [$shown] = $open->update($exif);
+        self::assertSame(1, $transport->requestCount(), 'one round-trip for the first open');
+
+        [$closed] = $shown->update(new KeyMsg(KeyType::Char, 'i'));
+        self::assertFalse($closed->showExif());
+
+        [$again, $againCmd] = $closed->update(new KeyMsg(KeyType::Char, 'i'));
+
+        self::assertNull($againCmd, 'a cached reopen arms no load at all');
+        self::assertSame(1, $transport->requestCount(), 'the reopen spent no round-trip');
+        self::assertStringContainsString('Canon EOS R5', $again->view(), 'the cached EXIF renders on the reopen');
+    }
+
+    public function testPagingBackToAVisitedPhotoRendersThePanelFromCache(): void
+    {
+        // The panel stays OPEN across the paging, so each unvisited slide still
+        // demands its own detail — but the revisit to a cached photo spends
+        // nothing and paints without waiting.
+        $transport = (new FakeTransport())
+            ->json(200, $this->exifResponse('p0'))
+            ->json(200, ['photo' => ['id' => 'p1', 'name' => 'p1.jpg', 'full_url' => 'https://srv/f.png', 'exif' => ['camera_make' => 'Nikon']]]);
+        $screen = $this->screen($this->album(2, null), store: $this->wrap($transport));
+
+        [$open, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'i'));
+        $p0 = $this->firstOf($this->runBatch($cmd), PhotoExifLoadedMsg::class);
+        self::assertInstanceOf(PhotoExifLoadedMsg::class, $p0, 'precondition: p0 fetched on the first open');
+        [$onP0] = $open->update($p0);
+        self::assertStringContainsString('Canon EOS R5', $onP0->view());
+
+        [$right, $rightCmd] = $onP0->update(new KeyMsg(KeyType::Right));
+        $settle = $this->settleTick($rightCmd);
+        self::assertInstanceOf(PhotoViewerSettleMsg::class, $settle);
+        [$settled, $loadCmd] = $right->update($settle);
+        $p1 = $this->firstOf($this->runBatch($loadCmd), PhotoExifLoadedMsg::class);
+        self::assertInstanceOf(PhotoExifLoadedMsg::class, $p1, 'an unvisited slide under an open panel still fetches');
+        self::assertSame(2, $transport->requestCount());
+        [$onP1] = $settled->update($p1);
+        self::assertStringContainsString('Nikon', $onP1->view());
+
+        [$left, $leftCmd] = $onP1->update(new KeyMsg(KeyType::Left));
+        $back = $this->settleTick($leftCmd);
+        self::assertInstanceOf(PhotoViewerSettleMsg::class, $back);
+        [$landed, $againCmd] = $left->update($back);
+
+        self::assertNull($againCmd, 'the revisit arms no load — p0 is cached');
+        self::assertSame(2, $transport->requestCount(), 'paging back spent no round-trip');
+        self::assertStringContainsString(
+            'Canon EOS R5',
+            $landed->view(),
+            'the revisit renders the cached EXIF at once',
+        );
+    }
+
+    public function testAResizeWhileTheLazyExifIsInFlightReArmsTheFetch(): void
+    {
+        // The lazy fetch is armed on an OPEN panel and an UNloaded detail, so a
+        // generation bump from a resize re-arms it: the in-flight result would
+        // otherwise drop as stale and the panel would hang on "Loading EXIF…".
+        $transport = (new FakeTransport())->pending();
+        $screen = $this->screen($this->album(1, null), store: $this->wrap($transport));
+
+        [$open, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'i'));
+        self::assertInstanceOf(\Closure::class, $cmd);
+        $batch = $cmd();
+        self::assertInstanceOf(BatchMsg::class, $batch);
+        foreach ($batch->cmds as $child) {
+            $child();
+        }
+        self::assertSame(1, $transport->requestCount(), 'the first open put one detail request on the wire');
+
+        [, $resizeCmd] = $open->update(new WindowSizeMsg(80, 24));
+
+        self::assertInstanceOf(\Closure::class, $resizeCmd);
+        $reArmed = $resizeCmd();
+        self::assertInstanceOf(BatchMsg::class, $reArmed);
+        self::assertCount(1, $reArmed->cmds, 'the unresolved EXIF fetch rides the resize reload');
+    }
+
     // ---- navigation ----------------------------------------------------
 
     public function testRightAndLeftMoveAndClampAtTheEnds(): void
@@ -314,16 +462,15 @@ final class PhotoViewerScreenTest extends TestCase
     public function testNavigationLoadsTheNewPhotoAfterTheSettleTick(): void
     {
         $port = $this->startImageServer();
-        // Two EXIF detail responses: p0 then p1 (distinct cameras).
+        // One EXIF detail response: the p1 the panel open after the settle demands.
         $transport = (new FakeTransport())
-            ->json(200, ['photo' => ['id' => 'p0', 'name' => 'p0.jpg', 'full_url' => 'https://srv/f.png', 'exif' => ['camera_make' => 'Canon']]])
             ->json(200, ['photo' => ['id' => 'p1', 'name' => 'p1.jpg', 'full_url' => 'https://srv/f.png', 'exif' => ['camera_make' => 'Nikon']]]);
         $screen = $this->screen(
             $this->album(3, "http://127.0.0.1:{$port}/f.png"),
             store: $this->wrap($transport),
             posters: new PosterLoader(Mosaic::halfBlock(), serverBaseUrl: static fn (): string => "http://127.0.0.1:{$port}"),
         );
-        $this->runBatch($screen->init()); // p0 loads
+        $this->runBatch($screen->init()); // the image loads; [screens-020] no EXIF fetch
 
         $staleGen = $screen->gen();
         [$right, $cmd] = $screen->update(new KeyMsg(KeyType::Right));
@@ -339,11 +486,29 @@ final class PhotoViewerScreenTest extends TestCase
         [$settled, $loadCmd] = $right->update($settle);
         $msgs = $this->runBatch($loadCmd);
         $image = $this->firstOf($msgs, PhotoImageLoadedMsg::class);
-        $exif = $this->firstOf($msgs, PhotoExifLoadedMsg::class);
         self::assertInstanceOf(PhotoImageLoadedMsg::class, $image);
         self::assertSame($settled->gen(), $image->generation, 'the new image carries the new generation');
-        self::assertInstanceOf(PhotoExifLoadedMsg::class, $exif);
+        self::assertNull(
+            $this->firstOf($msgs, PhotoExifLoadedMsg::class),
+            'a settle with the panel closed fetches no EXIF',
+        );
+        self::assertSame(
+            0,
+            $transport->requestCount(),
+            'no detail round-trip rides the slide while the panel stays closed',
+        );
+
+        // [phlix-console-screens-020] Opening the panel on the new photo is what
+        // spends the one round-trip.
+        [$open, $openCmd] = $settled->update(new KeyMsg(KeyType::Char, 'i'));
+        $exif = $this->firstOf($this->runBatch($openCmd), PhotoExifLoadedMsg::class);
+        self::assertInstanceOf(
+            PhotoExifLoadedMsg::class,
+            $exif,
+            'the first open fetches the new photo EXIF',
+        );
         self::assertSame('Nikon', $exif->exif?->displayPairs()[0][1] ?? null, 'the new photo EXIF loaded');
+        self::assertSame(1, $transport->requestCount(), 'the open spent exactly one round-trip');
 
         // A leftover image from the previous photo's generation is dropped.
         [$afterStale] = $settled->update(new PhotoImageLoadedMsg($staleGen, 'STALE'));
@@ -424,9 +589,8 @@ final class PhotoViewerScreenTest extends TestCase
         // now arms only settle timers; the load fires once, under the final
         // generation.
         $port = $this->startImageServer();
-        $transport = (new FakeTransport())
-            ->json(200, $this->noExifResponse('p0'))
-            ->json(200, $this->noExifResponse('p3'));
+        // One detail response, queued for the panel open on the settled slide.
+        $transport = (new FakeTransport())->json(200, $this->noExifResponse('p3'));
         $screen = $this->screen(
             $this->album(4, "http://127.0.0.1:{$port}/f.png"),
             store: $this->wrap($transport),
@@ -462,10 +626,18 @@ final class PhotoViewerScreenTest extends TestCase
         [$settled, $loadCmd] = $screen->update(new PhotoViewerSettleMsg($screen->gen()));
         $msgs = $this->runBatch($loadCmd);
         self::assertInstanceOf(PhotoImageLoadedMsg::class, $this->firstOf($msgs, PhotoImageLoadedMsg::class));
+        self::assertNull(
+            $this->firstOf($msgs, PhotoExifLoadedMsg::class),
+            'the settled slide loads no EXIF while the panel is closed [screens-020]',
+        );
+        self::assertSame(0, $transport->requestCount(), 'the burst plus its settle spent zero detail round-trips');
+
+        // The panel open is what asks for p3's detail.
+        [, $openCmd] = $settled->update(new KeyMsg(KeyType::Char, 'i'));
         self::assertInstanceOf(
             PhotoExifLoadedMsg::class,
-            $this->firstOf($msgs, PhotoExifLoadedMsg::class),
-            'the settled slide loads EXIF once (p3 consumes the second response)',
+            $this->firstOf($this->runBatch($openCmd), PhotoExifLoadedMsg::class),
+            'the first open loads EXIF once (p3 consumes the queued response)',
         );
 
         // …and the superseded settles from the burst are inert.
@@ -616,9 +788,13 @@ final class PhotoViewerScreenTest extends TestCase
 
     public function testExifAuthErrorSurfacesSessionExpired(): void
     {
-        $screen = $this->screen($this->album(1), store: $this->store((new FakeTransport())->json(401, ['error' => 'unauthorized'])));
+        // [phlix-console-screens-020] The lazy fetch rides the panel open, so the
+        // auth arm is reached there — and only there.
+        $screen = $this->screen($this->album(1, null), store: $this->store((new FakeTransport())->json(401, ['error' => 'unauthorized'])));
+        self::assertNull($screen->init(), 'a closed panel fetches no EXIF, so no auth error either');
 
-        $msgs = $this->runBatch($screen->init());
+        [, $openCmd] = $screen->update(new KeyMsg(KeyType::Char, 'i'));
+        $msgs = $this->runBatch($openCmd);
 
         self::assertInstanceOf(SessionExpiredMsg::class, $this->firstOf($msgs, SessionExpiredMsg::class), 'an EXIF auth error becomes a session expiry');
     }
@@ -627,15 +803,22 @@ final class PhotoViewerScreenTest extends TestCase
     {
         $screen = $this->screen($this->album(1, null), store: $this->store((new FakeTransport())->fail(new \RuntimeException('boom'))));
 
-        $exif = $this->firstOf($this->runBatch($screen->init()), PhotoExifLoadedMsg::class);
+        [$open, $openCmd] = $screen->update(new KeyMsg(KeyType::Char, 'i'));
+        $exif = $this->firstOf($this->runBatch($openCmd), PhotoExifLoadedMsg::class);
         self::assertInstanceOf(PhotoExifLoadedMsg::class, $exif, 'a non-auth EXIF error still resolves a (null) result');
         self::assertNull($exif->exif);
 
         // Applying it marks EXIF loaded with a null value → "No EXIF data".
-        [$loaded] = $screen->update($exif);
-        [$shown] = $loaded->update(new KeyMsg(KeyType::Char, 'i'));
-        self::assertNull($shown->exif());
-        self::assertStringContainsString('No EXIF data', $shown->view());
+        [$loaded] = $open->update($exif);
+        self::assertNull($loaded->exif());
+        self::assertStringContainsString('No EXIF data', $loaded->view());
+
+        // [phlix-console-screens-020] The null is a cached result too: a close/
+        // reopen cycle renders the notice with no second round-trip.
+        [$closed] = $loaded->update(new KeyMsg(KeyType::Char, 'i'));
+        [$reopened, $reopenCmd] = $closed->update(new KeyMsg(KeyType::Char, 'i'));
+        self::assertNull($reopenCmd, 'the cached null EXIF reopens without a fetch');
+        self::assertStringContainsString('No EXIF data', $reopened->view());
     }
 
     public function testStaleExifIsDropped(): void
