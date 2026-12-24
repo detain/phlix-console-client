@@ -32,10 +32,23 @@ live gates.
 
 ### test (PHPUnit)
 
-Runs `vendor/bin/phpunit` (`ci.yml:35`) across PHP 8.3, 8.4, 8.5 (matrix
-`ci.yml:14`), on runners that also get `ffmpeg` and `libsixel-bin` installed
-(`ci.yml:25-26` — `sixel2png` is required by sugar-video's `GraphicsRenderer`;
-without it SIXEL output is empty and those tests skip gracefully).
+Runs `vendor/bin/phpunit` for one testsuite at a time (`ci.yml:43`) across the
+3 × 2 matrix of PHP 8.3, 8.4, 8.5 (`ci.yml:16`) by `Unit` and `Integration`
+(`ci.yml:17`) — six legs, each named in the Actions run as
+`Test (PHP <version>, <testsuite>)` — on runners that also get `ffmpeg` and
+`libsixel-bin` installed (`ci.yml:28-29` — `sixel2png` is required by
+sugar-video's `GraphicsRenderer`; without it SIXEL output is empty and those
+tests skip gracefully). The job declares `timeout-minutes: 20` (`ci.yml:12`),
+so a hang is a red leg on a known clock instead of a runner killed at GitHub's
+360-minute default with no diagnosis.
+
+The two legs partition the suite, they do not duplicate it: `phpunit.xml.dist`
+declares `Integration` as `tests/` minus `tests/Unit` and `Unit` as exactly what
+was subtracted, so every test runs once per PHP version. The step after the run
+convicts any drift in that arithmetic: `Assert shard count conservation`
+(`ci.yml:45`) reddens a leg whose executed count differs from its own
+enumeration, and reddens when `Unit + Integration` stops equalling the bare
+full-suite enumeration.
 
 The run is governed by `phpunit.xml.dist`, which sets `failOnWarning="true"`
 and `failOnRisky="true"` (`phpunit.xml.dist:7-8`): a PHP warning or a risky
@@ -48,7 +61,7 @@ floor of **70%** via a `<threshold>` block in `phpunit.xml.dist` (added at
 `failOnWarning` turned the config warning into a hard failure, so the threshold
 was removed by `09b4228` (2026-08-22) and the cobertura report together with it
 (`0e3dbce`, same day — no workflow consumed the artifact). The test job still
-sets up `coverage: pcov` (`ci.yml:23`), but no CI step fails on coverage
+sets up `coverage: pcov` (`ci.yml:26`), but no CI step fails on coverage
 anymore. Any future floor must live in an executable gate, not in this doc.
 
 **Failure means:** the test suite is broken, or a warning/risky test appeared.
@@ -57,10 +70,10 @@ anymore. Any future floor must live in an executable gate, not in this doc.
 
 Two steps, both across PHP 8.3, 8.4, 8.5:
 
-1. `vendor/bin/phpstan analyse --no-progress` (`ci.yml:57`) — `phpstan.neon` at
+1. `vendor/bin/phpstan analyse --no-progress` (`ci.yml:101`) — `phpstan.neon` at
    **level 9** on `src/` (`phpstan.neon:2,5`).
 2. `vendor/bin/phpstan analyse -c phpstan-tests.neon --no-progress`
-   (`ci.yml:60`) — `phpstan-tests.neon` at **level 2** on `tests/`
+   (`ci.yml:104`) — `phpstan-tests.neon` at **level 2** on `tests/`
    (`phpstan-tests.neon:32`; `tests/` carries 1000+ level-9 errors, see the
    note in `phpstan.neon:6-7`). This leg postdates C9.
 
@@ -70,12 +83,12 @@ at the level 2 bar.
 ### phpcs
 
 **Not** bare `--standard=PSR12` on both trees. The job first asserts phpcs is
-actually installed (`ci.yml:81-87`), then runs two steps across PHP 8.3, 8.4,
+actually installed (`ci.yml:125-131`), then runs two steps across PHP 8.3, 8.4,
 8.5:
 
-1. `./vendor/bin/phpcs --standard=phpcs.xml --colors src/` (`ci.yml:109`)
+1. `./vendor/bin/phpcs --standard=phpcs.xml --colors src/` (`ci.yml:153`)
 2. `./vendor/bin/phpcs --standard=phpcs-tests.xml --colors tests/`
-   (`ci.yml:119`)
+   (`ci.yml:163`)
 
 `phpcs.xml` is a PSR-12 ruleset for `src/` with **zero sniff exclusions**; the
 only remaining violation class there is `Generic.Files.LineLength` warnings,
@@ -87,7 +100,7 @@ printed but non-blocking via `ignore_warnings_on_exit` (see the file's
 
 The gate is phpcs's **nonzero exit code**, never a grep of report prose — and
 neither step may gain `-n` or `|| true` (the known dead-gate pattern; see the
-step comments at `ci.yml:89-108` and `ci.yml:111-118`).
+step comments at `ci.yml:133-152` and `ci.yml:155-162`).
 
 **Failure means:** PSR-12 **errors** in either source or test code (warnings
 print but do not block, by explicit config policy).
@@ -95,7 +108,7 @@ print but do not block, by explicit config policy).
 ### i18n (postdates C9)
 
 `php scripts/check-i18n-hardcoded.php && php scripts/check-i18n-catalogs.php`
-(`ci.yml:133`), single job on PHP 8.3 (`ci.yml:129`). Guards the hardcoded-
+(`ci.yml:177`), single job on PHP 8.3 (`ci.yml:173`). Guards the hardcoded-
 string scan list and the 7-locale catalog parity.
 
 **Failure means:** a new hardcoded English string escaped translation, or the
@@ -103,24 +116,24 @@ locale catalogs drifted apart.
 
 ### vendor-patches
 
-Greps vendor PHP files for hand-patching markers (`ci.yml:155`), single job on
-PHP 8.3 (`ci.yml:143`). The current
+Greps vendor PHP files for hand-patching markers (`ci.yml:199`), single job on
+PHP 8.3 (`ci.yml:187`). The current
 pattern matches: `FIXED-BY`, `PATCH{`, `// PATCH`, `/* PATCH`, and the
 ANSI-red `PATCH` (`\x1b[1;31mPATCH`). Bare `ORIGINAL` is deliberately **not**
 matched — vendor packages legitimately contain constants/comments such as
 `COMPOSER_ORIGINAL_INIS` or `ORIGINAL_NODE`; it was dropped from the pattern by
-`09b4228` (see the in-step comment at `ci.yml:153-154`).
+`09b4228` (see the in-step comment at `ci.yml:197-198`).
 
 **Failure means:** Someone hand-patched a vendor file. Fork the package instead.
 
 ### smoke
 
 Bootstraps the full application with a stub HTTP server and runs
-`php bin/phlix run --selftest`. The step (`ci.yml:186-197`) starts
+`php bin/phlix run --selftest`. The step (`ci.yml:230-241`) starts
 `php -S 127.0.0.1:8099 tests/stub/router.php` in the same shell step
 (background processes die with the step), waits on the port, then runs
 `PHLIX_SERVER_URL=http://127.0.0.1:8099 php bin/phlix run --selftest`
-(`ci.yml:197`). The job `needs: test` (`ci.yml:166`) and runs across PHP
+(`ci.yml:241`). The job `needs: test` (`ci.yml:210`) and runs across PHP
 8.3, 8.4, 8.5. The selftest (`runSelftest()` in `bin/phlix`) verifies config
 loading, object graph wiring (including that `PlayerScreen`'s
 `SyncPlayService` is non-null), HTTP reachability (one real `GET
@@ -130,12 +143,12 @@ loading, object graph wiring (including that `PlayerScreen`'s
 
 ### composer-audit — "Security Audit" (postdates C9, S246)
 
-`php scripts/security-audit-check.php` (`ci.yml:236`) audits the **whole**
+`php scripts/security-audit-check.php` (`ci.yml:280`) audits the **whole**
 `composer.lock` (runtime AND development dependencies) against advisories.
-Single job on PHP 8.3 (`ci.yml:230`). It must remain the **last job in the
+Single job on PHP 8.3 (`ci.yml:274`). It must remain the **last job in the
 file**: `tests/Unit/SecurityAuditCheckTest.php` slices ci.yml from
 `composer-audit:` to EOF and fails on exclusion, `continue-on-error`, or any
-neutering wrap (`ci.yml:213-218`).
+neutering wrap (`ci.yml:257-262`).
 
 **Failure means:** an advisory landed in the lock, or the gate was weakened.
 
@@ -200,13 +213,13 @@ pushed; cutting the first one is an owner action, see
 
 | Job (`ci.yml`)               | 8.3 | 8.4 | 8.5 | matrix `fail-fast: false` |
 |------------------------------|-----|-----|-----|---------------------------|
-| test                         | ✓   | ✓   | ✓   | ✓ |
+| test (`Unit` + `Integration` legs) | ✓ | ✓ | ✓ | ✓ |
 | phpstan (both legs)          | ✓   | ✓   | ✓   | ✓ |
 | phpcs (both legs)            | ✓   | ✓   | ✓   | ✓ |
 | smoke                        | ✓   | ✓   | ✓   | ✓ |
-| i18n                         | ✓   | —   | —   | single-version job (`ci.yml:129`) |
+| i18n                         | ✓   | —   | —   | single-version job (`ci.yml:173`) |
 | vendor-patches               | runner-default PHP — no setup-php step | | | |
-| composer-audit (Security Audit) | ✓ | — | — | single-version job (`ci.yml:230`) |
+| composer-audit (Security Audit) | ✓ | — | — | single-version job (`ci.yml:274`) |
 
 All jobs with a matrix use `fail-fast: false` — all PHP versions run to
 completion regardless of individual job results. `build.yml` runs its phar job

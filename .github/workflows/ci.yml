@@ -7,11 +7,14 @@ on:
 
 jobs:
   test:
+    name: Test (PHP ${{ matrix.php-version }}, ${{ matrix.testsuite }})
     runs-on: ubuntu-26.04
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         php-version: ['8.3', '8.4', '8.5']
+        testsuite: [Unit, Integration]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
@@ -32,7 +35,48 @@ jobs:
         run: composer install --no-interaction --prefer-dist --no-progress
 
       - name: Run tests
-        run: vendor/bin/phpunit
+        # [phlix-console-client__api::S-api-037] The suite is split by
+        # testsuite: phpunit.xml.dist declares Unit and Integration disjoint
+        # by construction (Integration takes tests/ and subtracts tests/Unit),
+        # so the two legs together are the whole suite and neither repeats it.
+        # The leg below convicts any drift in that arithmetic.
+        run: vendor/bin/phpunit --testsuite "${{ matrix.testsuite }}" --log-junit phpunit-shard.xml
+
+      - name: Assert shard count conservation
+        # Count-conservation gate, run on every leg so it convicts on the PHP
+        # version it broke. Two halves, both required:
+        #   1. executed == this leg's own enumeration — a test that lists but
+        #      never runs (or a junit file that lost rows) reddens here;
+        #   2. Unit + Integration == the bare full-suite enumeration — the
+        #      shards cover the suite exactly once. A new testsuite, or an
+        #      <exclude> that stops matching, breaks the sum and is caught
+        #      before the next contributor trusts a green matrix.
+        # `--list-tests` prints one ` - <Class>::<method>` line per test, which
+        # is what `Tests:` counts in the run above, so the two are comparable.
+        run: |
+          set -euo pipefail
+          # `|| true` is not a swallowed gate here: grep exits 1 on a zero count,
+          # which under set -e would abort the step with a bare exit code. The
+          # numeric comparisons below are the gate and they see the 0.
+          enumerate() { vendor/bin/phpunit --list-tests "$@" | grep -c '^ - ' || true; }
+          if [ ! -s phpunit-shard.xml ]; then
+            echo "::error::phpunit-shard.xml is missing or empty — --log-junit wrote nothing, so no count can be conserved"
+            exit 1
+          fi
+          executed=$(grep -c '<testcase' phpunit-shard.xml || true)
+          local_enumerated=$(enumerate --testsuite "${{ matrix.testsuite }}")
+          unit=$(enumerate --testsuite Unit)
+          integration=$(enumerate --testsuite Integration)
+          whole=$(enumerate)
+          echo "PHP ${{ matrix.php-version }}: ${{ matrix.testsuite }} executed=${executed} enumerated=${local_enumerated}; Unit=${unit} Integration=${integration} sum=$((unit + integration)) whole=${whole}"
+          if [ "${executed}" -ne "${local_enumerated}" ]; then
+            echo "::error::${{ matrix.testsuite }} leg executed ${executed} tests but enumerates ${local_enumerated} — tests vanished between listing and run"
+            exit 1
+          fi
+          if [ $((unit + integration)) -ne "${whole}" ]; then
+            echo "::error::the testsuite shards no longer partition the suite: Unit(${unit}) + Integration(${integration}) != full run(${whole}) — fix phpunit.xml.dist or add the new testsuite to the matrix"
+            exit 1
+          fi
 
   phpstan:
     runs-on: ubuntu-26.04

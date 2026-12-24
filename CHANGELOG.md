@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Changed — CI's test job runs sharded by testsuite with a wall-clock ceiling, and a count-conservation gate proves the shards still cover the whole suite (phlix-console-client__api::S-api-037 [console-api-044]) — 2026-12-24
+
+The CI test job now finishes in bounded time and says which half of the suite it was running: six named legs (`Test (PHP 8.3, Unit)`, `Test (PHP 8.5, Integration)`, …) each capped at 20 minutes, instead of one unbounded 3-version job that could hang for six hours before GitHub killed it.
+
+- **Why:** the `test` job declared no `timeout-minutes`, so a deadlock or a test that blocks on a socket held its runner to GitHub's 360-minute default — a hung leg and a slow leg were indistinguishable in the run list. It also ran all 6087 tests in one invocation per PHP version, so a single flaky integration spec cost the whole matrix's time and one red suite hid whether the unit half had passed at all.
+- **What:** the matrix gained a `testsuite: [Unit, Integration]` axis and the run became `vendor/bin/phpunit --testsuite "${{ matrix.testsuite }}"`, using the two suites `phpunit.xml.dist` already declares disjoint-by-construction (Integration = `tests/` minus `tests/Unit`), and the job gained `timeout-minutes: 20`. Each leg then runs `Assert shard count conservation`: the executed count read from the leg's own JUnit log must equal that testsuite's `--list-tests` enumeration, and `Unit + Integration` must equal the bare full-suite enumeration — so a test that lists but never runs, a new testsuite left out of the matrix, or an `<exclude>` that stops matching reddens the CI leg rather than quietly shrinking the gate.
+- **Also:** `docs/steps/ci-baseline-C9.md` moved with the workflow in the same commit (every ci.yml coordinate shifted by the 32 lines the job gained, plus prose for the sharding, the ceiling and the conservation gate) — `tests/Docs/CiBaselineClaimsDocsTest.php` re-derives each coordinate from disk and fails a stale citation. `build.yml` carries no suite leg, so it is untouched.
+
 ### Fixed — paging a filtered media query can no longer silently drop a filter field (phlix-console-client__api::S-api-028 [console-api-032]) — 2026-12-24
 
 Browsing with `withOffset()` / `withLimit()` now carries every query field through a single shared copy kernel, so a filter added to `MediaQuery` in the future cannot be forgotten by one of the paging withers and silently reset mid-browse.
