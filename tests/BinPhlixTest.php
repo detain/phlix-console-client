@@ -819,7 +819,10 @@ final class BinPhlixTest extends TestCase
             '--force-color must outrank the basic-TERM refusal [S-shell-09]',
         );
         $this->assertStringContainsString(
-            'Style::setDefaultProfile(Theme::detection()->toColorProfile());',
+            // Re-pinned after S-shell-001 projected the newer enum across the
+            // deprecated-Style boundary with ->toCore(); the structural fact
+            // (the install happens at the boot gate) is unchanged.
+            'Style::setDefaultProfile(Theme::detection()->toColorProfile()->toCore());',
             $src,
             'the Style default profile installs at the real boot gate [finding 025]',
         );
