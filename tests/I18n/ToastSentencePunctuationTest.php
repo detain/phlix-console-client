@@ -117,6 +117,28 @@ final class ToastSentencePunctuationTest extends TestCase
     }
 
     /**
+     * [S-screens-009] the detail add-to-playlist toast renders from the
+     * catalog at runtime (Lang::t + str_replace in DetailScreen), invisible
+     * to the literal scanner — pin the period-less success law on the value
+     * in every shipped catalog, not just the en.php word pin below.
+     */
+    public function testAddedToPlaylistToastIsPeriodFreeInEveryCatalog(): void
+    {
+        $dir = dirname(__DIR__, 2) . '/resources/lang';
+        foreach (['en', 'es', 'fr', 'de', 'it', 'pt-br', 'ja'] as $locale) {
+            /** @var array<string, string> $catalog */
+            $catalog = require $dir . '/' . $locale . '.php';
+            $value = $catalog['detail.added_to_playlist'] ?? null;
+            $this->assertIsString($value, "$locale catalog must carry detail.added_to_playlist");
+            $this->assertSame(
+                0,
+                preg_match(self::TERMINATED, $value),
+                "the add-to-playlist success toast ('$value', $locale) must carry no trailing punctuation",
+            );
+        }
+    }
+
+    /**
      * Named SUCCESS fallbacks the parser cannot see through (mutationCmd
      * labels, ternary-fallback acks) — each pinned period-less, the
      * terminated shape explicitly refused [CU-029].
@@ -167,7 +189,13 @@ final class ToastSentencePunctuationTest extends TestCase
                 'Library job queued', 'Profile created', 'Profile updated',
                 'Profile deleted', 'PIN cleared', 'PIN updated',
                 'Backup created', 'Backup deleted', 'Backup restored',
-                'Backup uploaded to S3', 'Schedule updated'],
+                'Backup uploaded to S3', 'Schedule updated',
+                // [S-screens-009, 2026-12] the detail add-to-playlist toast
+                // shed its stray period to join this family — the value is
+                // interpolated at runtime via Lang::t so the literal scanner
+                // cannot see it; pin the period-less catalog form on en.php
+                // (mirrors swept in the same commit).
+                'Added to playlist "{name}"'],
         ];
         foreach ($pins as $relative => $sentences) {
             $source = (string) file_get_contents(__DIR__ . '/../../' . $relative);

@@ -101,7 +101,7 @@ return [
     'detail.playlist_picker_title' => 'プレイリストに追加 — 1つを選択:',
     'detail.playlist_picker_hint' => '↑↓  選択      ↵  追加      Esc  キャンセル',
     'detail.playlist_load_failed' => 'プレイリストを読み込めませんでした。',
-    'detail.added_to_playlist' => 'プレイリスト「{name}」に追加しました。',
+    'detail.added_to_playlist' => 'プレイリスト「{name}」に追加しました',
     'detail.add_to_playlist_failed' => 'プレイリストに追加できませんでした。',
     'detail.no_playlists_notice' => 'プレイリストがまだありません — Playlists 画面で n を押して作成してください。',
     'detail.subtitle_picker_title' => '字幕 — ダウンロードするものを選択:',

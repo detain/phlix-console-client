@@ -101,7 +101,7 @@ return [
     'detail.playlist_picker_title' => 'Aggiungi alla playlist — selezionane una:',
     'detail.playlist_picker_hint' => '↑↓  scegli      ↵  aggiungi      Esc  annulla',
     'detail.playlist_load_failed' => 'Impossibile caricare le playlist.',
-    'detail.added_to_playlist' => 'Aggiunto alla playlist "{name}".',
+    'detail.added_to_playlist' => 'Aggiunto alla playlist "{name}"',
     'detail.add_to_playlist_failed' => 'Impossibile aggiungere alla playlist.',
     'detail.no_playlists_notice' => 'Non hai ancora playlist — premi n nella schermata Playlists per crearne una.',
     'detail.subtitle_picker_title' => 'Sottotitoli — scegli uno da scaricare:',

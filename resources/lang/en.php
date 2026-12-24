@@ -98,7 +98,7 @@ return [
     'detail.playlist_picker_title' => 'Add to playlist — choose one:',
     'detail.playlist_picker_hint' => '↑↓  choose      ↵  add      Esc  cancel',
     'detail.playlist_load_failed' => 'Could not load the playlists.',
-    'detail.added_to_playlist' => 'Added to playlist "{name}".',
+    'detail.added_to_playlist' => 'Added to playlist "{name}"',
     'detail.add_to_playlist_failed' => 'Could not add to the playlist.',
     'detail.no_playlists_notice' => 'You have no playlists yet — press n on the Playlists screen to create one.',
     'detail.subtitle_picker_title' => 'Subtitles — choose one to download:',

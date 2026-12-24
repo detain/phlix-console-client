@@ -101,7 +101,7 @@ return [
     'detail.playlist_picker_title' => 'Zur Playlist hinzufügen — eine auswählen:',
     'detail.playlist_picker_hint' => '↑↓  auswählen      ↵  hinzufügen      Esc  abbrechen',
     'detail.playlist_load_failed' => 'Die Playlists konnten nicht geladen werden.',
-    'detail.added_to_playlist' => 'Zur Playlist "{name}" hinzugefügt.',
+    'detail.added_to_playlist' => 'Zur Playlist "{name}" hinzugefügt',
     'detail.add_to_playlist_failed' => 'Das Hinzufügen zur Playlist ist fehlgeschlagen.',
     'detail.no_playlists_notice' => 'Du hast noch keine Playlists — drücke n auf dem Playlists-Bildschirm, um eine zu erstellen.',
     'detail.subtitle_picker_title' => 'Untertitel — wähle einen zum Herunterladen:',
