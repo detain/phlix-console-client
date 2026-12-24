@@ -701,7 +701,7 @@ screens add their own back aliases:
 | --- | --- |
 | Menu | `↑`/`↓` select, `Enter` open |
 | Dashboard | `r` refresh |
-| Users | `c` create, `E` edit, `P` profiles for the selected user, `f` filter, `a` approve, `d` disable, `x` delete, `j` reject, `m` toggle admin, `p` reset password, `r` refresh — `d`/`x`/`j`/`m` arm and want `y` to confirm (`n`/`Esc` cancel); create/edit forms: `Tab`/`↑`/`↓` fields, `Enter` save |
+| Users | `c` create, `E` edit, `P` profiles for the selected user, `f` filter, `a` approve, `d` disable, `x` delete, `j` reject, `m` toggle admin, `p` reset password, `r` refresh — `d`/`j`/`p` arm and want `y` to confirm (`n`/`Esc` cancel); the security-state mutations `x` and `m` arm the typed tier (type the word `delete` / `admin` — a reflex `y` only fills the buffer, `Esc` cancels); create/edit forms: `Tab`/`↑`/`↓` fields, `Enter` save |
 | User Profiles | `c` create, `E` edit, `x` delete (wants `y`), `p` set PIN, `k` clear PIN (wants `y`), `r` refresh; forms: `Tab`/`↑`/`↓` fields, `Enter` save |
 | Watch History | `u` filter by user, `r` refresh |
 | Settings | `↑`/`↓` select a setting, `e` or `Enter` edit, `r` refresh; the editor takes `Enter` to save |
@@ -716,7 +716,7 @@ screens add their own back aliases:
 | Logs | `Tab` focus, `↑`/`↓`/`PgUp`/`PgDn` move, `Enter` open an entry, `r` refresh, `f` follow (a repeating refresh that pins the viewport to the newest row; the first `Esc` while following stops following instead of leaving), `q`/`Esc` back |
 | Metrics | `r` refresh |
 | Dlna | `s` start / `t` stop (the hint shows whichever fits the server's state), `r` refresh |
-| Remote Access | `↑`/`↓` switch panel, `r` refresh; per panel — Hub: `p` pair or `u` unenroll; Subdomain: `c` claim or `x` release; Relay: `e` enable, `d` disable, `p` ping; Port-forward: `e` enable, `d` disable, `c` open the candidates overlay (`↑`/`↓` scroll, `r` refresh, `c`/`Esc` close) — every action arms and wants `y`, `n` cancels |
+| Remote Access | `↑`/`↓` switch panel, `r` refresh; per panel — Hub: `p` pair or `u` unenroll; Subdomain: `c` claim or `x` release; Relay: `e` enable, `d` disable, `p` ping; Port-forward: `e` enable, `d` disable, `c` open the candidates overlay (`↑`/`↓` scroll, `r` refresh, `c`/`Esc` close) — the severing rails (`u` unenroll, `x` release, relay/port-forward `d` disable) arm and want `y`, `n`/`Esc` cancels; enables, claim, ping and the wizard fire on the keypress |
 | Server Restart | `r` arms the restart — type the word `restart` and press `Enter` to send the signal, `Esc` cancels |
 | Duplicates | `Enter` view a group, `r` refresh; inside a group `m` arms a merge — type the survivor's exact name to confirm, `Esc` cancels |
 | Filesystem | `↑`/`↓` select, `Enter` enter a directory, `←` go to the parent, `r` refresh |

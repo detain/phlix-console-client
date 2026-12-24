@@ -46,9 +46,12 @@ use SugarCraft\Forms\Form;
  * refetching on change; the header shows the active filter and the row count.
  * Row actions operate on the selected user: `a` approve, `d` disable, `x` delete,
  * `j` reject, `m` toggle admin, `p` reset password, `r` refresh. Destructive
- * actions (delete / reject / disable / toggle-admin) arm an inline confirm shown
- * on the status line ("Delete user 'bob'? (y/n)") — `y` performs it, `n`/Esc
- * cancel. A password reset reveals the new password ONCE on the status line
+ * actions arm an inline confirm shown on the status line, on two tiers
+ * [review phlix-console-admin-036]: reject / disable / password-reset arm a
+ * y/n gate (`y` performs, `n`/Esc cancel), while the security-state mutations
+ * — delete and toggle-admin — climb to the typed-word tier (type `delete` /
+ * `admin`; a reflex `y` only fills the buffer). A password reset reveals the
+ * new password ONCE on the status line
  * with a copy-it-now instruction — the reveal lives for exactly one
  * interaction: the NEXT keypress of any kind hides it (and that key is
  * consumed, so the dismissing keystroke never fires an action), and the secret
@@ -118,11 +121,22 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
         'admin.users.filter_disabled',
     ];
 
-    /** Destructive actions that arm an inline (y/n) confirm before firing. */
+    /** Destructive actions that arm an inline confirm before firing. */
     private const ACTION_DISABLE = 'disable';
     private const ACTION_DELETE = 'delete';
     private const ACTION_REJECT = 'reject';
     private const ACTION_SET_ADMIN = 'set-admin';
+    private const ACTION_RESET = 'reset-password';
+
+    /**
+     * The fixed app words of the typed tier [review phlix-console-admin-036]:
+     * the security-state mutations (grant/remove admin, delete the account)
+     * climb from the reflex (y/n) gate to type-the-word, mirroring the
+     * delete-all / restore posture. APP TEXT, never server data
+     * [review phlix-console-admin-004] — deliberately untranslated.
+     */
+    private const DELETE_WORD = 'delete';
+    private const ADMIN_WORD = 'admin';
 
     /**
      * [review phlix-console-admin-030] Curated verb+object sentences admitted
@@ -503,7 +517,7 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
                 $msg,
                 onFire: fn (ConfirmGate $gate): array => $this->fireGate($gate),
                 onCancel: fn (): array => [$this->cancelPending(), null],
-                onTyped: static fn (): never => throw new \LogicException('AdminUsersScreen: a y/n gate never types'),
+                onTyped: fn (ConfirmGate $next): array => [$this->withPending($next), null],
             );
 
             return $handled ?? [$this, null];
@@ -553,7 +567,10 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
             'E' => [$this->openEdit($user), null],
             'P' => [$this, Cmd::send(new OpenAdminUserProfilesMsg($user->id, $user->label()))],
             'a' => $this->fire('approve', $user),
-            'p' => $this->fire('reset-password', $user),
+            // A reset invalidates the user's current credentials server-side —
+            // it arms the gate with the entity echo like its siblings instead of
+            // firing on the keypress [review phlix-console-admin-016].
+            'p' => [$this->arm(self::ACTION_RESET, $user), null],
             'd' => [$this->arm(self::ACTION_DISABLE, $user), null],
             'x' => [$this->arm(self::ACTION_DELETE, $user), null],
             'j' => [$this->arm(self::ACTION_REJECT, $user), null],
@@ -686,16 +703,27 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
 
     private function arm(string $action, AdminUser $user): self
     {
+        // Two tiers [review phlix-console-admin-036]: the data-severing
+        // mutations (delete, role grant/removal) arm the typed-word gate — the
+        // same posture the delete-all / restore rails set — while disable,
+        // reject and password-reset keep the lighter (y/n) gate.
+        $question = $this->confirmQuestion($action, $user);
+        $gate = match ($action) {
+            self::ACTION_DELETE => ConfirmGate::typedAutoFire($action, $question, $user, self::DELETE_WORD),
+            self::ACTION_SET_ADMIN => ConfirmGate::typedAutoFire($action, $question, $user, self::ADMIN_WORD),
+            default => ConfirmGate::yesNo($action, $question, $user),
+        };
+
         $next = clone $this;
-        $next->pending = ConfirmGate::yesNo($action, $this->confirmQuestion($action, $user), $user);
+        $next->pending = $gate;
         $next->note = null;
 
         return $next;
     }
 
     /**
-     * The consequence sentence for an armed action (the (y/n) suffix is
-     * appended by ConfirmGate::prompt()).
+     * The consequence sentence for an armed action (the (y/n) suffix or the
+     * typed-word instruction is appended by ConfirmGate::prompt()).
      *
      * [review phlix-console-admin-020] Every arm names its consequence in the
      * question sentence — the house standard the library/backup prompts already
@@ -714,6 +742,7 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
             'delete' => Lang::t('admin.users.confirm_delete', ['name' => $name]),
             'reject' => Lang::t('admin.users.confirm_reject', ['name' => $name]),
             'disable' => Lang::t('admin.users.confirm_disable', ['name' => $name]),
+            self::ACTION_RESET => Lang::t('admin.users.confirm_reset_password', ['name' => $name]),
             'set-admin' => $user->isAdmin
                 ? Lang::t('admin.users.confirm_remove_admin', ['name' => $name])
                 : Lang::t('admin.users.confirm_make_admin', ['name' => $name]),

@@ -18,6 +18,7 @@ use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Screen\AdminUsersScreen;
 use Phlix\Console\Tests\Api\FakeTransport;
+use Phlix\Console\Ui\ConfirmGate;
 use Phlix\Console\Ui\Theme;
 use PHPUnit\Framework\TestCase;
 use React\EventLoop\Loop;
@@ -274,7 +275,7 @@ final class AdminUsersScreenTest extends TestCase
         $screen = $this->loaded($transport);
 
         [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'x'));
-        [, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'y'));
+        [, $cmd] = $this->typeWord($armed, 'delete');
         $done = $this->runCmd($cmd);
         self::assertInstanceOf(AdminUserActionDoneMsg::class, $done);
         // [review phlix-console-admin-030] each action keeps its own substance.
@@ -283,30 +284,108 @@ final class AdminUsersScreenTest extends TestCase
 
     // ---- destructive confirm flow --------------------------------------
 
-    public function testDeleteArmsAConfirmThenYPerformsIt(): void
+    public function testDeleteArmsTheTypedWordTierAndTheWordPerformsIt(): void
     {
+        // [review phlix-console-admin-036] account deletion is a security-state
+        // mutation: it climbs from the reflex (y/n) gate to type-the-word.
         $transport = (new FakeTransport())
             ->json(200, $this->usersPayload())  // init
             ->json(200, ['message' => 'User deleted successfully'])  // delete
             ->json(200, $this->emptyUsers()); // refetch
         $screen = $this->loaded($transport);
 
-        // x arms the confirm — no command yet.
+        // x arms the gate — no command yet.
         [$armed, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'x'));
         self::assertNull($cmd, 'arming a destructive action fires no command');
         self::assertNotNull($armed->pendingAction());
         self::assertSame('delete', $armed->pendingAction()?->label);
+        self::assertSame(ConfirmGate::MODE_TYPED, $armed->pendingAction()?->mode, 'delete is the typed tier');
         $view = $armed->view();
         self::assertStringContainsString("Delete user 'bob'?", $view);
-        self::assertStringContainsString('(y/n)', $view);
+        self::assertStringNotContainsString('(y/n)', $view, 'deletion must not offer the reflex gate');
 
-        // y performs it.
-        [$busy, $performCmd] = $armed->update(new KeyMsg(KeyType::Char, 'y'));
+        // The whole word fires it the instant the last rune lands.
+        [$busy, $performCmd] = $this->typeWord($armed, 'delete');
         self::assertTrue($busy->isBusy());
-        self::assertNull($busy->pendingAction(), 'performing clears the confirm');
+        self::assertNull($busy->pendingAction(), 'a confirmed delete clears the gate');
         $done = $this->runCmd($performCmd);
         self::assertInstanceOf(AdminUserActionDoneMsg::class, $done);
         self::assertSame('User deleted successfully', $done->message);
+    }
+
+    public function testDeleteBareYNoLongerFires(): void
+    {
+        // [review phlix-console-admin-036] the acceptance law: a reflex 'y'
+        // must never delete an account; it only lands in the typed buffer.
+        $transport = $this->statusTransportForDelete();
+        $screen = $this->loaded($transport);
+
+        [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'x'));
+        [$afterY, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'y'));
+
+        self::assertNull($cmd, 'a bare y on the delete gate fires nothing');
+        self::assertFalse($afterY->isBusy());
+        self::assertSame('y', $afterY->pendingAction()?->typed, 'y is just a typed character now');
+        self::assertSame(1, $transport->requestCount(), 'no delete request was made');
+    }
+
+    public function testDeleteWrongWordNeverFires(): void
+    {
+        $transport = $this->statusTransportForDelete();
+        $screen = $this->loaded($transport);
+
+        [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'x'));
+        // 'deletr' never equals the word, and the buffer caps at its 6 display
+        // cells — further keys cannot repair it into 'delete'.
+        $wrong = $this->type($armed, 'deletrxe');
+        self::assertFalse($wrong->isBusy());
+        self::assertSame('deletr', $wrong->pendingAction()?->typed, 'the buffer caps at the word length');
+        self::assertSame(1, $transport->requestCount(), 'a wrong word fires nothing');
+    }
+
+    public function testDeleteTypedBufferIgnoresModifierChords(): void
+    {
+        // [M-CONSOLE-65 / CONSOLIDATED M16] ctrl chords carry commands, not
+        // text — they must never type into the confirmation buffer.
+        $screen = $this->loaded((new FakeTransport())->json(200, $this->usersPayload()));
+        [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'x'));
+
+        foreach (str_split('delete') as $rune) {
+            [$armed] = $armed->update(new KeyMsg(KeyType::Char, $rune, ctrl: true));
+        }
+
+        self::assertSame('', $armed->pendingAction()?->typed, 'ctrl chords must not fill the delete buffer');
+    }
+
+    public function testDeleteEscCancelsWithoutFiring(): void
+    {
+        $transport = $this->statusTransportForDelete();
+        $screen = $this->loaded($transport);
+
+        [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'x'));
+        [$cancelled, $cmd] = $armed->update(new KeyMsg(KeyType::Escape));
+
+        self::assertNull($cancelled->pendingAction(), 'Esc disarms the typed gate');
+        self::assertNull($cmd, 'cancelling fires no request');
+        self::assertSame(1, $transport->requestCount());
+    }
+
+    /** A transport that answers the init list only (a gate test that must not fire). */
+    private function statusTransportForDelete(): FakeTransport
+    {
+        return (new FakeTransport())->json(200, $this->usersPayload());
+    }
+
+    /** Type $word rune by rune; return the screen and command the final rune produced. */
+    private function typeWord(AdminUsersScreen $screen, string $word): array
+    {
+        $runes = str_split($word);
+        $last = (string) array_pop($runes);
+        foreach ($runes as $rune) {
+            [$screen] = $screen->update(new KeyMsg(KeyType::Char, $rune));
+        }
+
+        return $screen->update(new KeyMsg(KeyType::Char, $last));
     }
 
     public function testRejectPerformsViaTheRejectEndpoint(): void
@@ -340,7 +419,7 @@ final class AdminUsersScreenTest extends TestCase
     public function testConfirmNCancels(): void
     {
         $screen = $this->loaded((new FakeTransport())->json(200, $this->usersPayload()));
-        [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'x'));
+        [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'd'));
         self::assertNotNull($armed->pendingAction());
 
         [$cancelled, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'n'));
@@ -361,7 +440,7 @@ final class AdminUsersScreenTest extends TestCase
     public function testAnUnrelatedKeyDuringAConfirmIsIgnored(): void
     {
         $screen = $this->loaded((new FakeTransport())->json(200, $this->usersPayload()));
-        [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'x'));
+        [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'd'));
 
         [$still, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'z'));
         self::assertSame($armed, $still, 'an unrelated key during a confirm is a no-op');
@@ -400,9 +479,10 @@ final class AdminUsersScreenTest extends TestCase
             ->json(200, $this->usersPayload()); // refetch
         $screen = $this->loaded($transport);
 
-        // bob is admin → toggling sends is_admin=false.
+        // bob is admin → toggling sends is_admin=false. The role mutation is
+        // typed-tier [review phlix-console-admin-036].
         [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'm'));
-        [, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'y'));
+        [, $cmd] = $this->typeWord($armed, 'admin');
         $this->runCmd($cmd);
 
         /** @var array<string,mixed> $body */
@@ -412,6 +492,33 @@ final class AdminUsersScreenTest extends TestCase
 
     // ---- reset password reveal -----------------------------------------
 
+    public function testResetPasswordArmsAGateWithTheEntityEchoThenRevealsOnce(): void
+    {
+        // [review phlix-console-admin-016] a reset invalidates the user's live
+        // credentials — it no longer fires on the bare `p` keypress.
+        $transport = (new FakeTransport())
+            ->json(200, $this->usersPayload())  // init
+            ->json(200, ['message' => 'Password reset successfully', 'new_password' => 'Hunter2!xyz'])  // reset
+            ->json(200, $this->usersPayload()); // refetch
+        $screen = $this->loaded($transport);
+
+        // p arms the gate — no request yet.
+        [$armed, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
+        self::assertNull($cmd, 'arming a reset fires no command');
+        self::assertSame('reset-password', $armed->pendingAction()?->label);
+        self::assertSame(ConfirmGate::MODE_YESNO, $armed->pendingAction()?->mode);
+        self::assertSame(1, $transport->requestCount(), 'no reset request while merely armed');
+        self::assertStringContainsString("Reset the password for 'bob'?", $armed->view());
+
+        // y performs it.
+        [$busy, $performCmd] = $armed->update(new KeyMsg(KeyType::Char, 'y'));
+        self::assertTrue($busy->isBusy());
+        self::assertNull($busy->pendingAction(), 'performing clears the gate');
+        $done = $this->runCmd($performCmd);
+        self::assertInstanceOf(AdminUserActionDoneMsg::class, $done);
+        self::assertSame('Hunter2!xyz', $done->revealedPassword);
+    }
+
     public function testResetPasswordRevealsTheNewPasswordOnceOnTheStatusLine(): void
     {
         $transport = (new FakeTransport())
@@ -420,10 +527,10 @@ final class AdminUsersScreenTest extends TestCase
             ->json(200, $this->usersPayload()); // refetch
         $screen = $this->loaded($transport);
 
-        // p resets immediately (no confirm).
-        [$busy, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
+        // p arms, y performs [review phlix-console-admin-016].
+        [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
+        [$busy, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'y'));
         self::assertTrue($busy->isBusy());
-        self::assertNull($busy->pendingAction());
 
         $done = $this->runCmd($cmd);
         self::assertInstanceOf(AdminUserActionDoneMsg::class, $done);
@@ -462,7 +569,8 @@ final class AdminUsersScreenTest extends TestCase
             ->json(200, $reset)                  // reset #2
             ->json(200, $this->usersPayload());  // refetch #2
         $screen = $this->loaded($transport);
-        [$busy, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
+        [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
+        [$busy, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'y'));
         $done = $this->runCmd($cmd);
         [$revealed, $batch] = $busy->update($done);
         $this->collectCmd($batch); // drain refetch #1
@@ -478,7 +586,8 @@ final class AdminUsersScreenTest extends TestCase
 
         // An action letter behaves the same: it expires the reveal, it does not
         // arm a delete confirm on this keypress.
-        [$busy2, $cmd2] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
+        [$armed2] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
+        [$busy2, $cmd2] = $armed2->update(new KeyMsg(KeyType::Char, 'y'));
         $done2 = $this->runCmd($cmd2);
         [$revealed2, $batch2] = $busy2->update($done2);
         $this->collectCmd($batch2); // drain refetch #2
@@ -495,7 +604,8 @@ final class AdminUsersScreenTest extends TestCase
             ->json(200, ['message' => 'Password reset successfully', 'new_password' => 'Hunter2!xyz'])  // reset
             ->json(200, $this->usersPayload()); // refetch
         $screen = $this->loaded($transport);
-        [$busy, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
+        [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
+        [$busy, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'y'));
         $done = $this->runCmd($cmd);
         [$revealed, $batch] = $busy->update($done);
         $this->collectCmd($batch); // drain refetch
@@ -517,7 +627,8 @@ final class AdminUsersScreenTest extends TestCase
             ->json(200, ['message' => 'Password reset successfully']); // reset — NO new_password key
         $screen = $this->loaded($transport);
 
-        [$busy, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
+        [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
+        [$busy, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'y'));
         $failed = $this->runCmd($cmd);
 
         // [review phlix-console-admin-035] a payload with no secret is a
@@ -1340,7 +1451,7 @@ final class AdminUsersScreenTest extends TestCase
         $screen = $this->loaded($transport);
 
         [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'x'));
-        [$busy, $performCmd] = $armed->update(new KeyMsg(KeyType::Char, 'y'));
+        [$busy, $performCmd] = $this->typeWord($armed, 'delete');
         self::assertTrue($busy->isBusy());
         $done = $this->runCmd($performCmd);
         self::assertInstanceOf(AdminUserActionDoneMsg::class, $done);

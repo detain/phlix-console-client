@@ -49,8 +49,11 @@ use SugarCraft\Core\SubscriptionCapable;
  *  - Hub: `u` unenroll (only when paired — inline `y/n` confirm; removes the
  *    pairing).
  *  - Subdomain: `c` claim (when not claimed), `x` release (when claimed — `y/n`).
- *  - Relay: `e` enable, `d` disable, `p` ping (toasts the latency).
- *  - Port Forward: `e` enable, `d` disable, `c` candidates (a read-only sub-view
+ *  - Relay: `e` enable, `d` disable (inline `y/n` confirm — the severing rails
+ *    never fire on a reflex key [review phlix-console-admin-015]), `p` ping
+ *    (toasts the latency).
+ *  - Port Forward: `e` enable, `d` disable (inline `y/n` confirm), `c`
+ *    candidates (a read-only sub-view
  *    listing the discovered reachable hostname URLs · IP · Port).
  *
  * The Port Forward panel's `c` opens a read-only, PANEL-SCOPED candidates
@@ -412,8 +415,11 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
         if ($rune === 'e') {
             return [$this->working()->withAction(), $this->actionCmd(fn (): PromiseInterface => $this->admin->relayEnable())];
         }
+        // `d` severs the tunnel the operator is looking at — it arms the same
+        // y/n posture as unenroll/release instead of firing on the keypress
+        // [review phlix-console-admin-015].
         if ($rune === 'd') {
-            return [$this->working()->withAction(), $this->actionCmd(fn (): PromiseInterface => $this->admin->relayDisable())];
+            return [$this->armConfirm('relay-disable'), null];
         }
         if ($rune === 'p') {
             return [$this->working()->withAction(), $this->actionCmd(fn (): PromiseInterface => $this->admin->relayPing())];
@@ -429,7 +435,7 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
             return [$this->working()->withAction(), $this->actionCmd(fn (): PromiseInterface => $this->admin->portForwardEnable())];
         }
         if ($rune === 'd') {
-            return [$this->working()->withAction(), $this->actionCmd(fn (): PromiseInterface => $this->admin->portForwardDisable())];
+            return [$this->armConfirm('portforward-disable'), null];
         }
         // `c` opens the read-only candidates sub-view (panel-scoped: `c` only means
         // "claim" on the Subdomain panel, never here).
@@ -450,9 +456,15 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
      */
     private function fire(ConfirmGate $gate): array
     {
-        $mutation = $gate->label === 'unenroll'
-            ? fn (): PromiseInterface => $this->hub->hubUnenroll()
-            : fn (): PromiseInterface => $this->admin->subdomainRelease();
+        // Every armed label routes to its mutation; an unknown one fails loud
+        // rather than releasing the subdomain on someone else's confirm.
+        $mutation = match ($gate->label) {
+            'unenroll' => fn (): PromiseInterface => $this->hub->hubUnenroll(),
+            'release' => fn (): PromiseInterface => $this->admin->subdomainRelease(),
+            'relay-disable' => fn (): PromiseInterface => $this->admin->relayDisable(),
+            'portforward-disable' => fn (): PromiseInterface => $this->admin->portForwardDisable(),
+            default => throw new \LogicException("AdminRemoteAccessScreen: no mutation for gate label '{$gate->label}'"),
+        };
 
         return [$this->disarmAndWork()->withAction(), $this->actionCmd($mutation)];
     }
@@ -570,10 +582,17 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     /** Arm a y/n confirm for the given action. */
     private function armConfirm(string $action): self
     {
-        // Each arm names what stops [review phlix-console-admin-020].
-        $question = $action === 'unenroll'
-            ? Lang::t('admin.remote_access.confirm_unenroll')
-            : Lang::t('admin.remote_access.confirm_release');
+        // Each arm names what stops [review phlix-console-admin-020]; the two
+        // tunnel-severing rails joined the confirmed family
+        // [review phlix-console-admin-015]. An unknown verb fails loud at arm
+        // time.
+        $question = match ($action) {
+            'unenroll' => Lang::t('admin.remote_access.confirm_unenroll'),
+            'release' => Lang::t('admin.remote_access.confirm_release'),
+            'relay-disable' => Lang::t('admin.remote_access.confirm_relay_disable'),
+            'portforward-disable' => Lang::t('admin.remote_access.confirm_portforward_disable'),
+            default => throw new \LogicException("AdminRemoteAccessScreen: no prompt for action '{$action}'"),
+        };
 
         $next = clone $this;
         $next->pending = ConfirmGate::yesNo($action, $question, $action, cancelOnStray: true);

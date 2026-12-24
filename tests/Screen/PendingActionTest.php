@@ -60,10 +60,14 @@ final class PendingActionTest extends TestCase
     {
         // Each arm names verb + object + consequence [review phlix-console-admin-020];
         // these rows were PendingAction's prompt table before the VO retired.
+        // [review phlix-console-admin-036] delete and set-admin climb to the
+        // typed tier — their prompts carry the fixed-word instruction instead
+        // of the (y/n) suffix (ANSI-stripped per the CU-030 quoting law),
+        // while reject/disable/reset-password keep the lighter y/n gate.
         [$gate] = $this->usersArm('delete');
         self::assertSame(
-            "Delete user 'bob'? All its data is deleted and every device is signed out. (y/n)",
-            $gate?->prompt()
+            "Delete user 'bob'? All its data is deleted and every device is signed out. Type 'delete' to confirm: ",
+            Ansi::strip($gate?->prompt() ?? '')
         );
 
         [$gate] = $this->usersArm('reject');
@@ -78,16 +82,22 @@ final class PendingActionTest extends TestCase
             $gate?->prompt()
         );
 
+        [$gate] = $this->usersArm('reset-password');
+        self::assertSame(
+            "Reset the password for 'bob'? Their current password stops working and every device is signed out. (y/n)",
+            $gate?->prompt()
+        );
+
         [$gate] = $this->usersArm('set-admin');
         self::assertSame(
-            "Make 'bob' an admin? They gain full control of every admin screen. (y/n)",
-            $gate?->prompt()
+            "Make 'bob' an admin? They gain full control of every admin screen. Type 'admin' to confirm: ",
+            Ansi::strip($gate?->prompt() ?? '')
         );
 
         [$gate] = $this->usersArm('set-admin', true);
         self::assertSame(
-            "Remove admin from 'bob'? They lose access to every admin screen. (y/n)",
-            $gate?->prompt()
+            "Remove admin from 'bob'? They lose access to every admin screen. Type 'admin' to confirm: ",
+            Ansi::strip($gate?->prompt() ?? '')
         );
     }
 

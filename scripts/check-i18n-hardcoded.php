@@ -348,6 +348,8 @@ $ratchetKeeps = [
         'e  enable      d  disable      p  ping' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
         'e  enable      d  disable      c  candidates' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
         'AdminRemoteAccessScreen: a y/n gate never types' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
+        'AdminRemoteAccessScreen: no mutation for gate label \'' => 'internal invariant message (LogicException throw arm, interpolated) — developer-facing, carried as its literal head fragment',
+        'AdminRemoteAccessScreen: no prompt for action \'' => 'internal invariant message (LogicException throw arm, interpolated) — developer-facing, carried as its literal head fragment',
     ],
     'AdminServerRestartScreen.php' => [
         'r  restart server      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
@@ -375,7 +377,6 @@ $ratchetKeeps = [
     'AdminUsersScreen.php' => [
         'c  create      E  edit      P  profiles      f  filter      a  approve      d  disable      x  delete      j  reject      m  admin      p  reset-pw      r  refresh      Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
         'Tab/↑↓  field      ↵  save      Esc  cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
-        'AdminUsersScreen: a y/n gate never types' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
         'AdminUsersScreen: a confirm gate must carry an AdminUser payload.' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
         'AdminUsersScreen: no prompt for action \'' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
     ],

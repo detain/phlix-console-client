@@ -315,15 +315,42 @@ final class AdminRemoteAccessScreenTest extends TestCase
         self::assertTrue($after->status()->relay->connected);
     }
 
-    public function testRelayDisablePostsTheRightPath(): void
+    public function testRelayDisableArmsAGateThenPerformsOnY(): void
     {
-        $screen = $this->loadedActiveOn(self::PANEL_RELAY);
+        // [review phlix-console-admin-015] `d` severs the tunnel the operator
+        // is looking at — it arms the same y/n posture as unenroll/release
+        // instead of firing on the keypress.
+        $transport = $this->statusTransport($this->activePayloads());
+        $screen = $this->loadedActiveOnTransport($transport, self::PANEL_RELAY);
 
-        [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'd'));
+        [$armed, $armCmd] = $screen->update(new KeyMsg(KeyType::Char, 'd'));
+        self::assertNull($armCmd, 'arming fires no command');
+        self::assertSame('relay-disable', $armed->pendingConfirm());
+        self::assertStringContainsString('Disable the relay tunnel?', $armed->view(), 'the arm names what stops');
+        self::assertStringContainsString('(y/n)', $armed->view());
+        self::assertSame(4, $transport->requestCount(), 'no disable request while merely armed');
+
+        [, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'y'));
         $done = $this->runCmd($cmd);
 
         self::assertInstanceOf(AdminRemoteActionDoneMsg::class, $done);
         self::assertSame('Relay disabled', $done->message);
+        self::assertStringContainsString('/api/v1/admin/remote/relay/disable', $transport->requestAt(4)['url']);
+    }
+
+    public function testRelayDisableConfirmCancelsOnStrayKey(): void
+    {
+        // The remote-access gate family carries cancelOnStray: a key that is
+        // neither y nor n/Esc disarms rather than lingering — and never fires.
+        $transport = $this->statusTransport($this->activePayloads());
+        $screen = $this->loadedActiveOnTransport($transport, self::PANEL_RELAY);
+
+        [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'd'));
+        [$cancelled, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'z'));
+
+        self::assertNull($cancelled->pendingConfirm(), 'a stray key disarms the gate');
+        self::assertNull($cmd, 'and issues no request');
+        self::assertSame(4, $transport->requestCount());
     }
 
     public function testRelayPingToastsTheLatency(): void
@@ -376,15 +403,36 @@ final class AdminRemoteAccessScreenTest extends TestCase
         self::assertStringContainsString('/api/v1/admin/remote/portforward/enable', $transport->requestAt(4)['url']);
     }
 
-    public function testPortForwardDisablePostsTheRightPath(): void
+    public function testPortForwardDisableArmsAGateThenPerformsOnY(): void
     {
-        $screen = $this->loadedActiveOn(self::PANEL_PORTFORWARD);
+        // [review phlix-console-admin-015] the port-forward severing rail joins
+        // the confirmed family; `y` performs, and the right path posts.
+        $transport = $this->statusTransport($this->activePayloads());
+        $screen = $this->loadedActiveOnTransport($transport, self::PANEL_PORTFORWARD);
 
-        [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'd'));
+        [$armed, $armCmd] = $screen->update(new KeyMsg(KeyType::Char, 'd'));
+        self::assertNull($armCmd, 'arming fires no command');
+        self::assertSame('portforward-disable', $armed->pendingConfirm());
+        self::assertSame(4, $transport->requestCount(), 'no disable request while merely armed');
+
+        [, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'y'));
         $done = $this->runCmd($cmd);
 
         self::assertInstanceOf(AdminRemoteActionDoneMsg::class, $done);
         self::assertSame('Port forwarding disabled', $done->message);
+        self::assertStringContainsString('/api/v1/admin/remote/portforward/disable', $transport->requestAt(4)['url']);
+    }
+
+    public function testPortForwardDisableConfirmCancelsOnN(): void
+    {
+        $screen = $this->loadedActiveOn(self::PANEL_PORTFORWARD);
+
+        [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'd'));
+        self::assertSame('portforward-disable', $armed->pendingConfirm());
+
+        [$cancelled, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'n'));
+        self::assertNull($cancelled->pendingConfirm());
+        self::assertNull($cmd, 'cancelling fires no request');
     }
 
     public function testPortForwardUnknownKeyIsANoOp(): void
@@ -619,7 +667,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
         // The candidates `c` runs through the action path, which is gated on `busy`.
         $screen = $this->loadedActiveOn(self::PANEL_PORTFORWARD);
 
-        [$busy] = $screen->update(new KeyMsg(KeyType::Char, 'd'));
+        [$busy] = $screen->update(new KeyMsg(KeyType::Char, 'e'));
         self::assertTrue($busy->isBusy());
 
         [$same, $cmd] = $busy->update(new KeyMsg(KeyType::Char, 'c'));
@@ -1529,7 +1577,9 @@ final class AdminRemoteAccessScreenTest extends TestCase
             [$screen] = $screen->update(new KeyMsg(KeyType::Down));
         }
 
-        [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'd'));
+        // The severing rail now arms; `y` fires it and the 401 surfaces.
+        [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'd'));
+        [, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'y'));
         $msg = $this->runCmd($cmd);
 
         self::assertInstanceOf(SessionExpiredMsg::class, $msg);
@@ -1558,11 +1608,12 @@ final class AdminRemoteAccessScreenTest extends TestCase
     {
         $screen = $this->loadedActiveOn(self::PANEL_RELAY);
 
-        [$busy] = $screen->update(new KeyMsg(KeyType::Char, 'd'));
+        // `e` fires immediately (enabling is not severing); `d` arms a gate.
+        [$busy] = $screen->update(new KeyMsg(KeyType::Char, 'e'));
         self::assertTrue($busy->isBusy());
 
         // A second key while busy is a no-op.
-        [$same, $cmd] = $busy->update(new KeyMsg(KeyType::Char, 'd'));
+        [$same, $cmd] = $busy->update(new KeyMsg(KeyType::Char, 'e'));
         self::assertSame($busy, $same);
         self::assertNull($cmd);
     }
@@ -1582,7 +1633,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
         $transport->json(200, ['success' => true]);
         $screen = $this->loadedActiveOnTransport($transport, self::PANEL_RELAY);
 
-        [$busy] = $screen->update(new KeyMsg(KeyType::Char, 'd'));
+        [$busy] = $screen->update(new KeyMsg(KeyType::Char, 'e'));
 
         self::assertTrue($busy->isBusy());
         self::assertStringContainsString('Working…', $busy->view());
@@ -1645,7 +1696,8 @@ final class AdminRemoteAccessScreenTest extends TestCase
         }
         $screen = $this->loadedActiveOnTransport($transport, self::PANEL_RELAY);
 
-        [$busy] = $screen->update(new KeyMsg(KeyType::Char, 'd'));
+        // `e` fires immediately and is in flight; `d` would merely arm a gate.
+        [$busy] = $screen->update(new KeyMsg(KeyType::Char, 'e'));
         self::assertTrue($busy->isBusy());
 
         // `r` refreshes even while busy (a harmless re-fetch).
