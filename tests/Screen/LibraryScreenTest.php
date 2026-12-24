@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Tests\Screen;
 
 use Phlix\Console\Api\ApiClient;
+use Phlix\Console\I18n\Lang;
 use Phlix\Console\Media\PosterLoader;
 use Phlix\Console\Store\FacetsStore;
 use Phlix\Console\Msg\FacetsLoadedMsg;
@@ -20,6 +21,7 @@ use Phlix\Console\Msg\ShufflePlayDoneMsg;
 use Phlix\Console\Msg\ShufflePlayMode;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Store\MediaRange;
+use Phlix\Console\Screen\GridSweep;
 use Phlix\Console\Screen\LibraryScreen;
 use Phlix\Console\Store\MediaStore;
 use Phlix\Console\Tests\Api\FakeTransport;
@@ -598,6 +600,60 @@ final class LibraryScreenTest extends TestCase
         // ... and the populated grid is left intact.
         self::assertNull($next->error());
         self::assertStringContainsString('200 items', $next->view());
+    }
+
+    // [review console__screens-042] the failure leg was the untagged one: its
+    // producer named nothing and the handler checked nothing, so a late arrival
+    // cleared the first-load wait for whatever page happened to be on screen.
+    // The legs now mirror the success path — generation AND window.
+
+    public function testAFailedFetchNamesItsGenerationAndWindow(): void
+    {
+        $transport = (new FakeTransport())->fail(new \RuntimeException('wire down'));
+        $screen = $this->screenWith($transport);
+
+        $msg = $this->runBatch($screen->init())[0];
+        self::assertInstanceOf(LibraryFailedMsg::class, $msg, 'a rejection surfaces as a failure msg');
+        self::assertSame(0, $msg->generation, 'failures carry the query generation');
+        self::assertSame([0, GridSweep::windowEnd($screen->grid())], $msg->window, 'failures name the window they belong to');
+    }
+
+    public function testALateFailureForAnotherWindowNeverEndsTheFirstLoadWait(): void
+    {
+        // The opening fetch is in flight on a failing wire, so its real arrival
+        // names generation 0 and the screen's own first window.
+        $transport = (new FakeTransport())
+            ->fail(new \RuntimeException('wire down'))
+            ->json(200, $this->letterIndexResponse());
+        $screen = $this->screenWith($transport);
+        $current = $this->runBatch($screen->init())[0];
+        self::assertInstanceOf(LibraryFailedMsg::class, $current);
+
+        // A late arrival for a page the user has moved past answers the same
+        // query under a foreign window [review console__screens-042]: it may
+        // neither blank the loading page nor drop its spinner.
+        [$stayed, $cmd] = $screen->update(new LibraryFailedMsg($current->reason, $current->generation, [900, 999]));
+
+        self::assertNull($cmd, 'the stale failure dispatches nothing');
+        self::assertNull($stayed->error(), 'a failure for a window nobody waits on paints no error frame');
+        self::assertTrue($stayed->isLoading(), 'and it never ends the wait for the window in flight');
+        self::assertStringContainsString(Lang::t('detail.loading'), $stayed->view(), 'the page keeps its loading body');
+
+        // The window actually in flight may still fail, and says so: the guard
+        // is a stamp check, not a mute.
+        [$errored] = $screen->update($current);
+        self::assertSame($current->reason, $errored->error());
+        self::assertFalse($errored->isLoading(), 'the current window\'s failure ends the wait');
+    }
+
+    public function testAFailureTaggedToASupersededGenerationNeverToastsOverTheGrid(): void
+    {
+        $loaded = $this->loadedScreen(200);
+
+        [$next, $cmd] = $loaded->update(new LibraryFailedMsg('an old query gave up', 7, [0, GridSweep::windowEnd($loaded->grid())]));
+
+        self::assertNull($cmd, 'a failure from a replaced query cannot toast');
+        self::assertStringContainsString('200 items', $next->view(), 'and it cannot touch the populated grid');
     }
 
     // [review console__enduser CONSOLIDATED M18] the error frame must be

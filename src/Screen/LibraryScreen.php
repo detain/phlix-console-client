@@ -154,6 +154,21 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
             return [$this->onPoster($msg->index, $msg->marker, $msg->imageId, $msg->digest), null];
         }
         if ($msg instanceof LibraryFailedMsg) {
+            // A failure tagged to a superseded query must never paint over the
+            // current one; untagged producers (null generation) are always
+            // treated as current [phlix-console-screens-025].
+            if (!$this->sweep->isCurrent($msg->generation)) {
+                return [$this, null];
+            }
+            // And only a failure naming the window this screen is actually
+            // waiting on may end the first-load wait: a late arrival from a
+            // window the user has paged past would otherwise blank the current
+            // page or drop its spinner [review console__screens-042]. An
+            // untagged producer (null window) keeps its old trust.
+            if (!$this->loaded && $msg->window !== null && $msg->window !== $this->sweep->requestedRange()) {
+                return [$this, null];
+            }
+
             // A failure that blocked the first load replaces the screen body; a
             // transient scroll-time error keeps the populated grid and surfaces a
             // toast (it was previously swallowed in silence).
@@ -591,7 +606,11 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
 
         return Cmd::promise(fn () => $this->media->ensureRange($this->query, $start, $end)->then(
             static fn (MediaRange $range): Msg => new MediaRangeLoadedMsg($range, $generation),
-            static fn (\Throwable $e): Msg => self::expiredOr($e, new LibraryFailedMsg(Lang::t('errors.load_failed_library'))),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new LibraryFailedMsg(
+                Lang::t('errors.load_failed_library'),
+                $generation,
+                [$start, $end],
+            )),
         ));
     }
 
