@@ -286,7 +286,12 @@ final class CollectionsClaimsDocsTest extends TestCase
         $app = self::readRepoFile('src/App.php');
         self::assertSame(
             1,
-            preg_match('/new StatsScreen\(new AdminMetricsClient/', $app),
+            // S-cadmin-032 (console-admin-042): the Stats rail moved behind
+            // AdminClientFactory::metrics() — the one seam that configures the
+            // per-request deadline — so the row's admin-API route now reads
+            // through the factory mint. The StatsScreen still rides
+            // AdminMetricsClient; the guard follows the construction seam.
+            preg_match('/new StatsScreen\(AdminClientFactory::metrics/', $app),
             'The Stats row names the admin-API route; App.php no longer builds StatsScreen over AdminClient.'
         );
         self::assertSame(

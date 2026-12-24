@@ -48,6 +48,7 @@ use Phlix\Shared\Http\Envelope;
 use Psr\Http\Message\ResponseInterface;
 use React\Promise\Deferred;
 use React\Promise\PromiseInterface;
+use React\Promise\Timer\TimeoutException;
 use SugarCraft\Async\AsyncCache;
 use SugarCraft\Core\Util\Sanitize;
 
@@ -116,12 +117,28 @@ final class ApiClient
      */
     private ?bool $hubConnection = null;
 
+    /**
+     * Per-request deadline default in seconds, or null for none: the whole
+     * ladder of one {@see send()} — first leg, 401 refresh and the retried
+     * leg — must settle inside this budget, or the promise rejects with a
+     * typed {@see NetworkError} [finding console-admin-042]. A stalled admin
+     * request used to have no client-side bound at all: only the loop-level
+     * watchdog ended a stalled spinner. Set at construction or through
+     * {@see setDeadline()}; {@see AdminClientFactory} carries the default
+     * every admin (and hub) client is built with.
+     */
+    private ?float $deadlineSeconds;
+
     public function __construct(
         private string $baseUrl,
         ?Transport $transport = null,
+        ?float $deadlineSeconds = null,
     ) {
         $this->transport = $transport ?? new BrowserTransport();
         $this->refreshes = AsyncCache::new(1.0, false);
+        $this->deadlineSeconds = $deadlineSeconds !== null && $deadlineSeconds > 0.0
+            ? $deadlineSeconds
+            : null;
     }
 
     /** Point the client at a (different) server — set once the URL is known. */
@@ -142,6 +159,35 @@ final class ApiClient
     public function baseUrl(): string
     {
         return $this->baseUrl;
+    }
+
+    /**
+     * The configured per-request deadline default in seconds; null when the
+     * client places no client-side bound on its requests.
+     */
+    public function deadline(): ?float
+    {
+        return $this->deadlineSeconds;
+    }
+
+    /**
+     * Set the per-request deadline default — the configurability seam
+     * [finding console-admin-042]. The deadline is a property of the client,
+     * not of each call site, so the admin surfaces inherit it from the one
+     * factory ({@see \Phlix\Console\Api\Admin\AdminClientFactory}) and a
+     * caller that needs a different budget (or none: pass null) re-configures
+     * the client instead of threading a timeout through every rail.
+     *
+     * This mutates the one live client rather than returning a copy on
+     * purpose: a second ApiClient instance would carry its own token slot,
+     * and a 401 refresh landing on one copy would leave the other dialling
+     * with a stale (possibly already-rotated) bearer — the estate's refresh
+     * coalescing ([S-api-17] ledger, generation guards) is built around the
+     * single shared instance the App holds.
+     */
+    public function setDeadline(?float $seconds): void
+    {
+        $this->deadlineSeconds = $seconds !== null && $seconds > 0.0 ? $seconds : null;
     }
 
     public function setToken(?TokenBundle $token): void
@@ -1713,13 +1759,46 @@ final class ApiClient
      * the decoded JSON body. Admin clients ({@see \Phlix\Console\Api\Admin\AdminClient})
      * call this rather than reaching into the private {@see authed()} internal.
      *
+     * When the client carries a per-request deadline (constructor argument or
+     * {@see setDeadline()} — the admin surfaces get one from
+     * {@see \Phlix\Console\Api\Admin\AdminClientFactory}) the WHOLE ladder is
+     * bounded by it: first leg, the 401 refresh and the retried leg together
+     * must settle inside the budget, or the promise rejects with a typed
+     * {@see NetworkError} [finding console-admin-042]. The budget sits on the
+     * ladder, not on one leg, because the refresh-and-retry path can double
+     * the wall time of a request and the transport's own per-hop header
+     * timeout bounds neither the retry nor the refresh round-trip. Expiry
+     * cancels the in-flight ladder where the chain supports it, so a stalled
+     * socket is torn down rather than left to drain; a leg that settles after
+     * the deadline already rejected stays inert — no screen handler runs for
+     * it, and no token is applied from it (the generation guards in
+     * retryOnAuthError/refresh() still apply).
+     *
      * @param array<string,scalar|list<string>> $query
      * @param array<string,mixed>|null          $body
      * @return PromiseInterface<array<array-key,mixed>>
      */
     public function send(string $method, string $path, array $query = [], ?array $body = null): PromiseInterface
     {
-        return $this->authed($method, $path, $query, $body);
+        $ladder = $this->authed($method, $path, $query, $body);
+        if ($this->deadlineSeconds === null) {
+            return $ladder;
+        }
+
+        return \React\Promise\Timer\timeout($ladder, $this->deadlineSeconds)
+            ->otherwise(static function (\Throwable $error): never {
+                if ($error instanceof TimeoutException) {
+                    // Typed timeout, not a raw timer error: the screens' error
+                    // arms classify through the ApiError family, and the
+                    // NetworkError docblock already owns the timeout case —
+                    // ExceptionSentences renders the curated network sentence
+                    // and logs the timer detail instead of leaking it as an
+                    // "unexpected error".
+                    throw new NetworkError(ExceptionSentences::network(), 0, null, $error);
+                }
+
+                throw $error;
+            });
     }
 
     // ---- internals -----------------------------------------------------

@@ -417,6 +417,7 @@ final class ScreenGuideDocsTest extends TestCase
     {
         self::assertSame(
             [
+                'PHLIX_ADMIN_DEADLINE_SECONDS',
                 'PHLIX_DOWNLOAD_DIR',
                 'PHLIX_HUB_SERVER_ID',
                 'PHLIX_HUB_TOKEN',

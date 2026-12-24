@@ -33,8 +33,10 @@ use React\Promise\PromiseInterface;
  * {@see AdminUserProfilesClient}) use the admin group.
  *
  * The App holds NO AdminClient field — it is built locally in the App's
- * admin-section handler from the shared {@see ApiClient} (mirroring the
- * BooksStore-built-locally pattern), so admin code needs no constructor wiring.
+ * admin-section handler through {@see AdminClientFactory} (the one seam that
+ * configures the per-request deadline default [finding console-admin-042])
+ * from the shared {@see ApiClient} (mirroring the BooksStore-built-locally
+ * pattern), so admin code needs no constructor wiring.
  *
  * S-admin-21 PART 2 (split, continued): the dashboard/logs, server-settings,
  * plugins (+catalog/update) and live-tv rails moved to

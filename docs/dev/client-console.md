@@ -668,7 +668,12 @@ scheme, overriding the https/http inference — the escape hatch for a
 plaintext-only :8097 worker; it takes precedence over the `syncplay_ws_scheme`
 config knob (`SyncPlayService`, S-playback-11). `PHLIX_TLS_CA_BUNDLE` pins a CA
 bundle file for TLS verification (`BrowserTransport::ENV_TLS_CA_BUNDLE`; the env
-value beats the constructor parameter — the explicit-TLS-pin leg of f66d58d). To see
+value beats the constructor parameter — the explicit-TLS-pin leg of f66d58d).
+`PHLIX_ADMIN_DEADLINE_SECONDS` sets the per-request deadline (seconds) the admin
+rails are built with (`AdminClientFactory::ENV_DEADLINE_SECONDS`, default 30 —
+finding console-admin-042; a stalled admin request now rejects with a typed
+timeout before the loop watchdog ends the spinner, and `0` removes the
+client-side bound). To see
 API traffic, log temporarily in `BrowserTransport.php`.
 
 ## Backlog

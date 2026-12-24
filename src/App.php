@@ -9,24 +9,8 @@ declare(strict_types=1);
 
 namespace Phlix\Console;
 
-use Phlix\Console\Api\Admin\AdminAuthProvidersClient;
-use Phlix\Console\Api\Admin\AdminBackupsClient;
 use Phlix\Console\Api\Admin\AdminClient;
-use Phlix\Console\Api\Admin\AdminDashboardClient;
-use Phlix\Console\Api\Admin\AdminDlnaClient;
-use Phlix\Console\Api\Admin\AdminHubClient;
-use Phlix\Console\Api\Admin\AdminLibrariesClient;
-use Phlix\Console\Api\Admin\AdminLiveTvClient;
-use Phlix\Console\Api\Admin\AdminParentalClient;
-use Phlix\Console\Api\Admin\AdminPluginsClient;
-use Phlix\Console\Api\Admin\AdminRemoteAccessClient;
-use Phlix\Console\Api\Admin\AdminServerSettingsClient;
-use Phlix\Console\Api\Admin\AdminTranscodingClient;
-use Phlix\Console\Api\Admin\AdminUserProfilesClient;
-use Phlix\Console\Api\Admin\AdminUsersClient;
-use Phlix\Console\Api\Admin\AdminMetricsClient;
-use Phlix\Console\Api\Admin\AdminWatchHistoryClient;
-use Phlix\Console\Api\Admin\AdminWebhooksClient;
+use Phlix\Console\Api\Admin\AdminClientFactory;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\AuthResult;
 use Phlix\Console\Api\ServerAuthority;
@@ -2482,7 +2466,7 @@ final class App implements Model
             return [$this, Cmd::send(ShowToastMsg::warning(Lang::t('stats.admin_required')))];
         }
 
-        $screen = new StatsScreen(new AdminMetricsClient($this->api), $this->cols, $this->rows);
+        $screen = new StatsScreen(AdminClientFactory::metrics($this->api), $this->cols, $this->rows);
 
         return [$this->push(Route::Stats, $screen), $screen->init()];
     }
@@ -2969,7 +2953,8 @@ final class App implements Model
 
     /**
      * Open one admin section (from the menu). Each wired section pushes its screen
-     * with an {@see AdminClient} (or, post S-admin-21 split, a per-domain sub-client) built LOCALLY from the shared {@see ApiClient} (the
+     * with an {@see AdminClient} (or, post S-admin-21 split, a per-domain sub-client)
+     * minted by {@see AdminClientFactory} from the shared {@see ApiClient} (the
      * App holds no AdminClient field — the paged stores moved to App fields
      * [phlix-console-api-006]; the admin client is a write-side proxy with no
      * cache to share, so it stays built per-open). The menu only emits wired
@@ -2992,27 +2977,29 @@ final class App implements Model
         // One named lookup in place of twenty sequential arms [finding console-shell-032].
         // The aggregate client still serves the un-split domains and is built once per
         // open; the S-admin-21 sub-clients are built per-arm from the same ApiClient.
-        $client = new AdminClient($this->api);
+        // [finding console-admin-042] Every arm goes through AdminClientFactory so the
+        // per-request deadline default is configured at the one construction seam.
+        $client = AdminClientFactory::client($this->api);
 
         $screen = match ($section) {
-            Route::AdminDashboard => new AdminDashboardScreen(new AdminDashboardClient($this->api), $this->cols, $this->rows),
-            Route::AdminUsers => new AdminUsersScreen(new AdminUsersClient($this->api), $this->cols, $this->rows),
-            Route::AdminPlugins => new AdminPluginsScreen(new AdminPluginsClient($this->api), $this->cols, $this->rows),
-            Route::AdminPluginUpdate => new AdminPluginUpdateScreen(new AdminPluginsClient($this->api)),
-            Route::AdminLogs => new AdminLogsScreen(new AdminDashboardClient($this->api), $this->cols, $this->rows),
-            Route::AdminBackup => new AdminBackupScreen(new AdminBackupsClient($this->api), $this->cols, $this->rows),
-            Route::AdminSettings => new AdminSettingsScreen(new AdminServerSettingsClient($this->api), $this->cols, $this->rows),
-            Route::AdminTranscoding => new AdminTranscodingScreen(new AdminTranscodingClient($this->api), $this->cols, $this->rows),
-            Route::AdminLibraries => new AdminLibrariesScreen(new AdminLibrariesClient($this->api), $this->libraries, $this->media, $this->cols, $this->rows),
-            Route::AdminDlna => new AdminDlnaScreen(new AdminDlnaClient($this->api), $this->cols, $this->rows),
-            Route::AdminRemote => new AdminRemoteAccessScreen(new AdminRemoteAccessClient($this->api), new AdminHubClient($this->api), $this->cols, $this->rows),
-            Route::AdminLiveTv => new AdminLiveTvScreen(new AdminLiveTvClient($this->api), $this->cols, $this->rows),
-            Route::AdminParentalControls => new ParentalControlsScreen(new AdminParentalClient($this->api), '0', '', $this->cols, $this->rows),
-            Route::AdminMetrics => new AdminMetricsScreen(new AdminMetricsClient($this->api), $this->cols, $this->rows),
-            Route::AdminWatchHistory => new AdminWatchHistoryScreen(new AdminWatchHistoryClient($this->api), $this->cols, $this->rows),
-            Route::AdminWebhooks => new AdminWebhooksScreen(new AdminWebhooksClient($this->api), $this->cols, $this->rows),
-            Route::AdminDuplicates => new AdminDuplicatesScreen(new AdminLibrariesClient($this->api), '', $this->cols, $this->rows),
-            Route::AdminAuthProviders => new AdminAuthProvidersScreen(new AdminAuthProvidersClient($this->api), $this->cols, $this->rows),
+            Route::AdminDashboard => new AdminDashboardScreen(AdminClientFactory::dashboard($this->api), $this->cols, $this->rows),
+            Route::AdminUsers => new AdminUsersScreen(AdminClientFactory::users($this->api), $this->cols, $this->rows),
+            Route::AdminPlugins => new AdminPluginsScreen(AdminClientFactory::plugins($this->api), $this->cols, $this->rows),
+            Route::AdminPluginUpdate => new AdminPluginUpdateScreen(AdminClientFactory::plugins($this->api)),
+            Route::AdminLogs => new AdminLogsScreen(AdminClientFactory::dashboard($this->api), $this->cols, $this->rows),
+            Route::AdminBackup => new AdminBackupScreen(AdminClientFactory::backups($this->api), $this->cols, $this->rows),
+            Route::AdminSettings => new AdminSettingsScreen(AdminClientFactory::serverSettings($this->api), $this->cols, $this->rows),
+            Route::AdminTranscoding => new AdminTranscodingScreen(AdminClientFactory::transcoding($this->api), $this->cols, $this->rows),
+            Route::AdminLibraries => new AdminLibrariesScreen(AdminClientFactory::libraries($this->api), $this->libraries, $this->media, $this->cols, $this->rows),
+            Route::AdminDlna => new AdminDlnaScreen(AdminClientFactory::dlna($this->api), $this->cols, $this->rows),
+            Route::AdminRemote => new AdminRemoteAccessScreen(AdminClientFactory::remoteAccess($this->api), AdminClientFactory::hub($this->api), $this->cols, $this->rows),
+            Route::AdminLiveTv => new AdminLiveTvScreen(AdminClientFactory::liveTv($this->api), $this->cols, $this->rows),
+            Route::AdminParentalControls => new ParentalControlsScreen(AdminClientFactory::parental($this->api), '0', '', $this->cols, $this->rows),
+            Route::AdminMetrics => new AdminMetricsScreen(AdminClientFactory::metrics($this->api), $this->cols, $this->rows),
+            Route::AdminWatchHistory => new AdminWatchHistoryScreen(AdminClientFactory::watchHistory($this->api), $this->cols, $this->rows),
+            Route::AdminWebhooks => new AdminWebhooksScreen(AdminClientFactory::webhooks($this->api), $this->cols, $this->rows),
+            Route::AdminDuplicates => new AdminDuplicatesScreen(AdminClientFactory::libraries($this->api), '', $this->cols, $this->rows),
+            Route::AdminAuthProviders => new AdminAuthProvidersScreen(AdminClientFactory::authProviders($this->api), $this->cols, $this->rows),
             Route::AdminServerRestart => new AdminServerRestartScreen($client, $this->cols, $this->rows),
             Route::AdminFilesystem => new AdminFilesystemScreen($client, $this->cols, $this->rows),
             default => throw new \RuntimeException(sprintf('No admin screen is wired for section %s.', $section->name)),
@@ -3039,7 +3026,7 @@ final class App implements Model
             return [$this, Cmd::send(ShowToastMsg::warning(Lang::t('admin.gate_refusal')))];
         }
 
-        $screen = new AdminPluginDetailScreen(new AdminPluginsClient($this->api), $name, $this->cols, $this->rows);
+        $screen = new AdminPluginDetailScreen(AdminClientFactory::plugins($this->api), $name, $this->cols, $this->rows);
 
         return [$this->push(Route::AdminPluginDetail, $screen), $screen->init()];
     }
@@ -3062,7 +3049,7 @@ final class App implements Model
             return [$this, Cmd::send(ShowToastMsg::warning(Lang::t('admin.gate_refusal')))];
         }
 
-        $screen = new AdminUserProfilesScreen(new AdminUserProfilesClient($this->api), $userId, $userLabel, $this->cols, $this->rows);
+        $screen = new AdminUserProfilesScreen(AdminClientFactory::userProfiles($this->api), $userId, $userLabel, $this->cols, $this->rows);
 
         return [$this->push(Route::AdminUserProfiles, $screen), $screen->init()];
     }
@@ -3084,7 +3071,7 @@ final class App implements Model
             return [$this, Cmd::send(ShowToastMsg::warning(Lang::t('admin.gate_refusal')))];
         }
 
-        $screen = new ParentalControlsScreen(new AdminParentalClient($this->api), $profileId, $profileName, $this->cols, $this->rows);
+        $screen = new ParentalControlsScreen(AdminClientFactory::parental($this->api), $profileId, $profileName, $this->cols, $this->rows);
 
         return [$this->push(Route::AdminParentalControls, $screen), $screen->init()];
     }
@@ -3107,7 +3094,7 @@ final class App implements Model
             return [$this, Cmd::send(ShowToastMsg::warning(Lang::t('admin.gate_refusal')))];
         }
 
-        $screen = new AdminPluginCatalogScreen(new AdminPluginsClient($this->api), $this->cols, $this->rows);
+        $screen = new AdminPluginCatalogScreen(AdminClientFactory::plugins($this->api), $this->cols, $this->rows);
 
         return [$this->push(Route::AdminPluginCatalog, $screen), $screen->init()];
     }
