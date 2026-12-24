@@ -1114,7 +1114,7 @@ return [
     'cast.unnamed' => '(sem nome)',
     'cast.state_playing' => 'Reproduzindo',
     'cast.state_paused' => 'Pausado',
-    'cast.state_buffering' => 'Armazenando',
+    'cast.state_buffering' => 'Armazenando em buffer',
     'cast.state_idle' => 'Ocioso',
     'cast.state_unknown' => 'Desconhecido',
     'cast.hint_space_pause' => 'Espaço  pausar',
