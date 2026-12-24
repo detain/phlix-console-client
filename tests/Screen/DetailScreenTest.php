@@ -44,6 +44,7 @@ use Phlix\Console\Msg\SimilarFailedMsg;
 use Phlix\Console\Msg\SimilarLoadedMsg;
 use Phlix\Console\Msg\WatchedToggledMsg;
 use Phlix\Console\Screen\DetailScreen;
+use Phlix\Console\Screen\Shimmering;
 use Phlix\Console\Store\FavoritesStore;
 use Phlix\Console\Store\MediaRange;
 use Phlix\Console\Store\MediaStore;
@@ -59,6 +60,7 @@ use React\Promise\PromiseInterface;
 use React\Socket\SocketServer;
 use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Core\BatchMsg;
+use SugarCraft\Core\Util\Ansi;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
@@ -229,6 +231,19 @@ final class DetailScreenTest extends TestCase
         $view = $screen->view();
         self::assertStringContainsString('Loading', $view);
         self::assertStringContainsString('The Matrix', $view, 'the seed name fills the header during load');
+
+        // [S-screens-035] the loading body is the shimmer skeleton, not the
+        // old bare-text line: the same Skeleton::bars idiom BookDetail and
+        // AudiobookDetail render, and the App can drive its phase.
+        self::assertInstanceOf(Shimmering::class, $screen, 'the App hands it a shimmer phase');
+        self::assertTrue($screen->isLoading(), 'a detail screen with no item yet reports loading');
+        self::assertMatchesRegularExpression('/[░▒▓]{8,}/u', Ansi::strip($view), 'the loading body carries the skeleton bars');
+
+        // A driven phase sweeps the band: the frame changes while the glyph
+        // rows (and the text legs) stay put.
+        $swept = Ansi::strip($screen->withShimmerPhase(31)->view());
+        self::assertNotSame(Ansi::strip($view), $swept, 'a later phase renders a different band position');
+        self::assertStringContainsString('Loading', $swept);
     }
 
     public function testEscapeNavigatesBack(): void

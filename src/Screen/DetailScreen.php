@@ -70,6 +70,7 @@ use Phlix\Console\Ui\DisplayCells;
 use Phlix\Console\Ui\KeyRune;
 use Phlix\Console\Ui\ListWindow;
 use Phlix\Console\Ui\RatingBadge;
+use Phlix\Console\Ui\Skeleton;
 use Phlix\Console\Ui\Truncate;
 use Phlix\Console\Ui\UserRatingPicker;
 use SugarCraft\Core\Cmd;
@@ -108,12 +109,13 @@ use SugarCraft\Style\Style;
  * above. Stable collaborators are readonly; mutable view state is private and
  * copied via clone-mutate (the established screen idiom).
  */
-final class DetailScreen implements Breadcrumbed, Themed
+final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
 {
     use PosterAccept;
     use SubscriptionCapable;
     use ThemedScreen;
     use LoadState;
+    use ShimmeringScreen;
     use PosterFetchPolicy;
     use ResolvesUrls;
     use TranslatesAuthErrors;
@@ -668,7 +670,11 @@ final class DetailScreen implements Breadcrumbed, Themed
             );
         }
         if (!$this->loaded || $this->item === null) {
-            return Chrome::frame($this->headerTitle(), "\n  " . Lang::t('detail.loading'), Lang::t(self::LOADING_HINT_KEY), $this->cols, $this->rows, $this->crumbs, $this->theme());
+            // [S-screens-035] the bare-text loading line is gone: the flagship
+            // detail shimmer-matches its siblings (BookDetail/AudiobookDetail)
+            // with Skeleton bars across the content panel, animated by the
+            // App's gated shimmer tick now that this screen is Shimmering.
+            return Chrome::frame($this->headerTitle(), "\n  " . Lang::t('detail.loading') . "\n\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 4), $this->shimmerPhase(), $this->theme()), Lang::t(self::LOADING_HINT_KEY), $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
         if ($this->playlistChoices !== null) {
             return $this->playlistPickerFrame();
