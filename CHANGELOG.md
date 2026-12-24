@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Fixed — paging a filtered media query can no longer silently drop a filter field (phlix-console-client__api::S-api-028 [console-api-032]) — 2026-12-24
+
+Browsing with `withOffset()` / `withLimit()` now carries every query field through a single shared copy kernel, so a filter added to `MediaQuery` in the future cannot be forgotten by one of the paging withers and silently reset mid-browse.
+
+- **Why:** both withers hand-spelled the whole 15-argument `new self(...)` rebuild. Adding a constructor field meant editing every wither by hand, and any one missed copy resets that field to its default on the next page step — invisible until someone notices the results changed shape between pages.
+- **What:** `MediaQuery` gained a private `copyWith(array $overrides)` kernel (plus the `copyDefaults()` forward map and a pinned `COPY_KEYS` list, the same shape as `App::copyWith()` from CU-042); `withOffset()`/`withLimit()` are now one-line delegations, and an unknown override key throws instead of being silently dropped into the spread.
+- **Also:** `MediaQueryTest::testKernelSurfaceEqualsConstructorSurface()` reflection-pins that the constructor's parameter list, `COPY_KEYS` and `copyDefaults()`'s keys are the same names in the same order — a new field that skips the kernel fails the suite.
+
 ### Fixed — subtitles that are not actually WebVTT are refused instead of rendered as garbage (phlix-console-client__api::S-api-027 [console-api-031]) — 2026-12-24
 
 Selecting a caption track in the player can no longer show a captive-portal or proxy HTML page as "subtitles": the console now asks the server for `text/vtt` and checks the body it gets back really opens with the `WEBVTT` token, refusing anything else with a clear error.

@@ -279,4 +279,38 @@ final class MediaQueryTest extends TestCase
         self::assertSame(['movie'], $query->withOffset(50)->types, 'withOffset carries the type filter');
         self::assertSame(['movie'], $query->withLimit(24)->types, 'withLimit carries the type filter');
     }
+
+    /**
+     * [S-api-028 / finding console-api-032] The copyWith kernel's surface must
+     * equal the constructor's: every constructor parameter is a legal override
+     * key (COPY_KEYS) and is forwarded by copyDefaults(). Adding a field to
+     * the constructor without teaching the kernel about it fails this pin —
+     * the silent-drop the hand-spelled wither lists used to allow.
+     */
+    public function testKernelSurfaceEqualsConstructorSurface(): void
+    {
+        $ctorParams = array_map(
+            static fn (\ReflectionParameter $p): string => $p->getName(),
+            (new \ReflectionMethod(MediaQuery::class, '__construct'))->getParameters()
+        );
+
+        $copyKeys = (new \ReflectionClass(MediaQuery::class))->getConstant('COPY_KEYS');
+        self::assertIsArray($copyKeys, 'COPY_KEYS is reachable for the pin');
+
+        $defaultsMethod = new \ReflectionMethod(MediaQuery::class, 'copyDefaults');
+        $defaults = $defaultsMethod->invoke(new MediaQuery());
+        self::assertIsArray($defaults, 'copyDefaults() returns the forwarded map');
+
+        self::assertSame(
+            $ctorParams,
+            $copyKeys,
+            'every constructor parameter is a copyWith override key, in order — '
+                . 'a new field cannot silently drop out of the kernel'
+        );
+        self::assertSame(
+            $ctorParams,
+            array_keys($defaults),
+            'copyDefaults() forwards every constructor parameter, in order'
+        );
+    }
 }

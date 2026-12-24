@@ -50,46 +50,96 @@ final readonly class MediaQuery
         return new self(libraryId: $libraryId, limit: $limit, offset: $offset, topLevel: true);
     }
 
+    /**
+     * The full set of keys {@see copyWith()} accepts — the constructor's own
+     * parameter names, pinned. [S-api-028 / finding console-api-032]
+     *
+     * @var list<string>
+     */
+    private const COPY_KEYS = [
+        'libraryId', 'search', 'parentId', 'topLevel', 'sort', 'order',
+        'genres', 'yearFrom', 'yearTo', 'ratings', 'actors', 'types',
+        'match', 'limit', 'offset',
+    ];
+
+    /**
+     * [S-api-028 / finding console-api-032] The single copy-with kernel of
+     * the with* family. Each wither used to hand-spell the whole 15-argument
+     * named rebuild, so a field added to the constructor had to be added to
+     * every wither by hand or it silently reset to its default on the next
+     * paging step. Now there is one place to extend, and the test suite
+     * pins {@see COPY_KEYS} and {@see copyDefaults()} against constructor
+     * reflection so a new field cannot slip through uncarried.
+     *
+     * Unknown override keys throw: the kernel fails loud on a mistyped copy
+     * rather than silently dropping it into the spread (same law as
+     * {@see \Phlix\Console\App::copyWith()}).
+     *
+     * @phpstan-param array{
+     *     libraryId?: ?string, search?: ?string, parentId?: ?string,
+     *     topLevel?: ?bool, sort?: ?string, order?: ?string,
+     *     genres?: list<string>, yearFrom?: ?int, yearTo?: ?int,
+     *     ratings?: list<string>, actors?: list<string>,
+     *     types?: list<string>, match?: ?string, limit?: int,
+     *     offset?: int
+     * } $overrides
+     */
+    private function copyWith(array $overrides): self
+    {
+        /** @var array<int, string> $keys */
+        $keys = array_keys($overrides);
+        foreach ($keys as $key) {
+            if (!in_array($key, self::COPY_KEYS, true)) {
+                throw new \InvalidArgumentException(
+                    'MediaQuery::copyWith(): unknown override key ' . $key . '.'
+                );
+            }
+        }
+
+        return new self(...array_merge($this->copyDefaults(), $overrides));
+    }
+
+    /**
+     * The complete constructor-value set forwarded from the current instance.
+     *
+     * @phpstan-return array{
+     *     libraryId: ?string, search: ?string, parentId: ?string,
+     *     topLevel: ?bool, sort: ?string, order: ?string,
+     *     genres: list<string>, yearFrom: ?int, yearTo: ?int,
+     *     ratings: list<string>, actors: list<string>,
+     *     types: list<string>, match: ?string, limit: int,
+     *     offset: int
+     * }
+     */
+    private function copyDefaults(): array
+    {
+        return [
+            'libraryId' => $this->libraryId,
+            'search' => $this->search,
+            'parentId' => $this->parentId,
+            'topLevel' => $this->topLevel,
+            'sort' => $this->sort,
+            'order' => $this->order,
+            'genres' => $this->genres,
+            'yearFrom' => $this->yearFrom,
+            'yearTo' => $this->yearTo,
+            'ratings' => $this->ratings,
+            'actors' => $this->actors,
+            'types' => $this->types,
+            'match' => $this->match,
+            'limit' => $this->limit,
+            'offset' => $this->offset,
+        ];
+    }
+
     public function withOffset(int $offset): self
     {
-        return new self(
-            libraryId: $this->libraryId,
-            search: $this->search,
-            parentId: $this->parentId,
-            topLevel: $this->topLevel,
-            sort: $this->sort,
-            order: $this->order,
-            genres: $this->genres,
-            yearFrom: $this->yearFrom,
-            yearTo: $this->yearTo,
-            ratings: $this->ratings,
-            actors: $this->actors,
-            types: $this->types,
-            match: $this->match,
-            limit: $this->limit,
-            offset: $offset,
-        );
+        return $this->copyWith(['offset' => $offset]);
     }
 
     public function withLimit(int $limit): self
     {
-        return new self(
-            libraryId: $this->libraryId,
-            search: $this->search,
-            parentId: $this->parentId,
-            topLevel: $this->topLevel,
-            sort: $this->sort,
-            order: $this->order,
-            genres: $this->genres,
-            yearFrom: $this->yearFrom,
-            yearTo: $this->yearTo,
-            ratings: $this->ratings,
-            actors: $this->actors,
-            types: $this->types,
-            match: $this->match,
-            limit: $limit,
-            offset: $this->offset,
-        );
+        return $this->copyWith(['limit' => $limit]);
     }
 
     /**
