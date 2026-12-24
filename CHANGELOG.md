@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Changed — the manual and the in-app key reference now state the j/k split instead of leaving it a silent inconsistency (phlix-console-client__once::S-cononce-035 [console-once-047]) — 2026-12-24
+
+A reader of the keybindings chapter (or the `?` overlay) now learns that `j`/`k` navigate rows on the list screens but are letters — not navigation — on the library grid and the search query box, and why.
+
+- **Why:** the finding measured the split — the list screens (favorites, playlists, recommendations, watch history, device sessions, …) accept `j`/`k` as the `↑`/`↓` alias while LibraryScreen and SearchScreen bind neither — but nothing said whether that was deliberate. It is: binding the alias on a library grid would eat the J and K buckets of the A–Z rail, and on search it would drop two letters from every query ("jaws", "kite"). The seat's smaller-correct-change branch applies — document the split rather than bind it.
+- **What:** one Navigation-table row in docs/clients/console.md spelling out the alias's reach, the two poster-grid exceptions, the detail-screen `j` thumbs-down collision, and the hint-line precedence rule; mirrored into the `?` overlay's Navigation section (src/Ui/KeyReference.php) so the bidirectional drift guard stays honest — the row reuses the existing `j / k` chord and `keys.row.select_row` label, so no catalog keys moved.
+- **Also:** two key-dispatch tests pin the documented behaviour where the finding landed: LibraryScreenTest asserts `j`/`k` jump their rail buckets (new `loadedWithJkIndex()` fixture) while arrows step the grid, and SearchScreenTest asserts `j`/`k` type into the query without moving the cursor while Down still does. A future bind must move the docs in lockstep or redden these pins.
+
 ### Changed — the distributed PHAR now carries dependency and project license texts (phlix-console-client__once::S-cononce-029 [console-once-032]) — 2026-12-24
 
 Someone who receives a built `phlix.phar` can now read the licenses it redistributes: the artifact ships the LICENSE/COPYING/NOTICE texts of every bundled dependency plus (on the CI build) the project's own root LICENSE.

@@ -563,6 +563,7 @@ and will never press Enter for you.
 | Key | Action |
 | --- | --- |
 | `↑↓←→` | Move focus / scroll |
+| `j` / `k` | Next / previous row on the **list** screens — the vim aliases of `↑`/`↓` (favorites, playlists and playlist membership, collections, recommendations, watch history, device sessions, shared with me, invite links, federation shares, the help overlay, and several admin lists). Poster grids take the two letters for something else, and that split is deliberate, not an oversight: on a library grid `j` and `k` are letters, so they jump the A–Z rail like every other letter, and on the search screen every letter types into the query — move those grids with `↑`/`↓`. On a detail screen `j` is thumbs-down (Watching & ratings below). Where any screen differs from this row, its own hint line and its entry in Screen-specific keys below are authoritative [review console-once-047] |
 | `PgUp` / `PgDn` | Page up / down a poster grid (library, search, photos, albums, books, detail rails, admin logs) |
 | `Home` / `End` | Jump to the first / last item in a grid |
 | `Enter` | Open selected item |

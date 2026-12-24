@@ -50,6 +50,12 @@ final class KeyReference
         return [
             ['title' => Lang::t('keys.section.navigation'), 'rows' => [
                 ['↑↓←→', Lang::t('keys.row.move_focus')],
+                // [review console-once-047] the list-screen j/k alias, spelled
+                // out in the manual's Navigation table; the poster grids that
+                // take the letters for the A–Z rail / query typing are named
+                // in the manual row's prose, not here (the overlay carries
+                // chords, not conditionals).
+                ['j / k', Lang::t('keys.row.select_row')],
                 ['PgUp / PgDn', Lang::t('keys.row.page_grid')],
                 ['Home / End', Lang::t('keys.row.first_last_grid')],
                 ['Enter', Lang::t('keys.row.open_selected')],

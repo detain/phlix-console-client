@@ -310,6 +310,68 @@ final class LibraryScreenTest extends TestCase
         self::assertSame(10, $back->grid()->cursorIndex(), 'A begins at offset 10');
     }
 
+    /**
+     * [review console-once-047] An A–Z index whose J and K buckets are
+     * populated (#=0/10, J=20/10, K=30/10, the rest empty) — the fixture the
+     * j/k split pins below need, since the shared fixture enables only A and M.
+     */
+    private function loadedWithJkIndex(): LibraryScreen
+    {
+        $letters = [['letter' => '#', 'offset' => 0, 'count' => 10]];
+        foreach (range('A', 'Z') as $letter) {
+            $letters[] = match ($letter) {
+                'J' => ['letter' => 'J', 'offset' => 20, 'count' => 10],
+                'K' => ['letter' => 'K', 'offset' => 30, 'count' => 10],
+                default => ['letter' => $letter, 'offset' => 200, 'count' => 0],
+            };
+        }
+
+        $transport = (new FakeTransport())
+            ->json(200, $this->pageResponse(0, 50, 200, 50))
+            ->json(200, ['letters' => $letters, 'total' => 200]);
+        $screen = $this->screenWith($transport);
+        foreach ($this->runBatch($screen->init()) as $msg) {
+            [$screen] = $screen->update($msg);
+        }
+
+        return $screen;
+    }
+
+    /**
+     * [review console-once-047] The split the manual's Navigation table states:
+     * on a LIBRARY grid j and k are letters — they jump the A–Z rail like every
+     * other letter — not the list screens' ↑/↓ aliases. Binding them to a
+     * one-row move (the rails idiom FavoritesScreen et al. use) would silently
+     * eat the J and K buckets, so the documented behaviour is pinned here: a
+     * future bind must move the docs with it or redden this test.
+     */
+    public function testJAndKJumpTheRailLikeEveryOtherLetter(): void
+    {
+        $screen = $this->loadedWithJkIndex();
+        self::assertSame(0, $screen->grid()->cursorIndex());
+
+        [$onJ] = $screen->update(new KeyMsg(KeyType::Char, 'j'));
+        self::assertSame(20, $onJ->grid()->cursorIndex(), 'j is the J bucket, not one row down');
+
+        [$onK] = $onJ->update(new KeyMsg(KeyType::Char, 'k'));
+        self::assertSame(30, $onK->grid()->cursorIndex(), 'k is the K bucket, not one row up');
+    }
+
+    /**
+     * The contrast arm: the arrows are the one-row move on this screen, the
+     * letters are the rail. A j/k nav bind would blur the two.
+     */
+    public function testArrowsStepTheGridWhileJAndKJumpTheRail(): void
+    {
+        $screen = $this->loadedWithJkIndex();
+
+        [$right] = $screen->update(new KeyMsg(KeyType::Right));
+        self::assertSame(1, $right->grid()->cursorIndex(), 'the arrow steps one cell');
+
+        [$onK] = $right->update(new KeyMsg(KeyType::Char, 'k'));
+        self::assertSame(30, $onK->grid()->cursorIndex(), 'k jumps to its bucket, it does not step');
+    }
+
     public function testDigitJumpsToTheNonAlphabeticBucket(): void
     {
         $screen = $this->loadedWithIndex()->update(new KeyMsg(KeyType::Char, 'm'))[0]; // cursor 100

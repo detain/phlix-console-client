@@ -270,6 +270,32 @@ final class SearchScreenTest extends TestCase
         self::assertNotSame($before, $moved->grid()->cursorIndex(), 'Down moves the grid cursor');
     }
 
+    /**
+     * [review console-once-047] The split the manual's Navigation table states,
+     * search arm: on the SEARCH screen every letter types into the query — j
+     * and k included, because "jaws" and "kite" are searches — while the arrows
+     * move the grid. The list screens' j/k ↑/↓ alias (FavoritesScreen et al.)
+     * is deliberately absent here; binding it would eat the letters from the
+     * query box, so the documented behaviour is pinned: a future bind must
+     * move the docs with it or redden this test.
+     */
+    public function testJAndKTypeIntoTheQueryAndNeverMoveTheGrid(): void
+    {
+        $screen = $this->runSearch('matri', 200);
+
+        [$onJ] = $screen->update(new KeyMsg(KeyType::Char, 'j'));
+        self::assertSame('matrij', $onJ->searchText(), 'j is query text, not one row down');
+        self::assertSame($screen->grid()->cursorIndex(), $onJ->grid()->cursorIndex(), 'the cursor does not move');
+
+        [$onK] = $onJ->update(new KeyMsg(KeyType::Char, 'k'));
+        self::assertSame('matrijk', $onK->searchText(), 'k is query text, not one row up');
+        self::assertSame($screen->grid()->cursorIndex(), $onK->grid()->cursorIndex(), 'the cursor does not move');
+
+        // The contrast arm: the arrows are the grid move on this screen.
+        [$moved] = $onK->update(new KeyMsg(KeyType::Down));
+        self::assertNotSame($screen->grid()->cursorIndex(), $moved->grid()->cursorIndex(), 'Down still moves the grid cursor');
+    }
+
     public function testResizeReflowsTheGrid(): void
     {
         $screen = $this->runSearch('matrix', 200);
