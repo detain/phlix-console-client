@@ -18,12 +18,12 @@ use PHPUnit\Framework\TestCase;
  * WHAT IT PINS: every URL the console's request-issuing code can put on the
  * SERVER wire is tuple-exact against the VENDORED phlix-server route manifest
  * (`tests/fixtures/server-route-manifest.json`, a byte-for-byte copy of
- * `@phlix/contracts` `dist/server-route-manifest.json`, 418 tuples @
- * phlix-server 413765b6 — untagged master 6335d81, the 5-client lag cure of
- * 2026-11-11). The expected set comes from the SERVER side only —
- * a manifest derived from the client it checks would self-adjust and pass
- * every defect it exists to catch (S276/S279/S280 shipped because no such
- * gate existed on console).
+ * `@phlix/contracts` `dist/server-route-manifest.json`, 436 tuples @
+ * phlix-server 7c78e57a — untagged contracts master fccfc759, re-vendored by
+ * S-cononce-009 on 2026-12-25). The expected set comes from the SERVER side
+ * only — a manifest derived from the client it checks would self-adjust and
+ * pass every defect it exists to catch (S276/S279/S280 shipped because no
+ * such gate existed on console).
  *
  * Why VENDORING and not a pinned dependency: phlix-contracts is pin-free (a
  * pure-PHP repo) and the manifest export lives on master AHEAD of the v0.4.4
@@ -73,9 +73,9 @@ final class ServerRouteManifestGateTest extends TestCase
 
     private const MANIFEST_PATH = __DIR__ . '/../../fixtures/server-route-manifest.json';
 
-    private const EXPECTED_MD5 = 'c2111cd37f2d1f3148c7ff741e214570';
+    private const EXPECTED_MD5 = 'a03f7dfdf87cfa76df8a147ae8274d07';
 
-    private const EXPECTED_SERVER_SHA = '413765b6d4385a3445ac1dddbc4ced16e0e281f6';
+    private const EXPECTED_SERVER_SHA = '7c78e57a4ffe3ac459ad3568df9fd718a20b2aab';
 
     // cs#46 currency re-vendor ritual token (code-resident survival assertion target).
     public const CS46_CURRENCY_TOKEN = 'CS46CURRENCYPINX9X1';
@@ -344,19 +344,19 @@ final class ServerRouteManifestGateTest extends TestCase
     public function testVendoredManifestIsTheContractsArtifactByteIdentical(): void
     {
         $raw = (string) file_get_contents(self::MANIFEST_PATH);
-        self::assertSame(self::EXPECTED_MD5, md5($raw), self::GATE_ID . ': vendored manifest drifted from contracts@6335d818');
+        self::assertSame(self::EXPECTED_MD5, md5($raw), self::GATE_ID . ': vendored manifest drifted from contracts@fccfc759');
 
         $manifest = self::manifest();
         self::assertSame(self::EXPECTED_SERVER_SHA, $manifest['provenance']['serverSha']);
-        self::assertSame(418, $manifest['provenance']['total']);
-        self::assertSame(418, count($manifest['routes']));
+        self::assertSame(436, $manifest['provenance']['total']);
+        self::assertSame(436, count($manifest['routes']));
         self::assertSame('scripts/generate-server-route-manifest.mjs', $manifest['provenance']['generator']);
 
         $unique = [];
         foreach ($manifest['routes'] as [$m, $p]) {
             $unique["{$m} {$p}"] = true;
         }
-        self::assertCount(418, $unique, 'manifest tuples must be unique');
+        self::assertCount(436, $unique, 'manifest tuples must be unique');
     }
 
     // ── the gate ───────────────────────────────────────────────────────
