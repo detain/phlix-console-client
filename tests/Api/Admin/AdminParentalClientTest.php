@@ -221,7 +221,7 @@ final class AdminParentalClientTest extends TestCase
                 static fn (AdminParentalClient $c) => $c->deleteProfileTag('p 42/x', 1),
             ],
             'profileStreamLimits' => [
-                new FakeTransport(),
+                (new FakeTransport())->json(200, []), // [console-admin-007: was riding the silent-200 default]
                 static fn (AdminParentalClient $c) => $c->profileStreamLimits('p 42/x'),
             ],
             'updateProfileStreamLimits' => [

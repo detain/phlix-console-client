@@ -1127,7 +1127,12 @@ final class SearchScreenTest extends TestCase
      */
     public function testComposedFilterBarDrivesTheBrowseLegWithFacetParams(): void
     {
-        $screen = $this->runSearch('matrix', 3);
+        // Two browses: the initial query and the sort-change re-apply. The
+        // second used to ride the silent-200 default [review console-admin-007].
+        $transport = (new FakeTransport())
+            ->json(200, $this->pageResponse(0, 3, 3, 50))
+            ->json(200, $this->pageResponse(0, 3, 3, 50));
+        $screen = $this->runSearchOn($transport, 'matrix');
 
         [$screen, $cmd] = $screen->update(new KeyMsg(KeyType::Tab));
         self::assertNull($cmd, 'entering the filter fields must not fetch');

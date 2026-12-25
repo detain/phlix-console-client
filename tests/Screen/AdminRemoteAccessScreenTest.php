@@ -183,12 +183,21 @@ final class AdminRemoteAccessScreenTest extends TestCase
 
     public function testFetchAuthErrorSurfacesASessionExpiry(): void
     {
-        $transport = (new FakeTransport())->json(401, ['error' => 'Unauthorized']);
+        // The four status legs all fire; the hub leg 401s and the sibling legs
+        // answer normally — the aggregate is still a session expiry. Scripting
+        // all four keeps the belt honest [review console-admin-007].
+        $payloads = $this->activePayloads();
+        $transport = (new FakeTransport())
+            ->json(401, ['error' => 'Unauthorized'])
+            ->json(200, $payloads[1])
+            ->json(200, $payloads[2])
+            ->json(200, $payloads[3]);
         $screen = $this->screenWithNoRefresh($transport);
 
         $msg = $this->runCmd($screen->init());
 
         self::assertInstanceOf(SessionExpiredMsg::class, $msg);
+        self::assertSame(4, $transport->requestCount());
     }
 
     // ---- panel render --------------------------------------------------
@@ -323,6 +332,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
         // is looking at — it arms the same y/n posture as unenroll/release
         // instead of firing on the keypress.
         $transport = $this->statusTransport($this->activePayloads());
+        $transport->json(200, ['success' => true]); // relay/disable [console-admin-007: was riding the silent-200 default]
         $screen = $this->loadedActiveOnTransport($transport, self::PANEL_RELAY);
 
         [$armed, $armCmd] = $screen->update(new KeyMsg(KeyType::Char, 'd'));
@@ -410,6 +420,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
         // [review phlix-console-admin-015] the port-forward severing rail joins
         // the confirmed family; `y` performs, and the right path posts.
         $transport = $this->statusTransport($this->activePayloads());
+        $transport->json(200, ['success' => true]); // portforward/disable [console-admin-007: was riding the silent-200 default]
         $screen = $this->loadedActiveOnTransport($transport, self::PANEL_PORTFORWARD);
 
         [$armed, $armCmd] = $screen->update(new KeyMsg(KeyType::Char, 'd'));
@@ -427,7 +438,8 @@ final class AdminRemoteAccessScreenTest extends TestCase
 
     public function testPortForwardDisableConfirmCancelsOnN(): void
     {
-        $screen = $this->loadedActiveOn(self::PANEL_PORTFORWARD);
+        $transport = $this->statusTransport($this->activePayloads());
+        $screen = $this->loadedActiveOnTransport($transport, self::PANEL_PORTFORWARD);
 
         [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'd'));
         self::assertSame('portforward-disable', $armed->pendingConfirm());
@@ -435,6 +447,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
         [$cancelled, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'n'));
         self::assertNull($cancelled->pendingConfirm());
         self::assertNull($cmd, 'cancelling fires no request');
+        self::assertSame(4, $transport->requestCount(), 'the n-cancel issued no request beyond the four status legs [console-admin-007]');
     }
 
     public function testPortForwardUnknownKeyIsANoOp(): void
@@ -733,7 +746,8 @@ final class AdminRemoteAccessScreenTest extends TestCase
 
     public function testSubdomainReleaseConfirmCancelsOnN(): void
     {
-        $screen = $this->loadedActiveOn(self::PANEL_SUBDOMAIN);
+        $transport = $this->statusTransport($this->activePayloads());
+        $screen = $this->loadedActiveOnTransport($transport, self::PANEL_SUBDOMAIN);
 
         [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'x'));
         self::assertSame('release', $armed->pendingConfirm());
@@ -741,17 +755,20 @@ final class AdminRemoteAccessScreenTest extends TestCase
         [$cancelled, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'n'));
         self::assertNull($cancelled->pendingConfirm());
         self::assertNull($cmd, 'cancelling fires no request');
+        self::assertSame(4, $transport->requestCount(), 'the n-cancel issued no request beyond the four status legs [console-admin-007]');
     }
 
     public function testReleaseConfirmIsCancelledByEscape(): void
     {
-        $screen = $this->loadedActiveOn(self::PANEL_SUBDOMAIN);
+        $transport = $this->statusTransport($this->activePayloads());
+        $screen = $this->loadedActiveOnTransport($transport, self::PANEL_SUBDOMAIN);
 
         [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'x'));
         [$cancelled, $cmd] = $armed->update(new KeyMsg(KeyType::Escape));
 
         self::assertNull($cancelled->pendingConfirm());
         self::assertNull($cmd, 'Esc during a confirm cancels rather than navigating back');
+        self::assertSame(4, $transport->requestCount(), 'the Esc-cancel issued no request beyond the four status legs [console-admin-007]');
     }
 
     // ---- hub pairing wizard --------------------------------------------
@@ -1599,7 +1616,8 @@ final class AdminRemoteAccessScreenTest extends TestCase
 
     public function testAnUnrelatedKeyDuringAConfirmCancels(): void
     {
-        $screen = $this->loadedActiveOn(self::PANEL_HUB);
+        $transport = $this->statusTransport($this->activePayloads());
+        $screen = $this->loadedActiveOnTransport($transport, self::PANEL_HUB);
 
         [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'u'));
         self::assertSame('unenroll', $armed->pendingConfirm());
@@ -1608,6 +1626,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
         [$cancelled, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'z'));
         self::assertNull($cancelled->pendingConfirm());
         self::assertNull($cmd);
+        self::assertSame(4, $transport->requestCount(), 'the stray-key cancel issued no request beyond the four status legs [console-admin-007]');
     }
 
     // ---- failure / auth ------------------------------------------------

@@ -34,7 +34,7 @@ final class LogoutRevokeTest extends TestCase
 
     public function testServerFormIsTriedFirstWithTheDroppedBundleBearer(): void
     {
-        $transport = new FakeTransport();
+        $transport = (new FakeTransport())->raw(200, ''); // revoke ack [console-admin-007: was riding the silent-200 default]
         $api = new ApiClient('https://srv', $transport);
         // A DIFFERENT credential sits live in the client: the revoke must
         // never borrow it (removal path drops local state while in flight).

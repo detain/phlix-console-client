@@ -1667,7 +1667,15 @@ final class ApiClientTest extends TestCase
 
     public function testSetLikeAcceptsAllValidValues(): void
     {
-        $t = (new FakeTransport())->json(200, ['message' => 'ok']);
+        // Five loop iterations fire five PUTs — script all five; the old single
+        // response let the remaining four ride the silent-200 default
+        // [review console-admin-007].
+        $t = (new FakeTransport())
+            ->json(200, ['message' => 'ok'])
+            ->json(200, ['message' => 'ok'])
+            ->json(200, ['message' => 'ok'])
+            ->json(200, ['message' => 'ok'])
+            ->json(200, ['message' => 'ok']);
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
@@ -1677,6 +1685,8 @@ final class ApiClientTest extends TestCase
             $body = json_decode($req['body'], true);
             self::assertSame($value, $body['level'], "Value {$value} should be accepted");
         }
+
+        self::assertSame(5, $t->requestCount());
     }
 
     public function testSetLikeRejectsValuesBelowMinusTwo(): void

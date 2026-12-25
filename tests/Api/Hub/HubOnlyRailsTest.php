@@ -101,6 +101,11 @@ final class HubOnlyRailsTest extends TestCase
     {
         [$hub, $transport] = $this->rails(true);
 
+        // Both rails dial for real on a declared hub — script their answers;
+        // they used to ride the silent-200 default [review console-admin-007].
+        $transport->json(200, ['incoming_offers' => []]);
+        $transport->json(200, ['invite_links' => []]);
+
         self::assertSame([], $this->await($hub->sharedWithMe()));
         self::assertSame([], $this->await($hub->inviteLinks()));
 

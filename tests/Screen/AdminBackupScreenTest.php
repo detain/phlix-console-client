@@ -369,13 +369,15 @@ final class AdminBackupScreenTest extends TestCase
 
     public function testCreateEscCancels(): void
     {
-        $screen = $this->loaded($this->loadTransport());
+        $transport = $this->loadTransport();
+        $screen = $this->loaded($transport);
         [$creating] = $screen->update(new KeyMsg(KeyType::Char, 'c'));
         self::assertTrue($creating->isCreating());
 
         [$cancelled, $cmd] = $creating->update(new KeyMsg(KeyType::Escape));
         self::assertFalse($cancelled->isCreating(), 'Esc cancels the label input');
         self::assertNull($cmd);
+        self::assertSame(2, $transport->requestCount(), 'Esc out of the create form fires no request [console-admin-007]');
     }
 
     // ---- delete confirm ------------------------------------------------
@@ -408,13 +410,15 @@ final class AdminBackupScreenTest extends TestCase
 
     public function testDeleteConfirmNCancels(): void
     {
-        $screen = $this->loaded($this->loadTransport());
+        $transport = $this->loadTransport();
+        $screen = $this->loaded($transport);
         [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'x'));
         self::assertNotNull($armed->pendingAction());
 
         [$cancelled, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'n'));
         self::assertNull($cmd);
         self::assertNull($cancelled->pendingAction(), 'n cancels');
+        self::assertSame(2, $transport->requestCount(), 'cancelling the delete confirm fires no request [console-admin-007]');
     }
 
     public function testDeleteFailureTostsTheServerError(): void
@@ -531,12 +535,14 @@ final class AdminBackupScreenTest extends TestCase
 
     public function testRestoreEscCancelsWithoutFiring(): void
     {
-        $screen = $this->loaded($this->loadTransport());
+        $transport = $this->loadTransport();
+        $screen = $this->loaded($transport);
         [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'R'));
 
         [$cancelled, $cmd] = $armed->update(new KeyMsg(KeyType::Escape));
         self::assertNull($cmd, 'Esc on a restore confirm fires nothing');
         self::assertNull($cancelled->pendingAction());
+        self::assertSame(2, $transport->requestCount(), 'Esc on the restore gate fires no request [console-admin-007]');
     }
 
     public function testRestoreDoesNotFireWithoutAConfirm(): void
@@ -796,13 +802,15 @@ final class AdminBackupScreenTest extends TestCase
 
     public function testScheduleEditEscCancels(): void
     {
-        $screen = $this->loaded($this->loadTransport());
+        $transport = $this->loadTransport();
+        $screen = $this->loaded($transport);
         [$editing] = $screen->update(new KeyMsg(KeyType::Char, 'e'));
         self::assertTrue($editing->isEditingSchedule());
 
         [$cancelled, $cmd] = $editing->update(new KeyMsg(KeyType::Escape));
         self::assertFalse($cancelled->isEditingSchedule(), 'Esc cancels the schedule form');
         self::assertNull($cmd);
+        self::assertSame(2, $transport->requestCount(), 'Esc out of the schedule form fires no request [console-admin-007]');
     }
 
     // ---- busy / guards / nav -------------------------------------------

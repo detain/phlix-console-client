@@ -69,7 +69,23 @@ final class FakeTransport implements Transport
             return (new Deferred())->promise();
         }
 
-        $next = array_shift($this->queue) ?? new Response(200, [], '{}');
+        $next = array_shift($this->queue);
+
+        if ($next === null) {
+            // [review phlix-console-admin-007] Fail loud on over-drain: an
+            // unscripted request used to be answered with a silent 200 {} —
+            // a bug that fired traffic during a cancelled confirm got a
+            // cheerful reply and the test stayed green. The rejection rides the
+            // promise chain (so a screen's own error arm classifies it) and the
+            // request is recorded above, so the failure names the unexpected call.
+            return reject(new \LogicException(sprintf(
+                'FakeTransport over-drained: unexpected %s %s — %d scripted response(s) consumed by %d request(s)',
+                $method,
+                $url,
+                count($this->requests) - 1,
+                count($this->requests),
+            )));
+        }
 
         return $next instanceof \Throwable ? reject($next) : resolve($next);
     }

@@ -825,12 +825,12 @@ final class AppTest extends TestCase
         self::assertSame('Your session expired. Please sign in again.', $screen->error);
     }
 
-    private function browsing(): App
+    private function browsing(?FakeTransport $transport = null): App
     {
         // Log in through the real AuthStore path (over a login transport) so
         // `currentUser()` is populated — the App's palette + global search are
         // gated on it ({@see App::paletteAndSearchAvailable()}).
-        $transport = (new FakeTransport())->json(200, [
+        $transport ??= (new FakeTransport())->json(200, [
             'access_token' => 'a', 'refresh_token' => 'r', 'token_type' => 'Bearer', 'expires_in' => 3600,
             'user' => ['id' => 'u1', 'username' => 'joe', 'is_admin' => 0, 'status' => 'active'],
         ]);
@@ -4991,7 +4991,19 @@ final class AppTest extends TestCase
      */
     private function loadingLibraryApp(): array
     {
-        return $this->browsing()->update(new OpenLibraryMsg('lib-a', 'Movies', 'movie'));
+        // Script every dial the transition fires: the login leg, then the
+        // pushed LibraryScreen's own first-window fetch and A–Z index — the
+        // range leg used to ride the silent-200 default, so the batch looked
+        // like it produced a window [review console-admin-007].
+        $transport = (new FakeTransport())
+            ->json(200, [
+                'access_token' => 'a', 'refresh_token' => 'r', 'token_type' => 'Bearer', 'expires_in' => 3600,
+                'user' => ['id' => 'u1', 'username' => 'joe', 'is_admin' => 0, 'status' => 'active'],
+            ])
+            ->json(200, ['items' => [], 'total' => 0, 'limit' => 50, 'offset' => 0])
+            ->json(200, ['letters' => [], 'total' => 0]);
+
+        return $this->browsing($transport)->update(new OpenLibraryMsg('lib-a', 'Movies', 'movie'));
     }
 
     /** Drive a top LibraryScreen to its loaded state by feeding it a range. */

@@ -61,10 +61,14 @@ final class TrickplayCacheTest extends TestCase
     public function testMemoryTierEvictsLeastRecentlyUsedBeyondCapacity(): void
     {
         $capacity = $this->memoryCapacity();
+        // Every dial the loop fires needs a scripted response: the belt [review
+        // phlix-console-admin-007] now rejects an over-drain instead of answering
+        // with the silent 200 {} these loads used to ride.
         $transport = new FakeTransport();
         $cache = $this->cache($transport);
 
         foreach (range(1, $capacity + 1) as $i) {
+            $transport->json(200, ['sprite_url' => '/sp.jpg', 'timeline_url' => '/tl.json']);
             $this->await($cache->load('m' . $i));
         }
 
@@ -75,6 +79,7 @@ final class TrickplayCacheTest extends TestCase
         self::assertSame($capacity + 1, $transport->requestCount(), 'the newest id stays cached');
 
         // The capacity bound evicted the oldest entry, so it re-fetches.
+        $transport->json(200, ['sprite_url' => '/sp.jpg', 'timeline_url' => '/tl.json']);
         $this->await($cache->load('m1'));
         self::assertSame(
             $capacity + 2,

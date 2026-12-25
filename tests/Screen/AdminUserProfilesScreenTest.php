@@ -438,31 +438,38 @@ final class AdminUserProfilesScreenTest extends TestCase
 
     public function testNCancelsADeleteConfirm(): void
     {
-        $screen = $this->loaded((new FakeTransport())->json(200, $this->profilesPayload()));
+        $transport = (new FakeTransport())->json(200, $this->profilesPayload());
+        $screen = $this->loaded($transport);
 
         [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'x'));
         [$cancelled, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'n'));
         self::assertNull($cmd);
         self::assertNull($cancelled->pendingActionLabel());
+        self::assertSame(1, $transport->requestCount(), 'cancelling the delete confirm fires no request [console-admin-007]');
     }
 
     public function testEscCancelsADeleteConfirm(): void
     {
-        $screen = $this->loaded((new FakeTransport())->json(200, $this->profilesPayload()));
+        $transport = (new FakeTransport())->json(200, $this->profilesPayload());
+        $screen = $this->loaded($transport);
 
         [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'x'));
-        [$cancelled] = $armed->update(new KeyMsg(KeyType::Escape));
+        [$cancelled, $cmd] = $armed->update(new KeyMsg(KeyType::Escape));
+        self::assertNull($cmd);
         self::assertNull($cancelled->pendingActionLabel());
+        self::assertSame(1, $transport->requestCount(), 'Esc on a delete confirm fires no request [console-admin-007]');
     }
 
     public function testAnUnrelatedKeyDuringAConfirmIsIgnored(): void
     {
-        $screen = $this->loaded((new FakeTransport())->json(200, $this->profilesPayload()));
+        $transport = (new FakeTransport())->json(200, $this->profilesPayload());
+        $screen = $this->loaded($transport);
 
         [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'x'));
         [$still, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'z'));
         self::assertNull($cmd);
         self::assertSame('delete', $still->pendingActionLabel());
+        self::assertSame(1, $transport->requestCount(), 'a stray key during a confirm fires no request [console-admin-007]');
     }
 
     // ---- set PIN -------------------------------------------------------

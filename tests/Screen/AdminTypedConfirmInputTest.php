@@ -20,15 +20,23 @@ namespace Phlix\Console\Tests\Screen;
 use Phlix\Console\Api\Admin\AdminClient;
 use Phlix\Console\Api\Admin\AdminPluginsClient;
 use Phlix\Console\Api\Admin\AdminBackupsClient;
+use Phlix\Console\Api\Admin\AdminLibrariesClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\Admin\Backup;
 use Phlix\Console\Api\Dto\Admin\BackupSchedule;
+use Phlix\Console\Api\Dto\Admin\DuplicateGroup;
+use Phlix\Console\Api\Dto\Admin\DuplicateItem;
 use Phlix\Console\Api\Dto\Library;
-use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\AdminBackupsLoadedMsg;
+use Phlix\Console\Msg\AdminDuplicatesLoadedMsg;
+use Phlix\Console\Msg\AdminLibrariesLoadedMsg;
 use Phlix\Console\Screen\AdminBackupScreen;
+use Phlix\Console\Screen\AdminDuplicatesScreen;
+use Phlix\Console\Screen\AdminLibrariesScreen;
 use Phlix\Console\Screen\AdminPluginUpdateScreen;
 use Phlix\Console\Screen\AdminServerRestartScreen;
+use Phlix\Console\Store\LibrariesStore;
+use Phlix\Console\Store\MediaStore;
 use Phlix\Console\Tests\Api\FakeTransport;
 use Phlix\Console\Tests\Support\VirtualTimeLoop;
 use Phlix\Console\Ui\ConfirmGate;
@@ -45,18 +53,56 @@ final class AdminTypedConfirmInputTest extends TestCase
     /** Six 3-byte CJK runes: bytes would cap the fields long before codepoints do. */
     private const RUNES = ['上', '海', '猫', '空', '茶', '水'];
 
-    /** The restore gate exactly as AdminBackupScreen arms it [review phlix-console-admin-024]. */
-    private static function restoreGate(): ConfirmGate
+    /** The restore gate exactly as AdminBackupScreen arms it, live [review console-admin-007]. */
+    private function restoreGate(): ConfirmGate
     {
-        $backup = new Backup('b-1', 'nightly', '2026-06-26 12:00:00', 1048576, false);
+        $gate = $this->armedRestoreScreen()->pendingAction();
+        self::assertInstanceOf(ConfirmGate::class, $gate, 'R must arm the restore gate');
 
-        return ConfirmGate::typedAutoFire('restore', "Restore '" . $backup->displayLabel() . "'? This OVERWRITES current data.", $backup, 'restore', codepointBudget: 7);
+        return $gate;
     }
 
-    /** The duplicate-merge gate exactly as AdminDuplicatesScreen arms it [review phlix-console-admin-024]. */
-    private static function mergeGate(): ConfirmGate
+    /** The duplicate-merge gate exactly as AdminDuplicatesScreen arms it, live [review console-admin-007]. */
+    private function mergeGate(): ConfirmGate
     {
-        return ConfirmGate::typedAutoFire('merge', "Merge " . Lang::t('pending.item_one') . " into 'Film A'? The duplicates will be deleted.", ['primary_id' => 'm1', 'duplicate_ids' => ['m2']], 'merge', allowsBackspace: true);
+        $screen = new AdminDuplicatesScreen(
+            new AdminLibrariesClient(new ApiClient('https://srv', new FakeTransport())),
+            'l1',
+            120,
+            40,
+        );
+        [$loaded] = $screen->update(new AdminDuplicatesLoadedMsg('l1', [
+            new DuplicateGroup('k', 'movie', 'l1', new DuplicateItem('m1', 'Film A'), [new DuplicateItem('m2', 'dup')]),
+        ]));
+        [$opened] = $loaded->update(new KeyMsg(KeyType::Enter));
+        [$armed] = $opened->update(new KeyMsg(KeyType::Char, 'm'));
+
+        $gate = (function (): ?ConfirmGate {
+            return $this->pendingMerge;
+        })->call($armed);
+        self::assertInstanceOf(ConfirmGate::class, $gate, 'm on an open group must arm the merge gate');
+
+        return $gate;
+    }
+
+    /** The delete-all gate exactly as AdminLibrariesScreen arms it, live [review console-admin-007]. */
+    private function deleteAllGate(): ConfirmGate
+    {
+        $api = new ApiClient('https://srv', new FakeTransport());
+        $screen = new AdminLibrariesScreen(
+            new AdminLibrariesClient($api),
+            new LibrariesStore($api),
+            new MediaStore($api),
+            cols: 120,
+            rows: 40,
+        );
+        [$loaded] = $screen->update(new AdminLibrariesLoadedMsg([Library::fromArray(['id' => 'l1', 'name' => 'Films'])]));
+        [$armed] = $loaded->update(new KeyMsg(KeyType::Char, 'D'));
+
+        $gate = $armed->pendingAction();
+        self::assertInstanceOf(ConfirmGate::class, $gate, 'D must arm the delete-all gate');
+
+        return $gate;
     }
 
     private function adminClient(): AdminClient
@@ -161,9 +207,9 @@ final class AdminTypedConfirmInputTest extends TestCase
         [$update] = $update->update(new KeyMsg(KeyType::Char, 'u'));
 
         $prompts = [
-            'merge' => (self::mergeGate())->prompt(),
-            'delete' => (ConfirmGate::typedAutoFire('delete-all', "DELETE ALL ITEMS in library 'Films'? Every item is deleted.", Library::fromArray(['id' => 'l1', 'name' => 'Films']), 'delete'))->prompt(),
-            'restore' => (self::restoreGate())->prompt(),
+            'merge' => ($this->mergeGate())->prompt(),
+            'delete' => ($this->deleteAllGate())->prompt(),
+            'restore' => ($this->restoreGate())->prompt(),
             'restart' => $restart->view(),
             'update' => $update->view(),
         ];
@@ -203,9 +249,9 @@ final class AdminTypedConfirmInputTest extends TestCase
         [$update] = $update->update(new KeyMsg(KeyType::Char, 'u'));
 
         $texts = [
-            Ansi::strip((self::mergeGate())->prompt()),
-            Ansi::strip((ConfirmGate::typedAutoFire('delete-all', "DELETE ALL ITEMS in library 'Films'? Every item is deleted.", Library::fromArray(['id' => 'l1', 'name' => 'Films']), 'delete'))->prompt()),
-            Ansi::strip((self::restoreGate())->prompt()),
+            Ansi::strip(($this->mergeGate())->prompt()),
+            Ansi::strip(($this->deleteAllGate())->prompt()),
+            Ansi::strip(($this->restoreGate())->prompt()),
             Ansi::strip($restart->view()),
             Ansi::strip($update->view()),
         ];

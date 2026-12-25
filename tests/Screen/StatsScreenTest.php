@@ -337,8 +337,15 @@ final class StatsScreenTest extends TestCase
      */
     public function testSuccessfulRetryClearsTheError(): void
     {
+        // Each overview fan-out fires 4 legs (playback, storage, top_media,
+        // top_users): the failed init consumes the fail + 3 answers, and the
+        // retry needs its own 4 scripted legs — they used to ride the
+        // silent-200 default [review console-admin-007].
         $transport = (new FakeTransport())
             ->fail(new \RuntimeException('connection refused'))
+            ->json(200, ['data' => []])
+            ->json(200, ['data' => []])
+            ->json(200, ['data' => []])
             ->json(200, ['data' => [['play_count' => 1]]])
             ->json(200, ['data' => []])
             ->json(200, ['data' => []])

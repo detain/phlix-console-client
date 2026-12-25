@@ -300,7 +300,13 @@ final class AdminDashboardScreenTest extends TestCase
 
     public function testRRefetchesAndReturnsToLoading(): void
     {
-        $loaded = $this->loaded($this->populatedTransport());
+        // The refetch re-dials all five panels — script their answers; they
+        // used to ride the silent-200 default [review console-admin-007].
+        $transport = $this->populatedTransport();
+        for ($leg = 0; $leg < 5; $leg++) {
+            $transport->json(200, $this->envelope([]));
+        }
+        $loaded = $this->loaded($transport);
 
         [$reloading, $cmd] = $loaded->update(new KeyMsg(KeyType::Char, 'r'));
 

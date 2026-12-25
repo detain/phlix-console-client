@@ -419,33 +419,39 @@ final class AdminUsersScreenTest extends TestCase
 
     public function testConfirmNCancels(): void
     {
-        $screen = $this->loaded((new FakeTransport())->json(200, $this->usersPayload()));
+        $transport = (new FakeTransport())->json(200, $this->usersPayload());
+        $screen = $this->loaded($transport);
         [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'd'));
         self::assertNotNull($armed->pendingAction());
 
         [$cancelled, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'n'));
         self::assertNull($cmd);
         self::assertNull($cancelled->pendingAction(), 'n cancels the confirm');
+        self::assertSame(1, $transport->requestCount(), 'cancelling the confirm fires no request [console-admin-007]');
     }
 
     public function testConfirmEscCancels(): void
     {
-        $screen = $this->loaded((new FakeTransport())->json(200, $this->usersPayload()));
+        $transport = (new FakeTransport())->json(200, $this->usersPayload());
+        $screen = $this->loaded($transport);
         [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'd'));
         self::assertNotNull($armed->pendingAction());
 
         [$cancelled] = $armed->update(new KeyMsg(KeyType::Escape));
         self::assertNull($cancelled->pendingAction(), 'Esc cancels the confirm');
+        self::assertSame(1, $transport->requestCount(), 'Esc on a confirm fires no request [console-admin-007]');
     }
 
     public function testAnUnrelatedKeyDuringAConfirmIsIgnored(): void
     {
-        $screen = $this->loaded((new FakeTransport())->json(200, $this->usersPayload()));
+        $transport = (new FakeTransport())->json(200, $this->usersPayload());
+        $screen = $this->loaded($transport);
         [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'd'));
 
         [$still, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'z'));
         self::assertSame($armed, $still, 'an unrelated key during a confirm is a no-op');
         self::assertNull($cmd);
+        self::assertSame(1, $transport->requestCount(), 'a stray key during a confirm fires no request [console-admin-007]');
     }
 
     public function testDisableRejectAndSetAdminEachArmAConfirm(): void

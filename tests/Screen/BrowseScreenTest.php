@@ -1361,9 +1361,13 @@ final class BrowseScreenTest extends TestCase
 
     public function testInitFetchesProduceLoadMessages(): void
     {
+        // init() fires FOUR legs (continue-watching, most-watched, next-up,
+        // libraries) — the third was never scripted and the libraries leg rode
+        // the silent-200 default [review console-admin-007].
         $transport = (new FakeTransport())
             ->json(200, ['items' => []])                                                   // continue-watching
             ->json(200, ['items' => []])                                                   // most-watched
+            ->json(200, ['items' => []])                                                   // next-up
             ->json(200, ['libraries' => [['id' => 'lib-a', 'name' => 'Movies', 'type' => 'movie']]]);
 
         $msgs = $this->runBatch($this->screenWith($transport)->init());
@@ -1371,6 +1375,7 @@ final class BrowseScreenTest extends TestCase
 
         self::assertContains(ContinueWatchingLoadedMsg::class, $types);
         self::assertContains(LibrariesLoadedMsg::class, $types);
+        self::assertSame(4, $transport->requestCount());
     }
 
     public function testInitAuthFailureProducesSessionExpired(): void

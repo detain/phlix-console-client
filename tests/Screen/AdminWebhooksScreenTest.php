@@ -219,6 +219,11 @@ final class AdminWebhooksScreenTest extends TestCase
         $transport = (new FakeTransport())->json(200, $this->envelope([
             ['id' => 'w-1', 'url' => 'https://one.test/hook', 'events' => ['media.play'], 'is_active' => true],
         ], 1));
+        // The refetch is a second real dial — script its answer; it used to
+        // ride the silent-200 default [review console-admin-007].
+        $transport->json(200, $this->envelope([
+            ['id' => 'w-1', 'url' => 'https://one.test/hook', 'events' => ['media.play'], 'is_active' => true],
+        ], 1));
         $screen = $this->loaded($transport);
         self::assertSame(1, $transport->requestCount());
 
