@@ -159,17 +159,31 @@ final class Coerce
         return $a + $b;
     }
 
-    /** Coerce a numeric value to float, or null when absent/non-numeric. */
+    /**
+     * Coerce a numeric value to float, or null when absent, non-numeric, or
+     * non-finite. is_numeric() is true for the INF/-INF/NAN floats themselves
+     * and for exponent strings like '1e400' that the (float) cast folds to
+     * INF, so without the gate a hostile server number reaches renderers as
+     * a value json_encode rejects and sprintf prints as "INF". Absent is the
+     * honest answer for a number that cannot be painted — the float twin of
+     * the {@see nint()} non-finite guard.
+     */
     public static function nfloat(mixed $value): ?float
     {
         if ($value === null || $value === '' || !is_numeric($value)) {
             return null;
         }
 
-        return (float) $value;
+        $number = (float) $value;
+
+        return is_finite($number) ? $number : null;
     }
 
-    /** Coerce a numeric value to float with a default (e.g. marker seconds). */
+    /**
+     * Coerce a numeric value to float with a default (e.g. marker seconds).
+     * Non-finite numerics take the default — the same gate as
+     * {@see nfloat()}, so a screen renderer cannot receive INF.
+     */
     public static function float(mixed $value, float $default = 0.0): float
     {
         return self::nfloat($value) ?? $default;

@@ -226,11 +226,52 @@ final class CoerceTest extends TestCase
         self::assertNull(Coerce::nfloat('abc'));
     }
 
+    public function testNfloatReturnsNullForNonFiniteNumerics(): void
+    {
+        // Acceptance pin [console-api-003]: is_numeric() is true for the
+        // INF/-INF/NAN floats and for exponent strings the cast folds to INF
+        // ('1e400'), so without the is_finite gate a hostile server number
+        // reaches renderers as a value json_encode rejects and sprintf paints
+        // as "INF". Non-finite numerics are absent, not infinite.
+        self::assertNull(Coerce::nfloat('1e400'));
+        self::assertNull(Coerce::nfloat(1e400));
+        self::assertNull(Coerce::nfloat(INF));
+        self::assertNull(Coerce::nfloat(-INF));
+        self::assertNull(Coerce::nfloat(NAN));
+    }
+
+    public function testNfloatCoercesFiniteExtremeNumerics(): void
+    {
+        // The gate is finiteness, not magnitude: the largest finite float and
+        // the smallest stay intact.
+        self::assertSame(PHP_FLOAT_MAX, Coerce::nfloat(PHP_FLOAT_MAX));
+        self::assertSame(-PHP_FLOAT_MAX, Coerce::nfloat('-1.7976931348623157e308'));
+        self::assertSame(5e-324, Coerce::nfloat(5e-324));
+    }
+
     // ---- float ----
 
     public function testFloatUsesDefaultWhenNull(): void
     {
         self::assertSame(9.9, Coerce::float(null, 9.9));
+    }
+
+    public function testFloatUsesDefaultForNonFiniteNumerics(): void
+    {
+        // Acceptance pin [console-api-003]: the default arm shares the
+        // nfloat() gate, so AdminWatchHistoryScreen/AdminDashboardScreen
+        // callers of float() cannot receive INF, -INF or NaN.
+        self::assertSame(0.0, Coerce::float('1e400'));
+        self::assertSame(0.0, Coerce::float(INF));
+        self::assertSame(0.0, Coerce::float(-INF));
+        self::assertSame(0.0, Coerce::float(NAN));
+        self::assertSame(7.5, Coerce::float(NAN, 7.5));
+    }
+
+    public function testFloatCoercesFiniteNumericString(): void
+    {
+        self::assertSame(2.25, Coerce::float('2.25'));
+        self::assertSame(3.0, Coerce::float(3));
     }
 
     // ---- bool ----
