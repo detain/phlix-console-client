@@ -36,8 +36,10 @@ use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Core\SubscriptionCapable;
 use SugarCraft\Core\Util\Width;
+use SugarCraft\Fuzzy\FuzzyMatcher;
 use SugarCraft\Fuzzy\Highlighter;
 use SugarCraft\Fuzzy\Matcher\SmithWatermanMatcher;
+use SugarCraft\Gallery\PosterCard;
 use SugarCraft\Gallery\PosterGrid;
 use SugarCraft\Style\Style;
 
@@ -106,6 +108,26 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
     private ?string $partialError = null;
     /** @var list<string> */
     private array $crumbs = [];
+    /**
+     * The fuzzy matcher and highlighter are stateless, so the screen builds each
+     * ONCE and reuses it across every range and poster landing — the batch path
+     * used to `new SmithWatermanMatcher()` inside {@see self::cards()} on every
+     * fetch [review console__screens-020]. The matcher is injectable so a test
+     * can count scorings; the highlighter never needs a seam.
+     */
+    private readonly FuzzyMatcher $matcher;
+    private readonly Highlighter $highlighter;
+    /**
+     * Memoised styled titles keyed by (query, item id): one result set scores
+     * each title at most once, so a re-landed window (an 'r' retry of the exact
+     * window that failed) and a poster burst trigger zero re-scores
+     * [review console__screens-020]. A `false` value is the cached "no
+     * highlight" answer; an absent key means "not scored yet". Cleared whenever
+     * the query is rebuilt, which bounds it to one result set.
+     *
+     * @var array<string, string|false>
+     */
+    private array $titleStyles = [];
 
     public function __construct(
         private readonly MediaStore $media,
@@ -113,11 +135,16 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
         private readonly string $baseUrl,
         private int $cols = 80,
         private int $rows = 24,
+        ?FuzzyMatcher $matcher = null,
     ) {
         $this->bar = FilterBar::new();
         $this->query = $this->buildQuery();
         $this->grid = GridSweep::newGrid()->withViewport(GridSweep::fitCols($cols), GridSweep::fitRows($rows));
         $this->sweep = GridSweep::start();
+        // Built once for the life of the screen — the batch path used to
+        // re-instantiate the matcher per range [review console__screens-020].
+        $this->matcher = $matcher ?? new SmithWatermanMatcher();
+        $this->highlighter = new Highlighter();
     }
 
     public function init(): ?\Closure
@@ -538,6 +565,11 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
         // One builder for both legs [phlix-console-once-029]: text plus the
         // composed bar's sort/order/genres and the two chips' types/match.
         $next->query = $next->buildQuery();
+        // A fresh query is a fresh result set: drop the previous set's scored
+        // titles so the memo can never grow across searches (keyed by query,
+        // the stale entries would only ever be dead weight)
+        // [review console__screens-020].
+        $next->titleStyles = [];
         $next->grid = $this->grid->withReset(0);
         $next->loaded = false;
         $next->loading = true;
@@ -895,25 +927,52 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
     private function cards(array $items): array
     {
         $query = (string) $this->query->search;
-        $matcher = new SmithWatermanMatcher();
-        $highlighter = new Highlighter();
 
         $cards = [];
         foreach ($items as $index => $item) {
             $card = PosterCardFactory::fromMediaItem($item);
 
-            $match = $matcher->match($query, $card->title);
-            if ($match !== null && !$match->isEmpty()) {
-                $card = $card->withStyledTitle($highlighter->highlight(
-                    $match,
-                    static fn (string $matched): string => Style::new()->bold()->render($matched),
-                ));
+            $styled = $this->styledTitle($query, $card);
+            if ($styled !== null) {
+                $card = $card->withStyledTitle($styled);
             }
 
             $cards[$index] = $card;
         }
 
         return $cards;
+    }
+
+    /**
+     * The bolded-highlight title for one card under the current query, scored at
+     * most once per (query, id): the memo answers a re-landed window without
+     * touching the matcher, which is the whole cost of a fetch burst
+     * [review console__screens-020]. Null means the title carries no highlight
+     * (the matcher found no alignment, or the cached answer was "plain").
+     */
+    private function styledTitle(string $query, PosterCard $card): ?string
+    {
+        $key = $query . "\x00" . $card->id;
+        if (array_key_exists($key, $this->titleStyles)) {
+            $cached = $this->titleStyles[$key];
+
+            return $cached === false ? null : $cached;
+        }
+
+        $match = $this->matcher->match($query, $card->title);
+        if ($match === null || $match->isEmpty()) {
+            $this->titleStyles[$key] = false;
+
+            return null;
+        }
+
+        $styled = $this->highlighter->highlight(
+            $match,
+            static fn (string $matched): string => Style::new()->bold()->render($matched),
+        );
+        $this->titleStyles[$key] = $styled;
+
+        return $styled;
     }
 
     /** @return array{self, ?\Closure} */

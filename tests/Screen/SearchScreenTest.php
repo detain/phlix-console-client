@@ -17,6 +17,7 @@ use Phlix\Console\Screen\CapturesSlash;
 use Phlix\Console\Screen\SearchScreen;
 use Phlix\Console\Store\MediaStore;
 use Phlix\Console\Tests\Api\FakeTransport;
+use Phlix\Console\Tests\Support\CountingFuzzyMatcher;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ServerRequestInterface;
 use React\Http\HttpServer;
@@ -28,6 +29,7 @@ use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
+use SugarCraft\Fuzzy\FuzzyMatcher;
 use SugarCraft\Image\Mosaic;
 use Phlix\Console\Tests\Support\AwaitPromise;
 
@@ -142,6 +144,90 @@ final class SearchScreenTest extends TestCase
 
         self::assertNotNull($card);
         self::assertNull($card->styledTitle, 'an unmatched title is left plain');
+    }
+
+    /**
+     * [review console__screens-020] A result set is scored ONCE: the first
+     * window's titles each hit the matcher, and re-landing the same window
+     * (the exact 'r' retry path) is served from the memo — zero new scorings.
+     */
+    public function testAResultSetIsScoredOnceAndAReLandedWindowAddsZeroScores(): void
+    {
+        $spy = new CountingFuzzyMatcher();
+        $transport = (new FakeTransport())->json(200, $this->pageResponse(0, 3, 3, 50));
+        $screen = $this->screenWith($transport, matcher: $spy);
+
+        [$screen] = $screen->update(new KeyMsg(KeyType::Char, 'm'));
+        [$screen, $fetch] = $screen->update(new SearchDebouncedMsg(1));
+        $range = $this->runCmd($fetch);
+        self::assertInstanceOf(MediaRangeLoadedMsg::class, $range);
+
+        [$screen] = $screen->update($range);
+        self::assertSame(3, $spy->matchCalls, 'each of the three titles is scored once on first landing');
+
+        // Re-land the SAME window: the memo answers every title, so the matcher
+        // is not touched again. This is the retry-the-failed-hole path.
+        [$screen] = $screen->update($range);
+        self::assertSame(3, $spy->matchCalls, 'a re-landed window is served from the memo — zero re-scores');
+    }
+
+    /**
+     * [review console__screens-020] A poster burst over a loaded grid must not
+     * re-score: each arrival clones the grid and swaps one card's art, but the
+     * fuzzy match was done when the range landed, so the matcher stays idle.
+     */
+    public function testPosterBurstOverALoadedGridTriggersZeroReScores(): void
+    {
+        $spy = new CountingFuzzyMatcher();
+        $transport = (new FakeTransport())->json(200, $this->pageResponse(0, 3, 3, 50, posters: true));
+        $screen = $this->screenWith($transport, matcher: $spy);
+
+        [$screen] = $screen->update(new KeyMsg(KeyType::Char, 'm'));
+        [$screen, $fetch] = $screen->update(new SearchDebouncedMsg(1));
+        $range = $this->runCmd($fetch);
+        self::assertInstanceOf(MediaRangeLoadedMsg::class, $range);
+        [$screen] = $screen->update($range);
+
+        $beforeBurst = $spy->matchCalls;
+        self::assertSame(3, $beforeBurst, 'the range landing scored the window once');
+
+        // The poster landings: three arrivals, none of them a re-score.
+        [$screen] = $screen->update(new GridPosterLoadedMsg(0, "\e[7m \e[0m", 1));
+        [$screen] = $screen->update(new GridPosterLoadedMsg(1, "\e[7m \e[0m", 1));
+        [$screen] = $screen->update(new GridPosterLoadedMsg(2, "\e[7m \e[0m", 1));
+
+        self::assertSame($beforeBurst, $spy->matchCalls, 'a poster burst triggers zero re-scores');
+        self::assertTrue($screen->grid()->item(0)?->hasPoster() ?? false, 'the art still lands');
+    }
+
+    /**
+     * [review console__screens-020] The memo is keyed by the query: a fresh
+     * search is a fresh result set and re-scores, so a surviving highlight from
+     * the previous query can never paint onto the new one's cards.
+     */
+    public function testAChangedQueryReScoresWhileTheSameQueryIsMemoised(): void
+    {
+        $spy = new CountingFuzzyMatcher();
+        $transport = (new FakeTransport())
+            ->json(200, $this->pageResponse(0, 3, 3, 50))
+            ->json(200, $this->pageResponse(0, 3, 3, 50));
+        $screen = $this->screenWith($transport, matcher: $spy);
+
+        [$screen] = $screen->update(new KeyMsg(KeyType::Char, 'm'));
+        [$screen, $fetch] = $screen->update(new SearchDebouncedMsg(1));
+        $first = $this->runCmd($fetch);
+        self::assertInstanceOf(MediaRangeLoadedMsg::class, $first);
+        [$screen] = $screen->update($first);
+        self::assertSame(3, $spy->matchCalls, 'first query scores its window');
+
+        // Edit the query (append a rune) → the debounce fires a NEW search seq.
+        [$screen] = $screen->update(new KeyMsg(KeyType::Char, 'x'));
+        [$screen, $refetch] = $screen->update(new SearchDebouncedMsg(2));
+        $second = $this->runCmd($refetch);
+        self::assertInstanceOf(MediaRangeLoadedMsg::class, $second);
+        [$screen] = $screen->update($second);
+
+        self::assertSame(6, $spy->matchCalls, 'a changed query is a new result set: the same three titles score again');
     }
 
     public function testNoResultsShowsTheEmptyState(): void
@@ -902,8 +988,12 @@ final class SearchScreenTest extends TestCase
 
     // ---- helpers -------------------------------------------------------
 
-    private function screenWith(FakeTransport $transport, ?PosterLoader $posters = null, string $base = 'https://srv'): SearchScreen
-    {
+    private function screenWith(
+        FakeTransport $transport,
+        ?PosterLoader $posters = null,
+        string $base = 'https://srv',
+        ?FuzzyMatcher $matcher = null,
+    ): SearchScreen {
         $this->lastTransport = $transport;
         $api = new ApiClient($base, $transport);
 
@@ -913,6 +1003,7 @@ final class SearchScreenTest extends TestCase
             $api->baseUrl(),
             cols: 120,
             rows: 40,
+            matcher: $matcher,
         );
     }
 
