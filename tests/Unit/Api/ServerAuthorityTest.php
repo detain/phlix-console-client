@@ -55,4 +55,41 @@ final class ServerAuthorityTest extends TestCase
         self::assertFalse(ServerAuthority::trusted('', 'https://phlix.example.com/x'));
         self::assertFalse(ServerAuthority::trusted('not a url', 'https://phlix.example.com/x'));
     }
+
+    public function testSchemeMismatchIsRefused(): void
+    {
+        // [console-api-004] An https server's signed media (token-in-query)
+        // must never be downgraded to cleartext by a hostile reply — and the
+        // upgrade direction is refused too: trust follows the configured
+        // scheme, it does not float.
+        self::assertFalse(ServerAuthority::trusted('https://phlix.example.com', 'http://cdn.phlix.example.com/movie.mp4'));
+        self::assertFalse(ServerAuthority::trusted('https://phlix.example.com', 'http://phlix.example.com/stream'));
+        self::assertFalse(ServerAuthority::trusted('http://phlix.example.com', 'https://phlix.example.com/stream'));
+        // Same-scheme pairs keep working exactly as before.
+        self::assertTrue(ServerAuthority::trusted('http://phlix.example:8096', 'http://phlix.example:8096/poster.png'));
+    }
+
+    public function testIpLiteralBaseRefusesSubdomainWidening(): void
+    {
+        // [console-api-005] 'evil.10.0.0.5' is a registrable label on shared
+        // resolvers, not a child of the LAN host 10.0.0.5 — an IP base admits
+        // exact equality only.
+        self::assertFalse(ServerAuthority::trusted('http://10.0.0.5:8096', 'http://evil.10.0.0.5/pwned.mp4'));
+        self::assertFalse(ServerAuthority::trusted('http://10.0.0.5:8096', 'http://x.y.10.0.0.5/pwned.mp4'));
+        self::assertTrue(ServerAuthority::trusted('http://10.0.0.5:8096', 'http://10.0.0.5:9443/stream'));
+    }
+
+    public function testLocalhostBaseRefusesSubdomainWidening(): void
+    {
+        self::assertFalse(ServerAuthority::trusted('http://localhost:8096', 'http://evil.localhost/pwned.mp4'));
+        self::assertTrue(ServerAuthority::trusted('http://localhost:8096', 'http://localhost:8096/poster.png'));
+    }
+
+    public function testDomainBasesStillWidenToSubdomains(): void
+    {
+        // The documented signed-CDN offload law is unchanged for real domain
+        // names: only IP-literal and localhost bases lose the widening arm.
+        self::assertTrue(ServerAuthority::trusted('https://phlix.example.com', 'https://cdn.phlix.example.com/movie.mp4'));
+        self::assertFalse(ServerAuthority::trusted('https://phlix.example.com', 'https://phlixexample.com/movie.mp4'));
+    }
 }

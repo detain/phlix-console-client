@@ -3906,11 +3906,20 @@ final class PlayerScreenTest extends TestCase
 
     public function testHttpAndHttpsStreamUrlsStayOnTheSchemeAllowList(): void
     {
-        [$plain] = $this->screen(streamUrl: 'http://srv/media/m1/stream');
+        // http is an allow-listed media scheme — honoured when the server
+        // itself speaks http (a plain-LAN deployment).
+        [$plain] = $this->screen(streamUrl: 'http://srv/media/m1/stream', base: 'http://srv');
         self::assertSame('http://srv/media/m1/stream', $this->streamUrlOf($plain), 'http is an allow-listed media scheme');
 
         [$tls] = $this->screen(streamUrl: 'https://cdn.srv/media/m1/stream?sig=1');
         self::assertSame('https://cdn.srv/media/m1/stream?sig=1', $this->streamUrlOf($tls), 'https is an allow-listed media scheme');
+
+        // ... but the candidate's scheme must EQUAL the configured base's:
+        // an https server's media URL downgraded to http://srv/... (the
+        // token-in-query cleartext leak) collapses to the empty-source arm
+        // [console-api-004].
+        [$downgrade] = $this->screen(streamUrl: 'http://srv/media/m1/stream');
+        self::assertSame('', $this->streamUrlOf($downgrade), 'http candidate under an https base is a scheme downgrade');
     }
 
     // ------------------------------------------------------------------
