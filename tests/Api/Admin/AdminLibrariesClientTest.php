@@ -8,6 +8,7 @@ use Phlix\Console\Api\Admin\AdminLibrariesClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\ApiError;
 use Phlix\Console\Api\Dto\Admin\DuplicateGroup;
+use Phlix\Console\Api\Dto\Admin\MergeResult;
 use Phlix\Console\Api\Dto\Library;
 use Phlix\Console\Api\Dto\Admin\ScanJob;
 use Phlix\Console\Config\TokenBundle;
@@ -397,9 +398,13 @@ final class AdminLibrariesClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['moved' => 2, 'deleted' => 2]);
 
-        $counts = $this->await($this->clientWith($transport)->merge('m-1', ['m-2', 'm-3']));
+        $result = $this->await($this->clientWith($transport)->merge('m-1', ['m-2', 'm-3']));
 
-        self::assertSame(['moved' => 2, 'deleted' => 2], $counts);
+        // S-cadmin-042 (finding console-admin-058): the rail resolves the
+        // MergeResult DTO — no anonymous hand-indexed array leaves the client.
+        self::assertInstanceOf(MergeResult::class, $result);
+        self::assertSame(2, $result->moved);
+        self::assertSame(2, $result->deleted);
         self::assertSame('POST', $transport->requestAt(0)['method']);
         self::assertStringContainsString('/api/v1/admin/media/merge', $transport->requestAt(0)['url']);
         self::assertSame(
@@ -426,6 +431,24 @@ final class AdminLibrariesClientTest extends TestCase
         $error = $this->awaitError($this->sessionExpiredClientWith($transport)->merge('m-1', ['m-2']));
 
         self::assertInstanceOf(\Phlix\Console\Api\AuthError::class, $error);
+    }
+
+    public function testUpdateLibrarySendsTheTypedFieldsAsThePutBody(): void
+    {
+        // S-cadmin-042: the update rail takes named params (no `array $data`
+        // field bag) and assembles the wire body at the boundary.
+        $transport = (new FakeTransport())->json(200, ['message' => 'Library updated']);
+
+        $client = $this->clientWith($transport);
+        $message = $this->await($client->updateLibrary('lib-9', 'Movies', 'movie', ['/media/movies']));
+
+        self::assertSame('Library updated', $message);
+        self::assertSame('PUT', $transport->requestAt(0)['method']);
+        self::assertStringContainsString('/api/v1/libraries/lib-9', $transport->requestAt(0)['url']);
+        self::assertSame(
+            ['name' => 'Movies', 'type' => 'movie', 'paths' => ['/media/movies']],
+            json_decode($transport->requestAt(0)['body'], true),
+        );
     }
 
     // ---- helpers -------------------------------------------------------

@@ -897,11 +897,10 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
 
         // The id rides a by-value capture: formLibrary is a mutable property the
         // deferred closure could otherwise re-read torn (or absent) at run time.
-        return [$this->closeForm(), $this->actionCmd(fn (): PromiseInterface => $this->admin->updateLibrary($library->id, [
-            'name' => $name,
-            'type' => $type,
-            'paths' => [$path],
-        ]))];
+        // S-cadmin-042: the update rail takes named params — no field bag here.
+        $mutation = fn (): PromiseInterface => $this->admin->updateLibrary($library->id, $name, $type, [$path]);
+
+        return [$this->closeForm(), $this->actionCmd($mutation)];
     }
 
     /** Bump the poll epoch so any in-flight tick / late status is stranded on exit. */

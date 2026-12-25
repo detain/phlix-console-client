@@ -11,6 +11,7 @@ namespace Phlix\Console\Api\Admin;
 
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\Admin\DuplicateGroup;
+use Phlix\Console\Api\Dto\Admin\MergeResult;
 use Phlix\Console\Api\Dto\Library;
 use Phlix\Console\Api\Dto\Admin\ScanJob;
 use Phlix\Console\Api\Dto\Coerce;
@@ -184,13 +185,25 @@ final class AdminLibrariesClient
      * Update an existing library. The server returns 200 with `{message}`; this
      * resolves the `message`. Rejects with the server `error` on 400/404.
      *
-     * @param string               $id     The library UUID
-     * @param array<string,mixed>  $data   Partial update: name?, type?, paths?, options?
+     * S-cadmin-042 (finding console-admin-058) retired the `array $data` field
+     * bag: the ONLY caller (the update form) always sends the full triple, so
+     * the partial-update shape the docblock advertised was a fiction the wire
+     * never exercised — the three fields are named parameters now and the body
+     * is assembled here, at the boundary that owns the wire spelling.
+     *
+     * @param string       $id    The library UUID
+     * @param string       $name  The new library name
+     * @param string       $type  One of MediaItemType::validLibraryTypes()
+     * @param list<string> $paths One or more filesystem paths to scan
      * @return PromiseInterface<string>
      */
-    public function updateLibrary(string $id, array $data): PromiseInterface
+    public function updateLibrary(string $id, string $name, string $type, array $paths): PromiseInterface
     {
-        return $this->api->send('PUT', self::LIBRARIES . '/' . rawurlencode($id), [], $data)
+        return $this->api->send('PUT', self::LIBRARIES . '/' . rawurlencode($id), [], [
+            'name' => $name,
+            'type' => $type,
+            'paths' => $paths,
+        ])
             ->then(static fn (array $resp): string => Coerce::str($resp['message'] ?? ''));
     }
 
@@ -286,16 +299,13 @@ final class AdminLibrariesClient
      * library and of the same type before mutating anything.
      *
      * @param list<string> $duplicateIds
-     * @return PromiseInterface<array{moved:int,deleted:int}>
+     * @return PromiseInterface<MergeResult>
      */
     public function merge(string $primaryId, array $duplicateIds): PromiseInterface
     {
         return $this->api->send('POST', '/api/v1/admin/media/merge', [], [
             'primary_id' => $primaryId,
             'duplicate_ids' => $duplicateIds,
-        ])->then(static fn (array $body): array => [
-            'moved' => Coerce::int($body['moved'] ?? 0),
-            'deleted' => Coerce::int($body['deleted'] ?? 0),
-        ]);
+        ])->then(static fn (array $body): MergeResult => MergeResult::fromArray($body));
     }
 }

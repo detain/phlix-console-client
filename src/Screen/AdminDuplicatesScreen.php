@@ -11,6 +11,7 @@ namespace Phlix\Console\Screen;
 
 use Phlix\Console\Api\Admin\AdminLibrariesClient;
 use Phlix\Console\Api\Dto\Admin\DuplicateGroup;
+use Phlix\Console\Api\Dto\Admin\MergeResult;
 use Phlix\Console\I18n\ExceptionSentences;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\AdminDuplicatesFailedMsg;
@@ -263,8 +264,9 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
 
         return Cmd::promise(fn (): \React\Promise\PromiseInterface => $this->admin->merge($primaryId, $ids)
             ->then(
-                /** @param array{moved: int, deleted: int} $result */
-                static fn (array $result): Msg => new AdminMergeDoneMsg($result['moved'], $result['deleted']),
+                // S-cadmin-042: the rail resolves the MergeResult DTO, so the
+                // counters are typed fields, not hand-indexed array keys.
+                static fn (MergeResult $result): Msg => new AdminMergeDoneMsg($result->moved, $result->deleted),
                 static fn (\Throwable $e): Msg => self::expiredOr(
                     $e,
                     ShowToastMsg::error(ExceptionSentences::composed(Lang::t('admin.duplicates.merge_failed'), $e, 'admin-duplicates'))
