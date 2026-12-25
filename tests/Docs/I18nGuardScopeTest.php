@@ -27,6 +27,11 @@
  *    census-pinned screens. It is pinned EXACT-equal to its derived census —
  *    new files under the playback roots are born inside the guard, which is
  *    the finding's answer to "the pinned list itself is the SPOF".
+ *    [S-cadmin-030] added a fifth group, $adminApiFiles: the admin API
+ *    fleet (every src/Api/Admin/*.php) behind the migrated admin screens
+ *    — the conversion capstone, pinned EXACT-equal to the derived
+ *    src/Api/Admin census so a new admin client file is born inside the
+ *    net like the playback roots are.
  * 2. Every $ratchetKeeps entry names a guard-listed file, and every kept
  *    value carries a non-empty reason. Keeps ratchet the guard down only
  *    with an explicit disclosure, and the guard itself fails on stale
@@ -63,13 +68,16 @@ final class I18nGuardScopeTest extends TestCase
         'src/Ui/AudioTrackList.php',
     ];
 
+    /** [S-cadmin-030] The admin API fleet root, scanned wholesale. */
+    private const ADMIN_API_ROOTS = ['src/Api/Admin'];
+
     /**
      * [S-playback-046] The guard run the dated snapshot in docs/i18n.md
      * names (2026-12-25): the pair the guard prints and both doc figures
      * must equal. Rotate deliberately with every scope/keep change.
      */
-    private const PINNED_GUARD_FILES = 120;
-    private const PINNED_GUARD_KEEPS = 257;
+    private const PINNED_GUARD_FILES = 140;
+    private const PINNED_GUARD_KEEPS = 266;
 
     public function testGuardFileListEqualsTheDerivedNonAdminScreenCensus(): void
     {
@@ -127,11 +135,11 @@ final class I18nGuardScopeTest extends TestCase
             . 'the App shell display-prose conversion; core files must not fall outside the net.'
         );
 
-        foreach (array_merge(self::guardFiles(), self::adminGuardFiles()) as $file) {
+        foreach (array_merge(self::guardFiles(), self::adminGuardFiles(), self::adminApiGuardFiles()) as $file) {
             self::assertNotContains(
                 $file,
                 $core,
-                'the core guard group duplicates a screen file — a file belongs to exactly one group.'
+                'the core guard group duplicates a file from another group — a file belongs to exactly one group.'
             );
         }
 
@@ -164,7 +172,7 @@ final class I18nGuardScopeTest extends TestCase
         $playback = self::playbackGuardFiles();
         self::assertNotEmpty($playback, 'the playback guard group is empty — [S-playback-43] enrolled the fleet.');
 
-        foreach (array_merge(self::guardFiles(), self::adminGuardFiles(), self::coreGuardFiles()) as $file) {
+        foreach (array_merge(self::guardFiles(), self::adminGuardFiles(), self::coreGuardFiles(), self::adminApiGuardFiles()) as $file) {
             self::assertNotContains(
                 $file,
                 $playback,
@@ -183,8 +191,44 @@ final class I18nGuardScopeTest extends TestCase
 
     public function testEveryGuardListedFileExists(): void
     {
-        foreach ([...self::guardFiles(), ...self::adminGuardFiles(), ...self::coreGuardFiles(), ...self::playbackGuardFiles()] as $file) {
+        foreach ([...self::guardFiles(), ...self::adminGuardFiles(), ...self::coreGuardFiles(), ...self::playbackGuardFiles(), ...self::adminApiGuardFiles()] as $file) {
             self::assertFileExists(self::repoRoot() . '/' . $file, "guard lists $file but it is gone");
+        }
+    }
+
+    /**
+     * [S-cadmin-030] Fifth group: the admin API fleet behind the migrated
+     * admin screens — the conversion capstone. The guard's $adminApiFiles
+     * list equals the derived src/Api/Admin census EXACTLY, so a new admin
+     * client file is born inside the net (same law as the playback roots).
+     */
+    public function testAdminApiFilesEnterGuardScopeOnlyViaTheAdminApiCensus(): void
+    {
+        self::assertSame(
+            self::adminApiCensus(),
+            self::adminApiGuardFiles(),
+            'the admin API guard group drifted from the derived src/Api/Admin census — '
+            . 'update scripts/check-i18n-hardcoded.php deliberately (new admin client files '
+            . 'are born in the guard; removed ones leave only with the file itself).'
+        );
+
+        $api = self::adminApiGuardFiles();
+        self::assertNotEmpty($api, 'the admin API guard group is empty — [S-cadmin-030] enrolled the fleet.');
+
+        foreach (array_merge(self::guardFiles(), self::adminGuardFiles(), self::coreGuardFiles(), self::playbackGuardFiles()) as $file) {
+            self::assertNotContains(
+                $file,
+                $api,
+                'the admin API guard group duplicates a file from another group — a file belongs to exactly one group.'
+            );
+        }
+
+        foreach ($api as $file) {
+            self::assertStringStartsWith(
+                'src/Api/Admin/',
+                $file,
+                '$adminApiFiles is for the admin API fleet — every other group has its own census.'
+            );
         }
     }
 
@@ -207,7 +251,7 @@ final class I18nGuardScopeTest extends TestCase
 
     public function testEveryRatchetKeepNamesAGuardedListedFile(): void
     {
-        $listed = array_map('basename', [...self::guardFiles(), ...self::adminGuardFiles(), ...self::coreGuardFiles(), ...self::playbackGuardFiles()]);
+        $listed = array_map('basename', [...self::guardFiles(), ...self::adminGuardFiles(), ...self::coreGuardFiles(), ...self::playbackGuardFiles(), ...self::adminApiGuardFiles()]);
 
         foreach (self::keeps() as $file => $entries) {
             self::assertContains(
@@ -472,6 +516,35 @@ final class I18nGuardScopeTest extends TestCase
         }
 
         return $keeps;
+    }
+
+    /** @return list<string> derived src/Api/Admin census, sorted */
+    private static function adminApiCensus(): array
+    {
+        $files = [];
+        foreach (self::ADMIN_API_ROOTS as $root) {
+            foreach (glob(self::repoRoot() . '/' . $root . '/*.php') ?: [] as $path) {
+                $files[] = $root . '/' . basename($path);
+            }
+        }
+        sort($files);
+
+        return $files;
+    }
+
+    /** @return list<string> guard $adminApiFiles entries, sorted */
+    private static function adminApiGuardFiles(): array
+    {
+        $files = self::depth1Strings('$adminApiFiles');
+        if ($files === []) {
+            throw new RuntimeException('could not parse a $adminApiFiles list from ' . self::GUARD);
+        }
+        if (count(array_unique($files)) !== count($files)) {
+            throw new RuntimeException('guard $adminApiFiles list contains duplicates');
+        }
+        sort($files);
+
+        return $files;
     }
 
     /** @return list<string> depth-1 string literals of a $varName = [ ... ]; block */

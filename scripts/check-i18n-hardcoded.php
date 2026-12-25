@@ -12,7 +12,12 @@ declare(strict_types=1);
  * [S-shell-19] added $coreFiles (converted non-screen core files);
  * [S-playback-43] added $playbackFiles, the playback fleet behind the
  * converted screens (SyncPlay/Cast/Audio/Transport service classes, the
- * SyncPlay wire-error mapper, and the playback src/Ui widgets). All lists
+ * SyncPlay wire-error mapper, and the playback src/Ui widgets).
+ * [S-cadmin-030] — the conversion capstone — added $adminApiFiles, the admin
+ * API fleet behind the migrated admin screens (every src/Api/Admin/*.php:
+ * the client classes, the shared AdminRailHelpers belt trait and the client
+ * factory), pinned derived-census-exact like the playback group so a new
+ * admin client file is born inside the net. All lists
  * are pinned against their derived census by
  * tests/Docs/I18nGuardScopeTest.php: a new screen or playback file (or a
  * rename/delete) reddens that test until the lists follow, so the guard can
@@ -203,6 +208,42 @@ $playbackFiles = [
 ];
 
 /**
+ * [S-cadmin-030] the admin API fleet enters guard scope as the conversion
+ * capstone: every src/Api/Admin/*.php — the admin client classes, the shared
+ * AdminRailHelpers operator-URL belt and the client factory — behind the
+ * already census-pinned Admin* screens. The census is the directory itself
+ * (same born-inside-the-net law as the playback roots): new files under
+ * src/Api/Admin are caught by tests/Docs/I18nGuardScopeTest.php until this
+ * list follows. What the scan still flags here (fan-out fallback exception
+ * prose, the brand-default wire payload, the URL-belt single-source
+ * sentences) is disclosed row-by-row in docs/i18n.md ("Guard Keeps").
+ *
+ * @var list<string>
+ */
+$adminApiFiles = [
+    'src/Api/Admin/AdminAuthProvidersClient.php',
+    'src/Api/Admin/AdminBackupsClient.php',
+    'src/Api/Admin/AdminClient.php',
+    'src/Api/Admin/AdminClientFactory.php',
+    'src/Api/Admin/AdminDashboardClient.php',
+    'src/Api/Admin/AdminDlnaClient.php',
+    'src/Api/Admin/AdminHubClient.php',
+    'src/Api/Admin/AdminLibrariesClient.php',
+    'src/Api/Admin/AdminLiveTvClient.php',
+    'src/Api/Admin/AdminMetricsClient.php',
+    'src/Api/Admin/AdminParentalClient.php',
+    'src/Api/Admin/AdminPluginsClient.php',
+    'src/Api/Admin/AdminRailHelpers.php',
+    'src/Api/Admin/AdminRemoteAccessClient.php',
+    'src/Api/Admin/AdminServerSettingsClient.php',
+    'src/Api/Admin/AdminTranscodingClient.php',
+    'src/Api/Admin/AdminUserProfilesClient.php',
+    'src/Api/Admin/AdminUsersClient.php',
+    'src/Api/Admin/AdminWatchHistoryClient.php',
+    'src/Api/Admin/AdminWebhooksClient.php',
+];
+
+/**
  * Technical strings that are not user-facing prose (array keys, sort
  * directions, single-key chords, HTTP verbs, encoding names, ...). Key
  * glyphs in src/Ui/KeyReference.php column 0 land here deliberately.
@@ -263,6 +304,9 @@ $ratchetKeeps = [
         'AdminBackupScreen: a backup gate must carry a Backup payload.' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
         'AdminBackupScreen: no gate for action \'' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
     ],
+    'AdminDashboardClient.php' => [
+        'dashboard fan-out failed' => 'internal fallback exception prose (RuntimeException throw arm when every panel leg dies) — the screen renders the localized admin.dashboard.load_failed line, this never displays verbatim [S-cadmin-030]',
+    ],
     'AdminDashboardScreen.php' => [
         'r  refresh      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
     ],
@@ -282,6 +326,9 @@ $ratchetKeeps = [
 
     'AdminFilesystemScreen.php' => [
         '↑↓  select      ↵  enter dir      ←  parent      r  refresh      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+    ],
+    'AdminHubClient.php' => [
+        'Phlix Server' => 'product brand proper noun — hubPair() $serverName default, a wire-payload value sent to the hub dashboard, never rendered client-side [S-cadmin-030]',
     ],
     'AdminLibrariesScreen.php' => [
         'c  create      u  update      d  delete      p  prune      M  clear-metadata      A  clear-artwork      D  delete-all      s  scan      R  rescan      m  match      h  history      r  refresh      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
@@ -310,6 +357,9 @@ $ratchetKeeps = [
         'AdminLiveTvScreen: a delete gate must carry a string id payload.' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
         'AdminLiveTvScreen: a create gate must carry a LiveTvPendingCreate payload.' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
     ],
+    'AdminMetricsClient.php' => [
+        'metrics fan-out failed' => 'internal fallback exception prose (RuntimeException throw arm when the snapshot spine leg dies) — the screen renders the localized admin.metrics.load_failed line, this never displays verbatim [S-cadmin-030]',
+    ],
     'AdminMenuScreen.php' => [
         '↑↓  select      ↵  open      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
     ],
@@ -337,6 +387,16 @@ $ratchetKeeps = [
         'AdminPluginsScreen: an uninstall gate must carry a Plugin payload.' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
     ],
 
+    'AdminRailHelpers.php' => [
+        'This URL must be an https:// address; refused locally, no request was sent.' => 'single-source law: the belt\'s https-only refusal sentence — one home for the client-side ApiError message; the screen toast renders the byte-identical catalog key admin.plugins.insecure_url [review console-admin-004, enrolled S-cadmin-030]',
+        '⚠ This http:// endpoint is delivered unencrypted;' => 'head fragment of the composed PLAINTEXT_URL_WARNING — single-source law: the warn-and-send toast is asserted against this constant by the webhooks/pairing/catalog screen tests [S-cadmin-030]',
+        ' prefer an https:// address.' => 'tail fragment of the composed PLAINTEXT_URL_WARNING — same single-source keep as its head [S-cadmin-030]',
+        'This URL must be an http:// or https:// address;' => 'head fragment of the composed INVALID_URL_WARNING — single-source law: the transport refusal toast is asserted against this constant by the webhooks/pairing/catalog screen tests [S-cadmin-030]',
+        ' refused locally, no request was sent.' => 'tail fragment of the composed INVALID_URL_WARNING — same single-source keep as its head [S-cadmin-030]',
+    ],
+    'AdminRemoteAccessClient.php' => [
+        'remote-status fan-out failed' => 'internal fallback exception prose (RuntimeException throw arm when every sub-area leg dies) — the screen renders the localized admin.remote_access.load_failed line, this never displays verbatim [S-cadmin-030]',
+    ],
     'AdminRemoteAccessScreen.php' => [
         '↑/↓  scroll      r  refresh      c/Esc  close' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
         'r  refresh      Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
@@ -782,7 +842,7 @@ $problems = [];
 $keepHits = [];
 $disclosed = 0;
 
-foreach ([...$files, ...$adminFiles, ...$coreFiles, ...$playbackFiles] as $relative) {
+foreach ([...$files, ...$adminFiles, ...$coreFiles, ...$playbackFiles, ...$adminApiFiles] as $relative) {
     $file = $repoRoot . '/' . $relative;
     if (!is_file($file)) {
         fwrite(STDERR, "ERROR: guard file-list entry does not exist: $relative\n");
@@ -868,6 +928,6 @@ if ($failed) {
 
 printf(
     "No hardcoded strings found. Check passed. (%d files, %d disclosed ratchet keeps)\n",
-    count($files) + count($adminFiles) + count($coreFiles) + count($playbackFiles),
+    count($files) + count($adminFiles) + count($coreFiles) + count($playbackFiles) + count($adminApiFiles),
     $disclosed
 );
