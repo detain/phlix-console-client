@@ -80,9 +80,6 @@ final class LocaleCatalogsTest extends TestCase
             // Format), used verbatim by Spanish media software (S-screens-23b;
             // same class as the CON-S19 product/protocol terms).
             'photo_viewer.exif_header',
-            // 'SyncPlay:' — product brand prefix, mirrored byte-for-byte
-            // (same class as player.hint_sleep; S-screens-23d 2026-12).
-            'player.syncplay_error',
             // 'hub' — international federation term, spelled identically in
             // Spanish UI (misma clase que adminmenu.dlna; S-screens-23d 2026-12).
             'servers.badge_hub',
@@ -90,8 +87,7 @@ final class LocaleCatalogsTest extends TestCase
             // mirrored byte-for-byte (S-playback-41 2026-12).
             'cast.hint_seek',
             // '{brand}' pass-through — the product brand rides in as a
-            // parameter, never baked prose (S-shell-20 · shell-052; same
-            // class as player.syncplay_error).
+            // parameter, never baked prose (S-shell-20 · shell-052).
             'syncplay.modal_title',
             // 'Error: {error}' — the Spanish noun is spelled identically to
             // English (el error; same class as es 'Error'); the libraries row-
@@ -182,9 +178,6 @@ final class LocaleCatalogsTest extends TestCase
             // 'Album' — spelling-identical loanword in German (das Album); the
             // column header mirrors en byte-for-byte (S-screens-23c).
             'music.col_album',
-            // 'SyncPlay:' — product brand prefix, mirrored byte-for-byte
-            // (S-screens-23d 2026-12).
-            'player.syncplay_error',
             // 'Server' — the German plural is spelled identically (die Server;
             // same class as settings.server_line; S-screens-23d 2026-12).
             'servers.row_title',
@@ -261,8 +254,6 @@ final class LocaleCatalogsTest extends TestCase
             // 'Password' — the same invariable loanword in the create-user
             // form label (la password; S-admin-31bb 2026-12).
             'admin.users.label_password',
-            // 'SyncPlay:' — product brand prefix (S-screens-23d 2026-12).
-            'player.syncplay_error',
             // '←→ ±10s' hint — key glyphs, arrows, and numbers carry no prose;
             // mirrored byte-for-byte (S-playback-41 2026-12).
             'cast.hint_seek',
@@ -303,8 +294,6 @@ final class LocaleCatalogsTest extends TestCase
             // row mirrors detail.item_one's class; S-screens-23d 2026-12).
             'pending.item_one', 'playlist_detail.title', 'servers.badge_hub',
             'stats.cache_label',
-            // 'SyncPlay:' — product brand prefix (S-screens-23d 2026-12).
-            'player.syncplay_error',
             // '←→ ±10s' hint — key glyphs, arrows, and numbers carry no prose;
             // mirrored byte-for-byte (S-playback-41 2026-12).
             'cast.hint_seek',
@@ -324,9 +313,6 @@ final class LocaleCatalogsTest extends TestCase
             'confirm.word.delete', 'confirm.word.clear',
         ],
         'ja' => ['photo_viewer.exif_header', 'player.hint_sleep',
-            // 'SyncPlay:' — product brand prefix carried verbatim into the
-            // kana-heavy catalog (S-screens-23d 2026-12).
-            'player.syncplay_error',
             // '←→ ±10s' hint — key glyphs, arrows, and numbers carry no prose;
             // mirrored byte-for-byte (S-playback-41 2026-12).
             'cast.hint_seek',
@@ -559,18 +545,15 @@ final class LocaleCatalogsTest extends TestCase
      * @var list<string>
      */
     private const JA_GLYPH_ONLY_KEYS = ['photo_viewer.exif_header', 'player.hint_sleep',
-        // 'SyncPlay: ' — brand prefix mirrored byte-for-byte into ja; the same
-        // reasoning as player.hint_sleep (S-screens-23d 2026-12).
-        'player.syncplay_error',
         // '←→ ±10s' hint — pure arrows/digits carry no prose to translate
         // (S-playback-41 2026-12).
         'cast.hint_seek',
         // '{brand}' — the product brand parameter passes through with no
         // kana of its own (S-shell-20 · shell-052; same class as
-        // player.syncplay_error).
+        // player.hint_sleep).
         'syncplay.modal_title',
         // 'FFmpeg: ' — the international tool brand prefix mirrored byte-for-byte
-        // into ja (same class as player.syncplay_error); 'media.added,
+        // into ja (same class as player.hint_sleep); 'media.added,
         // media.updated' — the wire event-token placeholder, protocol strings
         // that are never prose in any locale ([S-admin-31cb] 2026-12).
         'admin.transcoding.label_ffmpeg', 'admin.webhooks.placeholder_events',

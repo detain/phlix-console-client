@@ -22,8 +22,9 @@ use RecursiveIteratorIterator;
  *    ERROR/INFO/WARNING literals that bypass it must end their sentence, and
  *    a colon-terminated literal is a prefix template whose tail is dynamic
  *    prose ('Failed to X: ') — such a prefix may carry trailing whitespace
- *    around its slot, as the parameterized 'SyncPlay: {message}' toast
- *    line does (player.syncplay_error since [S-playback-41]).
+ *    around its slot, as the parameterized 'Watch group: {message}' toast
+ *    line does (player.syncplay_error since [S-playback-41]; the SyncPlay
+ *    brand prefix retired by [S-playback-016]).
  * 2. CU-029 (review console__writer #3, wave w12 L1): SUCCESS toasts take NO
  *    trailing period — the period-less success sentences ('Profile created',
  *    'Tuners rescanned', 'Plugin installed') were the majority and this trip

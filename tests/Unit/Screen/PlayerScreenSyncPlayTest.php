@@ -343,7 +343,7 @@ final class PlayerScreenSyncPlayTest extends TestCase
             'timestamp' => 1771000000,
         ]);
 
-        $this->assertSame('SyncPlay: No estás en un grupo de visionado.', $toast->message);
+        $this->assertSame('Grupo de visionado: No estás en un grupo de visionado.', $toast->message);
     }
 
     public function testKnownErrorCodeToastIsLocalizedInJapanese(): void
@@ -360,7 +360,7 @@ final class PlayerScreenSyncPlayTest extends TestCase
             'timestamp' => 1771000000,
         ]);
 
-        $this->assertSame('SyncPlay: ウォッチグループに参加できませんでした。', $toast->message);
+        $this->assertSame('ウォッチグループ: ウォッチグループに参加できませんでした。', $toast->message);
     }
 
     public function testLocalizedCodeWinsOverServerEnglishText(): void
@@ -377,7 +377,7 @@ final class PlayerScreenSyncPlayTest extends TestCase
             'timestamp' => 1771000000,
         ]);
 
-        $this->assertSame('SyncPlay: No se pudo crear el grupo de visionado.', $toast->message);
+        $this->assertSame('Grupo de visionado: No se pudo crear el grupo de visionado.', $toast->message);
         $this->assertStringNotContainsString('raw internal db detail', $toast->message);
     }
 
@@ -398,7 +398,7 @@ final class PlayerScreenSyncPlayTest extends TestCase
         // [S-playback-41, finding phlix-console-playback-012] the raw server
         // diagnostic no longer rides the toast — it goes to the log and the
         // screen gets the localized catalog line behind the brand prefix.
-        $this->assertSame('SyncPlay: 同期エラーが発生しました。', $toast->message);
+        $this->assertSame('ウォッチグループ: 同期エラーが発生しました。', $toast->message);
         $this->assertStringNotContainsString('brand new server diagnostic', $toast->message);
     }
 
@@ -414,7 +414,7 @@ final class PlayerScreenSyncPlayTest extends TestCase
             'timestamp' => 1771000000,
         ]);
 
-        $this->assertSame('SyncPlay: A sync error occurred.', $toast->message);
+        $this->assertSame('Watch group: A sync error occurred.', $toast->message);
     }
 
     // ---- Rejection surfacing (event-loop bridge lane, 2026-10-01) ------------
@@ -664,7 +664,7 @@ final class PlayerScreenSyncPlayTest extends TestCase
         $this->assertInstanceOf(\Closure::class, $cmd);
         $msg = $cmd();
         $this->assertInstanceOf(ShowToastMsg::class, $msg);
-        $this->assertSame('SyncPlay: boom', $msg->message);
+        $this->assertSame('Watch group: boom', $msg->message);
     }
 
     // ---- Member-count law (S-playback-08 / phlix-console-playback-020) -----

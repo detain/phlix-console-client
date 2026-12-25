@@ -1100,7 +1100,7 @@ final class SyncPlayServiceTest extends TestCase
         // what PlayerScreen's localize('websocket_connect_failed', …) (code
         // absent from CODE_KEYS) would pass straight to the toast.
         self::assertSame(
-            ['SyncPlay reconnect attempt failed.'],
+            ['Could not reconnect to the watch group.'],
             $errorMessages,
             'the sync throw is reported on the error channel without raw internals',
         );
