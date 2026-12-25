@@ -8,7 +8,6 @@ use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\ApiError;
 use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\BrowserTransport;
-use Phlix\Console\Api\Transport;
 use Phlix\Console\Config\TokenBundle;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
@@ -18,8 +17,6 @@ use React\Http\HttpServer;
 use React\Http\Message\Response;
 use React\Promise\PromiseInterface;
 use React\Socket\SocketServer;
-
-use function React\Promise\resolve;
 
 /**
  * 429 / Retry-After handling [finding phlix-console-api-008].
@@ -174,11 +171,7 @@ final class RetryAfterTest extends TestCase
 
     public function testClientSurfacesRateLimitHintOnApiError(): void
     {
-        $double = $this->canned(new Response(
-            429,
-            ['Retry-After' => '7', 'Content-Type' => 'application/json'],
-            (string) json_encode(['error' => 'slow down']),
-        ));
+        $double = (new FakeTransport())->json(429, ['error' => 'slow down'], ['Retry-After' => '7']);
 
         $client = new ApiClient(self::BASE, $double);
         $client->setToken(new TokenBundle('access-1', 'refresh-1'));
@@ -194,18 +187,9 @@ final class RetryAfterTest extends TestCase
 
     public function testRateLimitedTokenRefreshStaysBackoffPressure(): void
     {
-        $double = $this->canned(
-            new Response(
-                401,
-                ['Content-Type' => 'application/json'],
-                (string) json_encode(['error' => 'token expired']),
-            ),
-            new Response(
-                429,
-                ['Retry-After' => '9', 'Content-Type' => 'application/json'],
-                (string) json_encode(['error' => 'too many refreshes']),
-            ),
-        );
+        $double = (new FakeTransport())
+            ->json(401, ['error' => 'token expired'])
+            ->json(429, ['error' => 'too many refreshes'], ['Retry-After' => '9']);
 
         $client = new ApiClient(self::BASE, $double);
         $client->setToken(new TokenBundle('stale-access', 'refresh-1'));
@@ -268,49 +252,6 @@ final class RetryAfterTest extends TestCase
     private function url(string $path): string
     {
         return "http://127.0.0.1:{$this->port}{$path}";
-    }
-
-    /**
-     * A Transport double serving pre-scripted responses (FakeTransport cannot
-     * carry custom headers) and recording every request. Responses are handed
-     * in at construction and the queue stays private: an object{} shape's
-     * properties are read-only to phpstan, so an externally-poked queue would
-     * make the double untypeable — the recording reads are all any test needs.
-     *
-     * @return Transport&object{
-     *     requests: list<array{method: string, url: string, headers: array<string, string>, body: string}>
-     * }
-     */
-    private function canned(ResponseInterface ...$responses): Transport
-    {
-        return new class ($responses) implements Transport {
-            /** @var list<ResponseInterface> */
-            private array $queue;
-
-            /** @var list<array{method: string, url: string, headers: array<string, string>, body: string}> */
-            public array $requests = [];
-
-            /** @param list<ResponseInterface> $responses */
-            public function __construct(array $responses)
-            {
-                $this->queue = $responses;
-            }
-
-            /**
-             * @param array<string,string> $headers
-             * @return PromiseInterface<ResponseInterface>
-             */
-            public function send(string $method, string $url, array $headers, string $body): PromiseInterface
-            {
-                $this->requests[] = ['method' => $method, 'url' => $url, 'headers' => $headers, 'body' => $body];
-                $response = array_shift($this->queue);
-                if (!$response instanceof ResponseInterface) {
-                    throw new \LogicException('RetryAfterTest canned transport ran out of responses.');
-                }
-
-                return resolve($response);
-            }
-        };
     }
 
     /**

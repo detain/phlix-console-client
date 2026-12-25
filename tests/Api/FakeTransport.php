@@ -29,18 +29,29 @@ final class FakeTransport implements Transport
     private bool $pending = false;
 
     /**
-     * @param array<string,mixed> $body
+     * @param array<string,mixed>  $body
+     * @param array<string,string> $headers [review console-api-043] Optional
+     *     response headers (Location, WWW-Authenticate, Retry-After, …) merged
+     *     over the default Content-Type — rails that need a header combo used
+     *     to grow per-test doubles because this fake could not script one.
      */
-    public function json(int $status, array $body): self
+    public function json(int $status, array $body, array $headers = []): self
     {
-        $this->queue[] = new Response($status, ['Content-Type' => 'application/json'], (string) json_encode($body));
+        $this->queue[] = new Response(
+            $status,
+            array_merge(['Content-Type' => 'application/json'], $headers),
+            (string) json_encode($body),
+        );
 
         return $this;
     }
 
-    public function raw(int $status, string $body): self
+    /**
+     * @param array<string,string> $headers Optional response headers [review console-api-043].
+     */
+    public function raw(int $status, string $body, array $headers = []): self
     {
-        $this->queue[] = new Response($status, [], $body);
+        $this->queue[] = new Response($status, $headers, $body);
 
         return $this;
     }
