@@ -158,6 +158,59 @@ final class AtomicJsonPublisherContentionTest extends TestCase
     }
 
     /**
+     * [review console-shell-007] The deadline half of the vendor idiom: while
+     * a live process holds the sidecar, locked() must turn the old forever-
+     * wait into a loud 'config locked' RuntimeException within roughly
+     * LOCK_TIMEOUT_SECONDS — a wedged co-operator may not freeze the loop.
+     * Deleting the LOCK_NB poll (bare flock(LOCK_EX)) makes this test hang
+     * until the timed holder self-releases, then run the critical section
+     * and redden; shortening the deadline below the lower bound reddens the
+     * elapsed pin; removing the throw reddens the fail arm.
+     */
+    public function testALiveCrossProcessHolderYieldsALoudConfigLockedFailureAtTheDeadline(): void
+    {
+        self::assertTrue(@mkdir($this->dir, 0o700, true) || is_dir($this->dir));
+
+        // A TIMED holder (unlike startSidecarHolder's EOF release): even if a
+        // regression makes locked() block forever again, the holder dies on
+        // its own and the worst outcome is a red test, never a hung suite.
+        $sidecar = var_export($this->dir . '/.token.json.lock', true);
+        $holdMicros = var_export((int) ((AtomicJsonPublisher::LOCK_TIMEOUT_SECONDS + 10.0) * 1_000_000), true);
+        $code = '$h = fopen(' . $sidecar . ', "cb");'
+            . 'if ($h === false) { fwrite(STDERR, "holder: cannot open sidecar\n"); exit(2); }'
+            . 'if (!flock($h, LOCK_EX)) { fwrite(STDERR, "holder: cannot lock sidecar\n"); exit(3); }'
+            . 'fwrite(STDOUT, "HELD\n");'
+            . 'usleep(' . $holdMicros . ');';
+        $holder = $this->spawn($code);
+        $this->expectLine($holder, 'HELD', 'holder');
+
+        try {
+            $start = microtime(true);
+            try {
+                AtomicJsonPublisher::locked($this->path, static function (): void {
+                    self::fail('the critical section must never run while another process holds the sidecar');
+                });
+                self::fail('a held sidecar must produce a loud failure, not a freeze');
+            } catch (\RuntimeException $e) {
+                $elapsed = microtime(true) - $start;
+                self::assertStringContainsString('config locked', $e->getMessage());
+                self::assertGreaterThanOrEqual(
+                    1.0,
+                    $elapsed,
+                    'acquisition must poll to the deadline, not fail instantly on the first would-block',
+                );
+                self::assertLessThan(
+                    AtomicJsonPublisher::LOCK_TIMEOUT_SECONDS + 5.0,
+                    $elapsed,
+                    'a held sidecar must time out in ~' . AtomicJsonPublisher::LOCK_TIMEOUT_SECONDS . 's',
+                );
+            }
+        } finally {
+            $this->killChild($holder);
+        }
+    }
+
+    /**
      * Spawn a process that LOCK_EXs the exact sidecar the publisher uses and
      * answers HELD only after the lock is genuinely its own.
      */

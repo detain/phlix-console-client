@@ -28,7 +28,11 @@ namespace Phlix\Console\Config;
  * directory hygiene (glob('*')) never sees it as content. Callers that
  * publish or sweep must HOLD the lock — publishJson()/sweepOwnDebris() never
  * re-acquire it: flock is not reentrant within a process, and a writer that
- * took it twice would deadlock on its own section.
+ * took it twice would deadlock on its own section. Acquisition is BOUNDED
+ * (the vendor AtomicJsonFile::withWriteLock idiom): LOCK_EX|LOCK_NB polled
+ * to a deadline, so a co-operator wedged inside its critical section yields
+ * a loud 'config locked' failure instead of freezing the event loop
+ * [review console-shell-007].
  *
  * sweep() runs at load with best-effort semantics: crash leftovers from a
  * prior interrupted write are unlinked — only this document's own name family
@@ -38,6 +42,18 @@ namespace Phlix\Console\Config;
  */
 final class AtomicJsonPublisher
 {
+    /**
+     * How long locked() polls for the exclusive sidecar lock before failing
+     * loud [review console-shell-007] — the name mirrors the vendor's
+     * AtomicJsonFile::LOCK_TIMEOUT_SECONDS. Public so the contention test
+     * bounds its wall-clock assertions against the real value rather than a
+     * duplicated literal.
+     */
+    public const LOCK_TIMEOUT_SECONDS = 5.0;
+
+    /** Poll interval between LOCK_NB acquisition attempts (vendor idiom). */
+    private const LOCK_POLL_MICROS = 20_000;
+
     /** @var \Closure(resource, string): (int|false) */
     private readonly \Closure $writePayload;
 
@@ -60,6 +76,16 @@ final class AtomicJsonPublisher
      * loud when the lock cannot be taken — an uncoordinated write is exactly
      * what the lock exists to prevent.
      *
+     * [review console-shell-007] Acquisition is BOUNDED, the vendor
+     * AtomicJsonFile::withWriteLock idiom: a bare flock(LOCK_EX) waits
+     * forever, so a live co-operator stuck INSIDE its critical section (a
+     * crashed holder is fine — the kernel releases) froze the whole console
+     * with it. LOCK_EX|LOCK_NB polled to LOCK_TIMEOUT_SECONDS turns that
+     * freeze into a loud 'config locked' RuntimeException within ~5 s. A
+     * flock failure that is NOT contention ($wouldBlock false: an
+     * EBADF/EINTR-class real error) is reported immediately with the OS
+     * reason — a wedged peer and a broken fd are different diagnoses.
+     *
      * @template T
      * @param \Closure(): T $work
      * @return T
@@ -71,9 +97,32 @@ final class AtomicJsonPublisher
         if ($handle === false) {
             throw new \RuntimeException("Cannot open lock file: {$lockPath}");
         }
-        if (!flock($handle, LOCK_EX)) {
+
+        $acquired = false;
+        $deadline = microtime(true) + self::LOCK_TIMEOUT_SECONDS;
+        do {
+            $wouldBlock = false;
+            if (@flock($handle, LOCK_EX | LOCK_NB, $wouldBlock)) {
+                $acquired = true;
+                break;
+            }
+            if (!$wouldBlock) {
+                // Not contention: a real flock error (EBADF/EINTR class).
+                // Report the OS reason immediately — do not mask a broken fd
+                // behind a timeout message the reader cannot act on.
+                $reason = (string) (error_get_last()['message'] ?? 'unknown flock error');
+                fclose($handle);
+                throw new \RuntimeException("Cannot lock file: {$lockPath}: {$reason}");
+            }
+            usleep(self::LOCK_POLL_MICROS);
+        } while (microtime(true) < $deadline);
+
+        if (!$acquired) {
             fclose($handle);
-            throw new \RuntimeException("Cannot lock file: {$lockPath}");
+            throw new \RuntimeException(
+                "config locked: another process holds {$lockPath} for over "
+                . self::LOCK_TIMEOUT_SECONDS . ' s — the write was NOT performed',
+            );
         }
         // The sidecar never carries payload, but it should not advertise more
         // reach than the document it guards.
