@@ -248,7 +248,12 @@ final class AdminDlnaScreen implements Breadcrumbed, Themed
         $lines[] = '';
         $lines[] = '  ' . $this->statusLine($status);
 
-        return implode("\n", $lines);
+        // [review console-admin-026 / UXD-010] the label legs concatenate raw
+        // server strings (serverId, friendlyName, baseUrl, the note message),
+        // so any of them can overrun the body panel. clampLine fits EVERY leg
+        // of the block independently — each label keeps its line and only an
+        // over-long value loses its tail.
+        return Chrome::clampLine(implode("\n", $lines), $this->cols);
     }
 
     /** A line under the panel: the busy note, else a contextual control hint. */

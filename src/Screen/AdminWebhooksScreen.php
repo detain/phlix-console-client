@@ -481,11 +481,14 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, HostsTextInput,
      */
     private function statusLine(): string
     {
+        // [review console-admin-026] the armed prompt carries a server-supplied
+        // webhook URL, so its length is unbounded — clamped at build time (the
+        // empty arm stays empty: clampLine fits '').
         if ($this->pending !== null) {
-            return '  ' . $this->pending->prompt();
+            return Chrome::clampLine('  ' . $this->pending->prompt(), $this->cols);
         }
         if ($this->mutating) {
-            return '  ' . Lang::t('admin.chrome.working');
+            return Chrome::clampLine('  ' . Lang::t('admin.chrome.working'), $this->cols);
         }
 
         return '';

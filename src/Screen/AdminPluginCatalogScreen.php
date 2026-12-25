@@ -570,7 +570,11 @@ final class AdminPluginCatalogScreen implements Breadcrumbed, Themed, HostsTextI
             $line .= "\n  ! " . implode("\n  ! ", $result->errors);
         }
 
-        return $line;
+        // [review console-admin-026] source URLs and per-source fetch sentences
+        // are remote text: this composed header can run several legs long, each
+        // unbounded. clampLine fits EVERY leg to the body budget — a whole-
+        // string cut would drop the error legs after the first.
+        return Chrome::clampLine($line, $this->cols);
     }
 
     /**
@@ -579,21 +583,30 @@ final class AdminPluginCatalogScreen implements Breadcrumbed, Themed, HostsTextI
      */
     private function statusLine(): string
     {
+        // [review console-admin-026] both prompt arms interpolate catalog
+        // plugin/source names, so the composed line has no static bound.
         $install = $this->pendingInstall;
         if ($install !== null) {
-            return Lang::t('admin.plugin_catalog.confirm_install', ['name' => $install->displayTitle(), 'repo' => $install->repo]);
+            $prompt = Lang::t('admin.plugin_catalog.confirm_install', [
+                'name' => $install->displayTitle(),
+                'repo' => $install->repo,
+            ]);
+
+            return Chrome::clampLine($prompt, $this->cols);
         }
         $remove = $this->pendingRemoveSource;
         if ($remove !== null) {
             // Removing a source keeps installed plugins [review
             // phlix-console-admin-020]: the sentence says so.
-            return Lang::t('admin.plugin_catalog.confirm_remove_source', ['source' => $remove]);
+            $prompt = Lang::t('admin.plugin_catalog.confirm_remove_source', ['source' => $remove]);
+
+            return Chrome::clampLine($prompt, $this->cols);
         }
         if ($this->busy) {
-            return '  ' . Lang::t('admin.chrome.working');
+            return Chrome::clampLine('  ' . Lang::t('admin.chrome.working'), $this->cols);
         }
 
-        return Lang::t('admin.plugin_catalog.hint_footer');
+        return Chrome::clampLine(Lang::t('admin.plugin_catalog.hint_footer'), $this->cols);
     }
 
     private function addBody(Form $form): string

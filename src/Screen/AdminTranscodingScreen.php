@@ -392,6 +392,13 @@ final class AdminTranscodingScreen implements Breadcrumbed, Themed
         $acc = $this->accelerators;
         $accelLines = [];
         if ($acc !== null) {
+            // [review console-admin-026] these composed lines ride the table's
+            // flex value cell, and sugar-table clips every cell it is fed to
+            // the column width (Column::clipToWidth — "Hosts do not need to
+            // call it: View() clips everything you feed it") — that clip IS
+            // the build-time clamp for them; a second clamp here would stack
+            // a second ellipsis on the table's. The raw status line below
+            // bypasses the table, so it pays the clamp.
             $accelLines[] = Lang::t('admin.transcoding.label_ffmpeg') . $acc->ffmpegVersion;
             if ($acc->preferredAccelerator !== null) {
                 $accelLines[] = Lang::t('admin.transcoding.label_preferred') . $acc->preferredAccelerator;
@@ -423,13 +430,18 @@ final class AdminTranscodingScreen implements Breadcrumbed, Themed
 
     private function statusLine(): string
     {
+        // [review console-admin-026] raw body line under the table: clamped at
+        // build time so a long locale hint can never wrap and steal a row.
         if ($this->busy) {
-            return '  ' . Lang::t('admin.chrome.working');
+            return Chrome::clampLine('  ' . Lang::t('admin.chrome.working'), $this->cols);
         }
 
-        return $this->selected === self::TONE_MAPPING_SECTION
-            ? Lang::t('admin.transcoding.hint_edit_tone')
-            : Lang::t('admin.transcoding.hint_accel_readonly');
+        return Chrome::clampLine(
+            $this->selected === self::TONE_MAPPING_SECTION
+                ? Lang::t('admin.transcoding.hint_edit_tone')
+                : Lang::t('admin.transcoding.hint_accel_readonly'),
+            $this->cols
+        );
     }
 
     private function viewportRows(): int

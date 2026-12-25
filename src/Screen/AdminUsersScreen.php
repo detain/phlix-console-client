@@ -855,7 +855,12 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
                 default => 'admin.users.empty',
             };
 
-            return "\n  " . Lang::t($emptyKey) . "\n\n" . $this->statusLine();
+            // [review console-admin-026] the cited :847 arm: the per-filter
+            // empty sentence is locale prose riding the body seam — clamped at
+            // build time like the status line it rides above.
+            $empty = Chrome::clampLine('  ' . Lang::t($emptyKey), $this->cols);
+
+            return "\n" . $empty . "\n\n" . $this->statusLine();
         }
 
         $rows = [];
@@ -897,7 +902,13 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
 
         // Position tail so a scrolled user sees where the cursor sits in the
         // full list (M-CONSOLE-75, the LibraryScreen count-line idiom).
-        return '  ' . Lang::t('admin.users.filter_line', ['filter' => $filter, 'count' => $this->countLabel()]) . Table::positionIndicator(count($this->users), $this->selected);
+        // [review console-admin-026] clamped at build time: the filter label is
+        // locale prose and the tail rides it, so the composed line has no
+        // static bound — a wrap here costs the table a viewport row.
+        $line = '  ' . Lang::t('admin.users.filter_line', ['filter' => $filter, 'count' => $this->countLabel()])
+            . Table::positionIndicator(count($this->users), $this->selected);
+
+        return Chrome::clampLine($line, $this->cols);
     }
 
     private function countLabel(): string
@@ -913,18 +924,22 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
      */
     private function statusLine(): string
     {
+        // [review console-admin-026] the note arm echoes a server-supplied
+        // message (the revealed-password sentence), and the prompt arm carries
+        // a display name off the wire — both are raw echoes with no static
+        // bound, so each is clamped at build time.
         $pending = $this->pending;
         if ($pending !== null) {
-            return '  ' . $pending->prompt();
+            return Chrome::clampLine('  ' . $pending->prompt(), $this->cols);
         }
         if ($this->note !== null) {
-            return '  ' . $this->note;
+            return Chrome::clampLine('  ' . $this->note, $this->cols);
         }
         if ($this->busy || $this->actionBusy) {
-            return '  ' . Lang::t('admin.chrome.working');
+            return Chrome::clampLine('  ' . Lang::t('admin.chrome.working'), $this->cols);
         }
 
-        return '  ' . Lang::t('admin.users.hint_actions');
+        return Chrome::clampLine('  ' . Lang::t('admin.users.hint_actions'), $this->cols);
     }
 
     private function formBody(Form $form): string

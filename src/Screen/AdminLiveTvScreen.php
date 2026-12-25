@@ -966,7 +966,10 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
             $parts[] = $case === $this->section ? "[ {$label} ]" : "  {$label}  ";
         }
 
-        return '  ' . implode('', $parts);
+        // [review console-admin-026 / UXD-010] five locale labels imploded onto
+        // one line: at narrow cols (or a wide locale) the bar overruns the body
+        // panel and its wrap steals a row from the section table below.
+        return Chrome::clampLine('  ' . implode('', $parts), $this->cols);
     }
 
     private function sectionBody(): string
@@ -1092,11 +1095,13 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
      */
     private function statusLine(): string
     {
+        // [review console-admin-026] the prompt arm echoes a server-supplied
+        // tuner/channel/recording name, so the composed line is unbounded.
         if ($this->pending !== null) {
-            return '  ' . $this->pending->prompt();
+            return Chrome::clampLine('  ' . $this->pending->prompt(), $this->cols);
         }
         if ($this->busy || $this->actionBusy) {
-            return '  ' . Lang::t('admin.chrome.working');
+            return Chrome::clampLine('  ' . Lang::t('admin.chrome.working'), $this->cols);
         }
 
         $hint = self::SECTION_HINTS[$this->section->value];
@@ -1104,11 +1109,11 @@ final class AdminLiveTvScreen implements Breadcrumbed, Themed, HostsTextInput
         if ($this->section === LiveTvSection::Guide) {
             $program = $this->selectedProgram();
             if ($program !== null && ($program->seriesId === null || $program->seriesId === '')) {
-                return "  {$hint}\n  " . Lang::t('admin.livetv.note_not_series');
+                return Chrome::clampLine("  {$hint}\n  " . Lang::t('admin.livetv.note_not_series'), $this->cols);
             }
         }
 
-        return "  {$hint}";
+        return Chrome::clampLine("  {$hint}", $this->cols);
     }
 
     /** The form-screen title suffix for the open edit/rename form. */

@@ -214,8 +214,14 @@ final class AdminServerRestartScreen implements Breadcrumbed, Themed
         }
         if ($this->restarting || $this->ack !== null) {
             $ack = $this->ack ?? Lang::t('admin.restart.signal_sent');
+            $block = "\n  {$ack}\n\n  " . Lang::t('admin.restart.accepted')
+                . "\n\n  " . Lang::t('admin.restart.esc_close');
 
-            return "\n  {$ack}\n\n  " . Lang::t('admin.restart.accepted') . "\n\n  " . Lang::t('admin.restart.esc_close');
+            // [review console-admin-026 / QA-003] $ack is the RAW server ack
+            // sentence echoed onto its own body line — unbounded wire text.
+            // clampLine fits every leg of the block, so the two fixed hint
+            // lines below it survive whole while the ack loses only its tail.
+            return Chrome::clampLine($block, $this->cols);
         }
         if ($this->error !== null) {
             return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  " . Lang::t('admin.chrome.retry_hint');

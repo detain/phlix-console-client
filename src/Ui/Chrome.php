@@ -180,6 +180,51 @@ final class Chrome
     }
 
     /**
+     * Cells the frame spends on the body's surrounds: outer border (2) +
+     * content-panel border (2) = 4. Kept in sync with {@see frame()}'s layout
+     * (the same arithmetic its `cols - 4` body leaf is built from).
+     */
+    private const BODY_INSET = 4;
+
+    /**
+     * [review phlix-console-admin-026] The one BODY-LINE clamp: a composed
+     * status/header/tab/row line is fitted to the content panel's cell budget
+     * (`cols - BODY_INSET`) AT BUILD TIME, before any renderer places it.
+     *
+     * Every admin screen composes such lines out of catalog prose plus server
+     * text (a friendly name, a source URL, an ack sentence, a version pair) and
+     * hands them to {@see frame()} as body. A line longer than the panel wraps,
+     * and the wrap costs a body row the screen's own viewport math never
+     * budgeted for — the table under it loses a row and the selected row can
+     * fall off the frame. The in-group precedent is AdminMetricsScreen's
+     * private clampLine; this is that law hoisted to the one place that owns
+     * frame geometry, so the ten screens that had no copy cannot drift apart
+     * the way the per-screen truncators of M-CONSOLE-47 already did.
+     *
+     * Multi-line input is clamped LINE BY LINE: a composed block (a source list
+     * plus its per-source error legs, a hint plus its note) keeps every leg and
+     * loses only the tails that overhang — a whole-string budget would delete
+     * every leg after the first.
+     *
+     * The cut rides the house {@see Truncate} choke (grapheme- and
+     * East-Asian-aware, announced with the house '…'), and a line that already
+     * fits comes back BYTE-IDENTICAL, so wide-terminal goldens are untouched.
+     */
+    public static function clampLine(string $line, int $cols): string
+    {
+        $budget = max(1, $cols - self::BODY_INSET);
+
+        if (!str_contains($line, "\n")) {
+            return Truncate::withEllipsis($line, $budget);
+        }
+
+        return implode("\n", array_map(
+            static fn (string $leg): string => Truncate::withEllipsis($leg, $budget),
+            explode("\n", $line),
+        ));
+    }
+
+    /**
      * How many body lines the content panel shows at a given terminal height.
      *
      * The content panel now FILLS the frame (sugar-panels flex/grow), so the

@@ -501,7 +501,13 @@ final class AdminPluginDetailScreen implements Breadcrumbed, Themed, HostsTextIn
 
         $fields = $this->fields();
         if ($fields === []) {
-            return "\n" . $this->headerLine() . "\n\n  " . Lang::t('admin.plugin_detail.empty') . "\n\n" . $this->statusLine();
+            // [review console-admin-026] the cited site: the composed empty
+            // block (header + placeholder + status). The placeholder leg is
+            // 39 cells in English and longer in other locales — clamped at
+            // build time like the two legs it rides between.
+            $empty = Chrome::clampLine('  ' . Lang::t('admin.plugin_detail.empty'), $this->cols);
+
+            return "\n" . $this->headerLine() . "\n\n" . $empty . "\n\n" . $this->statusLine();
         }
 
         $rows = [];
@@ -553,17 +559,21 @@ final class AdminPluginDetailScreen implements Breadcrumbed, Themed, HostsTextIn
             $parts[] = Lang::t('admin.plugin_detail.label_installed') . $detail->installedAt;
         }
 
-        return '  ' . implode(' · ', $parts);
+        // [review console-admin-026] every part is catalog/wire text (plugin
+        // name, version, type, installed-at), so the joined header line has no
+        // static bound and its wrap would steal a table row.
+        return Chrome::clampLine('  ' . implode(' · ', $parts), $this->cols);
     }
 
     /** The status line under the table: the busy note, else a hint. */
     private function statusLine(): string
     {
+        // [review console-admin-026] composed at build time like the header.
         if ($this->busy || $this->actionBusy) {
-            return '  ' . Lang::t('admin.chrome.working');
+            return Chrome::clampLine('  ' . Lang::t('admin.chrome.working'), $this->cols);
         }
 
-        return Lang::t('admin.plugin_detail.hint_footer');
+        return Chrome::clampLine(Lang::t('admin.plugin_detail.hint_footer'), $this->cols);
     }
 
     private function editBody(Form $form, PluginSettingField $field): string

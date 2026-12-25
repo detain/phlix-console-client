@@ -693,16 +693,19 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
                 return '  ' . Chrome::errorLine($this->scheduleError, $this->cols - 2, $this->theme());
             }
 
-            return Lang::t('admin.backup.schedule_none');
+            return Chrome::clampLine(Lang::t('admin.backup.schedule_none'), $this->cols);
         }
 
         $next = $schedule->nextScheduledBackup ?? Lang::t('admin.backup.next_not_scheduled');
 
-        return Lang::t('admin.backup.schedule_line', [
+        // [review console-admin-026] the next-run leg is the server's clock
+        // string, so the composed line has no bounded length — clamped at build
+        // time or its wrap steals a row from the table viewport below.
+        return Chrome::clampLine(Lang::t('admin.backup.schedule_line', [
             'interval' => $schedule->autoBackupIntervalDays,
             'retention' => $schedule->retentionCount,
             'next' => $next,
-        ]);
+        ]), $this->cols);
     }
 
     /**
@@ -711,15 +714,18 @@ final class AdminBackupScreen implements Breadcrumbed, Themed, HostsTextInput
      */
     private function statusLine(): string
     {
+        // [review console-admin-026] every arm of this line is composed text
+        // (an armed gate prompt carrying a server-supplied backup name, or a
+        // hint) — clamped at build time so a wrap never steals a table row.
         $pending = $this->pending;
         if ($pending !== null) {
-            return '  ' . $pending->prompt();
+            return Chrome::clampLine('  ' . $pending->prompt(), $this->cols);
         }
         if ($this->busy || $this->actionBusy) {
-            return '  ' . Lang::t('admin.chrome.working');
+            return Chrome::clampLine('  ' . Lang::t('admin.chrome.working'), $this->cols);
         }
 
-        return Lang::t('admin.backup.hint_status');
+        return Chrome::clampLine(Lang::t('admin.backup.hint_status'), $this->cols);
     }
 
     private function labelBody(Form $form): string

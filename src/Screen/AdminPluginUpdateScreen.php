@@ -478,7 +478,11 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
                     $name = $update['name'];
                     $current = $update['current_version'];
                     $latest = $update['latest_version'];
-                    $out .= "  {$name}: {$current} → {$latest}\n";
+                    // [review console-admin-026 / UXD-009] name + version pair
+                    // is catalog wire text with no static bound — clamped at
+                    // build time so a long plugin id can never wrap the row
+                    // into a body row the list has no budget for.
+                    $out .= Chrome::clampLine("  {$name}: {$current} → {$latest}", $this->cols) . "\n";
                 }
                 $out .= "\n";
             }
@@ -501,7 +505,9 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
         $auto = $this->loaded ? ($this->autoUpdate ? 'ON' : 'OFF') : '—';
         $channelView = $this->loaded ? $this->channel : '—';
         $status = Lang::t('admin.plugin_update.status_auto_update') . $auto . Lang::t('admin.plugin_update.status_channel') . $channelView;
-        $out .= "  {$status}\n";
+        // [review console-admin-026] the channel leg is wire text, so this
+        // composed status line has no static bound — clamped at build time.
+        $out .= Chrome::clampLine("  {$status}", $this->cols) . "\n";
 
         if ($this->busy) {
             $out .= "\n  " . Lang::t('admin.chrome.working') . "\n";
@@ -522,7 +528,9 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
             // as the {key} parameter so the fixed app token stays in every
             // locale [review phlix-console-admin-004, S-admin-31b].
             $instruction = Lang::t('admin.plugin_update.confirm', ['key' => Style::new()->bold()->render("'update'")]);
-            $out .= "  {$instruction}: " . $this->pending->typed . "\n";
+            // The live typed echo rides the end of this composed line, so the
+            // whole line is clamped at build time [review console-admin-026].
+            $out .= Chrome::clampLine("  {$instruction}: " . $this->pending->typed, $this->cols) . "\n";
         }
 
         return $out;
