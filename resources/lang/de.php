@@ -913,7 +913,7 @@ return [
     'keys.row.quality_selector' => 'Qualitätswahl (nur transkodiert)',
     'keys.row.for_you' => '"For You"-Empfehlungen',
     'keys.row.syncplay_modal' => 'SyncPlay-Dialog (Gruppe)',
-    'keys.row.leave_group' => 'SyncPlay-Gruppe verlassen',
+    'keys.row.leave_group' => 'Synchronisierte Gruppe verlassen',
     'keys.row.sleep_timer' => 'Sleep-Timer wählen',
     'keys.row.play_title' => 'Diesen Titel abspielen',
     'keys.row.devices_revoke' => 'Das gewählte angemeldete Gerät widerrufen',
@@ -975,7 +975,8 @@ return [
     'token.load.empty' => 'Die Token-Datei unter {path} ist leer; abgemeldet (die Datei wurde nicht verändert — sie könnte der Rest eines abgeschnittenen Schreibvorgangs sein).',
     'token.load.invalid_json' => 'Die Token-Datei unter {path} ist kein gültiges JSON ({reason}); abgemeldet (die Datei wurde nicht verändert).',
     'token.load.malformed_map' => 'Die Token-Datei unter {path} enthält eine fehlerhafte by_server-Zuordnung; abgemeldet (die Datei wurde nicht verändert).',
-    'token.load.dropped_entries' => '{count} gespeicherte Token-Einträge waren fehlerhaft und nicht verwendbar; melde dich auf diesen Servern erneut an (die Datei wurde nicht verändert).',
+    'token.load.dropped_entries_one' => '1 gespeicherter Token-Eintrag war fehlerhaft und nicht verwendbar; melde dich auf diesem Server erneut an (die Datei wurde nicht verändert).',
+    'token.load.dropped_entries_many' => '{count} gespeicherte Token-Einträge waren fehlerhaft und nicht verwendbar; melde dich auf diesen Servern erneut an (die Datei wurde nicht verändert).',
     'boot.load_errors' => 'Beim Laden lokaler Dateien wurden beim Start {count} Probleme festgestellt. Zuerst: {first} Führe phlix doctor für die vollständige Liste aus.',
     // ---- Admin log viewer readouts (S-admin-13, findings 018/037/051) -----
     'adminlogs.lines_position' => 'Zeilen {from}-{to} / {total}',

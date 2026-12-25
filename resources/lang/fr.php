@@ -913,7 +913,7 @@ return [
     'keys.row.quality_selector' => 'Sélecteur de qualité (transcodé seulement)',
     'keys.row.for_you' => 'Recommandations « Pour vous »',
     'keys.row.syncplay_modal' => 'Fenêtre SyncPlay (groupe)',
-    'keys.row.leave_group' => 'Quitter le groupe SyncPlay',
+    'keys.row.leave_group' => 'Quitter le groupe synchronisé',
     'keys.row.sleep_timer' => 'Minuterie d’endormissement',
     'keys.row.play_title' => 'Lire ce titre',
     'keys.row.devices_revoke' => 'Révoquer l’appareil connecté sélectionné',
@@ -975,7 +975,8 @@ return [
     'token.load.empty' => 'Le fichier de tokens {path} est vide ; déconnexion (le fichier est resté intact — il s’agit peut-être de la fin d’une écriture tronquée).',
     'token.load.invalid_json' => 'Le fichier de tokens {path} n’est pas un JSON valide ({reason}) ; déconnexion (le fichier est resté intact).',
     'token.load.malformed_map' => 'Le fichier de tokens {path} contient une carte by_server malformée ; déconnexion (le fichier est resté intact).',
-    'token.load.dropped_entries' => '{count} entrées de tokens enregistrées étaient malformées et inutilisables ; reconnectez-vous sur ces serveurs (le fichier est resté intact).',
+    'token.load.dropped_entries_one' => '1 entrée de tokens enregistrée était malformée et inutilisable ; reconnectez-vous sur ce serveur (le fichier est resté intact).',
+    'token.load.dropped_entries_many' => '{count} entrées de tokens enregistrées étaient malformées et inutilisables ; reconnectez-vous sur ces serveurs (le fichier est resté intact).',
     'boot.load_errors' => '{count} problèmes ont été détectés au chargement des fichiers locaux au démarrage. D’abord : {first} Lancez phlix doctor pour la liste complète.',
     // ---- Admin log viewer readouts (S-admin-13, findings 018/037/051) -----
     'adminlogs.lines_position' => 'lignes {from}-{to} / {total}',

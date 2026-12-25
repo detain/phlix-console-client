@@ -36,10 +36,22 @@ final readonly class LoadFailure
 
     /**
      * The user's-locale sentence for this failure, rendered at display time.
+     *
+     * [S-shell-030] A count-bearing failure renders its catalog's _one/_many
+     * pair (CLDR plural arms, same shape as boot.revocation_pending_*): the
+     * producer's count selects the arm — '1 saved token entry was …' never
+     * again renders as '1 saved token entries were …' — and the machine code
+     * stays the base key, so doctor and tests keep citing one stable name.
+     * Codes whose sentence carries no count render the base key unchanged.
      */
     public function message(): string
     {
-        return Lang::t($this->code->value, $this->params);
+        $key = $this->code->value;
+        if (array_key_exists('count', $this->params)) {
+            $key .= ((int) $this->params['count']) === 1 ? '_one' : '_many';
+        }
+
+        return Lang::t($key, $this->params);
     }
 
     /**

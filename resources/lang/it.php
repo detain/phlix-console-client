@@ -913,7 +913,7 @@ return [
     'keys.row.quality_selector' => 'Selettore qualità (solo transcodificato)',
     'keys.row.for_you' => 'Consigli "Per te"',
     'keys.row.syncplay_modal' => 'Finestra SyncPlay (gruppo)',
-    'keys.row.leave_group' => 'Esci dal gruppo SyncPlay',
+    'keys.row.leave_group' => 'Esci dal gruppo di visione',
     'keys.row.sleep_timer' => 'Promemoria per addormentarsi',
     'keys.row.play_title' => 'Riproduci questo titolo',
     'keys.row.devices_revoke' => 'Revoca il dispositivo selezionato',
@@ -975,7 +975,8 @@ return [
     'token.load.empty' => 'Il file dei token in {path} è vuoto; connessione interrotta (il file è rimasto intatto — potrebbe essere la fine di una scrittura interrotta).',
     'token.load.invalid_json' => 'Il file dei token in {path} non è un JSON valido ({reason}); connessione interrotta (il file è rimasto intatto).',
     'token.load.malformed_map' => 'Il file dei token in {path} contiene una mappa by_server malformata; connessione interrotta (il file è rimasto intatto).',
-    'token.load.dropped_entries' => '{count} voci di token salvate erano malformate e non utilizzabili; accedi di nuovo su quei server (il file è rimasto intatto).',
+    'token.load.dropped_entries_one' => '1 voce di token salvata era malformata e non utilizzabile; accedi di nuovo su quel server (il file è rimasto intatto).',
+    'token.load.dropped_entries_many' => '{count} voci di token salvate erano malformate e non utilizzabili; accedi di nuovo su quei server (il file è rimasto intatto).',
     'boot.load_errors' => 'Il caricamento dei file locali all’avvio ha rilevato {count} problemi. Per primo: {first} Esegui phlix doctor per l’elenco completo.',
     // ---- Admin log viewer readouts (S-admin-13, findings 018/037/051) -----
     'adminlogs.lines_position' => 'righe {from}-{to} / {total}',

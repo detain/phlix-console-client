@@ -267,6 +267,30 @@ final class TokenStoreTest extends TestCase
         self::assertNull($store->loadError(), 'the persist replaced the file; the drop note is spent');
     }
 
+    public function testASingleDroppedEntryRendersTheSingularSentence(): void
+    {
+        // [S-shell-030] The producer's count rides through the plural pair:
+        // one rotten row must read '1 saved token entry was …', never the
+        // plural 'entries were' with a literal 1 in front of it.
+        @mkdir($this->dir, 0o700, true);
+        file_put_contents($this->path, json_encode([
+            'by_server' => [
+                'good' => ['access_token' => 'good-token'],
+                'junk' => 'not-an-entry',
+            ],
+        ]));
+
+        $error = (new TokenStore($this->path))->loadError();
+        self::assertNotNull($error);
+        self::assertSame(LoadErrorCode::TokenDroppedEntries, $error->code);
+        self::assertSame(1, $error->params['count']);
+        self::assertStringStartsWith('1 saved token entry was', $error->message());
+        self::assertStringNotContainsString('entries were', $error->message());
+        // The machine code stays the base key — doctor and tests cite one
+        // stable name; only the rendered sentence takes the plural arm.
+        self::assertSame('token.load.dropped_entries', $error->machineCode());
+    }
+
     public function testMalformedShapeAccessTokensFoldIntoTheDroppedCount(): void
     {
         // [review phlix-console-shell-039] A corrupt vault entry folds to the

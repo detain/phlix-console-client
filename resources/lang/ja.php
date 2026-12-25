@@ -913,7 +913,7 @@ return [
     'keys.row.quality_selector' => '品質選択 (トランスコード時のみ)',
     'keys.row.for_you' => '「For You」のおすすめ',
     'keys.row.syncplay_modal' => 'SyncPlay モーダル (グループ)',
-    'keys.row.leave_group' => 'SyncPlay グループを出る',
+    'keys.row.leave_group' => 'ウォッチグループを出る',
     'keys.row.sleep_timer' => 'スリープタイマー',
     'keys.row.play_title' => 'このタイトルを再生',
     'keys.row.devices_revoke' => '選択したデバイスセッションを取り消す',
@@ -975,7 +975,8 @@ return [
     'token.load.empty' => 'トークンファイル {path} は空のため、サインアウトしました（ファイルは変更されていません — 途中で切れた書き込みの末尾の可能性があります）。',
     'token.load.invalid_json' => 'トークンファイル {path} は有効な JSON ではなく（{reason}）、サインアウトしました（ファイルは変更されていません）。',
     'token.load.malformed_map' => 'トークンファイル {path} の by_server マップの形式が不正なため、サインアウトしました（ファイルは変更されていません）。',
-    'token.load.dropped_entries' => '保存されたトークンエントリ {count} 件が不正な形式のため使用できませんでした。それらのサーバーで再度サインインしてください（ファイルは変更されていません）。',
+    'token.load.dropped_entries_one' => '保存されたトークンエントリ 1 件が不正な形式のため使用できませんでした。そのサーバーで再度サインインしてください（ファイルは変更されていません）。',
+    'token.load.dropped_entries_many' => '保存されたトークンエントリ {count} 件が不正な形式のため使用できませんでした。それらのサーバーで再度サインインしてください（ファイルは変更されていません）。',
     'boot.load_errors' => '起動時のローカルファイル読み込みで {count} 件の問題が見つかりました。最初の問題: {first} 完全な一覧は phlix doctor を実行してください。',
     // ---- Admin log viewer readouts (S-admin-13, findings 018/037/051) -----
     'adminlogs.lines_position' => '行 {from}-{to} / {total}',

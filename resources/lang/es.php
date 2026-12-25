@@ -913,7 +913,7 @@ return [
     'keys.row.quality_selector' => 'Selector de calidad (solo transcodificado)',
     'keys.row.for_you' => 'Recomendaciones "Para ti"',
     'keys.row.syncplay_modal' => 'Ventana SyncPlay (grupo)',
-    'keys.row.leave_group' => 'Salir del grupo SyncPlay',
+    'keys.row.leave_group' => 'Salir del grupo de visionado',
     'keys.row.sleep_timer' => 'Temporizador de sueño',
     'keys.row.play_title' => 'Reproducir este título',
     'keys.row.devices_revoke' => 'Revocar la sesión de conexión seleccionada',
@@ -975,7 +975,8 @@ return [
     'token.load.empty' => 'El archivo de tokens en {path} está vacío; sesión cerrada (el archivo quedó intacto — puede ser el resto de una escritura truncada).',
     'token.load.invalid_json' => 'El archivo de tokens en {path} no es un JSON válido ({reason}); sesión cerrada (el archivo quedó intacto).',
     'token.load.malformed_map' => 'El archivo de tokens en {path} tiene un mapa by_server malformado; sesión cerrada (el archivo quedó intacto).',
-    'token.load.dropped_entries' => '{count} entradas de tokens guardadas estaban malformadas y no se pudieron usar; vuelve a iniciar sesión en esos servidores (el archivo quedó intacto).',
+    'token.load.dropped_entries_one' => '1 entrada de tokens guardada estaba malformada y no se pudo usar; vuelve a iniciar sesión en ese servidor (el archivo quedó intacto).',
+    'token.load.dropped_entries_many' => '{count} entradas de tokens guardadas estaban malformadas y no se pudieron usar; vuelve a iniciar sesión en esos servidores (el archivo quedó intacto).',
     'boot.load_errors' => 'Se detectaron {count} problemas al cargar los archivos locales al iniciar. Primero: {first} Ejecuta phlix doctor para ver la lista completa.',
     // ---- Admin log viewer readouts (S-admin-13, findings 018/037/051) -----
     'adminlogs.lines_position' => 'líneas {from}-{to} / {total}',

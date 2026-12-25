@@ -221,7 +221,7 @@ final class AdminPluginUpdateScreenTest extends TestCase
 
         $msg = $this->dispatch($applyCmd);
         self::assertInstanceOf(AdminPluginUpdateActionFailedMsg::class, $msg);
-        self::assertStringStartsWith('Plugin updates apply failed', $msg->message);
+        self::assertStringStartsWith('Plugin update failed to apply', $msg->message);
     }
 
     public function testAutoUpdateToggleFailureCarriesItsOwnVerbObjectContext(): void
