@@ -55,7 +55,12 @@ render modes:
 colour controls:
   NO_COLOR / CLICOLOR / CLICOLOR_FORCE / FORCE_COLOR are honoured through
   the sugar-colorprofile detection chain (one cached verdict per process).
+  FORCE_COLOR/CLICOLOR_FORCE are active overrides and outrank the passive
+  NO_COLOR/CLICOLOR=0 preference; FORCE_COLOR=true|yes|on|3 pins truecolor,
+  2 ansi256, 1 ansi, anything else the colorless rung.
   PHX_TERMINAL=TYPE overrides TERM for detection (colour and run-gate).
+  PHX_GLYPHS=ascii forces the ASCII glyph substitutes; =unicode pins the
+  real ones; any other value leaves the LC_ALL/LC_CTYPE/LANG ladder.
   --force-color pins full colour and bypasses the basic-TERM run refusal.
   An unset/empty TERM no longer refuses `run`: it boots colorless on the
   CP-10 colorless floor (colour drops, bold/reverse decoration survives).

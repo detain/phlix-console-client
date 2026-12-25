@@ -235,14 +235,16 @@ passwords and session tokens on such a connection travel unencrypted; prefer
 
 ### Environment variables
 
-Every `PHLIX_*` variable is read from the process environment (`getenv`) and,
-where it exists, takes precedence over the stored `config.json` value. The
-diagnostics commands probe over HTTP with fixed timeouts (10 s in `doctor`,
-20 s in `run --selftest`).
+Every variable below is read from the process environment (`getenv`). A
+`PHLIX_*` one, where it exists, takes precedence over the stored `config.json`
+value; the un-prefixed colour and glyph knobs at the foot of the table are
+terminal conventions the client honours rather than phlix settings, and they
+have no `config.json` counterpart at all. The diagnostics commands probe over
+HTTP with fixed timeouts (10 s in `doctor`, 20 s in `run --selftest`).
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `PHLIX_SERVER_URL` | from config | Override the server URL (useful for CI/testing) |
+| `PHLIX_SERVER_URL` | from config | Override the server URL (useful for CI/testing). An env-overridden run is **roster-UNBOUND**: it is attributed to no `config.json` server entry, so it never reads and never writes that entry's keyed token slot — a token you hold for the roster server is not reused here, and you must log in against the env URL. Whatever credential the run does obtain lands in the single unattributed legacy slot in `token.json`, which every unbound run shares **regardless of URL**: two different `PHLIX_SERVER_URL` values get one slot, not one each, so a bundle minted for the first is offered to the second and a rejected token there retires it for both |
 | `PHLIX_POSTER_CACHE_ENTRIES` | `16384` | Max poster cache entries |
 | `PHLIX_POSTER_CONCURRENCY` | `6` | Max posters fetched simultaneously |
 | `PHLIX_DOWNLOAD_DIR` | `~/Downloads` | Where downloads are saved (`~`, `$VAR` and `${VAR}` are expanded) |
@@ -253,6 +255,10 @@ diagnostics commands probe over HTTP with fixed timeouts (10 s in `doctor`,
 | `PHLIX_RELAY_TOKEN` | — | `watch`: ready-made relay token, skips minting (the `--relay-token` flag was removed) |
 | `PHLIX_SYNCPLAY_WS_SCHEME` | from config | Force the SyncPlay WebSocket dial scheme (`ws` or `wss`), overriding the https/http inference and the `syncplay_ws_scheme` config value; a malformed value refuses to start the service rather than dial silently |
 | `NO_MOTION` / `PHLIX_NO_ANIMATION` | unset | Reduced-motion opt-out — either variable set to any non-empty value other than `0`, `false`, `no` or `off` stops the loading-skeleton shimmer everywhere: every skeleton renders as a static placeholder and the app never arms the animation tick. `NO_MOTION` is the community-standard name and `PHLIX_NO_ANIMATION` its `PHLIX_`-namespaced twin; both are environment-only with no `config.json` counterpart (see the reduced-motion note under "Accessibility and basic terminals") |
+| `FORCE_COLOR` | unset | Colour force declaration, chain step 2 (chalk/support-colors convention): a non-empty `true`/`yes`/`on` or a number `>=3` pins truecolor, `2` pins ansi256, `1` pins ansi, and any other spelling (`0`, `false`, `off`, …) asks for the colorless rung — colour dropped, decoration kept. An empty value is treated as unset. It outranks `NO_COLOR`: this is an active "give me colour anyway", `NO_COLOR` a passive preference |
+| `CLICOLOR_FORCE` | unset | Colour force declaration, chain step 1 — the highest env leg there is. Set to any non-empty value other than `0` and the client renders truecolor whatever else the environment claims, `NO_COLOR` and `TERM=dumb` included. `phlix run --force-color` feeds this same leg in-process without mutating the real environment, so a child process never inherits a dishonest picture |
+| `PHX_TERMINAL` | unset | Override `TERM` for the whole detection — the colour arm and the `run` basic-terminal gate share one verdict, so `PHX_TERMINAL=xterm-256color` both restores colour and clears a `TERM=dumb` refusal, while `PHX_TERMINAL=dumb` reproduces one on a machine that has none. An empty value is ignored and the real `TERM` stands. Read once per process and cached with the colour chain |
+| `PHX_GLYPHS` | unset | Owner override for the glyph ladder, read before any locale variable: `ascii` forces the ASCII substitutes for every mapped glyph (`↵` → `Enter`, ` … ` → ` ... `), `unicode` pins the real glyphs whatever the locale claims, and any other value is ignored so the `LC_ALL` → `LC_CTYPE` → `LANG` ladder decides. Read once per process and cached (see the character-set note under "Render modes") |
 
 ## Languages
 
@@ -470,9 +476,16 @@ bin/phlix poster /path/to/poster.jpg 40
 
 ### Accessibility and basic terminals
 
-The client reads two standard environment variables before any colour is
-emitted, and honours them across every styled surface (header brand, status
-hints, rating stars, badges, danger marks, cast-avatar fields):
+The client settles every colour question through the sugar-colorprofile
+detection chain, which reads a whole ladder of terminal-convention variables
+(`CLICOLOR_FORCE`, `FORCE_COLOR`, `NO_COLOR`, `CLICOLOR`, `TERM`, `COLORTERM`,
+`TERM_PROGRAM`, `WT_SESSION`, `GOOGLE_CLOUD_SHELL`, `TMUX`, `STY`) once per
+process before any colour is emitted, and honours the verdict across every
+styled surface (header brand, status hints, rating stars, badges, danger
+marks, cast-avatar fields). The full precedence ladder is in the environment
+table above; the two suppression signals an accessibility-minded operator
+reaches for, and the `TERM` cases that decide whether `phlix run` starts at
+all, are these:
 
 | Signal | Effect |
 | --- | --- |
