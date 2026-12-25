@@ -153,7 +153,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
     public function update(Msg $msg): array
     {
         if ($msg instanceof WindowSizeMsg) {
-            return [$this->resizedTo($msg->cols, $msg->rows), null];
+            return [$this->reanchoredRails($this->resizedTo($msg->cols, $msg->rows)), null];
         }
         if ($msg instanceof KeyMsg) {
             return $this->handleKey($msg);
@@ -1077,6 +1077,29 @@ final class BrowseScreen implements Breadcrumbed, Themed
     private function clampedRails(): self
     {
         return $this->withRailStack($this->railStack->clampTo(count($this->orderedRailIds())));
+    }
+
+    /**
+     * After a resize: re-anchor the rail window to the cursor so the ▶ row
+     * stays inside the viewport [review console-screens-036]. A height shrink
+     * shortens the window under a cursor the last move() had parked at its
+     * bottom edge, and the old resize copy took only the new cols/rows — the
+     * stale scroll then sliced the focused rail OUT of the visible set, so the
+     * selection painted nowhere until the next arrow press. The re-anchor
+     * arithmetic lives in RailStack::reanchorTo() (the same slide law move()
+     * runs); releasing the poster art the new window no longer keeps is the
+     * screen's side effect, exactly as stepRail() does after a move.
+     */
+    private function reanchoredRails(self $next): self
+    {
+        $reanchored = $next->withRailStack(
+            $next->railStack->reanchorTo(
+                count($next->orderedRailIds()),
+                RailStack::visibleRailCount($next->rows),
+            ),
+        );
+
+        return $this->releaseOutsideWindow($reanchored);
     }
 
     /**

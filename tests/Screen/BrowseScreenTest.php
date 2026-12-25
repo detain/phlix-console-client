@@ -1499,6 +1499,94 @@ final class BrowseScreenTest extends TestCase
         self::assertIsString($next->view());
     }
 
+    /**
+     * [review console-screens-036] The height-shrink leg of the resize law: the
+     * window is two rails tall at rows=40 and one at rows=27, so a cursor the
+     * last ↓ parked at the bottom edge of the old window falls OUTSIDE the new
+     * one. Before the re-anchor the frame painted no focused rail at all — the
+     * ▶ row sat below the slice view() takes — and the user had to press an
+     * arrow to make their own selection visible again.
+     */
+    public function testAHeightShrinkKeepsTheFocusedRailInsideTheWindow(): void
+    {
+        $libs = [];
+        for ($i = 0; $i < 6; $i++) {
+            $libs[] = $this->library("l{$i}", "Lib {$i}");
+        }
+        [$screen] = $this->screen()->update(new LibrariesLoadedMsg($libs));
+        for ($i = 0; $i < 5; $i++) {
+            [$screen] = $screen->update(new KeyMsg(KeyType::Down));
+        }
+        self::assertSame([5, 4], [$screen->railCursor(), $screen->railScroll()], 'two-rail window at rows=40');
+
+        [$shrunk] = $screen->update(new WindowSizeMsg(120, 27));
+
+        $visible = RailStack::visibleRailCount(27);
+        self::assertSame(1, $visible, 'the shrink leaves room for a single rail');
+        self::assertSame(5, $shrunk->railCursor(), 'the focus itself does not move');
+        self::assertSame(
+            5,
+            $shrunk->railScroll(),
+            'the window homes onto the stranded cursor — no arrow press needed',
+        );
+        self::assertGreaterThanOrEqual($shrunk->railScroll(), $shrunk->railCursor());
+        self::assertLessThan(
+            $shrunk->railScroll() + $visible,
+            $shrunk->railCursor(),
+            'the cursor row is inside the visible window immediately after WindowSizeMsg',
+        );
+        self::assertStringContainsString('●', $shrunk->view(), 'the frame paints a focused rail');
+    }
+
+    /**
+     * The mirror leg: a resize that still fits the cursor must not disturb the
+     * viewport — the window only moves when the cursor has walked off an edge,
+     * the same law RailStack::move() serves.
+     */
+    public function testAGrowingResizeLeavesTheWindowAlone(): void
+    {
+        $libs = [];
+        for ($i = 0; $i < 6; $i++) {
+            $libs[] = $this->library("l{$i}", "Lib {$i}");
+        }
+        [$screen] = $this->screen()->update(new LibrariesLoadedMsg($libs));
+        for ($i = 0; $i < 5; $i++) {
+            [$screen] = $screen->update(new KeyMsg(KeyType::Down));
+        }
+
+        [$grown] = $screen->update(new WindowSizeMsg(120, 60));
+
+        self::assertSame(
+            [5, 4],
+            [$grown->railCursor(), $grown->railScroll()],
+            'a cursor already inside the taller window rides unchanged',
+        );
+    }
+
+    public function testRailStackReanchorHomesAStrandedCursor(): void
+    {
+        // Window [4,5] of a six-rail set at two rails per screen.
+        $stack = RailStack::start()->move(5, 6, 2);
+        self::assertSame([5, 4], [$stack->cursor(), $stack->scroll()]);
+
+        $shrunk = $stack->reanchorTo(6, 1);
+        self::assertSame(
+            [5, 5],
+            [$shrunk->cursor(), $shrunk->scroll()],
+            'the window follows the cursor it stranded',
+        );
+
+        $fits = $stack->reanchorTo(6, 2);
+        self::assertSame($stack, $fits, 'a viewport that still holds the cursor is untouched');
+
+        $empty = $stack->reanchorTo(0, 1);
+        self::assertSame(
+            [0, 0],
+            [$empty->cursor(), $empty->scroll()],
+            'the zero-rail guard cannot mint a negative index',
+        );
+    }
+
     // ---- running the async fetch/poster Cmds --------------------------
 
     public function testInitFetchesProduceLoadMessages(): void

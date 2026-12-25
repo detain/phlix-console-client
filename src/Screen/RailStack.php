@@ -127,9 +127,40 @@ final class RailStack
      */
     public function move(int $delta, int $count, int $perScreen): self
     {
-        $cursor = max(0, min($count - 1, $this->cursor + $delta));
+        return self::slide(
+            max(0, min($count - 1, $this->cursor + $delta)),
+            $this->scroll,
+            $perScreen,
+        );
+    }
 
-        $scroll = $this->scroll;
+    /**
+     * Re-anchor the window to the cursor after the VIEWPORT changed — a height
+     * resize [review console-screens-036]. move() slides the window only when a
+     * key press walks the cursor off an edge, so a shrink that pulls the last
+     * visible row up past the cursor leaves the ▶ row OUTSIDE the window: the
+     * selection paints nowhere until the next arrow is pressed. Standing the
+     * cursor still and running the same slide law is the fix — clamp it into
+     * the set, then let the window follow it.
+     *
+     * @param int $count     rails in the current ordered set
+     * @param int $perScreen rails the panel shows at once AFTER the resize
+     */
+    public function reanchorTo(int $count, int $perScreen): self
+    {
+        $next = self::slide(max(0, min($count - 1, $this->cursor)), $this->scroll, $perScreen);
+
+        return $next->cursor === $this->cursor && $next->scroll === $this->scroll
+            ? $this
+            : $next;
+    }
+
+    /**
+     * The slide law {@see self::move()} and {@see self::reanchorTo()} share:
+     * the window follows the cursor only once it has walked off either edge.
+     */
+    private static function slide(int $cursor, int $scroll, int $perScreen): self
+    {
         if ($cursor < $scroll) {
             $scroll = $cursor;
         } elseif ($cursor >= $scroll + $perScreen) {
