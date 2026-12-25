@@ -257,6 +257,76 @@ final class ConfigTest extends TestCase
         self::assertSame('Midnight', $config->theme, 'changing server keeps the theme');
     }
 
+    /**
+     * [review console-shell-003] The theme arm is server text, so it passes the
+     * repo's sanitize/coerce law (Coerce::nstr → Sanitize::untrustedForDisplay)
+     * like every sibling ingest arm. Assert no byte a terminal could execute
+     * survives, while the visible words do (non-vacuity: the payload really
+     * reached the arm and really passed through the sanitizer).
+     */
+    private static function assertThemeTerminalInert(string $theme): void
+    {
+        self::assertSame(
+            [],
+            array_filter(
+                ["\x1b", "\x07", "\x7f", "\x00", "\x9b", "\x9d", "\xC2\x9b", "\xC2\x9d"],
+                static fn (string $byte): bool => str_contains($theme, $byte),
+            ),
+            'a sanitized theme still carries terminal-control bytes',
+        );
+    }
+
+    public function testWithServerSettingsSanitisesAHostileThemeId(): void
+    {
+        $config = (new Config(theme: 'Midnight'))->withServerSettings([
+            'theme' => "\x1b[31macme-noir\x1b[0m \x1b]0;stolen\x07Theme\x1b[2J\x07\x7f\x00",
+        ]);
+
+        self::assertThemeTerminalInert((string) $config->theme);
+        self::assertSame('acme-noir Theme', $config->theme, 'the visible slug survives; the escapes do not');
+    }
+
+    public function testWithServerSettingsSanitisesTheWellFormedUtf8C1ThemeId(): void
+    {
+        // Unlike a raw 0x9b byte, U+009B encoded as \xC2\x9B survives
+        // json_encode, so this is the spelling that genuinely round-trips the
+        // wire into the arm — the inertness asserted below is the sanitizer's
+        // doing, never a dropped payload.
+        $json = json_encode(['theme' => "\xC2\x9b[2Jho"], JSON_THROW_ON_ERROR);
+        self::assertStringContainsString('\\u009b', strtolower($json), 'payload must survive JSON encoding');
+
+        $settings = json_decode((string) $json, true, 512, JSON_THROW_ON_ERROR);
+        $config = (new Config(theme: 'Midnight'))->withServerSettings($settings);
+
+        self::assertThemeTerminalInert((string) $config->theme);
+        self::assertSame('[2Jho', $config->theme);
+    }
+
+    public function testWithServerSettingsFoldsAPureControlThemeToTheLocalValue(): void
+    {
+        // Text that neutralises to nothing is absent text, not hostile text:
+        // server-wins cannot win with an empty theme.
+        $config = (new Config(theme: 'Midnight'))->withServerSettings(['theme' => "\x1b[31m\x07\x7f"]);
+
+        self::assertSame('Midnight', $config->theme);
+    }
+
+    public function testWithServerSettingsStillLetsACleanThemeWin(): void
+    {
+        // The server-wins semantics the cure must not disturb.
+        $config = (new Config(theme: 'Midnight'))->withServerSettings(['theme' => 'daylight']);
+
+        self::assertSame('daylight', $config->theme);
+    }
+
+    public function testWithServerSettingsIgnoresAnAbsentTheme(): void
+    {
+        $config = (new Config(theme: 'Midnight'))->withServerSettings(['slideshow_interval' => 9]);
+
+        self::assertSame('Midnight', $config->theme);
+        self::assertSame(9, $config->slideshowInterval, 'the sibling arm still wins');
+    }
+
     // ---- slideshow interval ---------------------------------------------
 
     public function testSlideshowIntervalDefaultsToFour(): void

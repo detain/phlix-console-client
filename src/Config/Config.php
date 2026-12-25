@@ -9,6 +9,8 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Config;
 
+use Phlix\Console\Api\Dto\Coerce;
+
 /**
  * Client configuration — the (configurable, never hard-coded) Phlix server URL(s),
  * the chosen UI theme name, and the photo-slideshow interval, persisted as JSON
@@ -577,10 +579,17 @@ final class Config
      */
     public function withServerSettings(array $serverSettings): self
     {
-        // theme — server wins if present and non-empty
-        $theme = isset($serverSettings['theme']) && is_string($serverSettings['theme']) && $serverSettings['theme'] !== ''
-            ? $serverSettings['theme']
-            : $this->theme;
+        // theme — server wins if present and non-empty.
+        // [review console-shell-003] The value is server text and now passes the
+        // repo's sanitize/coerce law exactly like its sibling arms: Coerce::nstr()
+        // runs Sanitize::untrustedForDisplay(), so a crafted control-byte theme
+        // id can never paint escape sequences into the frame (Theme::byName()
+        // records the raw-trimmed miss for fallbackDisclosure(), which Lang::t
+        // interpolates without escaping) nor persist hostile bytes into
+        // config.json through restoreCmd's save. A pure-control payload
+        // neutralises to '' and folds to the local value — absent text, never
+        // hostile text. Server-wins semantics are unchanged.
+        $theme = Coerce::nstr($serverSettings['theme'] ?? null) ?? $this->theme;
 
         // slideshow_interval — server wins if numeric and in range
         $interval = $this->slideshowInterval;
