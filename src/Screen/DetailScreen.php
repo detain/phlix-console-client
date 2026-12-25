@@ -126,6 +126,8 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
     /** Below this many columns the hero poster is dropped and the metadata column takes the full panel width. */
     private const NARROW_COLS = 55;
     private const PAGE_LIMIT = 50;
+    /** [review console-screens-027] Display-cell cap on the avatar chip's initials: two graphemes can score four conservative cells (CJK/emoji clusters bill 2 apiece), and the chip box must stay bounded. */
+    private const INITIALS_MAX_CELLS = 4;
     private const PLAY_NOTICE_KEY = 'detail.play_notice';
     private const DOWNLOAD_BUSY_KEY = 'detail.download_busy';
     private const DOWNLOAD_PROGRESS_KEY = 'detail.download_progress';
@@ -2205,7 +2207,15 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
             $member = $cast[$i];
             $avatar = $this->avatarForCastMember($member);
             $role = $member->role !== null ? " as {$member->role}" : '';
-            $lines[] = $avatar . ' ' . Width::truncate($member->name . $role, $width - 3);
+            // [review console-screens-027] The chip is 2 + cells(initials) wide —
+            // its pad spaces ride inside it — so a fixed $width - 3 budget
+            // assumed a 2-cell chip and let the composed row land two cells
+            // over the column (Layout pads to each column's max, and the
+            // overflow wrapped the whole row). Bill the chip's ACTUAL cells and
+            // cut with the conservative scorer, so CJK/emoji initials widen the
+            // box but never the row.
+            $nameBudget = max(1, $width - DisplayCells::string($avatar) - 1);
+            $lines[] = $avatar . ' ' . DisplayCells::truncate($member->name . $role, $nameBudget);
         }
         if (count($cast) > $maxShow) {
             $remaining = count($cast) - $maxShow;
@@ -2245,12 +2255,24 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         $trimmed = trim($name);
         $parts = preg_split('/\s+/', $trimmed);
         if ($parts === false || count($parts) === 1) {
-            return mb_strtoupper(implode('', array_slice(DisplayCells::graphemes($trimmed), 0, 2)), 'UTF-8');
+            return $this->clampInitials(mb_strtoupper(implode('', array_slice(DisplayCells::graphemes($trimmed), 0, 2)), 'UTF-8'));
         }
         $first = DisplayCells::graphemes($parts[count($parts) - 1])[0] ?? '';
         $second = DisplayCells::graphemes($parts[0])[0] ?? '';
 
-        return mb_strtoupper($first . $second, 'UTF-8');
+        return $this->clampInitials(mb_strtoupper($first . $second, 'UTF-8'));
+    }
+
+    /**
+     * [review console-screens-027] Cap the chip's contents at
+     * {@see self::INITIALS_MAX_CELLS} conservative cells. Two graphemes bill at
+     * most four today (each cluster scores ≤ 2 under the vendor + reservation
+     * scorer), so this is the chip's box law rather than a live cut — it keeps
+     * a future splitter change from widening the avatar silently.
+     */
+    private function clampInitials(string $initials): string
+    {
+        return DisplayCells::truncate($initials, self::INITIALS_MAX_CELLS);
     }
 
     /** A human runtime — TMDB minutes if present, else the probed duration seconds. */
