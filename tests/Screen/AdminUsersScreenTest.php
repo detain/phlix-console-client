@@ -451,7 +451,11 @@ final class AdminUsersScreenTest extends TestCase
         [$still, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'z'));
         self::assertSame($armed, $still, 'an unrelated key during a confirm is a no-op');
         self::assertNull($cmd);
-        self::assertSame(1, $transport->requestCount(), 'a stray key during a confirm fires no request [console-admin-007]');
+        self::assertSame(
+            1,
+            $transport->requestCount(),
+            'a stray key during a confirm fires no request [console-admin-007]',
+        );
     }
 
     public function testDisableRejectAndSetAdminEachArmAConfirm(): void

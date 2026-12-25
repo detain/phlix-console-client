@@ -426,7 +426,11 @@ final class AdminLiveTvScreenTest extends TestCase
         [$cancelled, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'n'));
         self::assertNull($cmd);
         self::assertNull($cancelled->pendingDeleteId());
-        self::assertSame(1, $transport->requestCount(), 'cancelling the delete confirm fires no request [console-admin-007]');
+        self::assertSame(
+            1,
+            $transport->requestCount(),
+            'cancelling the delete confirm fires no request [console-admin-007]',
+        );
     }
 
     public function testDeleteEscCancels(): void
@@ -450,7 +454,11 @@ final class AdminLiveTvScreenTest extends TestCase
         [$still, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'z'));
         self::assertNull($cmd);
         self::assertSame('t-1', $still->pendingDeleteId(), 'the confirm stays armed');
-        self::assertSame(1, $transport->requestCount(), 'a stray key during a confirm fires no request [console-admin-007]');
+        self::assertSame(
+            1,
+            $transport->requestCount(),
+            'a stray key during a confirm fires no request [console-admin-007]',
+        );
     }
 
     public function testTunerActionOnEmptyListIsANoOp(): void
@@ -912,7 +920,11 @@ final class AdminLiveTvScreenTest extends TestCase
         [$cancelled, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'n'));
         self::assertNull($cmd);
         self::assertNull($cancelled->pendingCreate());
-        self::assertSame(3, $transport->requestCount(), 'cancelling the record confirm fires no request [console-admin-007]');
+        self::assertSame(
+            3,
+            $transport->requestCount(),
+            'cancelling the record confirm fires no request [console-admin-007]',
+        );
     }
 
     public function testGuideRecordEscCancelsAndUnrelatedKeyKeepsArmed(): void
@@ -931,7 +943,11 @@ final class AdminLiveTvScreenTest extends TestCase
         [$cancelled, $escCmd] = $armed->update(new KeyMsg(KeyType::Escape));
         self::assertNull($escCmd);
         self::assertNull($cancelled->pendingCreate());
-        self::assertSame(3, $transport->requestCount(), 'a stray key and an Esc on the record confirm fire no request [console-admin-007]');
+        self::assertSame(
+            3,
+            $transport->requestCount(),
+            'a stray key and an Esc on the record confirm fire no request [console-admin-007]',
+        );
     }
 
     public function testGuideRecordSeriesCreatesARule(): void
@@ -1066,7 +1082,11 @@ final class AdminLiveTvScreenTest extends TestCase
         [$cancelled, $cmd] = $editing->update(new KeyMsg(KeyType::Escape));
         self::assertNull($cmd);
         self::assertFalse($cancelled->isEditing());
-        self::assertSame(1, $transport->requestCount(), 'Esc out of the rename form fires no request [console-admin-007]');
+        self::assertSame(
+            1,
+            $transport->requestCount(),
+            'Esc out of the rename form fires no request [console-admin-007]',
+        );
     }
 
     public function testTunerRenameRejectsABlankName(): void
@@ -1168,8 +1188,9 @@ final class AdminLiveTvScreenTest extends TestCase
             ->json(200, $this->guideBody())
             ->json(200, $this->recordingsBody())
             ->json(200, $this->rulesBody())
-            ->json(200, ['success' => true, 'rule' => ['rule_id' => 'sr-1']]) // corrected PUT [console-admin-007: was riding the silent-200 default]
-            ->json(200, $this->rulesBody());                                  // refetch
+            // corrected PUT [console-admin-007: was riding the silent-200 default]
+            ->json(200, ['success' => true, 'rule' => ['rule_id' => 'sr-1']])
+            ->json(200, $this->rulesBody()); // refetch
         $screen = $this->onRules($transport);
 
         [$editing] = $screen->update(new KeyMsg(KeyType::Char, 'E'));

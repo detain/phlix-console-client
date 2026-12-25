@@ -445,7 +445,11 @@ final class AdminUserProfilesScreenTest extends TestCase
         [$cancelled, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'n'));
         self::assertNull($cmd);
         self::assertNull($cancelled->pendingActionLabel());
-        self::assertSame(1, $transport->requestCount(), 'cancelling the delete confirm fires no request [console-admin-007]');
+        self::assertSame(
+            1,
+            $transport->requestCount(),
+            'cancelling the delete confirm fires no request [console-admin-007]',
+        );
     }
 
     public function testEscCancelsADeleteConfirm(): void
@@ -469,7 +473,11 @@ final class AdminUserProfilesScreenTest extends TestCase
         [$still, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'z'));
         self::assertNull($cmd);
         self::assertSame('delete', $still->pendingActionLabel());
-        self::assertSame(1, $transport->requestCount(), 'a stray key during a confirm fires no request [console-admin-007]');
+        self::assertSame(
+            1,
+            $transport->requestCount(),
+            'a stray key during a confirm fires no request [console-admin-007]',
+        );
     }
 
     // ---- set PIN -------------------------------------------------------
@@ -611,12 +619,18 @@ final class AdminUserProfilesScreenTest extends TestCase
 
     public function testNCancelsAClearPinConfirm(): void
     {
-        $screen = $this->loaded((new FakeTransport())->json(200, $this->profilesPayload()));
+        $transport = (new FakeTransport())->json(200, $this->profilesPayload());
+        $screen = $this->loaded($transport);
 
         [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'k'));
         [$cancelled, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'n'));
         self::assertNull($cmd);
         self::assertNull($cancelled->pendingActionLabel());
+        self::assertSame(
+            1,
+            $transport->requestCount(),
+            'cancelling the clear-pin confirm fires no request [console-admin-007]',
+        );
     }
 
     // ---- action failure / busy / refresh -------------------------------

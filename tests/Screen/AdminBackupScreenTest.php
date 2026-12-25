@@ -377,7 +377,11 @@ final class AdminBackupScreenTest extends TestCase
         [$cancelled, $cmd] = $creating->update(new KeyMsg(KeyType::Escape));
         self::assertFalse($cancelled->isCreating(), 'Esc cancels the label input');
         self::assertNull($cmd);
-        self::assertSame(2, $transport->requestCount(), 'Esc out of the create form fires no request [console-admin-007]');
+        self::assertSame(
+            2,
+            $transport->requestCount(),
+            'Esc out of the create form fires no request [console-admin-007]',
+        );
     }
 
     // ---- delete confirm ------------------------------------------------
@@ -418,7 +422,11 @@ final class AdminBackupScreenTest extends TestCase
         [$cancelled, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'n'));
         self::assertNull($cmd);
         self::assertNull($cancelled->pendingAction(), 'n cancels');
-        self::assertSame(2, $transport->requestCount(), 'cancelling the delete confirm fires no request [console-admin-007]');
+        self::assertSame(
+            2,
+            $transport->requestCount(),
+            'cancelling the delete confirm fires no request [console-admin-007]',
+        );
     }
 
     public function testDeleteFailureTostsTheServerError(): void
@@ -810,7 +818,11 @@ final class AdminBackupScreenTest extends TestCase
         [$cancelled, $cmd] = $editing->update(new KeyMsg(KeyType::Escape));
         self::assertFalse($cancelled->isEditingSchedule(), 'Esc cancels the schedule form');
         self::assertNull($cmd);
-        self::assertSame(2, $transport->requestCount(), 'Esc out of the schedule form fires no request [console-admin-007]');
+        self::assertSame(
+            2,
+            $transport->requestCount(),
+            'Esc out of the schedule form fires no request [console-admin-007]',
+        );
     }
 
     // ---- busy / guards / nav -------------------------------------------
@@ -864,12 +876,18 @@ final class AdminBackupScreenTest extends TestCase
 
     public function testAnUnrelatedKeyDuringAConfirmIsIgnored(): void
     {
-        $screen = $this->loaded($this->loadTransport());
+        $transport = $this->loadTransport();
+        $screen = $this->loaded($transport);
         [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'x'));
 
         [$still, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'z'));
         self::assertSame($armed, $still);
         self::assertNull($cmd);
+        self::assertSame(
+            2,
+            $transport->requestCount(),
+            'a stray key during a confirm fires no request [console-admin-007]',
+        );
     }
 
     public function testRRefetchesTheList(): void

@@ -288,7 +288,11 @@ final class AdminPluginCatalogScreenTest extends TestCase
         [$cancelled, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'n'));
         self::assertNull($cmd);
         self::assertNull($cancelled->pendingInstall());
-        self::assertSame(1, $transport->requestCount(), 'cancelling the install confirm fires no request [console-admin-007]');
+        self::assertSame(
+            1,
+            $transport->requestCount(),
+            'cancelling the install confirm fires no request [console-admin-007]',
+        );
     }
 
     public function testInstallConfirmEscCancels(): void
@@ -300,17 +304,27 @@ final class AdminPluginCatalogScreenTest extends TestCase
         [$cancelled, $cmd] = $armed->update(new KeyMsg(KeyType::Escape));
         self::assertNull($cmd);
         self::assertNull($cancelled->pendingInstall());
-        self::assertSame(1, $transport->requestCount(), 'Esc on the install confirm fires no request [console-admin-007]');
+        self::assertSame(
+            1,
+            $transport->requestCount(),
+            'Esc on the install confirm fires no request [console-admin-007]',
+        );
     }
 
     public function testAnUnrelatedKeyDuringTheInstallConfirmIsIgnored(): void
     {
-        $screen = $this->loaded((new FakeTransport())->json(200, $this->catalogPayload()));
+        $transport = (new FakeTransport())->json(200, $this->catalogPayload());
+        $screen = $this->loaded($transport);
         [$armed] = $screen->update(new KeyMsg(KeyType::Enter));
 
         [$still, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'z'));
         self::assertSame($armed, $still);
         self::assertNull($cmd);
+        self::assertSame(
+            1,
+            $transport->requestCount(),
+            'a stray key during the install confirm fires no request [console-admin-007]',
+        );
     }
 
     public function testAlreadyInstalledEntryShowsAnInfoToastAndFiresNoRequest(): void
@@ -434,7 +448,11 @@ final class AdminPluginCatalogScreenTest extends TestCase
         [$cancelled, $cmd] = $adding->update(new KeyMsg(KeyType::Escape));
         self::assertNull($cmd);
         self::assertFalse($cancelled->isAddingSource());
-        self::assertSame(1, $transport->requestCount(), 'Esc out of the add-source form fires no request [console-admin-007]');
+        self::assertSame(
+            1,
+            $transport->requestCount(),
+            'Esc out of the add-source form fires no request [console-admin-007]',
+        );
     }
 
     public function testAddSourceFailureToastsTheServerError(): void
@@ -566,7 +584,11 @@ final class AdminPluginCatalogScreenTest extends TestCase
         [$cancelled, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'n'));
         self::assertNull($cmd);
         self::assertNull($cancelled->pendingRemoveSource());
-        self::assertSame(1, $transport->requestCount(), 'cancelling the remove-source confirm fires no request [console-admin-007]');
+        self::assertSame(
+            1,
+            $transport->requestCount(),
+            'cancelling the remove-source confirm fires no request [console-admin-007]',
+        );
     }
 
     public function testRemoveSourceConfirmEscCancels(): void
@@ -578,17 +600,27 @@ final class AdminPluginCatalogScreenTest extends TestCase
         [$cancelled, $cmd] = $armed->update(new KeyMsg(KeyType::Escape));
         self::assertNull($cmd);
         self::assertNull($cancelled->pendingRemoveSource());
-        self::assertSame(1, $transport->requestCount(), 'Esc on the remove-source confirm fires no request [console-admin-007]');
+        self::assertSame(
+            1,
+            $transport->requestCount(),
+            'Esc on the remove-source confirm fires no request [console-admin-007]',
+        );
     }
 
     public function testAnUnrelatedKeyDuringTheRemoveConfirmIsIgnored(): void
     {
-        $screen = $this->loaded((new FakeTransport())->json(200, $this->catalogPayload()));
+        $transport = (new FakeTransport())->json(200, $this->catalogPayload());
+        $screen = $this->loaded($transport);
         [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'x'));
 
         [$still, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'z'));
         self::assertSame($armed, $still);
         self::assertNull($cmd);
+        self::assertSame(
+            1,
+            $transport->requestCount(),
+            'a stray key during the remove confirm fires no request [console-admin-007]',
+        );
     }
 
     public function testRemoveSourceFailureToastsTheServerError(): void

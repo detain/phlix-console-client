@@ -96,7 +96,9 @@ final class AdminTypedConfirmInputTest extends TestCase
             cols: 120,
             rows: 40,
         );
-        [$loaded] = $screen->update(new AdminLibrariesLoadedMsg([Library::fromArray(['id' => 'l1', 'name' => 'Films'])]));
+        [$loaded] = $screen->update(
+            new AdminLibrariesLoadedMsg([Library::fromArray(['id' => 'l1', 'name' => 'Films'])]),
+        );
         [$armed] = $loaded->update(new KeyMsg(KeyType::Char, 'D'));
 
         $gate = $armed->pendingAction();

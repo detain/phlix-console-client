@@ -332,7 +332,8 @@ final class AdminRemoteAccessScreenTest extends TestCase
         // is looking at — it arms the same y/n posture as unenroll/release
         // instead of firing on the keypress.
         $transport = $this->statusTransport($this->activePayloads());
-        $transport->json(200, ['success' => true]); // relay/disable [console-admin-007: was riding the silent-200 default]
+        // relay/disable [console-admin-007: was riding the silent-200 default]
+        $transport->json(200, ['success' => true]);
         $screen = $this->loadedActiveOnTransport($transport, self::PANEL_RELAY);
 
         [$armed, $armCmd] = $screen->update(new KeyMsg(KeyType::Char, 'd'));
@@ -420,7 +421,8 @@ final class AdminRemoteAccessScreenTest extends TestCase
         // [review phlix-console-admin-015] the port-forward severing rail joins
         // the confirmed family; `y` performs, and the right path posts.
         $transport = $this->statusTransport($this->activePayloads());
-        $transport->json(200, ['success' => true]); // portforward/disable [console-admin-007: was riding the silent-200 default]
+        // portforward/disable [console-admin-007: was riding the silent-200 default]
+        $transport->json(200, ['success' => true]);
         $screen = $this->loadedActiveOnTransport($transport, self::PANEL_PORTFORWARD);
 
         [$armed, $armCmd] = $screen->update(new KeyMsg(KeyType::Char, 'd'));
@@ -447,7 +449,11 @@ final class AdminRemoteAccessScreenTest extends TestCase
         [$cancelled, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'n'));
         self::assertNull($cancelled->pendingConfirm());
         self::assertNull($cmd, 'cancelling fires no request');
-        self::assertSame(4, $transport->requestCount(), 'the n-cancel issued no request beyond the four status legs [console-admin-007]');
+        self::assertSame(
+            4,
+            $transport->requestCount(),
+            'the n-cancel issued no request beyond the four status legs [console-admin-007]',
+        );
     }
 
     public function testPortForwardUnknownKeyIsANoOp(): void
@@ -755,7 +761,11 @@ final class AdminRemoteAccessScreenTest extends TestCase
         [$cancelled, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'n'));
         self::assertNull($cancelled->pendingConfirm());
         self::assertNull($cmd, 'cancelling fires no request');
-        self::assertSame(4, $transport->requestCount(), 'the n-cancel issued no request beyond the four status legs [console-admin-007]');
+        self::assertSame(
+            4,
+            $transport->requestCount(),
+            'the n-cancel issued no request beyond the four status legs [console-admin-007]',
+        );
     }
 
     public function testReleaseConfirmIsCancelledByEscape(): void
@@ -768,7 +778,11 @@ final class AdminRemoteAccessScreenTest extends TestCase
 
         self::assertNull($cancelled->pendingConfirm());
         self::assertNull($cmd, 'Esc during a confirm cancels rather than navigating back');
-        self::assertSame(4, $transport->requestCount(), 'the Esc-cancel issued no request beyond the four status legs [console-admin-007]');
+        self::assertSame(
+            4,
+            $transport->requestCount(),
+            'the Esc-cancel issued no request beyond the four status legs [console-admin-007]',
+        );
     }
 
     // ---- hub pairing wizard --------------------------------------------
@@ -1626,7 +1640,11 @@ final class AdminRemoteAccessScreenTest extends TestCase
         [$cancelled, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'z'));
         self::assertNull($cancelled->pendingConfirm());
         self::assertNull($cmd);
-        self::assertSame(4, $transport->requestCount(), 'the stray-key cancel issued no request beyond the four status legs [console-admin-007]');
+        self::assertSame(
+            4,
+            $transport->requestCount(),
+            'the stray-key cancel issued no request beyond the four status legs [console-admin-007]',
+        );
     }
 
     // ---- failure / auth ------------------------------------------------

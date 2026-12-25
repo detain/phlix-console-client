@@ -443,7 +443,10 @@ final class CastScreenTest extends TestCase
         // roku/airplay/dlna after init, and the old two-leg transport let those
         // (and the cast itself) ride the silent-200 default [review
         // console-admin-007].
-        $api = new ApiClient(self::BASE, $this->fullDiscovery()->json(200, ['session_id' => 'sess-2', 'state' => 'PLAYING']));
+        $api = new ApiClient(
+            self::BASE,
+            $this->fullDiscovery()->json(200, ['session_id' => 'sess-2', 'state' => 'PLAYING']),
+        );
         $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
 
         $screen = new CastScreen(new CastClient($api), $itemEmptyPoster, self::BASE, cols: 120, rows: 40);
