@@ -12,6 +12,7 @@ namespace Phlix\Console\Api\Admin;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\Coerce;
 use Phlix\Console\Api\Dto\Admin\WebhookSubscription;
+use Phlix\Console\I18n\Lang;
 use React\Promise\PromiseInterface;
 
 /**
@@ -75,7 +76,7 @@ final class AdminWebhooksClient
         return $this->api->send('POST', self::WEBHOOKS . '/subscriptions', [], [
             'url' => trim($url),
             'events' => $events,
-        ])->then(static fn (array $resp): string => self::messageOr($resp, 'Webhook created'));
+        ])->then(static fn (array $resp): string => self::messageOr($resp, Lang::t('admin.webhooks.created')));
     }
 
     /**

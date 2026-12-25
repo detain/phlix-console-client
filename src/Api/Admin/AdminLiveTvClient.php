@@ -16,6 +16,7 @@ use Phlix\Console\Api\Dto\Admin\Recording;
 use Phlix\Console\Api\Dto\Admin\SeriesRule;
 use Phlix\Console\Api\Dto\Admin\Tuner;
 use Phlix\Console\Api\Dto\Coerce;
+use Phlix\Console\I18n\Lang;
 use React\Promise\PromiseInterface;
 
 /**
@@ -234,7 +235,10 @@ final class AdminLiveTvClient
      * `title`, and `program_id` directly, so no manual time entry is ever needed.
      * The POST body is `{channel_id, start_time, end_time, title?, program_id?,
      * priority?}` (a blank title / null program_id / null priority is omitted).
-     * Resolves a confirmation string; rejects with the server's friendly `message`
+     * Resolves a confirmation string on a 200 — the server's own `message` first,
+     * the curated catalog sentence `admin.livetv.recording_scheduled` on a silent
+     * body [review console-admin-004: the literal 'Recording scheduled' shadowed
+     * that byte-identical key, which now carries the fallback]. Rejects with the server's friendly `message`
      * on a 400 (missing channel/start/end) or 500 (see {@see reThrowFriendly()}).
      *
      * @return PromiseInterface<string>
@@ -257,7 +261,7 @@ final class AdminLiveTvClient
         }
 
         return $this->api->send('POST', self::LIVETV . '/recordings', [], $body)->then(
-            static fn (array $resp): string => self::messageOr($resp, 'Recording scheduled'),
+            static fn (array $resp): string => self::messageOr($resp, Lang::t('admin.livetv.recording_scheduled')),
             self::reThrowFriendly(...),
         );
     }
@@ -268,6 +272,9 @@ final class AdminLiveTvClient
      * `{series_id, channel_id, title?, priority?, pre_padding_seconds?,
      * post_padding_seconds?, max_recordings?, days_ahead?}`; every null optional is
      * OMITTED so the server applies its defaults. Resolves a confirmation string;
+     * server prose rides first and the curated `admin.livetv.rule_created` sentence
+     * is the silent-body fallback ([review console-admin-004] — the literal used to
+     * shadow the key AND the body's `message` was never read here at all);
      * rejects with the server's friendly `message` on a 400 (missing
      * series/channel) or 500 (see {@see reThrowFriendly()}).
      *
@@ -285,7 +292,7 @@ final class AdminLiveTvClient
         $body += self::ruleOptionals($priority, $prePad, $postPad, $maxRecordings, $daysAhead);
 
         return $this->api->send('POST', self::LIVETV . '/series-rules', [], $body)->then(
-            static fn (array $resp): string => 'Series rule created',
+            static fn (array $resp): string => self::messageOr($resp, Lang::t('admin.livetv.rule_created')),
             self::reThrowFriendly(...),
         );
     }
@@ -294,7 +301,10 @@ final class AdminLiveTvClient
      * Update a series-recording rule (PUT `/series-rules/{id}`). Every field is
      * optional: the body carries ONLY the provided (non-null, and for the title
      * non-blank) fields, so an unchanged value is left as-is server-side. Resolves a
-     * confirmation string; rejects with the server's friendly `message` on a 400 /
+     * confirmation string — server prose first, the curated
+     * `admin.livetv.rule_updated` sentence on a silent body ([review
+     * console-admin-004], same shadowing cure as {@see createSeriesRule()});
+     * rejects with the server's friendly `message` on a 400 /
      * 404 (see {@see reThrowFriendly()}).
      *
      * @return PromiseInterface<string>
@@ -318,7 +328,7 @@ final class AdminLiveTvClient
         $payload = $body;
 
         return $this->api->send('PUT', self::LIVETV . '/series-rules/' . rawurlencode($id), [], $payload === [] ? null : $payload)->then(
-            static fn (array $resp): string => 'Series rule updated',
+            static fn (array $resp): string => self::messageOr($resp, Lang::t('admin.livetv.rule_updated')),
             self::reThrowFriendly(...),
         );
     }

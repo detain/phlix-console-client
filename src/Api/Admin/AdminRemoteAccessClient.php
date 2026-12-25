@@ -19,6 +19,7 @@ use Phlix\Console\Api\Dto\Admin\RelayStatus;
 use Phlix\Console\Api\Dto\Admin\RemoteAccessStatus;
 use Phlix\Console\Api\Dto\Admin\SubdomainStatus;
 use Phlix\Console\Api\Dto\Coerce;
+use Phlix\Console\I18n\Lang;
 use React\Promise\PromiseInterface;
 
 use function React\Promise\all;
@@ -124,7 +125,9 @@ final class AdminRemoteAccessClient
     }
 
     /**
-     * Enable the relay tunnel. Resolves a confirmation string on a 200; on a
+     * Enable the relay tunnel. Resolves a confirmation on a 200 — server prose
+     * first, the curated `admin.remote_access.ack_relay_enabled` sentence on a
+     * silent body [review console-admin-004]; on a
      * failure the friendly server `message` is surfaced (see the message-not-error
      * landmine on {@see remoteAction()}).
      *
@@ -132,23 +135,27 @@ final class AdminRemoteAccessClient
      */
     public function relayEnable(): PromiseInterface
     {
-        return $this->remoteAction('/relay/enable', static fn (array $resp): string => 'Relay enabled');
+        return $this->remoteAction('/relay/enable', static fn (array $resp): string => self::messageOr($resp, Lang::t('admin.remote_access.ack_relay_enabled')));
     }
 
     /**
-     * Disable the relay tunnel. Resolves a confirmation string; surfaces the
+     * Disable the relay tunnel. Resolves a confirmation string (server prose
+     * first, `admin.remote_access.ack_relay_disabled` on silence); surfaces the
      * friendly `message` on failure.
      *
      * @return PromiseInterface<string>
      */
     public function relayDisable(): PromiseInterface
     {
-        return $this->remoteAction('/relay/disable', static fn (array $resp): string => 'Relay disabled');
+        return $this->remoteAction('/relay/disable', static fn (array $resp): string => self::messageOr($resp, Lang::t('admin.remote_access.ack_relay_disabled')));
     }
 
     /**
-     * Ping the relay tunnel. Resolves "Relay ping: {latencyMs}ms" derived from the
-     * 200 body; a 409 (relay not connected) surfaces the friendly `message`.
+     * Ping the relay tunnel. Resolves the server's own prose when the 200 body
+     * carries a `message`; otherwise the catalog `admin.remote_access.ack_relay_ping`
+     * sentence with the body's {latency} [review console-admin-004 — the English
+     * 'Relay ping: Nms' glue is gone from this client]. A 409 (relay not
+     * connected) surfaces the friendly `message`.
      *
      * @return PromiseInterface<string>
      */
@@ -156,30 +163,32 @@ final class AdminRemoteAccessClient
     {
         return $this->remoteAction(
             '/relay/ping',
-            static fn (array $resp): string => 'Relay ping: ' . Coerce::int($resp['latencyMs'] ?? 0) . 'ms',
+            static fn (array $resp): string => self::messageOr($resp, Lang::t('admin.remote_access.ack_relay_ping', ['latency' => Coerce::int($resp['latencyMs'] ?? 0)])),
         );
     }
 
     /**
-     * Enable port forwarding. Resolves a confirmation string; a 500 surfaces the
+     * Enable port forwarding. Resolves a confirmation string (server prose first,
+     * `admin.remote_access.ack_portforward_enabled` on silence); a 500 surfaces the
      * friendly `message`.
      *
      * @return PromiseInterface<string>
      */
     public function portForwardEnable(): PromiseInterface
     {
-        return $this->remoteAction('/portforward/enable', static fn (array $resp): string => 'Port forwarding enabled');
+        return $this->remoteAction('/portforward/enable', static fn (array $resp): string => self::messageOr($resp, Lang::t('admin.remote_access.ack_portforward_enabled')));
     }
 
     /**
-     * Disable port forwarding. Resolves a confirmation string; surfaces the
+     * Disable port forwarding. Resolves a confirmation string (server prose first,
+     * `admin.remote_access.ack_portforward_disabled` on silence); surfaces the
      * friendly `message` on failure.
      *
      * @return PromiseInterface<string>
      */
     public function portForwardDisable(): PromiseInterface
     {
-        return $this->remoteAction('/portforward/disable', static fn (array $resp): string => 'Port forwarding disabled');
+        return $this->remoteAction('/portforward/disable', static fn (array $resp): string => self::messageOr($resp, Lang::t('admin.remote_access.ack_portforward_disabled')));
     }
 
     /**
@@ -205,8 +214,11 @@ final class AdminRemoteAccessClient
     /**
      * Claim a managed subdomain. Server prose rides first ([review
      * phlix-console-admin-034]); when the 200 body is silent, the resolved string
-     * falls back to "Claimed {fqdn}" derived from the body, then the curated
-     * 'Subdomain claimed'. A 409 (already claimed) surfaces the friendly `message`.
+     * falls back to the catalog `admin.remote_access.ack_subdomain_claimed_fqdn`
+     * sentence with the body's {fqdn}, then `admin.remote_access.ack_subdomain_claimed`
+     * [review console-admin-004: the English 'Claimed ' glue is gone — the
+     * interpolation rides the catalog's {fqdn} slot]. A 409 (already claimed)
+     * surfaces the friendly `message`.
      *
      * @return PromiseInterface<string>
      */
@@ -220,19 +232,22 @@ final class AdminRemoteAccessClient
 
             $fqdn = Coerce::nstr($resp['fqdn'] ?? null) ?? Coerce::nstr($resp['subdomain'] ?? null);
 
-            return $fqdn === null ? 'Subdomain claimed' : 'Claimed ' . $fqdn;
+            return $fqdn === null
+                ? Lang::t('admin.remote_access.ack_subdomain_claimed')
+                : Lang::t('admin.remote_access.ack_subdomain_claimed_fqdn', ['fqdn' => $fqdn]);
         });
     }
 
     /**
-     * Release the managed subdomain. Resolves a confirmation string; a 409 (not
+     * Release the managed subdomain. Resolves a confirmation string (server prose
+     * first, `admin.remote_access.ack_subdomain_released` on silence); a 409 (not
      * claimed) surfaces the friendly `message`.
      *
      * @return PromiseInterface<string>
      */
     public function subdomainRelease(): PromiseInterface
     {
-        return $this->remoteAction('/subdomain/release', static fn (array $resp): string => 'Subdomain released');
+        return $this->remoteAction('/subdomain/release', static fn (array $resp): string => self::messageOr($resp, Lang::t('admin.remote_access.ack_subdomain_released')));
     }
 
     /**

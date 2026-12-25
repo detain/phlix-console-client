@@ -13,6 +13,7 @@ use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\ApiError;
 use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\Coerce;
+use Phlix\Console\I18n\Lang;
 use React\Promise\PromiseInterface;
 
 use function React\Promise\reject;
@@ -42,14 +43,16 @@ final class AdminHubClient
     }
 
     /**
-     * Unenroll from the hub (remove the pairing). Resolves a confirmation string;
-     * a 500 surfaces the friendly `message`.
+     * Unenroll from the hub (remove the pairing). Resolves a confirmation on a
+     * 200 — the server's own `message` first, the curated catalog sentence
+     * `admin.remote_access.ack_unenrolled` on a silent body [review
+     * console-admin-004]; a 500 surfaces the friendly `message`.
      *
      * @return PromiseInterface<string>
      */
     public function hubUnenroll(): PromiseInterface
     {
-        return $this->remoteAction('/hub/unenroll', static fn (array $resp): string => 'Unenrolled from the hub');
+        return $this->remoteAction('/hub/unenroll', static fn (array $resp): string => self::messageOr($resp, Lang::t('admin.remote_access.ack_unenrolled')));
     }
 
     /**

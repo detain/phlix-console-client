@@ -293,10 +293,13 @@ final class AdminPluginsScreen implements Breadcrumbed, Themed, HostsTextInput
             if (!AdminPluginsClient::isSecureSourceUrl($url)) {
                 // Local refusal: the explicit warning surfaces before any install
                 // action runs — the URL never leaves the client (AdminPluginsClient
-                // pre-checks the same boundary).
+                // pre-checks the same boundary). [review console-admin-004] the
+                // sentence renders from the catalog (admin.plugins.insecure_url,
+                // byte-identical to the client's belt constant) instead of the
+                // client's English being toasted verbatim in every locale.
                 $fresh = self::buildInstallForm();
 
-                return [$this->withInstallForm($fresh), Cmd::batch(Cmd::send(ShowToastMsg::error(AdminPluginsClient::INSECURE_URL_WARNING)), $fresh->init())];
+                return [$this->withInstallForm($fresh), Cmd::batch(Cmd::send(ShowToastMsg::error(Lang::t('admin.plugins.insecure_url'))), $fresh->init())];
             }
 
             return [$this->closeInstall()->working()->withAction(), $this->actionCmd(

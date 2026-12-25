@@ -358,6 +358,11 @@ return [
     'admin.dlna.state_not_configured' => 'Not configured',
     'admin.dlna.status_running' => 'The server is running. Press t to stop it.',
     'admin.dlna.status_stopped' => 'The server is stopped. Press s to start it.',
+    // [S-cadmin-005] start/stop action acks [review console-admin-004]: the rail
+    // passes the server's own prose first and these curated sentences only when
+    // the 200 body is silent, so src/Api/Admin carries no baked English.
+    'admin.dlna.started' => 'DLNA server started',
+    'admin.dlna.stopped' => 'DLNA server stopped',
     // [S-admin-31b] restart/update/metrics/filesystem admin wave — display prose catalog-routed.
     'admin.restart.title' => 'Admin · Server Restart',
     'admin.restart.failed' => 'Server restart failed.',
@@ -529,6 +534,19 @@ return [
     'admin.remote_access.panel_subdomain' => 'Subdomain',
     'admin.remote_access.panel_relay' => 'Relay Tunnel',
     'admin.remote_access.panel_portforward' => 'Port Forward',
+    // [S-cadmin-005] remote-access + hub action acks [review console-admin-004]:
+    // each rail resolves the server's prose through messageOr() and these curated
+    // sentences only on a silent 200; the ping line and the claim line interpolate
+    // what the body actually reported.
+    'admin.remote_access.ack_relay_enabled' => 'Relay enabled',
+    'admin.remote_access.ack_relay_disabled' => 'Relay disabled',
+    'admin.remote_access.ack_relay_ping' => 'Relay ping: {latency}ms',
+    'admin.remote_access.ack_portforward_enabled' => 'Port forwarding enabled',
+    'admin.remote_access.ack_portforward_disabled' => 'Port forwarding disabled',
+    'admin.remote_access.ack_subdomain_claimed' => 'Subdomain claimed',
+    'admin.remote_access.ack_subdomain_claimed_fqdn' => 'Claimed {fqdn}',
+    'admin.remote_access.ack_subdomain_released' => 'Subdomain released',
+    'admin.remote_access.ack_unenrolled' => 'Unenrolled from the hub',
     // [S-cadmin-006] DTO state labels (HubStatus / SubdomainStatus /
     // RelayStatus / PortForwardStatus stateLabel() keys, translated by the screen).
     'admin.remote_access.state_paired' => 'Paired',
@@ -756,6 +774,11 @@ return [
     'admin.plugins.hint_footer' => '  select a plugin and press an action key, or i to install from a URL.',
     'admin.plugins.installed' => 'Plugin installed',
     'admin.plugins.install_intro' => 'Install a plugin from an https:// archive or repository URL.',
+    // [S-cadmin-005] the install rail's local https:// refusal, rendered by the
+    // screen instead of toasting the client's belt sentence verbatim. The value
+    // stays byte-identical to AdminRailHelpers::INSECURE_URL_WARNING so the refusal
+    // reads the same wherever it surfaces [review console-admin-004].
+    'admin.plugins.insecure_url' => 'This URL must be an https:// address; refused locally, no request was sent.',
     'admin.plugins.label_installed' => '  Installed: ',
     'admin.plugins.load_failed' => 'Could not load the plugins.',
     'admin.plugins.loading' => 'Loading plugins…',
@@ -813,6 +836,9 @@ return [
     'admin.webhooks.col_enabled' => 'Enabled',
     'admin.webhooks.col_events' => 'Events',
     'admin.webhooks.confirm_delete' => "Delete webhook '{name}'? Server deliveries for it stop immediately.",
+    // [S-cadmin-005] create ack — server prose first, this curated sentence only
+    // on a silent 200 [review console-admin-004].
+    'admin.webhooks.created' => 'Webhook created',
     'admin.webhooks.create_intro' => 'Create a webhook subscription. The server posts events to the URL.',
     'admin.webhooks.empty' => 'No webhooks configured.',
     'admin.webhooks.field_events' => 'Events (comma-separated)',

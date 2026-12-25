@@ -12,6 +12,7 @@ namespace Phlix\Console\Api\Admin;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\ApiError;
 use Phlix\Console\Api\Dto\Admin\DlnaServerStatus;
+use Phlix\Console\I18n\Lang;
 use React\Promise\PromiseInterface;
 
 /**
@@ -50,7 +51,10 @@ final class AdminDlnaClient
     }
 
     /**
-     * Start the DLNA server. Resolves a confirmation string on a 200; on a 409
+     * Start the DLNA server. Resolves a confirmation on a 200 — the server's own
+     * `message` when the body carries one, the curated catalog sentence
+     * (`admin.dlna.started`) when it is silent [review console-admin-004], so no
+     * English literal rides in this client. On a 409
      * (not configured / already running) or 500 the failure body carries the
      * human text in `message`, NOT `error`, so {@see ApiClient::decode()} would
      * surface the generic "Request failed (HTTP …)". This maps the
@@ -61,11 +65,13 @@ final class AdminDlnaClient
      */
     public function startDlna(): PromiseInterface
     {
-        return $this->dlnaAction('/start', 'DLNA server started');
+        return $this->dlnaAction('/start', Lang::t('admin.dlna.started'));
     }
 
     /**
-     * Stop the DLNA server. Resolves a confirmation string on a 200; on a 409
+     * Stop the DLNA server. Resolves a confirmation on a 200 (server prose first,
+     * the curated `admin.dlna.stopped` sentence on a silent body — [review
+     * console-admin-004]); on a 409
      * (not configured / not running) or 500 the friendly `message` is surfaced
      * (see {@see startDlna()} for the message-not-error landmine).
      *
@@ -73,21 +79,24 @@ final class AdminDlnaClient
      */
     public function stopDlna(): PromiseInterface
     {
-        return $this->dlnaAction('/stop', 'DLNA server stopped');
+        return $this->dlnaAction('/stop', Lang::t('admin.dlna.stopped'));
     }
 
     /**
-     * Fire one DLNA start/stop POST and resolve the given confirmation string.
+     * Fire one DLNA start/stop POST and resolve the confirmation: the server's
+     * `message` rides first, with $curated (a catalog sentence resolved by the
+     * caller) as the EMPTY-BODY fallback only — the R-011 seam, same as every
+     * other success-prose rail.
      * On rejection, prefer the server's friendly `message` (carried on the
      * {@see ApiError::$body}) over the generic HTTP message — the start/stop
      * failure bodies put their human text in `message`, not `error`.
      *
      * @return PromiseInterface<string>
      */
-    private function dlnaAction(string $suffix, string $confirmation): PromiseInterface
+    private function dlnaAction(string $suffix, string $curated): PromiseInterface
     {
         return $this->api->send('POST', self::DLNA . $suffix)->then(
-            static fn (array $resp): string => $confirmation,
+            static fn (array $resp): string => self::messageOr($resp, $curated),
             self::reThrowFriendly(...),
         );
     }
