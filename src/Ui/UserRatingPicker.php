@@ -206,7 +206,9 @@ final class UserRatingPicker
      */
     private static function dims(int $cols, int $rows): array
     {
-        $w = max(20, min($cols - 8, self::MAX_WIDTH));
+        // [phlix-console-shell-019] Overlay-fit clamp: the 20-cell floor may
+        // never push the box past the screen edge on narrow terminals.
+        $w = min(max(20, min($cols - 8, self::MAX_WIDTH)), max(1, $cols - 2));
         $h = 6; // Stars + blank + hint + border top/bottom
 
         return [$w, $h];

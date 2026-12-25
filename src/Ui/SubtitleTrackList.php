@@ -172,7 +172,9 @@ final class SubtitleTrackList
      */
     private static function dims(int $cols, int $rows, int $rowCount): array
     {
-        $w = max(self::MIN_WIDTH, min($cols - 8, self::MAX_WIDTH));
+        // [phlix-console-shell-019] Overlay-fit clamp: the MIN_WIDTH floor may
+        // never push the box past the screen edge on narrow terminals.
+        $w = min(max(self::MIN_WIDTH, min($cols - 8, self::MAX_WIDTH)), max(1, $cols - 2));
         // Rows + top/bottom border (2). Never taller than the terminal leaves room for.
         $h = max(3, min(max(3, $rows - 4), $rowCount + 2));
 
