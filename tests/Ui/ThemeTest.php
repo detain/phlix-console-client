@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\Ui;
 
+use Phlix\Console\I18n\Lang;
 use Phlix\Console\Ui\Theme;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -44,14 +45,58 @@ final class ThemeTest extends TestCase
         self::assertSame('Midnight', $themes[2]->name, 'the built-in row is never renamed by a server duplicate');
     }
 
-    public function testByNameResolvesACatalogueEntryWithoutTheFallbackDisclosure(): void
+    public function testByNameResolvesACatalogueEntryAndForcesThePluginOnlyDisclosure(): void
     {
+        // [S-shell-020, finding console-shell-020] The row resolves (the wire
+        // round-trip law stands), but it is a GHOST: no palette this client can
+        // render. Selecting it must force the plugin-only disclosure, not the
+        // silent Nocturne no-op the old code shipped.
         Theme::setServerCatalog([['id' => 'acme-noir', 'name' => 'Acme Noir']]);
 
         $theme = Theme::byName('acme-noir');
         self::assertSame('Acme Noir', $theme->name);
         self::assertSame('acme-noir', $theme->id);
-        self::assertNull(Theme::lastFallbackId(), 'a recognised catalogue theme is not a fallback — no disclosure needed');
+        self::assertTrue($theme->isCatalogRow, 'the merged row carries the ghost marker');
+        self::assertSame('acme-noir', Theme::lastFallbackId(), 'a recognised catalogue ghost row IS a plugin-only theme — the disclosure must name it');
+
+        $disclosure = Theme::fallbackDisclosure();
+        self::assertIsString($disclosure);
+        self::assertStringContainsString('acme-noir', $disclosure);
+    }
+
+    public function testBuiltInRowsNeverCarryTheGhostMarker(): void
+    {
+        // The disclosure arm binds to catalogue rows ONLY: a built-in match
+        // still clears the recorder (the S-shell-10 law, re-pinned here with a
+        // catalogue armed so the two row-classes cannot be confused).
+        Theme::setServerCatalog([['id' => 'acme-noir', 'name' => 'Acme Noir']]);
+
+        foreach (Theme::all() as $theme) {
+            if ($theme->isCatalogRow) {
+                continue;
+            }
+            Theme::byName($theme->id);
+            self::assertNull(Theme::lastFallbackId(), "built-in {$theme->id} must never disclose");
+        }
+    }
+
+    public function testPickerLabelsMarkGhostRowsDisabledAndLeaveBuiltInsBare(): void
+    {
+        // [S-shell-020] The picker-visible half of the cure: the built-in trio
+        // keeps its exact display bytes; a catalogue row gains the localized
+        // disabled marker.
+        foreach (Theme::all() as $theme) {
+            self::assertSame($theme->name, $theme->pickerLabel(), 'built-in picker labels are unchanged bytes');
+        }
+
+        Theme::setServerCatalog([['id' => 'acme-noir', 'name' => 'Acme Noir']]);
+        $ghost = Theme::byName('acme-noir');
+        self::assertSame(
+            Lang::t('theme.picker_disabled', ['name' => 'Acme Noir']),
+            $ghost->pickerLabel(),
+            'the ghost row label names it disabled',
+        );
+        self::assertStringContainsString('Acme Noir', $ghost->pickerLabel(), 'and still shows the theme name');
     }
 
     public function testACatalogueThemeResolvesTheNocturneWidgetPalette(): void

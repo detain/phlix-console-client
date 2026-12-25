@@ -530,7 +530,11 @@ can draw.
     reports what your terminal supports, and `bin/phlix run --mode=ascii`
     renders posters as a monochrome character ramp on any terminal.
 - Themes are chosen on the **Settings** screen and follow your account; an
-  unknown stored value falls back to Nocturne rather than failing. The two
+  unknown stored value falls back to Nocturne rather than failing. A theme the
+  connected server advertises but the console cannot render (a plugin theme)
+  still appears in the picker — marked as a disabled plugin theme — and
+  selecting it discloses that it is plugin-only rather than silently painting
+  Nocturne. The two
   non-default themes exist for terminals the default palette cannot serve:
   **Daylight** remaps every role that is illegible on a light background
   (Nocturne's pale text and badges vanish there), and **Midnight** adds a

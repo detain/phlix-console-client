@@ -954,6 +954,8 @@ return [
     'books.read_hint' => 'この URL をブラウザで開いて読んでください：',
     // ---- Theme fallback disclosure (S-shell-10, finding 014) ----------------
     'theme.plugin_only' => 'テーマ {id} はプラグインテーマのため、コンソールでは利用できません。代わりに Nocturne を表示します。',
+    // ---- Picker disabled marker (S-shell-020, finding console-shell-020) ----
+    'theme.picker_disabled' => '{name}（プラグインテーマのため選択不可）',
     // ---- Photo viewer decode-failure notice (S-screens-32, finding 056) ----
     'photo_viewer.decode_failed' => 'この画像は表示できません。',
     'photo_viewer.no_photos' => '写真がありません。',

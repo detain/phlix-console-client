@@ -18,6 +18,7 @@ use Phlix\Console\Screen\SettingsScreen;
 use Phlix\Console\Screen\Themed;
 use Phlix\Console\Store\AuthStore;
 use Phlix\Console\Tests\Api\FakeTransport;
+use Phlix\Console\I18n\Lang;
 use Phlix\Console\Ui\Theme;
 use PHPUnit\Framework\TestCase;
 use SugarCraft\Core\AsyncCmd;
@@ -237,8 +238,15 @@ final class SettingsScreenTest extends TestCase
 
         [$next] = $screen->update(new ThemeCatalogLoadedMsg([['id' => 'emerald-abyss', 'name' => 'Emerald Abyss']]));
         self::assertInstanceOf(SettingsScreen::class, $next);
-        self::assertSame('Emerald Abyss', $next->currentTheme, 'the arrival re-seeds the picker onto the catalogue entry');
+        // [S-shell-020] The ghost row is FIRST-CLASS for the wire but visibly
+        // disabled in the picker: its label carries the localized plugin marker.
+        self::assertSame(
+            Lang::t('theme.picker_disabled', ['name' => 'Emerald Abyss']),
+            $next->currentTheme,
+            'the arrival re-seeds the picker onto the catalogue entry, shown as a disabled row',
+        );
         self::assertStringContainsString('Emerald Abyss', $next->view(), 'the picker offers the server theme');
+        self::assertStringContainsString('plugin theme', $next->view(), 'the row discloses it cannot be rendered here [S-shell-020]');
         self::assertSame('emerald-abyss', $next->wireTheme, 'recognition never rewrites the wire value');
         self::assertContains(['id' => 'emerald-abyss', 'name' => 'Emerald Abyss'], Theme::serverCatalogEntries());
 
@@ -261,7 +269,11 @@ final class SettingsScreenTest extends TestCase
         Theme::setServerCatalog([['id' => 'acme-nocturne', 'name' => 'Nocturne']]);
 
         $screen = SettingsScreen::create($this->makeAuthStore(), $this->makeConfig('acme-nocturne', 8));
-        self::assertSame('Nocturne', $screen->currentTheme, 'the seed display collides with the built-in label');
+        self::assertSame(
+            Lang::t('theme.picker_disabled', ['name' => 'Nocturne']),
+            $screen->currentTheme,
+            'the seed display collides with the built-in label; the disabled marker is what tells the rows apart [S-shell-020]',
+        );
         self::assertSame('acme-nocturne', $screen->wireTheme, 'the wire rides untouched');
 
         $screen = $this->toInterval($screen);
@@ -269,6 +281,74 @@ final class SettingsScreenTest extends TestCase
         $msg = $cmd();
         self::assertInstanceOf(SettingsSavedMsg::class, $msg);
         self::assertSame('acme-nocturne', $msg->themeId, 'an untouched submit round-trips the seed own id, never the collision-matched built-in');
+    }
+
+    // ---- ghost rows render disabled and disclose on selection [S-shell-020] --
+
+    public function testACatalogueRowRendersVisuallyDisabledInThePicker(): void
+    {
+        // The finding: Theme::all() merged server-catalog entries as rows with
+        // a null palette — selectable, but selecting one repainted the Nocturne
+        // look with nothing saying why. Such a row now carries the localized
+        // disabled marker in its picker label.
+        Theme::setServerCatalog([['id' => 'acme-noir', 'name' => 'Acme Noir']]);
+
+        $screen = SettingsScreen::create($this->makeAuthStore(), $this->makeConfig('midnight', 8));
+        $view = $screen->view();
+
+        self::assertStringContainsString('Acme Noir', $view, 'the server theme is still offered');
+        self::assertStringContainsString('plugin theme', $view, 'and is marked disabled at the render site [S-shell-020]');
+        // The built-in trio keeps its bare display names — the marker is a
+        // catalogue-row-only change.
+        self::assertStringContainsString('Midnight', $view);
+    }
+
+    public function testSelectingAGhostRowCarriesItsDisabledLabelAndItsId(): void
+    {
+        // The picker hands the LABEL, the wire carries the ghost row's own id:
+        // visible-disabled and round-trip-correct are the two arms of the same
+        // law. Seed on Midnight (index 2), Down onto the ghost row (index 3).
+        Theme::setServerCatalog([['id' => 'acme-noir', 'name' => 'Acme Noir']]);
+
+        $screen = SettingsScreen::create($this->makeAuthStore(), $this->makeConfig('midnight', 8));
+        [$screen] = $screen->update(new KeyMsg(KeyType::Down));
+
+        $screen = $this->toInterval($screen);
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Enter));
+        $msg = $cmd();
+        self::assertInstanceOf(SettingsSavedMsg::class, $msg);
+        self::assertSame('acme-noir', $msg->themeId, 'a deliberately selected ghost row round-trips its own slug');
+    }
+
+    public function testAnUntouchedGhostSeedKeepsItsSlugAndDisclosesOnResolve(): void
+    {
+        // Seed directly ON the catalog row: the picker shows it disabled, the
+        // untouched submit keeps its slug verbatim (never-clobber law), and
+        // resolving the selection for render forces the plugin-only
+        // disclosure instead of the silent no-op [S-shell-020].
+        Theme::setServerCatalog([['id' => 'acme-noir', 'name' => 'Acme Noir']]);
+
+        $screen = SettingsScreen::create($this->makeAuthStore(), $this->makeConfig('acme-noir', 8));
+        self::assertSame(
+            Lang::t('theme.picker_disabled', ['name' => 'Acme Noir']),
+            $screen->currentTheme,
+            'a catalog seed seeds the picker on the disabled-labelled row, not on a Nocturne look-alike',
+        );
+        self::assertSame('acme-noir', $screen->wireTheme, 'the wire rides untouched');
+
+        $screen = $this->toInterval($screen);
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Enter));
+        $msg = $cmd();
+        self::assertInstanceOf(SettingsSavedMsg::class, $msg);
+        self::assertSame('acme-noir', $msg->themeId, 'the untouched ghost seed saves its own slug');
+
+        // The apply seam (App::applySettings) resolves the saved id through
+        // byName(); the disclosure arm is pinned there and at the Theme unit
+        // level (ThemeTest) — here the screen-level leg: re-seeding through
+        // the same resolve records the id.
+        Theme::byName('acme-noir');
+        self::assertSame('acme-noir', Theme::lastFallbackId(), 'selecting a recognized ghost row records the plugin-only disclosure');
+        self::assertStringContainsString('acme-noir', (string) Theme::fallbackDisclosure());
     }
 
     public function testSubmitWithAnEditedIntervalSavesTheNewValue(): void

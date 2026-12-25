@@ -93,12 +93,14 @@ final class SettingsScreen implements Model, Themed, HostsTextInput
 
     public static function create(?AuthStore $authStore, Config $config, int $cols = 80, int $rows = 24, ?ApiClient $api = null): self
     {
-        // The Select offers DISPLAY names, but config->theme may hold a canonical
+        // The Select offers DISPLAY labels, but config->theme may hold a canonical
         // wire id ('midnight' — server-synced), a legacy display name, or a fossil
         // the presets do not know. Normalising through Theme::byName() (which
-        // parses both forms and falls back to Nocturne) guarantees the seeded
-        // selection always matches a real option.
-        $currentTheme = Theme::byName((string) ($config->theme ?? ''))->name;
+        // parses both forms and falls back to Nocturne) and reading its
+        // pickerLabel() (catalogue ghost rows arrive suffixed as disabled
+        // [S-shell-020]) guarantees the seeded selection always matches a real
+        // option.
+        $currentTheme = Theme::byName((string) ($config->theme ?? ''))->pickerLabel();
 
         return new self(
             self::buildForm($currentTheme, $config->slideshowInterval),
@@ -120,7 +122,7 @@ final class SettingsScreen implements Model, Themed, HostsTextInput
         return Form::new(
             Select::new('theme')
                 ->withTitle(Lang::t('settings.theme_label'))
-                ->withOptions(...array_map(static fn (Theme $t): string => $t->name, Theme::all()))
+                ->withOptions(...array_map(static fn (Theme $t): string => $t->pickerLabel(), Theme::all()))
                 ->withSelected($currentTheme),
             Input::new('slideshow')
                 ->withTitle(Lang::t('settings.slideshow_label'))
@@ -186,7 +188,7 @@ final class SettingsScreen implements Model, Themed, HostsTextInput
         // itself rides UNTOUCHED: recognition never rewrites it. [S-console-once-19]
         if ($msg instanceof ThemeCatalogLoadedMsg) {
             $wire = $this->wireValue();
-            $display = $wire === '' ? $this->currentTheme : Theme::byName($wire)->name;
+            $display = $wire === '' ? $this->currentTheme : Theme::byName($wire)->pickerLabel();
 
             return [new self(
                 self::buildForm($display, $this->currentInterval),
@@ -381,10 +383,12 @@ final class SettingsScreen implements Model, Themed, HostsTextInput
 
     /**
      * The submitted selection's [display, wire] pair. The Select hands a DISPLAY
-     * name; it maps to the canonical id via the merged built-in ∪ catalog list —
+     * LABEL — the built-in presets' names unchanged, a server-catalogue ghost row
+     * suffixed with the disabled marker [S-shell-020]; it maps to the canonical
+     * id via the merged built-in ∪ catalog list —
      * EXCEPT the never-clobber arm: when the user submits the SEEDED selection
      * untouched, the seed's OWN wire value rides on. A raw slug no theme knows
-     (offline/failing/older server) is kept verbatim rather than overwritten
+     * (offline/failing/older server) is kept verbatim rather than overwritten
      * with a built-in id, and a catalog row that collides with a built-in
      * DISPLAY NAME (plugin names are free-form) still round-trips its own id
      * instead of losing to the first-by-name built-in match.
@@ -397,18 +401,37 @@ final class SettingsScreen implements Model, Themed, HostsTextInput
         $wire = trim($this->wireValue());
 
         foreach (Theme::all() as $theme) {
-            if ($theme->name === $submitted) {
+            if ($theme->pickerLabel() === $submitted) {
                 if ($submitted === $this->currentTheme) {
-                    return [$theme->name, $wire === '' ? $theme->id : ($this->isKnownWire($wire) ? Theme::byName($wire)->id : $wire)];
+                    return [$theme->pickerLabel(), $wire === '' ? $theme->id : ($this->isKnownWire($wire) ? Theme::byName($wire)->id : $wire)];
                 }
 
-                return [$theme->name, $theme->id];
+                return [$theme->pickerLabel(), $theme->id];
             }
         }
 
-        $fallback = $this->isKnownWire($wire) ? Theme::byName($wire)->id : ($wire !== '' ? $wire : Theme::byName($this->currentTheme)->id);
+        $fallback = $this->isKnownWire($wire) ? Theme::byName($wire)->id : ($wire !== '' ? $wire : $this->labelToId($this->currentTheme));
 
         return [$this->currentTheme, $fallback];
+    }
+
+    /**
+     * The id of the picker row currently labelled $label — the label-space
+     * twin of {@see isKnownWire()} [S-shell-020]: a ghost row's suffixed
+     * label is not parseable by byName() (the suffix is localized), so the
+     * untouched-submit fallback resolves it through the merged list instead
+     * of silently landing on the Nocturne id. No row matches only when the
+     * label is stale; then Nocturne is the historic verdict.
+     */
+    private function labelToId(string $label): string
+    {
+        foreach (Theme::all() as $theme) {
+            if ($theme->pickerLabel() === $label) {
+                return $theme->id;
+            }
+        }
+
+        return Theme::nocturne()->id;
     }
 
     /**

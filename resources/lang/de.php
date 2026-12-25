@@ -954,6 +954,8 @@ return [
     'books.read_hint' => 'Diese URL im Browser öffnen, um zu lesen:',
     // ---- Theme fallback disclosure (S-shell-10, finding 014) ----------------
     'theme.plugin_only' => 'Das Theme {id} ist ein Plugin-Theme – die Konsole zeigt nur eingebaute Themes und nutzt daher Nocturne.',
+    // ---- Picker disabled marker (S-shell-020, finding console-shell-020) ----
+    'theme.picker_disabled' => '{name} (Plugin-Theme – nicht wählbar)',
     // ---- Photo viewer decode-failure notice (S-screens-32, finding 056) ----
     'photo_viewer.decode_failed' => 'Dieses Bild kann nicht angezeigt werden.',
     'photo_viewer.no_photos' => 'Keine Fotos.',

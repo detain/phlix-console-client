@@ -138,12 +138,18 @@ final readonly class Theme
      *                        the display name is NOT a valid wire value
      * @param ?string $accent brand / emphasis color as hex (`#rrggbb`), or null for the terminal default
      * @param ?string $muted  status-hint color as hex, or null for the terminal default
+     * @param bool    $isCatalogRow server-catalogue ghost-row marker: a row merged from
+     *                        {@see setServerCatalog()} carries no palette this client can
+     *                        render — the picker shows it disabled ({@see pickerLabel()})
+     *                        and {@see byName()} forces the plugin-only disclosure when
+     *                        one is selected [S-shell-020, finding console-shell-020]
      */
     public function __construct(
         public string $name,
         public string $id,
         public ?string $accent = null,
         public ?string $muted = null,
+        public bool $isCatalogRow = false,
     ) {
     }
 
@@ -711,15 +717,33 @@ final readonly class Theme
         // order, deduped by id — the /api/v1/themes response lists the built-ins
         // too, and a second 'Nocturne' row in the picker would be a lie the
         // widget cannot verify. [phlix-console-once-026, S-console-once-19]
+        // Each merged row carries the ghost-row marker: it has no palette this
+        // client can render, so the picker shows it disabled and selecting one
+        // forces the plugin-only disclosure [S-shell-020, finding console-shell-020].
         foreach (self::catalogState() as $entry) {
             if (isset($seen[$entry['id']])) {
                 continue;
             }
             $seen[$entry['id']] = true;
-            $themes[] = new self($entry['name'], $entry['id'], null, null);
+            $themes[] = new self($entry['name'], $entry['id'], null, null, true);
         }
 
         return $themes;
+    }
+
+    /**
+     * The label this theme occupies in the settings picker. Built-in presets
+     * label themselves with their display name (unchanged bytes); a server-
+     * catalogue ghost row — a plugin theme with no palette the console can
+     * render — labels itself with the name plus a localized disabled marker,
+     * so the row is visibly not a working choice instead of a silent no-op
+     * that paints the Nocturne look and says nothing. [S-shell-020]
+     */
+    public function pickerLabel(): string
+    {
+        return $this->isCatalogRow
+            ? Lang::t('theme.picker_disabled', ['name' => $this->name])
+            : $this->name;
     }
 
     /**
@@ -840,6 +864,11 @@ final readonly class Theme
      * value [S-shell-10/finding 014]: a non-empty miss is exactly the shape
      * of a server-side plugin theme id, so it is recorded for
      * {@see fallbackDisclosure()} while the returned theme stays Nocturne.
+     * A HIT on a server-catalogue ghost row is the same story wearing a
+     * recognisable face [S-shell-020, finding console-shell-020]: the row
+     * exists, but its palette is one the console cannot render, so selecting
+     * it records the id too — the plugin-only disclosure fires instead of a
+     * silent Nocturne no-op.
      */
     public static function byName(string $name): self
     {
@@ -850,6 +879,10 @@ final readonly class Theme
 
         foreach (self::all() as $theme) {
             if ($theme->id === $needle || strtolower($theme->name) === $needle) {
+                if ($theme->isCatalogRow) {
+                    $state[0] = $trimmed;
+                }
+
                 return $theme;
             }
         }
