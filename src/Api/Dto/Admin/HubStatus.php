@@ -47,19 +47,11 @@ final readonly class HubStatus
         );
     }
 
-    /** A short human label for the current state. */
+    /** The catalog key for the current state (S-cadmin-006: screens translate). */
     public function stateLabel(): string
     {
-        return $this->paired ? 'Paired' : 'Not paired';
-    }
-
-    /** A one-line summary for the panel (the hub URL when paired). */
-    public function summary(): string
-    {
-        if (!$this->paired) {
-            return 'Not paired with a hub.';
-        }
-
-        return 'Paired with ' . ($this->hubUrl ?? 'a hub') . '.';
+        return $this->paired
+            ? 'admin.remote_access.state_paired'
+            : 'admin.remote_access.state_not_paired';
     }
 }

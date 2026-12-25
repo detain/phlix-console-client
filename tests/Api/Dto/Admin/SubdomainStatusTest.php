@@ -24,8 +24,8 @@ final class SubdomainStatusTest extends TestCase
         self::assertSame('myserver.phlix.tv', $sub->fqdn);
         self::assertSame('/etc/ssl/cert.pem', $sub->certPath);
         self::assertSame('/etc/ssl/key.pem', $sub->keyPath);
-        self::assertSame('Claimed', $sub->stateLabel());
-        self::assertStringContainsString('myserver.phlix.tv', $sub->summary());
+        // [S-cadmin-006] stateLabel() emits a catalog key; the screen translates.
+        self::assertSame('admin.remote_access.state_claimed', $sub->stateLabel());
     }
 
     public function testMapsAnUnclaimedStatus(): void
@@ -35,8 +35,7 @@ final class SubdomainStatusTest extends TestCase
         self::assertFalse($sub->claimed);
         self::assertNull($sub->subdomain);
         self::assertNull($sub->fqdn);
-        self::assertSame('Not claimed', $sub->stateLabel());
-        self::assertSame('No subdomain claimed.', $sub->summary());
+        self::assertSame('admin.remote_access.state_not_claimed', $sub->stateLabel());
     }
 
     public function testToleratesAnEmptyPayloadWithUnclaimedDefaults(): void
@@ -48,15 +47,15 @@ final class SubdomainStatusTest extends TestCase
         self::assertNull($sub->fqdn);
         self::assertNull($sub->certPath);
         self::assertNull($sub->keyPath);
-        self::assertSame('Not claimed', $sub->stateLabel());
+        self::assertSame('admin.remote_access.state_not_claimed', $sub->stateLabel());
     }
 
-    public function testClaimedSummaryFallsBackToSubdomainThenGeneric(): void
+    public function testCoercesLooseClaimedEncoding(): void
     {
-        $withSub = SubdomainStatus::fromArray(['claimed' => true, 'subdomain' => 'myserver']);
-        self::assertStringContainsString('myserver', $withSub->summary());
+        $sub = SubdomainStatus::fromArray(['claimed' => 1, 'subdomain' => 'myserver']);
 
-        $bare = SubdomainStatus::fromArray(['claimed' => true]);
-        self::assertSame('Claimed a subdomain.', $bare->summary());
+        self::assertTrue($sub->claimed);
+        self::assertSame('myserver', $sub->subdomain);
+        self::assertSame('admin.remote_access.state_claimed', $sub->stateLabel());
     }
 }

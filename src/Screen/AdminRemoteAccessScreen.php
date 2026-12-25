@@ -1046,7 +1046,7 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     {
         $hub = $status->hub;
         $lines = [
-            $this->panelTitle(self::PANEL_HUB, Lang::t('admin.remote_access.panel_hub'), $hub->stateLabel()),
+            $this->panelTitle(self::PANEL_HUB, Lang::t('admin.remote_access.panel_hub'), Lang::t($hub->stateLabel())),
         ];
         if ($hub->paired) {
             $lines[] = Lang::t('admin.remote_access.label_server_id') . ($hub->serverId ?? '—');
@@ -1064,7 +1064,7 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     {
         $sub = $status->subdomain;
         $lines = [
-            $this->panelTitle(self::PANEL_SUBDOMAIN, Lang::t('admin.remote_access.panel_subdomain'), $sub->stateLabel()),
+            $this->panelTitle(self::PANEL_SUBDOMAIN, Lang::t('admin.remote_access.panel_subdomain'), Lang::t($sub->stateLabel())),
         ];
         if ($sub->claimed) {
             $lines[] = Lang::t('admin.remote_access.label_subdomain') . ($sub->subdomain ?? '—');
@@ -1082,9 +1082,9 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
         $relay = $status->relay;
 
         return [
-            $this->panelTitle(self::PANEL_RELAY, Lang::t('admin.remote_access.panel_relay'), $relay->stateLabel()),
-            Lang::t('admin.remote_access.label_connected') . ($relay->connected ? 'yes' : 'no'),
-            Lang::t('admin.remote_access.label_active') . ($relay->active ? 'yes' : 'no'),
+            $this->panelTitle(self::PANEL_RELAY, Lang::t('admin.remote_access.panel_relay'), Lang::t($relay->stateLabel())),
+            Lang::t('admin.remote_access.label_connected') . ($relay->connected ? Lang::t('admin.chrome.yes') : Lang::t('admin.chrome.no')),
+            Lang::t('admin.remote_access.label_active') . ($relay->active ? Lang::t('admin.chrome.yes') : Lang::t('admin.chrome.no')),
             Lang::t('admin.remote_access.label_since') . ($relay->establishedAt ?? '—'),
         ];
     }
@@ -1094,7 +1094,7 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     {
         $pf = $status->portForward;
         $lines = [
-            $this->panelTitle(self::PANEL_PORTFORWARD, Lang::t('admin.remote_access.panel_portforward'), $pf->stateLabel()),
+            $this->panelTitle(self::PANEL_PORTFORWARD, Lang::t('admin.remote_access.panel_portforward'), Lang::t($pf->stateLabel())),
         ];
         if ($pf->enabled) {
             $lines[] = Lang::t('admin.remote_access.label_method') . ($pf->method ?? '—');

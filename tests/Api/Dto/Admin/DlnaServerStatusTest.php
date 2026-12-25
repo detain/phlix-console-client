@@ -28,7 +28,8 @@ final class DlnaServerStatusTest extends TestCase
         self::assertSame(1900, $status->port);
         self::assertSame('http://10.0.0.5:1900/', $status->baseUrl);
         self::assertNull($status->message);
-        self::assertSame('Running', $status->stateLabel());
+        // [S-cadmin-006] stateLabel() emits a catalog key; the screen translates.
+        self::assertSame('admin.dlna.state_running', $status->stateLabel());
     }
 
     public function testMapsAConfiguredStoppedStatus(): void
@@ -44,7 +45,7 @@ final class DlnaServerStatusTest extends TestCase
 
         self::assertTrue($status->enabled);
         self::assertFalse($status->running);
-        self::assertSame('Stopped', $status->stateLabel());
+        self::assertSame('admin.dlna.state_stopped', $status->stateLabel());
         self::assertNull($status->message);
     }
 
@@ -67,7 +68,7 @@ final class DlnaServerStatusTest extends TestCase
         self::assertNull($status->port);
         self::assertNull($status->baseUrl);
         self::assertSame('DLNA server not configured', $status->message);
-        self::assertSame('Not configured', $status->stateLabel());
+        self::assertSame('admin.dlna.state_not_configured', $status->stateLabel());
     }
 
     public function testToleratesAnEmptyPayloadWithNotConfiguredDefaults(): void
@@ -81,7 +82,7 @@ final class DlnaServerStatusTest extends TestCase
         self::assertNull($status->port);
         self::assertNull($status->baseUrl);
         self::assertNull($status->message);
-        self::assertSame('Not configured', $status->stateLabel());
+        self::assertSame('admin.dlna.state_not_configured', $status->stateLabel());
     }
 
     public function testCoercesLooseScalarEncodings(): void
@@ -97,6 +98,6 @@ final class DlnaServerStatusTest extends TestCase
         self::assertTrue($status->enabled);
         self::assertFalse($status->running);
         self::assertSame(8200, $status->port);
-        self::assertSame('Stopped', $status->stateLabel());
+        self::assertSame('admin.dlna.state_stopped', $status->stateLabel());
     }
 }

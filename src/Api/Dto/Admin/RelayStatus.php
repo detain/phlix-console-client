@@ -43,11 +43,11 @@ final readonly class RelayStatus
         );
     }
 
-    /** A short human label for the current state. */
+    /** The catalog key for the current state (S-cadmin-006: screens translate). */
     public function stateLabel(): string
     {
         if ($this->connected) {
-            return 'Connected';
+            return 'admin.remote_access.state_connected';
         }
 
         // [review console__copywriter CONSOLIDATED M20] "Active (not
@@ -56,16 +56,8 @@ final readonly class RelayStatus
         // status DTOs spell liveness as Running/Stopped (DlnaServerStatus)
         // or Enabled/Disabled (PortForwardStatus), never both at once. The
         // state here is ENABLED (config) yet OFFLINE (liveness).
-        return $this->active ? 'Enabled (offline)' : 'Disconnected';
-    }
-
-    /** A one-line summary for the panel. */
-    public function summary(): string
-    {
-        if ($this->connected) {
-            return 'Relay tunnel connected.';
-        }
-
-        return 'Relay tunnel disconnected.';
+        return $this->active
+            ? 'admin.remote_access.state_enabled_offline'
+            : 'admin.remote_access.state_disconnected';
     }
 }

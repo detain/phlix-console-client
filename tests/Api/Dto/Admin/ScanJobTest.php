@@ -74,18 +74,21 @@ final class ScanJobTest extends TestCase
         self::assertFalse(ScanJob::fromArray(['status' => ''])->isActive());
     }
 
-    public function testSummaryIsTerseWithCounters(): void
+    // [S-cadmin-006] the prose summary() is gone: the DTO carries the
+    // structured int counts (itemsFound/itemsAdded/itemsUpdated/itemsRemoved,
+    // asserted above) and emits a catalog key for its state; the screen
+    // composes the whole line from those params.
+    public function testStateLabelEmitsCatalogKeys(): void
     {
-        $job = ScanJob::fromArray([
-            'status' => 'running', 'items_found' => 12, 'items_added' => 3,
-            'items_updated' => 1, 'items_removed' => 0,
-        ]);
-
-        self::assertSame('running · found 12, +3 ~1 -0', $job->summary());
+        self::assertSame('admin.libraries.state_queued', ScanJob::fromArray(['status' => 'queued'])->stateLabel());
+        self::assertSame('admin.libraries.state_running', ScanJob::fromArray(['status' => 'running'])->stateLabel());
+        self::assertSame('admin.libraries.state_completed', ScanJob::fromArray(['status' => 'completed'])->stateLabel());
+        self::assertSame('admin.libraries.state_failed', ScanJob::fromArray(['status' => 'failed'])->stateLabel());
     }
 
-    public function testSummaryFallsBackToUnknownForAnEmptyStatus(): void
+    public function testStateLabelFallsBackToUnknownForAnEmptyOrForeignStatus(): void
     {
-        self::assertStringStartsWith('unknown · found 0', ScanJob::fromArray([])->summary());
+        self::assertSame('admin.libraries.state_unknown', ScanJob::fromArray([])->stateLabel());
+        self::assertSame('admin.libraries.state_unknown', ScanJob::fromArray(['status' => 'zombie'])->stateLabel());
     }
 }

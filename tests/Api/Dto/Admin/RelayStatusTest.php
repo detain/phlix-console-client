@@ -22,8 +22,8 @@ final class RelayStatusTest extends TestCase
         self::assertTrue($relay->active);
         self::assertNull($relay->endpoint);
         self::assertSame('2026-06-26T10:00:00+00:00', $relay->establishedAt);
-        self::assertSame('Connected', $relay->stateLabel());
-        self::assertSame('Relay tunnel connected.', $relay->summary());
+        // [S-cadmin-006] stateLabel() emits a catalog key; the screen translates.
+        self::assertSame('admin.remote_access.state_connected', $relay->stateLabel());
     }
 
     public function testMapsAnActiveButNotConnectedStatus(): void
@@ -33,9 +33,9 @@ final class RelayStatusTest extends TestCase
         self::assertFalse($relay->connected);
         self::assertTrue($relay->active);
         // [CONSOLIDATED M20] the old label read "Active (not connected)" —
-        // self-contradictory. Enabled (config) + offline (liveness) is the truth.
-        self::assertSame('Enabled (offline)', $relay->stateLabel());
-        self::assertSame('Relay tunnel disconnected.', $relay->summary());
+        // self-contradictory. Enabled (config) + offline (liveness) is the
+        // truth, now carried as a key the screen translates.
+        self::assertSame('admin.remote_access.state_enabled_offline', $relay->stateLabel());
     }
 
     public function testMapsADisconnectedStatus(): void
@@ -44,8 +44,7 @@ final class RelayStatusTest extends TestCase
 
         self::assertFalse($relay->connected);
         self::assertFalse($relay->active);
-        self::assertSame('Disconnected', $relay->stateLabel());
-        self::assertSame('Relay tunnel disconnected.', $relay->summary());
+        self::assertSame('admin.remote_access.state_disconnected', $relay->stateLabel());
     }
 
     public function testToleratesAnEmptyPayloadWithDisconnectedDefaults(): void
@@ -56,7 +55,7 @@ final class RelayStatusTest extends TestCase
         self::assertFalse($relay->active);
         self::assertNull($relay->endpoint);
         self::assertNull($relay->establishedAt);
-        self::assertSame('Disconnected', $relay->stateLabel());
+        self::assertSame('admin.remote_access.state_disconnected', $relay->stateLabel());
     }
 
     public function testCoercesLooseScalarEncodings(): void
@@ -65,6 +64,6 @@ final class RelayStatusTest extends TestCase
 
         self::assertTrue($relay->connected);
         self::assertFalse($relay->active);
-        self::assertSame('Connected', $relay->stateLabel());
+        self::assertSame('admin.remote_access.state_connected', $relay->stateLabel());
     }
 }

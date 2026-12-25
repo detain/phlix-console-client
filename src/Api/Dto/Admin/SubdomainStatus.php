@@ -44,19 +44,11 @@ final readonly class SubdomainStatus
         );
     }
 
-    /** A short human label for the current state. */
+    /** The catalog key for the current state (S-cadmin-006: screens translate). */
     public function stateLabel(): string
     {
-        return $this->claimed ? 'Claimed' : 'Not claimed';
-    }
-
-    /** A one-line summary for the panel (the FQDN when claimed). */
-    public function summary(): string
-    {
-        if (!$this->claimed) {
-            return 'No subdomain claimed.';
-        }
-
-        return 'Claimed ' . ($this->fqdn ?? $this->subdomain ?? 'a subdomain') . '.';
+        return $this->claimed
+            ? 'admin.remote_access.state_claimed'
+            : 'admin.remote_access.state_not_claimed';
     }
 }

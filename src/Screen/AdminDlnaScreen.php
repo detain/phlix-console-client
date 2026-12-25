@@ -234,9 +234,9 @@ final class AdminDlnaScreen implements Breadcrumbed, Themed
 
         $lines = [
             '',
-            Lang::t('admin.dlna.label_state') . $status->stateLabel(),
-            Lang::t('admin.dlna.label_enabled') . ($status->enabled ? 'yes' : 'no'),
-            Lang::t('admin.dlna.label_running') . ($status->running ? 'yes' : 'no'),
+            Lang::t('admin.dlna.label_state') . Lang::t($status->stateLabel()),
+            Lang::t('admin.dlna.label_enabled') . ($status->enabled ? Lang::t('admin.chrome.yes') : Lang::t('admin.chrome.no')),
+            Lang::t('admin.dlna.label_running') . ($status->running ? Lang::t('admin.chrome.yes') : Lang::t('admin.chrome.no')),
             Lang::t('admin.dlna.label_server_id') . ($status->serverId ?? '—'),
             Lang::t('admin.dlna.label_friendly_name') . ($status->friendlyName ?? '—'),
             Lang::t('admin.dlna.label_port') . ($status->port !== null ? (string) $status->port : '—'),

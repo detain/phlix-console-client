@@ -24,8 +24,8 @@ final class PortForwardStatusTest extends TestCase
         self::assertSame('203.0.113.7', $pf->externalIp);
         self::assertSame(32400, $pf->externalPort);
         self::assertSame('home.example.com', $pf->hostname);
-        self::assertSame('Enabled', $pf->stateLabel());
-        self::assertStringContainsString('home.example.com:32400', $pf->summary());
+        // [S-cadmin-006] stateLabel() emits a catalog key; the screen translates.
+        self::assertSame('admin.remote_access.state_enabled', $pf->stateLabel());
     }
 
     public function testMapsADisabledStatus(): void
@@ -35,8 +35,7 @@ final class PortForwardStatusTest extends TestCase
         self::assertFalse($pf->enabled);
         self::assertNull($pf->method);
         self::assertNull($pf->externalPort);
-        self::assertSame('Disabled', $pf->stateLabel());
-        self::assertSame('Port forwarding disabled.', $pf->summary());
+        self::assertSame('admin.remote_access.state_disabled', $pf->stateLabel());
     }
 
     public function testToleratesAnEmptyPayloadWithDisabledDefaults(): void
@@ -48,18 +47,10 @@ final class PortForwardStatusTest extends TestCase
         self::assertNull($pf->externalIp);
         self::assertNull($pf->externalPort);
         self::assertNull($pf->hostname);
-        self::assertSame('Disabled', $pf->stateLabel());
+        self::assertSame('admin.remote_access.state_disabled', $pf->stateLabel());
     }
 
-    public function testEnabledSummaryFallsBackWhenEndpointDetailsMissing(): void
-    {
-        $pf = PortForwardStatus::fromArray(['enabled' => true, 'method' => 'natpmp']);
-
-        self::assertTrue($pf->enabled);
-        self::assertSame('Port forwarding enabled.', $pf->summary());
-    }
-
-    public function testEnabledSummaryUsesExternalIpWhenNoHostname(): void
+    public function testCoercesLooseEndpointEncodings(): void
     {
         $pf = PortForwardStatus::fromArray([
             'enabled' => '1',
@@ -69,6 +60,6 @@ final class PortForwardStatusTest extends TestCase
 
         self::assertTrue($pf->enabled);
         self::assertSame(8080, $pf->externalPort);
-        self::assertStringContainsString('198.51.100.4:8080', $pf->summary());
+        self::assertSame('admin.remote_access.state_enabled', $pf->stateLabel());
     }
 }

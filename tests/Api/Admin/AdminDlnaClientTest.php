@@ -73,7 +73,8 @@ final class AdminDlnaClientTest extends TestCase
         self::assertTrue($status->enabled, 'an enveloped {data} wrapper must be read');
         self::assertTrue($status->running);
         self::assertSame(1900, $status->port);
-        self::assertSame('Running', $status->stateLabel());
+        // [S-cadmin-006] the DTO emits a catalog key; the screen translates.
+        self::assertSame('admin.dlna.state_running', $status->stateLabel());
     }
 
     public function testDlnaStatusAttachesTheBearerToken(): void

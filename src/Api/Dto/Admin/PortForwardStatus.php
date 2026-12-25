@@ -44,24 +44,14 @@ final readonly class PortForwardStatus
         );
     }
 
-    /** A short human label for the current state. */
+    /**
+     * The catalog key for the current state (S-cadmin-006: DTOs emit keys,
+     * screens translate via Lang::t).
+     */
     public function stateLabel(): string
     {
-        return $this->enabled ? 'Enabled' : 'Disabled';
-    }
-
-    /** A one-line summary for the panel (the external endpoint when enabled). */
-    public function summary(): string
-    {
-        if (!$this->enabled) {
-            return 'Port forwarding disabled.';
-        }
-
-        $where = $this->hostname ?? $this->externalIp;
-        if ($where !== null && $this->externalPort !== null) {
-            return 'Forwarded via ' . $where . ':' . $this->externalPort . '.';
-        }
-
-        return 'Port forwarding enabled.';
+        return $this->enabled
+            ? 'admin.remote_access.state_enabled'
+            : 'admin.remote_access.state_disabled';
     }
 }

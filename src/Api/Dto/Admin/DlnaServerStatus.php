@@ -54,15 +54,18 @@ final readonly class DlnaServerStatus
     }
 
     /**
-     * A short human label for the current state: "Running" when enabled and
-     * up, "Stopped" when enabled but down, else "Not configured".
+     * The catalog key for the current state (S-cadmin-006: screens
+     * translate): state_running when enabled and up, state_stopped when
+     * enabled but down, else state_not_configured.
      */
     public function stateLabel(): string
     {
         if (!$this->enabled) {
-            return 'Not configured';
+            return 'admin.dlna.state_not_configured';
         }
 
-        return $this->running ? 'Running' : 'Stopped';
+        return $this->running
+            ? 'admin.dlna.state_running'
+            : 'admin.dlna.state_stopped';
     }
 }

@@ -351,6 +351,11 @@ return [
     'admin.dlna.label_port' => '  Port:          ',
     'admin.dlna.label_base_url' => '  Base URL:      ',
     'admin.dlna.label_note' => '  Note:          ',
+    // [S-cadmin-006] DTO state labels: stateLabel() emits these keys and the
+    // screens translate them, so the readouts localize like every other cell.
+    'admin.dlna.state_running' => 'Running',
+    'admin.dlna.state_stopped' => 'Stopped',
+    'admin.dlna.state_not_configured' => 'Not configured',
     'admin.dlna.status_running' => 'The server is running. Press t to stop it.',
     'admin.dlna.status_stopped' => 'The server is stopped. Press s to start it.',
     // [S-admin-31b] restart/update/metrics/filesystem admin wave — display prose catalog-routed.
@@ -524,6 +529,17 @@ return [
     'admin.remote_access.panel_subdomain' => 'Subdomain',
     'admin.remote_access.panel_relay' => 'Relay Tunnel',
     'admin.remote_access.panel_portforward' => 'Port Forward',
+    // [S-cadmin-006] DTO state labels (HubStatus / SubdomainStatus /
+    // RelayStatus / PortForwardStatus stateLabel() keys, translated by the screen).
+    'admin.remote_access.state_paired' => 'Paired',
+    'admin.remote_access.state_not_paired' => 'Not paired',
+    'admin.remote_access.state_claimed' => 'Claimed',
+    'admin.remote_access.state_not_claimed' => 'Not claimed',
+    'admin.remote_access.state_connected' => 'Connected',
+    'admin.remote_access.state_disconnected' => 'Disconnected',
+    'admin.remote_access.state_enabled_offline' => 'Enabled (offline)',
+    'admin.remote_access.state_enabled' => 'Enabled',
+    'admin.remote_access.state_disabled' => 'Disabled',
     'admin.remote_access.label_server_id' => '    Server ID:   ',
     'admin.remote_access.label_hub_url' => '    Hub URL:     ',
     'admin.remote_access.label_enrolled_at' => '    Enrolled at: ',
@@ -574,7 +590,14 @@ return [
     'admin.libraries.form_create_title' => 'Create Library',
     'admin.libraries.form_update_title' => 'Update Library',
     'admin.libraries.no_scan' => '  No scan run yet.   Press s to scan, m to match metadata, R to rescan.',
-    'admin.libraries.scan_status_line' => '  Scan status: {summary}',
+    // [S-cadmin-006] fully catalog-composed: the line takes the translated
+    // scan state word + the structured int counts, never a prose blob.
+    'admin.libraries.state_queued' => 'queued',
+    'admin.libraries.state_running' => 'running',
+    'admin.libraries.state_completed' => 'completed',
+    'admin.libraries.state_failed' => 'failed',
+    'admin.libraries.state_unknown' => 'unknown',
+    'admin.libraries.scan_status_line' => '  Scan status: {status} · found {found}, +{added} ~{updated} -{removed}',
     'admin.libraries.row_path' => '  Path: {path}',
     'admin.libraries.row_error' => '  Error: {error}',
     'admin.libraries.history_loading' => 'Loading scan history…',

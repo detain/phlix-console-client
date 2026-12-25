@@ -72,21 +72,21 @@ final readonly class ScanJob
     }
 
     /**
-     * A terse one-line readout, e.g. `"running · found 12, +3 ~1 -0"`. The
-     * status is rendered verbatim (empty → "unknown"); the counters are always
-     * shown so progress is visible even without a denominator.
+     * The catalog key for the job's state (S-cadmin-006: DTOs emit keys,
+     * screens translate). The server's status column is the closed set
+     * queued|running|completed|failed (ScanJobRepository); any other value —
+     * including the empty string — renders as state_unknown, and the raw wire
+     * word stays on {@see self::$status} for consumers that need it (the
+     * history table prints it verbatim).
      */
-    public function summary(): string
+    public function stateLabel(): string
     {
-        $status = $this->status === '' ? 'unknown' : $this->status;
-
-        return sprintf(
-            '%s · found %d, +%d ~%d -%d',
-            $status,
-            $this->itemsFound,
-            $this->itemsAdded,
-            $this->itemsUpdated,
-            $this->itemsRemoved,
-        );
+        return match ($this->status) {
+            'queued' => 'admin.libraries.state_queued',
+            'running' => 'admin.libraries.state_running',
+            'completed' => 'admin.libraries.state_completed',
+            'failed' => 'admin.libraries.state_failed',
+            default => 'admin.libraries.state_unknown',
+        };
     }
 }

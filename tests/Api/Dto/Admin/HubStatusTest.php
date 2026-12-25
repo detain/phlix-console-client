@@ -24,8 +24,8 @@ final class HubStatusTest extends TestCase
         self::assertSame('https://hub.example', $hub->hubUrl);
         self::assertSame('2026-06-26T12:00:00+00:00', $hub->enrolledAt);
         self::assertNull($hub->lastHeartbeat);
-        self::assertSame('Paired', $hub->stateLabel());
-        self::assertStringContainsString('hub.example', $hub->summary());
+        // [S-cadmin-006] stateLabel() emits a catalog key; the screen translates.
+        self::assertSame('admin.remote_access.state_paired', $hub->stateLabel());
     }
 
     public function testMapsAnUnpairedStatus(): void
@@ -35,8 +35,7 @@ final class HubStatusTest extends TestCase
         self::assertFalse($hub->paired);
         self::assertNull($hub->serverId);
         self::assertNull($hub->hubUrl);
-        self::assertSame('Not paired', $hub->stateLabel());
-        self::assertSame('Not paired with a hub.', $hub->summary());
+        self::assertSame('admin.remote_access.state_not_paired', $hub->stateLabel());
     }
 
     public function testToleratesAnEmptyPayloadWithUnpairedDefaults(): void
@@ -48,14 +47,14 @@ final class HubStatusTest extends TestCase
         self::assertNull($hub->hubUrl);
         self::assertNull($hub->enrolledAt);
         self::assertNull($hub->lastHeartbeat);
-        self::assertSame('Not paired', $hub->stateLabel());
+        self::assertSame('admin.remote_access.state_not_paired', $hub->stateLabel());
     }
 
-    public function testPairedSummaryFallsBackWhenHubUrlMissing(): void
+    public function testCoercesLoosePairedEncoding(): void
     {
         $hub = HubStatus::fromArray(['paired' => 1]);
 
         self::assertTrue($hub->paired);
-        self::assertSame('Paired with a hub.', $hub->summary());
+        self::assertSame('admin.remote_access.state_paired', $hub->stateLabel());
     }
 }

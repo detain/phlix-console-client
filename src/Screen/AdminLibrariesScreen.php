@@ -1019,7 +1019,16 @@ final class AdminLibrariesScreen implements Breadcrumbed, Themed
             return Lang::t('admin.libraries.no_scan');
         }
 
-        $lines = [Lang::t('admin.libraries.scan_status_line', ['summary' => $job->summary()])];
+        // [S-cadmin-006] fully catalog-composed: the line receives the
+        // translated state word and the structured int counts, never a prose
+        // blob. ScanJob carries no denominator, so the counters stay bare.
+        $lines = [Lang::t('admin.libraries.scan_status_line', [
+            'status' => Lang::t($job->stateLabel()),
+            'found' => $job->itemsFound,
+            'added' => $job->itemsAdded,
+            'updated' => $job->itemsUpdated,
+            'removed' => $job->itemsRemoved,
+        ])];
 
         if ($job->currentPath !== null) {
             $lines[] = Width::truncate(Lang::t('admin.libraries.row_path', ['path' => $job->currentPath]), max(10, $this->cols - 4));
