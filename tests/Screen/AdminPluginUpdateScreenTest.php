@@ -21,6 +21,7 @@ use Phlix\Console\Screen\AdminSettingsScreen;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
 use SugarCraft\Core\AsyncCmd;
+use SugarCraft\Core\BatchMsg;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
@@ -226,7 +227,9 @@ final class AdminPluginUpdateScreenTest extends TestCase
 
     public function testAutoUpdateToggleFailureCarriesItsOwnVerbObjectContext(): void
     {
-        $transport = (new FakeTransport())->json(500, ['error' => 'disk full']);
+        $transport = (new FakeTransport())
+            ->json(200, ['auto_update' => false])   // pre-read [review console-admin-013]
+            ->json(500, ['error' => 'disk full']);  // PUT
         $screen = $this->loadedScreen($transport);
 
         [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'a'));
@@ -235,6 +238,82 @@ final class AdminPluginUpdateScreenTest extends TestCase
         $msg = $this->dispatch($cmd);
         self::assertInstanceOf(AdminPluginUpdateActionFailedMsg::class, $msg);
         self::assertStringStartsWith('Auto-update toggle failed', $msg->message);
+        self::assertSame(2, $transport->requestCount(), 'the failure is the PUT, after the pre-read GET');
+    }
+
+    public function testAutoUpdateToggleShipsTheFlipOfTheFreshServerReadingNotTheSnapshot(): void
+    {
+        // [review console-admin-013] lost-update scenario: the loaded snapshot
+        // says auto-update is OFF, but a concurrent admin already turned it ON.
+        // Flipping the snapshot would PUT false — re-writing the value the
+        // other admin just set. Flipping the FRESH reading PUTs true.
+        $transport = (new FakeTransport())
+            ->json(200, ['auto_update' => true])    // pre-read: the server moved to ON
+            ->json(200, ['message' => 'ok'])         // PUT
+            ->json(200, ['updates' => []])           // done-arm refetch (three-way)
+            ->json(200, ['auto_update' => true])
+            ->json(200, ['channel' => 'stable']);
+        // Snapshot says OFF (loadedMsg carries autoUpdate=false).
+        $screen = $this->loadedScreen($transport);
+
+        [$busy, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'a'));
+        self::assertStringContainsString('Working', $busy->view(), 'the toggle enters busy');
+
+        $msg = $this->dispatch($cmd);
+        self::assertInstanceOf(AdminPluginUpdateActionDoneMsg::class, $msg);
+
+        // The first rail is the pre-read GET; the PUT ships the flip of THAT
+        // reading. Fresh reading is ON, so the desired next state is OFF —
+        // flipping the stale snapshot would have PUT ON again instead.
+        self::assertSame('GET', $transport->requests[0]['method'], 'the toggle re-reads before it writes');
+        self::assertStringEndsWith('/api/v1/admin/plugins/auto-update', $transport->requests[0]['url']);
+        self::assertSame('PUT', $transport->requests[1]['method']);
+        self::assertSame(
+            ['auto_update' => false],
+            json_decode($transport->requests[1]['body'], true),
+            'the PUT ships the flip of the fresh reading, not of the snapshot',
+        );
+
+        // The post-write re-read: the Done arm refetches the whole snapshot,
+        // pinning the server value rather than a client guess.
+        [, $batch] = $busy->update($msg);
+        $refetched = null;
+        foreach ($this->collectAll($batch) as $m) {
+            if ($m instanceof AdminPluginUpdateLoadedMsg) {
+                $refetched = $m;
+            }
+        }
+        self::assertInstanceOf(AdminPluginUpdateLoadedMsg::class, $refetched, 'the write is followed by a re-read');
+        self::assertSame(5, $transport->requestCount(), 'pre-read, PUT, then the three-way refetch');
+    }
+
+    /** @return list<Msg> */
+    private function collectAll(?\Closure $cmd): array
+    {
+        if ($cmd === null) {
+            return [];
+        }
+        $result = $cmd();
+        if ($result instanceof BatchMsg) {
+            $out = [];
+            foreach ($result->cmds as $child) {
+                foreach ($this->collectAll($child) as $msg) {
+                    $out[] = $msg;
+                }
+            }
+
+            return $out;
+        }
+        if ($result instanceof AsyncCmd) {
+            $msg = $this->await($result->promise);
+            if ($msg instanceof \Throwable) {
+                throw $msg;
+            }
+
+            return $msg instanceof Msg ? [$msg] : [];
+        }
+
+        return $result instanceof Msg ? [$result] : [];
     }
 
     public function testChannelSwitchFailureCarriesItsOwnVerbObjectContext(): void

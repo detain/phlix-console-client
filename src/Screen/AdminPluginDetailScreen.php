@@ -41,8 +41,9 @@ use SugarCraft\Forms\Form;
  *
  * The field set comes from the plugin's `settings_schema` (the authoritative
  * keys); editing mirrors the Server-Settings P8.6 typed editor:
- *   - a **bool** field (`e`/Enter) toggles immediately and PUTs the flipped real
- *     bool — no form;
+ *   - a **bool** field (`e`/Enter) re-reads the server FIRST and PUTs the flip
+ *     of that fresh reading — the explicit desired value, never a flip of the
+ *     loaded snapshot (review console-admin-013); no form;
  *   - any **non-bool** field opens an embedded sugar-forms {@see Input}; the
  *     sugar-forms quit-intercept (abort → cancel / submit → coerce + PUT) keeps
  *     the embedded `Cmd::quit()` from exiting the app. The input is coerced by the
@@ -222,8 +223,10 @@ final class AdminPluginDetailScreen implements Breadcrumbed, Themed, HostsTextIn
     }
 
     /**
-     * Begin editing the selected field: a bool field toggles + PUTs immediately;
-     * any other field opens the value input (pre-filled, or BLANK for a secret).
+     * Begin editing the selected field: a bool field re-reads the server and
+     * PUTs the flip of that FRESH reading immediately (review
+     * console-admin-013 — never a flip of the loaded snapshot); any other field
+     * opens the value input (pre-filled, or BLANK for a secret).
      *
      * @return array{self, ?\Closure}
      */
@@ -234,10 +237,48 @@ final class AdminPluginDetailScreen implements Breadcrumbed, Themed, HostsTextIn
             return [$this, null];
         }
         if ($field->isBool()) {
-            return [$this->working()->withAction(), $this->saveCmd($this->admin->updatePluginSetting($this->pluginName, $field->key, !$field->boolValue()))];
+            $key = $field->key;
+
+            return [$this->working()->withAction(), $this->saveCmd(
+                // The PUT fires only after the pre-read GET lands, so the
+                // written value is the explicit desired flip of the server's
+                // CURRENT state; the PUT response (the refreshed detail) is
+                // itself the post-write re-read that pins the server value.
+                $this->admin->pluginDetail($this->pluginName)->then(
+                    fn (PluginDetail $fresh): PromiseInterface => $this->admin->updatePluginSetting(
+                        $this->pluginName,
+                        $key,
+                        self::freshToggleValue($fresh, $key),
+                    ),
+                ),
+            )];
         }
 
         return [$this->openEdit($field), null];
+    }
+
+    /**
+     * The explicit desired bool for a toggle: the flip of the field's FRESH
+     * server reading [review console-admin-013]. A field that vanished or
+     * changed type between the detail load and the pre-read rejects the chain —
+     * no value is guessed; the failure toast and the `r` affordance let the
+     * operator retry against a re-pinned detail. The diagnostic tokens are
+     * log-surface identifiers, not display prose.
+     */
+    private static function freshToggleValue(PluginDetail $detail, string $key): bool
+    {
+        foreach ($detail->fields as $field) {
+            if ($field->key !== $key) {
+                continue;
+            }
+            if (!$field->isBool()) {
+                throw new \RuntimeException('admin-plugin-detail-pre-read-type-drift');
+            }
+
+            return !$field->boolValue();
+        }
+
+        throw new \RuntimeException('admin-plugin-detail-pre-read-key-vanished');
     }
 
     // ---- value-edit input (embedded sugar-forms) -----------------------

@@ -289,12 +289,14 @@ final class AdminPluginDetailScreenTest extends TestCase
 
     public function testBoolFieldTogglesImmediatelyAndPutsTheFlippedBoolThenReplacesDetail(): void
     {
-        // The PUT returns the refreshed detail with debug flipped to false.
+        // [review console-admin-013] the toggle re-reads FIRST; the PUT returns
+        // the refreshed detail with debug flipped to false.
         $refreshed = $this->detailBody();
         $refreshed['plugin']['settings']['debug'] = false;
         $transport = (new FakeTransport())
-            ->json(200, $this->detailBody())
-            ->json(200, $refreshed);
+            ->json(200, $this->detailBody())   // init
+            ->json(200, $this->detailBody())   // pre-read: debug still true
+            ->json(200, $refreshed);           // PUT → refreshed detail
 
         $screen = $this->selectKey($this->loaded($transport), 'debug');
 
@@ -306,22 +308,68 @@ final class AdminPluginDetailScreenTest extends TestCase
         self::assertInstanceOf(AdminPluginSettingSavedMsg::class, $saved);
 
         /** @var array<string,mixed> $body */
-        $body = json_decode($transport->requests[1]['body'], true);
+        $body = json_decode($transport->requests[2]['body'], true);
         self::assertSame(['settings' => ['debug' => false]], $body);
         self::assertFalse($body['settings']['debug']);
+        self::assertSame(
+            ['GET', 'GET', 'PUT'],
+            array_map(static fn (array $r): string => $r['method'], $transport->requests),
+            'the toggle pre-reads the server before it PUTs',
+        );
 
         // applying the saved Msg swaps the refreshed detail in + toasts success.
         [$after, $toastCmd] = $busy->update($saved);
         self::assertFalse($after->isBusy());
-        self::assertSame(1, $transport->requestCount() - 1, 'no refetch — the PUT returned the detail');
+        self::assertSame(3, $transport->requestCount(), 'no extra refetch — the PUT returned the fresh detail (the post-write re-read)');
         $toast = $this->runCmd($toastCmd);
         self::assertInstanceOf(ShowToastMsg::class, $toast);
         self::assertSame(ToastType::Success, $toast->type);
     }
 
+    public function testBoolToggleShipsTheFlipOfTheFreshServerReadingNotTheStaleSnapshot(): void
+    {
+        // [review console-admin-013] lost-update scenario: the loaded detail
+        // says debug=true, but a concurrent admin already turned it OFF.
+        // Flipping the snapshot would PUT false — re-writing the value the
+        // other admin just set. Flipping the FRESH reading PUTs true.
+        $stale = $this->detailBody();
+        $fresh = $this->detailBody();
+        $fresh['plugin']['settings']['debug'] = false;
+        $landed = $this->detailBody();
+        $landed['plugin']['settings']['debug'] = true;
+
+        $transport = (new FakeTransport())
+            ->json(200, $stale)     // init: debug=true
+            ->json(200, $fresh)     // pre-read: server moved to false
+            ->json(200, $landed);   // PUT → refreshed detail (debug=true)
+
+        $screen = $this->selectKey($this->loaded($transport), 'debug');
+
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'e'));
+        $saved = $this->runCmd($cmd);
+        self::assertInstanceOf(AdminPluginSettingSavedMsg::class, $saved);
+
+        /** @var array<string,mixed> $body */
+        $body = json_decode($transport->requests[2]['body'], true);
+        self::assertSame(['settings' => ['debug' => true]], $body, 'the PUT ships the flip of the FRESH reading, not of the snapshot');
+
+        // The PUT response is itself the post-write re-read: the swapped-in
+        // detail pins the server value, never the client guess.
+        [$after] = $screen->update($saved);
+        $debug = null;
+        foreach ($after->fieldList() as $field) {
+            if ($field->key === 'debug') {
+                $debug = $field;
+            }
+        }
+        self::assertNotNull($debug);
+        self::assertTrue($debug->boolValue(), 'the list shows the server-confirmed value');
+    }
+
     public function testEnterAlsoBeginsEditing(): void
     {
         $transport = (new FakeTransport())
+            ->json(200, $this->detailBody())
             ->json(200, $this->detailBody())
             ->json(200, $this->detailBody());
         $screen = $this->selectKey($this->loaded($transport), 'debug');
@@ -493,12 +541,14 @@ final class AdminPluginDetailScreenTest extends TestCase
 
     public function testLongFormBooleanTogglesImmediatelyWithNoTextInput(): void
     {
-        // The PUT returns the refreshed detail with sync_enabled flipped to false.
+        // The pre-read lands, then the PUT returns the refreshed detail with
+        // sync_enabled flipped to false.
         $refreshed = $this->longFormDetailBody();
         $refreshed['plugin']['settings']['sync_enabled'] = false;
         $transport = (new FakeTransport())
-            ->json(200, $this->longFormDetailBody())
-            ->json(200, $refreshed);
+            ->json(200, $this->longFormDetailBody())   // init
+            ->json(200, $this->longFormDetailBody())   // pre-read [review console-admin-013]
+            ->json(200, $refreshed);                   // PUT
 
         $screen = $this->selectKey($this->loaded($transport), 'sync_enabled');
 
@@ -509,7 +559,7 @@ final class AdminPluginDetailScreenTest extends TestCase
         self::assertInstanceOf(AdminPluginSettingSavedMsg::class, $this->runCmd($cmd));
 
         /** @var array<string,mixed> $body */
-        $body = json_decode($transport->requests[1]['body'], true);
+        $body = json_decode($transport->requests[2]['body'], true);
         self::assertSame(['settings' => ['sync_enabled' => false]], $body);
         self::assertFalse($body['settings']['sync_enabled']);
     }
@@ -730,8 +780,9 @@ final class AdminPluginDetailScreenTest extends TestCase
     public function testPutFailureToastsTheServerErrorAndLeavesTheDetailUnchanged(): void
     {
         $transport = (new FakeTransport())
-            ->json(200, $this->detailBody())
-            ->json(400, ['error' => 'Invalid setting', 'code' => 'plugin.settings.invalid']);
+            ->json(200, $this->detailBody())   // init
+            ->json(200, $this->detailBody())   // pre-read [review console-admin-013]
+            ->json(400, ['error' => 'Invalid setting', 'code' => 'plugin.settings.invalid']); // PUT
 
         $screen = $this->selectKey($this->loaded($transport), 'debug');
         [$busy, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'e'));
@@ -750,8 +801,9 @@ final class AdminPluginDetailScreenTest extends TestCase
     public function testPutAuthErrorSurfacesSessionExpired(): void
     {
         $transport = (new FakeTransport())
-            ->json(200, $this->detailBody())
-            ->json(401, ['error' => 'Unauthorized']);
+            ->json(200, $this->detailBody())   // init
+            ->json(200, $this->detailBody())   // pre-read [review console-admin-013]
+            ->json(401, ['error' => 'Unauthorized']); // PUT → 401, no refresh
 
         $screen = $this->screenWithUnrefreshableToken($transport);
         $loadedMsg = $this->runCmd($screen->init());
@@ -956,6 +1008,7 @@ final class AdminPluginDetailScreenTest extends TestCase
     {
         $transport = (new FakeTransport())
             ->json(200, $this->detailBody())  // init
+            ->json(200, $this->detailBody())  // pre-read [review console-admin-013]
             ->json(200, $this->detailBody())  // PUT (returns the refreshed detail)
             ->json(200, $this->detailBody()); // 'r' refresh
         $screen = $this->selectKey($this->loaded($transport), 'debug');
@@ -972,11 +1025,11 @@ final class AdminPluginDetailScreenTest extends TestCase
 
         // The landed detail is a FETCH completion — the save is still in flight.
         self::assertStringContainsString('Working…', $gated->view());
-        self::assertSame(3, $transport->requestCount());
+        self::assertSame(4, $transport->requestCount());
         [$same, $cmd] = $gated->update(new KeyMsg(KeyType::Char, 'e'));
         self::assertSame($gated, $same, 'a second toggle is ignored while the save is in flight');
         self::assertNull($cmd);
-        self::assertSame(3, $transport->requestCount(), 'the blocked toggle issued no request');
+        self::assertSame(4, $transport->requestCount(), 'the blocked toggle issued no request');
 
         // The Saved message itself settles the action (no refetch — it carries the detail).
         [$settled, $toastCmd] = $gated->update($saved);

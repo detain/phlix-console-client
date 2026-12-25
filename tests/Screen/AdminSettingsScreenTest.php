@@ -425,13 +425,14 @@ final class AdminSettingsScreenTest extends TestCase
     public function testBoolKeyTogglesImmediatelyAndPutsTheFlippedBool(): void
     {
         $transport = (new FakeTransport())
-            ->json(200, $this->settingsEnvelope())
-            ->json(200, ['success' => true, 'message' => 'Settings updated.'])
-            ->json(200, $this->settingsEnvelope());
+            ->json(200, $this->settingsEnvelope())   // init
+            ->json(200, $this->settingsEnvelope())   // pre-read [review console-admin-013]
+            ->json(200, ['success' => true, 'message' => 'Settings updated.'])  // PUT
+            ->json(200, $this->settingsEnvelope());  // post-write refetch
 
         $screen = $this->selectKey($this->loaded($transport), 'debug');
 
-        // e toggles + PUTs immediately (no form).
+        // e re-reads the server, then PUTs the flip of the fresh reading (no form).
         [$busy, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'e'));
         self::assertTrue($busy->isBusy());
         self::assertFalse($busy->isEditing(), 'a bool needs no edit form');
@@ -439,11 +440,55 @@ final class AdminSettingsScreenTest extends TestCase
         $done = $this->runCmd($cmd);
         self::assertInstanceOf(AdminSettingActionDoneMsg::class, $done);
 
-        // the debug value was true → the PUT sent a real false.
+        // the fresh reading was true → the PUT sent a real false.
         /** @var array<string,mixed> $body */
-        $body = json_decode($transport->requests[1]['body'], true);
+        $body = json_decode($transport->requests[2]['body'], true);
         self::assertSame(['settings' => ['debug' => false]], $body);
         self::assertFalse($body['settings']['debug']);
+        // two reads before the write: the snapshot never decides the value.
+        self::assertSame(
+            ['GET', 'GET', 'PUT'],
+            array_map(static fn (array $r): string => $r['method'], array_slice($transport->requests, 0, 3)),
+            'the toggle pre-reads the server before it PUTs',
+        );
+    }
+
+    public function testBoolToggleShipsTheFlipOfTheFreshServerReadingNotTheStaleSnapshot(): void
+    {
+        // [review console-admin-013] lost-update scenario: the loaded list says
+        // debug=true, but a concurrent admin already turned it OFF on the
+        // server. Flipping the SNAPSHOT would PUT false — re-writing the value
+        // the other admin just set. Flipping the FRESH reading PUTs true.
+        $stale = $this->settingsEnvelope();
+        $fresh = $this->settingsEnvelope();
+        $fresh['data']['settings']['debug'] = false;
+
+        $transport = (new FakeTransport())
+            ->json(200, $stale)    // init: debug=true
+            ->json(200, $fresh)    // pre-read: the server moved to false
+            ->json(200, ['success' => true, 'message' => 'Settings updated.'])
+            ->json(200, $stale);
+
+        $screen = $this->selectKey($this->loaded($transport), 'debug');
+
+        [$busy, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'e'));
+        self::assertInstanceOf(AdminSettingActionDoneMsg::class, $this->runCmd($cmd));
+
+        /** @var array<string,mixed> $body */
+        $body = json_decode($transport->requests[2]['body'], true);
+        self::assertSame(['settings' => ['debug' => true]], $body, 'the PUT ships the flip of the FRESH reading, not of the snapshot');
+
+        // The post-write re-read: the done arm refetches via GET so the list
+        // pins the server's value rather than a client guess.
+        [, $batch] = $busy->update(new AdminSettingActionDoneMsg('Settings updated.'));
+        $refetched = null;
+        foreach ($this->collectCmd($batch) as $m) {
+            if ($m instanceof AdminSettingsLoadedMsg) {
+                $refetched = $m;
+            }
+        }
+        self::assertInstanceOf(AdminSettingsLoadedMsg::class, $refetched, 'the write is followed by a GET re-read');
+        self::assertSame(4, $transport->requestCount(), 'init, pre-read, PUT, then the batch refetch GET');
     }
 
     public function testRendersTheWorkingStatusLineWhileBusy(): void
@@ -462,6 +507,7 @@ final class AdminSettingsScreenTest extends TestCase
     public function testEnterAlsoBeginsEditing(): void
     {
         $transport = (new FakeTransport())
+            ->json(200, $this->settingsEnvelope())
             ->json(200, $this->settingsEnvelope())
             ->json(200, ['success' => true, 'message' => 'Settings updated.'])
             ->json(200, $this->settingsEnvelope());
@@ -693,13 +739,15 @@ final class AdminSettingsScreenTest extends TestCase
     public function testPutFailureToastsTheServerErrorAndLeavesTheListUnchanged(): void
     {
         $transport = (new FakeTransport())
-            ->json(200, $this->settingsEnvelope())
-            ->json(400, ['success' => false, 'error' => 'Validation failed']);
+            ->json(200, $this->settingsEnvelope())   // init
+            ->json(200, $this->settingsEnvelope())   // pre-read [review console-admin-013]
+            ->json(400, ['success' => false, 'error' => 'Validation failed']); // PUT
 
         $screen = $this->selectKey($this->loaded($transport), 'debug');
         [$busy, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'e'));
         $failed = $this->runCmd($cmd);
         self::assertInstanceOf(AdminSettingActionFailedMsg::class, $failed);
+        self::assertSame(3, $transport->requestCount(), 'the PUT is the third rail, after the pre-read GET');
 
         [$after, $toastCmd] = $busy->update($failed);
         self::assertFalse($after->isBusy());
@@ -713,7 +761,8 @@ final class AdminSettingsScreenTest extends TestCase
     public function testPutAuthErrorSurfacesSessionExpired(): void
     {
         $transport = (new FakeTransport())
-            ->json(200, $this->settingsEnvelope())
+            ->json(200, $this->settingsEnvelope())   // init
+            ->json(200, $this->settingsEnvelope())   // pre-read [review console-admin-013]
             ->json(401, ['success' => false, 'error' => 'Unauthorized']); // PUT → 401, no refresh
 
         $screen = $this->screenWithUnrefreshableToken($transport);
@@ -894,6 +943,7 @@ final class AdminSettingsScreenTest extends TestCase
     {
         $transport = (new FakeTransport())
             ->json(200, $this->settingsEnvelope())   // init
+            ->json(200, $this->settingsEnvelope())   // pre-read [review console-admin-013]
             ->json(200, ['success' => true, 'message' => 'Settings updated.']) // PUT
             ->json(200, $this->settingsEnvelope())   // 'r' refresh
             ->json(200, $this->settingsEnvelope());  // done refetch
@@ -910,11 +960,11 @@ final class AdminSettingsScreenTest extends TestCase
         [$gated] = $refreshing->update($refreshed);
 
         self::assertStringContainsString('Working…', $gated->view());
-        self::assertSame(3, $transport->requestCount());
+        self::assertSame(4, $transport->requestCount());
         [$same, $cmd] = $gated->update(new KeyMsg(KeyType::Char, 'e'));
         self::assertSame($gated, $same, 'a second toggle is ignored while an action is in flight');
         self::assertNull($cmd);
-        self::assertSame(3, $transport->requestCount(), 'the blocked toggle issued no request');
+        self::assertSame(4, $transport->requestCount(), 'the blocked toggle issued no request');
 
         [$landed, $batch] = $gated->update($done);
         self::assertTrue($landed->isBusy(), 'the refetch keeps the screen busy');

@@ -40,6 +40,10 @@ use SugarCraft\Style\Style;
  * back — theater dressed as a control. The choice (s/d) is what ships;
  * Escape cancels in place.
  *
+ * `a` re-reads the server before it writes [review console-admin-013]: the
+ * PUT ships the flip of the FRESH `auto_update` reading, never of the loaded
+ * snapshot, and the done arm's refetch re-pins the list to the server value.
+ *
  * A failed apply (or load) no longer hides the list forever [review
  * phlix-console-admin-007]: the error renders ABOVE whatever list is loaded,
  * a successful refetch clears it, and `r` refetches from any non-modal state.
@@ -297,19 +301,35 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
 
     private function toggleAutoUpdateCmd(): \Closure
     {
-        $autoUpdate = $this->autoUpdate;
+        return Cmd::promise(function (): \React\Promise\PromiseInterface {
+            // [review console-admin-013] the PUT ships the flip of the FRESH
+            // server reading — never of the loaded snapshot — so a concurrent
+            // admin's change cannot make this key ship the wrong bool. The
+            // done handler's refetch (AdminPluginUpdateActionDoneMsg arm) is
+            // the post-write re-read that pins the server value.
+            //
+            // The failure mapper rides BOTH arms: React's then() pair handles
+            // only the promise it is attached to, so a PUT rejection
+            // propagating through the chain needs its handler on the inner
+            // promise, and a pre-read GET rejection needs one outside.
+            $failed = static fn (\Throwable $e): Msg => self::expiredOr(
+                $e,
+                // [review console-admin-030] verb+object context (was bare 'Failed').
+                new AdminPluginUpdateActionFailedMsg(ExceptionSentences::composed(Lang::t('admin.plugin_update.toggle_failed'), $e, 'admin-plugin-update'))
+            );
 
-        return Cmd::promise(function () use ($autoUpdate): \React\Promise\PromiseInterface {
-            return $this->admin->setPluginAutoUpdate(!$autoUpdate)->then(
-                // [review phlix-console-admin-030] server prose first, curated state on silence.
-                fn (string $server): Msg => new AdminPluginUpdateActionDoneMsg(
-                    $server !== '' ? $server : (!$autoUpdate ? Lang::t('admin.plugin_update.auto_on') : Lang::t('admin.plugin_update.auto_off')),
+            return $this->admin->pluginAutoUpdate()->then(
+                fn (bool $current): \React\Promise\PromiseInterface => $this->admin->setPluginAutoUpdate(!$current)->then(
+                    // The curated state names the value that SHIPPED (the
+                    // flip of the fresh reading), not of the snapshot.
+                    fn (string $server): Msg => new AdminPluginUpdateActionDoneMsg(
+                        $server !== ''
+                            ? $server
+                            : ($current ? Lang::t('admin.plugin_update.auto_off') : Lang::t('admin.plugin_update.auto_on')),
+                    ),
+                    $failed,
                 ),
-                static fn (\Throwable $e): Msg => self::expiredOr(
-                    $e,
-                    // [review phlix-console-admin-030] verb+object context (was bare 'Failed').
-                    new AdminPluginUpdateActionFailedMsg(ExceptionSentences::composed(Lang::t('admin.plugin_update.toggle_failed'), $e, 'admin-plugin-update'))
-                ),
+                $failed,
             );
         });
     }

@@ -41,8 +41,9 @@ use SugarCraft\Forms\Form;
  * The server controller validates the INTERNAL TYPE only (not enums), and the
  * client has no schema access, so the surface is fully driven by the GET
  * response's `types` map. Editing is type-based:
- *   - a **bool** key (`e`/Enter) toggles immediately and PUTs the flipped real
- *     bool — no form;
+ *   - a **bool** key (`e`/Enter) re-reads the server FIRST and PUTs the flip of
+ *     that fresh reading — the explicit desired value, never a flip of the
+ *     loaded snapshot (review console-admin-013); no form;
  *   - a **non-bool** key (int/float/string/json) opens an embedded sugar-forms
  *     {@see Input} pre-filled with the current display value; the sugar-forms
  *     quit-intercept (abort → cancel / submit → coerce + PUT) keeps the embedded
@@ -53,8 +54,12 @@ use SugarCraft\Forms\Form;
  *     through verbatim.
  *
  * After a successful PUT the screen REFETCHES via GET (the PUT response carries
- * no `types`); on failure the server `error` is toasted and the list left
- * unchanged; an auth failure surfaces a session expiry.
+ * no `types`), so the list pins the server's post-write value; the bool toggle
+ * additionally GETs BEFORE it PUTs (review console-admin-013), so the desired
+ * value is always the flip of the FRESH server reading rather than of a
+ * possibly-stale snapshot a concurrent admin edit could flip the wrong way.
+ * On failure the server `error` is toasted and the list left unchanged; an
+ * auth failure surfaces a session expiry.
  *
  * Secret display belt (review phlix-console-admin-053): a key whose NAME looks
  * secret-ish renders masked in the Value column ({@see ServerSetting::
@@ -237,8 +242,10 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput,
     }
 
     /**
-     * Begin editing the selected setting: a bool key toggles + PUTs immediately;
-     * any other key opens the pre-filled value input.
+     * Begin editing the selected setting: a bool key re-reads the server and
+     * PUTs the flip of that FRESH reading immediately (review
+     * console-admin-013 — never a flip of the loaded snapshot); any other key
+     * opens the pre-filled value input.
      *
      * @return array{self, ?\Closure}
      */
@@ -249,10 +256,47 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput,
             return [$this, null];
         }
         if ($setting->isBool()) {
-            return [$this->working()->withAction(), $this->actionCmd(fn (): PromiseInterface => $this->admin->updateServerSetting($setting->key, !$setting->boolValue()))];
+            $key = $setting->key;
+
+            return [$this->working()->withAction(), $this->actionCmd(
+                // The PUT fires only after the pre-read GET lands, so the
+                // written value is the explicit desired flip of the server's
+                // CURRENT state — a concurrent admin's edit can no longer make
+                // this toggle ship the wrong bool.
+                fn (): PromiseInterface => $this->admin->serverSettings()->then(
+                    fn (ServerSettings $fresh): PromiseInterface => $this->admin->updateServerSetting(
+                        $key,
+                        self::freshToggleValue($fresh, $key),
+                    ),
+                ),
+            )];
         }
 
         return [$this->openEdit($setting), null];
+    }
+
+    /**
+     * The explicit desired bool for a toggle: the flip of the key's FRESH
+     * server reading [review console-admin-013]. A key that vanished or
+     * changed type between the list load and the pre-read rejects the chain —
+     * no value is guessed; the failure toast and the settle-path refetch
+     * re-pin the list. The diagnostic tokens are log-surface identifiers, not
+     * display prose.
+     */
+    private static function freshToggleValue(ServerSettings $settings, string $key): bool
+    {
+        foreach ($settings->settings as $setting) {
+            if ($setting->key !== $key) {
+                continue;
+            }
+            if (!$setting->isBool()) {
+                throw new \RuntimeException('admin-settings-pre-read-type-drift');
+            }
+
+            return !$setting->boolValue();
+        }
+
+        throw new \RuntimeException('admin-settings-pre-read-key-vanished');
     }
 
     // ---- value-edit input (embedded sugar-forms) -----------------------
