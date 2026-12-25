@@ -385,11 +385,12 @@ final class BinPhlixTest extends TestCase
      * The freeze cure must not take the headless selftest down with it:
      * docs/dev/client-console.md states `run --selftest` "Runs without a
      * TTY", and CI leans on it. Pinned to an empty scratch HOME it must
-     * still run the check ladder (config-loaded FAILs, exit 1) and must
-     * never reach the exit-2 TTY refusal. The scratch HOME law: the
-     * selftest writes no config — the only artifact boot may leave is the
-     * 0700 error-log sink dir [screens-007]; config.json and token.json
-     * must stay absent.
+     * still run the check ladder — [S-shell-005] the no-config rungs now
+     * SKIP and the ladder exits 0 — and must never reach the exit-2 TTY
+     * refusal. The scratch HOME law: the selftest writes no config — the
+     * artifacts boot may leave are the 0700 error-log sink dir
+     * [screens-007] and the poster cache dir the wiring rung builds
+     * through; config.json and token.json must stay absent.
      */
     public function testRunSelftestStaysHeadlessUnderNonTtyStdin(): void
     {
@@ -406,6 +407,7 @@ final class BinPhlixTest extends TestCase
                 'the TTY refusal must not gate --selftest',
             );
             $this->assertNotSame(2, $result['exitCode'], '--selftest is not a usage error on non-TTY stdin');
+            $this->assertSame(0, $result['exitCode'], 'a no-config ladder that SKIPs must exit 0 [S-shell-005]');
             $this->assertStringContainsString(
                 'config-loaded',
                 $result['stdout'],
@@ -421,16 +423,17 @@ final class BinPhlixTest extends TestCase
             );
             $phlixDir = $fakeHome . '/.config/phlix';
             if (is_dir($phlixDir)) {
-                // Exact-set belt: besides the log sink, the only tolerated
+                // Exact-set belt: besides the log sink and the poster cache
+                // dir the wiring rung builds through, the only tolerated
                 // artifact is the flock sidecar the config read path creates
                 // (AtomicJsonPublisher names it '.'<basename>'.lock'). The
                 // law's real teeth are the two assertFileDoesNotExist calls
                 // above — no config.json, no token.json — and the sidecar
                 // proves nothing was published.
                 $this->assertSame(
-                    ['.', '..', '.config.json.lock', 'logs'],
+                    ['.', '..', '.config.json.lock', 'logs', 'posters'],
                     array_values((array) scandir($phlixDir)),
-                    'the only HOME artifacts boot may create are the error-log sink dir and the config lock sidecar [screens-007]',
+                    'the only HOME artifacts boot may create are the error-log sink dir, the poster cache dir the wiring rung builds, and the config lock sidecar [screens-007, S-shell-005]',
                 );
             }
         } finally {
@@ -438,6 +441,92 @@ final class BinPhlixTest extends TestCase
                 exec('rm -rf ' . escapeshellarg($fakeHome));
             }
         }
+    }
+
+    /**
+     * [phlix-console-client__shell::S-shell-005] `--selftest` must be
+     * passable on a pristine HOME: with no server configured the ladder
+     * prints a distinct SKIP line per server-dependent rung, still runs the
+     * wiring rung (the help's "runs the wiring ladder headless" keeps its
+     * word), and exits 0. A fresh install is not a broken wiring.
+     */
+    public function testRunSelftestSkipsInsteadOfFailingOnAPristineHome(): void
+    {
+        $result = $this->runPhlixWithDeadline(['run', '--selftest'], 15.0, $this->scratchHome());
+
+        $this->assertFalse($result['timedOut'], 'run --selftest must stay headless-terminating');
+        $this->assertSame(
+            0,
+            $result['exitCode'],
+            'a pristine HOME (no config, no PHLIX_SERVER_URL) must exit 0 with SKIPs [S-shell-005]',
+        );
+        $this->assertMatchesRegularExpression('/^SKIP config-loaded no server configured$/m', $result['stdout']);
+        $this->assertMatchesRegularExpression('/^SKIP http-reachable no server configured$/m', $result['stdout']);
+        $this->assertMatchesRegularExpression('/^SKIP decode-ok no server configured$/m', $result['stdout']);
+        $this->assertMatchesRegularExpression(
+            '/^OK graph-wired$/m',
+            $result['stdout'],
+            'the wiring rung must still run without a server — the help promises a wiring ladder [S-shell-005]',
+        );
+        $this->assertStringNotContainsString('FAIL', $result['stdout'], 'no rung may FAIL on a clean pristine boot');
+    }
+
+    /**
+     * [S-shell-005] With a server configured the ladder must stay byte-identical
+     * to the pre-cure OK/FAIL rungs. The CI smoke job (ci.yml stub server) and
+     * the phar smoke (build.yml) exercise it end to end; the venue curl law
+     * (BinPhlixTest header: no test may execute curl in-suite) makes the pin
+     * here structural — every rung string the old configured ladder printed
+     * survives verbatim in the source.
+     */
+    public function testConfiguredSelftestLadderKeepsItsOkAndFailStrings(): void
+    {
+        $src = (string) file_get_contents('bin/phlix');
+
+        $needles = [
+            "'OK config-loaded'",
+            "'OK graph-wired'",
+            "'OK http-reachable'",
+            "'OK decode-ok'",
+            "'FAIL graph-wired null services: '",
+            "'FAIL http-reachable connection failed (HTTP 0)'",
+            "'FAIL decode-ok json error: '",
+        ];
+        foreach ($needles as $needle) {
+            $this->assertStringContainsString(
+                $needle,
+                $src,
+                "the configured ladder lost {$needle} — S-shell-005 only adds an unconfigured SKIP arm [S-shell-005]",
+            );
+        }
+
+        // The SKIP arms key off the unconfigured state only; the OK arms must
+        // not have been rewritten into SKIPs for the configured case.
+        $this->assertStringContainsString("\$checks[] = 'SKIP config-loaded no server configured';", $src);
+        $this->assertStringContainsString("\$checks[] = 'SKIP http-reachable no server configured';", $src);
+        $this->assertStringContainsString("\$checks[] = 'SKIP decode-ok no server configured';", $src);
+    }
+
+    /**
+     * [S-shell-005] The SKIP cure must not swallow a genuine boot failure:
+     * an un-honourable credential vault (a group/world-writable config dir)
+     * fails closed — Config::dir() throws, the ladder never prints its rungs,
+     * and the entrypoint still exits 1. rc=1 is reserved for real wiring
+     * failures, never for an absent config.
+     */
+    public function testRunSelftestStillExitsOneOnAGenuineBootFailure(): void
+    {
+        $home = $this->scratchHome();
+        mkdir($home . '/.config/phlix', 0o700, true);
+        // chmod, not the mkdir mode: the umask would silently strip the
+        // group-write bit and the vault gate would stay shut.
+        chmod($home . '/.config/phlix', 0o777);
+
+        $result = $this->runPhlixWithDeadline(['run', '--selftest'], 15.0, $home);
+
+        $this->assertFalse($result['timedOut']);
+        $this->assertSame(1, $result['exitCode'], 'a fail-closed vault is a genuine boot failure, never a SKIP [S-shell-005]');
+        $this->assertStringNotContainsString('OK graph-wired', $result['stdout'], 'the ladder must not report a boot it never completed');
     }
 
     /**

@@ -213,7 +213,16 @@ function buildContainer(?string $mode): array
 /**
  * Runs the selftest: builds the full container and verifies the graph is wired.
  *
- * @return bool true if all checks passed, false otherwise
+ * A pristine machine with no server configured is a fresh install, not a
+ * broken wiring [phlix-console-client__shell::S-shell-005]: the three
+ * server-dependent rungs (config-loaded, http-reachable, decode-ok) print
+ * distinct SKIP lines and the ladder exits 0, while the wiring rung
+ * (graph-wired) still builds and boots the real object graph — the help's
+ * promise that `--selftest` "runs the wiring ladder headless" keeps its
+ * word, and a genuine wiring failure keeps its FAIL line and exit 1. With a
+ * server configured the ladder is byte-stable, exactly as before the cure.
+ *
+ * @return bool true when no rung FAILed (SKIPs count as passing), false otherwise
  */
 function runSelftest(?string $mode): bool
 {
@@ -225,11 +234,15 @@ function runSelftest(?string $mode): bool
     // type system forbids (review m37; behavior-unchanged cure).
     $config = Config::load();
     $serverUrl = getenv('PHLIX_SERVER_URL') ?: $config->activeServer()?->url;
-    if ($serverUrl !== null && $serverUrl !== '') {
+    $configured = $serverUrl !== null && $serverUrl !== '';
+    if ($configured) {
         $checks[] = 'OK config-loaded';
     } else {
-        $checks[] = 'FAIL config-loaded serverUrl is empty';
-        $allPassed = false;
+        // [S-shell-005] the old FAIL here made `run --selftest` unpassable on
+        // a fresh checkout; an honest SKIP keeps the no-server state visible
+        // without reddening the ladder, and the two server-dependent rungs
+        // below skip alongside this one.
+        $checks[] = 'SKIP config-loaded no server configured';
     }
 
     // 2. graph-wired — every service in the graph is non-null
@@ -311,7 +324,7 @@ function runSelftest(?string $mode): bool
 
     // 3. http-reachable — make one real HTTP request to GET /api/v1/libraries
     // 4. decode-ok — the response body decodes without throwing
-    if ($allPassed && $serverUrl !== null && $serverUrl !== '') {
+    if ($allPassed && $configured) {
         if (!function_exists('curl_init')) {
             // ext-curl is not a declared dependency: without it this ladder
             // rung reports an honest FAIL instead of fataling on undefined
@@ -366,6 +379,12 @@ function runSelftest(?string $mode): bool
                 }
             }
         }
+    } elseif ($allPassed) {
+        // [S-shell-005] unconfigured, and the wiring rung above passed: these
+        // two rungs cannot run without a server, so they print their own SKIP
+        // rather than silently vanishing from the ladder.
+        $checks[] = 'SKIP http-reachable no server configured';
+        $checks[] = 'SKIP decode-ok no server configured';
     }
 
     // Print one line per check
