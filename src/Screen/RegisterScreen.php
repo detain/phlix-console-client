@@ -20,6 +20,7 @@ use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Core\SubscriptionCapable;
 use SugarCraft\Forms\Field\Input;
 use SugarCraft\Forms\Form;
+use SugarCraft\Forms\TextInput\ValidateOn;
 
 /**
  * New account registration form. On submit it emits {@see SubmitRegisterMsg}
@@ -67,10 +68,14 @@ final class RegisterScreen implements Model, Themed, CapturesSlash, TakesModifie
     {
         $width = self::inputWidth($cols);
 
+        // [review console screens-038] sugar-forms timing belt: the required
+        // chain runs on blur/submit, never per keystroke, so clearing a field
+        // mid-edit cannot paint '! Value is required' while the caret is
+        // still in it. First paint stays clean (attach never evaluates).
         return Form::new(
-            Input::new('username')->withTitle(Lang::t('auth.field_username'))->withWidth($width)->required(),
-            Input::new('email')->withTitle(Lang::t('auth.field_email'))->withWidth($width)->required(),
-            Input::new('password')->withTitle(Lang::t('auth.field_password'))->withPassword()->withWidth($width)->required(),
+            Input::new('username')->withTitle(Lang::t('auth.field_username'))->withWidth($width)->validateOn(ValidateOn::Blur)->required(),
+            Input::new('email')->withTitle(Lang::t('auth.field_email'))->withWidth($width)->validateOn(ValidateOn::Blur)->required(),
+            Input::new('password')->withTitle(Lang::t('auth.field_password'))->withPassword()->withWidth($width)->validateOn(ValidateOn::Blur)->required(),
         );
     }
 

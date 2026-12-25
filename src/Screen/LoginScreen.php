@@ -23,6 +23,7 @@ use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Core\SubscriptionCapable;
 use SugarCraft\Forms\Field\Input;
 use SugarCraft\Forms\Form;
+use SugarCraft\Forms\TextInput\ValidateOn;
 
 /**
  * Username + password login form. On submit it emits {@see SubmitLoginMsg}
@@ -67,7 +68,11 @@ final class LoginScreen implements Model, Themed, CapturesSlash, TakesModifierCh
     private static function buildForm(int $cols, string $prefillUsername = ''): Form
     {
         $width    = self::inputWidth($cols);
-        $username = Input::new('username')->withTitle(Lang::t('auth.field_username'))->withWidth($width);
+        // [review console screens-038] sugar-forms timing belt: the required
+        // chain runs on blur/submit, never per keystroke, so clearing a field
+        // mid-edit cannot paint '! Value is required' while the caret is
+        // still in it. First paint stays clean (attach never evaluates).
+        $username = Input::new('username')->withTitle(Lang::t('auth.field_username'))->withWidth($width)->validateOn(ValidateOn::Blur);
         if ($prefillUsername !== '') {
             // [review console m49] a failed sign-in must not make the user
             // retype the part they got right — the username is not secret.
@@ -76,7 +81,7 @@ final class LoginScreen implements Model, Themed, CapturesSlash, TakesModifierCh
 
         return Form::new(
             $username->required(),
-            Input::new('password')->withTitle(Lang::t('auth.field_password'))->withPassword()->withWidth($width)->required(),
+            Input::new('password')->withTitle(Lang::t('auth.field_password'))->withPassword()->withWidth($width)->validateOn(ValidateOn::Blur)->required(),
         );
     }
 

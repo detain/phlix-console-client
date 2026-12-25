@@ -23,6 +23,7 @@ use SugarCraft\Core\KeyType;
 use SugarCraft\Core\SubscriptionCapable;
 use SugarCraft\Forms\Field\Input;
 use SugarCraft\Forms\Form;
+use SugarCraft\Forms\TextInput\ValidateOn;
 
 /**
  * First-run wizard: a one-field sugar-forms form asking for the Phlix server
@@ -65,10 +66,17 @@ final class ServerScreen implements Model, Themed, CapturesSlash, TakesModifierC
 
     private static function buildForm(): Form
     {
+        // [review console screens-038] sugar-forms timing belt: the required
+        // chain runs on blur/submit, never per keystroke — the submit gate
+        // (revalidate) is unconditional, so an empty submit still surfaces
+        // the row; clearing the field mid-edit no longer paints it while the
+        // caret is still in it. First paint stays clean (attach never
+        // evaluates).
         return Form::new(
             Input::new('server')
                 ->withTitle(Lang::t('server.field_title'))
                 ->withPlaceholder('https://host:8096')
+                ->validateOn(ValidateOn::Blur)
                 ->required(),
         );
     }

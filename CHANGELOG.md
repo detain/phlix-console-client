@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Fixed — the sign-in, registration and server-wizard forms no longer shout 'Value is required' at a field you are still editing (phlix-console-client__screens::S-screens-038 [console-screens-040]) — 2026-12-25
+
+Delete the last character you typed and the red complaint used to appear the instant the box went empty — while the caret was still in it. Now that verdict waits until you leave the field (Tab) or try to submit, which is when it is actually true; the first frame of all three forms shows no error rows at all, and an empty submit still surfaces one row per required field.
+
+- **Why:** [console-screens-040] `LoginScreen`, `RegisterScreen` and `ServerScreen` attached `->required()` with the vendored sugar-forms default timing (`ValidateOn::None`), which runs the validator chain on every keystroke — so a mid-edit empty buffer painted the `! Value is required` row at the caret. The same default also left the mirror-image gap: blurring a never-touched empty field posted nothing, because the chain only ran when a keystroke happened to arrive.
+- **What:** the three field definitions adopt the vendored timing capability — `->validateOn(ValidateOn::Blur)` ordered BEFORE `->required()`, per the library's documented attach-time read — so the chain runs on `blur()` and on the submit gate's `revalidate()` (the gate is timing-unconditional), never per keystroke. First paint is clean by construction: attaching a validator under Blur/Submit defers the initial evaluation. ServerScreen is a one-field form where Tab cannot move anywhere, so its empty-Enter refusal stays the screen's own `server.invalid_url` belt, which the change does not touch.
+- **Also:** `tests/Screen/RequiredErrorsTimingTest.php` pins all three acceptance clauses across the screens — zero required rows on first paint (including the failed-sign-in prefill arm), a cleared field staying quiet while focused and posting its row on blur, and submit-with-empty surfacing every required row. `CHANGELOG.md` sits outside the seat's declared Files list, following this repo's landing practice.
+
 ### Fixed — refreshing the home screen twice fast no longer lets the older answer repaint the Most Watched rail, and a reload keeps the card you had focused (phlix-console-client__screens::S-screens-012 [console-screens-013]) — 2026-12-25
 
 Press `R` twice in quick succession (or page the Most Watched rail just before refreshing): the rail used to flicker to the wrong items and jump the selection back to the first card, because whichever answer happened to arrive last won. Now each refresh carries a generation stamp, the stale answer is dropped whole, and a reloaded rail keeps its focused card — only the first load starts at the top.
