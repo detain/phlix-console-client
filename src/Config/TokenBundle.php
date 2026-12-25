@@ -130,10 +130,14 @@ final readonly class TokenBundle
      * Whether the access token is expired (or within $skew seconds of expiry).
      * Tokens with no known expiry are treated as not-expired.
      *
-     * Advisory only: neither {@see TokenStore} nor the ApiClient gates on it.
-     * Expiry is handled reactively - an expired bearer earns a 401, and the
-     * client refreshes-and-retries once with the stored refresh token - so an
-     * expired bundle is still stored, loaded and sent on purpose [CON-41].
+     * Consulted BEFORE the dial by the ApiClient's up-front expiry gate
+     * [finding console-api-029]: a bearer whose recorded expiry has arrived is
+     * refreshed without waiting to be rejected. Nothing else gates on it —
+     * {@see TokenStore} still stores, loads and hands out an expired bundle on
+     * purpose, because the refresh token inside it is what heals it [CON-41] —
+     * and an unknown expiry (`expires_in` absent) stays advisory: the client
+     * cannot predict it, so the 401 refresh-and-retry path still owns those
+     * sessions.
      */
     public function isExpired(?int $now = null, int $skew = 30): bool
     {

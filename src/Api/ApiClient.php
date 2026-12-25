@@ -65,6 +65,11 @@ use function React\Promise\resolve;
  * changes (login + refresh) fire the {@see ApiClient::onTokenChanged()} hook so
  * the caller can persist them.
  *
+ * A bearer whose OWN recorded expiry has arrived is refreshed before the dial
+ * rather than after its 401 [finding console-api-029]; the 401 ladder stays the
+ * recovery path for every rejection this up-front check cannot predict (an
+ * unknown expiry, a server-side revocation, a clock the client disagrees with).
+ *
  * Scope note: the server's quick-connect pairing family (`/auth/quick-connect*`
  * and `GET /auth/identities`) is deliberately not called here — keyboardless
  * sign-in is a web/TV-surface affordance, and the terminal's join path today is
@@ -1880,7 +1885,8 @@ final class ApiClient
     // ---- internals -----------------------------------------------------
 
     /**
-     * An authed request that refreshes-and-retries once on a 401.
+     * An authed request that refreshes up front when the bearer's known expiry
+     * has arrived, and refreshes-and-retries once on a 401.
      *
      * [review console-api-032] Thin adapter over the shared retryOnAuthError
      * kernel — it used to carry its own near-verbatim copy of the ladder.
@@ -1971,12 +1977,16 @@ final class ApiClient
     }
 
     /**
-     * Retry a promise once on a 401 by refreshing the token first.
+     * Refresh a bearer whose own recorded expiry has arrived, then retry a
+     * promise once on a 401 by refreshing the token first.
      *
      * [review console-api-032] Shared kernel of authed() and subtitleVtt():
      * the two used to be near-verbatim twins of this ladder (generation
      * capture, [CON-S7] server-switch guards, single refresh-and-retry);
-     * one body now carries those semantics for both callers.
+     * one body now carries those semantics for both callers. The up-front
+     * expiry gate sits here rather than in either caller for the same reason
+     * the ladder does — a bearer is a bearer on both paths, so a near-expiry
+     * session must not earn a 401 round-trip on one of them.
      *
      * @template T
      * @param \Closure(): PromiseInterface<T> $produce
@@ -1986,14 +1996,21 @@ final class ApiClient
     {
         $generation = $this->generation;
 
-        return $produce()->then(
+        // [finding console-api-029] Every leg of the ladder sits BEHIND the
+        // expiry gate, the retried leg included: after a refresh the new
+        // bundle's expiry is in the future, so the gate is inert there unless
+        // the server handed back a bearer that is already near its end.
+        $dial = fn (): PromiseInterface => $this->refreshKnownExpiry()
+            ->then(static fn (): PromiseInterface => $produce());
+
+        return $dial()->then(
             null,
-            function (\Throwable $error) use ($produce, $generation): PromiseInterface {
+            function (\Throwable $error) use ($dial, $generation): PromiseInterface {
                 self::rejectIfServerChanged($error, $generation, $this->generation);
 
                 if ($error instanceof AuthError && ($this->token?->hasRefreshToken() ?? false)) {
                     return $this->refresh()->then(
-                        function () use ($produce, $generation): PromiseInterface {
+                        function () use ($dial, $generation): PromiseInterface {
                             // [review console-api-022] The retried leg carries
                             // the same [CON-S7] generation recheck as the first
                             // leg and the refresh-failure arm: a setBaseUrl()
@@ -2003,7 +2020,7 @@ final class ApiClient
                             // to the NEW base URL with the PREVIOUS server's
                             // rotated bearer — never an expiry of the new
                             // server's session.
-                            return $produce()->otherwise(
+                            return $dial()->otherwise(
                                 function (\Throwable $retryError) use ($generation): never {
                                     self::rejectIfServerChanged($retryError, $generation, $this->generation);
 
@@ -2034,6 +2051,55 @@ final class ApiClient
                 }
 
                 throw $error;
+            },
+        );
+    }
+
+    /**
+     * [finding console-api-029] Exchange the refresh token for a fresh bearer
+     * BEFORE the dial when the bearer the client is about to send has recorded
+     * an expiry that has arrived (or is inside {@see TokenBundle::isExpired()}'s
+     * skew) — so a session that is known to be over never spends a round-trip
+     * learning that from the server.
+     *
+     * Resolves immediately (and the request goes out untouched) when the gate
+     * cannot predict anything: no bundle, a bundle with no recorded expiry
+     * (`expires_in` absent on the wire — the field stays advisory for those
+     * servers, [CON-41]), a bearer still comfortably fresh, or a bundle with
+     * no refresh token to heal it. The 401 ladder in
+     * {@see self::retryOnAuthError()} remains the recovery path for every
+     * rejection this check cannot see coming: a server-side revocation, a
+     * clock the client disagrees with, an unknown expiry.
+     *
+     * A refresh that FAILS here does not decide the request: the error is
+     * logged and swallowed, and the dial goes out with the bearer already in
+     * hand so the ladder below runs the recovery it owns — including the
+     * [finding console-api-008] rule that a 429-ed refresh is backoff pressure
+     * rather than a dead session. Typing that failure a second time up here
+     * would put a second copy of the refresh-error taxonomy on the dial path,
+     * which is how the twins in console-api-032 started; the price of the
+     * single copy is one wasted round-trip in the rare case where the
+     * proactive refresh was already doomed.
+     *
+     * @return PromiseInterface<mixed>
+     */
+    private function refreshKnownExpiry(): PromiseInterface
+    {
+        // Spelled-out null comparison, same shape as refresh() [review
+        // console-api-022]: a signed-out client reaches this gate on every
+        // authed dial, and a ?-> chain combined with || trips phpstan's
+        // nullsafe.neverNull.
+        $token = $this->token;
+        if ($token === null || !$token->hasRefreshToken() || !$token->isExpired()) {
+            return resolve(null);
+        }
+
+        return $this->refresh()->then(
+            static fn (TokenBundle $bundle): null => null,
+            static function (\Throwable $error): null {
+                error_log('ApiClient: proactive refresh of an expired bearer failed: ' . $error->getMessage(), 0);
+
+                return null;
             },
         );
     }

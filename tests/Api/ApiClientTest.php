@@ -1861,6 +1861,91 @@ final class ApiClientTest extends TestCase
         self::assertSame(1, $t->requestCount(), 'nothing to refresh with → single attempt');
     }
 
+    // ---- proactive expiry gate [finding console-api-029] --------------
+
+    public function testNearExpiryTokenRefreshesBeforeTheDial(): void
+    {
+        $t = (new FakeTransport())
+            ->json(200, $this->authResponse('access-2', 'refresh-2')) // 1: proactive refresh
+            ->json(200, ['user' => ['id' => 'u1', 'username' => 'joe']]); // 2: me() on fresh bearer
+        $client = new ApiClient(self::BASE, $t);
+        $client->setToken(new TokenBundle('stale', 'refresh-1', 'Bearer', time() + 10)); // inside the 30s skew
+
+        $user = $this->await($client->me());
+
+        self::assertSame('joe', $user->username);
+        self::assertSame(2, $t->requestCount(), 'refresh → me: the request never earns a 401 round-trip');
+        self::assertSame(self::BASE . '/api/v1/auth/refresh', $t->requestAt(0)['url'], 'the refresh is the FIRST dial');
+        self::assertSame(['refresh_token' => 'refresh-1'], json_decode($t->requestAt(0)['body'], true));
+        self::assertArrayNotHasKey('Authorization', $t->requestAt(0)['headers'], 'the refresh itself is unauthenticated');
+        self::assertSame('Bearer access-2', $t->requestAt(1)['headers']['Authorization'], 'the dial goes out on the refreshed bearer');
+    }
+
+    public function testFreshBearerDialsWithoutAPreRefresh(): void
+    {
+        $t = (new FakeTransport())->json(200, ['user' => ['id' => 'u1', 'username' => 'joe']]);
+        $client = new ApiClient(self::BASE, $t);
+        $client->setToken(new TokenBundle('fresh', 'refresh-1', 'Bearer', time() + 3600));
+
+        $user = $this->await($client->me());
+
+        self::assertSame('joe', $user->username);
+        self::assertSame(1, $t->requestCount(), 'a bearer comfortably inside its expiry is not pre-refreshed');
+        self::assertSame(self::BASE . '/api/v1/auth/me', $t->requestAt(0)['url']);
+    }
+
+    public function testUnknownExpiryStaysReactive(): void
+    {
+        // expiresAt null (a server that omits expires_in): the gate cannot
+        // predict anything, so the dial goes out and the 401 ladder owns it
+        // [CON-41].
+        $t = (new FakeTransport())
+            ->json(401, ['error' => 'Unauthorized'])                  // 1: me() rejected
+            ->json(200, $this->authResponse('access-2', 'refresh-2')) // 2: refresh
+            ->json(200, ['user' => ['id' => 'u1', 'username' => 'joe']]); // 3: me() retried
+        $client = new ApiClient(self::BASE, $t);
+        $client->setToken(new TokenBundle('stale', 'refresh-1', 'Bearer', null));
+
+        $user = $this->await($client->me());
+
+        self::assertSame('joe', $user->username);
+        self::assertSame(3, $t->requestCount(), 'no expiry known → the classic 401 ladder, unchanged');
+        self::assertSame(self::BASE . '/api/v1/auth/me', $t->requestAt(0)['url'], 'the first dial is the request, not a refresh');
+    }
+
+    public function testFailedProactiveRefreshStillDialsAndFallsToTheLadder(): void
+    {
+        $t = (new FakeTransport())
+            ->json(401, ['error' => 'Invalid refresh token'])  // 1: proactive refresh fails (swallowed)
+            ->json(401, ['error' => 'Unauthorized'])           // 2: the dial on the bearer in hand
+            ->json(401, ['error' => 'Invalid refresh token']); // 3: the ladder's refresh fails too
+        $client = new ApiClient(self::BASE, $t);
+        $client->setToken(new TokenBundle('stale', 'refresh-1', 'Bearer', time() - 5)); // already expired
+
+        $error = $this->awaitError($client->me());
+
+        self::assertInstanceOf(AuthError::class, $error);
+        self::assertSame('Your session expired. Please sign in again.', $error->getMessage());
+        self::assertSame(3, $t->requestCount(), 'a swallowed proactive refresh does not decide the request — the ladder still runs its recovery');
+    }
+
+    public function testSubtitleVttRefreshesBeforeTheDialToo(): void
+    {
+        $vtt = "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHi";
+        $t = (new FakeTransport())
+            ->json(200, $this->authResponse('access-2', 'refresh-2')) // 1: proactive refresh
+            ->raw(200, $vtt);                                         // 2: subtitleVtt() on fresh bearer
+        $client = new ApiClient(self::BASE, $t);
+        $client->setToken(new TokenBundle('stale', 'refresh-1', 'Bearer', time() + 10));
+
+        $body = $this->await($client->subtitleVtt('m1', 2));
+
+        self::assertSame($vtt, $body);
+        self::assertSame(2, $t->requestCount(), 'the gate sits on the shared kernel, not on one caller');
+        self::assertSame(self::BASE . '/api/v1/auth/refresh', $t->requestAt(0)['url']);
+        self::assertSame('Bearer access-2', $t->requestAt(1)['headers']['Authorization'], 'the dial goes out on the refreshed bearer');
+    }
+
     public function testConcurrentRefreshCallsShareOneInFlightPromise(): void
     {
         // A never-settling transport keeps the refresh in flight so we can
