@@ -13,7 +13,7 @@ use Phlix\Console\Api\Dto\Coerce;
 
 /**
  * One server setting (one key of `GET /api/v1/admin/settings` →
- * `{success, data:{settings, overridden, types}}`). The
+ * `{success, data:{settings, overridden, types, meta, secretStatus}}`). The
  * {@see \Phlix\Server\Http\Controllers\Admin\AdminSettingsController} IS enveloped
  * (admin envelopes are per-controller), so the maps live under `data`.
  *
@@ -24,14 +24,18 @@ use Phlix\Console\Api\Dto\Coerce;
  * `bool|int|float|string|json`) drives both the render and the edit coercion;
  * {@see $overridden} flags keys with a DB override.
  *
- * Display belt (review phlix-console-admin-053): the server replaces schema-
- * flagged secrets with its sentinel on GET, but a secret-valued key shipped
- * WITHOUT that flag would otherwise render in plaintext. {@see $secretNamed}
- * flags key names containing a secret-ish marker, and {@see maskedDisplay()}
- * is the table's value: masked by default, revealed only through the screen's
+ * Display belt (review phlix-console-admin-053, widened by review
+ * console-admin-003): the server replaces schema-flagged secrets with its
+ * sentinel on GET and answers with an authoritative `secretStatus` map, but a
+ * secret-valued key shipped WITHOUT that flag would otherwise render in
+ * plaintext. {@see $secretNamed} is the OR of two legs: the server's wire flag
+ * (the key appears in `secretStatus`, consumed by
+ * {@see ServerSettings::fromArray()}) and the key-name heuristic over
+ * {@see SECRET_NAME_FRAGMENTS} as the fallback belt. {@see maskedDisplay()} is
+ * the table's value: masked by default, revealed only through the screen's
  * explicit edit affordance (which keeps reading the true {@see $displayValue}).
- * This is a display heuristic, not a wire fact — {@see $secretNamed} never
- * gates what is PUT.
+ * This is a display belt, not a write gate — {@see $secretNamed} never gates
+ * what is PUT.
  *
  * Immutable.
  */
@@ -43,17 +47,32 @@ final readonly class ServerSetting
     /**
      * Case-insensitive substrings that mark a key name secret-ish.
      *
-     * Deliberately narrow (the three markers the server's own secret schema
-     * most often accompanies): a false positive merely hides a value behind
+     * Mirrors the server SSOT `Phlix\Plugins\SettingsMasker::SECRET_NAME_FRAGMENTS`
+     * byte-for-byte (review console-admin-003): the drift-pin laws in
+     * {@see \Phlix\Console\Tests\Api\Dto\Admin\ServerSettingTest}
+     * reddens if either side moves alone. Deliberately narrow on the
+     * false-POSITIVE side's cost: a false positive merely hides a value behind
      * the mask until the explicit edit reveals it, never blocks an edit.
      *
      * @var list<string>
      */
-    private const SECRET_NAME_MARKERS = ['secret', 'token', 'password'];
+    public const SECRET_NAME_FRAGMENTS = [
+        'secret',
+        'password',
+        'passwd',
+        'token',
+        'api_key',
+        'apikey',
+        'credential',
+        'private_key',
+        'access_key',
+    ];
 
     /**
-     * Whether the key NAME looks secret-ish (the client-side display belt).
-     * Computed from {@see $key}; independent of any server secret flag.
+     * Whether this key is treated as secret: true when the server's wire
+     * `secretStatus` map names it (the authoritative leg, review
+     * console-admin-003) OR its key NAME matches {@see SECRET_NAME_FRAGMENTS}
+     * (the fallback belt for an unflagged secret).
      */
     public bool $secretNamed;
 
@@ -62,18 +81,23 @@ final readonly class ServerSetting
         public string $displayValue,
         public string $type,
         public bool $overridden,
+        public bool $secretFlagged = false,
     ) {
-        $this->secretNamed = self::keyLooksSecret($key);
+        $this->secretNamed = $secretFlagged || self::keyLooksSecret($key);
     }
 
     /**
      * Build a setting from its raw effective value, rendering $value to a
      * display string per $type: a bool → `'true'`/`'false'`, a json array →
      * compact `json_encode`, any other scalar → its string cast, null → `''`.
+     *
+     * $secretFlagged is the server's authoritative `secretStatus` verdict for
+     * this key (review console-admin-003); the default `false` keeps the
+     * name-heuristic belt alone.
      */
-    public static function fromParts(string $key, mixed $value, string $type, bool $overridden): self
+    public static function fromParts(string $key, mixed $value, string $type, bool $overridden, bool $secretFlagged = false): self
     {
-        return new self($key, self::render($value), $type, $overridden);
+        return new self($key, self::render($value), $type, $overridden, $secretFlagged);
     }
 
     /**
@@ -124,11 +148,11 @@ final readonly class ServerSetting
         return $this->secretNamed ? self::MASK : $this->displayValue;
     }
 
-    /** Whether the key name contains a secret-ish marker (case-insensitive). */
+    /** Whether the key name contains a secret-ish fragment (case-insensitive). */
     private static function keyLooksSecret(string $key): bool
     {
         $name = strtolower($key);
-        foreach (self::SECRET_NAME_MARKERS as $marker) {
+        foreach (self::SECRET_NAME_FRAGMENTS as $marker) {
             if (str_contains($name, $marker)) {
                 return true;
             }

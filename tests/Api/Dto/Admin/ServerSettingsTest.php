@@ -116,4 +116,39 @@ final class ServerSettingsTest extends TestCase
 
         self::assertSame([], $settings->settings);
     }
+
+    public function testConsumesTheSecretStatusWireFlag(): void
+    {
+        // Review console-admin-003: a key named by the server's authoritative
+        // `secretStatus` map is flagged secret even when its NAME is clean; a
+        // key absent from the map falls back to the name-heuristic belt alone.
+        $settings = ServerSettings::fromArray([
+            'settings' => ['vendor.handle' => 'hunter2', 'api_key' => 'abc', 'plain' => 'ok'],
+            'types' => ['vendor.handle' => 'string', 'api_key' => 'string', 'plain' => 'string'],
+            'overridden' => [],
+            'secretStatus' => ['vendor.handle' => ['set' => true, 'length' => 7]],
+        ]);
+
+        $byKey = [];
+        foreach ($settings->settings as $setting) {
+            $byKey[$setting->key] = $setting;
+        }
+
+        self::assertTrue($byKey['vendor.handle']->secretNamed, 'wire-flagged key must read as secret');
+        self::assertTrue($byKey['api_key']->secretNamed, 'name-belt key stays secret without a wire flag');
+        self::assertFalse($byKey['plain']->secretNamed, 'an unflagged clean key stays open');
+    }
+
+    public function testToleratesAMissingSecretStatusMap(): void
+    {
+        // An older server (or a payload without the map) yields the pure
+        // name-heuristic belt — never a crash and never a silently-open secret.
+        $settings = ServerSettings::fromArray([
+            'settings' => ['api_key' => 'abc'],
+            'types' => ['api_key' => 'string'],
+        ]);
+
+        self::assertCount(1, $settings->settings);
+        self::assertTrue($settings->settings[0]->secretNamed);
+    }
 }

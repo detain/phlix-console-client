@@ -1,0 +1,20 @@
+{
+    "$comment": "Vendored copy of the SECRET_NAME_FRAGMENTS constant of phlix-server src/Plugins/SettingsMasker.php at commit 5026d298d4c7517ded40da3ba17e21525440b92a. The console display belt (ServerSetting::SECRET_NAME_FRAGMENTS) must equal this list (review console-admin-003). If the server SSOT moves, re-vendor this fixture and update the client constant in the same sweep; the drift-pin laws in tests/Api/Dto/Admin/ServerSettingTest.php redden until you do.",
+    "source": {
+        "repo": "phlix-server",
+        "path": "src/Plugins/SettingsMasker.php",
+        "sha": "5026d298d4c7517ded40da3ba17e21525440b92a"
+    },
+    "block_md5": "5b0efe726919f0f900c0e773e642b17f",
+    "fragments": [
+        "secret",
+        "password",
+        "passwd",
+        "token",
+        "api_key",
+        "apikey",
+        "credential",
+        "private_key",
+        "access_key"
+    ]
+}

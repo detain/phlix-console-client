@@ -39,10 +39,12 @@ final class AdminServerSettingsClient
     /**
      * Fetch the full server-settings set. {@see
      * \Phlix\Server\Http\Controllers\Admin\AdminSettingsController} envelops the
-     * reply as `{success: true, data: {settings, overridden, types}}`; {@see
+     * reply as `{success, data: {settings, overridden, types, meta, secretStatus}}`; {@see
      * \Phlix\Console\Api\ApiClient::decode()} strips that envelope, so the
-     * `{settings, overridden, types}` maps arrive as `$body` itself. A payload
-     * without those keys yields an empty set.
+     * `{settings, overridden, types, meta, secretStatus}` maps arrive as `$body`
+     * itself. A payload without those keys yields an empty set. {@see
+     * \Phlix\Console\Api\Dto\Admin\ServerSettings::fromArray()} consumes the
+     * authoritative `secretStatus` map (review console-admin-003).
      *
      * @return PromiseInterface<ServerSettings>
      */
