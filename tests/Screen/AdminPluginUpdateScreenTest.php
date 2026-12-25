@@ -369,6 +369,42 @@ final class AdminPluginUpdateScreenTest extends TestCase
         );
     }
 
+    public function testAMistypedConfirmKeepsTheGateArmedAndFlashesAnInlineHint(): void
+    {
+        $screen = $this->loadedScreen(new FakeTransport());
+
+        [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'u'));
+        foreach (str_split('updat') as $rune) {
+            [$armed] = $armed->update(new KeyMsg(KeyType::Char, $rune));
+        }
+        // One wrong letter, then submit: 'updatx' is a local typo, not a
+        // network failure [review console-admin-028].
+        [$armed] = $armed->update(new KeyMsg(KeyType::Char, 'x'));
+        [$mismatched] = $armed->update(new KeyMsg(KeyType::Enter));
+
+        $view = $mismatched->view();
+        self::assertNotNull($mismatched->pendingAction(), 'the gate survives the mismatch');
+        self::assertSame('', $mismatched->pendingAction()->typed, 'the buffer starts fresh for the next attempt');
+        self::assertStringContainsString(
+            "That didn't match 'update'. Nothing was done.",
+            $view,
+            'the refusal rides the inline hint under the armed gate',
+        );
+        self::assertStringContainsString('press Enter to confirm', $view, 'the confirm frame is still on screen');
+        self::assertStringNotContainsString(
+            'Press r to retry',
+            $view,
+            'a local typo must not borrow the network-error banner and its retry affordance',
+        );
+
+        // Retyping clears the flash, and Escape still cancels from there.
+        [$retyped] = $mismatched->update(new KeyMsg(KeyType::Char, 'u'));
+        self::assertStringNotContainsString("That didn't match", $retyped->view(), 'the hint is stale once typing resumes');
+        [$cancelled] = $mismatched->update(new KeyMsg(KeyType::Escape));
+        self::assertNull($cancelled->pendingAction(), 'Escape still disarms the flashed gate');
+        self::assertStringNotContainsString("That didn't match", $cancelled->view(), 'the hint leaves with the gate');
+    }
+
     private function dispatch(\Closure $cmd): ?Msg
     {
         $result = $cmd();

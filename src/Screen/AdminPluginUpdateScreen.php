@@ -98,6 +98,14 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
     private string $channel = 'stable';
     private ?string $pendingChannel = null;
 
+    /**
+     * The inline hint flashed while the typed confirm gate is armed [review
+     * console-admin-028]: a mistyped Enter is a LOCAL typo, so the refusal
+     * rides here, under the gate — never in the error banner, whose `r`
+     * retry affordance belongs to request failures.
+     */
+    private ?string $pendingHint = null;
+
     /** @var list<string> */
     private array $crumbs = [];
 
@@ -215,9 +223,20 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
             $handled = $this->pending->handleKey(
                 $msg,
                 onFire: fn (): array => $this->doApplyUpdates(),
-                onCancel: fn (): array => [$this->withPending(null), null],
-                onTyped: fn (ConfirmGate $next): array => [$this->withPending($next), null],
-                onMismatch: fn (): array => [$this->withError(Lang::t('admin.plugin_update.mismatch', ['word' => "'update'"]))->withPending(null), null],
+                onCancel: fn (): array => [$this->withPending(null)->withPendingHint(null), null],
+                onTyped: fn (ConfirmGate $next): array => [$this->withPending($next)->withPendingHint(null), null],
+                onMismatch: fn (ConfirmGate $cleared): array => [
+                    // [review console-admin-028] a mistyped 'update' is a LOCAL
+                    // typo, not a network failure: the gate stays armed with its
+                    // buffer cleared and the refusal flashes inline under it.
+                    // The old posture pushed the typo into withError() and
+                    // discarded the gate, so the banner blamed the server and
+                    // offered `r` — a retry with nothing to retry.
+                    $this->withPending($cleared)->withPendingHint(
+                        Lang::t('admin.plugin_update.mismatch', ['word' => "'update'"]),
+                    ),
+                    null,
+                ],
             );
 
             return $handled ?? [$this, null];
@@ -312,7 +331,7 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
     private function doApplyUpdates(): array
     {
         return [
-            $this->withPending(null)->retiringFetch(),
+            $this->withPending(null)->withPendingHint(null)->retiringFetch(),
             $this->applyUpdatesCmd(),
         ];
     }
@@ -420,6 +439,15 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
         return $next;
     }
 
+    /** Swap the inline confirm-gate hint (mistype refusal) in or out. */
+    private function withPendingHint(?string $hint): self
+    {
+        $next = clone $this;
+        $next->pendingHint = $hint;
+
+        return $next;
+    }
+
     private function armApply(): self
     {
         // The typed-confirm gate: word 'update' [review phlix-console-admin-004
@@ -431,7 +459,7 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
             null,
             'update',
             codepointBudget: 6,
-        ));
+        ))->withPendingHint(null);
     }
 
     private function idle(): self
@@ -547,13 +575,20 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
             }
         } elseif ($this->error === null) {
             // First fetch outstanding: shimmer skeleton like the sibling admin
-            // surfaces [review phlix-console-admin-052].
-            $out .= '  ' . Lang::t('admin.plugin_update.loading') . "\n\n" . Skeleton::bars(
-                $this->cols - 4,
-                Chrome::skeletonHeight($this->rows),
-                $this->shimmerPhase(),
-                $this->theme()
-            ) . "\n\n";
+            // surfaces [review phlix-console-admin-052]. While the confirm
+            // gate is armed the modal owns the frame [S-cadmin-017 posture]:
+            // the caption stays, the bars yield — otherwise a 24-row terminal
+            // buries the armed question (and its inline mismatch hint
+            // [review console-admin-028]) below the fold.
+            $out .= '  ' . Lang::t('admin.plugin_update.loading') . "\n\n";
+            if ($this->pending === null) {
+                $out .= Skeleton::bars(
+                    $this->cols - 4,
+                    Chrome::skeletonHeight($this->rows),
+                    $this->shimmerPhase(),
+                    $this->theme()
+                ) . "\n\n";
+            }
         }
 
         // Render honesty [review phlix-console-admin-027]: until the snapshot
@@ -590,6 +625,13 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
             // The live typed echo rides the end of this composed line, so the
             // whole line is clamped at build time [review console-admin-026].
             $out .= Chrome::clampLine("  {$instruction}: " . $this->pending->typed, $this->cols) . "\n";
+            // The mistype refusal is an inline hint under the armed gate, not
+            // the error banner [review console-admin-028]: the gate owns this
+            // frame, so its line clamps the same way (locale prose is un-
+            // bounded) and stays dim so it reads as guidance, not a failure.
+            if ($this->pendingHint !== null) {
+                $out .= Chrome::clampLine('  ' . Style::new()->dim()->render($this->pendingHint), $this->cols) . "\n";
+            }
         }
 
         return $out;
