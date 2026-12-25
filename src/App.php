@@ -264,8 +264,8 @@ final class App implements Model
     /**
      * The App-shared facets cache. One store instance lives for the whole App
      * (copies forward it), so every LibraryScreen reads through the same
-     * library-keyed slots and {@see onServerSwitch()} can wipe them from a
-     * single place [phlix-console-api-042].
+     * library-keyed slots and {@see self::invalidateAllStores()} can wipe them
+     * from a single place [phlix-console-api-042].
      */
     private readonly FacetsStore $facets;
 
@@ -273,7 +273,8 @@ final class App implements Model
      * The App-shared paged stores and favorites cache. One instance of each
      * lives for the whole App (copies forward it), so re-opening a music /
      * books / audiobooks / photos / artists / favorites screen within the
-     * store TTL refetches nothing, and {@see onServerSwitch()} wipes every
+     * store TTL refetches nothing, and {@see self::invalidateAllStores()}
+     * wipes every
      * cache from a single place [phlix-console-api-006]. ArtistAlbumsStore
      * stays per-open: its slot is keyed to one artist, and one App field
      * cannot hold a map of them without copy-forwarding a cache that dies on
@@ -2130,12 +2131,15 @@ final class App implements Model
     private function goBrowse(AuthUser $user, ?Config $config = null): array
     {
         $config ??= $this->config;
-        // The favorites slot is user-scoped: every authenticated entry passes
-        // through here (boot restore, login), so its cache is dropped before
-        // the App-shared store is handed to BrowseScreen. Repeat opens inside
-        // one session still ride the TTL; one user's list never serves the
-        // next [phlix-console-api-006].
-        $this->favorites->invalidate();
+        // Authenticated re-entry is an actor boundary: every authenticated
+        // entry passes through here (boot restore, login, register), so the
+        // WHOLE App-held store family is swept before the App-shared caches
+        // are handed to BrowseScreen — a fresh login must never serve a row
+        // the previous actor had cached, not just the favorites list
+        // [review console-api-010]. Repeat opens inside one session still
+        // ride the TTL: this runs only on auth transitions, never on
+        // navigation [phlix-console-api-006].
+        $this->invalidateAllStores();
         $screen = new BrowseScreen(
             $user,
             $this->libraries,
@@ -2241,6 +2245,27 @@ final class App implements Model
         return [$app, null];
     }
 
+    /**
+     * Sweep every cache the App holds as a property: the library/media/facets
+     * stores plus the paged-store family and favorites. Three callers share
+     * this one belt — {@see onServerSwitch()} (a page fetched from the old
+     * server must never render on the new one [phlix-console-api-006]),
+     * {@see requestLogout()} and {@see goBrowse()} (an actor change must
+     * never serve the previous user's rows [review console-api-010]).
+     */
+    private function invalidateAllStores(): void
+    {
+        $this->libraries->invalidate();
+        $this->media->invalidate();
+        $this->facets->invalidate();
+        $this->music->invalidate();
+        $this->books->invalidate();
+        $this->audiobooks->invalidate();
+        $this->photos->invalidate();
+        $this->musicArtists->invalidate();
+        $this->favorites->invalidate();
+    }
+
     /** @return array{App, ?\Closure} */
     private function requestLogout(): array
     {
@@ -2262,6 +2287,12 @@ final class App implements Model
         // the session here. Drop the stored token so the next launch shows
         // login, then go there.
         $this->auth->logout();
+
+        // The bearer is not the only actor-scoped state: every App-held cache
+        // goes with it, so no row fetched for this user can render after the
+        // next one signs in [review console-api-010]. goBrowse() sweeps again
+        // on re-entry, so the belt survives even a reordered logout path.
+        $this->invalidateAllStores();
 
         // [review phlix-console-shell-038] Queue the revoke BEFORE the local
         // drop is allowed to stand: if this run dies (or the server is
@@ -2862,18 +2893,11 @@ final class App implements Model
             return [$this, Cmd::send($toast)];
         }
 
-        // Invalidate the stores App holds as properties so fresh data is fetched
-        $this->libraries->invalidate();
-        $this->media->invalidate();
-        $this->facets->invalidate();
-        // Every App-held paged store joins the sweep: a page fetched from the
-        // old server must never render on the new one [phlix-console-api-006].
-        $this->music->invalidate();
-        $this->books->invalidate();
-        $this->audiobooks->invalidate();
-        $this->photos->invalidate();
-        $this->musicArtists->invalidate();
-        $this->favorites->invalidate();
+        // Invalidate every store App holds as a property so fresh data is
+        // fetched: a page fetched from the old server must never render on
+        // the new one [phlix-console-api-006]. Same single sweep the logout
+        // and re-entry paths run [review console-api-010].
+        $this->invalidateAllStores();
 
         // Move the client and the auth store to the new server TOGETHER — the
         // (id, URL) pair is what the per-server token keying hangs off
