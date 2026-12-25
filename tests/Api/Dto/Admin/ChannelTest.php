@@ -73,4 +73,23 @@ final class ChannelTest extends TestCase
     {
         self::assertSame(13, Channel::fromArray(['number' => '13'])->number);
     }
+
+    public function testListFromArraySkipsNonArrayRows(): void
+    {
+        $rows = Channel::listFromArray([
+            ['id' => 'c-1', 'name' => 'WXYZ HD', 'number' => 7],
+            'garbage',
+            ['id' => 'c-2', 'name' => 'ABCD HD', 'number' => '13'],
+        ]);
+
+        self::assertCount(2, $rows);
+        self::assertContainsOnlyInstancesOf(Channel::class, $rows);
+        self::assertSame('c-1', $rows[0]->id);
+        self::assertSame(13, $rows[1]->number, 'numeric-string coercion holds through the list leg');
+    }
+
+    public function testListFromArrayToleratesScalarInput(): void
+    {
+        self::assertSame([], Channel::listFromArray('nope'));
+    }
 }

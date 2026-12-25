@@ -59,4 +59,23 @@ final class SeriesRuleTest extends TestCase
         self::assertSame(3, SeriesRule::fromArray(['max_recordings' => '3'])->maxRecordings);
         self::assertNull(SeriesRule::fromArray(['max_recordings' => ''])->maxRecordings);
     }
+
+    public function testListFromArraySkipsNonArrayRows(): void
+    {
+        $rows = SeriesRule::listFromArray([
+            ['rule_id' => 'sr-1', 'title' => 'The Show'],
+            'garbage',
+            ['rule_id' => 'sr-2', 'title' => 'The News'],
+        ]);
+
+        self::assertCount(2, $rows);
+        self::assertContainsOnlyInstancesOf(SeriesRule::class, $rows);
+        self::assertSame('sr-1', $rows[0]->ruleId);
+        self::assertSame('The News', $rows[1]->title);
+    }
+
+    public function testListFromArrayToleratesScalarInput(): void
+    {
+        self::assertSame([], SeriesRule::listFromArray('nope'));
+    }
 }

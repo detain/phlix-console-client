@@ -71,4 +71,23 @@ final class NowPlayingSessionTest extends TestCase
         self::assertSame('m-1', NowPlayingSession::fromArray(['media_item_id' => 'm-1'])->titleLabel());
         self::assertSame('Unknown', NowPlayingSession::fromArray([])->titleLabel());
     }
+
+    public function testListFromArraySkipsNonArrayRows(): void
+    {
+        $rows = NowPlayingSession::listFromArray([
+            ['stream_id' => 'st-1', 'user_id' => 'u-1'],
+            'garbage',
+            ['stream_id' => 'st-2', 'user_id' => 'u-2'],
+        ]);
+
+        self::assertCount(2, $rows);
+        self::assertContainsOnlyInstancesOf(NowPlayingSession::class, $rows);
+        self::assertSame('st-1', $rows[0]->streamId);
+        self::assertSame('u-2', $rows[1]->userId);
+    }
+
+    public function testListFromArrayToleratesScalarInput(): void
+    {
+        self::assertSame([], NowPlayingSession::listFromArray('nope'));
+    }
 }

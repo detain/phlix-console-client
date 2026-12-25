@@ -90,4 +90,23 @@ final class GuideProgramTest extends TestCase
         self::assertSame(1750000000, $p->startTime);
         self::assertSame(1750003600, $p->endTime);
     }
+
+    public function testListFromArraySkipsNonArrayRows(): void
+    {
+        $rows = GuideProgram::listFromArray([
+            ['id' => 'p-1', 'title' => 'The Show'],
+            'garbage',
+            ['id' => 'p-2', 'title' => 'The Movie'],
+        ]);
+
+        self::assertCount(2, $rows);
+        self::assertContainsOnlyInstancesOf(GuideProgram::class, $rows);
+        self::assertSame('p-1', $rows[0]->id);
+        self::assertSame('The Movie', $rows[1]->title);
+    }
+
+    public function testListFromArrayToleratesScalarInput(): void
+    {
+        self::assertSame([], GuideProgram::listFromArray('nope'));
+    }
 }

@@ -43,4 +43,23 @@ final class TopUserTest extends TestCase
         self::assertSame('u-1', TopUser::fromArray(['user_id' => 'u-1'])->label());
         self::assertSame('Unknown', TopUser::fromArray([])->label());
     }
+
+    public function testListFromArraySkipsNonArrayRows(): void
+    {
+        $rows = TopUser::listFromArray([
+            ['user_id' => 'u-1', 'username' => 'joe'],
+            'garbage',
+            ['user_id' => 'u-2', 'username' => 'ann'],
+        ]);
+
+        self::assertCount(2, $rows);
+        self::assertContainsOnlyInstancesOf(TopUser::class, $rows);
+        self::assertSame('u-1', $rows[0]->userId);
+        self::assertSame('ann', $rows[1]->username);
+    }
+
+    public function testListFromArrayToleratesScalarInput(): void
+    {
+        self::assertSame([], TopUser::listFromArray('nope'));
+    }
 }

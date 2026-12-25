@@ -65,4 +65,23 @@ final class TunerTest extends TestCase
         self::assertNull(Tuner::fromArray(['port' => ''])->port);
         self::assertNull(Tuner::fromArray(['port' => 'nope'])->port);
     }
+
+    public function testListFromArraySkipsNonArrayRows(): void
+    {
+        $rows = Tuner::listFromArray([
+            ['id' => 't-1', 'name' => 'Living Room'],
+            'garbage',
+            ['id' => 't-2', 'name' => 'Bedroom'],
+        ]);
+
+        self::assertCount(2, $rows);
+        self::assertContainsOnlyInstancesOf(Tuner::class, $rows);
+        self::assertSame('t-1', $rows[0]->id);
+        self::assertSame('Bedroom', $rows[1]->name);
+    }
+
+    public function testListFromArrayToleratesScalarInput(): void
+    {
+        self::assertSame([], Tuner::listFromArray('nope'));
+    }
 }

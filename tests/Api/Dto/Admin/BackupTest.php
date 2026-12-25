@@ -69,4 +69,24 @@ final class BackupTest extends TestCase
         self::assertFalse(Backup::fromArray(['is_s3' => '0'])->isS3);
         self::assertTrue(Backup::fromArray(['is_s3' => true])->isS3);
     }
+
+    public function testListFromArraySkipsNonArrayRows(): void
+    {
+        $rows = Backup::listFromArray([
+            ['id' => 'b-1', 'size_bytes' => 1024],
+            'garbage',
+            ['backup_id' => 'b-2', 'size_bytes' => 2048],
+        ]);
+
+        self::assertCount(2, $rows);
+        self::assertContainsOnlyInstancesOf(Backup::class, $rows);
+        self::assertSame('b-1', $rows[0]->id);
+        self::assertSame('b-2', $rows[1]->id, 'the thin backup_id spelling maps through the list too');
+        self::assertSame(2048, $rows[1]->sizeBytes);
+    }
+
+    public function testListFromArrayToleratesScalarInput(): void
+    {
+        self::assertSame([], Backup::listFromArray('nope'));
+    }
 }

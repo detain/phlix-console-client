@@ -53,4 +53,24 @@ final class PluginCatalogTest extends TestCase
         self::assertCount(1, $catalog->plugins);
         self::assertSame('trakt', $catalog->plugins[0]->name);
     }
+
+    public function testListFromArraySkipsNonArrayRows(): void
+    {
+        $rows = PluginCatalog::listFromArray([
+            ['source' => 'a', 'name' => 'A', 'plugins' => [['name' => 'trakt']]],
+            'garbage',
+            ['source' => 'b', 'name' => 'B'],
+        ]);
+
+        self::assertCount(2, $rows);
+        self::assertContainsOnlyInstancesOf(PluginCatalog::class, $rows);
+        self::assertSame('a', $rows[0]->source);
+        self::assertCount(1, $rows[0]->plugins, 'the nested plugins leg maps through the list too');
+        self::assertSame('B', $rows[1]->name);
+    }
+
+    public function testListFromArrayToleratesScalarInput(): void
+    {
+        self::assertSame([], PluginCatalog::listFromArray('nope'));
+    }
 }

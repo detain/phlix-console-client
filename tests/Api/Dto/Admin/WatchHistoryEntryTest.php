@@ -144,4 +144,23 @@ final class WatchHistoryEntryTest extends TestCase
         self::assertSame('', $entry->username);
         self::assertSame(0.0, $entry->progressPercent);
     }
+
+    public function testListFromArraySkipsNonArrayRows(): void
+    {
+        $rows = WatchHistoryEntry::listFromArray([
+            ['id' => 'wh-1', 'media_name' => 'Heat'],
+            'garbage',
+            ['id' => 'wh-2', 'media_name' => 'Alien'],
+        ]);
+
+        self::assertCount(2, $rows);
+        self::assertContainsOnlyInstancesOf(WatchHistoryEntry::class, $rows);
+        self::assertSame('wh-1', $rows[0]->id);
+        self::assertSame('Alien', $rows[1]->mediaName);
+    }
+
+    public function testListFromArrayToleratesScalarInput(): void
+    {
+        self::assertSame([], WatchHistoryEntry::listFromArray('nope'));
+    }
 }

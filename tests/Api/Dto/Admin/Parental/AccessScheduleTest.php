@@ -97,4 +97,23 @@ final class AccessScheduleTest extends TestCase
             AccessSchedule::VALID_DAYS
         );
     }
+
+    public function testListFromArraySkipsNonArrayRows(): void
+    {
+        $rows = AccessSchedule::listFromArray([
+            ['id' => 1, 'name' => 'Weekend Nights'],
+            'garbage',
+            ['id' => 2, 'name' => 'After School'],
+        ]);
+
+        self::assertCount(2, $rows);
+        self::assertContainsOnlyInstancesOf(AccessSchedule::class, $rows);
+        self::assertSame(1, $rows[0]->id);
+        self::assertSame('After School', $rows[1]->name);
+    }
+
+    public function testListFromArrayToleratesScalarInput(): void
+    {
+        self::assertSame([], AccessSchedule::listFromArray('nope'));
+    }
 }

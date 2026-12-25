@@ -92,4 +92,23 @@ final class ProfileTest extends TestCase
         self::assertSame(['G', 'PG', 'PG-13', 'R', 'NC-17', 'X', 'UNRATED'], Profile::RATINGS);
         self::assertSame(3, Profile::DEFAULT_RATING_INDEX);
     }
+
+    public function testListFromArraySkipsNonArrayRows(): void
+    {
+        $rows = Profile::listFromArray([
+            ['id' => 7, 'name' => 'Kids'],
+            'garbage',
+            ['id' => 8, 'name' => 'Adults'],
+        ]);
+
+        self::assertCount(2, $rows);
+        self::assertContainsOnlyInstancesOf(Profile::class, $rows);
+        self::assertSame('7', $rows[0]->id);
+        self::assertSame('Adults', $rows[1]->name);
+    }
+
+    public function testListFromArrayToleratesScalarInput(): void
+    {
+        self::assertSame([], Profile::listFromArray('nope'));
+    }
 }

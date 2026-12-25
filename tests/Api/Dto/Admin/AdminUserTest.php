@@ -82,4 +82,23 @@ final class AdminUserTest extends TestCase
         self::assertSame('Admin', AdminUser::fromArray(['is_admin' => 1])->roleLabel());
         self::assertSame('User', AdminUser::fromArray(['is_admin' => 0])->roleLabel());
     }
+
+    public function testListFromArraySkipsNonArrayRows(): void
+    {
+        $rows = AdminUser::listFromArray([
+            ['id' => 'u-1', 'username' => 'bob'],
+            'garbage',
+            ['id' => 'u-2', 'username' => 'ann'],
+        ]);
+
+        self::assertCount(2, $rows);
+        self::assertContainsOnlyInstancesOf(AdminUser::class, $rows);
+        self::assertSame('u-1', $rows[0]->id);
+        self::assertSame('ann', $rows[1]->username);
+    }
+
+    public function testListFromArrayToleratesScalarInput(): void
+    {
+        self::assertSame([], AdminUser::listFromArray('nope'));
+    }
 }

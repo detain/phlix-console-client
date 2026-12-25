@@ -56,4 +56,23 @@ final class ActivityEntryTest extends TestCase
         self::assertSame('u-1', ActivityEntry::fromArray(['user_id' => 'u-1'])->actorLabel());
         self::assertSame('System', ActivityEntry::fromArray([])->actorLabel());
     }
+
+    public function testListFromArraySkipsNonArrayRows(): void
+    {
+        $rows = ActivityEntry::listFromArray([
+            ['id' => 'a-1', 'event_type' => 'playback_completed'],
+            'garbage',
+            ['id' => 'a-2', 'event_type' => 'login'],
+        ]);
+
+        self::assertCount(2, $rows);
+        self::assertContainsOnlyInstancesOf(ActivityEntry::class, $rows);
+        self::assertSame('a-1', $rows[0]->id);
+        self::assertSame('login', $rows[1]->eventType);
+    }
+
+    public function testListFromArrayToleratesScalarInput(): void
+    {
+        self::assertSame([], ActivityEntry::listFromArray('nope'));
+    }
 }

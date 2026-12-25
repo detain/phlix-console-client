@@ -62,6 +62,27 @@ final readonly class CatalogPlugin
         );
     }
 
+    /**
+     * Decode a catalog's `plugins` list, dropping non-array rows.
+     *
+     * @return list<self>
+     */
+    public static function listFromArray(mixed $value): array
+    {
+        if (!is_array($value)) {
+            return [];
+        }
+
+        $out = [];
+        foreach ($value as $row) {
+            if (is_array($row)) {
+                $out[] = self::fromArray($row);
+            }
+        }
+
+        return $out;
+    }
+
     /** The title to show in a list — the entry's `title`, falling back to `name`. */
     public function displayTitle(): string
     {

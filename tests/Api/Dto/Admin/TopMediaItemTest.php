@@ -43,4 +43,23 @@ final class TopMediaItemTest extends TestCase
         self::assertSame('m-1', TopMediaItem::fromArray(['media_item_id' => 'm-1'])->label());
         self::assertSame('Unknown', TopMediaItem::fromArray([])->label());
     }
+
+    public function testListFromArraySkipsNonArrayRows(): void
+    {
+        $rows = TopMediaItem::listFromArray([
+            ['media_item_id' => 'm-1', 'title' => 'Heat'],
+            'garbage',
+            ['media_item_id' => 'm-2', 'title' => 'Alien'],
+        ]);
+
+        self::assertCount(2, $rows);
+        self::assertContainsOnlyInstancesOf(TopMediaItem::class, $rows);
+        self::assertSame('m-1', $rows[0]->mediaItemId);
+        self::assertSame('Alien', $rows[1]->title);
+    }
+
+    public function testListFromArrayToleratesScalarInput(): void
+    {
+        self::assertSame([], TopMediaItem::listFromArray('nope'));
+    }
 }

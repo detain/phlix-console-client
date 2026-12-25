@@ -91,4 +91,24 @@ final class ScanJobTest extends TestCase
         self::assertSame('admin.libraries.state_unknown', ScanJob::fromArray([])->stateLabel());
         self::assertSame('admin.libraries.state_unknown', ScanJob::fromArray(['status' => 'zombie'])->stateLabel());
     }
+
+    public function testListFromArraySkipsNonArrayRows(): void
+    {
+        $rows = ScanJob::listFromArray([
+            ['id' => 'job-1', 'status' => 'running'],
+            'garbage',
+            ['id' => 'job-2', 'status' => 'completed'],
+        ]);
+
+        self::assertCount(2, $rows);
+        self::assertContainsOnlyInstancesOf(ScanJob::class, $rows);
+        self::assertSame('job-1', $rows[0]->id);
+        self::assertTrue($rows[0]->isActive());
+        self::assertFalse($rows[1]->isActive());
+    }
+
+    public function testListFromArrayToleratesScalarInput(): void
+    {
+        self::assertSame([], ScanJob::listFromArray('nope'));
+    }
 }

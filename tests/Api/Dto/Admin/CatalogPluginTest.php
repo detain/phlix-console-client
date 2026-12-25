@@ -89,4 +89,23 @@ final class CatalogPluginTest extends TestCase
 
         self::assertSame('trakt', $plugin->displayTitle());
     }
+
+    public function testListFromArraySkipsNonArrayRows(): void
+    {
+        $rows = CatalogPlugin::listFromArray([
+            ['name' => 'trakt', 'title' => 'Trakt'],
+            'garbage',
+            ['name' => 'lastfm', 'installed' => true],
+        ]);
+
+        self::assertCount(2, $rows);
+        self::assertContainsOnlyInstancesOf(CatalogPlugin::class, $rows);
+        self::assertSame('trakt', $rows[0]->name);
+        self::assertTrue($rows[1]->installed);
+    }
+
+    public function testListFromArrayToleratesScalarInput(): void
+    {
+        self::assertSame([], CatalogPlugin::listFromArray('nope'));
+    }
 }

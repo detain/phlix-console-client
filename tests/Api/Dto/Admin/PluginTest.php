@@ -64,4 +64,23 @@ final class PluginTest extends TestCase
         self::assertSame('', $plugin->version);
         self::assertNull($plugin->installedAt);
     }
+
+    public function testListFromArraySkipsNonArrayRows(): void
+    {
+        $rows = Plugin::listFromArray([
+            ['name' => 'trakt', 'enabled' => true],
+            'garbage',
+            ['name' => 'lastfm', 'enabled' => false],
+        ]);
+
+        self::assertCount(2, $rows);
+        self::assertContainsOnlyInstancesOf(Plugin::class, $rows);
+        self::assertSame('trakt', $rows[0]->name);
+        self::assertFalse($rows[1]->enabled);
+    }
+
+    public function testListFromArrayToleratesScalarInput(): void
+    {
+        self::assertSame([], Plugin::listFromArray('nope'));
+    }
 }

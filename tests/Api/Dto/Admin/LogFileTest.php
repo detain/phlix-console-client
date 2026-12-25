@@ -37,4 +37,23 @@ final class LogFileTest extends TestCase
         self::assertSame(0, $file->size);
         self::assertSame('', $file->modifiedAt);
     }
+
+    public function testListFromArraySkipsNonArrayRows(): void
+    {
+        $rows = LogFile::listFromArray([
+            ['name' => 'app.log', 'size' => 4096],
+            'garbage',
+            ['name' => 'server.log', 'size' => 8192],
+        ]);
+
+        self::assertCount(2, $rows);
+        self::assertContainsOnlyInstancesOf(LogFile::class, $rows);
+        self::assertSame('app.log', $rows[0]->name);
+        self::assertSame(8192, $rows[1]->size);
+    }
+
+    public function testListFromArrayToleratesScalarInput(): void
+    {
+        self::assertSame([], LogFile::listFromArray('nope'));
+    }
 }

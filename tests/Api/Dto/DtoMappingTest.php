@@ -96,6 +96,26 @@ final class DtoMappingTest extends TestCase
         self::assertSame(0, $lib->itemCount);
     }
 
+    public function testLibraryListFromArraySkipsNonArrayRows(): void
+    {
+        $rows = Library::listFromArray([
+            ['id' => 'lib-1', 'name' => 'Movies', 'item_count' => 512],
+            'garbage',
+            ['id' => 'lib-2', 'name' => 'TV'],
+        ]);
+
+        self::assertCount(2, $rows);
+        self::assertContainsOnlyInstancesOf(Library::class, $rows);
+        self::assertSame('lib-1', $rows[0]->id);
+        self::assertSame(512, $rows[0]->itemCount);
+        self::assertSame('TV', $rows[1]->name);
+    }
+
+    public function testLibraryListFromArrayToleratesScalarInput(): void
+    {
+        self::assertSame([], Library::listFromArray('nope'));
+    }
+
     public function testMediaPageMapsItemsAndPaging(): void
     {
         $page = MediaPage::fromArray([

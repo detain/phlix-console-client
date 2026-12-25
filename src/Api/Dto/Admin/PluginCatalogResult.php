@@ -41,20 +41,10 @@ final readonly class PluginCatalogResult
      */
     public static function fromArray(array $data): self
     {
-        $rows = $data['catalogs'] ?? null;
-        $catalogs = [];
-        if (is_array($rows)) {
-            foreach ($rows as $row) {
-                if (is_array($row)) {
-                    $catalogs[] = PluginCatalog::fromArray($row);
-                }
-            }
-        }
-
         return new self(
             defaultSource: Coerce::str($data['default_source'] ?? ''),
             sources: Coerce::stringList($data['sources'] ?? null),
-            catalogs: $catalogs,
+            catalogs: PluginCatalog::listFromArray($data['catalogs'] ?? null),
             errors: Coerce::stringList($data['errors'] ?? null),
         );
     }

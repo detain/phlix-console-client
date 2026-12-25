@@ -68,4 +68,23 @@ final class ProfileTagTest extends TestCase
         self::assertSame('blocked', ProfileTag::TYPE_BLOCKED);
         self::assertSame('allowed', ProfileTag::TYPE_ALLOWED);
     }
+
+    public function testListFromArraySkipsNonArrayRows(): void
+    {
+        $rows = ProfileTag::listFromArray([
+            ['id' => 1, 'tag' => 'violence'],
+            'garbage',
+            ['id' => 2, 'tag' => 'profanity', 'tag_type' => 'allowed'],
+        ]);
+
+        self::assertCount(2, $rows);
+        self::assertContainsOnlyInstancesOf(ProfileTag::class, $rows);
+        self::assertSame(1, $rows[0]->id);
+        self::assertSame('allowed', $rows[1]->tagType);
+    }
+
+    public function testListFromArrayToleratesScalarInput(): void
+    {
+        self::assertSame([], ProfileTag::listFromArray('nope'));
+    }
 }

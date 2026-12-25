@@ -54,4 +54,23 @@ final class PortForwardCandidateTest extends TestCase
         self::assertSame('', $candidate->externalIp);
         self::assertSame(0, $candidate->port);
     }
+
+    public function testListFromArraySkipsNonArrayRows(): void
+    {
+        $rows = PortForwardCandidate::listFromArray([
+            ['hostname' => 'http://10.0.0.5:8096', 'port' => 8096],
+            'garbage',
+            ['hostname' => 'http://192.168.1.100:32400', 'externalIp' => '203.0.113.7', 'port' => 32400],
+        ]);
+
+        self::assertCount(2, $rows);
+        self::assertContainsOnlyInstancesOf(PortForwardCandidate::class, $rows);
+        self::assertSame(8096, $rows[0]->port);
+        self::assertSame('203.0.113.7', $rows[1]->externalIp);
+    }
+
+    public function testListFromArrayToleratesScalarInput(): void
+    {
+        self::assertSame([], PortForwardCandidate::listFromArray('nope'));
+    }
 }

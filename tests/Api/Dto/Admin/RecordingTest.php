@@ -64,4 +64,23 @@ final class RecordingTest extends TestCase
     {
         self::assertSame('Unknown', Recording::fromArray([])->statusLabel());
     }
+
+    public function testListFromArraySkipsNonArrayRows(): void
+    {
+        $rows = Recording::listFromArray([
+            ['recording_id' => 'rec-1', 'title' => 'The Show'],
+            'garbage',
+            ['recording_id' => 'rec-2', 'title' => 'The Match'],
+        ]);
+
+        self::assertCount(2, $rows);
+        self::assertContainsOnlyInstancesOf(Recording::class, $rows);
+        self::assertSame('rec-1', $rows[0]->recordingId);
+        self::assertSame('The Match', $rows[1]->title);
+    }
+
+    public function testListFromArrayToleratesScalarInput(): void
+    {
+        self::assertSame([], Recording::listFromArray('nope'));
+    }
 }

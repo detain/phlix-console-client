@@ -36,20 +36,31 @@ final readonly class PluginCatalog
      */
     public static function fromArray(array $data): self
     {
-        $rows = $data['plugins'] ?? null;
-        $plugins = [];
-        if (is_array($rows)) {
-            foreach ($rows as $row) {
-                if (is_array($row)) {
-                    $plugins[] = CatalogPlugin::fromArray($row);
-                }
-            }
-        }
-
         return new self(
             source: Coerce::str($data['source'] ?? ''),
             name: Coerce::str($data['name'] ?? ''),
-            plugins: $plugins,
+            plugins: CatalogPlugin::listFromArray($data['plugins'] ?? null),
         );
+    }
+
+    /**
+     * Decode the catalog response's `catalogs` list, dropping non-array rows.
+     *
+     * @return list<self>
+     */
+    public static function listFromArray(mixed $value): array
+    {
+        if (!is_array($value)) {
+            return [];
+        }
+
+        $out = [];
+        foreach ($value as $row) {
+            if (is_array($row)) {
+                $out[] = self::fromArray($row);
+            }
+        }
+
+        return $out;
     }
 }
