@@ -312,14 +312,11 @@ final class MediaItemTest extends TestCase
         // Drill-down list rows carry `user_data` = {watched, position_ticks,
         // duration_ticks, progress_percent} — favorite/rating/like_level are NOT
         // in that block, so they stay on their defaults even on a watched row.
-        // The ticks are flattened to top level by ApiClient's hoist before the
-        // DTO parses the row, which is what fills the resume fields.
+        // The ticks are read from the nested block in MediaItem's single parse
+        // pass (S-api-033: no ApiClient pre-pass flattens them any more).
         $item = MediaItem::fromArray([
             'id' => 'x',
             'name' => 'List',
-            'watched' => true,
-            'position_ticks' => 90,
-            'duration_ticks' => 300,
             'user_data' => [
                 'watched' => true, 'position_ticks' => 90, 'duration_ticks' => 300, 'progress_percent' => 30,
             ],
@@ -331,6 +328,31 @@ final class MediaItemTest extends TestCase
         self::assertNull($item->userRating);
         self::assertSame(90, $item->resumePositionTicks);
         self::assertSame(300, $item->resumeDurationTicks);
+    }
+
+    public function testFromArrayFallsBackToFlatTicksWithoutAUserDataBlock(): void
+    {
+        // Pre-nesting payloads (and rows the shaper emits with flat resume
+        // keys) still reach the DTO: the nested block wins when present, the
+        // flat keys are the fallback — never the other way around.
+        $item = MediaItem::fromArray([
+            'id' => 'x',
+            'name' => 'Flat',
+            'position_ticks' => 90,
+            'duration_ticks' => 300,
+        ]);
+
+        self::assertSame(90, $item->resumePositionTicks);
+        self::assertSame(300, $item->resumeDurationTicks);
+
+        $item = MediaItem::fromArray([
+            'id' => 'x',
+            'name' => 'Both',
+            'position_ticks' => 999,
+            'user_data' => ['position_ticks' => 90],
+        ]);
+
+        self::assertSame(90, $item->resumePositionTicks, 'the nested block outranks a stale flat key');
     }
 
     public function testFromArrayIgnoresPhantomTopLevelStateKeys(): void

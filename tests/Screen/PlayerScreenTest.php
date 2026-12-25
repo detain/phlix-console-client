@@ -2692,7 +2692,7 @@ final class PlayerScreenTest extends TestCase
             // The per-user block below is the exact wire shape from the server's
             // attachChildUserData; the signed stream key is included so the
             // screen opens playable (detail envelopes carry stream_url in
-            // production — a list row extended here proves the same hoist
+            // production — a list row extended here proves the same nested
             // grammar at the browse parse site).
             'stream_url' => self::STREAM,
             'user_data' => [
@@ -2744,7 +2744,7 @@ final class PlayerScreenTest extends TestCase
     public function testParsedRowWithoutAUserDataBlockCarriesNothing(): void
     {
         // Unauthenticated (and older-server) list rows legitimately ship with
-        // no per-user block at all — the hoist must pass them through untouched.
+        // no per-user block at all — they parse straight through to defaults.
         $item = $this->parsedListItem(['id' => 'm1', 'name' => 'The Matrix', 'type' => 'movie']);
 
         self::assertFalse($item->watched);

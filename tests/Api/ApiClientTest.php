@@ -553,6 +553,45 @@ final class ApiClientTest extends TestCase
         self::assertStringContainsString('offset=0', $url);
     }
 
+    public function testShapedMediaPageIsScannedOnceAtParse(): void
+    {
+        // [phlix-console-api-037 / S-api-033] The three-pass walk is gone:
+        // hoistUserData used to sweep the envelope, then every row, before
+        // MediaItem's own parse pass touched them. The count pin is two-sided
+        // — the pre-passes no longer exist (each shaped row is walked exactly
+        // once, at parse) and the wire shape still resolves through the real
+        // media() route, so the pin cannot go vacuous.
+        self::assertFalse(
+            (new \ReflectionClass(ApiClient::class))->hasMethod('hoistUserData'),
+            'the envelope pre-walk was deleted; rows are scanned once, at parse',
+        );
+        self::assertFalse(
+            (new \ReflectionClass(ApiClient::class))->hasMethod('hoistRowUserData'),
+            'the per-row flattening pre-walk was deleted; MediaItem reads the nested block',
+        );
+
+        $t = (new FakeTransport())->json(200, [
+            'items' => [[
+                'id' => 'a',
+                'name' => 'A',
+                'type' => 'movie',
+                'user_data' => ['watched' => true, 'position_ticks' => 90, 'duration_ticks' => 300, 'progress_percent' => 30],
+            ]],
+            'total' => 1,
+            'limit' => 50,
+            'offset' => 0,
+        ]);
+        $client = new ApiClient(self::BASE, $t);
+        $client->setToken(new TokenBundle('t', 'r'));
+
+        $page = $this->await($client->media(MediaQuery::forLibrary('lib-7')));
+
+        $item = $page->items[0];
+        self::assertTrue($item->watched);
+        self::assertSame(90, $item->resumePositionTicks, 'nested ticks reach the DTO without a flattening pre-pass');
+        self::assertSame(300, $item->resumeDurationTicks);
+    }
+
     public function testLetterIndexHitsEndpointWithFiltersAndMaps(): void
     {
         $t = (new FakeTransport())->json(200, [

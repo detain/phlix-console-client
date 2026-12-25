@@ -19,13 +19,13 @@ namespace Phlix\Console\Api\Dto;
  * Resume positions: the server emits a per-user `user_data` block on list
  * rows (watched + position/duration ticks + progress) and on the detail
  * envelope (favorite/rating/like_level/watched, no ticks); the shaped row
- * itself carries NO top-level state keys. The flags are parsed from that
- * nested block only — the `user_data` map is the single source of truth —
- * while the tick fields (`position_ticks` / `duration_ticks`, scale
- * 10_000_000 per second) arrive flattened onto the shaped row by ApiClient's
- * parse sites, which is what fills {@see self::$resumePositionTicks} /
- * {@see self::$resumeDurationTicks} below; a row the server sent without a
- * per-user block leaves the state fields on their defaults.
+ * itself carries NO top-level state keys. Every per-user field — flags and
+ * tick fields (`position_ticks` / `duration_ticks`, scale 10_000_000 per
+ * second) alike — is read from that nested block in the single pass this
+ * DTO makes, which is what fills {@see self::$resumePositionTicks} /
+ * {@see self::$resumeDurationTicks} below; a flat top-level tick key is
+ * consulted only as a fallback for pre-nesting payloads. A row the server
+ * sent without a per-user block leaves the state fields on their defaults.
  */
 final readonly class MediaItem
 {
@@ -70,8 +70,9 @@ final readonly class MediaItem
     /**
      * Build from a shaped media item (the `items[]` / `item` server shape).
      *
-     * Per-user state comes only from the nested `user_data` block the server
-     * attaches; the shaped row has no top-level state keys to read.
+     * Per-user state comes from the nested `user_data` block the server
+     * attaches; the shaped row has no top-level state keys, and flat tick
+     * keys are read only as a pre-nesting-payload fallback.
      *
      * @param array<array-key,mixed> $data
      */
@@ -106,9 +107,10 @@ final readonly class MediaItem
             watched: Coerce::bool($userData['watched'] ?? false),
             likeLevel: self::coerceLikeLevel($userData['like_level'] ?? null),
             userRating: Coerce::nint($userData['rating'] ?? null),
-            // Ticks are flattened onto the row by ApiClient's hoist before parsing.
-            resumePositionTicks: Coerce::nint($data['position_ticks'] ?? null),
-            resumeDurationTicks: Coerce::nint($data['duration_ticks'] ?? null),
+            // The server nests the ticks in `user_data`; the flat top-level
+            // key is a fallback for pre-nesting payloads only.
+            resumePositionTicks: Coerce::nint($userData['position_ticks'] ?? ($data['position_ticks'] ?? null)),
+            resumeDurationTicks: Coerce::nint($userData['duration_ticks'] ?? ($data['duration_ticks'] ?? null)),
         );
     }
 
