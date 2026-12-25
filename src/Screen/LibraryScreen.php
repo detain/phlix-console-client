@@ -144,9 +144,10 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
         if ($msg instanceof GridPosterLoadedMsg) {
             // A poster tagged to a superseded query must never paint onto the
             // new query's cards — wrong art, and its digest would poison the
-            // keep-set released below. Untagged producers (null generation)
-            // are always treated as current; the law lives in the planner
-            // [phlix-console-screens-025].
+            // keep-set released below. The carrier's $generation is required
+            // and every producer stamps the dispatch-time sweep generation, so
+            // the tag is always live here [phlix-console-msg-008]; the law
+            // lives in the planner [phlix-console-screens-025].
             if (!$this->sweep->isCurrent($msg->generation)) {
                 return [$this, null];
             }
@@ -662,9 +663,9 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
                     static fn (PosterLoadResult $result): Msg => new GridPosterLoadedMsg(
                         $index,
                         $result->marker,
+                        $generation,
                         $result->imageId,
                         $result->digest,
-                        $generation,
                     ),
                     static fn (\Throwable $e): ?Msg => null, // a broken poster keeps its skeleton
                 ));

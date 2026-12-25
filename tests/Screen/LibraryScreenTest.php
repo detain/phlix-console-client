@@ -719,7 +719,7 @@ final class LibraryScreenTest extends TestCase
         $loaded = $this->loadedScreen(200);
         self::assertFalse($loaded->grid()->item(0)?->hasPoster());
 
-        [$next] = $loaded->update(new GridPosterLoadedMsg(0, "▀▀▀\n▄▄▄"));
+        [$next] = $loaded->update(new GridPosterLoadedMsg(0, "▀▀▀\n▄▄▄", 0));
 
         self::assertTrue($next->grid()->item(0)?->hasPoster());
     }
@@ -728,7 +728,7 @@ final class LibraryScreenTest extends TestCase
     {
         $loaded = $this->loadedScreen(200);
 
-        [$next] = $loaded->update(new GridPosterLoadedMsg(9999, 'X'));
+        [$next] = $loaded->update(new GridPosterLoadedMsg(9999, 'X', 0));
 
         self::assertSame($loaded->grid()->total(), $next->grid()->total());
     }
@@ -759,7 +759,7 @@ final class LibraryScreenTest extends TestCase
         [$screen] = $screen->update($range);
 
         $near = $this->await($loader->load("http://127.0.0.1:{$port}/poster.png", 14, 9));
-        [$screen] = $screen->update(new GridPosterLoadedMsg(0, $near->marker, $near->imageId, $near->digest));
+        [$screen] = $screen->update(new GridPosterLoadedMsg(0, $near->marker, 0, $near->imageId, $near->digest));
         self::assertArrayHasKey(
             $near->imageId,
             $loader->imageLayer(),
@@ -804,8 +804,8 @@ final class LibraryScreenTest extends TestCase
 
         $near = $this->await($loader->load("http://127.0.0.1:{$port}/poster.png", 14, 9));
         $far = $this->await($loader->load("http://127.0.0.1:{$port}/poster.png", 16, 10));
-        [$screen] = $screen->update(new GridPosterLoadedMsg(0, $near->marker, $near->imageId, $near->digest));
-        [$screen] = $screen->update(new GridPosterLoadedMsg(15, $far->marker, $far->imageId, $far->digest));
+        [$screen] = $screen->update(new GridPosterLoadedMsg(0, $near->marker, 0, $near->imageId, $near->digest));
+        [$screen] = $screen->update(new GridPosterLoadedMsg(15, $far->marker, 0, $far->imageId, $far->digest));
         self::assertArrayHasKey($near->imageId, $loader->imageLayer());
         self::assertArrayHasKey($far->imageId, $loader->imageLayer());
 
@@ -827,8 +827,9 @@ final class LibraryScreenTest extends TestCase
     /**
      * [phlix-console-screens-025] A poster resolution tagged to a generation
      * the screen has moved past must not land (its card belongs to a replaced
-     * query). Untagged producers stay trusted, mirroring the LibraryFailedMsg
-     * doctrine; current-generation tags land normally.
+     * query). The tag is a required int on the carrier [phlix-console-msg-008],
+     * so every producer stamps the dispatch-time generation and a current tag
+     * lands normally.
      */
     public function testPosterTaggedToSupersededGenerationIsRefused(): void
     {
@@ -848,17 +849,17 @@ final class LibraryScreenTest extends TestCase
             [$screen] = $screen->update($msg);
         }
 
-        [$screen] = $screen->update(new GridPosterLoadedMsg(0, 'x', 7, 'digest-stale', 0));
+        [$screen] = $screen->update(new GridPosterLoadedMsg(0, 'x', 0, 7, 'digest-stale'));
         self::assertFalse(
             $screen->grid()->item(0)?->hasPoster() ?? false,
             'a poster tagged to the superseded generation cannot land on the fresh grid',
         );
 
-        [$screen] = $screen->update(new GridPosterLoadedMsg(0, 'x', 7, 'digest-now', 1));
+        [$screen] = $screen->update(new GridPosterLoadedMsg(0, 'x', 1, 7, 'digest-now'));
         self::assertTrue($screen->grid()->item(0)?->hasPoster() ?? false, 'a current-generation tag lands');
 
-        [$screen] = $screen->update(new GridPosterLoadedMsg(1, 'x', 8, 'digest-any'));
-        self::assertTrue($screen->grid()->item(1)?->hasPoster() ?? false, 'untagged producers remain always-current');
+        [$screen] = $screen->update(new GridPosterLoadedMsg(1, 'x', 1, 8, 'digest-any'));
+        self::assertTrue($screen->grid()->item(1)?->hasPoster() ?? false, 'a tag matching the live generation lands');
     }
 
     public function testPosterCmdRendersAndProducesGridPosterLoaded(): void

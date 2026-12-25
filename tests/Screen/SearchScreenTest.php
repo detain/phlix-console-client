@@ -384,10 +384,10 @@ final class SearchScreenTest extends TestCase
         self::assertInstanceOf(\Closure::class, $posterCmd, 'visible cells with posters are scheduled');
 
         // A resolved poster attaches to its card; an unknown index is a no-op.
-        [$withPoster] = $loaded->update(new GridPosterLoadedMsg(0, "\e[7m \e[0m"));
+        [$withPoster] = $loaded->update(new GridPosterLoadedMsg(0, "\e[7m \e[0m", 1));
         self::assertTrue($withPoster->grid()->item(0)?->hasPoster());
 
-        [$same] = $loaded->update(new GridPosterLoadedMsg(9999, 'x'));
+        [$same] = $loaded->update(new GridPosterLoadedMsg(9999, 'x', 1));
         self::assertFalse($same->grid()->item(0)?->hasPoster() ?? false);
 
         // Moving within the loaded window still schedules loads for poster-less cells.
@@ -421,7 +421,7 @@ final class SearchScreenTest extends TestCase
         [$screen] = $screen->update($range);
 
         $near = $this->await($loader->load("http://127.0.0.1:{$port}/poster.png", 14, 9));
-        [$screen] = $screen->update(new GridPosterLoadedMsg(0, $near->marker, $near->imageId, $near->digest));
+        [$screen] = $screen->update(new GridPosterLoadedMsg(0, $near->marker, 1, $near->imageId, $near->digest));
         self::assertArrayHasKey(
             $near->imageId,
             $loader->imageLayer(),
@@ -470,8 +470,8 @@ final class SearchScreenTest extends TestCase
 
         $near = $this->await($loader->load("http://127.0.0.1:{$port}/poster.png", 14, 9));
         $far = $this->await($loader->load("http://127.0.0.1:{$port}/poster.png", 16, 10));
-        [$screen] = $screen->update(new GridPosterLoadedMsg(0, $near->marker, $near->imageId, $near->digest));
-        [$screen] = $screen->update(new GridPosterLoadedMsg(15, $far->marker, $far->imageId, $far->digest));
+        [$screen] = $screen->update(new GridPosterLoadedMsg(0, $near->marker, 1, $near->imageId, $near->digest));
+        [$screen] = $screen->update(new GridPosterLoadedMsg(15, $far->marker, 1, $far->imageId, $far->digest));
         self::assertArrayHasKey($near->imageId, $loader->imageLayer());
         self::assertArrayHasKey($far->imageId, $loader->imageLayer());
 
@@ -495,9 +495,9 @@ final class SearchScreenTest extends TestCase
     /**
      * [phlix-console-screens-025] A poster resolution tagged to a superseded
      * generation must not land on the fresh grid (its card is a new object from
-     * another query). Untagged producers (null generation) stay trusted —
-     * same doctrine as the LibraryFailedMsg guard — and correctly-tagged
-     * posters land on every generation.
+     * another query). The tag is a required int on the carrier
+     * [phlix-console-msg-008], so every producer stamps the dispatch-time
+     * generation and correctly-tagged posters land on every generation.
      */
     public function testPosterTaggedToSupersededGenerationIsRefused(): void
     {
@@ -512,13 +512,13 @@ final class SearchScreenTest extends TestCase
         self::assertInstanceOf(MediaRangeLoadedMsg::class, $range);
         [$screen] = $screen->update($range);
 
-        [$screen] = $screen->update(new GridPosterLoadedMsg(0, 'x', 7, 'digest-stale', 0));
+        [$screen] = $screen->update(new GridPosterLoadedMsg(0, 'x', 0, 7, 'digest-stale'));
         self::assertFalse(
             $screen->grid()->item(0)?->hasPoster() ?? false,
             'generation 0 is superseded by the landed search (generation 1)',
         );
 
-        [$screen] = $screen->update(new GridPosterLoadedMsg(0, 'x', 7, 'digest-cur', 1));
+        [$screen] = $screen->update(new GridPosterLoadedMsg(0, 'x', 1, 7, 'digest-cur'));
         self::assertTrue($screen->grid()->item(0)?->hasPoster() ?? false, 'a current-generation tag lands');
 
         [$screen] = $screen->update(new KeyMsg(KeyType::Char, 'b'));
@@ -527,13 +527,13 @@ final class SearchScreenTest extends TestCase
         self::assertInstanceOf(MediaRangeLoadedMsg::class, $second);
         [$screen] = $screen->update($second);
 
-        [$screen] = $screen->update(new GridPosterLoadedMsg(1, 'x', 8, 'digest-old', 1));
+        [$screen] = $screen->update(new GridPosterLoadedMsg(1, 'x', 1, 8, 'digest-old'));
         self::assertFalse($screen->grid()->item(1)?->hasPoster() ?? false, 'generation 1 is stale after the re-search');
 
-        [$screen] = $screen->update(new GridPosterLoadedMsg(2, 'x', 9, 'digest-any'));
-        self::assertTrue($screen->grid()->item(2)?->hasPoster() ?? false, 'untagged producers remain always-current');
+        [$screen] = $screen->update(new GridPosterLoadedMsg(2, 'x', 2, 9, 'digest-any'));
+        self::assertTrue($screen->grid()->item(2)?->hasPoster() ?? false, 'a tag matching the live generation lands');
 
-        [$screen] = $screen->update(new GridPosterLoadedMsg(1, 'x', 8, 'digest-now', 2));
+        [$screen] = $screen->update(new GridPosterLoadedMsg(1, 'x', 2, 8, 'digest-now'));
         self::assertTrue($screen->grid()->item(1)?->hasPoster() ?? false, 'the new generation lands');
     }
 

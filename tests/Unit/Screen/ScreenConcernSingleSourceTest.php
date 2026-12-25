@@ -416,7 +416,12 @@ final class ScreenConcernSingleSourceTest extends TestCase
         'isRetryKey:b35fb0a5e491' => 2,
         'items:149b6d301cf3' => 10,
         'listCommand:9ced0a14f67d' => 2,
-        'loadCover:a0841c9944b2' => 2,
+        // [S-msg-008]: hash rotated a0841c9944b2 → 1e8df8119a3e at count 2 —
+        // Photos/PhotoAlbum loadCover were the pinned pair, and the step's
+        // generation tagging edited both members identically. Measured red,
+        // re-pinned; the pair itself is unchanged in shape (the named
+        // concern-trait debt predates this landing).
+        'loadCover:1e8df8119a3e' => 2,
         'loadVisibleCovers:86a58098abd1' => 2,
         'name:35553c293466' => 3,
         'onPoster:5789d1b1b0b6' => 4,

@@ -513,10 +513,16 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
 
     private function loadCover(int $index, string $thumbnailUrl): \Closure
     {
+        // Tag the dispatch with the generation this screen holds at send time,
+        // so the consumer can refuse a cover that raced a superseded query
+        // [phlix-console-screens-025] [phlix-console-msg-008].
+        $generation = $this->sweep->generation();
+
         return Cmd::promise(fn () => $this->posters->load($thumbnailUrl, GridSweep::CARD_WIDTH, GridSweep::POSTER_HEIGHT)->then(
             static fn (PosterLoadResult $result): Msg => new GridPosterLoadedMsg(
                 $index,
                 $result->marker,
+                $generation,
                 $result->imageId,
                 $result->digest
             ),

@@ -289,7 +289,7 @@ final class BooksScreenTest extends TestCase
         $loaded = $this->loadedScreen(200);
         self::assertFalse($loaded->grid()->item(0)?->hasPoster());
 
-        [$next] = $loaded->update(new GridPosterLoadedMsg(0, "▀▀▀\n▄▄▄"));
+        [$next] = $loaded->update(new GridPosterLoadedMsg(0, "▀▀▀\n▄▄▄", 0));
 
         self::assertTrue($next->grid()->item(0)?->hasPoster());
     }
@@ -298,7 +298,7 @@ final class BooksScreenTest extends TestCase
     {
         $loaded = $this->loadedScreen(200);
 
-        [$next] = $loaded->update(new GridPosterLoadedMsg(9999, 'X'));
+        [$next] = $loaded->update(new GridPosterLoadedMsg(9999, 'X', 0));
 
         self::assertSame($loaded->grid()->total(), $next->grid()->total());
     }

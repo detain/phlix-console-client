@@ -497,7 +497,7 @@ final class PhotosScreenTest extends TestCase
         $loaded = $this->loadedScreen(30);
         self::assertFalse($loaded->grid()->item(0)?->hasPoster());
 
-        [$next] = $loaded->update(new GridPosterLoadedMsg(0, "▀▀▀\n▄▄▄"));
+        [$next] = $loaded->update(new GridPosterLoadedMsg(0, "▀▀▀\n▄▄▄", 0));
 
         self::assertTrue($next->grid()->item(0)?->hasPoster());
     }
@@ -506,7 +506,7 @@ final class PhotosScreenTest extends TestCase
     {
         $loaded = $this->loadedScreen(30);
 
-        [$next] = $loaded->update(new GridPosterLoadedMsg(9999, 'X'));
+        [$next] = $loaded->update(new GridPosterLoadedMsg(9999, 'X', 0));
 
         self::assertSame($loaded->grid()->total(), $next->grid()->total());
     }
@@ -732,8 +732,8 @@ final class PhotosScreenTest extends TestCase
         $screen = $this->screenWith((new FakeTransport())->pending());
         $withCovers = [0 => $this->albumDto('a0', 'https://srv/t.png'), 1 => $this->albumDto('a1', 'https://srv/t.png')];
         [$loaded] = $screen->update(new PhotoRangeLoadedMsg(new PhotoRange($withCovers, 5000), 0));
-        [$posted] = $loaded->update(new GridPosterLoadedMsg(0, '▀▀▀'));
-        [$posted] = $posted->update(new GridPosterLoadedMsg(1, '▄▄▄'));
+        [$posted] = $loaded->update(new GridPosterLoadedMsg(0, '▀▀▀', 0));
+        [$posted] = $posted->update(new GridPosterLoadedMsg(1, '▄▄▄', 0));
         self::assertTrue($posted->grid()->item(0)?->hasPoster());
 
         [, $coverCmd] = $posted->update(new PhotoRangeLoadedMsg(
@@ -820,9 +820,9 @@ final class PhotosScreenTest extends TestCase
         self::assertNotNull($near->imageId);
         self::assertNotNull($far->imageId);
 
-        [$screen] = $screen->update(new GridPosterLoadedMsg(0, $near->marker, $near->imageId, $near->digest));
+        [$screen] = $screen->update(new GridPosterLoadedMsg(0, $near->marker, 0, $near->imageId, $near->digest));
         self::assertArrayHasKey($near->imageId, $loader->imageLayer(), 'the cursor-cell placement is live');
-        [$screen] = $screen->update(new GridPosterLoadedMsg(20, $far->marker, $far->imageId, $far->digest));
+        [$screen] = $screen->update(new GridPosterLoadedMsg(20, $far->marker, 0, $far->imageId, $far->digest));
         self::assertArrayHasKey($far->imageId, $loader->imageLayer(), 'the tail-cell placement is live');
 
         [$end] = $screen->update(new KeyMsg(KeyType::End));

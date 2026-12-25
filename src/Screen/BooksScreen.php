@@ -314,6 +314,11 @@ final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
 
     private function loadCover(int $index, string $bookId): \Closure
     {
+        // Tag the dispatch with the generation this screen holds at send time,
+        // so the consumer can refuse a cover that raced a superseded query
+        // [phlix-console-screens-025] [phlix-console-msg-008].
+        $generation = $this->sweep->generation();
+
         return Cmd::promise(fn () => $this->books->book($bookId)->then(
             function (Book $book): PromiseInterface {
                 // [phlix-console-screens-016] Detail discovery is where the
@@ -331,7 +336,7 @@ final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
             },
         )->then(
             static fn (?PosterLoadResult $result): ?Msg => $result !== null
-                ? new GridPosterLoadedMsg($index, $result->marker, $result->imageId, $result->digest)
+                ? new GridPosterLoadedMsg($index, $result->marker, $generation, $result->imageId, $result->digest)
                 : null,
             static fn (\Throwable $e): ?Msg => null, // best-effort: a broken cover keeps its skeleton
         ));

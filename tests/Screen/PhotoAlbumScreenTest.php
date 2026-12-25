@@ -268,7 +268,7 @@ final class PhotoAlbumScreenTest extends TestCase
         $screen = $this->screen($this->album(12, null));
         self::assertFalse($screen->grid()->item(0)?->hasPoster());
 
-        [$next] = $screen->update(new GridPosterLoadedMsg(0, "▀▀▀\n▄▄▄"));
+        [$next] = $screen->update(new GridPosterLoadedMsg(0, "▀▀▀\n▄▄▄", 0));
 
         self::assertTrue($next->grid()->item(0)?->hasPoster());
     }
@@ -277,7 +277,7 @@ final class PhotoAlbumScreenTest extends TestCase
     {
         $screen = $this->screen($this->album(12, null));
 
-        [$next] = $screen->update(new GridPosterLoadedMsg(9999, 'X'));
+        [$next] = $screen->update(new GridPosterLoadedMsg(9999, 'X', 0));
 
         self::assertSame($screen->grid()->total(), $next->grid()->total());
     }

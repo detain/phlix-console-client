@@ -142,7 +142,7 @@ final class PosterCardCallSiteTest extends TestCase
         // Dispatch a poster-loaded message with imageId=3 and a marker block.
         // The marker is NOT what should be passed to withImage().
         $markerBlock = "\x1b[0;1;0m░░░\x1b[0m";
-        [$next] = $loaded->update(new GridPosterLoadedMsg(0, $markerBlock, 3, 'digest'));
+        [$next] = $loaded->update(new GridPosterLoadedMsg(0, $markerBlock, 0, 3, 'digest'));
 
         // The card at index 0 must carry the pixel bytes, not the marker.
         $card = $next->grid()->item(0);
@@ -172,7 +172,7 @@ final class PosterCardCallSiteTest extends TestCase
         [$loaded] = $screen->update($range);
 
         $markerBlock = '░░░';
-        [$next] = $loaded->update(new GridPosterLoadedMsg(0, $markerBlock, 99, 'digest'));
+        [$next] = $loaded->update(new GridPosterLoadedMsg(0, $markerBlock, 0, 99, 'digest'));
 
         $card = $next->grid()->item(0);
         self::assertNotNull($card);
@@ -220,7 +220,7 @@ final class PosterCardCallSiteTest extends TestCase
 
         // Now the grid has items — dispatch GridPosterLoadedMsg to trigger onPoster.
         $markerBlock = "\x1b[0;1;0m▓▓▓\x1b[0m";
-        [$next] = $loaded->update(new GridPosterLoadedMsg(0, $markerBlock, 7, 'digest'));
+        [$next] = $loaded->update(new GridPosterLoadedMsg(0, $markerBlock, 1, 7, 'digest'));
 
         $card = $next->grid()->item(0);
         self::assertNotNull($card);
@@ -253,7 +253,7 @@ final class PosterCardCallSiteTest extends TestCase
 
         // No images seeded — imageId 55 will not be found in the layer.
         $markerBlock = '▓▓▓';
-        [$next] = $loaded->update(new GridPosterLoadedMsg(0, $markerBlock, 55, 'digest'));
+        [$next] = $loaded->update(new GridPosterLoadedMsg(0, $markerBlock, 1, 55, 'digest'));
 
         $card = $next->grid()->item(0);
         self::assertNotNull($card);
@@ -386,7 +386,7 @@ final class PosterCardCallSiteTest extends TestCase
         self::seedImageLayer($loader, 11, $expectedBytes);
 
         [$loaded] = $this->loadedBooksScreen($loader);
-        [$next] = $loaded->update(new GridPosterLoadedMsg(0, "▀▀▀\n▄▄▄", 11, 'digest'));
+        [$next] = $loaded->update(new GridPosterLoadedMsg(0, "▀▀▀\n▄▄▄", 0, 11, 'digest'));
 
         $card = $next->grid()->item(0);
         self::assertNotNull($card);
@@ -399,7 +399,7 @@ final class PosterCardCallSiteTest extends TestCase
         $loader = new PosterLoader(Mosaic::sixel());
 
         [$loaded] = $this->loadedBooksScreen($loader);
-        [$next] = $loaded->update(new GridPosterLoadedMsg(0, '▀▀▀', 99, 'digest'));
+        [$next] = $loaded->update(new GridPosterLoadedMsg(0, '▀▀▀', 0, 99, 'digest'));
 
         $card = $next->grid()->item(0);
         self::assertNotNull($card);
@@ -412,7 +412,7 @@ final class PosterCardCallSiteTest extends TestCase
         $loader = new PosterLoader(Mosaic::halfBlock());
 
         [$loaded] = $this->loadedBooksScreen($loader);
-        [$next] = $loaded->update(new GridPosterLoadedMsg(0, "▀▀▀\n▄▄▄"));
+        [$next] = $loaded->update(new GridPosterLoadedMsg(0, "▀▀▀\n▄▄▄", 0));
 
         $card = $next->grid()->item(0);
         self::assertNotNull($card);
@@ -475,7 +475,7 @@ final class PosterCardCallSiteTest extends TestCase
         self::seedImageLayer($loader, 12, $expectedBytes);
 
         [$loaded] = $this->loadedPhotosScreen($loader);
-        [$next] = $loaded->update(new GridPosterLoadedMsg(0, "▀▀▀\n▄▄▄", 12, 'digest'));
+        [$next] = $loaded->update(new GridPosterLoadedMsg(0, "▀▀▀\n▄▄▄", 0, 12, 'digest'));
 
         $card = $next->grid()->item(0);
         self::assertNotNull($card);
@@ -488,7 +488,7 @@ final class PosterCardCallSiteTest extends TestCase
         $loader = new PosterLoader(Mosaic::sixel());
 
         [$loaded] = $this->loadedPhotosScreen($loader);
-        [$next] = $loaded->update(new GridPosterLoadedMsg(0, '▀▀▀', 98, 'digest'));
+        [$next] = $loaded->update(new GridPosterLoadedMsg(0, '▀▀▀', 0, 98, 'digest'));
 
         $card = $next->grid()->item(0);
         self::assertNotNull($card);
@@ -528,7 +528,7 @@ final class PosterCardCallSiteTest extends TestCase
         self::seedImageLayer($loader, 13, $expectedBytes);
 
         $screen = $this->albumScreenWith($loader);
-        [$next] = $screen->update(new GridPosterLoadedMsg(0, "▀▀▀\n▄▄▄", 13, 'digest'));
+        [$next] = $screen->update(new GridPosterLoadedMsg(0, "▀▀▀\n▄▄▄", 0, 13, 'digest'));
 
         $card = $next->grid()->item(0);
         self::assertNotNull($card);
@@ -545,7 +545,7 @@ final class PosterCardCallSiteTest extends TestCase
         $loader = new PosterLoader(Mosaic::sixel());
 
         $screen = $this->albumScreenWith($loader);
-        [$next] = $screen->update(new GridPosterLoadedMsg(0, '▀▀▀', 97, 'digest'));
+        [$next] = $screen->update(new GridPosterLoadedMsg(0, '▀▀▀', 0, 97, 'digest'));
 
         $card = $next->grid()->item(0);
         self::assertNotNull($card);
