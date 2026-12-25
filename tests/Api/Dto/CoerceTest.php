@@ -453,4 +453,89 @@ final class CoerceTest extends TestCase
         self::assertSame([], Coerce::map('string'));
         self::assertSame([], Coerce::map(123));
     }
+
+    // ---- sanitizedTree ----
+
+    public function testSanitizedTreeNeutralisesNestedControlBytes(): void
+    {
+        // Terminal-injection boundary at every depth: each string leaf is
+        // run through str(), so 7-bit CSI, raw 8-bit C1, stray C0/DEL bytes
+        // and CR line endings all come out inert.
+        $result = Coerce::sanitizedTree([
+            'title' => "Be\x1b[31mauty\x00\x7fend",
+            'deep' => ['k' => ["a\x9b2Jb", "c\x07d", "line1\r\nline2"]],
+        ]);
+
+        self::assertSame([
+            'title' => 'Beautyend',
+            'deep' => ['k' => ['ab', 'cd', "line1\nline2"]],
+        ], $result);
+    }
+
+    public function testSanitizedTreePassesNonStringLeavesThroughUntouched(): void
+    {
+        // The walker sanitises strings and touches nothing else: INF leaves
+        // survive as floats — the non-finite gate is nfloat()/float()'s
+        // job, and type-preserving pass-through is this walker's contract
+        // (the settings editor round-trips the shape without type drift).
+        $result = Coerce::sanitizedTree([
+            'rate' => INF,
+            'down' => -INF,
+            'n' => 42,
+            'b' => true,
+            'z' => null,
+            'e' => '1e400',
+        ]);
+
+        self::assertSame(INF, $result['rate']);
+        self::assertSame(-INF, $result['down']);
+        self::assertSame(42, $result['n']);
+        self::assertTrue($result['b']);
+        self::assertNull($result['z']);
+        // a numeric-looking STRING stays a sanitized string, never coerced
+        self::assertSame('1e400', $result['e']);
+    }
+
+    public function testSanitizedTreeSanitisesStringKeysAndKeepsNonStringKeys(): void
+    {
+        // String keys pass str() like leaves; int keys stay ints so a list
+        // still encodes as a JSON array and the round-trip keeps key types.
+        $result = Coerce::sanitizedTree([
+            7 => "x\x00y",
+            "\x1b[0mkey" => 'v',
+            'ok' => ['plain'],
+        ]);
+
+        self::assertSame([7 => 'xy', 'key' => 'v', 'ok' => ['plain']], $result);
+        self::assertSame([7, 'key', 'ok'], array_keys($result));
+    }
+
+    public function testSanitizedTreePassesNonArrayValuesThrough(): void
+    {
+        self::assertSame('ab', Coerce::sanitizedTree("a\x00b"));
+        self::assertSame(5, Coerce::sanitizedTree(5));
+        self::assertNull(Coerce::sanitizedTree(null));
+        self::assertSame([], Coerce::sanitizedTree([]));
+    }
+
+    // ---- sanitizedMap ----
+
+    public function testSanitizedMapSanitisesWireRowLeafByLeaf(): void
+    {
+        // map() + sanitizedTree() in one step: an OSC hyperlink smuggled
+        // into a title, a stray STX, and a nested tag string all come out
+        // inert while the int leaf keeps its type.
+        $result = Coerce::sanitizedMap([
+            'name' => "R\x02ob\x1b]8;;http://evil\x07",
+            'size' => 10,
+            'tags' => ["dr\x1ba"],
+        ]);
+
+        self::assertSame(['name' => 'Rob', 'size' => 10, 'tags' => ['dra']], $result);
+    }
+
+    public function testSanitizedMapReturnsEmptyArrayForEmptyRow(): void
+    {
+        self::assertSame([], Coerce::sanitizedMap([]));
+    }
 }
