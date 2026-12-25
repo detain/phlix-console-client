@@ -2793,13 +2793,37 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     }
 
     /**
-     * Drive the open SyncPlay modal: ↑/↓ move, Enter picks, Esc / q dismisses.
+     * Drive the open SyncPlay modal: ↑/↓ move, Enter picks, Esc / q dismisses
+     * (in the typing state q/Q are text — only Esc dismisses there).
      *
      * @return array{self, ?\Closure}
      */
     private function handleSyncPlayKey(SyncPlayModal $menu, KeyMsg $msg): array
     {
-        // Escape or q → close the modal
+        // [S-playback-026 / console-playback-032] Typing state appends FIRST:
+        // while the room-name field is open (state 1), every modifier-free
+        // character is text, never a command — ctrl/alt combos still carry
+        // commands, not text [review console__tuispec, M-CONSOLE-65]. The quit
+        // arm used to run above the append arm, so 'q'/'Q' backed out of the
+        // creation form mid-name and the 'p'/'P' quiet-party toggle flipped
+        // public/private inside the string — naming a room 'Quiet party'
+        // emitted 'uiet art' and could quit the dialog as a side effect.
+        // Escape is not a Char, so it still reaches the cancel arm below (the
+        // form's hint row advertises it). The 'p'/'P' toggle arm is removed
+        // outright, not merely gated: its target SyncPlayModal::togglePublic()
+        // only acts in the typing state, so an arm excluded from that state
+        // would have no state left to fire in. The create form's public
+        // default stands (see the modal's isPublic label — a view, per
+        // [S-console-once-07]).
+        if ($msg->type === KeyType::Char && !$msg->ctrl && !$msg->alt && $menu->state() === 1) {
+            $next = clone $this;
+            $next->syncPlayModal = $menu->appendChar($msg->rune);
+
+            return [$next, null];
+        }
+
+        // Escape or q → close the modal. In the typing state only Escape
+        // reaches here — the append-first arm above claims q/Q as text.
         if (
             $msg->type === KeyType::Escape
             || ($msg->type === KeyType::Char && ($msg->rune === 'q' || $msg->rune === 'Q'))
@@ -2813,17 +2837,6 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
             }
             $next = clone $this;
             $next->syncPlayModal = null;
-
-            return [$next, null];
-        }
-
-        // p / P in creation state: toggle public/private
-        if (
-            ($msg->type === KeyType::Char && ($msg->rune === 'p' || $msg->rune === 'P'))
-            && $menu->state() === 1
-        ) {
-            $next = clone $this;
-            $next->syncPlayModal = $menu->togglePublic();
 
             return [$next, null];
         }
@@ -2902,16 +2915,6 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         if ($msg->type === KeyType::Backspace && $menu->state() === 1) {
             $next = clone $this;
             $next->syncPlayModal = $menu->backspace();
-
-            return [$next, null];
-        }
-
-        // Regular characters in creation state: append to room name.
-        // Modifier-free typing only [review console__tuispec, M-CONSOLE-65]:
-        // ctrl/alt combos carry commands, not text.
-        if ($msg->type === KeyType::Char && !$msg->ctrl && !$msg->alt && $menu->state() === 1) {
-            $next = clone $this;
-            $next->syncPlayModal = $menu->appendChar($msg->rune);
 
             return [$next, null];
         }

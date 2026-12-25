@@ -48,6 +48,7 @@ use Phlix\Console\Tests\Api\RecordingConnection;
 use Phlix\Console\Tests\Support\AwaitPromise;
 use Phlix\Console\Tests\Support\FakeDecoder;
 use Phlix\Console\Ui\DisplayCells;
+use Phlix\Console\Ui\SyncPlayModal;
 use PHPUnit\Framework\TestCase;
 use React\Http\Message\Response;
 use React\Promise\Deferred;
@@ -385,6 +386,41 @@ final class PlayerScreenTest extends TestCase
         self::assertTrue($cur->isReady());
 
         return $cur;
+    }
+
+    /**
+     * The modal behind a screen clone, or null when the dialog is closed. The
+     * property is private and update() stacks clones, so the keymap pins read
+     * it by reflection (house idiom in this file — cf. the pendingSyncPlayEvents
+     * queue pins in PlayerScreenSyncPlayTest).
+     */
+    private function syncPlayModalOf(PlayerScreen $screen): ?SyncPlayModal
+    {
+        /** @var ?SyncPlayModal $modal */
+        $modal = (new \ReflectionClass($screen))->getProperty('syncPlayModal')->getValue($screen);
+
+        return $modal;
+    }
+
+    /** Ready screen → 'y' → open rooms list (state 0). */
+    private function syncPlayListOpen(): PlayerScreen
+    {
+        $ready = $this->ready($this->screen()[0]);
+        [$next] = $ready->update(new KeyMsg(KeyType::Char, 'y'));
+        self::assertTrue($next->isSyncPlayModalOpen(), 'y opens the room modal');
+
+        return $next;
+    }
+
+    /** …and Enter on cursor 0 → the room-name creation form (state 1). */
+    private function syncPlayTypingOpen(): PlayerScreen
+    {
+        [$next] = $this->syncPlayListOpen()->update(new KeyMsg(KeyType::Enter));
+        $modal = $this->syncPlayModalOf($next);
+        self::assertNotNull($modal, 'Enter stays inside the dialog');
+        self::assertSame(1, $modal->state(), 'cursor 0 opens the create form');
+
+        return $next;
     }
 
     // ---- CU-054: full-width rows must fit emoji-aware cells --------------
@@ -734,6 +770,68 @@ final class PlayerScreenTest extends TestCase
         self::assertSame($screen, $next, 'the gate returns the screen unchanged');
         self::assertNull($cmd, 'no fetch armed before the player is ready');
         self::assertFalse($next->isSyncPlayModalOpen());
+    }
+
+    /**
+     * [S-playback-026 / console-playback-032] Typing-state keymap pin: inside
+     * the room-name field every modifier-free character is text, never a
+     * command. Before the fix the quit arm ran ABOVE the append arm and the
+     * quiet-party arm claimed p/P, so naming a room 'Quiet party' backed out of
+     * the form on 'Q', flipped public/private on 'p' and left 'uiet art' on
+     * screen. The whole string must land exactly, with the form still open and
+     * the public default untouched — no quit, no mute.
+     */
+    public function testTypingANameContainingQAndPAppendsEveryChar(): void
+    {
+        $cur = $this->syncPlayTypingOpen();
+
+        foreach (str_split('Quiet party') as $rune) {
+            [$cur, $cmd] = $cur->update(new KeyMsg(KeyType::Char, $rune));
+            self::assertNull($cmd, "'{$rune}' in the name field is text, never a command");
+        }
+
+        $modal = $this->syncPlayModalOf($cur);
+        self::assertNotNull($modal, 'no quit: the dialog is still open');
+        self::assertSame('Quiet party', $modal->roomName(), 'every typed rune appended');
+        self::assertSame(1, $modal->state(), 'no quit: still in the create form');
+        self::assertTrue($modal->isPublic(), 'no mute: the public default stands');
+    }
+
+    /**
+     * Companion list-state pin [S-playback-026]: the gate is state-scoped, so
+     * outside the typing field q/Q still dismiss the dialog (the player's own
+     * q-quit is a different arm — testQuitKeyAlsoTearsDownAndNavigatesBack),
+     * and p/P — whose only live target, togglePublic(), acts in the typing
+     * state alone — does nothing at all here.
+     */
+    public function testListStateStillDismissesOnQAndPDoesNothing(): void
+    {
+        $list = $this->syncPlayListOpen();
+
+        [$pPressed] = $list->update(new KeyMsg(KeyType::Char, 'p'));
+        self::assertTrue($pPressed->isSyncPlayModalOpen(), 'p in the list dismisses nothing');
+        $pModal = $this->syncPlayModalOf($pPressed);
+        self::assertNotNull($pModal);
+        self::assertSame(0, $pModal->state(), 'p in the list changes no state');
+        self::assertTrue($pModal->isPublic(), 'p in the list toggles nothing');
+
+        [$closed] = $list->update(new KeyMsg(KeyType::Char, 'q'));
+        self::assertFalse($closed->isSyncPlayModalOpen(), 'q outside the field still closes the modal');
+    }
+
+    /**
+     * Escape is not a Char, so append-first never claims it: the create form's
+     * advertised cancel path ([S-playback-026] the gating must not strand the
+     * user in the field) still backs out to the rooms list.
+     */
+    public function testEscapeStillCancelsTheTypingStateBackToTheList(): void
+    {
+        [$next] = $this->syncPlayTypingOpen()->update(new KeyMsg(KeyType::Escape));
+
+        self::assertTrue($next->isSyncPlayModalOpen(), 'Esc backs out of the form, not out of the dialog');
+        $modal = $this->syncPlayModalOf($next);
+        self::assertNotNull($modal);
+        self::assertSame(0, $modal->state(), 'Esc returns to the rooms list');
     }
 
     public function testTransportLineShowsTitleAndClock(): void
