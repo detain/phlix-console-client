@@ -25,7 +25,6 @@ use Phlix\Console\I18n\ExceptionSentences;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Media\PosterCardFactory;
 use Phlix\Console\Media\PosterLoader;
-use SugarCraft\Image\ImageLayer;
 use Phlix\Console\Msg\CastRequestedMsg;
 use Phlix\Console\Msg\ChildPosterLoadedMsg;
 use Phlix\Console\Msg\ChildrenFailedMsg;
@@ -345,7 +344,7 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
             return $this->onChildren($msg->parentId, $msg->range);
         }
         if ($msg instanceof ChildPosterLoadedMsg) {
-            return [$this->onChildPoster($msg->parentId, $msg->index, $msg->marker, $msg->imageId), null];
+            return [$this->onChildPoster($msg->parentId, $msg->index, $msg->marker, $msg->imageId, $msg->digest), null];
         }
         if ($msg instanceof ChildrenFailedMsg) {
             // Only a failure that blocked the first child load is surfaced.
@@ -1819,7 +1818,7 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         return [$next, $next->loadVisibleChildPosters($grid)];
     }
 
-    private function onChildPoster(string $parentId, int $index, string $marker, ?int $imageId): self
+    private function onChildPoster(string $parentId, int $index, string $marker, ?int $imageId, ?string $digest = null): self
     {
         if ($parentId !== $this->id || $this->childGrid === null) {
             return $this;
@@ -1831,32 +1830,14 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
 
         $newCard = $this->acceptPoster($card, $marker, $imageId);
 
-        $digest = $this->digestForImage($imageId);
-
         $next = clone $this;
         $next->childGrid = $this->childGrid->withItem($index, $newCard);
+        // The digest is whatever the producer stamped on the carrier — the same
+        // release key the loader tracked at placement time, so the keep-set is
+        // recorded without a second ImageLayer lookup [review console__screens-044].
         $next->childSweep = $this->childSweep->recordDigest($index, $digest);
 
         return $next;
-    }
-
-    /**
-     * The window digest a child poster's placement currently carries. ChildPosterLoadedMsg
-     * has no digest field (unlike the grid messages), so recover it from the shared
-     * layer by imageId — same bytes and cell footprint the loader tracked there.
-     */
-    private function digestForImage(?int $imageId): ?string
-    {
-        if ($imageId === null) {
-            return null;
-        }
-
-        $placement = $this->posters->imageLayer()[$imageId] ?? null;
-        if ($placement === null) {
-            return null;
-        }
-
-        return ImageLayer::digestFor($placement->bytes, $placement->widthCells, $placement->heightCells);
     }
 
     /**
@@ -1913,7 +1894,11 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
 
                 return Cmd::promise(fn () => $this->posters->load($url, GridSweep::CARD_WIDTH, GridSweep::POSTER_HEIGHT)->then(
                     function (\Phlix\Console\Media\PosterLoadResult $result) use ($parentId, $index): Msg {
-                        return new ChildPosterLoadedMsg($parentId, $index, $result->marker, $result->imageId);
+                        // Stamp the digest at the producer, the hero path's shape:
+                        // the load already resolved the release key, so the carrier
+                        // rides with it and the screen never recomputes one
+                        // [phlix-console-client__screens::S-screens-042].
+                        return new ChildPosterLoadedMsg($parentId, $index, $result->marker, $result->imageId, $result->digest);
                     },
                     static fn (\Throwable $e): ?Msg => null, // a broken poster keeps its skeleton
                 ));

@@ -1229,17 +1229,18 @@ final class DetailScreenTest extends TestCase
      * base and a real {@see PosterLoader}, returning [screen, posterCmd] where
      * posterCmd is the child-poster load batch scheduled by onChildren. Unlike
      * {@see loadedContainer} this keeps the poster Cmd so a test can inspect
-     * exactly which child posters were scheduled/loaded.
+     * exactly which child posters were scheduled/loaded. Pass $loader to drive
+     * the loads through a specific render mode (overlay modes carry a digest).
      *
      * @param list<array<string,mixed>> $childRows
      * @return array{DetailScreen, ?\Closure}
      */
-    private function loadedContainerWithPosterCmd(array $childRows, string $base): array
+    private function loadedContainerWithPosterCmd(array $childRows, string $base, ?PosterLoader $loader = null): array
     {
         $transport = (new FakeTransport())
             ->json(200, $this->detailResponse(['type' => 'series', 'name' => 'My Show']))
             ->json(200, ['items' => $childRows, 'total' => count($childRows), 'limit' => 50, 'offset' => 0]);
-        $screen = $this->screenWith($transport, new PosterLoader(Mosaic::halfBlock(), serverBaseUrl: static fn (): string => $base), $base);
+        $screen = $this->screenWith($transport, $loader ?? new PosterLoader(Mosaic::halfBlock(), serverBaseUrl: static fn (): string => $base), $base);
 
         $itemMsg = $this->runBatch($screen->init())[0];
         self::assertInstanceOf(DetailLoadedMsg::class, $itemMsg);
@@ -1414,6 +1415,50 @@ final class DetailScreenTest extends TestCase
 
         $posterMsgs = array_filter($this->runBatch($posterCmd), static fn (Msg $m): bool => $m instanceof ChildPosterLoadedMsg);
         self::assertCount(1, $posterMsgs, 'the relative child poster is resolved against the base and loaded');
+    }
+
+    /**
+     * [phlix-console-client__screens::S-screens-042] The child-poster producer
+     * stamps the window digest onto the carrier at placement time — the main
+     * (hero) path's shape — instead of the screen recomputing it from the
+     * shared image layer on every landing. The carried digest must be the real
+     * release key: a wrong or missing one would let the next keep-set pass
+     * release the visible cell's art.
+     */
+    public function testChildPosterMsgCarriesTheDigestAndItsPlacementSurvivesAReleasePass(): void
+    {
+        $port = $this->startPosterServer();
+        $loader = new PosterLoader(
+            Mosaic::sixel(),
+            null,
+            serverBaseUrl: static fn (): string => "http://127.0.0.1:{$port}",
+        );
+        [$screen, $posterCmd] = $this->loadedContainerWithPosterCmd([
+            ['id' => 's1', 'name' => 'Season 1', 'type' => 'season', 'poster_url' => '/poster.png'],
+        ], "http://127.0.0.1:{$port}", $loader);
+
+        $posterMsgs = array_values(array_filter(
+            $this->runBatch($posterCmd),
+            static fn (Msg $m): bool => $m instanceof ChildPosterLoadedMsg,
+        ));
+        self::assertCount(1, $posterMsgs);
+        $msg = $posterMsgs[0];
+        self::assertIsString($msg->digest, 'the producer stamps the digest on the carrier');
+        self::assertNotNull($msg->imageId, 'overlay mode assigns an image id');
+
+        [$withPoster] = $screen->update($msg);
+        self::assertArrayHasKey($msg->imageId, $loader->imageLayer(), 'the fed poster is live');
+
+        // A keep-set pass (resize → afterChildGridChange → releaseAllExcept):
+        // the visible cell's digest, recorded from the carried value, must pin
+        // its placement against the sweep.
+        [$afterPass] = $withPoster->update(new WindowSizeMsg(120, 40));
+        self::assertArrayHasKey(
+            $msg->imageId,
+            $loader->imageLayer(),
+            'the digest carried on the msg joins the keep-set, so the visible placement survives the release pass',
+        );
+        self::assertTrue($afterPass->childGrid()?->item(0)?->hasPoster() ?? false);
     }
 
     /**
