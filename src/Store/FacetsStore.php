@@ -12,6 +12,7 @@ namespace Phlix\Console\Store;
 use Phlix\Console\Api\ApiClient;
 use React\Promise\PromiseInterface;
 use SugarCraft\Async\AsyncCache;
+use SugarCraft\Core\Util\LruMap;
 
 use function React\Promise\resolve;
 
@@ -29,11 +30,19 @@ use function React\Promise\resolve;
  * invalidate(), failures release through its identity check — so it acts as
  * a pure join-or-load slot store while the epoch law below still gates the
  * actual cache writes.
+ *
+ * The value cache itself is the house ledger, not a raw array: an
+ * {@see LruMap} at {@see CachePolicy::ITEM_CAPACITY} read through
+ * {@see CachePolicy::freshEntry()}, so an aged facet set is evicted on the
+ * touch that refuses it instead of squatting in RAM until the next
+ * invalidate() [phlix-console-api-035]. A facet set is one record per
+ * library — nothing is paged here — so it takes the item capacity, the same
+ * scale the detail caches use.
  */
 final class FacetsStore
 {
-    /** @var array<string, array{facets: array<string, list<string>>, at: float}> fresh facet sets, keyed by library id */
-    private array $cache = [];
+    /** @var LruMap<mixed> fresh facet sets, keyed by library id */
+    private LruMap $cache;
 
     /**
      * Bumped by {@see invalidate()}. A fetch captures the epoch it started under
@@ -59,6 +68,7 @@ final class FacetsStore
         ?\Closure $clock = null,
     ) {
         $this->clock = $clock ?? CachePolicy::monotonicClock();
+        $this->cache = LruMap::new(CachePolicy::ITEM_CAPACITY);
         // The ledger's TTL/clock never fire: adoption is always preempted
         // (see class docblock), so the value store stays empty by construction.
         $this->flights = AsyncCache::new($this->ttl, false, $this->clock);
@@ -81,17 +91,20 @@ final class FacetsStore
         $flightKey = 'facets:' . $libraryId;
         $now = ($this->clock)();
 
-        if (!$force && isset($this->cache[$libraryId]) && CachePolicy::isFresh($now, $this->cache[$libraryId]['at'], $this->ttl)) {
-            return resolve($this->cache[$libraryId]['facets']);
+        $entry = CachePolicy::freshEntry($this->cache, $libraryId, $now, $this->ttl, $force);
+        /** @var array{facets: array<string, list<string>>, at: float}|null $entry */
+        if ($entry !== null) {
+            return resolve($entry['facets']);
         }
 
         return $this->flights->fetch($flightKey, function () use ($libraryId, $flightKey, $now): PromiseInterface {
             $epoch = $this->epoch;
 
             return $this->api->facets($libraryId)->then(
+                /** @param array<string, list<string>> $facets */
                 function (array $facets) use ($libraryId, $flightKey, $now, $epoch): array {
                     if ($epoch === $this->epoch) {
-                        $this->cache[$libraryId] = ['facets' => $facets, 'at' => $now];
+                        $this->cache->put($libraryId, ['facets' => $facets, 'at' => $now]);
                         $this->flights->invalidate($flightKey);
                     }
 
@@ -108,7 +121,7 @@ final class FacetsStore
     public function invalidate(): void
     {
         ++$this->epoch;
-        $this->cache = [];
+        $this->cache->clear();
         // Forgets every open flight slot so the new generation can never join
         // a doomed fetch (see class docblock).
         $this->flights->clear();

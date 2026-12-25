@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace Phlix\Console\Tests\Store;
 
 use Phlix\Console\Api\ApiClient;
+use Phlix\Console\Store\CachePolicy;
 use Phlix\Console\Store\FacetsStore;
 use Phlix\Console\Tests\Api\FakeTransport;
 use Phlix\Console\Tests\Support\DeferredTransport;
 use PHPUnit\Framework\TestCase;
 use React\EventLoop\Loop;
 use React\Promise\PromiseInterface;
+use SugarCraft\Core\Util\LruMap;
 
 final class FacetsStoreTest extends TestCase
 {
@@ -68,6 +70,89 @@ final class FacetsStoreTest extends TestCase
         $second = $this->await($store->facets('lib-movies'));
         self::assertSame(['genres' => ['Drama']], $second);
         self::assertSame(2, $transport->requestCount(), 'refetched after TTL expiry');
+    }
+
+    /**
+     * Pin (acceptance) [phlix-console-api-035]: an expired facet slot is not
+     * resident after a read touch — the CachePolicy expire-on-touch law proved
+     * through this store, not just the helper. The transport hangs every
+     * request, so the only way the seeded slot can disappear is the eviction
+     * inside {@see CachePolicy::freshEntry()}; a refuse-but-keep
+     * implementation (stale hit refused, entry left in the map until the next
+     * invalidate) fails this assertion.
+     */
+    public function testExpiredFacetSlotIsNotResidentAfterAStoreRead(): void
+    {
+        $now = 1000.0;
+        $clock = static function () use (&$now): float {
+            return $now;
+        };
+        $transport = (new FakeTransport())->pending();
+        $store = new FacetsStore(new ApiClient('https://srv', $transport), 60.0, $clock);
+
+        /** @var LruMap<mixed> $cache */
+        $cache = (new \ReflectionProperty(FacetsStore::class, 'cache'))->getValue($store);
+        $cache->put('lib-movies', ['facets' => ['genres' => ['Action']], 'at' => 1000.0]);
+
+        $now = 1060.0; // exactly at the TTL: stale
+        $store->facets('lib-movies');
+
+        self::assertFalse($cache->has('lib-movies'), 'the expired facet slot was evicted on the read touch');
+    }
+
+    /**
+     * Pin (acceptance) [phlix-console-api-035]: the facet cache holds at most
+     * the house item capacity and sheds its LRU victim, so a facet payload can
+     * never be retained past that bound the way the raw array retained every
+     * library it had ever seen.
+     */
+    public function testFacetCacheIsBoundedByTheHouseItemCapacity(): void
+    {
+        $transport = (new FakeTransport())->pending();
+        $store = new FacetsStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
+
+        /** @var LruMap<mixed> $cache */
+        $cache = (new \ReflectionProperty(FacetsStore::class, 'cache'))->getValue($store);
+        self::assertSame(
+            CachePolicy::ITEM_CAPACITY,
+            $cache->capacity(),
+            'a facet set is one record per library: the item scale, not the page scale',
+        );
+
+        for ($i = 0; $i <= CachePolicy::ITEM_CAPACITY; $i++) {
+            $cache->put('lib-' . $i, ['facets' => ['genres' => ['G']], 'at' => 1000.0]);
+        }
+
+        self::assertSame(CachePolicy::ITEM_CAPACITY, $cache->count(), 'the map never grows past its capacity');
+        self::assertFalse($cache->has('lib-0'), 'the longest-unused slot is the one shed');
+        self::assertSame(1, $cache->evictions());
+    }
+
+    /**
+     * The acceptance grep, machine-pinned [phlix-console-api-035]: the facet
+     * store must keep renting the shared CachePolicy ledger — a plain-array
+     * cache declaration must never come back.
+     */
+    public function testTheFacetCacheIsTheSharedLedgerAndNotAPlainArray(): void
+    {
+        $source = file_get_contents(dirname(__DIR__, 2) . '/src/Store/FacetsStore.php');
+        self::assertIsString($source);
+
+        self::assertStringNotContainsString(
+            'private array $cache',
+            $source,
+            'facet payloads must not be retained in a plain array [phlix-console-api-035]',
+        );
+        self::assertStringContainsString(
+            'LruMap::new(CachePolicy::ITEM_CAPACITY)',
+            $source,
+            'the cache is a bounded LruMap at the house scale',
+        );
+        self::assertStringContainsString(
+            'CachePolicy::freshEntry(',
+            $source,
+            'every read goes through the one lawful TTL read path',
+        );
     }
 
     public function testConcurrentFacetsFetchesAreDeduplicated(): void
