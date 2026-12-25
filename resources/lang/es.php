@@ -811,7 +811,7 @@ return [
     'admin.webhooks.placeholder_events' => 'media.added, media.updated',
     'admin.webhooks.title' => 'Admin · Webhooks',
     'admin.webhooks.title_add' => 'Admin · Webhooks · Añadir',
-    'admin.webhooks.update_failed' => 'No se pudieron actualizar los webhooks.',
+    'admin.webhooks.update_failed' => 'No se pudo actualizar el webhook.',
     'palette.resume_playback'  => 'Reanudar reproducción',
     'palette.pause_playback'  => 'Pausar reproducción',
     'palette.stop_playback'  => 'Detener reproducción',

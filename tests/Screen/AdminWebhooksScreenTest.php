@@ -441,7 +441,7 @@ final class AdminWebhooksScreenTest extends TestCase
         self::assertInstanceOf(AdminWebhooksFailedMsg::class, $msg, 'the server 422 rides back as a failure line');
 
         [$failed] = $busy->update($msg);
-        self::assertStringContainsString('Could not update the webhooks.', $failed->view());
+        self::assertStringContainsString('Could not update the webhook.', $failed->view());
         self::assertStringContainsString('Press r to retry', $failed->view());
         self::assertFalse($failed->isBusy(), 'a failure idles the busy arm so r can start again');
         self::assertFalse($failed->isAdding());
