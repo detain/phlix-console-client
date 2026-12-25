@@ -54,4 +54,25 @@ final readonly class Channel
             enabled: $visibility !== 'hidden' && $enabledFlag,
         );
     }
+
+    /**
+     * Decode the channels rail's stripped list into channel rows.
+     *
+     * @return list<self>
+     */
+    public static function listFromArray(mixed $value): array
+    {
+        if (!is_array($value)) {
+            return [];
+        }
+
+        $out = [];
+        foreach ($value as $row) {
+            if (is_array($row)) {
+                $out[] = self::fromArray($row);
+            }
+        }
+
+        return $out;
+    }
 }

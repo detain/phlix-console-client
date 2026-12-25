@@ -55,33 +55,12 @@ final readonly class AdminDashboard
         array $unavailable = [],
     ): self {
         return new self(
-            self::mapList($nowPlaying, static fn (array $row): NowPlayingSession => NowPlayingSession::fromArray($row)),
-            self::mapList($topUsers, static fn (array $row): TopUser => TopUser::fromArray($row)),
-            self::mapList($topMedia, static fn (array $row): TopMediaItem => TopMediaItem::fromArray($row)),
+            NowPlayingSession::listFromArray($nowPlaying),
+            TopUser::listFromArray($topUsers),
+            TopMediaItem::listFromArray($topMedia),
             StorageSummary::fromArray($storage),
-            self::mapList($activity, static fn (array $row): ActivityEntry => ActivityEntry::fromArray($row)),
+            ActivityEntry::listFromArray($activity),
             $unavailable,
         );
-    }
-
-    /**
-     * Map every array row of a loosely-typed list payload through $factory,
-     * skipping any non-array entry. Returns a re-indexed `list<T>`.
-     *
-     * @template T
-     * @param array<array-key,mixed>     $rows
-     * @param \Closure(array<array-key,mixed>): T $factory
-     * @return list<T>
-     */
-    private static function mapList(array $rows, \Closure $factory): array
-    {
-        $out = [];
-        foreach ($rows as $row) {
-            if (is_array($row)) {
-                $out[] = $factory($row);
-            }
-        }
-
-        return $out;
     }
 }

@@ -53,4 +53,25 @@ final readonly class Library
             updatedAt: Coerce::nstr($data['updated_at'] ?? null),
         );
     }
+
+    /**
+     * Decode the libraries rail's stripped list into library rows.
+     *
+     * @return list<self>
+     */
+    public static function listFromArray(mixed $value): array
+    {
+        if (!is_array($value)) {
+            return [];
+        }
+
+        $out = [];
+        foreach ($value as $row) {
+            if (is_array($row)) {
+                $out[] = self::fromArray($row);
+            }
+        }
+
+        return $out;
+    }
 }

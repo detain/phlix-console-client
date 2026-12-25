@@ -40,4 +40,25 @@ final readonly class PortForwardCandidate
             port: Coerce::int($data['port'] ?? 0),
         );
     }
+
+    /**
+     * Decode the port-forward candidates rail's stripped list into candidates.
+     *
+     * @return list<self>
+     */
+    public static function listFromArray(mixed $value): array
+    {
+        if (!is_array($value)) {
+            return [];
+        }
+
+        $out = [];
+        foreach ($value as $row) {
+            if (is_array($row)) {
+                $out[] = self::fromArray($row);
+            }
+        }
+
+        return $out;
+    }
 }

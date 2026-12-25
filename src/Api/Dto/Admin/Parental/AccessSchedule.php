@@ -59,6 +59,27 @@ final readonly class AccessSchedule
     }
 
     /**
+     * Decode the parental schedules rail's stripped list into schedule rows.
+     *
+     * @return list<self>
+     */
+    public static function listFromArray(mixed $value): array
+    {
+        if (!is_array($value)) {
+            return [];
+        }
+
+        $out = [];
+        foreach ($value as $row) {
+            if (is_array($row)) {
+                $out[] = self::fromArray($row);
+            }
+        }
+
+        return $out;
+    }
+
+    /**
      * @return array{id: int, profile_id: string, name: string, start_time: string, end_time: string, days_of_week: list<string>, is_active: bool}
      */
     public function toArray(): array

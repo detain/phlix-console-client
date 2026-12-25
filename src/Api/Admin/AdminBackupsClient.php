@@ -43,12 +43,9 @@ final class AdminBackupsClient
      */
     public function backups(): PromiseInterface
     {
-        return $this->api->send('GET', self::BACKUP . '/list')->then(static function (array $body): array {
-            return self::mapList(
-                $body,  // C1.4: decode() now returns unwrapped data directly
-                static fn (array $row): Backup => Backup::fromArray($row),
-            );
-        });
+        return $this->api->send('GET', self::BACKUP . '/list')
+            // C1.4: decode() now returns unwrapped data directly
+            ->then(static fn (array $body): array => Backup::listFromArray($body));
     }
 
     /**

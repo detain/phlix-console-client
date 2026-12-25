@@ -60,12 +60,7 @@ final class AdminUserProfilesClient
     public function userProfiles(string $userId): PromiseInterface
     {
         return $this->api->send('GET', self::USERS . '/' . rawurlencode($userId) . '/profiles')
-            ->then(static function (array $body): array {
-                return self::mapList(
-                    $body['profiles'] ?? null,
-                    static fn (array $row): Profile => Profile::fromArray($row),
-                );
-            });
+            ->then(static fn (array $body): array => Profile::listFromArray($body['profiles'] ?? null));
     }
 
     /**

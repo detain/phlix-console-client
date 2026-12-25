@@ -50,4 +50,25 @@ final readonly class SeriesRule
             isActive: Coerce::bool($data['is_active'] ?? false),
         );
     }
+
+    /**
+     * Decode the series-rules rail's stripped list into rule rows.
+     *
+     * @return list<self>
+     */
+    public static function listFromArray(mixed $value): array
+    {
+        if (!is_array($value)) {
+            return [];
+        }
+
+        $out = [];
+        foreach ($value as $row) {
+            if (is_array($row)) {
+                $out[] = self::fromArray($row);
+            }
+        }
+
+        return $out;
+    }
 }

@@ -56,6 +56,27 @@ final readonly class NowPlayingSession
         );
     }
 
+    /**
+     * Decode the dashboard now-playing panel's list payload into sessions.
+     *
+     * @return list<self>
+     */
+    public static function listFromArray(mixed $value): array
+    {
+        if (!is_array($value)) {
+            return [];
+        }
+
+        $out = [];
+        foreach ($value as $row) {
+            if (is_array($row)) {
+                $out[] = self::fromArray($row);
+            }
+        }
+
+        return $out;
+    }
+
     /** A display label for the watcher: the username, falling back to the user id. */
     public function watcherLabel(): string
     {

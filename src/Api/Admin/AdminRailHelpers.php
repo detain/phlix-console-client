@@ -19,7 +19,11 @@ use SugarCraft\Core\Util\Sanitize;
  * Shared primitives for the admin rail clients split out of
  * {@see AdminClient} (S-admin-21): the write-only-secret mask,
  * {@see AdminWebhooksClient} and {@see AdminAuthProvidersClient} share
- * one copy now), the mapList row mapper, the messageOr curated-fallback
+ * one copy now), the mapList row mapper for the ARRAY-shaped rails (the
+ * stats/file/plugin-update sites whose rows are plain coerced arrays, not
+ * DTOs — a wire list that maps onto a DTO converts via that DTO's
+ * listFromArray instead, per the api-dto-coercion law, S-cadmin-029), the
+ * messageOr curated-fallback
  * seam (R-011), and the reThrowFriendly error normalizer. Members are
  * private — each using class gets its own copy; the bodies are
  * byte-identical to the pre-split AdminClient originals. The one public

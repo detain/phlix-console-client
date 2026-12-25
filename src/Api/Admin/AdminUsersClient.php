@@ -53,12 +53,8 @@ final class AdminUsersClient
     {
         $query = $status === null ? [] : ['status' => $status];
 
-        return $this->api->send('GET', self::USERS, $query)->then(static function (array $body): array {
-            return self::mapList(
-                $body['users'] ?? null,
-                static fn (array $row): AdminUser => AdminUser::fromArray($row),
-            );
-        });
+        return $this->api->send('GET', self::USERS, $query)
+            ->then(static fn (array $body): array => AdminUser::listFromArray($body['users'] ?? null));
     }
 
     /**

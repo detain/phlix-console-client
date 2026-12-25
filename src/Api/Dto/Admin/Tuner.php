@@ -53,4 +53,25 @@ final readonly class Tuner
             lastSeen: Coerce::nstr($data['last_seen'] ?? null),
         );
     }
+
+    /**
+     * Decode the tuners rail's stripped list into tuner rows.
+     *
+     * @return list<self>
+     */
+    public static function listFromArray(mixed $value): array
+    {
+        if (!is_array($value)) {
+            return [];
+        }
+
+        $out = [];
+        foreach ($value as $row) {
+            if (is_array($row)) {
+                $out[] = self::fromArray($row);
+            }
+        }
+
+        return $out;
+    }
 }

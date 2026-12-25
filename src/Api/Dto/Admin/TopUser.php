@@ -40,6 +40,27 @@ final readonly class TopUser
         );
     }
 
+    /**
+     * Decode the dashboard top-users panel's list payload into rows.
+     *
+     * @return list<self>
+     */
+    public static function listFromArray(mixed $value): array
+    {
+        if (!is_array($value)) {
+            return [];
+        }
+
+        $out = [];
+        foreach ($value as $row) {
+            if (is_array($row)) {
+                $out[] = self::fromArray($row);
+            }
+        }
+
+        return $out;
+    }
+
     /** A display label for the user: the username, falling back to the id. */
     public function label(): string
     {

@@ -63,6 +63,27 @@ final readonly class ScanJob
     }
 
     /**
+     * Decode the scan-history rail's stripped list into job rows.
+     *
+     * @return list<self>
+     */
+    public static function listFromArray(mixed $value): array
+    {
+        if (!is_array($value)) {
+            return [];
+        }
+
+        $out = [];
+        foreach ($value as $row) {
+            if (is_array($row)) {
+                $out[] = self::fromArray($row);
+            }
+        }
+
+        return $out;
+    }
+
+    /**
      * True while the job is still progressing (queued or running) — this drives
      * whether the screen keeps the live scan-status poll armed.
      */

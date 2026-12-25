@@ -62,12 +62,8 @@ final class AdminLibrariesClient
      */
     public function libraries(): PromiseInterface
     {
-        return $this->api->send('GET', self::LIBRARIES)->then(static function (array $body): array {
-            return self::mapList(
-                $body['libraries'] ?? null,
-                static fn (array $row): Library => Library::fromArray($row),
-            );
-        });
+        return $this->api->send('GET', self::LIBRARIES)
+            ->then(static fn (array $body): array => Library::listFromArray($body['libraries'] ?? null));
     }
 
     /**
@@ -128,7 +124,8 @@ final class AdminLibrariesClient
     /**
      * Fetch a library's recent scan-job history (newest first; the server clamps
      * `limit` to `[1,100]`, default 20). Read TOP-LEVEL from `$body['history']` via
-     * {@see mapList} — like the other LibraryController endpoints there is NO
+     * {@see ScanJob::listFromArray()} — like the other LibraryController endpoints
+     * there is NO
      * `{success, data}` envelope, so a `{data:{history}}` wrapper yields an empty
      * list. The rows are the SAME shape as scan-status, so each is mapped to a
      * {@see ScanJob}. Rejects (via {@see ApiClient::send()}) with the server `error`
@@ -139,12 +136,7 @@ final class AdminLibrariesClient
     public function libraryScanHistory(string $id, int $limit = 20): PromiseInterface
     {
         return $this->api->send('GET', self::LIBRARIES . '/' . rawurlencode($id) . '/scan-history', ['limit' => $limit])
-            ->then(static function (array $body): array {
-                return self::mapList(
-                    $body['history'] ?? null,
-                    static fn (array $row): ScanJob => ScanJob::fromArray($row),
-                );
-            });
+            ->then(static fn (array $body): array => ScanJob::listFromArray($body['history'] ?? null));
     }
 
     /**

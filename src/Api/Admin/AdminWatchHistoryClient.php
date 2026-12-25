@@ -44,11 +44,6 @@ final class AdminWatchHistoryClient
         }
 
         return $this->api->send('GET', '/api/v1/admin/watch-history', $query)
-            ->then(static function (array $body): array {
-                return self::mapList(
-                    $body,
-                    static fn (array $row): WatchHistoryEntry => WatchHistoryEntry::fromArray($row),
-                );
-            });
+            ->then(static fn (array $body): array => WatchHistoryEntry::listFromArray($body));
     }
 }

@@ -134,10 +134,8 @@ final class AdminDashboardClient
      */
     public function logFiles(): PromiseInterface
     {
-        return $this->api->send('GET', self::LOGS)->then(static fn (array $body): array => self::mapList(
-            $body['files'] ?? null,
-            static fn (array $row): LogFile => LogFile::fromArray($row),
-        ));
+        return $this->api->send('GET', self::LOGS)
+            ->then(static fn (array $body): array => LogFile::listFromArray($body['files'] ?? null));
     }
 
     /**

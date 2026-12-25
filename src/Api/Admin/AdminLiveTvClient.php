@@ -50,12 +50,9 @@ final class AdminLiveTvClient
      */
     public function liveTvTuners(): PromiseInterface
     {
-        return $this->api->send('GET', self::LIVETV . '/tuners')->then(static function (array $body): array {
-            return self::mapList(
-                $body['tuners'] ?? null,
-                static fn (array $row): Tuner => Tuner::fromArray($row),
-            );
-        })->otherwise(self::reThrowFriendly(...));
+        return $this->api->send('GET', self::LIVETV . '/tuners')
+            ->then(static fn (array $body): array => Tuner::listFromArray($body['tuners'] ?? null))
+            ->otherwise(self::reThrowFriendly(...));
     }
 
     /**
@@ -68,12 +65,9 @@ final class AdminLiveTvClient
      */
     public function scanTuners(): PromiseInterface
     {
-        return $this->api->send('GET', self::LIVETV . '/tuners/scan')->then(static function (array $body): array {
-            return self::mapList(
-                $body['tuners'] ?? null,
-                static fn (array $row): Tuner => Tuner::fromArray($row),
-            );
-        })->otherwise(self::reThrowFriendly(...));
+        return $this->api->send('GET', self::LIVETV . '/tuners/scan')
+            ->then(static fn (array $body): array => Tuner::listFromArray($body['tuners'] ?? null))
+            ->otherwise(self::reThrowFriendly(...));
     }
 
     /**
@@ -114,12 +108,9 @@ final class AdminLiveTvClient
      */
     public function liveTvChannels(): PromiseInterface
     {
-        return $this->api->send('GET', self::LIVETV . '/channels')->then(static function (array $body): array {
-            return self::mapList(
-                $body['channels'] ?? null,
-                static fn (array $row): Channel => Channel::fromArray($row),
-            );
-        })->otherwise(self::reThrowFriendly(...));
+        return $this->api->send('GET', self::LIVETV . '/channels')
+            ->then(static fn (array $body): array => Channel::listFromArray($body['channels'] ?? null))
+            ->otherwise(self::reThrowFriendly(...));
     }
 
     /**
@@ -150,12 +141,9 @@ final class AdminLiveTvClient
     {
         $query = $channelId === null ? [] : ['channel_id' => $channelId];
 
-        return $this->api->send('GET', self::LIVETV . '/guide', $query)->then(static function (array $body): array {
-            return self::mapList(
-                $body['programs'] ?? null,
-                static fn (array $row): GuideProgram => GuideProgram::fromArray($row),
-            );
-        })->otherwise(self::reThrowFriendly(...));
+        return $this->api->send('GET', self::LIVETV . '/guide', $query)
+            ->then(static fn (array $body): array => GuideProgram::listFromArray($body['programs'] ?? null))
+            ->otherwise(self::reThrowFriendly(...));
     }
 
     /**
@@ -183,12 +171,9 @@ final class AdminLiveTvClient
     {
         $query = $status === null ? [] : ['status' => $status];
 
-        return $this->api->send('GET', self::LIVETV . '/recordings', $query)->then(static function (array $body): array {
-            return self::mapList(
-                $body['recordings'] ?? null,
-                static fn (array $row): Recording => Recording::fromArray($row),
-            );
-        })->otherwise(self::reThrowFriendly(...));
+        return $this->api->send('GET', self::LIVETV . '/recordings', $query)
+            ->then(static fn (array $body): array => Recording::listFromArray($body['recordings'] ?? null))
+            ->otherwise(self::reThrowFriendly(...));
     }
 
     /**
@@ -200,12 +185,8 @@ final class AdminLiveTvClient
     public function upcomingRecordings(int $limit = 10): PromiseInterface
     {
         return $this->api->send('GET', self::LIVETV . '/recordings/upcoming', ['limit' => $limit])
-            ->then(static function (array $body): array {
-                return self::mapList(
-                    $body['recordings'] ?? null,
-                    static fn (array $row): Recording => Recording::fromArray($row),
-                );
-            })->otherwise(self::reThrowFriendly(...));
+            ->then(static fn (array $body): array => Recording::listFromArray($body['recordings'] ?? null))
+            ->otherwise(self::reThrowFriendly(...));
     }
 
     /**
@@ -229,12 +210,9 @@ final class AdminLiveTvClient
      */
     public function seriesRules(): PromiseInterface
     {
-        return $this->api->send('GET', self::LIVETV . '/series-rules')->then(static function (array $body): array {
-            return self::mapList(
-                $body['rules'] ?? null,
-                static fn (array $row): SeriesRule => SeriesRule::fromArray($row),
-            );
-        })->otherwise(self::reThrowFriendly(...));
+        return $this->api->send('GET', self::LIVETV . '/series-rules')
+            ->then(static fn (array $body): array => SeriesRule::listFromArray($body['rules'] ?? null))
+            ->otherwise(self::reThrowFriendly(...));
     }
 
     /**

@@ -48,6 +48,27 @@ final readonly class ProfileTag
     }
 
     /**
+     * Decode the parental tags rail's stripped list into tag rows.
+     *
+     * @return list<self>
+     */
+    public static function listFromArray(mixed $value): array
+    {
+        if (!is_array($value)) {
+            return [];
+        }
+
+        $out = [];
+        foreach ($value as $row) {
+            if (is_array($row)) {
+                $out[] = self::fromArray($row);
+            }
+        }
+
+        return $out;
+    }
+
+    /**
      * @return array{id: int, profile_id: string, tag: string, tag_type: string}
      */
     public function toArray(): array

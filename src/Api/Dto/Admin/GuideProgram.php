@@ -61,6 +61,27 @@ final readonly class GuideProgram
     }
 
     /**
+     * Decode the guide rail's stripped list into program rows.
+     *
+     * @return list<self>
+     */
+    public static function listFromArray(mixed $value): array
+    {
+        if (!is_array($value)) {
+            return [];
+        }
+
+        $out = [];
+        foreach ($value as $row) {
+            if (is_array($row)) {
+                $out[] = self::fromArray($row);
+            }
+        }
+
+        return $out;
+    }
+
+    /**
      * A short season/episode label ("S02E05", "S03", "E07"), or '' when neither
      * season nor episode is known. A pure formatting helper — no theme.
      */

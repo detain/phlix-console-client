@@ -188,7 +188,8 @@ final class AdminRemoteAccessClient
      * the remote-access status GETs (and UNLIKE the dashboard), the
      * {@see \Phlix\Server\Http\Controllers\Admin\AdminHubController} is per-controller
      * TOP-LEVEL, so the list is read straight from `$body['candidates']` via
-     * {@see mapList}; a `{data:{candidates}}` wrapper therefore yields an empty list.
+     * {@see PortForwardCandidate::listFromArray()}; a `{data:{candidates}}` wrapper
+     * therefore yields an empty list.
      * A rejection re-surfaces the server's friendly `message` — the candidates 500
      * body uses `message`, NOT `error` (see {@see reThrowFriendly()}).
      *
@@ -196,12 +197,9 @@ final class AdminRemoteAccessClient
      */
     public function portForwardCandidates(): PromiseInterface
     {
-        return $this->api->send('GET', self::REMOTE . '/portforward/candidates')->then(static function (array $body): array {
-            return self::mapList(
-                $body['candidates'] ?? null,
-                static fn (array $row): PortForwardCandidate => PortForwardCandidate::fromArray($row),
-            );
-        })->otherwise(self::reThrowFriendly(...));
+        return $this->api->send('GET', self::REMOTE . '/portforward/candidates')
+            ->then(static fn (array $body): array => PortForwardCandidate::listFromArray($body['candidates'] ?? null))
+            ->otherwise(self::reThrowFriendly(...));
     }
 
     /**

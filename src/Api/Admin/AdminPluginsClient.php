@@ -52,12 +52,8 @@ final class AdminPluginsClient
      */
     public function plugins(): PromiseInterface
     {
-        return $this->api->send('GET', self::PLUGINS)->then(static function (array $body): array {
-            return self::mapList(
-                $body['plugins'] ?? null,
-                static fn (array $row): Plugin => Plugin::fromArray($row),
-            );
-        });
+        return $this->api->send('GET', self::PLUGINS)
+            ->then(static fn (array $body): array => Plugin::listFromArray($body['plugins'] ?? null));
     }
 
     /**

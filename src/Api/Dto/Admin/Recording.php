@@ -51,6 +51,27 @@ final readonly class Recording
         );
     }
 
+    /**
+     * Decode the recordings rail's stripped list into recording rows.
+     *
+     * @return list<self>
+     */
+    public static function listFromArray(mixed $value): array
+    {
+        if (!is_array($value)) {
+            return [];
+        }
+
+        $out = [];
+        foreach ($value as $row) {
+            if (is_array($row)) {
+                $out[] = self::fromArray($row);
+            }
+        }
+
+        return $out;
+    }
+
     /** A title-cased status label ("Scheduled", "Recording", …). */
     public function statusLabel(): string
     {

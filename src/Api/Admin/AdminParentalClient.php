@@ -63,12 +63,7 @@ final class AdminParentalClient
     public function profileSchedules(string $profileId): PromiseInterface
     {
         return $this->api->send('GET', '/api/v1/profiles/' . rawurlencode($profileId) . '/schedules')
-            ->then(static function (array $body): array {
-                return self::mapList(
-                    $body['schedules'] ?? null,
-                    static fn (array $row): AccessSchedule => AccessSchedule::fromArray($row),
-                );
-            });
+            ->then(static fn (array $body): array => AccessSchedule::listFromArray($body['schedules'] ?? null));
     }
 
     /**
@@ -116,12 +111,7 @@ final class AdminParentalClient
     public function profileTags(string $profileId): PromiseInterface
     {
         return $this->api->send('GET', '/api/v1/profiles/' . rawurlencode($profileId) . '/tags')
-            ->then(static function (array $body): array {
-                return self::mapList(
-                    $body['tags'] ?? null,
-                    static fn (array $row): ProfileTag => ProfileTag::fromArray($row),
-                );
-            });
+            ->then(static fn (array $body): array => ProfileTag::listFromArray($body['tags'] ?? null));
     }
 
     /**

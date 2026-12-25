@@ -53,4 +53,25 @@ final readonly class Plugin
             signed: Coerce::bool($data['signed'] ?? false),
         );
     }
+
+    /**
+     * Decode the plugins rail's stripped list into installed plugins.
+     *
+     * @return list<self>
+     */
+    public static function listFromArray(mixed $value): array
+    {
+        if (!is_array($value)) {
+            return [];
+        }
+
+        $out = [];
+        foreach ($value as $row) {
+            if (is_array($row)) {
+                $out[] = self::fromArray($row);
+            }
+        }
+
+        return $out;
+    }
 }

@@ -68,6 +68,27 @@ final readonly class AdminUser
         );
     }
 
+    /**
+     * Decode the users rail's stripped list into user rows.
+     *
+     * @return list<self>
+     */
+    public static function listFromArray(mixed $value): array
+    {
+        if (!is_array($value)) {
+            return [];
+        }
+
+        $out = [];
+        foreach ($value as $row) {
+            if (is_array($row)) {
+                $out[] = self::fromArray($row);
+            }
+        }
+
+        return $out;
+    }
+
     /** A human label: the display name when present, else the username. */
     public function label(): string
     {

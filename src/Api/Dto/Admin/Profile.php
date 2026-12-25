@@ -66,6 +66,27 @@ final readonly class Profile
     }
 
     /**
+     * Decode the profiles rail's stripped list into profiles.
+     *
+     * @return list<self>
+     */
+    public static function listFromArray(mixed $value): array
+    {
+        if (!is_array($value)) {
+            return [];
+        }
+
+        $out = [];
+        foreach ($value as $row) {
+            if (is_array($row)) {
+                $out[] = self::fromArray($row);
+            }
+        }
+
+        return $out;
+    }
+
+    /**
      * The 0-6 index of this profile's content rating (the inverse of the server's
      * RATING_MAP), used to pre-select the edit picker. An unknown/blank rating
      * falls back to the default (`R`, index 3).

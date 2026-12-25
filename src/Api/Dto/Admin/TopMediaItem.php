@@ -40,6 +40,27 @@ final readonly class TopMediaItem
         );
     }
 
+    /**
+     * Decode the dashboard top-media panel's list payload into rows.
+     *
+     * @return list<self>
+     */
+    public static function listFromArray(mixed $value): array
+    {
+        if (!is_array($value)) {
+            return [];
+        }
+
+        $out = [];
+        foreach ($value as $row) {
+            if (is_array($row)) {
+                $out[] = self::fromArray($row);
+            }
+        }
+
+        return $out;
+    }
+
     /** A display label for the item: the title, falling back to the media id. */
     public function label(): string
     {

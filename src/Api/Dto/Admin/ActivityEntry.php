@@ -48,6 +48,27 @@ final readonly class ActivityEntry
         );
     }
 
+    /**
+     * Decode the dashboard activity feed's list payload into entries.
+     *
+     * @return list<self>
+     */
+    public static function listFromArray(mixed $value): array
+    {
+        if (!is_array($value)) {
+            return [];
+        }
+
+        $out = [];
+        foreach ($value as $row) {
+            if (is_array($row)) {
+                $out[] = self::fromArray($row);
+            }
+        }
+
+        return $out;
+    }
+
     /** A display label for who acted: the username, the user id, or "System". */
     public function actorLabel(): string
     {

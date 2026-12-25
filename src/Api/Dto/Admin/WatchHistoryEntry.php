@@ -61,6 +61,27 @@ final readonly class WatchHistoryEntry
         );
     }
 
+    /**
+     * Decode the watch-history rail's stripped list into entries.
+     *
+     * @return list<self>
+     */
+    public static function listFromArray(mixed $value): array
+    {
+        if (!is_array($value)) {
+            return [];
+        }
+
+        $out = [];
+        foreach ($value as $row) {
+            if (is_array($row)) {
+                $out[] = self::fromArray($row);
+            }
+        }
+
+        return $out;
+    }
+
     /** Human-readable playback status symbol. */
     public function statusSymbol(): string
     {

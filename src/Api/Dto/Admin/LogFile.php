@@ -37,4 +37,25 @@ final readonly class LogFile
             modifiedAt: Coerce::str($data['modified_at'] ?? ''),
         );
     }
+
+    /**
+     * Decode the logs rail's stripped list into file entries.
+     *
+     * @return list<self>
+     */
+    public static function listFromArray(mixed $value): array
+    {
+        if (!is_array($value)) {
+            return [];
+        }
+
+        $out = [];
+        foreach ($value as $row) {
+            if (is_array($row)) {
+                $out[] = self::fromArray($row);
+            }
+        }
+
+        return $out;
+    }
 }

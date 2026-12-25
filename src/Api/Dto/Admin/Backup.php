@@ -52,6 +52,27 @@ final readonly class Backup
         );
     }
 
+    /**
+     * Decode the backups rail's stripped list into backup archives.
+     *
+     * @return list<self>
+     */
+    public static function listFromArray(mixed $value): array
+    {
+        if (!is_array($value)) {
+            return [];
+        }
+
+        $out = [];
+        foreach ($value as $row) {
+            if (is_array($row)) {
+                $out[] = self::fromArray($row);
+            }
+        }
+
+        return $out;
+    }
+
     /** The row's display label: the human label, or the id when unlabelled. */
     public function displayLabel(): string
     {
