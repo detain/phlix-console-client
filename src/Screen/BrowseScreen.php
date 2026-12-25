@@ -109,6 +109,12 @@ final class BrowseScreen implements Breadcrumbed, Themed
     private ?Rail $nextUpRail = null;
     /** Current offset for Most Watched paging. */
     private int $mostWatchedOffset = 0;
+    /**
+     * The Most Watched fetch generation [phlix-console-screens-013]: bumped at
+     * every issue (the 'R' refresh, each '['/']' page), so an arrival of a
+     * superseded fetch is refused whole instead of winning by arrival order.
+     */
+    private int $mostWatchedGeneration = 0;
     /** Rail cursor/scroll viewport — the extracted RailStack value object (S-screens-18). */
     private RailStack $railStack;
     /** CU-049: the libraries request has been ANSWERED (even with nothing). */
@@ -179,7 +185,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
             return $this->onFavorites($msg->items);
         }
         if ($msg instanceof BrowseMostWatchedLoadedMsg) {
-            return $this->onMostWatched($msg->items);
+            return $this->onMostWatched($msg->items, $msg->generation);
         }
         if ($msg instanceof BrowseMostWatchedFailedMsg) {
             return [$this->withMostWatchedRail(null), null];
@@ -303,10 +309,21 @@ final class BrowseScreen implements Breadcrumbed, Themed
         ));
     }
 
+    /**
+     * Issue a Most Watched fetch under a FRESH generation
+     * [phlix-console-screens-013]: the counter is bumped HERE, at issue time,
+     * so two rapid 'R' presses (or a page issued just before a refresh) leave
+     * exactly one answerable epoch — every earlier arrival is a straggler the
+     * handler refuses. The captured value is what the resolution stamps on the
+     * carrier; the tag is a required int there per the [phlix-console-msg-008]
+     * fail-open law, so it cannot drift back to being left out.
+     */
     private function fetchMostWatched(int $offset = 0): \Closure
     {
+        $generation = ++$this->mostWatchedGeneration;
+
         return Cmd::promise(fn (): \React\Promise\PromiseInterface => $this->media->api()->mostWatched(offset: $offset)->then(
-            static fn (array $items): BrowseMostWatchedLoadedMsg => new BrowseMostWatchedLoadedMsg($items),
+            static fn (array $items): BrowseMostWatchedLoadedMsg => new BrowseMostWatchedLoadedMsg($items, $generation),
             static fn (\Throwable $e): Msg => self::expiredOr($e, new BrowseMostWatchedFailedMsg(
                 Lang::t('browse.load_failed', ['section' => Lang::t('browse.rail_most_watched')]),
             )),
@@ -509,12 +526,30 @@ final class BrowseScreen implements Breadcrumbed, Themed
     }
 
     /**
+     * Land a Most Watched answer.
+     *
+     * Two guards, one per half of [phlix-console-screens-013]:
+     *
+     *  • Generation. The arrival carries the epoch {@see fetchMostWatched()}
+     *    bumped it to; anything older is a straggler of a superseded fetch (two
+     *    rapid 'R' presses, or a page issued just before a refresh) and is
+     *    refused WHOLE — no rail rebuild, no poster dispatch, no touch of the
+     *    LoadState pair. Last-writer-wins by arrival order is what let the
+     *    slower of two fetches paint the fresher one's answer away.
+     *  • The viewport. A rail the user had already moved inside keeps its
+     *    cursor/scroll: rebuilding it at 0 was the cursor jump the finding
+     *    names. Only the FIRST load (no rail yet) starts the window at the top.
+     *
      * @param list<\Phlix\Console\Api\Dto\MediaItem> $items
      *
      * @return array{self, ?\Closure}
      */
-    private function onMostWatched(array $items): array
+    private function onMostWatched(array $items, int $generation): array
     {
+        if ($generation !== $this->mostWatchedGeneration) {
+            return [$this, null];
+        }
+
         if ($items === []) {
             // Empty: render nothing (not an empty box).
             return [$this, null];
@@ -524,7 +559,10 @@ final class BrowseScreen implements Breadcrumbed, Themed
         foreach ($items as $item) {
             $cards[] = PosterCardFactory::fromMediaItem($item);
         }
-        $rail = new Rail(Lang::t('browse.rail_most_watched'), $cards);
+        // A reload restores the live rail's viewport; the first load starts at 0.
+        $cursor = $this->mostWatchedRail?->cursorIndex() ?? 0;
+        $scroll = $this->mostWatchedRail?->scrollIndex() ?? 0;
+        $rail = new Rail(Lang::t('browse.rail_most_watched'), $cards, $cursor, $scroll);
         $next = $this->withMostWatchedRail($rail);
 
         return [$next, $next->loadPostersFor(self::MOST_WATCHED_ID, $rail)];
@@ -1401,6 +1439,16 @@ final class BrowseScreen implements Breadcrumbed, Themed
     public function focusedRegion(): ?string
     {
         return $this->focus->current();
+    }
+
+    /**
+     * @internal Test seam: the live Most Watched fetch generation (an arrival
+     *     carries the value its producer bumped it to at dispatch time)
+     *     [phlix-console-screens-013].
+     */
+    public function mostWatchedGeneration(): int
+    {
+        return $this->mostWatchedGeneration;
     }
 
     public function sidebar(): Sidebar

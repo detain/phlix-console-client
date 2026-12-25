@@ -563,7 +563,7 @@ final class BrowseScreenTest extends TestCase
         [$screen] = $this->screenWith($transport)->update(new LibrariesLoadedMsg([$this->library('lib-a', 'Movies')]));
         [$screen] = $screen->update(new BrowseMostWatchedLoadedMsg([
             MediaItem::fromArray(['id' => 'mw1', 'name' => 'M', 'type' => 'movie']),
-        ]));
+        ], 0));
         self::assertSame(['most-watched', 'lib-a'], $screen->railIds(), 'most-watched focused at cursor 0');
 
         [$screen, $cmd] = $screen->update(new KeyMsg(KeyType::Char, ']'));
@@ -1276,7 +1276,7 @@ final class BrowseScreenTest extends TestCase
 
     public function testEmptyMostWatchedAddsNoRail(): void
     {
-        [$next] = $this->screen()->update(new BrowseMostWatchedLoadedMsg([]));
+        [$next] = $this->screen()->update(new BrowseMostWatchedLoadedMsg([], 0));
 
         self::assertSame([], $next->railIds(), 'empty most-watched renders nothing');
         self::assertNull($next->rail('most-watched'));
@@ -1288,7 +1288,7 @@ final class BrowseScreenTest extends TestCase
             MediaItem::fromArray(['id' => 'mw1', 'name' => 'Top Movie', 'type' => 'movie', 'poster_url' => 'https://p/mw1.jpg']),
             MediaItem::fromArray(['id' => 'mw2', 'name' => 'Second Movie', 'type' => 'movie', 'poster_url' => 'https://p/mw2.jpg']),
         ];
-        [$next] = $this->screen()->update(new BrowseMostWatchedLoadedMsg($items));
+        [$next] = $this->screen()->update(new BrowseMostWatchedLoadedMsg($items, 0));
 
         $rail = $next->rail('most-watched');
         self::assertNotNull($rail, 'most-watched rail is present');
@@ -1308,7 +1308,7 @@ final class BrowseScreenTest extends TestCase
         [$withContinue] = $this->screen()
             ->update(new LibrariesLoadedMsg([$this->library('lib-a', 'Movies')]))[0]
             ->update(new ContinueWatchingLoadedMsg([$entry]));
-        [$withBoth] = $withContinue->update(new BrowseMostWatchedLoadedMsg($items));
+        [$withBoth] = $withContinue->update(new BrowseMostWatchedLoadedMsg($items, 0));
 
         self::assertSame(['continue', 'most-watched', 'lib-a'], $withBoth->railIds());
     }
@@ -1317,7 +1317,7 @@ final class BrowseScreenTest extends TestCase
     {
         // Start with a populated rail.
         $items = [MediaItem::fromArray(['id' => 'mw1', 'name' => 'M', 'type' => 'movie'])];
-        $screen = $this->screen()->update(new BrowseMostWatchedLoadedMsg($items))[0];
+        $screen = $this->screen()->update(new BrowseMostWatchedLoadedMsg($items, 0))[0];
         self::assertNotNull($screen->rail('most-watched'));
 
         // Failure clears it.
@@ -1333,6 +1333,148 @@ final class BrowseScreenTest extends TestCase
 
         self::assertNull($next->rail('most-watched'));
         self::assertSame([], $next->railIds());
+    }
+
+    // ---- [phlix-console-screens-013] the most-watched fetch is tagged ----
+
+    public function testTheProducerStampsTheRefreshGenerationOntoTheCarrier(): void
+    {
+        // The producer half of the cure: 'R' bumps the Most Watched fetch
+        // generation at ISSUE time and the resolution carries the bumped value,
+        // so the consumer has something to compare against. A carrier built
+        // before any refresh speaks generation 0.
+        $transport = (new FakeTransport())
+            ->json(200, ['items' => []])                                     // continue
+            ->json(200, ['items' => [['id' => 'mw-a', 'name' => 'A', 'type' => 'movie']]]) // most-watched
+            ->json(200, ['items' => []])                                     // next-up
+            ->json(200, ['libraries' => []]);                               // libraries
+        $screen = $this->screenWith($transport);
+
+        [$next, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'R'));
+        self::assertSame(1, $next->mostWatchedGeneration(), "'R' bumps the generation at issue time");
+
+        $carrier = null;
+        foreach ($this->runBatch($cmd) as $msg) {
+            [$next] = $next->update($msg);
+            if ($msg instanceof BrowseMostWatchedLoadedMsg) {
+                $carrier = $msg;
+            }
+        }
+
+        self::assertInstanceOf(BrowseMostWatchedLoadedMsg::class, $carrier, 'the refresh produced a most-watched carrier');
+        self::assertSame(1, $carrier->generation, 'the resolution carries the generation its fetch was issued under');
+        self::assertSame(['most-watched'], $next->railIds(), 'a current-generation arrival lands');
+    }
+
+    public function testTwoRapidRefreshesDropTheStaleMostWatchedArrival(): void
+    {
+        // The finding's headline race: press 'R' twice before either answer
+        // settles. The first press issues generation 1, the second generation 2;
+        // when generation 1's answer finally arrives it must be refused WHOLE —
+        // no transient wrong items — and generation 2's must paint the rail.
+        // Before the tag existed both answers were interchangeable and the
+        // slower one won by arrival order.
+        // The wire carries exactly six requests. The second 'R' invalidates the
+        // continue + libraries stores, but its batch runs AFTER the first
+        // batch's settles repopulated those caches, so only the two legs that
+        // bypass the store (most-watched and next-up both go straight through
+        // media->api()) reach the transport again. The most-watched leg is
+        // served STALE items on generation 1 and FRESH items on generation 2.
+        $transport = (new FakeTransport())
+            ->json(200, ['items' => []])                                     // #1 continue (gen-1 batch)
+            ->json(200, ['items' => [['id' => 'stale-1', 'name' => 'Stale', 'type' => 'movie']]]) // #1 most-watched (gen 1)
+            ->json(200, ['items' => []])                                     // #1 next-up (gen-1 batch)
+            ->json(200, ['libraries' => []])                                 // #1 libraries (gen-1 batch)
+            ->json(200, ['items' => [['id' => 'fresh-2', 'name' => 'Fresh', 'type' => 'movie']]]) // #2 most-watched (gen 2)
+            ->json(200, ['items' => []]);                                    // #2 next-up (gen-2 batch)
+        $screen = $this->screenWith($transport);
+
+        [$afterFirst, $cmd1] = $screen->update(new KeyMsg(KeyType::Char, 'R'));
+        [$afterSecond, $cmd2] = $afterFirst->update(new KeyMsg(KeyType::Char, 'R'));
+        self::assertSame(2, $afterSecond->mostWatchedGeneration(), 'two presses leave exactly one live generation');
+
+        // Both fetches were in flight across the second press; deliver the
+        // FIRST one's answer to the screen that has already moved on.
+        $stale = null;
+        foreach ($this->runBatch($cmd1) as $msg) {
+            [$afterSecond] = $afterSecond->update($msg);
+            if ($msg instanceof BrowseMostWatchedLoadedMsg) {
+                $stale = $msg;
+            }
+        }
+
+        self::assertInstanceOf(BrowseMostWatchedLoadedMsg::class, $stale);
+        self::assertSame(1, $stale->generation, 'the straggler is tagged to the superseded generation');
+        self::assertNull(
+            $afterSecond->rail('most-watched'),
+            'the superseded arrival is refused whole — no transient wrong items on screen',
+        );
+
+        // The live generation's answer still lands.
+        foreach ($this->runBatch($cmd2) as $msg) {
+            [$afterSecond] = $afterSecond->update($msg);
+        }
+
+        $rail = $afterSecond->rail('most-watched');
+        self::assertNotNull($rail, 'the current-generation arrival paints the rail');
+        self::assertSame(
+            ['fresh-2'],
+            array_map(static fn ($c): string => $c->id, $rail->cards),
+            'the rail holds exactly the newest fetch — the stale item never appears',
+        );
+    }
+
+    public function testASupersededMostWatchedArrivalIsInertUnderTheLoadStateLaw(): void
+    {
+        // LoadState parity with LibraryScreen [review console__screens-042's
+        // law for this family]: an arrival for a generation the screen has
+        // moved past must not touch the load state — it neither ends the
+        // first-load wait nor paints an error, and the screen comes back
+        // IDENTICAL (same object), so nothing downstream re-renders off it.
+        $screen = $this->screen();
+
+        [$next, $cmd] = $screen->update(new BrowseMostWatchedLoadedMsg([
+            MediaItem::fromArray(['id' => 'ghost', 'name' => 'Ghost', 'type' => 'movie']),
+        ], 99));
+
+        self::assertSame($screen, $next, 'a superseded arrival resolves to the receiver itself');
+        self::assertNull($cmd, 'and dispatches nothing — no poster batch rides a dropped answer');
+        self::assertTrue($next->isLoading(), 'the stale settle must not end the wait for the fetch still in flight');
+        self::assertNull($next->error(), 'nor paint an error frame');
+        self::assertSame([], $next->railIds(), 'and no rail from the dead generation');
+    }
+
+    public function testAFreshMostWatchedArrivalKeepsTheRailViewportTheUserMoved(): void
+    {
+        // The second half of the finding: the handler used to rebuild the rail
+        // at cursor 0 on every arrival, so a refresh mid-scroll jumped the
+        // cursor home. A RELOAD (rail already present) restores the live
+        // (cursor, scroll) pair; only the FIRST load starts at the top.
+        $items = [
+            MediaItem::fromArray(['id' => 'mw1', 'name' => 'One', 'type' => 'movie']),
+            MediaItem::fromArray(['id' => 'mw2', 'name' => 'Two', 'type' => 'movie']),
+            MediaItem::fromArray(['id' => 'mw3', 'name' => 'Three', 'type' => 'movie']),
+        ];
+
+        [$screen] = $this->screen()->update(new BrowseMostWatchedLoadedMsg($items, 0));
+        self::assertSame(0, $screen->rail('most-watched')?->cursorIndex(), 'the first load starts at the top');
+
+        [$moved] = $screen->update(new KeyMsg(KeyType::Right));
+        [$moved] = $moved->update(new KeyMsg(KeyType::Right));
+        self::assertSame(2, $moved->rail('most-watched')?->cursorIndex(), 'the user scrolled to the third card');
+
+        // A reload under the live generation answers with the same shape.
+        [$reloaded] = $moved->update(new BrowseMostWatchedLoadedMsg($items, $moved->mostWatchedGeneration()));
+        self::assertSame(
+            2,
+            $reloaded->rail('most-watched')?->cursorIndex(),
+            'the reload keeps the focused card — no cursor jump under the generation check',
+        );
+        self::assertSame(
+            ['mw1', 'mw2', 'mw3'],
+            array_map(static fn ($c): string => $c->id, $reloaded->rail('most-watched')?->cards ?? []),
+            'and still swaps in the fresh items',
+        );
     }
 
     public function testFailedLibrariesShowsError(): void
