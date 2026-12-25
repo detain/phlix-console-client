@@ -284,8 +284,16 @@ final class App implements Model
     /**
      * The Program whose exit signals must tear down model-owned subprocesses
      * ({@see armSignalTeardown()}); null until bin/phlix arms the run. Set once
-     * on the boot instance; the handler reaches the ACTIVE model via the
+     * on the boot instance and FORWARDED through every copy: sugar-core
+     * dispatches the startup WindowSizeMsg BEFORE calling init(), so the
+     * instance whose init() arms the handlers is the resized() copy, never the
+     * boot object — an instance property that stopped at the boot frame left
+     * armExitSignals() reading null and the whole model-side teardown dead at
+     * real runtime (only direct-call unit legs ever exercised it) [review
+     * console__shell 024]. The handler reaches the ACTIVE model via the
      * Program itself, so copy-on-write swaps never strand it on a stale frame.
+     *
+     * @see self::copyDefaults()
      */
     private ?Program $exitSignalProgram = null;
 
@@ -306,6 +314,7 @@ final class App implements Model
      * @param ?PhotosStore $photos the App-shared photos store; null builds one over $api [phlix-console-api-006]
      * @param ?MusicArtistsStore $musicArtists the App-shared artists store; null builds one over $api [phlix-console-api-006]
      * @param ?FavoritesStore $favorites the App-shared favorites store; null builds one over $api — user-scoped, so {@see goBrowse()} drops its slot on every authenticated entry [phlix-console-api-006]
+     * @param ?Program $exitSignalProgram the Program whose exit signals tear model-owned subprocesses down; set by {@see armSignalTeardown()} on the boot instance and forwarded through copies so the instance whose init() arms the handlers still holds it [review console__shell 024]
      */
     public function __construct(
         private readonly Config $config,
@@ -334,6 +343,7 @@ final class App implements Model
         ?PhotosStore $photos = null,
         ?MusicArtistsStore $musicArtists = null,
         ?FavoritesStore $favorites = null,
+        ?Program $exitSignalProgram = null,
     ) {
         $this->toast = $toast ?? self::defaultToast();
         $this->theme = $theme ?? Theme::nocturne();
@@ -345,6 +355,9 @@ final class App implements Model
         $this->photos = $photos ?? new PhotosStore($api);
         $this->musicArtists = $musicArtists ?? new MusicArtistsStore($api);
         $this->favorites = $favorites ?? new FavoritesStore($api);
+        // Mutable (not readonly): armSignalTeardown() re-assigns it once on the
+        // boot instance after construction.
+        $this->exitSignalProgram = $exitSignalProgram;
     }
 
     private static function defaultToast(): Toast
@@ -363,7 +376,7 @@ final class App implements Model
         'bootCmd', 'cols', 'rows', 'toast', 'toastTicking', 'palette', 'theme',
         'nowPlaying', 'audioFactory', 'metricsVisible', 'shimmerPhase',
         'shimmerTicking', 'facets', 'music', 'books', 'audiobooks',
-        'photos', 'musicArtists', 'favorites',
+        'photos', 'musicArtists', 'favorites', 'exitSignalProgram',
     ];
 
     /**
@@ -379,8 +392,11 @@ final class App implements Model
      * {@see resized()}, which re-supplies $this->bootCmd on the override list
      * (the pre-init WindowSizeMsg law, kept where it belongs). The
      * runtime-only {@see $exitSignalProgram} was never part of any copy site's
-     * 19-argument list and stays out of this one: copies start with it unset,
-     * exactly as before.
+     * 19-argument list; [review console__shell 024] rotates that — copies now
+     * forward it, because the vendor dispatches WindowSizeMsg before init()
+     * and the copy that lands as the live model is the instance whose init()
+     * arms the exit handlers: a copy that dropped the reference left the
+     * whole model-side signal teardown dead at real runtime.
      *
      * Unknown override keys throw: the seam fails loud on a typo'd copy rather
      * than silently dropping it into the spread.
@@ -398,7 +414,8 @@ final class App implements Model
      *     shimmerTicking?: bool, facets?: FacetsStore,
      *     music?: MusicStore, books?: BooksStore,
      *     audiobooks?: AudiobooksStore, photos?: PhotosStore,
-     *     musicArtists?: MusicArtistsStore, favorites?: FavoritesStore
+     *     musicArtists?: MusicArtistsStore, favorites?: FavoritesStore,
+     *     exitSignalProgram?: ?Program
      * } $overrides
      */
     private function copyWith(array $overrides = []): self
@@ -464,6 +481,12 @@ final class App implements Model
             'photos' => $this->photos,
             'musicArtists' => $this->musicArtists,
             'favorites' => $this->favorites,
+            // [review console__shell 024] forwarded, not reset: the boot
+            // instance's armSignalTeardown() reference must reach the copy
+            // whose init() installs the exit handlers (the vendor dispatches
+            // WindowSizeMsg before init(), so init never runs on the boot
+            // frame itself).
+            'exitSignalProgram' => $this->exitSignalProgram,
         ];
     }
 
@@ -875,6 +898,21 @@ final class App implements Model
      * handling before kill() — is cured per 046: the teardown runs inside a
      * try and kill() rides the finally, so an unexpected throw can never
      * short-circuit the stop and orphan children on a stranded raw terminal.
+     * [review console__shell 024] rotates the exit code: the unwind-to-0 the
+     * M1 arms produced made a SIGTERMed phlix indistinguishable from a clean
+     * quit to every shell and supervisor. After kill(), when the signal
+     * interrupted a live run(), the handler restores the terminal ITSELF
+     * (the vendor's public releaseTerminal() — teardown + synchronous flush,
+     * the same pair run()'s finally pairs, idempotent on its latch) and then
+     * re-arms the default disposition and re-raises, so the process DIES by
+     * the original signal: 130 for INT, 143 for TERM, 129 for HUP, 131 for
+     * QUIT. The restore must ride in the handler because the re-raise kills
+     * the process inside it and run()'s finally never unwinds. Cooperative
+     * exits (Esc, the Ctrl-C keymap arm, QuitMsg) never enter this handler
+     * and still exit 0. The re-raise is inert outside a live run() — a
+     * signal number of 0 (the unit legs invoke the closure directly) or an
+     * already-stopped loop skips it — and on a posix_kill-less PHAR the
+     * kill() belt alone still unwinds to a restored-terminal exit.
      */
     private function armExitSignals(): void
     {
@@ -888,7 +926,14 @@ final class App implements Model
             return;
         }
 
-        $handler = static function () use ($program): void {
+        $handler = static function (int $signo = 0) use ($program): void {
+            // [review console__shell 024] snapshot whether run() is in
+            // flight BEFORE anything stops it: only a signal that interrupted
+            // a live loop dies by the signal. wait() answers "already
+            // stopped", so its negation is the live-run test — and a direct
+            // closure call from a unit leg (signo 0, no loop) must never
+            // re-raise inside the test process.
+            $inRun = !$program->wait();
             // [review console__shell 046] teardownForExit() is total by design
             // (it collects and reports), so this catch is the outer belt for
             // anything unforeseen around it; the finally is the law — kill()
@@ -902,6 +947,27 @@ final class App implements Model
                 error_log('phlix-console: exit teardown aborted with ' . $e::class . ': ' . $e->getMessage());
             } finally {
                 $program->kill();
+                if ($inRun && $signo > 0) {
+                    // [review console__shell 024] restore the terminal first
+                    // — the re-raise below kills this process at handler
+                    // return, so run()'s finally is never reached and this
+                    // releaseTerminal() call is the ONLY restore on the
+                    // signal path. teardownTerminal() is latched, so if
+                    // posix_kill is missing the later unwind re-enters it as
+                    // a byte-safe no-op. Then hand the signal back to its
+                    // default disposition and re-raise: the kernel-side
+                    // sigaction change applies to the pending self-kill, and
+                    // the process dies 128+N like any signal-terminated one.
+                    $program->releaseTerminal();
+                    pcntl_signal($signo, SIG_DFL);
+                    // is_int() belt: getmypid() answers false only in
+                    // pathological builds, and posix_kill(0, …) would signal
+                    // the whole process group — never take that risk.
+                    $pid = getmypid();
+                    if (function_exists('posix_kill') && is_int($pid)) {
+                        posix_kill($pid, $signo);
+                    }
+                }
             }
         };
 

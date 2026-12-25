@@ -60,6 +60,13 @@ use SugarCraft\Image\Mosaic;
  * handler and orphan the loop — red-on-parent), must not skip the frames
  * behind it in the walk, and must be reported through the sanctioned
  * error_log sink rather than swallowed.
+ *
+ * 024 rotates the exit code: the signal legs must now see 128+N — TERM →
+ * S13EXIT=143, INT → S13EXIT=130 — because the handler restores the terminal
+ * itself and re-raises the default disposition instead of unwinding to a
+ * clean 0. The restore pins (S13COOKED / S13ECHOOK / cursor-show) stay green
+ * on both legs: the handler's releaseTerminal() is what puts the terminal
+ * back BEFORE the re-raise kills the process.
  */
 final class TerminalRestoreTest extends TestCase
 {
@@ -81,9 +88,12 @@ final class TerminalRestoreTest extends TestCase
             . $this->dumpTail($run['bytes']),
         );
         self::assertStringContainsString(
-            'S13EXIT=0',
+            'S13EXIT=143',
             $run['bytes'],
-            'the SIGTERMed app must exit 0 through run()’s clean unwind' . $this->dumpTail($run['bytes']),
+            'the SIGTERMed app must die by the signal (128+SIGTERM=143): the handler restores the'
+            . ' terminal and re-raises the default disposition — a 0 here means the re-raise was'
+            . ' lost and supervisors cannot tell a killed phlix from a clean quit'
+            . $this->dumpTail($run['bytes']),
         );
         self::assertStringContainsString(
             'S13COOKED',
@@ -108,6 +118,38 @@ final class TerminalRestoreTest extends TestCase
             . $this->dumpTail($bytes),
         );
         self::assertGreaterThan($hide, $show, 'the cursor was hidden again after the restore');
+    }
+
+    public function testSigIntAlsoDiesByTheSignalWithTheTerminalRestored(): void
+    {
+        // [review console__shell 024] the second half of the 128+N law: Ctrl-C
+        // in a PTY delivers SIGINT to the app's own process group, so the INT
+        // arm must answer 130 the same way TERM answers 143 — the handler
+        // re-raises the default disposition after restoring the terminal.
+        $run = $this->runUnderScript('INT');
+
+        self::assertStringContainsString(
+            'S13RAWW',
+            $run['bytes'],
+            'the app never engaged raw mode on the pty — the restore asserts below would be vacuous'
+            . $this->dumpTail($run['bytes']),
+        );
+        self::assertStringContainsString(
+            'S13EXIT=130',
+            $run['bytes'],
+            'the SIGINT-ed app must die by the signal (128+SIGINT=130)' . $this->dumpTail($run['bytes']),
+        );
+        self::assertStringContainsString(
+            'S13COOKED',
+            $run['bytes'],
+            'stty inside the PTY session still reports -icanon after the app exited: the SIGINT'
+            . ' path stranded the terminal in raw mode' . $this->dumpTail($run['bytes']),
+        );
+        self::assertStringContainsString(
+            'S13ECHOOK',
+            $run['bytes'],
+            'echo never came back after the SIGINT unwind' . $this->dumpTail($run['bytes']),
+        );
     }
 
     public function testUnarmedSignalStrandsTheTerminalAndTheHarnessSeesIt(): void
@@ -223,8 +265,8 @@ final class TerminalRestoreTest extends TestCase
      * wiring bin/phlix's `run` case uses — under `script -qec '<inner>'
      * /dev/null`, wait for the inner script to finish, and return everything
      * the PTY session printed. $signalKind is the `kill -<KIND>` argument the
-     * inner script uses once raw mode is confirmed (TERM for the positive leg,
-     * USR1 for the control).
+     * inner script uses once raw mode is confirmed (TERM/INT for the 128+N
+     * legs, USR1 for the control).
      *
      * @return array{bytes: string, exitCode: int}
      */

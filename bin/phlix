@@ -1098,7 +1098,16 @@ try {
             // ffplay/ffmpeg children instead of orphaning them: App re-arms the
             // three exit signals from init() (after Program's own install) and
             // stops through Program::kill() — the vendor stopProgram() body, so
-            // run()'s finally still restores the terminal.
+            // the terminal is restored either way. [review console__shell 024]
+            // the exit code follows: when the signal interrupted a live run(),
+            // the handler restores the terminal itself (the vendor's public
+            // releaseTerminal() — the same pair run()'s finally pairs) and then
+            // re-raises the default disposition, so the process dies 128+N —
+            // 130 after SIGINT, 143 after a plain `kill`, 129 after the
+            // controlling terminal closed — and scripts and supervisors read
+            // the run the same way they read any signal-terminated child.
+            // Cooperative exits (Esc, the Ctrl-C keymap arm, QuitMsg) never
+            // enter that handler and still exit 0.
             $app->armSignalTeardown($program);
             $program->run();
             break;
