@@ -16,6 +16,7 @@ use Phlix\Console\Msg\DeviceSessionsFailedMsg;
 use Phlix\Console\Msg\DeviceSessionsLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\OpenDeviceSessionsMsg;
+use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Route;
 use Phlix\Console\Screen\DeviceSessionsScreen;
@@ -132,6 +133,20 @@ final class DeviceSessionsScreenTest extends TestCase
         return new DeviceSessionsScreen($api);
     }
 
+    /**
+     * A client whose token carries NO refresh secret: a 401 then rejects as
+     * AuthError without a refresh retry, so the screen sees exactly one rail
+     * call and one AuthError — the AdminAuthErrorArmTest no-refresh idiom
+     * [S-screens-004].
+     */
+    private function screenWithNoRefresh(FakeTransport $transport): DeviceSessionsScreen
+    {
+        $api = new ApiClient('https://srv', $transport);
+        $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
+
+        return new DeviceSessionsScreen($api);
+    }
+
     /** Drive init → the loaded Msg, then apply it. */
     private function loaded(FakeTransport $transport): DeviceSessionsScreen
     {
@@ -195,6 +210,47 @@ final class DeviceSessionsScreenTest extends TestCase
         // screen shows the curated network sentence, internals reach the log.
         self::assertStringContainsString('Could not reach the server', $msg->reason);
         self::assertStringNotContainsString('boom', $msg->reason);
+    }
+
+    // ---- [S-screens-004] auth-error arms: 401 → session expiry ---------------
+
+    public function testLoad401BecomesSessionExpiry(): void
+    {
+        // Mirrors AdminAuthErrorArmTest::testWatchHistoryLoad401BecomesSessionExpiry:
+        // a spent session must route the operator to login, not to a dead error
+        // panel whose every retry fails identically.
+        $transport = (new FakeTransport())->json(401, []);
+        $screen = $this->screenWithNoRefresh($transport);
+
+        $msg = $this->runCmd($screen->init());
+
+        self::assertInstanceOf(SessionExpiredMsg::class, $msg);
+        self::assertSame(1, $transport->requestCount());
+        self::assertStringContainsString('/api/v1/auth/sessions', $transport->requestAt(0)['url']);
+    }
+
+    public function testRevoke401AfterConfirmBecomesSessionExpiry(): void
+    {
+        // The DELETE arm is the screen's second reject site: revoking the
+        // CURRENT session from a stale roster 401s exactly like an expired
+        // token, and must escalate through the same choke point.
+        $transport = (new FakeTransport())
+            ->json(200, $this->sessionsEnvelope($this->sessionsPayload()))
+            ->json(401, []); // DELETE /api/v1/auth/sessions/dev-1 (reject)
+        $screen = $this->screenWithNoRefresh($transport);
+        $loadedMsg = $this->runCmd($screen->init());
+        self::assertInstanceOf(DeviceSessionsLoadedMsg::class, $loadedMsg);
+        [$ready] = $screen->update($loadedMsg);
+
+        [$armed] = $ready->update(new KeyMsg(KeyType::Char, 'r'));
+        [, $failCmd] = $this->typeWords($armed, 'revoke');
+
+        $msg = $this->runCmd($failCmd);
+
+        self::assertInstanceOf(SessionExpiredMsg::class, $msg);
+        self::assertSame(2, $transport->requestCount(), 'load + exactly one DELETE, no refresh retry');
+        self::assertSame('DELETE', $transport->requestAt(1)['method']);
+        self::assertStringContainsString('/api/v1/auth/sessions/dev-1', $transport->requestAt(1)['url']);
     }
 
     // ---- frame rendering -----------------------------------------------------

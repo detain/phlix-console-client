@@ -169,7 +169,9 @@ final class AppSessionTranslationTest extends TestCase
                 basename($path) . ' calls the choke point but does not compose the trait'
             );
         }
-        self::assertSame(45, $users, 'the sweep converted 45 screens; the roster is part of the pin');
+        // [S-screens-004]: 45 → 46 — DeviceSessionsScreen's two reject arms
+        // joined the choke point; the roster is part of the pin.
+        self::assertSame(46, $users, 'the sweep converted 45 screens and S-screens-004 added the 46th; the roster is part of the pin');
 
         $app = (string) file_get_contents(dirname(__DIR__) . '/src/App.php');
         foreach ($callShapes as $shape) {

@@ -59,6 +59,7 @@ final class DeviceSessionsScreen implements Model, Breadcrumbed, Themed, Loadabl
     use SelectsPrevious;
     use RetriesFailedLoad;
     use HubListWindow;
+    use TranslatesAuthErrors;
 
     /**
      * The all-live bar composed from the house vocabulary constants — same law
@@ -360,7 +361,9 @@ final class DeviceSessionsScreen implements Model, Breadcrumbed, Themed, Loadabl
      * closed) BEFORE firing the DELETE, then ride the message ladder —
      * DeviceSessionRevokedMsg toasts + re-reads, a rejection lands on
      * DeviceSessionsFailedMsg with the honest sentence (a 404 "Session not
-     * found" carries the server's own words).
+     * found" carries the server's own words) unless the choke point reads it
+     * as a spent session — then the load arm escalates to expiry and the App
+     * routes back to login instead of a dead error panel [S-screens-004].
      *
      * @return array{self, ?\Closure}
      */
@@ -374,9 +377,9 @@ final class DeviceSessionsScreen implements Model, Breadcrumbed, Themed, Loadabl
         $promise = $this->api->revokeAuthSession($id)
             ->then(
                 static fn (): Msg => new DeviceSessionRevokedMsg(),
-                static fn (\Throwable $e): Msg => new DeviceSessionsFailedMsg(
+                static fn (\Throwable $e): Msg => self::expiredOr($e, new DeviceSessionsFailedMsg(
                     ExceptionSentences::sentence($e, 'device-sessions-screen'),
-                ),
+                )),
             );
 
         return [$next, Cmd::promise(static fn (): PromiseInterface => $promise)];
@@ -489,9 +492,9 @@ final class DeviceSessionsScreen implements Model, Breadcrumbed, Themed, Loadabl
     {
         $promise = $this->api->authSessions()->then(
             static fn (array $sessions): Msg => new DeviceSessionsLoadedMsg($sessions),
-            static fn (\Throwable $e): Msg => new DeviceSessionsFailedMsg(
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new DeviceSessionsFailedMsg(
                 ExceptionSentences::sentence($e, 'device-sessions-screen'),
-            ),
+            )),
         );
 
         return Cmd::promise(static fn (): PromiseInterface => $promise);
