@@ -565,6 +565,25 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
         // One builder for both legs [phlix-console-once-029]: text plus the
         // composed bar's sort/order/genres and the two chips' types/match.
         $next->query = $next->buildQuery();
+
+        // [phlix-console-screens-051] A keystroke burst that ends where it began
+        // (type 'x', backspace) settles on the query that is ALREADY applied, and
+        // the wipe below is pure churn for it: the generation bump plus the digest
+        // drop leave the next keep-set empty, so releaseAllExcept() unregisters
+        // every live poster and the identical refetch repaints them a round-trip
+        // later — the flicker cadence and loader turnover finding -053 measured.
+        // Release only when the settled query changed. `hasSearched` pins that a
+        // result set for this query is actually on screen (the empty-box leg never
+        // sets it, so clearing still runs), and a failed search still re-runs so a
+        // keystroke keeps its power to escape the error frame [review
+        // console__enduser, M18].
+        if ($this->hasSearched && $this->error === null && $next->query->cacheKey() === $this->query->cacheKey()) {
+            // $next (not $this) rides out: the chip/facet callers reached here
+            // through a clone whose bar/type/match changed without changing the
+            // query (a genre-cursor nudge) — that paint must survive the skip.
+            return [$next, null];
+        }
+
         // A fresh query is a fresh result set: drop the previous set's scored
         // titles so the memo can never grow across searches (keyed by query,
         // the stale entries would only ever be dead weight)

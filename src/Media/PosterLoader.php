@@ -237,6 +237,8 @@ final class PosterLoader
      */
     public function releaseAllExcept(array $keepDigests): void
     {
+        self::releaseSweepCount(1);
+
         $keepIds = [];
         foreach ($keepDigests as $digest) {
             $imageId = $this->images->imageIdForDigest($digest);
@@ -246,6 +248,25 @@ final class PosterLoader
         }
 
         $this->images->releaseAllExcept($keepIds);
+    }
+
+    /**
+     * [phlix-console-screens-051] Release passes actually run by
+     * {@see releaseAllExcept()} in this process — the counting seam the type-ahead
+     * churn tests pin with: a keystroke burst that settles on the query already
+     * applied must pay zero passes, so the counter is asserted as a delta, never
+     * as an absolute. It lives in a function-local static because the loader
+     * holds no mutable class state to hang it on and the value must outlive one
+     * screen's clone chain. Process-wide and never reset.
+     *
+     * @internal Test seam; not part of the loader's public shape.
+     */
+    public static function releaseSweepCount(int $bump = 0): int
+    {
+        static $count = 0;
+        $count += $bump;
+
+        return $count;
     }
 
     /**

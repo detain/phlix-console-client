@@ -206,6 +206,60 @@ final class PhotoAlbumScreenTest extends TestCase
         self::assertStringContainsString('No photos', $view);
     }
 
+    /**
+     * [phlix-console-screens-051] Every cursor key ran a full
+     * releaseAllExcept() pass, so a burst of ←→ churned the image layer even when
+     * the overscan keep-set never changed — the loader turnover finding -053
+     * measured. The release now runs only when the keep-set changed since the
+     * last sweep: two cursor moves that settle on the same window pay one pass,
+     * while a jump that shifts the window still releases the scrolled-out art.
+     */
+    public function testUnchangedKeepSetSkipsTheReleasePass(): void
+    {
+        $port = $this->startCoverServer();
+        $loader = new PosterLoader(
+            Mosaic::sixel(),
+            null,
+            serverBaseUrl: static fn (): string => "http://127.0.0.1:{$port}",
+        );
+        // 300 photos over a 7-column viewport: the grid scrolls, so End leaves
+        // row 0's window. (A small album fits one screen and its keep-set never
+        // changes at all — nothing for this test to pin.)
+        $screen = $this->screen($this->album(300, "http://127.0.0.1:{$port}/cover.png"), $loader);
+
+        $cover = $this->await($loader->load("http://127.0.0.1:{$port}/cover.png", 14, 9));
+        [$screen] = $screen->update(new GridPosterLoadedMsg(0, $cover->marker, 0, $cover->imageId, $cover->digest));
+        self::assertArrayHasKey($cover->imageId, $loader->imageLayer(), 'the fed thumbnail is live');
+
+        $sweepsBefore = PosterLoader::releaseSweepCount();
+
+        [$right] = $screen->update(new KeyMsg(KeyType::Right));
+        self::assertSame(1, $right->grid()->cursorIndex(), 'the cursor still moves');
+
+        // ← back to index 0: the overscan window is unchanged, so no second pass.
+        [$left] = $right->update(new KeyMsg(KeyType::Left));
+        self::assertSame(0, $left->grid()->cursorIndex());
+        self::assertSame(
+            $sweepsBefore + 1,
+            PosterLoader::releaseSweepCount(),
+            'two cursor moves inside one settled window pay a single release pass',
+        );
+
+        // End jumps far outside the window: the keep-set changed, so it releases.
+        [$end] = $left->update(new KeyMsg(KeyType::End));
+        self::assertSame(299, $end->grid()->cursorIndex());
+        self::assertSame(
+            $sweepsBefore + 2,
+            PosterLoader::releaseSweepCount(),
+            'a window-shifting move still runs the release',
+        );
+        self::assertArrayNotHasKey(
+            $cover->imageId,
+            $loader->imageLayer(),
+            'the scrolled-out thumbnail is released on the changed keep-set',
+        );
+    }
+
     public function testNavigationMovesTheCursor(): void
     {
         $screen = $this->screen($this->album(30, null));

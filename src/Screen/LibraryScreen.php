@@ -448,6 +448,20 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
         $next = clone $this;
         $next->filterBar = $bar;
         $next->query = $this->buildQuery($bar);
+
+        // [phlix-console-screens-051] The debounce already coalesces a keystroke
+        // burst into one settle; this guards the settle that lands on the query
+        // that is ALREADY applied (type 'x', backspace). The wipe below is pure
+        // churn for it — generation bump, digest drop, a reset grid and a
+        // refetch of identical data — which is the flicker cadence and
+        // loader-semaphore turnover finding -053 measured. The bar still rides
+        // $next (a genre-cursor move changes no query field but must paint), and
+        // a failed load still refetches so a keystroke keeps its power to escape
+        // the error frame [review console__enduser, M18].
+        if ($this->error === null && $next->query->cacheKey() === $this->query->cacheKey()) {
+            return [$next, null];
+        }
+
         $next->grid = $this->grid->withReset(0);
         $next->loaded = false;
         $next->loading = true;

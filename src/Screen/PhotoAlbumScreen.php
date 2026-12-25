@@ -55,6 +55,15 @@ final class PhotoAlbumScreen implements Breadcrumbed, Themed
     private PosterGrid $grid;
     /** The sweep/ownership protocol state: digests [phlix-console-screens-012]. */
     private GridSweep $sweep;
+    /**
+     * The keep-set the last releaseAllExcept() sweep released against
+     * [phlix-console-screens-051]. Only the active screen places images, so an
+     * unchanged keep-set means the tracked set has only grown by digests this
+     * sweep already keeps — repeating the release is pure loader turnover.
+     *
+     * @var ?list<string>
+     */
+    private ?array $lastKeepSet = null;
     /** @var list<string> */
     private array $crumbs = [];
 
@@ -177,10 +186,20 @@ final class PhotoAlbumScreen implements Breadcrumbed, Themed
         // The keep-set is the loaded cards inside the overscan window (the seam's
         // visibleCards — skeleton cells hold no art and pin nothing); their
         // digests come from the sweep, populated by onPoster as loads land.
-        $this->posters->releaseAllExcept($this->sweep->keepSet($grid));
+        // [phlix-console-screens-051] The release runs only when the keep-set
+        // changed since the last sweep: a cursor move that does not shift the
+        // overscan window settles on the same digest set, and releaseAllExcept()
+        // over an identical keep-set is a full unregister/re-place pass for zero
+        // effect — the churn finding -053 measured. The memo lives beside the
+        // sweep state so a cloned screen inherits it; $this is never mutated.
+        $keep = $this->sweep->keepSet($grid);
+        if ($keep !== $this->lastKeepSet) {
+            $this->posters->releaseAllExcept($keep);
+        }
 
         $next = clone $this;
         $next->grid = $grid;
+        $next->lastKeepSet = $keep;
 
         return [$next, $next->loadVisibleCovers($grid)];
     }

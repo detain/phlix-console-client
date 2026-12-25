@@ -529,6 +529,66 @@ final class SearchScreenTest extends TestCase
     }
 
     /**
+     * [phlix-console-screens-051] A keystroke burst that ends on the query that
+     * is already applied used to wipe the result set anyway: the generation bump
+     * and digest drop left the next keep-set pass to release every live poster,
+     * and the refetch of identical data re-requested them — the flicker cadence
+     * and loader turnover finding -053 measured. Typing a rune and deleting it
+     * before the debounce fires must cancel nothing. A settle that DOES change
+     * the query still refetches: final cancellation behavior unchanged.
+     */
+    public function testUnchangedSettledQueryCancelsNothing(): void
+    {
+        $port = $this->startCoverServer();
+        $loader = new PosterLoader(
+            Mosaic::sixel(),
+            null,
+            serverBaseUrl: static fn (): string => "http://127.0.0.1:{$port}",
+        );
+        $transport = (new FakeTransport())
+            ->json(200, $this->pageResponse(0, 50, 50, 50, posters: true))
+            ->json(200, $this->pageResponse(0, 50, 50, 50, posters: true));
+        $screen = $this->screenWith($transport, $loader);
+
+        [$screen] = $screen->update(new KeyMsg(KeyType::Char, 'm'));
+        [$screen, $fetch] = $screen->update(new SearchDebouncedMsg(1));
+        $range = $this->runCmd($fetch);
+        self::assertInstanceOf(MediaRangeLoadedMsg::class, $range);
+        [$screen] = $screen->update($range);
+
+        $near = $this->await($loader->load("http://127.0.0.1:{$port}/poster.png", 14, 9));
+        [$screen] = $screen->update(new GridPosterLoadedMsg(0, $near->marker, 1, $near->imageId, $near->digest));
+        self::assertArrayHasKey($near->imageId, $loader->imageLayer(), 'the fed poster is live before the burst');
+
+        $requestsBefore = count($transport->requests);
+        $sweepsBefore = PosterLoader::releaseSweepCount();
+
+        // Two keystrokes, one settle: the burst lands back on the applied 'm'.
+        [$screen] = $screen->update(new KeyMsg(KeyType::Char, 'b'));
+        [$screen] = $screen->update(new KeyMsg(KeyType::Backspace));
+        [$screen, $refetch] = $screen->update(new SearchDebouncedMsg(3));
+
+        self::assertNull($refetch, 'an unchanged settled query schedules no refetch');
+        self::assertCount($requestsBefore, $transport->requests, 'zero churn: the unchanged settle sent no request');
+        self::assertSame($sweepsBefore, PosterLoader::releaseSweepCount(), 'zero churn: no release pass ran');
+        self::assertSame('m', $screen->query()->search, 'the applied query is the settled one');
+        self::assertTrue($screen->hasSearched());
+
+        [$screen] = $screen->update(new KeyMsg(KeyType::Right));
+        self::assertArrayHasKey(
+            $near->imageId,
+            $loader->imageLayer(),
+            'the digest map survived the no-op settle, so the still-visible card keeps its art',
+        );
+
+        // Control: a settle that changes the query still churns (and must).
+        [$screen] = $screen->update(new KeyMsg(KeyType::Char, 'z'));
+        [$screen, $changed] = $screen->update(new SearchDebouncedMsg(4));
+        self::assertInstanceOf(\Closure::class, $changed, 'a changed query still refetches');
+        self::assertSame('mz', $screen->query()->search);
+    }
+
+    /**
      * [phlix-console-screens-027] The spread-rebuild of digestByIndex renumbered
      * integer keys when an index below the cursor was already held: a poster
      * landing on sparse index 15 (the first page covers 0..20 at 7x2) was stored
