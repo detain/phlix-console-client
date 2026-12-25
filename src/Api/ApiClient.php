@@ -80,6 +80,22 @@ final class ApiClient
      */
     private const RATE_LIMITED = 429;
 
+    /**
+     * The string-valued keys of the per-user settings map — phlix-server's
+     * `updateSettings` allowedFields minus the two numerics (`max_streams`,
+     * `max_bitrate`). These are the keys the ingest pass in
+     * {@see self::foldUserSettingStrings()} folds to null when the server's
+     * text is absent or neutralises to nothing; the numerics must keep their
+     * type through the same pass [finding console-api-009].
+     */
+    private const USER_SETTINGS_STRING_KEYS = [
+        'theme',
+        'subtitle_mode',
+        'preferred_audio_language',
+        'preferred_subtitle_language',
+        'default_content_rating',
+    ];
+
     private readonly Transport $transport;
     private ?TokenBundle $token = null;
     private ?\Closure $onTokenChanged = null;
@@ -1553,11 +1569,31 @@ final class ApiClient
     /**
      * Fetch the authenticated user's persisted settings from the server.
      *
+     * [review console-api-009] This rail used to hand the raw decoded body
+     * straight to its caller — the only user-facing read without a Coerce
+     * pass — and the boot merge (App::restoreCmd) fed that raw payload into
+     * Config::withServerSettings() + save(), so a misbehaving server's
+     * control-byte text could reach the persisted config. Every string leaf
+     * is now sanitized at the boundary (the json-arm companion to str()) and
+     * the known string-valued keys fold through nstr(), so text that
+     * neutralises to nothing (or arrives as a non-string) reads as ABSENT
+     * downstream instead of as hostile text.
+     *
      * @return PromiseInterface<array<array-key, mixed>>
      */
     public function getUserSettings(): PromiseInterface
     {
-        return $this->authed('GET', '/api/v1/users/me/settings');
+        return $this->authed('GET', '/api/v1/users/me/settings')->then(static function (array $body): array {
+            $clean = self::foldUserSettingStrings(Coerce::sanitizedMap(Coerce::map($body)));
+            // The server wraps the map in a `settings` envelope; the bare-body
+            // shape stays supported (getPlaybackPreferences' documented
+            // degrade), so the fold runs on whichever nesting carries the keys.
+            if (isset($clean['settings']) && is_array($clean['settings'])) {
+                $clean['settings'] = self::foldUserSettingStrings($clean['settings']);
+            }
+
+            return $clean;
+        });
     }
 
     /**
@@ -2228,6 +2264,29 @@ final class ApiClient
         });
 
         return $body;
+    }
+
+    /**
+     * [review console-api-009] Fold the known string-valued keys of a
+     * per-user settings map through {@see Coerce::nstr()} — the same
+     * absent-is-null law the sibling reads apply locally. A key carrying a
+     * non-string, or text that the display sanitizer neutralises to nothing,
+     * becomes an explicit null: absent text, never hostile text. Unknown keys
+     * (and the numeric `max_streams` / `max_bitrate` arms) pass through with
+     * their sanitized-tree types intact.
+     *
+     * @param array<array-key, mixed> $settings
+     * @return array<array-key, mixed>
+     */
+    private static function foldUserSettingStrings(array $settings): array
+    {
+        foreach (self::USER_SETTINGS_STRING_KEYS as $key) {
+            if (array_key_exists($key, $settings)) {
+                $settings[$key] = Coerce::nstr($settings[$key]);
+            }
+        }
+
+        return $settings;
     }
 
     /**

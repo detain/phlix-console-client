@@ -294,6 +294,62 @@ final class ApiClientTest extends TestCase
         self::assertSame('Bearer tok-abc', $req['headers']['Authorization']);
     }
 
+    // ---- user settings ingest [review console-api-009] ------------------
+
+    public function testGetUserSettingsSanitisesAndFoldsKnownStringKeys(): void
+    {
+        // The rail used to hand the raw decoded body to its caller; every
+        // string leaf is sanitized at the boundary now, and the known
+        // string-valued keys fold through nstr() so a pure-control value reads
+        // as ABSENT (null) downstream rather than as hostile text.
+        $t = (new FakeTransport())->json(200, ['settings' => [
+            'theme' => "\x01junk",
+            'subtitle_mode' => "\x1b[31malways\x1b[0m",
+            'preferred_audio_language' => "\x1b[31m\x07\x7f",
+            'max_streams' => 3,
+        ]]);
+        $client = new ApiClient(self::BASE, $t);
+        $client->setToken(new TokenBundle('tok-abc', 'ref', 'Bearer', null));
+
+        $body = $this->await($client->getUserSettings());
+
+        self::assertIsArray($body);
+        $settings = $body['settings'];
+        self::assertSame('junk', $settings['theme'], 'control bytes stripped at the boundary');
+        self::assertSame('always', $settings['subtitle_mode']);
+        self::assertNull($settings['preferred_audio_language'], 'text that neutralises to nothing is absent text');
+        self::assertSame(3, $settings['max_streams'], 'the numeric arm keeps its type');
+        self::assertStringNotContainsString("\x01", (string) json_encode($settings));
+        self::assertStringNotContainsString("\x1b", (string) json_encode($settings));
+    }
+
+    public function testGetUserSettingsFoldsAHostileThemeOnTheBareBodyShape(): void
+    {
+        // The documented degrade: a response without the `settings` envelope
+        // is the bare map. The fold must run on that nesting too, or the boot
+        // merge would read the hostile theme off the shape Config consumes.
+        $t = (new FakeTransport())->json(200, ['theme' => "\x01junk"]);
+        $client = new ApiClient(self::BASE, $t);
+        $client->setToken(new TokenBundle('tok-abc', 'ref', 'Bearer', null));
+
+        $body = $this->await($client->getUserSettings());
+
+        self::assertSame('junk', $body['theme']);
+    }
+
+    public function testGetUserSettingsRefusesAWholeWrongTypeTheme(): void
+    {
+        // Type-garbage in a known string key is absent text, never a value the
+        // merge could persist: nstr() folds the array to null at the boundary.
+        $t = (new FakeTransport())->json(200, ['settings' => ['theme' => ['nested']]]);
+        $client = new ApiClient(self::BASE, $t);
+        $client->setToken(new TokenBundle('tok-abc', 'ref', 'Bearer', null));
+
+        $body = $this->await($client->getUserSettings());
+
+        self::assertNull($body['settings']['theme']);
+    }
+
     // ---- send (admin seam) --------------------------------------------
 
     public function testSendAttachesBearerAndReturnsTheDecodedBody(): void

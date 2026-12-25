@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Config;
 
 use Phlix\Console\Api\Dto\Coerce;
+use Phlix\Console\Ui\Theme;
 
 /**
  * Client configuration — the (configurable, never hard-coded) Phlix server URL(s),
@@ -574,22 +575,33 @@ final class Config
      * slideshow_interval) merged over the local values. Keys the server
      * response carries beyond these two are ignored; the device-local server
      * roster stays as-is from $this and is never overwritten by the server.
+     * A server theme that names no theme this client resolves is dropped
+     * rather than merged [review console-api-009].
      *
      * @param array<string, mixed> $serverSettings server response from GET /api/v1/users/me/settings
      */
     public function withServerSettings(array $serverSettings): self
     {
-        // theme — server wins if present and non-empty.
-        // [review console-shell-003] The value is server text and now passes the
-        // repo's sanitize/coerce law exactly like its sibling arms: Coerce::nstr()
-        // runs Sanitize::untrustedForDisplay(), so a crafted control-byte theme
-        // id can never paint escape sequences into the frame (Theme::byName()
-        // records the raw-trimmed miss for fallbackDisclosure(), which Lang::t
-        // interpolates without escaping) nor persist hostile bytes into
-        // config.json through restoreCmd's save. A pure-control payload
-        // neutralises to '' and folds to the local value — absent text, never
-        // hostile text. Server-wins semantics are unchanged.
-        $theme = Coerce::nstr($serverSettings['theme'] ?? null) ?? $this->theme;
+        // theme — server wins IF IT NAMES A THEME THIS CLIENT KNOWS.
+        // [review console-shell-003] The value is server text and passes the
+        // repo's sanitize/coerce law like its sibling arms: Coerce::nstr() runs
+        // Sanitize::untrustedForDisplay(), so a crafted control-byte id can
+        // never paint escape sequences into the frame (Theme::byName() records
+        // the raw-trimmed miss for fallbackDisclosure(), which Lang::t
+        // interpolates without escaping).
+        // [review console-api-009] Neutralising was not refusing: the sanitizer
+        // turned a hostile {"theme":"\x01junk"} reply into the clean-looking
+        // string 'junk', and restoreCmd's save pinned it into the 0600 config
+        // file — a garbage theme id that reloads forever. The server value must
+        // now name a theme in {@see Theme::all()} (the built-in trio plus the
+        // server-catalogue registry, the same grammar byName() resolves with);
+        // anything else is dropped before the copy exists, so it never reaches
+        // the document. Text that neutralises to nothing stays absent text, and
+        // a dropped or absent server theme keeps the local value. A
+        // user-CHOSEN unknown plugin slug is untouched by this gate — it rides
+        // withTheme() verbatim, the never-clobber law.
+        $serverTheme = Coerce::nstr($serverSettings['theme'] ?? null);
+        $theme = ($serverTheme !== null && self::themeIsKnown($serverTheme)) ? $serverTheme : $this->theme;
 
         // slideshow_interval — server wins if numeric and in range
         $interval = $this->slideshowInterval;
@@ -718,6 +730,30 @@ final class Config
             pendingRevocations: $revocations,
             loadError: $this->loadError,
         );
+    }
+
+    /**
+     * Does $candidate name a theme this client can resolve? The persist gate
+     * for the server-synced theme arm [review console-api-009]: matched
+     * case-insensitively by id OR display name against {@see Theme::all()} —
+     * the built-in trio plus the server-catalogue registry — which is exactly
+     * the grammar {@see Theme::byName()} resolves with, so the gate can never
+     * refuse an id the renderer would have honoured.
+     */
+    private static function themeIsKnown(string $candidate): bool
+    {
+        $needle = strtolower(trim($candidate));
+        if ($needle === '') {
+            return false;
+        }
+
+        foreach (Theme::all() as $theme) {
+            if ($theme->id === $needle || strtolower($theme->name) === $needle) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** Clamp a slideshow interval into the supported [1, 300] second range. */

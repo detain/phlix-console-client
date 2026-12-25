@@ -9,6 +9,7 @@ use Phlix\Console\Config\Config;
 use Phlix\Console\Config\LoadErrorCode;
 use Phlix\Console\Config\LoadFailure;
 use Phlix\Console\Config\ServerEntry;
+use Phlix\Console\Ui\Theme;
 use PHPUnit\Framework\TestCase;
 
 final class ConfigTest extends TestCase
@@ -276,22 +277,26 @@ final class ConfigTest extends TestCase
         );
     }
 
-    public function testWithServerSettingsSanitisesAHostileThemeId(): void
+    public function testWithServerSettingsRefusesAHostileThemeId(): void
     {
+        // [review console-api-009] The sanitizer NEUTRALISES this payload into
+        // the clean-looking string 'acme-noir Theme' — which the pre-cure arm
+        // happily persisted. Sanitizing is not refusing: an id no theme the
+        // client resolves can match is dropped, and the local value stands.
         $config = (new Config(theme: 'Midnight'))->withServerSettings([
             'theme' => "\x1b[31macme-noir\x1b[0m \x1b]0;stolen\x07Theme\x1b[2J\x07\x7f\x00",
         ]);
 
         self::assertThemeTerminalInert((string) $config->theme);
-        self::assertSame('acme-noir Theme', $config->theme, 'the visible slug survives; the escapes do not');
+        self::assertSame('Midnight', $config->theme, 'a hostile theme id is refused, never persisted');
     }
 
-    public function testWithServerSettingsSanitisesTheWellFormedUtf8C1ThemeId(): void
+    public function testWithServerSettingsRefusesTheWellFormedUtf8C1ThemeId(): void
     {
         // Unlike a raw 0x9b byte, U+009B encoded as \xC2\x9B survives
         // json_encode, so this is the spelling that genuinely round-trips the
-        // wire into the arm — the inertness asserted below is the sanitizer's
-        // doing, never a dropped payload.
+        // wire into the arm — the refusal below is the validator's doing, never
+        // a dropped payload.
         $json = json_encode(['theme' => "\xC2\x9b[2Jho"], JSON_THROW_ON_ERROR);
         self::assertStringContainsString('\\u009b', strtolower($json), 'payload must survive JSON encoding');
 
@@ -299,7 +304,34 @@ final class ConfigTest extends TestCase
         $config = (new Config(theme: 'Midnight'))->withServerSettings($settings);
 
         self::assertThemeTerminalInert((string) $config->theme);
-        self::assertSame('[2Jho', $config->theme);
+        self::assertSame('Midnight', $config->theme, 'the sanitized remnant names no theme, so it is refused');
+    }
+
+    public function testWithServerSettingsRefusesAnUnknownButCleanThemeId(): void
+    {
+        // Non-vacuity for the cure above: the refusal is the REGISTRY gate, not
+        // a side effect of sanitization. 'junk' arrives as clean, terminal-inert
+        // text and is still dropped — this is the exact shape of the finding's
+        // {"theme":"\x01junk"} reply after the sanitizer has had its way with it.
+        $config = (new Config(theme: 'Midnight'))->withServerSettings(['theme' => 'junk']);
+
+        self::assertSame('Midnight', $config->theme);
+    }
+
+    public function testWithServerSettingsHonoursARegisteredCatalogueThemeId(): void
+    {
+        // The registry half of the id set: a plugin theme the console HAS seen
+        // on GET /api/v1/themes is a theme it can resolve (byName matches the
+        // catalogue row), so the server wins for it exactly as for a built-in.
+        Theme::setServerCatalog([['id' => 'acme-noir', 'name' => 'Acme Noir']]);
+
+        try {
+            $config = (new Config(theme: 'Midnight'))->withServerSettings(['theme' => 'acme-noir']);
+
+            self::assertSame('acme-noir', $config->theme);
+        } finally {
+            Theme::resetServerCatalog();
+        }
     }
 
     public function testWithServerSettingsFoldsAPureControlThemeToTheLocalValue(): void

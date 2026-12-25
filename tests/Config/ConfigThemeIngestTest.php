@@ -27,12 +27,13 @@ use ReflectionMethod;
 use SugarCraft\Image\Mosaic;
 
 /**
- * End-to-end proof for [review console-shell-003]: a crafted control-byte theme
- * id arriving in a fake `GET /api/v1/users/me/settings` payload must land
- * sanitized through the REAL boot merge — {@see App::restoreCmd()}'s
- * withServerSettings + save() leg — so hostile bytes never persist to
- * config.json, and the {@see Theme::fallbackDisclosure()} that names an unknown
- * id renders no raw control sequences.
+ * End-to-end proof for [review console-shell-003] and [review console-api-009]:
+ * a crafted theme id arriving in a fake `GET /api/v1/users/me/settings`
+ * payload must be refused through the REAL boot merge —
+ * {@see App::restoreCmd()}'s getUserSettings → withServerSettings + save()
+ * leg — so hostile bytes never persist to config.json AND a clean-looking
+ * hostile slug (the sanitizer's neutralised remnant) is dropped before the
+ * merge, not pinned into the 0600 file as a theme that reloads forever.
  *
  * restoreCmd is the documented save path (its whole job is to merge server
  * settings over local defaults and persist them); driving it directly, the same
@@ -48,6 +49,9 @@ final class ConfigThemeIngestTest extends TestCase
 
     /** SGR + OSC-title + erase + DEL + NUL wrapped around a visible slug. */
     private const HOSTILE_THEME = "\x1b[31macme-noir\x1b[0m \x1b]0;stolen\x07Theme\x1b[2J\x07\x7f\x00";
+
+    /** Bytes no terminal may ever execute, checked against raw file bytes. */
+    private const INERT_BYTES = ["\x1b", "\x07", "\x7f", "\x00", "\x9b", "\x9d", "\xC2\x9b", "\xC2\x9d"];
 
     protected function setUp(): void
     {
@@ -120,45 +124,68 @@ final class ConfigThemeIngestTest extends TestCase
         return $resolved;
     }
 
-    public function testCraftedThemeIdLandsSanitizedInPersistedConfig(): void
+    public function testCraftedThemeIdIsRefusedAndNeverPersisted(): void
     {
         $resolved = $this->runRestore(['theme' => self::HOSTILE_THEME]);
 
         $merged = $resolved->mergedConfig;
         self::assertInstanceOf(Config::class, $merged);
-        self::assertSame('acme-noir Theme', $merged->theme, 'the visible slug survives; the escapes do not');
+        // [review console-api-009] The pre-cure arm sanitized the payload into
+        // the clean-looking slug 'acme-noir Theme' and persisted it; the cure
+        // refuses it outright — the sanitizer's remnant names no theme this
+        // client resolves, so the local value stands.
+        self::assertSame('Midnight', $merged->theme, 'a hostile theme id is refused, never merged');
 
         // The real sink: restoreCmd persists the merged config through save().
         // json_encode escapes C0 as \uXXXX but leaves DEL verbatim and rejects
         // malformed UTF-8, so a raw payload would poison or silently empty the
-        // file — the sanitized value is what must be on disk.
-        $raw = json_decode((string) file_get_contents(Config::path()), true, 512, JSON_THROW_ON_ERROR);
-        self::assertSame('acme-noir Theme', $raw['theme'] ?? null, 'config.json carries the sanitized theme');
-        self::assertStringNotContainsString("\x1b", (string) file_get_contents(Config::path()));
+        // file — the file must carry ONLY the local theme.
+        $path = Config::path();
+        $rawBytes = (string) file_get_contents($path);
+        $raw = json_decode($rawBytes, true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame('Midnight', $raw['theme'] ?? null, 'config.json carries the local theme');
+        foreach (self::INERT_BYTES as $byte) {
+            self::assertStringNotContainsString($byte, $rawBytes, 'config file bytes carry a terminal-control byte');
+        }
+        self::assertStringNotContainsString('acme-noir', $rawBytes, 'the refused slug never reaches the file');
     }
 
-    public function testFallbackDisclosureRendersNoRawControlBytes(): void
+    public function testTheAcceptancePayloadIsRefusedEndToEnd(): void
+    {
+        // The seat's acceptance shape, verbatim: a server answering
+        // {"theme":"\x01junk"} must be refused/dropped BEFORE Config::save.
+        // The ingest sanitizer strips \x01 to the clean string 'junk' — which
+        // is exactly why neutralising alone was not the cure: 'junk' names no
+        // theme, so the persist gate drops it and the file is never touched by
+        // the hostile value.
+        $resolved = $this->runRestore(['theme' => "\x01junk"]);
+
+        self::assertInstanceOf(Config::class, $resolved->mergedConfig);
+        self::assertSame('Midnight', $resolved->mergedConfig?->theme);
+
+        $path = Config::path();
+        $rawBytes = (string) file_get_contents($path);
+        $raw = json_decode($rawBytes, true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame('Midnight', $raw['theme'] ?? null);
+        self::assertStringNotContainsString('junk', $rawBytes, 'the hostile slug is refused before persist');
+        foreach (self::INERT_BYTES as $byte) {
+            self::assertStringNotContainsString($byte, $rawBytes);
+        }
+    }
+
+    public function testARefusedThemeCannotNameItselfIntoTheDisclosureSink(): void
     {
         $resolved = $this->runRestore(['theme' => self::HOSTILE_THEME]);
         $theme = (string) $resolved->mergedConfig?->theme;
 
-        // The persisted theme is an unknown id, so applying it records the miss
-        // and fallbackDisclosure() interpolates it into the localized line —
-        // the exact sink the finding names. With the id sanitized at ingest, the
-        // rendered note is terminal-inert while still naming what the server sent.
+        // [review console-api-009] The renderer sink the shell-003 cure guarded
+        // (Theme::byName records a raw-trimmed miss for fallbackDisclosure(),
+        // which Lang::t interpolates) is now unreachable FROM THE MERGE: the
+        // refused payload never persists, so applying the merged theme resolves
+        // the known local id and records no fallback at all.
         Theme::byName($theme);
-        $disclosure = Theme::fallbackDisclosure();
 
-        self::assertNotNull($disclosure, 'an unknown theme records a disclosure');
-        self::assertStringContainsString('acme-noir Theme', (string) $disclosure);
-        self::assertSame(
-            [],
-            array_filter(
-                ["\x1b", "\x07", "\x7f", "\x00", "\x9b", "\x9d", "\xC2\x9b", "\xC2\x9d"],
-                static fn (string $byte): bool => str_contains((string) $disclosure, $byte),
-            ),
-            'the disclosure line still carries terminal-control bytes',
-        );
+        self::assertNull(Theme::fallbackDisclosure(), 'a refused hostile id names itself nowhere');
     }
 
     public function testAPureControlThemeKeepsTheLocalValueOnDisk(): void

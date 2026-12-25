@@ -219,7 +219,10 @@ App configuration, persisted to `config.json` under `Config::dir()`
 `servers` and `activeServerId` are device-local — the roster is never sent to
 or received from the server. The only keys in the server round-trip are
 `theme` and `slideshow_interval`: `withServerSettings()` merges the GET
-`/api/v1/users/me/settings` response over the local values at boot, and
+`/api/v1/users/me/settings` response over the local values at boot — a server
+theme wins only when it names a theme this client resolves (the built-in trio
+or a server-catalogue id; anything else is dropped at the gate, never
+persisted) — and
 `App::saveSettings()` fires the best-effort PUT of exactly those two keys.
 (The server's `updateSettings` allowedFields currently omits
 `slideshow_interval`, so that one round-trips local-only; the local JSON
