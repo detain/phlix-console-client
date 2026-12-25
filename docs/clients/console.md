@@ -478,7 +478,7 @@ hints, rating stars, badges, danger marks, cast-avatar fields):
 | --- | --- |
 | `NO_COLOR` set to **any non-empty value** | Colour drops out entirely — text and layout unchanged. A literal `NO_COLOR=0` still disables (the convention is presence-based; an empty value does **not** disable). |
 | `TERM=dumb` or `TERM=unknown` | **`phlix run` refuses to start** (exit 2, `Error: phlix run needs a full-screen terminal (TERM=dumb)`, with the fix and the `phlix run --selftest` headless hint); `--force-color` pins full colour and overrides the refusal. Wherever the styling layer is reached outside the full-window app, these two names suppress colour too. Set `TERM` to your terminal's real type (e.g. `TERM=xterm-256color phlix run`). |
-| `TERM` unset or empty | Not refused — the sugar-colorprofile detection chain resolves the missing name to the safe ANSI (16-colour) fallback, so `phlix run` starts and colour survives, depth-limited. |
+| `TERM` unset or empty | Not refused — the sugar-colorprofile detection chain floors the missing name onto its colorless default (level `ascii`, source `fallback:default`), so `phlix run` starts with colour dropped while bold/faint/reverse decoration survives. |
 
 `NO_COLOR` suppression is colour-only by design: the structural attributes —
 **bold** emphasis, faint avatar initials, reverse-video selection cursor —
@@ -506,8 +506,8 @@ refusal covers exactly two: `TERM=dumb` (line-mode terminals — Emacs
 refusal. An unset or empty `TERM` — what minimal containers and misconfigured
 multiplexers hand you, what the ncurses convention treats as the most basic
 terminal — is deliberately not in the refusal set: the sugar-colorprofile
-detection chain resolves it to the safe ANSI (16-colour) fallback, so the app
-starts and colour survives, depth-limited. `NO_COLOR` never triggers that
+detection chain floors it onto the vendor CP-10 colorless default, so the app
+starts with colour dropped while the structural attributes survive. `NO_COLOR` never triggers that
 refusal — it is a colour preference, not a statement about what the terminal
 can draw.
 
@@ -873,8 +873,8 @@ use `ssh -t user@host 'bin/phlix run'` or a terminal multiplexer (tmux, screen).
 Your terminal is interactive, but `TERM` is `dumb` or `unknown` — the two
 terminal names that cannot address the full-window app (see
 [Accessibility and basic terminals](#accessibility-and-basic-terminals)). The
-refusal no longer fires for an unset or empty `TERM`: those start degraded on
-the safe 16-colour ANSI palette instead. Typical sources of the refusing
+refusal no longer fires for an unset or empty `TERM`: those boot colorless on
+the vendor CP-10 colorless floor instead. Typical sources of the refusing
 names: Emacs `M-x shell` (`dumb`) and the ncurses fallback name (`unknown`).
 Set your terminal's real type, e.g. `TERM=xterm-256color bin/phlix run`;
 `--force-color` overrides the refusal when the name understates a capable

@@ -49,12 +49,15 @@ use SugarCraft\Style\Style;
  * faint and reverse attributes survive, so emphasis and selection stay
  * visible on terminals that render color poorly or not at all.
  *
- * An unset/empty `TERM` NO LONGER suppresses: the chain resolves it to the
- * safe ANSI (16-colour) fallback — colour survives, depth-limited — which is
- * the degrade half of [S-shell-09]/finding 043. The full-window app's
- * addressing check is separate and narrower now: {@see basicTerminal()} is
- * the `bin/phlix run` refusal predicate only (`dumb`/`unknown` still cannot
- * address a screen; unset/empty may try). `PHX_TERMINAL` overrides `TERM`
+ * An unset/empty `TERM` rides the vendor CP-10 colorless floor: the ladder's
+ * step-14 default answers LEVEL_ASCII (source `fallback:default`), so colour
+ * drops — the S-shell-09 "safe ANSI fallback keeps colour" degrade is
+ * retired. The app stays BOOTABLE, though: the full-window addressing check
+ * is separate and narrower — {@see basicTerminal()} is the `bin/phlix run`
+ * refusal predicate only, keyed on the NAMED basic terms (`dumb`/`unknown`
+ * still cannot address a screen; unset/empty may try — colorless output kept
+ * decorated by bold/reverse is not escape garbage). `PHX_TERMINAL` overrides
+ * `TERM`
  * for the whole detection (both arms — colour and run-gate — share the one
  * cached verdict, so they can never disagree), and {@see forceColor()} is
  * the in-process `--force-color` seam feeding chain step 1.
@@ -214,7 +217,7 @@ final readonly class Theme
         // true read; a non-empty injected map is the chain's complete
         // replacement, so a stale $_ENV snapshot can never leak in), and the
         // 043 degrade identity (unset and empty are the same uninformative
-        // signal, both resolving to the safe ANSI fallback).
+        // signal, both riding the CP-10 colorless floor).
         $env['TERM'] = getenv('TERM') ?: '';
 
         // Console knob (finding 043): PHX_TERMINAL overrides TERM for the
@@ -484,9 +487,10 @@ final readonly class Theme
      * here exactly as they do to the colour arm.
      *
      * This is the `bin/phlix run` refusal predicate (finding 043 narrowed
-     * it): an unset/empty TERM is NO LONGER a refusal — those degrades run
-     * on the chain's safe ANSI verdict instead of being locked out. Colour
-     * questions go to {@see colorSuppressed()}, never here.
+     * it): an unset/empty TERM is NO LONGER a refusal — those boot on the
+     * CP-10 colorless floor instead of being locked out (colour drops,
+     * decoration survives). Colour questions go to {@see colorSuppressed()},
+     * never here.
      */
     public static function basicTerminal(): bool
     {

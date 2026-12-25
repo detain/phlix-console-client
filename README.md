@@ -457,8 +457,8 @@ screen through every `--mode`; the stills below compare them side by side.
 > photo-slideshow interval, applied live. `NO_COLOR` is honoured: colour
 > drops out everywhere while bold/faint/reverse structure stays; a `TERM`
 > that cannot address a screen — `dumb` or ncurses' `unknown` — makes `phlix
-> run` refuse (an unset or empty `TERM` instead degrades to the safe 16-colour
-> ANSI palette), with the fix spelled out
+> run` refuse (an unset or empty `TERM` instead boots colorless on the
+> vendor CP-10 colorless floor, decoration intact), with the fix spelled out
 > ([Accessibility and basic terminals](docs/clients/console.md#accessibility-and-basic-terminals)). A persistent **Now-Playing bar** spans
 > every screen so music and audiobook audio keeps playing (and stays controllable)
 > as you navigate; the palette also toggles a diagnostic **metrics HUD** overlay

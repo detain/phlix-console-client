@@ -57,9 +57,10 @@ colour controls:
   the sugar-colorprofile detection chain (one cached verdict per process).
   PHX_TERMINAL=TYPE overrides TERM for detection (colour and run-gate).
   --force-color pins full colour and bypasses the basic-TERM run refusal.
-  An unset/empty TERM no longer refuses `run`: it degrades to the safe
-  16-colour ANSI palette. TERM=dumb and TERM=unknown still refuse (they
-  cannot address a screen); suppression everywhere else follows the chain.
+  An unset/empty TERM no longer refuses `run`: it boots colorless on the
+  CP-10 colorless floor (colour drops, bold/reverse decoration survives).
+  TERM=dumb and TERM=unknown still refuse (they cannot address a screen);
+  suppression everywhere else follows the chain.
 
 In-app keys: ↑↓←→ navigate · / search · Ctrl-K / : command palette
  · Enter open · p play · A–Z jump · Esc back · Ctrl-C quit
@@ -1049,7 +1050,7 @@ try {
             // also name a type that can ADDRESS the full-window renderer (cursor
             // positioning, alternate screen). The refusal set is now exactly the
             // chain-verified line-mode names — `dumb` and ncurses' `unknown` —
-            // because an unset/empty TERM degrades safely to the ANSI palette
+            // because an unset/empty TERM boots colorless on the CP-10 floor
             // instead of being locked out [finding 043]. Theme::basicTerminal()
             // stays the one predicate (detection-backed: PHX_TERMINAL and
             // --force-color can never disagree with the colour arm); --force-color
@@ -1065,8 +1066,8 @@ try {
             }
             // [S-shell-09] THE install point: the boot gate that actually renders
             // the app is the only place sugar-style's process-default profile gets
-            // negotiated from the chain verdict (unset TERM → ANSI 16-colour safe
-            // degrade; COLORTERM/CLICOLOR_FORCE → truecolor; FORCE_COLOR=2 → 256).
+            // negotiated from the chain verdict (unset TERM → CP-10 colorless
+            // floor; COLORTERM/CLICOLOR_FORCE → truecolor; FORCE_COLOR=2 → 256).
             // Deliberately AFTER the --selftest short-circuit and the refusal gate,
             // and ONLY on this path — poster/frame/watch and the phpunit process
             // keep the vendor default (TrueColor), so no golden ever moves.
