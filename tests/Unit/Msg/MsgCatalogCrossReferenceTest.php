@@ -41,8 +41,9 @@ use ReflectionClass;
  *     rendered), with the one measured Bytes-formatting exception named;
  * (e) property words: failure text is `reason` (post S-msg-14 cohort,
  *     shrinking), admin failure text is uniformly `message`, nothing declares
- *     `error`, and the poster family speaks `marker`/`imageId`, never
- *     `mediaId`.
+ *     `error`, the poster family speaks `marker`/`imageId`, never `mediaId`,
+ *     and no non-admin carrier speaks `mediaItemId` (S-msg-004 renamed the
+ *     three drifting carriers onto `mediaId`).
  *
  * Allowlists are living documents with rot guards: every entry is asserted
  * STILL-true today (a newly paired stem, newly tested class, or newly
@@ -461,6 +462,26 @@ final class MsgCatalogCrossReferenceTest extends TestCase
         // similar/trickplay); posters ride marker/imageId because a render
         // target is identified by what it labels, not by a row id.
         self::assertSame([], $offenders, 'poster-family mediaId drift');
+    }
+
+    public function testNoNonAdminCarrierSpeaksMediaItemId(): void
+    {
+        $offenders = [];
+        foreach (self::catalog()['carriers'] as $name) {
+            if (str_starts_with($name, 'Admin')) {
+                continue;
+            }
+            if (in_array('mediaItemId', self::ctorParamNames($name), true)) {
+                $offenders[] = $name;
+            }
+        }
+        // S-msg-004 swept the three carriers that had drifted onto the long
+        // spelling (FavoriteRemoveDone, HistoryRemoveDone,
+        // RecommendationDismissed) onto the `mediaId` word the rest of the
+        // family already speaks; this arm reddens if any non-admin carrier
+        // reintroduces it. Admin* mirrors hub-side port names and stays out
+        // of the sweep, same exclusion as the reason/message arms.
+        self::assertSame([], $offenders, 'non-admin carrier speaking mediaItemId');
     }
 
     /**

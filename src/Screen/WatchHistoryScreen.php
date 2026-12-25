@@ -371,7 +371,7 @@ final class WatchHistoryScreen implements Model, Teardownable, Breadcrumbed, The
     {
         $filtered = [];
         foreach ($this->items as $item) {
-            if ($item->mediaItemId !== $msg->mediaItemId) {
+            if ($item->mediaItemId !== $msg->mediaId) {
                 $filtered[] = $item;
             }
         }

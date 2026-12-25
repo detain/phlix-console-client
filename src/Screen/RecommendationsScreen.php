@@ -214,7 +214,7 @@ final class RecommendationsScreen implements Model, Teardownable, CapturesSlash,
     {
         $filtered = [];
         foreach ($this->items as $item) {
-            if ($item->id() !== $msg->mediaItemId) {
+            if ($item->id() !== $msg->mediaId) {
                 $filtered[] = $item;
             }
         }

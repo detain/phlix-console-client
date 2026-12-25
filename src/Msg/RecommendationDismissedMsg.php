@@ -21,7 +21,7 @@ use SugarCraft\Core\Msg;
 final readonly class RecommendationDismissedMsg implements Msg
 {
     public function __construct(
-        public string $mediaItemId,
+        public string $mediaId,
     ) {
     }
 }

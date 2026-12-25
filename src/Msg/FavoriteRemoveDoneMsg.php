@@ -18,7 +18,7 @@ use SugarCraft\Core\Msg;
 final readonly class FavoriteRemoveDoneMsg implements Msg
 {
     public function __construct(
-        public string $mediaItemId,
+        public string $mediaId,
     ) {
     }
 }

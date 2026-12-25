@@ -193,7 +193,7 @@ final class FavoritesScreen implements Model, Teardownable, Breadcrumbed, Themed
     {
         $filtered = [];
         foreach ($this->items as $item) {
-            if ($item->id !== $msg->mediaItemId) {
+            if ($item->id !== $msg->mediaId) {
                 $filtered[] = $item;
             }
         }

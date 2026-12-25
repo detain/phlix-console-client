@@ -13,7 +13,7 @@ use SugarCraft\Core\Msg;
 
 /**
  * Carries the media-item id whose watch-history row the server accepted
- * removing (DELETE /api/v1/users/me/history/{mediaItemId}).
+ * removing (DELETE /api/v1/users/me/history/{mediaId}).
  *
  * Plain value object per docs/dev/client-console.md Step 2: the
  * filter-and-clamp policy is applied screen-side by
@@ -22,7 +22,7 @@ use SugarCraft\Core\Msg;
 final readonly class HistoryRemoveDoneMsg implements Msg
 {
     public function __construct(
-        public string $mediaItemId,
+        public string $mediaId,
     ) {
     }
 }
