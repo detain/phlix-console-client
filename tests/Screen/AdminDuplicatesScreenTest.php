@@ -25,9 +25,9 @@ use Phlix\Console\Msg\AdminDuplicatesLoadedMsg;
 use Phlix\Console\Msg\AdminMergeDoneMsg;
 use Phlix\Console\Screen\AdminDuplicatesScreen;
 use Phlix\Console\Tests\Api\FakeTransport;
+use Phlix\Console\Tests\Support\VirtualTimeLoop;
 use Phlix\Console\Ui\ConfirmGate;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\StreamSelectLoop;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Model;
 use SugarCraft\Core\Msg\KeyMsg;
@@ -213,7 +213,10 @@ final class AdminDuplicatesScreenTest extends TestCase
             'l1',
         );
 
-        $loop = new StreamSelectLoop();
+        // [console-admin-038] Virtual-time pump: the delays below order the
+        // script, they are never slept — the run() jump-clocks to each armed
+        // due instant, retiring the slow-FD wall-clock flake class.
+        $loop = new VirtualTimeLoop();
         $pair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP)
             ?: throw new \RuntimeException('socket pair unavailable');
         $program = new Program($screen, new ProgramOptions(
@@ -238,9 +241,14 @@ final class AdminDuplicatesScreenTest extends TestCase
         }
         $loop->addTimer(0.5, static fn () => $program->quit());
 
-        $final = $program->run();
-        fclose($pair[0]);
-        fclose($pair[1]);
+        try {
+            $final = $program->run();
+        } finally {
+            // The quit timer is consumed by the pump; the FDs are released on
+            // every exit, throw included — no stranded socket pair.
+            fclose($pair[0]);
+            fclose($pair[1]);
+        }
 
         return $final;
     }
@@ -402,7 +410,7 @@ final class AdminDuplicatesScreenTest extends TestCase
             new AdminLibrariesClient(new ApiClient('https://srv', $transport)),
             'l1',
         );
-        $loop = new StreamSelectLoop();
+        $loop = new VirtualTimeLoop();
         $pair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP)
             ?: throw new \RuntimeException('socket pair unavailable');
         $program = new Program($screen, new ProgramOptions(
@@ -430,9 +438,12 @@ final class AdminDuplicatesScreenTest extends TestCase
         }
         $loop->addTimer(0.5, static fn () => $program->quit());
 
-        $final = $program->run();
-        fclose($pair[0]);
-        fclose($pair[1]);
+        try {
+            $final = $program->run();
+        } finally {
+            fclose($pair[0]);
+            fclose($pair[1]);
+        }
 
         self::assertSame(3, $transport->requestCount(), 'backspace-corrected word fires the merge and the refetch');
         self::assertSame('POST', $transport->requestAt(1)['method']);

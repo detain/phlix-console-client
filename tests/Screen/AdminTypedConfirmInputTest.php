@@ -30,9 +30,9 @@ use Phlix\Console\Screen\AdminBackupScreen;
 use Phlix\Console\Screen\AdminPluginUpdateScreen;
 use Phlix\Console\Screen\AdminServerRestartScreen;
 use Phlix\Console\Tests\Api\FakeTransport;
+use Phlix\Console\Tests\Support\VirtualTimeLoop;
 use Phlix\Console\Ui\ConfirmGate;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\StreamSelectLoop;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Model;
 use SugarCraft\Core\Msg\KeyMsg;
@@ -337,14 +337,15 @@ final class AdminTypedConfirmInputTest extends TestCase
 
     /**
      * Drive 'r', type $word, Enter through a real Program and return the final
-     * model (CON-S6 harness: StreamSelectLoop + select()able socket-pair input
-     * + memory-stream output).
+     * model (CON-S6 harness: virtual-time pump + select()able socket-pair input
+     * + memory-stream output). [console-admin-038] The quit arm runs on the
+     * test clock, so the 0.3s is an ordering bound, never a wall-clock sleep.
      */
     private function runRestartThroughProgram(FakeTransport $transport, string $word): Model
     {
         $screen = new AdminServerRestartScreen($this->adminClientWith($transport));
 
-        $loop = new StreamSelectLoop();
+        $loop = new VirtualTimeLoop();
         // select()able input (a memory stream is not): one end of a socket pair.
         $pair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP)
             ?: throw new \RuntimeException('socket pair unavailable');
@@ -362,9 +363,12 @@ final class AdminTypedConfirmInputTest extends TestCase
         $program->send(new KeyMsg(KeyType::Enter));
         $loop->addTimer(0.3, static fn () => $program->quit());
 
-        $final = $program->run();
-        fclose($pair[0]);
-        fclose($pair[1]);
+        try {
+            $final = $program->run();
+        } finally {
+            fclose($pair[0]);
+            fclose($pair[1]);
+        }
 
         return $final;
     }
