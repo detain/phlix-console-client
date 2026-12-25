@@ -236,8 +236,8 @@ final class AdminTruncationWidthTest extends TestCase
             ConfirmGate::yesNo('upload-s3', "Upload 'nightly' to S3? A copy goes to the configured bucket.", $backup)->prompt(),
             ConfirmGate::typedAutoFire('restore', "Restore 'nightly'? This OVERWRITES current data.", $backup, 'restore', codepointBudget: 7)->prompt(),
             ConfirmGate::typedAutoFire('restore', "Restore 'nightly'? This OVERWRITES current data.", $backup, 'restore', codepointBudget: 7)->withTyped('restore')->prompt(),
-            ConfirmGate::typedAutoFire('merge', "Merge 2 items into 'Film A'? The duplicates will be deleted.", ['primary_id' => 'm1', 'duplicate_ids' => ['m2', 'm3']], 'merge', allowsBackspace: true)->prompt(),
-            ConfirmGate::typedAutoFire('merge', "Merge 2 items into 'Film A'? The duplicates will be deleted.", ['primary_id' => 'm1', 'duplicate_ids' => ['m2', 'm3']], 'merge', allowsBackspace: true)->withTyped('merge')->prompt(),
+            ConfirmGate::typedAutoFire('merge', "Merge 2 items into 'Film A'? The duplicates will be deleted.", ['primary_id' => 'm1', 'duplicate_ids' => ['m2', 'm3']], 'merge')->prompt(),
+            ConfirmGate::typedAutoFire('merge', "Merge 2 items into 'Film A'? The duplicates will be deleted.", ['primary_id' => 'm1', 'duplicate_ids' => ['m2', 'm3']], 'merge')->withTyped('merge')->prompt(),
         ];
 
         foreach ($prompts as $prompt) {

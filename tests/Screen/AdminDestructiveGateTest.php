@@ -213,10 +213,20 @@ final class AdminDestructiveGateTest extends TestCase
         [$typed] = $armed->update($this->key('res'));
         [$after, $cmd] = $typed->update(new KeyMsg(KeyType::Escape));
 
-        // On this screen Esc is the leave-screen answer to an armed confirm:
-        // it navigates back, and the restart rail is never touched.
-        self::assertInstanceOf(\Phlix\Console\Msg\NavigateBackMsg::class, $this->runCmd($cmd));
-        self::assertSame(0, $transport->requestCount(), 'Esc answers the gate with a zero-rail exit');
+        // [S-cadmin-009 precedence law] while a gate is armed it owns the keys:
+        // Escape routes to the gate's cancel arm — the gate disarms, the screen
+        // stays put, and the restart rail is never touched. (The old posture
+        // let the back-nav consume Escape first, making the gate's cancel a
+        // belt, not a path; that drift was console-admin-014.)
+        self::assertNull($cmd, 'the armed-gate Escape cancels the gate, not the screen');
+        self::assertFalse($after->isConfirming(), 'the gate is disarmed');
+        self::assertFalse($after->isRestarting(), 'and nothing restarted');
+        self::assertSame(0, $transport->requestCount(), 'Esc answers the gate with a zero-rail cancel');
+
+        // …and once disarmed, the screen's own bindings own the keys again.
+        [, $navCmd] = $after->update(new KeyMsg(KeyType::Escape));
+        self::assertInstanceOf(\Phlix\Console\Msg\NavigateBackMsg::class, $this->runCmd($navCmd));
+        self::assertSame(0, $transport->requestCount(), 'the back-nav still touches no rail');
     }
 
     public function testRestartWrongWordToastsAndNeverTouchesTheRail(): void

@@ -351,19 +351,25 @@ final class AdminRemoteAccessScreenTest extends TestCase
         self::assertStringContainsString('/api/v1/admin/remote/relay/disable', $transport->requestAt(4)['url']);
     }
 
-    public function testRelayDisableConfirmCancelsOnStrayKey(): void
+    public function testRelayDisableConfirmIgnoresStrayKey(): void
     {
-        // The remote-access gate family carries cancelOnStray: a key that is
-        // neither y nor n/Esc disarms rather than lingering — and never fires.
+        // [S-cadmin-009] one stray policy for every (y/n) gate: a key that is
+        // neither y nor n/Esc is ignored — the gate stays armed and no request
+        // is issued. The remote-access cancelOnStray dial is gone.
         $transport = $this->statusTransport($this->activePayloads());
         $screen = $this->loadedActiveOnTransport($transport, self::PANEL_RELAY);
 
         [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'd'));
-        [$cancelled, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'z'));
+        [$still, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'z'));
 
-        self::assertNull($cancelled->pendingConfirm(), 'a stray key disarms the gate');
+        self::assertSame($armed, $still, 'a stray key leaves the gate armed');
+        self::assertSame('relay-disable', $still->pendingConfirm());
         self::assertNull($cmd, 'and issues no request');
         self::assertSame(4, $transport->requestCount());
+
+        // …and the gate still answers y afterwards.
+        [, $fireCmd] = $still->update(new KeyMsg(KeyType::Char, 'y'));
+        self::assertInstanceOf(\Closure::class, $fireCmd, 'the gate still fires once the operator confirms');
     }
 
     public function testRelayPingToastsTheLatency(): void
@@ -1661,22 +1667,25 @@ final class AdminRemoteAccessScreenTest extends TestCase
         self::assertSame('POST', $transport->requestAt(4)['method']);
     }
 
-    public function testAnUnrelatedKeyDuringAConfirmCancels(): void
+    public function testAnUnrelatedKeyDuringAConfirmIsIgnored(): void
     {
+        // [S-cadmin-009] the single stray policy: the remote-access family
+        // used to cancel on any non-y key; now a stray is ignored — the gate
+        // stays armed and no request is issued.
         $transport = $this->statusTransport($this->activePayloads());
         $screen = $this->loadedActiveOnTransport($transport, self::PANEL_HUB);
 
         [$armed] = $screen->update(new KeyMsg(KeyType::Char, 'u'));
         self::assertSame('unenroll', $armed->pendingConfirm());
 
-        // A stray key (not `y`) cancels without acting.
-        [$cancelled, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'z'));
-        self::assertNull($cancelled->pendingConfirm());
+        // A stray key (not `y`) lingers the gate without acting.
+        [$still, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'z'));
+        self::assertSame('unenroll', $still->pendingConfirm());
         self::assertNull($cmd);
         self::assertSame(
             4,
             $transport->requestCount(),
-            'the stray-key cancel issued no request beyond the four status legs [console-admin-007]',
+            'the ignored stray issued no request beyond the four status legs [console-admin-007]',
         );
     }
 

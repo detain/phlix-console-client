@@ -145,9 +145,10 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     private bool $busy = false;
 
     /**
-     * The armed confirm gate: 'unenroll' (hub) or 'release' (subdomain) when a
-     * y/n confirm is pending, else null. cancelOnStray mirrors the old posture:
-     * any non-y key disarms without issuing a request.
+     * The armed confirm gate (the HostsConfirmGate slot): the gate label —
+     * 'unenroll', 'release', 'relay-disable' or 'portforward-disable' — when a
+     * y/n confirm is pending, else null. Under the single stray policy
+     * [S-cadmin-009] a stray key is ignored and the gate stays armed.
      */
 
     /** Whether the read-only port-forward candidates sub-view is overlaid. */
@@ -338,9 +339,10 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
         if (!$this->wizard->isIdle()) {
             return $this->handlePairingWizardKey($msg);
         }
-        // A pending y/n confirm captures every key until it is answered.
-        // cancelOnStray means the gate resolves every key (y fires, all else
-        // disarms), so the fallback arm never runs.
+        // The armed gate owns the keys [S-cadmin-009 precedence law]: every
+        // key is routed through the gate before any of this screen's own
+        // bindings. A stray key is ignored by the single stray policy — the
+        // gate stays armed and no request is issued.
         if ($this->pending !== null) {
             $handled = $this->pending->handleKey(
                 $msg,
@@ -460,8 +462,9 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     /**
      * The confirmed arm: `y` performs the gate's action.
      *
-     * [review phlix-console-admin-024] the old handler cancelled on ANY other
-     * key — the gate carries that posture via cancelOnStray.
+     * [review phlix-console-admin-024] the old per-confirm state machine lives
+     * in the gate; [S-cadmin-009] the stray key it used to cancel on is now
+     * ignored under the single stray policy — the gate stays armed.
      *
      * @return array{self, ?\Closure}
      */
@@ -606,7 +609,7 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
         };
 
         $next = clone $this;
-        $next->pending = ConfirmGate::yesNo($action, $question, $action, cancelOnStray: true);
+        $next->pending = ConfirmGate::yesNo($action, $question, $action);
 
         return $next;
     }

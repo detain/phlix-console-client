@@ -171,26 +171,29 @@ final class ConfirmGateTest extends TestCase
         self::assertSame($gate, $calls[0][1], 'the fired gate carries the payload');
     }
 
-    public function testYesNoIgnoresStrayKeysByDefaultButCanCancelOnThem(): void
+    public function testYesNoIgnoresStrayKeysUnderTheSingleStrayPolicy(): void
     {
+        // [S-cadmin-009] one stray policy for every (y/n) gate: a key that is
+        // neither y nor n/Esc is ignored — the gate stays armed and no request
+        // is ever issued on a stray. The per-screen cancelOnStray dial is gone.
         $calls = [];
         [$fire, $cancel, $typed] = self::recorder($calls);
 
-        $strict = ConfirmGate::yesNo('delete', 'Delete it?', 'id-1');
-        self::assertNull($strict->handleKey(new KeyMsg(KeyType::Char, 'x'), $fire, $cancel, $typed));
-        self::assertNull($strict->handleKey(new KeyMsg(KeyType::Down), $fire, $cancel, $typed));
-        self::assertSame([], $calls);
+        $gate = ConfirmGate::yesNo('delete', 'Delete it?', 'id-1');
+        self::assertNull($gate->handleKey(new KeyMsg(KeyType::Char, 'x'), $fire, $cancel, $typed));
+        self::assertNull($gate->handleKey(new KeyMsg(KeyType::Down), $fire, $cancel, $typed));
+        self::assertSame([], $calls, 'a stray key never fires and never cancels — the gate lingers armed');
 
-        $catchAll = ConfirmGate::yesNo('release', 'Release it?', 'r', cancelOnStray: true);
-        $catchAll->handleKey(new KeyMsg(KeyType::Char, 'z'), $fire, $cancel, $typed);
-        self::assertSame([['cancel', null]], $calls, 'the remote-access posture: anything but y cancels, no request issued');
+        // …and the gate still answers y/n/Esc after the stray.
+        $gate->handleKey(new KeyMsg(KeyType::Char, 'y'), $fire, $cancel, $typed);
+        self::assertSame([['fire', $gate]], $calls);
     }
 
     // ---- handleKey: typed auto-fire dialect ----------------------------------
 
     public function testAutoFireGateTypesAccumulatesAndFiresOnTheExactWord(): void
     {
-        $gate = ConfirmGate::typedAutoFire('merge', 'Merge them?', 'm1', 'merge', allowsBackspace: true);
+        $gate = ConfirmGate::typedAutoFire('merge', 'Merge them?', 'm1', 'merge');
         $calls = [];
         [$fire, $cancel, $typed] = self::recorder($calls);
 
@@ -239,26 +242,39 @@ final class ConfirmGateTest extends TestCase
         self::assertSame('cancel', $calls[0][0]);
     }
 
-    public function testBackspaceEditsOnlyWhenTheGateAllowsIt(): void
+    public function testBackspaceEditsEveryTypedGateUnderTheSinglePolicy(): void
     {
+        // [S-cadmin-009] one backspace policy: every MODE_TYPED gate edits its
+        // buffer — the old allowsBackspace dial (restore stranded a mistype,
+        // merge corrected it) is gone [review phlix-console-admin-050].
         $calls = [];
         [$fire, $cancel, $typed] = self::recorder($calls);
 
-        $fixed = ConfirmGate::typedAutoFire('restore', 'Restore it?', 'b-1', 'restore', codepointBudget: 7);
-        self::assertNull($fixed->handleKey(new KeyMsg(KeyType::Backspace), $fire, $cancel, $typed), 'the restore dialect never edited its buffer');
-
-        $editable = ConfirmGate::typedAutoFire('merge', 'Merge them?', 'm1', 'merge', allowsBackspace: true);
-        $editable->handleKey(new KeyMsg(KeyType::Backspace), $fire, $cancel, $typed);
-        self::assertSame('typed', $calls[0][0]);
+        $restore = ConfirmGate::typedAutoFire('restore', 'Restore it?', 'b-1', 'restore', codepointBudget: 7);
+        $restore->handleKey(new KeyMsg(KeyType::Backspace), $fire, $cancel, $typed);
+        self::assertSame('typed', $calls[0][0], 'even the budget-pinned restore gate edits');
         self::assertSame('', $calls[0][1]->typed, 'backspace on the empty buffer is a no-op edit');
 
         $calls = [];
-        $editable->withTyped('mx')->handleKey(new KeyMsg(KeyType::Backspace), $fire, $cancel, $typed);
+        $restore->withTyped('mx')->handleKey(new KeyMsg(KeyType::Backspace), $fire, $cancel, $typed);
         self::assertSame('m', $calls[0][1]->typed, 'one press cuts one codepoint [review phlix-console-admin-050]');
 
         $calls = [];
-        $editable->withTyped('mer' . "\u{82B1}")->handleKey(new KeyMsg(KeyType::Backspace), $fire, $cancel, $typed);
+        $restore->withTyped('mer' . "\u{82B1}")->handleKey(new KeyMsg(KeyType::Backspace), $fire, $cancel, $typed);
         self::assertSame('mer', $calls[0][1]->typed, 'a wide rune leaves as the whole cluster the operator sees');
+
+        // Enter-submit gates edit too — the restart/update posture.
+        $calls = [];
+        [$fire, $cancel, $typed, $mismatch] = self::recorder($calls);
+        ConfirmGate::typedEnter('restart', 'q', null, 'restart', codepointBudget: 10)
+            ->handleKey(new KeyMsg(KeyType::Backspace), $fire, $cancel, $typed, $mismatch);
+        self::assertSame('typed', $calls[0][0], 'an Enter-submit gate corrects a mistype without submitting');
+
+        // Modifier chords are commands, never text [M-CONSOLE-65].
+        $calls = [];
+        self::assertNull($restore->handleKey(new KeyMsg(KeyType::Backspace, ctrl: true), $fire, $cancel, $typed));
+        self::assertNull($restore->handleKey(new KeyMsg(KeyType::Backspace, alt: true), $fire, $cancel, $typed));
+        self::assertSame([], $calls);
     }
 
     // ---- handleKey: Enter-submit dialect -------------------------------------

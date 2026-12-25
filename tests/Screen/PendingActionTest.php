@@ -45,7 +45,7 @@ final class PendingActionTest extends TestCase
             "Merge {$label} into {$item}? The duplicates will be deleted.",
             ['primary_id' => 'm1', 'duplicate_ids' => $duplicateIds],
             'merge',
-            allowsBackspace: true,
+            // backspace edits every typed gate under the single policy [S-cadmin-009]
         );
     }
 

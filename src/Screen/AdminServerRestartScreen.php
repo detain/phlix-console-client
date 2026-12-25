@@ -138,16 +138,14 @@ final class AdminServerRestartScreen implements Breadcrumbed, Themed
     /** @return array{self, ?\Closure} */
     private function handleKey(KeyMsg $msg): array
     {
-        if ($msg->type === KeyType::Escape || ($msg->type === KeyType::Char && $msg->rune === 'q')) {
-            return [$this, Cmd::send(new NavigateBackMsg())];
-        }
-
-        // During confirmation, the gate owns the keys. Escape/q were consumed by
-        // the back-nav above even while armed — that shipped posture is kept,
-        // so the gate's cancel arm is a belt, not a path. [review
-        // phlix-console-admin-024] the Enter/Char arms this screen hand-rolled
-        // (M-CONSOLE-65 modifier guard, the ten-codepoint M-CONSOLE-67 cap) now
-        // live in ConfirmGate; the screen keeps the toast disclosure.
+        // The armed gate owns the keys [S-cadmin-009 precedence law]: the gate
+        // is consulted BEFORE this screen's own bindings, so Escape while armed
+        // routes to the gate's cancel arm — the cancel is the path, not a belt
+        // (the old back-nav-first posture was the drift console-admin-014
+        // cites). [review phlix-console-admin-024] the Enter/Char arms this
+        // screen hand-rolled (M-CONSOLE-65 modifier guard, the ten-codepoint
+        // M-CONSOLE-67 cap) now live in ConfirmGate; the screen keeps the
+        // toast disclosure.
         if ($this->pending !== null) {
             $handled = $this->pending->handleKey(
                 $msg,
@@ -161,6 +159,10 @@ final class AdminServerRestartScreen implements Breadcrumbed, Themed
             );
 
             return $handled ?? [$this, null];
+        }
+
+        if ($msg->type === KeyType::Escape || ($msg->type === KeyType::Char && $msg->rune === 'q')) {
+            return [$this, Cmd::send(new NavigateBackMsg())];
         }
 
         if ($msg->type === KeyType::Char && $msg->rune === 'r') {

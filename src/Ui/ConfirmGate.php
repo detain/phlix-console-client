@@ -42,6 +42,19 @@ use SugarCraft\Style\Style;
  *    catalogs [review console-admin-047] — English renders byte-identically
  *    to the absorbed dialects, and no locale ever sees fixed-English
  *    affordance prose.
+ *
+ * GRAMMAR LAW [S-cadmin-009 / review console-admin-014] — one grammar, no
+ * per-screen dials; the drift this law cures was three screens each picking
+ * their own stray/backspace posture:
+ *  - PRECEDENCE: while a gate is armed it owns the keys. A screen must route
+ *    every KeyMsg through {@see self::handleKey()} BEFORE any of its own
+ *    bindings, back navigation (Esc/q) included; the gate's cancel arm is
+ *    the path, not a belt.
+ *  - STRAY: in MODE_YESNO a key that is neither y nor n/Esc is ignored — the
+ *    gate stays armed and no request is ever issued on a stray key.
+ *  - BACKSPACE: every MODE_TYPED gate (auto-fire and Enter-submit alike)
+ *    edits its buffer with Backspace — one mistype never strands the
+ *    operator; Esc still disarms.
  */
 final readonly class ConfirmGate
 {
@@ -59,8 +72,6 @@ final readonly class ConfirmGate
      * @param string|null $word            MODE_TYPED: the fixed app confirmation word [review phlix-console-admin-004]
      * @param string      $typed           MODE_TYPED: characters typed so far
      * @param bool        $requiresEnter   MODE_TYPED: submit with Enter (restart/update posture) instead of auto-firing on the exact word
-     * @param bool        $allowsBackspace MODE_TYPED: Backspace edits the buffer [review phlix-console-admin-050]
-     * @param bool        $cancelOnStray   MODE_YESNO: anything but y cancels — no request is ever issued on a stray key (remote-access posture)
      * @param int|null    $codepointBudget MODE_TYPED: codepoint ceiling on the buffer [M-CONSOLE-67]; null bills display cells of the word instead [review console__screens-055]
      */
     public function __construct(
@@ -71,8 +82,6 @@ final readonly class ConfirmGate
         public ?string $word = null,
         public string $typed = '',
         public bool $requiresEnter = false,
-        public bool $allowsBackspace = false,
-        public bool $cancelOnStray = false,
         public ?int $codepointBudget = null,
     ) {
         if ($mode !== self::MODE_YESNO && $mode !== self::MODE_TYPED) {
@@ -80,7 +89,7 @@ final readonly class ConfirmGate
         }
 
         if ($mode === self::MODE_YESNO) {
-            if ($word !== null || $requiresEnter || $allowsBackspace || $codepointBudget !== null) {
+            if ($word !== null || $requiresEnter || $codepointBudget !== null) {
                 throw new \LogicException('ConfirmGate: a (y/n) gate carries no typed-word state');
             }
 
@@ -100,22 +109,28 @@ final readonly class ConfirmGate
     /**
      * Arm a lightweight (y/n) confirmation.
      *
+     * A stray key is ignored under the single stray policy [S-cadmin-009]:
+     * the gate stays armed and no request is ever issued on it.
+     *
      * @param mixed $payload the operand the screen's fire closure reads
      */
-    public static function yesNo(string $label, string $question, mixed $payload, bool $cancelOnStray = false): self
+    public static function yesNo(string $label, string $question, mixed $payload): self
     {
         return new self(
             mode: self::MODE_YESNO,
             label: $label,
             question: $question,
             payload: $payload,
-            cancelOnStray: $cancelOnStray,
         );
     }
 
     /**
      * Arm a typed confirmation that fires the instant the exact word lands —
      * the destructive-word family (merge / delete-all / restore).
+     *
+     * Backspace edits the buffer under the single backspace policy
+     * [S-cadmin-009 / review phlix-console-admin-050] — one mistype never
+     * strands the operator.
      *
      * @param int|null $codepointBudget ceiling for sites pinned to codepoint math [M-CONSOLE-67]; null bills the word's display cells
      */
@@ -124,7 +139,6 @@ final readonly class ConfirmGate
         string $question,
         mixed $payload,
         string $word,
-        bool $allowsBackspace = false,
         ?int $codepointBudget = null,
     ): self {
         return new self(
@@ -133,7 +147,6 @@ final readonly class ConfirmGate
             question: $question,
             payload: $payload,
             word: $word,
-            allowsBackspace: $allowsBackspace,
             codepointBudget: $codepointBudget,
         );
     }
@@ -266,7 +279,7 @@ final readonly class ConfirmGate
      *
      * @template T
      * @param \Closure(self): T          $onFire     the destructive action, with the confirming gate
-     * @param \Closure(): T              $onCancel   disarm (Esc, n, or any stray key when cancelOnStray)
+     * @param \Closure(): T              $onCancel   disarm (Esc or n; a stray key is ignored and the gate stays armed)
      * @param \Closure(self): T          $onTyped    buffer grew without completing (or a backspace edit)
      * @param (\Closure(self): T)|null   $onMismatch Enter-submit with a wrong (possibly empty) buffer — receives the cleared gate; required for such gates
      *
@@ -287,7 +300,9 @@ final readonly class ConfirmGate
                 return $onCancel();
             }
 
-            return $this->cancelOnStray ? $onCancel() : null;
+            // Single stray policy [S-cadmin-009]: anything else is ignored —
+            // the gate stays armed and no request is ever issued on a stray.
+            return null;
         }
 
         if ($msg->type === KeyType::Escape) {
@@ -311,6 +326,12 @@ final readonly class ConfirmGate
                 return $onTyped($this->withTyped($msg->rune));
             }
 
+            // Enter-submit gates edit too [S-cadmin-009]: one mistype never
+            // strands the operator.
+            if ($msg->type === KeyType::Backspace && !$msg->ctrl && !$msg->alt) {
+                return $onTyped($this->withBackspace());
+            }
+
             return null;
         }
 
@@ -320,7 +341,8 @@ final readonly class ConfirmGate
             return $next->isConfirmed() ? $onFire($next) : $onTyped($next);
         }
 
-        if ($this->allowsBackspace && $msg->type === KeyType::Backspace && !$msg->ctrl && !$msg->alt) {
+        // Single backspace policy [S-cadmin-009]: every typed gate edits.
+        if ($msg->type === KeyType::Backspace && !$msg->ctrl && !$msg->alt) {
             return $onTyped($this->withBackspace());
         }
 
@@ -338,8 +360,6 @@ final readonly class ConfirmGate
             word: $this->word,
             typed: $typed,
             requiresEnter: $this->requiresEnter,
-            allowsBackspace: $this->allowsBackspace,
-            cancelOnStray: $this->cancelOnStray,
             codepointBudget: $this->codepointBudget,
         );
     }

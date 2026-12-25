@@ -316,6 +316,10 @@ $ratchetKeeps = [
     'AdminPluginCatalogScreen.php' => [
         '↑↓  select      ↵/i  install      a  add source      x  remove source      r  refresh      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
         '↵  add      Esc  cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
+        'AdminPluginCatalogScreen: a y/n gate never types' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
+        'AdminPluginCatalogScreen: no mutation for gate label \'' => 'internal invariant message (LogicException throw arm, interpolated) — developer-facing, carried as its literal head fragment',
+        'AdminPluginCatalogScreen: an install gate must carry a CatalogPlugin payload.' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
+        'AdminPluginCatalogScreen: a remove-source gate must carry a string payload.' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
     ],
 
     'AdminPluginDetailScreen.php' => [

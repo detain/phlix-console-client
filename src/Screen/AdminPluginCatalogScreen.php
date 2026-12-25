@@ -21,6 +21,7 @@ use Phlix\Console\Msg\AdminPluginCatalogLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\ConfirmGate;
 use Phlix\Console\Ui\EmbeddedForm;
 use Phlix\Console\Ui\Table;
 use React\Promise\PromiseInterface;
@@ -57,8 +58,10 @@ use SugarCraft\Forms\Form;
  * unchanged; an auth failure surfaces a session expiry. The client is injected
  * (built locally by the App from its shared ApiClient, so the App holds no
  * AdminClient field). Stable collaborators are readonly; the loaded result,
- * selection, busy flag, the two pending confirms, and the embedded add-source form
- * are private mutable view state set via clone-mutate (the established idiom).
+ * selection, busy flag, the armed confirm gate (one slot: install or
+ * source-removal, [S-cadmin-009] migrated off the bespoke per-action y/n arms
+ * onto Ui/ConfirmGate), and the embedded add-source form are private mutable
+ * view state set via clone-mutate (the established idiom).
  */
 final class AdminPluginCatalogScreen implements Breadcrumbed, Themed, HostsTextInput
 {
@@ -66,10 +69,15 @@ final class AdminPluginCatalogScreen implements Breadcrumbed, Themed, HostsTextI
     use ThemedScreen;
     use ResizesTo;
     use TranslatesAuthErrors;
+    use HostsConfirmGate;
+    use GateBusyStates;
     use EmbeddedForm;
 
     private const HINT = '↑↓  select      ↵/i  install      a  add source      x  remove source      r  refresh      q/Esc  back';
     private const ADD_HINT = '↵  add      Esc  cancel';
+
+    private const ACTION_INSTALL = 'install';
+    private const ACTION_REMOVE_SOURCE = 'remove-source';
 
     /**
      * The loaded catalog. Empty until the first {@see AdminPluginCatalogLoadedMsg}
@@ -84,12 +92,6 @@ final class AdminPluginCatalogScreen implements Breadcrumbed, Themed, HostsTextI
 
     /** A fetch / action is in flight (input that mutates is ignored while busy). */
     private bool $busy = false;
-
-    /** An armed install awaiting a y/n confirm (the entry to install), else null. */
-    private ?CatalogPlugin $pendingInstall = null;
-
-    /** An armed source removal awaiting a y/n confirm (the source URL), else null. */
-    private ?string $pendingRemoveSource = null;
 
     /** The embedded add-source form while its input is open, else null. */
     private ?Form $sourceForm = null;
@@ -193,13 +195,18 @@ final class AdminPluginCatalogScreen implements Breadcrumbed, Themed, HostsTextI
     /** @return array{self, ?\Closure} */
     private function handleKey(KeyMsg $msg): array
     {
-        // An armed install captures y/n/Esc before anything else.
-        if ($this->pendingInstall !== null) {
-            return $this->handleInstallConfirm($msg, $this->pendingInstall);
-        }
-        // An armed source-removal captures y/n/Esc before anything else.
-        if ($this->pendingRemoveSource !== null) {
-            return $this->handleRemoveConfirm($msg, $this->pendingRemoveSource);
+        // The armed gate owns the keys [S-cadmin-009 precedence law]: y/n/Esc
+        // route through the one state machine before any of this screen's own
+        // bindings; a stray key is ignored under the single stray policy.
+        if ($this->pending !== null) {
+            $handled = $this->pending->handleKey(
+                $msg,
+                onFire: fn (ConfirmGate $gate): array => $this->fire($gate),
+                onCancel: fn (): array => [$this->cancelPending(), null],
+                onTyped: static fn (): never => throw new \LogicException('AdminPluginCatalogScreen: a y/n gate never types'),
+            );
+
+            return $handled ?? [$this, null];
         }
 
         if ($msg->type === KeyType::Escape || ($msg->type === KeyType::Char && $msg->rune === 'q')) {
@@ -280,62 +287,77 @@ final class AdminPluginCatalogScreen implements Breadcrumbed, Themed, HostsTextI
         return [$this->armRemoveSource($source), null];
     }
 
-    /** @return array{self, ?\Closure} */
-    private function handleInstallConfirm(KeyMsg $msg, CatalogPlugin $entry): array
+    /**
+     * The confirmed arm: `y` fires the gate's action. [S-cadmin-009] the two
+     * bespoke y/n handlers this replaces re-implemented the state machine per
+     * action; the mutation POLICIES (the S-cadmin-011 URL belts on removal)
+     * stay here, where they belong.
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function fire(ConfirmGate $gate): array
     {
-        if ($msg->type === KeyType::Char && $msg->rune === 'y') {
-            return [$this->working(), $this->actionCmd(
-                fn (): PromiseInterface => $this->admin->installPlugin($entry->repo),
-                Lang::t('admin.plugin_catalog.installing', ['name' => $entry->displayTitle()]),
-            )];
-        }
-        if ($msg->type === KeyType::Escape || ($msg->type === KeyType::Char && $msg->rune === 'n')) {
-            return [$this->cancelPending(), null];
-        }
-
-        return [$this, null];
+        // Every armed label routes to its mutation; an unknown one fails loud
+        // rather than removing a source on someone else's confirm.
+        return match ($gate->label) {
+            self::ACTION_INSTALL => $this->fireInstall($gate),
+            self::ACTION_REMOVE_SOURCE => $this->fireRemoveSource($gate),
+            default => throw new \LogicException("AdminPluginCatalogScreen: no mutation for gate label '{$gate->label}'"),
+        };
     }
 
     /** @return array{self, ?\Closure} */
-    private function handleRemoveConfirm(KeyMsg $msg, string $source): array
+    private function fireInstall(ConfirmGate $gate): array
     {
-        if ($msg->type === KeyType::Char && $msg->rune === 'y') {
-            if (!AdminPluginsClient::isTransportOperatorUrl($source)) {
-                // The stored row's scheme is not a web transport — the DELETE
-                // could only ever come back invalid, so refuse it HERE with
-                // the shared belt's sentence (S-cadmin-011 fix round). The
-                // confirm is dropped but the row stays selected: `x` re-arms
-                // the flow.
-                return [$this->cancelPending(), Cmd::send(
-                    ShowToastMsg::error(AdminPluginsClient::INVALID_URL_WARNING),
-                )];
-            }
+        $entry = $gate->payload;
+        if (!$entry instanceof CatalogPlugin) {
+            throw new \LogicException('AdminPluginCatalogScreen: an install gate must carry a CatalogPlugin payload.');
+        }
 
-            if (!AdminPluginsClient::isSecureSourceUrl($source)) {
-                // http:// rows are legitimately removable — the server's
-                // catalog policy accepts cleartext sources, and sources added
-                // via the SPA land in this list — so the belt warns and sends
-                // rather than refusing (S-cadmin-011 fix round: the https-only
-                // arm stranded an http:// row as unremovable from the console).
-                return [$this->working(), Cmd::batch(
-                    Cmd::send(ShowToastMsg::warning(AdminPluginsClient::PLAINTEXT_URL_WARNING)),
-                    $this->actionCmd(
-                        fn (): PromiseInterface => $this->admin->removeCatalogSource($source),
-                        Lang::t('admin.plugin_catalog.removed_source', ['source' => $source]),
-                    ),
-                )];
-            }
+        return [$this->working(), $this->actionCmd(
+            fn (): PromiseInterface => $this->admin->installPlugin($entry->repo),
+            Lang::t('admin.plugin_catalog.installing', ['name' => $entry->displayTitle()]),
+        )];
+    }
 
-            return [$this->working(), $this->actionCmd(
-                fn (): PromiseInterface => $this->admin->removeCatalogSource($source),
-                Lang::t('admin.plugin_catalog.removed_source', ['source' => $source]),
+    /** @return array{self, ?\Closure} */
+    private function fireRemoveSource(ConfirmGate $gate): array
+    {
+        $source = $gate->payload;
+        if (!is_string($source)) {
+            throw new \LogicException('AdminPluginCatalogScreen: a remove-source gate must carry a string payload.');
+        }
+
+        if (!AdminPluginsClient::isTransportOperatorUrl($source)) {
+            // The stored row's scheme is not a web transport — the DELETE
+            // could only ever come back invalid, so refuse it HERE with
+            // the shared belt's sentence (S-cadmin-011 fix round). The
+            // confirm is dropped but the row stays selected: `x` re-arms
+            // the flow.
+            return [$this->cancelPending(), Cmd::send(
+                ShowToastMsg::error(AdminPluginsClient::INVALID_URL_WARNING),
             )];
         }
-        if ($msg->type === KeyType::Escape || ($msg->type === KeyType::Char && $msg->rune === 'n')) {
-            return [$this->cancelPending(), null];
+
+        if (!AdminPluginsClient::isSecureSourceUrl($source)) {
+            // http:// rows are legitimately removable — the server's
+            // catalog policy accepts cleartext sources, and sources added
+            // via the SPA land in this list — so the belt warns and sends
+            // rather than refusing (S-cadmin-011 fix round: the https-only
+            // arm stranded an http:// row as unremovable from the console).
+            return [$this->working(), Cmd::batch(
+                Cmd::send(ShowToastMsg::warning(AdminPluginsClient::PLAINTEXT_URL_WARNING)),
+                $this->actionCmd(
+                    fn (): PromiseInterface => $this->admin->removeCatalogSource($source),
+                    Lang::t('admin.plugin_catalog.removed_source', ['source' => $source]),
+                ),
+            )];
         }
 
-        return [$this, null];
+        return [$this->working(), $this->actionCmd(
+            fn (): PromiseInterface => $this->admin->removeCatalogSource($source),
+            Lang::t('admin.plugin_catalog.removed_source', ['source' => $source]),
+        )];
     }
 
     // ---- add-source input (embedded sugar-forms) -----------------------
@@ -392,19 +414,11 @@ final class AdminPluginCatalogScreen implements Breadcrumbed, Themed, HostsTextI
         return [$this->working(), Cmd::batch(Cmd::send(ShowToastMsg::success($msg->message)), $this->fetchCmd())];
     }
 
-    /** @return array{self, ?\Closure} */
-    private function refresh(): array
-    {
-        $next = clone $this;
-        $next->loaded = false;
-        $next->error = null;
-        $next->pendingInstall = null;
-        $next->pendingRemoveSource = null;
-
-        return [$next, $next->fetchCmd()];
-    }
-
     // ---- clone-mutate copies -------------------------------------------
+    // The busy/error/refresh rotations ride GateBusyStates [S-cadmin-009]:
+    // the catalog's hand-rolled clear-every-pending-field copies became
+    // byte-clones of the pinned families the moment the two bespoke arms
+    // collapsed onto the gate's single slot.
 
     private function withResult(PluginCatalogResult $result): self
     {
@@ -413,73 +427,32 @@ final class AdminPluginCatalogScreen implements Breadcrumbed, Themed, HostsTextI
         $next->loaded = true;
         $next->busy = false;
         $next->error = null;
-        $next->pendingInstall = null;
-        $next->pendingRemoveSource = null;
+        $next->pending = null;
         $count = count($result->flatPlugins());
         $next->selected = $count === 0 ? 0 : min($this->selected, $count - 1);
 
         return $next;
     }
 
-    private function withError(string $error): self
-    {
-        $next = clone $this;
-        $next->error = $error;
-        $next->loaded = false;
-        $next->busy = false;
-        $next->pendingInstall = null;
-        $next->pendingRemoveSource = null;
-
-        return $next;
-    }
-
-    /** Enter the busy (in-flight) state, clearing any armed confirm. */
-    private function working(): self
-    {
-        $next = clone $this;
-        $next->busy = true;
-        $next->pendingInstall = null;
-        $next->pendingRemoveSource = null;
-
-        return $next;
-    }
-
-    /** Leave the busy state (after a failed action) without touching the catalog. */
-    private function idle(): self
-    {
-        $next = clone $this;
-        $next->busy = false;
-        $next->pendingInstall = null;
-        $next->pendingRemoveSource = null;
-
-        return $next;
-    }
-
     private function armInstall(CatalogPlugin $entry): self
     {
-        $next = clone $this;
-        $next->pendingInstall = $entry;
-        $next->pendingRemoveSource = null;
+        // The bespoke y/n arm [S-cadmin-009] is now a yesNo gate: the prompt
+        // composes through the gate (consequence + catalog (y/n) suffix).
+        $question = Lang::t('admin.plugin_catalog.confirm_install', [
+            'name' => $entry->displayTitle(),
+            'repo' => $entry->repo,
+        ]);
 
-        return $next;
+        return $this->withPending(ConfirmGate::yesNo(self::ACTION_INSTALL, $question, $entry));
     }
 
     private function armRemoveSource(string $source): self
     {
-        $next = clone $this;
-        $next->pendingRemoveSource = $source;
-        $next->pendingInstall = null;
+        // Removing a source keeps installed plugins [review
+        // phlix-console-admin-020]: the sentence says so.
+        $question = Lang::t('admin.plugin_catalog.confirm_remove_source', ['source' => $source]);
 
-        return $next;
-    }
-
-    private function cancelPending(): self
-    {
-        $next = clone $this;
-        $next->pendingInstall = null;
-        $next->pendingRemoveSource = null;
-
-        return $next;
+        return $this->withPending(ConfirmGate::yesNo(self::ACTION_REMOVE_SOURCE, $question, $source));
     }
 
     private function openAddSource(): self
@@ -496,8 +469,7 @@ final class AdminPluginCatalogScreen implements Breadcrumbed, Themed, HostsTextI
     {
         $next = clone $this;
         $next->sourceForm = $form;
-        $next->pendingInstall = null;
-        $next->pendingRemoveSource = null;
+        $next->pending = null;
 
         return $next;
     }
@@ -583,24 +555,13 @@ final class AdminPluginCatalogScreen implements Breadcrumbed, Themed, HostsTextI
      */
     private function statusLine(): string
     {
-        // [review console-admin-026] both prompt arms interpolate catalog
+        // [review console-admin-026] the prompt interpolates catalog
         // plugin/source names, so the composed line has no static bound.
-        $install = $this->pendingInstall;
-        if ($install !== null) {
-            $prompt = Lang::t('admin.plugin_catalog.confirm_install', [
-                'name' => $install->displayTitle(),
-                'repo' => $install->repo,
-            ]);
-
-            return Chrome::clampLine($prompt, $this->cols);
-        }
-        $remove = $this->pendingRemoveSource;
-        if ($remove !== null) {
-            // Removing a source keeps installed plugins [review
-            // phlix-console-admin-020]: the sentence says so.
-            $prompt = Lang::t('admin.plugin_catalog.confirm_remove_source', ['source' => $remove]);
-
-            return Chrome::clampLine($prompt, $this->cols);
+        // [S-cadmin-009] both arms render through the one gate: the question
+        // carries the consequence sentence and the gate appends the catalog
+        // (y/n) suffix.
+        if ($this->pending !== null) {
+            return Chrome::clampLine($this->pending->prompt(), $this->cols);
         }
         if ($this->busy) {
             return Chrome::clampLine('  ' . Lang::t('admin.chrome.working'), $this->cols);
@@ -710,12 +671,32 @@ final class AdminPluginCatalogScreen implements Breadcrumbed, Themed, HostsTextI
 
     public function pendingInstall(): ?CatalogPlugin
     {
-        return $this->pendingInstall;
+        // [S-cadmin-009] derived view over the single gate slot: the armed
+        // install's entry, or null when no install gate is pending.
+        $gate = $this->pending;
+        if ($gate === null || $gate->label !== self::ACTION_INSTALL) {
+            return null;
+        }
+        $payload = $gate->payload;
+        if (!$payload instanceof CatalogPlugin) {
+            throw new \LogicException('AdminPluginCatalogScreen: an install gate must carry a CatalogPlugin payload.');
+        }
+
+        return $payload;
     }
 
     public function pendingRemoveSource(): ?string
     {
-        return $this->pendingRemoveSource;
+        $gate = $this->pending;
+        if ($gate === null || $gate->label !== self::ACTION_REMOVE_SOURCE) {
+            return null;
+        }
+        $payload = $gate->payload;
+        if (!is_string($payload)) {
+            throw new \LogicException('AdminPluginCatalogScreen: a remove-source gate must carry a string payload.');
+        }
+
+        return $payload;
     }
 
     public function isAddingSource(): bool

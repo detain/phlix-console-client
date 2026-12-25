@@ -528,8 +528,7 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
             Lang::t('admin.duplicates.confirm_merge', ['label' => $label, 'item' => $item]),
             ['primary_id' => $primaryId, 'duplicate_ids' => $duplicateIds],
             'merge',
-            allowsBackspace: true, // one mistype must not leave Esc as the only way out [phlix-console-admin-050]; modifier-free only — chords are commands, not text (M-CONSOLE-65)
-        );
+        ); // backspace edits every typed gate under the single policy [S-cadmin-009 / phlix-console-admin-050]; modifier-free only — chords are commands, not text (M-CONSOLE-65)
 
         return [$this->withPendingMerge($gate), null];
     }
