@@ -1172,6 +1172,29 @@ final class ApiClientTest extends TestCase
         self::assertSame(4, $report['missing_episodes'][0]['episode_number']);
     }
 
+    /**
+     * [S-api-029 / finding console-api-033] '1e400' passes is_numeric yet
+     * folds to INF, so the ad-hoc (int) cast published it as 0 — a total the
+     * server never sent, and one the screen renders as "0 episodes expected".
+     * Coerce::nint refuses it, so the key stays absent exactly as on the
+     * degraded branches the callers' `?? null` reads already handle.
+     */
+    public function testMissingEpisodesRefusesAnOverflowTotalInsteadOfPublishingZero(): void
+    {
+        $t = (new FakeTransport())->json(200, [
+            'total_expected' => '1e400',
+            'total_existing' => 8,
+            'missing_episodes' => [],
+        ]);
+        $client = new ApiClient(self::BASE, $t);
+        $client->setToken(new TokenBundle('t', 'r'));
+
+        $report = $this->await($client->missingEpisodes('series-42'));
+
+        self::assertArrayNotHasKey('total_expected', $report, "nint refuses the overflow input; it must not reach the screen as 0");
+        self::assertSame(8, $report['total_existing'], 'the in-range sibling total still lands');
+    }
+
     public function testMissingEpisodesEmptyReport(): void
     {
         $t = (new FakeTransport())->json(200, [

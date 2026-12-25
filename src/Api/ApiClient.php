@@ -684,11 +684,13 @@ final class ApiClient
                 }
 
                 $result = ['missing_episodes' => $missing];
-                if (isset($data['total_expected']) && is_numeric($data['total_expected'])) {
-                    $result['total_expected'] = (int) $data['total_expected'];
+                $totalExpected = Coerce::nint($data['total_expected'] ?? null);
+                if ($totalExpected !== null) {
+                    $result['total_expected'] = $totalExpected;
                 }
-                if (isset($data['total_existing']) && is_numeric($data['total_existing'])) {
-                    $result['total_existing'] = (int) $data['total_existing'];
+                $totalExisting = Coerce::nint($data['total_existing'] ?? null);
+                if ($totalExisting !== null) {
+                    $result['total_existing'] = $totalExisting;
                 }
 
                 return $result;
