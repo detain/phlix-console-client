@@ -26,9 +26,21 @@ namespace Phlix\Console\Screen;
  */
 trait RetriesFailedLoad
 {
-    /** @return array{self, ?\Closure} */
+    /**
+     * In-flight latch [phlix-console-admin-041]: while a fetch is already
+     * outstanding the retry key is inert — double-tapping 'r' used to
+     * re-dispatch init() on every press and stack requests. Hosts keep their
+     * own error-gated arms; the latch covers the hosts whose 'r' arm fires
+     * from any non-modal state.
+     *
+     * @return array{self, ?\Closure}
+     */
     private function retryLoad(): array
     {
+        if ($this->loading) {
+            return [$this, null];
+        }
+
         $next = clone $this;
         $next->error = null;
         $next->loading = true;

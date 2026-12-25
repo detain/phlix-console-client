@@ -11,6 +11,7 @@ use Phlix\Console\Api\Dto\Admin\LogTail;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Msg\AdminLogFailedMsg;
 use Phlix\Console\Msg\AdminLogFilesLoadedMsg;
+use Phlix\Console\Msg\AdminLogsFollowRetryMsg;
 use Phlix\Console\Msg\AdminLogsFollowTickMsg;
 use Phlix\Console\Msg\AdminLogTailLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
@@ -460,20 +461,71 @@ final class AdminLogsScreenTest extends TestCase
         // Following pins the viewport to the end of the tail, not the top.
         self::assertGreaterThan(0, $armed->scrollOffset());
 
+        // [phlix-console-admin-022] The tick dispatches ONLY the fetch — the
+        // next tick is no longer armed beside it at batch-build time.
         [$same, $cmd] = $armed->update(new AdminLogsFollowTickMsg($armed->followEpoch()));
         self::assertSame($armed, $same);
-        $batch = $cmd();
-        self::assertInstanceOf(BatchMsg::class, $batch);
-        self::assertCount(2, $batch->cmds);
+        $dispatched = $cmd();
+        self::assertNotInstanceOf(BatchMsg::class, $dispatched, 'the tick is a lone fetch, not a fetch+tick batch');
+        self::assertInstanceOf(AsyncCmd::class, $dispatched);
 
-        $reloaded = $this->runCmd($batch->cmds[0]);
+        // The re-arm happens in the fetch's SETTLE path: when the tagged
+        // arrival lands (the libraries idiom), the screen arms the next tick.
+        $reloaded = $this->await($dispatched->promise);
         self::assertInstanceOf(AdminLogTailLoadedMsg::class, $reloaded);
+        self::assertSame($armed->followEpoch(), $reloaded->epoch, 'the arrival carries the poll epoch');
+        [$settled, $tickCmd] = $armed->update($reloaded);
+        self::assertNotNull($tickCmd, 'the settle arms the next tick');
 
-        $tick = ($batch->cmds[1])();
+        $tick = $tickCmd();
         self::assertInstanceOf(TickRequest::class, $tick);
         $produced = ($tick->produce)();
         self::assertInstanceOf(AdminLogsFollowTickMsg::class, $produced);
         self::assertSame($armed->followEpoch(), $produced->epoch);
+    }
+
+    public function testAFailedFollowPollKeepsTheViewAndRearmsTheChain(): void
+    {
+        // [phlix-console-admin-022] Best-effort still means best-effort: the
+        // failure keeps the last-good view but settles the chain, so the next
+        // tick re-arms on the failure path too — a null settle would strand
+        // follow on one dropped request.
+        $transport = (new FakeTransport())
+            ->json(200, $this->fileListPayload())
+            ->json(200, $this->tailPayload())
+            ->json(500, ['error' => 'boom']);
+        $screen = $this->withFiles($transport);
+
+        [$following, $armCmd] = $screen->update(new KeyMsg(KeyType::Char, 'f'));
+        $loaded = $this->runCmd($armCmd()->cmds[0]);
+        [$armed] = $following->update($loaded);
+        $before = $armed->tail();
+        self::assertNotNull($before);
+
+        [, $cmd] = $armed->update(new AdminLogsFollowTickMsg($armed->followEpoch()));
+        $failed = $this->runCmd($cmd);
+        self::assertInstanceOf(AdminLogsFollowRetryMsg::class, $failed);
+
+        [$kept, $tickCmd] = $armed->update($failed);
+        self::assertNotNull($tickCmd, 'the failure settles the chain: the tick re-arms');
+        self::assertSame($before, $kept->tail(), 'the last-good view survives the failed poll');
+    }
+
+    public function testAManualTailNeverRearmsTheFollowChain(): void
+    {
+        // The epoch tag separates the arms: an untagged (epoch 0) arrival is a
+        // user-driven tail and must not arm a tick even while follow is on.
+        $transport = (new FakeTransport())
+            ->json(200, $this->fileListPayload())
+            ->json(200, $this->tailPayload());
+        $screen = $this->withFiles($transport);
+
+        [$following, $armCmd] = $screen->update(new KeyMsg(KeyType::Char, 'f'));
+        $loaded = $this->runCmd($armCmd()->cmds[0]);
+        self::assertSame(0, $loaded->epoch, 'the toggle-time tail is untagged');
+
+        [$settled, $tickCmd] = $following->update($loaded);
+        self::assertNull($tickCmd, 'a manual tail settles without arming a chain');
     }
 
     public function testStaleFollowTickIsInert(): void

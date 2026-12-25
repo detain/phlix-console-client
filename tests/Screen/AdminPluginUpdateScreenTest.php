@@ -46,9 +46,9 @@ final class AdminPluginUpdateScreenTest extends TestCase
         return [['name' => 'trakt', 'current_version' => '1.0', 'latest_version' => '1.1']];
     }
 
-    private static function loadedMsg(): AdminPluginUpdateLoadedMsg
+    private static function loadedMsg(int $seq = 0): AdminPluginUpdateLoadedMsg
     {
-        return new AdminPluginUpdateLoadedMsg('stable', false, self::updateRow());
+        return new AdminPluginUpdateLoadedMsg('stable', false, self::updateRow(), $seq);
     }
 
     /** A screen already showing the one-row update list (channel stable, auto off). */
@@ -159,7 +159,10 @@ final class AdminPluginUpdateScreenTest extends TestCase
         self::assertStringNotContainsString('press Enter to confirm', $afterU->view(), 'u cannot re-arm mid-apply');
         self::assertSame(1, $transport->requestCount(), 'still exactly one dispatched request');
 
-        [$idle] = $busy->update(self::loadedMsg());
+        // [phlix-console-admin-023] the landing refetch carries the live
+        // attempt token (the apply retired the previous one); tagged live, it
+        // clears busy.
+        [$idle] = $busy->update(self::loadedMsg($busy->fetchSeq()));
         self::assertStringNotContainsString('Working', $idle->view(), 'the landing refetch clears busy');
         [$reArmed] = $idle->update(new KeyMsg(KeyType::Char, 'u'));
         self::assertStringContainsString('press Enter to confirm', $reArmed->view(), 'u arms again once idle');

@@ -99,6 +99,14 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, HostsTextInput,
     /** True while a create/delete request (or its refetch) is in flight. */
     private bool $mutating = false;
 
+    /**
+     * The live fetch attempt token [phlix-console-admin-023]: every mutation
+     * dispatch retires the previous token, so an in-flight list refetch issued
+     * before the mutation lands tagged with a stale token and is dropped
+     * instead of clearing the mutating flag mid-write.
+     */
+    private int $fetchSeq = 0;
+
     public function __construct(
         private readonly AdminWebhooksClient $admin,
         private int $cols = 80,
@@ -113,10 +121,18 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, HostsTextInput,
 
     private function fetchCmd(): \Closure
     {
+        // Tag the arrival with the attempt token live at issue time
+        // [phlix-console-admin-023]: a list fetch issued before a later
+        // mutation carries a retired token and drops on arrival, so it can
+        // never clear the mutating flag mid-write.
+        $seq = $this->fetchSeq;
+
         return Cmd::promise(fn (): \React\Promise\PromiseInterface => $this->admin->webhooks()
             ->then(
-                static fn (array $webhooks): AdminWebhooksLoadedMsg => new AdminWebhooksLoadedMsg($webhooks),
-                static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminWebhooksFailedMsg(Lang::t('admin.webhooks.load_failed'))),
+                static fn (array $webhooks): AdminWebhooksLoadedMsg => new AdminWebhooksLoadedMsg($webhooks, $seq),
+                static function (\Throwable $e) use ($seq): Msg {
+                    return self::expiredOr($e, new AdminWebhooksFailedMsg(Lang::t('admin.webhooks.load_failed'), $seq));
+                },
             ));
     }
 
@@ -134,6 +150,13 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, HostsTextInput,
             return $this->handleKey($msg);
         }
         if ($msg instanceof AdminWebhooksLoadedMsg) {
+            // Attempt token [phlix-console-admin-023]: the list refresh is not
+            // the mutation's end — an arrival issued under a retired fetch
+            // generation drops here, so `mutating` clears only on the
+            // mutation's own settle (the refetch its rail chains, tagged live).
+            if ($msg->seq !== $this->fetchSeq) {
+                return [$this, null];
+            }
             $next = clone $this;
             $next->webhooks = $msg->webhooks;
             $next->loading = false;
@@ -144,6 +167,12 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, HostsTextInput,
             return [$next, null];
         }
         if ($msg instanceof AdminWebhooksFailedMsg) {
+            // Same belt on the failure leg: a stale attempt's failure may not
+            // idle a live mutation's busy arm.
+            if ($msg->seq !== $this->fetchSeq) {
+                return [$this, null];
+            }
+
             return [$this->withFailed($msg->message), null];
         }
 
@@ -198,6 +227,13 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, HostsTextInput,
             return [$this, Cmd::send(new NavigateBackMsg())];
         }
         if ($msg->type === KeyType::Char && $msg->rune === 'r') {
+            // A refetch over a mutation in flight is refused [phlix-console-admin-023]:
+            // its arrival used to clear `mutating` while the write was still
+            // outstanding. The trait's loading latch covers the load leg.
+            if ($this->mutating) {
+                return [$this, null];
+            }
+
             return $this->retryLoad();
         }
         if ($msg->type === KeyType::Char && $msg->rune === 'n') {
@@ -276,18 +312,24 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, HostsTextInput,
 
             $closing = $this->withCreateForm(null);
             $closing->mutating = true;
+            // The mutation retires the previous fetch attempt
+            // [phlix-console-admin-023]: a list refetch already in flight is
+            // now stale, and only THIS mutation's own settle (the refetch its
+            // rail chains, tagged with the live token) ends the busy state.
+            $closing->fetchSeq = $this->fetchSeq + 1;
+            $seq = $closing->fetchSeq;
 
             if (!AdminWebhooksClient::isSecureOperatorUrl($url)) {
                 // http:// is sendable here — the server accepts and delivers
-                // cleartext webhook targets as-is — so the belt warns and
-                // sends rather than refusing (S-cadmin-011).
+                // cleartext webhook targets as-is — so the belt warns and sends
+                // rather than refusing (S-cadmin-011).
                 return [$closing, Cmd::batch(
                     Cmd::send(ShowToastMsg::warning(AdminWebhooksClient::PLAINTEXT_URL_WARNING)),
-                    $this->createCmd($url, $events),
+                    $this->createCmd($url, $events, $seq),
                 )];
             }
 
-            return [$closing, $this->createCmd($url, $events)];
+            return [$closing, $this->createCmd($url, $events, $seq)];
         }
 
         return [$this->withCreateForm($next), $cmd];
@@ -380,30 +422,45 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, HostsTextInput,
         $next = clone $this;
         $next->mutating = true;
         $next->pending = null;
+        // The delete retires the previous fetch attempt
+        // [phlix-console-admin-023]: only this mutation's own settle ends the
+        // busy state — a refetch issued before it drops on arrival.
+        $next->fetchSeq = $this->fetchSeq + 1;
 
-        return [$next, $this->deleteCmd($id)];
+        return [$next, $this->deleteCmd($id, $next->fetchSeq)];
     }
 
     // ---- mutation rails (refetch-in-place on success) -------------------
 
-    /** @param list<string> $events */
-    private function createCmd(string $url, array $events): \Closure
+    /**
+     * The create rail: POST, then the list refetch IN THE SAME attempt — the
+     * chained arrival carries the mutation's token, so it is the mutation's own
+     * settle that ends the busy state [phlix-console-admin-023].
+     *
+     * @param list<string> $events
+     */
+    private function createCmd(string $url, array $events, int $seq): \Closure
     {
         return Cmd::promise(fn (): \React\Promise\PromiseInterface => $this->admin->createWebhook($url, $events)
             ->then(fn (string $message): \React\Promise\PromiseInterface => $this->admin->webhooks())
             ->then(
-                static fn (array $list): Msg => new AdminWebhooksLoadedMsg($list),
-                static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminWebhooksFailedMsg(Lang::t('admin.webhooks.update_failed'))),
+                static fn (array $list): Msg => new AdminWebhooksLoadedMsg($list, $seq),
+                static function (\Throwable $e) use ($seq): Msg {
+                    return self::expiredOr($e, new AdminWebhooksFailedMsg(Lang::t('admin.webhooks.update_failed'), $seq));
+                },
             ));
     }
 
-    private function deleteCmd(string $id): \Closure
+    /** The delete rail: DELETE, then the list refetch tagged as the mutation's own settle. */
+    private function deleteCmd(string $id, int $seq): \Closure
     {
         return Cmd::promise(fn (): \React\Promise\PromiseInterface => $this->admin->deleteWebhook($id)
             ->then(fn (): \React\Promise\PromiseInterface => $this->admin->webhooks())
             ->then(
-                static fn (array $list): Msg => new AdminWebhooksLoadedMsg($list),
-                static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminWebhooksFailedMsg(Lang::t('admin.webhooks.update_failed'))),
+                static fn (array $list): Msg => new AdminWebhooksLoadedMsg($list, $seq),
+                static function (\Throwable $e) use ($seq): Msg {
+                    return self::expiredOr($e, new AdminWebhooksFailedMsg(Lang::t('admin.webhooks.update_failed'), $seq));
+                },
             ));
     }
 

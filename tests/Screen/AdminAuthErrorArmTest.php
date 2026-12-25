@@ -44,6 +44,7 @@ use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\AdminMetricsFailedMsg;
 use Phlix\Console\Msg\AdminDuplicatesLoadedMsg;
+use Phlix\Console\Msg\AdminMergeFailedMsg;
 use Phlix\Console\Api\Dto\Admin\DuplicateGroup;
 use Phlix\Console\Api\Dto\Admin\DuplicateItem;
 use Phlix\Console\Msg\SessionExpiredMsg;
@@ -298,18 +299,20 @@ final class AdminAuthErrorArmTest extends TestCase
         foreach (str_split('merg') as $rune) {
             [$typed] = $typed->update($this->key($rune));
         }
-        [, $fire] = $typed->update($this->key('e'));
+        [$busy, $fire] = $typed->update($this->key('e'));
 
-        $msgs = $this->collectCmd($fire);
-        $toast = null;
-        foreach ($msgs as $msg) {
-            if ($msg instanceof ShowToastMsg) {
-                $toast = $msg;
-            }
-        }
-        self::assertNotNull($toast, 'a forbidden merge surfaces a friendly error toast, not expiry');
+        // [phlix-console-admin-008] the rail settles the merge through the
+        // screen's own failure Msg; the handler keeps the toast AND records
+        // the sentence in-panel, so the friendly disclosure did not move.
+        $msg = $this->runCmd($fire);
+        self::assertInstanceOf(AdminMergeFailedMsg::class, $msg, 'a forbidden merge settles as the screen failure Msg, not expiry');
+
+        [$failed, $toastCmd] = $busy->update($msg);
+        $toast = $this->runCmd($toastCmd);
+        self::assertInstanceOf(ShowToastMsg::class, $toast);
         self::assertSame(ToastType::Error, $toast->type);
         self::assertStringContainsStringIgnoringCase('Merge failed', $toast->message);
+        self::assertStringContainsStringIgnoringCase('Merge failed', $failed->view(), 'the failure is visible in-panel too');
     }
 
     public function testRestartGateAcceptThen401BecomesSessionExpiry(): void

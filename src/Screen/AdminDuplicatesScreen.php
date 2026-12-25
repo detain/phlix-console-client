@@ -18,6 +18,7 @@ use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\AdminDuplicatesFailedMsg;
 use Phlix\Console\Msg\AdminDuplicatesLoadedMsg;
 use Phlix\Console\Msg\AdminMergeDoneMsg;
+use Phlix\Console\Msg\AdminMergeFailedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
@@ -75,6 +76,28 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
     /** An armed merge awaiting typed confirmation, or null. */
     private ?ConfirmGate $pendingMerge = null;
 
+    /**
+     * A merge (or its post-merge refetch) is in flight [phlix-console-admin-008]:
+     * the second merge, 'm' and 'r' are all refused until the settle lands, so
+     * a re-merge can never be armed over a list the server may have deleted.
+     */
+    private bool $merging = false;
+
+    /**
+     * The last merge failure, rendered in-screen [phlix-console-admin-008] —
+     * the transient toast alone left the stale list looking live between it and
+     * the next refetch. Cleared by the next successful arrival.
+     */
+    private ?string $mergeError = null;
+
+    /**
+     * The live fetch attempt token [phlix-console-admin-025]: bumped when a
+     * merge is dispatched, so an in-flight refetch issued before the merge
+     * arrives tagged with a superseded token and cannot clear the merge-busy
+     * flag (or repaint the pre-merge list).
+     */
+    private int $fetchSeq = 0;
+
     /** The group id the cursor lands on after a post-merge refetch, or null [phlix-console-admin-024]. */
     private ?string $preserveKey = null;
 
@@ -97,11 +120,15 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
     private function fetchCmd(): \Closure
     {
         $libraryId = $this->libraryId;
+        // Tag the arrival with the attempt token live at issue time
+        // [phlix-console-admin-025]: a fetch dispatched before a merge keeps
+        // the old token and is dropped on arrival once the merge bumped it.
+        $seq = $this->fetchSeq;
 
         return Cmd::promise(fn (): \React\Promise\PromiseInterface => $this->admin->duplicates($libraryId)
             ->then(
-                static fn (array $groups) => new AdminDuplicatesLoadedMsg($libraryId, $groups),
-                static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminDuplicatesFailedMsg(Lang::t('admin.duplicates.load_failed'))),
+                static fn (array $groups) => new AdminDuplicatesLoadedMsg($libraryId, $groups, $seq),
+                static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminDuplicatesFailedMsg(Lang::t('admin.duplicates.load_failed'), $seq)),
             ));
     }
 
@@ -115,10 +142,19 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
             return $this->handleKey($msg);
         }
         if ($msg instanceof AdminDuplicatesLoadedMsg) {
+            // Attempt token [phlix-console-admin-025]: an arrival issued under
+            // a superseded fetch generation (a refetch dispatched before a
+            // merge that lands after it) is dropped whole — it must neither
+            // clear the merge-busy flag nor repaint the pre-merge list.
+            if ($msg->seq !== $this->fetchSeq) {
+                return [$this, null];
+            }
             $next = clone $this;
             $next->groups = $msg->groups;
             $next->loading = false;
             $next->error = null;
+            $next->merging = false;
+            $next->mergeError = null;
             $next->selectedIndex = $this->restoredSelection($msg->groups);
             $next->preserveKey = null;
             $next->preserveIndex = 0;
@@ -128,7 +164,28 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
             return [$next, null];
         }
         if ($msg instanceof AdminDuplicatesFailedMsg) {
-            return [$this->withError($msg->message), null];
+            // Same belt on the failure leg [phlix-console-admin-025]: a stale
+            // refetch's failure must not idle a live merge's busy arm. The
+            // live failure ends the wait and idles the merge arm, so 'r' can
+            // start again from the error panel.
+            if ($msg->seq !== $this->fetchSeq) {
+                return [$this, null];
+            }
+            $failed = $this->withError($msg->message);
+            $failed->merging = false;
+
+            return [$failed, null];
+        }
+        if ($msg instanceof AdminMergeFailedMsg) {
+            // The merge settled with a rejection [phlix-console-admin-008]:
+            // the wait is over (m/r unlocked), but the sentence stays on the
+            // body above the surviving list — the transient toast alone left
+            // the stale list rendered as live. The toast still rides along.
+            $next = clone $this;
+            $next->merging = false;
+            $next->mergeError = $msg->message;
+
+            return [$next, Cmd::send(ShowToastMsg::error($msg->message))];
         }
         if ($msg instanceof AdminMergeDoneMsg) {
             // Success refetches the groups [phlix-console-admin-047]: the merge
@@ -199,6 +256,13 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
             return [$this, Cmd::send(new NavigateBackMsg())];
         }
         if ($msg->type === KeyType::Char && $msg->rune === 'r') {
+            // A refetch over a merge in flight would repaint the list from a
+            // server state the merge is mid-changing, and its arrival used to
+            // clear the busy flag [phlix-console-admin-008]: refused until the
+            // merge settles.
+            if ($this->merging) {
+                return [$this, null];
+            }
             // A manual refresh is a deliberate full reload: the cursor goes to
             // the top, so any half-armed post-merge preservation dies here and
             // its arrival cannot silently re-jump the operator to an old id.
@@ -228,6 +292,12 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
             return [$this->closingGroup(), null];
         }
         if ($msg->type === KeyType::Char && $msg->rune === 'm') {
+            // No second merge over a merge in flight [phlix-console-admin-008]:
+            // the list the arm would target may already be deleted server-side.
+            if ($this->merging) {
+                return [$this, null];
+            }
+
             return $this->armMerge();
         }
 
@@ -268,9 +338,13 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
                 // S-cadmin-042: the rail resolves the MergeResult DTO, so the
                 // counters are typed fields, not hand-indexed array keys.
                 static fn (MergeResult $result): Msg => new AdminMergeDoneMsg($result->moved, $result->deleted),
+                // A rejected merge settles the busy arm through the screen's
+                // own failure Msg [phlix-console-admin-008] — the handler
+                // keeps the toast AND records the sentence in-panel, so the
+                // stale list is never rendered as live between toasts.
                 static fn (\Throwable $e): Msg => self::expiredOr(
                     $e,
-                    ShowToastMsg::error(ExceptionSentences::composed(Lang::t('admin.duplicates.merge_failed'), $e, 'admin-duplicates'))
+                    new AdminMergeFailedMsg(ExceptionSentences::composed(Lang::t('admin.duplicates.merge_failed'), $e, 'admin-duplicates'))
                 ),
             ));
     }
@@ -342,7 +416,10 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
     /** @return array{self, ?\Closure} */
     private function openGroup(): array
     {
-        if ($this->groups === []) {
+        // The sub-view is the doorway to 'm', so it stays shut while a merge
+        // is in flight [phlix-console-admin-008] — over a list the server may
+        // already have rewritten.
+        if ($this->groups === [] || $this->merging) {
             return [$this, null];
         }
 
@@ -478,6 +555,13 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
         $next = clone $this;
         $next->pendingMerge = null;
         $next->groupOpen = false;
+        // The merge is now in flight [phlix-console-admin-008] and every
+        // refetch issued before this instant is stale [phlix-console-admin-025]:
+        // bump the attempt token so those arrivals are dropped, never allowed
+        // to clear the busy flag mid-write.
+        $next->merging = true;
+        $next->mergeError = null;
+        $next->fetchSeq = $this->fetchSeq + 1;
 
         return $next;
     }
@@ -492,11 +576,19 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
         if ($this->error !== null) {
             return "\n\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n  " . Lang::t('admin.chrome.retry_hint');
         }
+
+        // The merge state stays visible in-panel [phlix-console-admin-008]: a
+        // rejected merge used to land only in a transient toast, leaving the
+        // stale list rendered as live until the next refetch. The note costs
+        // the table two body rows (line + blank), which the window yields.
+        $status = $this->mergeStatusLine();
+        $prefix = $status === '' ? '' : "\n" . $status . "\n";
+
         if ($this->groups === []) {
-            return "\n\n  " . Lang::t('admin.duplicates.empty');
+            return $prefix . "\n\n  " . Lang::t('admin.duplicates.empty');
         }
 
-        return "\n" . Table::render(
+        return $prefix . "\n" . Table::render(
             [
                 ['title' => Lang::t('admin.duplicates.col_canonical'), 'width' => 0],
                 ['title' => Lang::t('admin.duplicates.col_type'), 'width' => 12],
@@ -505,8 +597,25 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
             $this->tableRows(),
             $this->selectedIndex,
             $this->cols - 4,
-            $this->viewportRows(),
+            $status === '' ? $this->viewportRows() : max(1, $this->viewportRows() - 2),
         );
+    }
+
+    /**
+     * The in-panel merge note: the last merge failure styled as a danger
+     * line, else the working note while a merge is in flight, else nothing
+     * [phlix-console-admin-008].
+     */
+    private function mergeStatusLine(): string
+    {
+        if ($this->mergeError !== null) {
+            return '  ' . Chrome::errorLine($this->mergeError, $this->cols, $this->theme());
+        }
+        if ($this->merging) {
+            return Chrome::clampLine('  ' . Lang::t('admin.chrome.working'), $this->cols);
+        }
+
+        return '';
     }
 
     private function viewportRows(): int
@@ -633,5 +742,11 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
     public function selectedIndex(): int
     {
         return $this->selectedIndex;
+    }
+
+    /** Whether a merge (or its post-merge refetch) is in flight (test seam) [phlix-console-admin-008]. */
+    public function isMerging(): bool
+    {
+        return $this->merging;
     }
 }

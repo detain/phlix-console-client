@@ -86,6 +86,14 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
 
     /** A fetch / action is in flight (input that mutates is ignored while busy). */
     private bool $busy = false;
+
+    /**
+     * The live fetch attempt token [phlix-console-admin-023]: every dispatch
+     * that can settle the busy flag retires the previous token, so an
+     * in-flight refetch issued before a mutation lands tagged with a stale
+     * token and is dropped instead of clearing busy mid-write.
+     */
+    private int $fetchSeq = 0;
     private bool $autoUpdate = false;
     private string $channel = 'stable';
     private ?string $pendingChannel = null;
@@ -109,14 +117,20 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
 
     private function fetchCmd(): \Closure
     {
-        return Cmd::promise(function (): \React\Promise\PromiseInterface {
+        // Tag the arrival with the attempt token live at issue time
+        // [phlix-console-admin-023]: a fetch issued before a later mutation
+        // carries a retired token and is dropped on arrival, so it can never
+        // clear the busy flag mid-write.
+        $seq = $this->fetchSeq;
+
+        return Cmd::promise(function () use ($seq): \React\Promise\PromiseInterface {
             return \React\Promise\all([
                 $this->admin->pluginUpdates(),
                 $this->admin->pluginAutoUpdate(),
                 $this->admin->pluginCatalogChannel(),
             ])->then(
                 /** @param array<int, mixed> $results */
-                static function (array $results): Msg {
+                static function (array $results) use ($seq): Msg {
                     /** @var list<array{name:string,current_version:string,latest_version:string}> $updates */
                     $updates = $results[0];
                     /** @var bool $autoUpdate */
@@ -124,9 +138,9 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
                     /** @var string $channel */
                     $channel = $results[2];
 
-                    return new AdminPluginUpdateLoadedMsg($channel, $autoUpdate, $updates);
+                    return new AdminPluginUpdateLoadedMsg($channel, $autoUpdate, $updates, $seq);
                 },
-                static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminPluginUpdateFailedMsg(Lang::t('admin.plugin_update.load_failed'))),
+                static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminPluginUpdateFailedMsg(Lang::t('admin.plugin_update.load_failed'), $seq)),
             );
         });
     }
@@ -143,9 +157,23 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
             return $this->handleKey($msg);
         }
         if ($msg instanceof AdminPluginUpdateLoadedMsg) {
+            // Attempt token [phlix-console-admin-023]: an arrival issued under
+            // a retired fetch generation is a stale refetch — it must not
+            // clear the busy flag a live mutation set, nor repaint the list
+            // over the mutation's own settle.
+            if ($msg->seq !== $this->fetchSeq) {
+                return [$this, null];
+            }
+
             return [$this->withUpdates($msg), null];
         }
         if ($msg instanceof AdminPluginUpdateFailedMsg) {
+            // Same belt on the failure leg: a stale attempt's failure may not
+            // idle a live mutation's busy flag.
+            if ($msg->seq !== $this->fetchSeq) {
+                return [$this, null];
+            }
+
             return [$this->idle()->withError($msg->message), null];
         }
         if ($msg instanceof AdminPluginUpdateActionDoneMsg) {
@@ -199,18 +227,26 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
             return [$this, Cmd::send(new NavigateBackMsg())];
         }
 
-        // `r` refetches from any non-modal state — including a failed load or a
-        // failed apply — like the sibling admin surfaces [review phlix-console-admin-007].
-        if ($msg->type === KeyType::Char && !$msg->ctrl && !$msg->alt && $msg->rune === 'r') {
-            return [$this->reloading(), $this->fetchCmd()];
-        }
-
         // A fetch or action in flight ignores mutating input [review phlix-console-admin-010]:
-        // doApplyUpdates clears the confirm gate synchronously, so a re-arm plus a second
-        // Enter could otherwise re-dispatch applyPluginUpdates, and 'a'/'c' would
-        // PUT mid-apply.
+        // doApplyUpdates clears the confirm gate synchronously, so a re-arm plus a second Enter
+        // could otherwise re-dispatch applyPluginUpdates, and 'a'/'c' would
+        // PUT mid-apply. The `r` arm sits BELOW this guard [phlix-console-admin-023]:
+        // a refetch dispatched over a mutation in flight used to land first and
+        // clear busy mid-write — no new attempt may be issued while one owns
+        // the busy flag.
         if ($this->busy) {
             return [$this, null];
+        }
+
+        // `r` refetches from any non-modal IDLE state — including a failed load or a
+        // failed apply — like the sibling admin surfaces [review phlix-console-admin-007].
+        if ($msg->type === KeyType::Char && !$msg->ctrl && !$msg->alt && $msg->rune === 'r') {
+            // The fetch is issued from the RETIRING state, so its arrival
+            // carries the live token [phlix-console-admin-023]: the bump
+            // strands an earlier refetch still in flight, and this one lands.
+            $next = $this->reloading();
+
+            return [$next, $next->fetchCmd()];
         }
 
         $key = $msg->string();
@@ -220,7 +256,7 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
         }
 
         if ($key === 'a') {
-            return [$this->working(), $this->toggleAutoUpdateCmd()];
+            return [$this->retiringFetch(), $this->toggleAutoUpdateCmd()];
         }
 
         if ($key === 'c') {
@@ -257,7 +293,7 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
             return [$this, null];
         }
 
-        return [$this->withPendingChannel(null), $this->setChannelCmd($channel)];
+        return [$this->withPendingChannel(null)->retiringFetch(), $this->setChannelCmd($channel)];
     }
 
     // ---- actions ------------------------------------------------------
@@ -276,7 +312,7 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
     private function doApplyUpdates(): array
     {
         return [
-            $this->withPending(null)->working(),
+            $this->withPending(null)->retiringFetch(),
             $this->applyUpdatesCmd(),
         ];
     }
@@ -415,12 +451,29 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
         return $next;
     }
 
+    /**
+     * Enter busy AND retire the previous fetch attempt [phlix-console-admin-023]:
+     * a mutation dispatch must strand any refetch already in flight, so its
+     * later arrival cannot clear the busy flag this write set.
+     */
+    private function retiringFetch(): self
+    {
+        $next = clone $this;
+        $next->busy = true;
+        $next->fetchSeq = $this->fetchSeq + 1;
+
+        return $next;
+    }
+
     /** `r` from any non-modal state: refetch, dropping a stale error. */
     private function reloading(): self
     {
         $next = clone $this;
         $next->busy = true;
         $next->error = null;
+        // The new attempt retires the previous token [phlix-console-admin-023]:
+        // an earlier fetch still in flight is now stale and drops on arrival.
+        $next->fetchSeq = $this->fetchSeq + 1;
 
         return $next;
     }
@@ -431,6 +484,12 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
     public function isLoading(): bool
     {
         return !$this->loaded && $this->error === null;
+    }
+
+    /** The live fetch attempt token (test seam) [phlix-console-admin-023]. */
+    public function fetchSeq(): int
+    {
+        return $this->fetchSeq;
     }
 
     // ---- Breadcrumbed --------------------------------------------------

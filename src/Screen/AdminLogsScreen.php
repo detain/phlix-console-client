@@ -15,6 +15,7 @@ use Phlix\Console\Api\Dto\Admin\LogTail;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\AdminLogFailedMsg;
 use Phlix\Console\Msg\AdminLogFilesLoadedMsg;
+use Phlix\Console\Msg\AdminLogsFollowRetryMsg;
 use Phlix\Console\Msg\AdminLogsFollowTickMsg;
 use Phlix\Console\Msg\AdminLogTailLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
@@ -190,7 +191,28 @@ final class AdminLogsScreen implements Breadcrumbed, Themed
             return [$this->withFiles($msg->files), null];
         }
         if ($msg instanceof AdminLogTailLoadedMsg) {
-            return [$this->withTail($msg->tail), null];
+            // Settle-path re-arm [phlix-console-admin-022]: the next follow
+            // tick is armed only when THIS fetch lands (the libraries
+            // scan-status idiom), never beside it at batch-build time — a
+            // poll slower than FOLLOW_INTERVAL used to stack pipelines. An
+            // arrival tagged with a superseded epoch (or the untagged manual
+            // tail, epoch 0) paints the viewport but never re-arms.
+            $next = $this->withTail($msg->tail);
+            if ($msg->epoch !== 0 && $this->following && $msg->epoch === $this->followEpoch) {
+                return [$next, $this->followTickCmd($msg->epoch)];
+            }
+
+            return [$next, null];
+        }
+        if ($msg instanceof AdminLogsFollowRetryMsg) {
+            // A failed poll is best-effort — the last-good view stays — but
+            // it still settles the chain: the tick re-arms on the failure
+            // path too, or one dropped request would strand follow forever.
+            if ($this->following && $msg->epoch === $this->followEpoch) {
+                return [$this, $this->followTickCmd($msg->epoch)];
+            }
+
+            return [$this, null];
         }
         if ($msg instanceof AdminLogFailedMsg) {
             return [$this->withError($msg->message), null];
@@ -322,7 +344,11 @@ final class AdminLogsScreen implements Breadcrumbed, Themed
     /**
      * Handle a follow tick. A tick armed under a superseded epoch (or when
      * follow has since been turned off) is dropped so its chain dies; a live
-     * one refetches the current selection and re-arms under the same epoch.
+     * one refetches the current selection under the same epoch. The next tick
+     * is NOT armed beside the fetch [phlix-console-admin-022] — it re-arms in
+     * the settle path when this fetch's tagged arrival lands (the libraries
+     * idiom), so a poll slower than FOLLOW_INTERVAL can no longer stack
+     * pipelines.
      *
      * @return array{self, ?\Closure}
      */
@@ -332,17 +358,20 @@ final class AdminLogsScreen implements Breadcrumbed, Themed
             return [$this, null];
         }
 
-        // Best-effort: a failed poll must not kill the chain [051].
-        return [$this, Cmd::batch($this->followFetchCmd(), $this->followTickCmd($epoch))];
+        return [$this, $this->followFetchCmd($epoch)];
     }
 
     /**
      * The tick's refetch: unlike the user-driven tail, a background follow poll
      * must not blank the viewport into the "Loading…" state (that would flicker
-     * every interval). On success it delivers the new tail; on failure it keeps
-     * the last-good view (auth failures still surface as a session expiry).
+     * every interval). On success it delivers the new tail tagged with $epoch;
+     * on failure it keeps the last-good view and settles the chain through
+     * AdminLogsFollowRetryMsg — best-effort still means best-effort [051],
+     * but a null settle would strand the chain instead of retrying it
+     * [phlix-console-admin-022]. Auth failures still surface as a session
+     * expiry.
      */
-    private function followFetchCmd(): \Closure
+    private function followFetchCmd(int $epoch): \Closure
     {
         // Index 0 is the synthetic "all logs" entry; any other index maps to a
         // real file (offset by 1).
@@ -352,8 +381,8 @@ final class AdminLogsScreen implements Breadcrumbed, Themed
             : $this->fileTailFetch($selected);
 
         return Cmd::promise(fn () => $fetch()->then(
-            static fn (LogTail $tail): Msg => new AdminLogTailLoadedMsg($tail),
-            static fn (\Throwable $e): ?Msg => self::expiredOrNull($e, null),
+            static fn (LogTail $tail): Msg => new AdminLogTailLoadedMsg($tail, $epoch),
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminLogsFollowRetryMsg($epoch)),
         ));
     }
 
