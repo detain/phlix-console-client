@@ -40,11 +40,14 @@ use SugarCraft\Core\SubscriptionCapable;
  * status line first (a wrong disable is lockout-adjacent; only the server's
  * guard brakes it). While a toggle is in flight further `e` presses are
  * ignored, and a successful toggle re-issues the list GET so the rows update
- * in place instead of blanking. `s` opens the settings form for the selected
- * provider; Esc/q goes back.
+ * in place instead of blanking. Esc/q goes back.
  *
- * Secrets (client_secret, bind_pw) are masked at the API client level and
- * never logged — see AdminRailHelpers::maskKey().
+ * The rows carry no secrets — the wire shape is {name, enabled,
+ * supports_authentication, live} — so nothing here masks or logs provider
+ * credentials. This docblock once claimed `s` opened a settings form: no key
+ * handler ever implemented it, and the client config rails it would have
+ * ridden had zero callers in src (console-admin-011). The claim and the dead
+ * rails were deleted in S-cadmin-022 rather than built out.
  */
 final class AdminAuthProvidersScreen implements Breadcrumbed, Themed, Loadable, Shimmering
 {

@@ -15,9 +15,11 @@ use Phlix\Console\Api\Dto\Admin\AuthProviderState;
 use React\Promise\PromiseInterface;
 
 /**
-  * Typed client for the admin auth-provider rails (providers list, enable /
- * disable, OIDC/LDAP/GitHub config and the LDAP test), split out of
- * {@see AdminClient} (S-admin-21). Byte-identical bodies.
+ * Typed client for the admin auth-provider rails (providers list and
+ * enable / disable), split out of {@see AdminClient} (S-admin-21). The
+ * OIDC/LDAP/GitHub config and LDAP-test rails that came with the split had
+ * zero callers in src — the settings form the screen docblock claimed was
+ * never built (console-admin-011) — and were deleted in S-cadmin-022.
  */
 final class AdminAuthProvidersClient
 {
@@ -75,93 +77,5 @@ final class AdminAuthProvidersClient
     {
         return $this->api->send('POST', self::AUTH_PROVIDERS . '/' . rawurlencode($name) . '/disable')
             ->then(static fn (): null => null);
-    }
-
-    /**
-     * Fetch the OIDC provider configuration. The server strips `client_secret`
-     * from the response; this method applies additional defense-in-depth masking.
-     *
-     * @return PromiseInterface<array<string,mixed>>
-     */
-    public function getOidcConfig(): PromiseInterface
-    {
-        return $this->api->send('GET', self::AUTH_PROVIDERS . '/oidc/config')
-            ->then(static fn (array $body): array => self::maskKey($body, 'client_secret'));
-    }
-
-    /**
-     * Save OIDC provider configuration. A blank `client_secret` keeps the stored
-     * one. Rejects with server `error` on validation failure.
-     *
-     * @param array<string, mixed> $config
-     * @return PromiseInterface<string>
-     */
-    public function saveOidcConfig(array $config): PromiseInterface
-    {
-        return $this->api->send('POST', self::AUTH_PROVIDERS . '/oidc/config', [], $config)
-            ->then(static fn (array $resp): string => self::messageOr($resp, 'OIDC settings saved'));
-    }
-
-    /**
-     * Fetch the LDAP provider configuration. The server strips `bind_pw` from the
-     * response; this method applies additional defense-in-depth masking.
-     *
-     * @return PromiseInterface<array<string,mixed>>
-     */
-    public function getLdapConfig(): PromiseInterface
-    {
-        return $this->api->send('GET', self::AUTH_PROVIDERS . '/ldap/config')
-            ->then(static fn (array $body): array => self::maskKey($body, 'bind_pw'));
-    }
-
-    /**
-     * Save LDAP provider configuration. A blank `bind_pw` keeps the stored
-     * password. Rejects with server `error` on validation failure.
-     *
-     * @param array<string, mixed> $config
-     * @return PromiseInterface<string>
-     */
-    public function saveLdapConfig(array $config): PromiseInterface
-    {
-        return $this->api->send('POST', self::AUTH_PROVIDERS . '/ldap/config', [], $config)
-            ->then(static fn (array $resp): string => self::messageOr($resp, 'LDAP settings saved'));
-    }
-
-    /**
-     * Test LDAP connection with the supplied configuration. Returns a descriptive
-     * message string indicating success or failure.
-     *
-     * @param array<string, mixed> $config
-     * @return PromiseInterface<string>
-     */
-    public function testLdapConnection(array $config): PromiseInterface
-    {
-        return $this->api->send('POST', self::AUTH_PROVIDERS . '/ldap/test', [], $config)
-            ->then(static fn (array $resp): string => self::messageOr($resp, 'Connection test complete'));
-    }
-
-    /**
-     * Fetch the GitHub OAuth provider configuration. The server strips any secret
-     * from the response; defense-in-depth masking is applied.
-     *
-     * @return PromiseInterface<array<string,mixed>>
-     */
-    public function getGithubConfig(): PromiseInterface
-    {
-        return $this->api->send('GET', self::AUTH_PROVIDERS . '/github/config')
-            ->then(static fn (array $body): array => self::maskKey($body, 'client_secret'));
-    }
-
-    /**
-     * Save GitHub OAuth provider configuration. A blank `client_secret` keeps the
-     * stored one. Rejects with server `error` on validation failure.
-     *
-     * @param array<string, mixed> $config
-     * @return PromiseInterface<string>
-     */
-    public function saveGithubConfig(array $config): PromiseInterface
-    {
-        return $this->api->send('POST', self::AUTH_PROVIDERS . '/github/config', [], $config)
-            ->then(static fn (array $resp): string => self::messageOr($resp, 'GitHub settings saved'));
     }
 }

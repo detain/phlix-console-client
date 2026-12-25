@@ -93,7 +93,11 @@ final class ServerRouteManifestGateTest extends TestCase
         // individually below) and the pluginUpdateInfo duplicate left with
         // its one anchor site. Moved sites re-home; no endpoint changed.
         // Measured red, rotated.
-        'src/Api/Admin/AdminAuthProvidersClient.php' => 10,
+        // [S-cadmin-022] 10 → 3 — the seven zero-caller config rails (OIDC/
+        // LDAP/GitHub GET+SAVE and the LDAP test) left the estate with the
+        // phantom settings-form claim they were stranded behind
+        // (console-admin-011). Measured red, rotated.
+        'src/Api/Admin/AdminAuthProvidersClient.php' => 3,
         'src/Api/Admin/AdminBackupsClient.php' => 3,
         // S-console-once-51 DEBT-CURE (landed by S-console-once-38): 118 → 120 —
         // the two GET service-status rails added per-class anchor sites; the
@@ -329,7 +333,11 @@ final class ServerRouteManifestGateTest extends TestCase
     // split re-homes compared sites between files, never into or out of the
     // set; the duplicated REMOTE const and its glue add definition sites,
     // not endpoints. Measured green at this number in the split tree.
-    private const TOTAL_COMPARED = 223;
+    // [S-cadmin-022]: 223 → 216 — the seven unwired auth-provider config
+    // rails left the compared set (console-admin-011; the settings form the
+    // screen docblock claimed was never built, so the rails had zero src
+    // callers). Measured red, rotated.
+    private const TOTAL_COMPARED = 216;
 
     // ── manifest integrity ─────────────────────────────────────────────
 

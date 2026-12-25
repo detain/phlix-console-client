@@ -9,7 +9,6 @@ use Phlix\Console\Api\Admin\AdminAuthProvidersClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\ApiError;
 use Phlix\Console\Api\Dto\Admin\AuthProviderState;
-use Phlix\Console\Api\Dto\Admin\ServerSetting;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Tests\Api\FakeTransport;
 use React\EventLoop\Loop;
@@ -99,115 +98,6 @@ final class AdminAuthProvidersClientTest extends TestCase
         self::assertSame([], $this->await($this->clientWith($transport)->listAuthProviders()));
     }
 
-    public function testGetOidcConfigMasksThePresentClientSecret(): void
-    {
-        // phlix-server AdminAuthProviderController: 'A blank client_secret
-        // keeps the stored one' — the GET belt replaces a present secret with
-        // the literal mask, leaves every other setting intact, and passes a
-        // blank/absent value through untouched.
-        $transport = (new FakeTransport())->json(200, [
-            'enabled' => true,
-            'issuer' => 'https://idp.example/',
-            'client_id' => 'console',
-            'client_secret' => 'live-secret-material',
-        ]);
-
-        $config = $this->await($this->clientWith($transport)->getOidcConfig());
-
-        self::assertSame(ServerSetting::MASK, $config['client_secret'], 'the mask is byte-ident to the providers rail');
-        self::assertSame('console', $config['client_id'], 'non-secret keys survive verbatim');
-        self::assertTrue($config['enabled']);
-    }
-
-    public function testGetOidcConfigPassesABlankClientSecretThrough(): void
-    {
-        $transport = (new FakeTransport())->json(200, ['client_id' => 'console', 'client_secret' => '']);
-
-        $config = $this->await($this->clientWith($transport)->getOidcConfig());
-
-        self::assertSame('', $config['client_secret'], 'an empty value is the server\'s keep-stored signal, never a mask');
-    }
-
-    public function testSaveOidcConfigPostsTheBodyVerbatimWithoutAFabricatedMask(): void
-    {
-        // The blank-keeps-stored merge is a SERVER law; the client's half is
-        // to forward the form untouched — substituting the display mask into
-        // the write would overwrite the stored secret with ServerSetting::MASK.
-        $transport = (new FakeTransport())->json(200, ['message' => 'OIDC settings saved']);
-
-        $message = $this->await($this->clientWith($transport)->saveOidcConfig([
-            'enabled' => true,
-            'client_id' => 'console',
-            'client_secret' => '',
-        ]));
-
-        self::assertSame('OIDC settings saved', $message);
-        $request = $transport->requestAt(0);
-        self::assertStringEndsWith('/api/v1/admin/auth-providers/oidc/config', $request['url']);
-        self::assertStringNotContainsString(ServerSetting::MASK, (string) $request['body'], 'the mask never leaks into the write');
-
-        $posted = json_decode((string) $request['body'], true);
-        self::assertSame('', $posted['client_secret'], 'a blank secret is forwarded verbatim (keep-stored)');
-        self::assertSame('console', $posted['client_id']);
-    }
-
-    public function testGetLdapConfigMasksTheBindPassword(): void
-    {
-        $transport = (new FakeTransport())->json(200, [
-            'enabled' => false,
-            'server' => 'ldap://dir.example',
-            'bind_pw' => 'hunter2',
-        ]);
-
-        $config = $this->await($this->clientWith($transport)->getLdapConfig());
-
-        self::assertSame(ServerSetting::MASK, $config['bind_pw']);
-        self::assertSame('ldap://dir.example', $config['server']);
-    }
-
-    public function testSaveLdapConfigForwardsABlankBindPasswordVerbatim(): void
-    {
-        $transport = (new FakeTransport())->json(200, ['message' => 'LDAP settings saved']);
-
-        $this->await($this->clientWith($transport)->saveLdapConfig(['bind_pw' => '', 'server' => 'ldap://dir.example']));
-
-        $request = $transport->requestAt(0);
-        self::assertStringEndsWith('/api/v1/admin/auth-providers/ldap/config', $request['url']);
-        self::assertStringNotContainsString(ServerSetting::MASK, (string) $request['body']);
-        $posted = json_decode((string) $request['body'], true);
-        self::assertSame('', $posted['bind_pw']);
-    }
-
-    public function testGetGithubConfigMasksTheClientSecret(): void
-    {
-        $transport = (new FakeTransport())->json(200, [
-            'enabled' => true,
-            'client_id' => 'gh-app',
-            'client_secret' => 'ghp_secret',
-        ]);
-
-        $config = $this->await($this->clientWith($transport)->getGithubConfig());
-
-        self::assertSame(ServerSetting::MASK, $config['client_secret']);
-        self::assertSame('gh-app', $config['client_id']);
-        self::assertArrayNotHasKey('bind_pw', $config, 'only the config\'s own keys pass through');
-    }
-
-    public function testSaveGithubConfigForwardsAPresentSecretOnlyAsTyped(): void
-    {
-        // A present value the operator re-typed is forwarded as-is (that IS
-        // the new secret); the client's law is verbatim passthrough both ways.
-        $transport = (new FakeTransport())->json(200, ['message' => 'GitHub settings saved']);
-
-        $this->await($this->clientWith($transport)->saveGithubConfig(['client_secret' => 'ghp_new', 'client_id' => 'gh-app']));
-
-        $request = $transport->requestAt(0);
-        self::assertStringEndsWith('/api/v1/admin/auth-providers/github/config', $request['url']);
-        self::assertStringNotContainsString(ServerSetting::MASK, (string) $request['body']);
-        $posted = json_decode((string) $request['body'], true);
-        self::assertSame('ghp_new', $posted['client_secret']);
-    }
-
     public function testEnableAuthProviderPostsTheNamedRailAndResolvesNull(): void
     {
         $transport = (new FakeTransport())->json(200, ['success' => true]);
@@ -254,56 +144,6 @@ final class AdminAuthProvidersClientTest extends TestCase
         $error = $this->awaitError($this->sessionExpiredClientWith($transport)->enableAuthProvider('oidc'));
 
         self::assertInstanceOf(\Phlix\Console\Api\AuthError::class, $error);
-    }
-
-    public function testConfigSaveRailsSurfaceTheValidationErrorOnA422(): void
-    {
-        $transport = (new FakeTransport())->json(422, ['error' => 'The issuer url must be https.']);
-
-        $error = $this->awaitError($this->clientWith($transport)->saveOidcConfig(['issuer' => 'http://idp.example']));
-
-        self::assertInstanceOf(ApiError::class, $error);
-        self::assertSame('The issuer url must be https.', $error->getMessage());
-        self::assertSame(422, $error->statusCode);
-    }
-
-    public function testConfigSaveRailsPropagateAnAuthErrorUntouched(): void
-    {
-        $transport = (new FakeTransport())->json(401, ['error' => 'Unauthorized']);
-
-        $error = $this->awaitError($this->sessionExpiredClientWith($transport)->saveLdapConfig(['servers' => ['ldap.example']]));
-
-        self::assertInstanceOf(\Phlix\Console\Api\AuthError::class, $error);
-    }
-
-    public function testTestLdapConnectionPostsTheDraftConfigAndPrefersServerProse(): void
-    {
-        $spoken = (new FakeTransport())->json(200, ['message' => 'Connection succeeded - 12 users would be found']);
-
-        $message = $this->await($this->clientWith($spoken)->testLdapConnection(['servers' => ['ldap.example'], 'bind_dn' => 'cn=admin']));
-
-        self::assertSame('Connection succeeded - 12 users would be found', $message);
-        self::assertSame('POST', $spoken->requestAt(0)['method']);
-        self::assertStringContainsString('/api/v1/admin/auth-providers/ldap/test', $spoken->requestAt(0)['url']);
-        self::assertSame(
-            ['servers' => ['ldap.example'], 'bind_dn' => 'cn=admin'],
-            json_decode($spoken->requestAt(0)['body'], true),
-            'the draft form data is posted verbatim',
-        );
-
-        $silent = (new FakeTransport())->json(200, []);
-        self::assertSame('Connection test complete', $this->await($this->clientWith($silent)->testLdapConnection([])));
-    }
-
-    public function testTestLdapConnectionSurfacesTheServerErrorOnA500(): void
-    {
-        $transport = (new FakeTransport())->json(500, ['error' => 'LDAP test timed out']);
-
-        $error = $this->awaitError($this->clientWith($transport)->testLdapConnection([]));
-
-        self::assertInstanceOf(ApiError::class, $error);
-        self::assertSame('LDAP test timed out', $error->getMessage());
-        self::assertSame(500, $error->statusCode);
     }
 
     // ---- helpers -------------------------------------------------------
