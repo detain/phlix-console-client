@@ -21,14 +21,12 @@ use Phlix\Console\Store\BooksStore;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\Skeleton;
 use SugarCraft\Core\Cmd;
-use SugarCraft\Core\ImageOverlay;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Core\SubscriptionCapable;
 use SugarCraft\Core\Util\Width;
-use SugarCraft\Image\ImageLayer;
 use SugarCraft\Style\Layout;
 use SugarCraft\Style\Style;
 
@@ -54,6 +52,7 @@ final class BookDetailScreen implements Breadcrumbed, Loadable, Shimmering, Them
     use ThemedScreen;
     use LoadState;
     use ShimmeringScreen;
+    use PosterFetchPolicy;
     use ResolvesUrls;
     use TranslatesAuthErrors;
 
@@ -64,7 +63,7 @@ final class BookDetailScreen implements Breadcrumbed, Loadable, Shimmering, Them
     private ?Book $book = null;
     private bool $loaded = false;
     private ?string $heroAnsi = null;
-    /** The hero's image-layer window digest (overlay mode), recovered at accept time, for release. */
+    /** The hero's image-layer window digest (overlay mode), carried by the poster message, for release. */
     private ?string $heroDigest = null;
     /** @var list<string> */
     private array $crumbs = [];
@@ -112,7 +111,7 @@ final class BookDetailScreen implements Breadcrumbed, Loadable, Shimmering, Them
             return $this->onLoaded($msg->book);
         }
         if ($msg instanceof BookDetailPosterLoadedMsg) {
-            return [$this->withHero($msg->marker, $this->heroDigestFor($msg->marker)), null];
+            return [$this->withHero($msg->marker, $msg->digest), null];
         }
         if ($msg instanceof BookFailedMsg) {
             return [$this->withError($msg->reason), null];
@@ -155,16 +154,27 @@ final class BookDetailScreen implements Breadcrumbed, Loadable, Shimmering, Them
         $next->loaded = true;
         $next->loading = false;
 
-        // Load the hero cover (if the detail minted a signed one).
-        $cmd = ($book->coverUrl !== null && $book->coverUrl !== '') ? $next->fetchHero($this->resolveUrl($book->coverUrl)) : null;
+        // Load the hero cover (if the detail minted a signed one). The raw URL
+        // rides to fetchHero, which applies the scheme gate before the promise.
+        $cmd = ($book->coverUrl !== null && $book->coverUrl !== '') ? $next->fetchHero($book->coverUrl) : null;
 
         return [$next, $cmd];
     }
 
-    private function fetchHero(string $url): \Closure
+    private function fetchHero(string $url): ?\Closure
     {
-        return Cmd::promise(fn () => $this->posters->load($url, self::HERO_WIDTH, self::HERO_HEIGHT)->then(
-            static fn (PosterLoadResult $result): Msg => new BookDetailPosterLoadedMsg($result->marker),
+        // Poster-url-resolution law [phlix-console-client__screens::S-screens-013]:
+        // resolve → scheme-check BEFORE the load promise is built (the
+        // discovery-time shape DetailScreen and BooksScreen run), so a
+        // malformed or non-http(s) cover never reaches a fetch closure — it
+        // keeps the placeholder with no loader round-trip.
+        $fetchable = $this->fetchableUrl($url);
+        if ($fetchable === null) {
+            return null;
+        }
+
+        return Cmd::promise(fn () => $this->posters->load($fetchable, self::HERO_WIDTH, self::HERO_HEIGHT)->then(
+            static fn (PosterLoadResult $result): Msg => new BookDetailPosterLoadedMsg($result->marker, $result->imageId, $result->digest),
             static fn (\Throwable $e): ?Msg => null, // a broken cover keeps the placeholder
         ));
     }
@@ -243,27 +253,6 @@ final class BookDetailScreen implements Breadcrumbed, Loadable, Shimmering, Them
 
         return $next;
     }
-
-    /**
-     * The window digest of the hero placement this marker points at. The poster
-     * message (built inside the load promise) carries only the marker, so the
-     * digest is recovered by matching the marker against the layer's
-     * deterministic blocks for the hero's fixed footprint. Inline mode (empty
-     * layer) or an already-evicted placement yields null: nothing to release.
-     */
-    private function heroDigestFor(string $marker): ?string
-    {
-        foreach ($this->posters->imageLayer() as $imageId => $placement) {
-            if (ImageOverlay::markerBlock($imageId, self::HERO_WIDTH, self::HERO_HEIGHT) !== $marker) {
-                continue;
-            }
-
-            return ImageLayer::digestFor($placement->bytes, $placement->widthCells, $placement->heightCells);
-        }
-
-        return null;
-    }
-
 
     // ---- breadcrumb ----------------------------------------------------
 

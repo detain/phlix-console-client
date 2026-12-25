@@ -29,13 +29,13 @@ use SugarCraft\Gallery\PosterCard;
  *
  * Queue-time adopters (LibraryScreen, PhotoAlbumScreen, PhotosScreen,
  * SearchScreen, DetailScreen) feed the grid seam through the predicate above,
- * so an unfetchable card is never scheduled. BooksScreen and PhotoViewerScreen
- * are discovery-time adopters [phlix-console-screens-016]: their transport
- * mints the URL late (a `book(id)` detail fetch / a raw photo `full_url`), so
- * they call {@see self::fetchableUrl()} on the discovered URL and build the
- * load promise only from the checked value — the same resolve → scheme-check
- * ordering, enforced before the promise is constructed rather than at the
- * grid seam.
+ * so an unfetchable card is never scheduled. BooksScreen, BookDetailScreen and
+ * PhotoViewerScreen are discovery-time adopters [phlix-console-screens-016,
+ * phlix-console-client__screens::S-screens-013]: their transport mints the URL
+ * late (a `book(id)` detail fetch / a raw photo `full_url`), so they call
+ * {@see self::fetchableUrl()} on the discovered URL and build the load promise
+ * only from the checked value — the same resolve → scheme-check ordering,
+ * enforced before the promise is constructed rather than at the grid seam.
  *
  * Requires the using class to define:
  *     private function resolveUrl(string $url): string

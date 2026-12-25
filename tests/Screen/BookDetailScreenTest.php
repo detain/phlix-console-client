@@ -216,6 +216,74 @@ final class BookDetailScreenTest extends TestCase
         self::assertIsString($loaded->view(), 'the placeholder still renders without crashing');
     }
 
+    public function testAMalformedCoverUrlNeverReachesAFetchClosure(): void
+    {
+        // Regression pin [phlix-console-client__screens::S-screens-013] — the
+        // USER-OBSERVABLE poster-url-resolution law: a detail row whose
+        // cover_url is a malformed http value (invalid port — parse_url
+        // refuses it) never reaches a fetch closure. The scheme gate runs
+        // resolve → check BEFORE the load promise is constructed, so
+        // onLoaded() hands back no Cmd at all: no loader round-trip, the
+        // transport sees only the detail call, and the placeholder stands.
+        // (Red on the pre-gate screen, which built the promise unconditionally
+        // and let PosterLoader reject it from inside the closure.)
+        $transport = (new FakeTransport())->json(200, $this->detailResponse(['cover_url' => 'http://srv:BAD/f.png']));
+        $screen = $this->screenWith($transport);
+        $msg = $this->runBatch($screen->init())[0];
+        self::assertInstanceOf(BookLoadedMsg::class, $msg);
+
+        [$loaded, $cmd] = $screen->update($msg);
+
+        self::assertNull($cmd, 'a malformed cover yields no hero fetch Cmd — the promise is never built');
+        self::assertFalse($loaded->hasHero(), 'the placeholder stands');
+        self::assertIsString($loaded->view());
+        self::assertSame(1, $transport->requestCount(), 'the transport saw only the book detail call');
+        self::assertSame([], $this->runBatch($cmd));
+    }
+
+    public function testHeroMessageCarriesThePlacementDigestForRelease(): void
+    {
+        // The digest producer law [phlix-console-client__screens::S-screens-013]:
+        // on an overlay terminal the poster Msg carries marker + imageId +
+        // digest straight from the load, and the screen keeps the carried
+        // digest as its release key — no per-landing re-derivation by scanning
+        // the image layer. Escape then releases exactly that placement: the
+        // shared layer is empty again.
+        $port = $this->startCoverServer();
+        $transport = (new FakeTransport())->json(200, $this->detailResponse(['cover_url' => "http://127.0.0.1:{$port}/cover.png"]));
+        $loader = new PosterLoader(Mosaic::sixel(), null, serverBaseUrl: static fn (): string => "http://127.0.0.1:{$port}");
+        $screen = $this->screenWith($transport, $loader);
+
+        $loadMsg = $this->runBatch($screen->init())[0];
+        [$loaded, $heroCmd] = $screen->update($loadMsg);
+        self::assertInstanceOf(\Closure::class, $heroCmd);
+
+        $posterMsg = $this->runCmd($heroCmd);
+        self::assertInstanceOf(BookDetailPosterLoadedMsg::class, $posterMsg);
+        self::assertNotNull($posterMsg->digest, 'the overlay load hands its window digest to the consumer on the Msg');
+        self::assertNotNull($posterMsg->imageId, 'the Msg names the layer image it painted');
+
+        [$withHero] = $loaded->update($posterMsg);
+        self::assertTrue($withHero->hasHero());
+        self::assertArrayHasKey($posterMsg->imageId, $loader->imageLayer(), 'the carried placement is live');
+
+        [, $back] = $withHero->update(new KeyMsg(KeyType::Escape));
+        self::assertInstanceOf(NavigateBackMsg::class, $back?->__invoke());
+        self::assertSame([], $loader->imageLayer(), 'escape released the placement via the digest carried on the Msg');
+    }
+
+    public function testHeroFetchRunsThePolicyBeforeTheLoadPromise(): void
+    {
+        // Structural law (mirrors the BooksScreen pin): BookDetailScreen
+        // registers with PosterFetchPolicy, and the poster loader is never
+        // handed a raw resolveUrl() result inside a promise closure — the
+        // cover URL discovered via the detail fetch is scheme-checked before
+        // its load promise is constructed.
+        $src = (string) file_get_contents(dirname(__DIR__, 2) . '/src/Screen/BookDetailScreen.php');
+        self::assertStringContainsString('use PosterFetchPolicy;', $src, 'BookDetailScreen is a PosterFetchPolicy adopter');
+        self::assertStringNotContainsString('posters->load($this->resolveUrl', $src, 'no resolve-inside-the-closure load [S-screens-013]');
+    }
+
     public function testLoadingViewBeforeTheBookArrives(): void
     {
         $view = $this->screenWith((new FakeTransport())->pending())->view();
