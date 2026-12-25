@@ -605,6 +605,97 @@ final class PlayerScreenTest extends TestCase
         );
     }
 
+    /**
+     * phlix-console-playback-061 / S-playback-048: the 2.0s transcode poll
+     * carries a wall deadline — fast-forwarding past it ONCE routes the
+     * fallback to the existing withPrepareFailure failure frame (first reason
+     * folded ahead of the canonical sentence) and arms no further tick, so
+     * 'Preparing…' can never run forever.
+     */
+    public function testTranscodePollDeadlineExpiresIntoThePrepareFailureFrame(): void
+    {
+        [$screen] = $this->screen();
+
+        // Direct-play fails → the fallback arms; a running, not-yet-playable
+        // job starts the poll chain.
+        [$fallback] = $screen->update(new PlayerPrepareFailedMsg('Could not start playback.'));
+        [$polling] = $fallback->update(new TranscodeStartedMsg(new TranscodeJob('j1', 'running', '', 0.25, false)));
+        self::assertTrue($polling->isTranscoding(), 'the screen is polling the transcode job');
+
+        // The deadline is armed exactly once, when polling starts.
+        $deadline = (function (): ?float {
+            return $this->transcodePollDeadline;
+        })->call($polling);
+        self::assertNotNull($deadline, 'starting the poll chain arms the wall deadline');
+
+        // Fast-forward the clock seam past the deadline — once.
+        (function (float $past): void {
+            $this->transcodePollNow = static fn (): float => $past;
+        })->call($polling, $deadline + 1.0);
+
+        [$failed, $cmd] = $polling->update(new TranscodePollMsg());
+
+        self::assertNull($cmd, 'an expired poll arms no further tick — no infinite Preparing…');
+        self::assertSame(
+            'Could not start playback. Could not prepare this title for playback.',
+            $failed->error(),
+            'expiry routes through the existing withPrepareFailure fold',
+        );
+        $view = $failed->view();
+        self::assertStringNotContainsString('Preparing', $view, 'the preparing frame is gone');
+        self::assertStringContainsString('r  retry', $view, 'the frame is the retryable prepare-failure frame');
+    }
+
+    /**
+     * S-playback-048: the poll also carries the attempt counter — with the
+     * wall clock never advancing, the 150th tick hits the cap and expires.
+     * Only 149 status responses are scripted, so any 150th request would
+     * over-drain the FakeTransport and fail the test.
+     */
+    public function testTranscodePollAttemptCapExpiresWithoutTheClockMoving(): void
+    {
+        $running = [
+            'job_id' => 'j1', 'status' => 'running', 'master_url' => '',
+            'progress' => 0.5, 'playlist_ready' => false,
+        ];
+        $transport = new FakeTransport();
+        for ($i = 0; $i < 149; ++$i) {
+            $transport->json(200, $running);
+        }
+        [$screen] = $this->screen(transport: $transport);
+
+        [$fallback] = $screen->update(new PlayerPrepareFailedMsg('Could not start playback.'));
+        [$cur] = $fallback->update(new TranscodeStartedMsg(new TranscodeJob('j1', 'running', '', 0.25, false)));
+
+        // Every poll before the cap issues its status request and re-arms.
+        for ($i = 0; $i < 149; ++$i) {
+            [$cur, $cmd] = $cur->update(new TranscodePollMsg());
+            self::assertInstanceOf(\Closure::class, $cmd, 'poll ' . ($i + 1) . ' still requests status');
+
+            $msg = $this->runBatch($cmd)[0];
+            self::assertInstanceOf(TranscodeStatusMsg::class, $msg);
+            [$cur] = $cur->update($msg);
+        }
+        self::assertSame(
+            149,
+            (function (): int {
+                return $this->transcodePollAttempts;
+            })->call($cur),
+            'the tick chain counts every poll it issues',
+        );
+
+        // The 150th tick hits the cap — failure frame, no further tick, and
+        // (by the drained transport) no 150th request.
+        [$failed, $cmd] = $cur->update(new TranscodePollMsg());
+
+        self::assertNull($cmd, 'the attempt cap ends the poll chain');
+        self::assertSame(
+            'Could not start playback. Could not prepare this title for playback.',
+            $failed->error(),
+            'cap expiry routes through the same withPrepareFailure fold',
+        );
+    }
+
     /** Drive a screen to the terminal prepare-failure error frame. */
     private function errored(PlayerScreen $screen): PlayerScreen
     {

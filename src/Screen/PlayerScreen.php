@@ -169,6 +169,22 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     private const UP_NEXT_COUNTDOWN = 8;
     /** Seconds between transcode-readiness polls. */
     private const TRANSCODE_POLL_INTERVAL = 2.0;
+    /**
+     * Wall-clock bound on transcode-readiness polling [finding
+     * phlix-console-playback-061, S-playback-048]: past it the 'Preparing…'
+     * screen gives up through the same withPrepareFailure path a failed job
+     * uses, instead of polling forever. 300s clears the server's own stale-job
+     * reaper (TranscodeManager::STALE_JOB_MAX_AGE = 120s) with room for a
+     * legitimately long encode that keeps reporting progress.
+     */
+    private const TRANSCODE_POLL_DEADLINE = 300.0;
+    /**
+     * Hard cap on poll attempts — the belt to {@see TRANSCODE_POLL_DEADLINE}'s
+     * braces. The deadline rides a wall clock; if the wall steps backwards
+     * mid-poll the counter still ends the chain at the same nominal duration
+     * (interval × cap ≈ the deadline). [S-playback-048]
+     */
+    private const MAX_TRANSCODE_POLL_ATTEMPTS = 150;
 
     /** [finding phlix-console-playback-029] createSession retries this many attempts in total. */
     private const MAX_SESSION_CREATE_ATTEMPTS = 3;
@@ -243,6 +259,28 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     private bool $transcoding = false;
     private ?string $transcodeJob = null;
     private ?float $transcodeProgress = null;
+    /**
+     * Polls issued for the current transcode fallback run — the attempt
+     * counter of the deadline, armed when polling starts and bumped by every
+     * {@see onTranscodePoll()} [finding phlix-console-playback-061,
+     * S-playback-048].
+     */
+    private int $transcodePollAttempts = 0;
+    /**
+     * Wall-clock (seconds) bound on the poll chain, or null while no polling
+     * is armed. Set ONCE when polling starts — each status response never
+     * extends it — so a job that keeps reporting progress cannot stretch
+     * 'Preparing…' forever [S-playback-048].
+     */
+    private ?float $transcodePollDeadline = null;
+    /**
+     * Clock seam for the deadline: production reads {@see \microtime()},
+     * tests fast-forward past the deadline (the DownloadService now-seam
+     * idiom) [S-playback-048].
+     *
+     * @var \Closure(): float
+     */
+    private \Closure $transcodePollNow;
     /**
      * The first prepare-failure sentence that armed the transcode fallback.
      * Rendered alongside the fallback state, and folded ahead of the final
@@ -439,6 +477,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         $watchState = new \ArrayObject(['sessionId' => null]);
         $this->watchState = $watchState;
         $this->sleepTimer = new SleepTimer();
+        $this->transcodePollNow = static fn (): float => microtime(true);
         $this->syncPlayStatus = Lang::t('syncplay.status_not_in_group');
         $this->initSyncPlay();
     }
@@ -1938,6 +1977,13 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
             return [$next, $this->buildPlayerCmd($this->resolveMediaUrl($job->masterUrl))];
         }
 
+        // Arm the deadline ONCE, here: the poll chain it starts gives up at
+        // the wall bound or the attempt cap, whichever lands first, so a
+        // wedged job can never hold the viewer in 'Preparing…' forever
+        // [finding phlix-console-playback-061, S-playback-048].
+        $next->transcodePollAttempts = 0;
+        $next->transcodePollDeadline = ($this->transcodePollNow)() + self::TRANSCODE_POLL_DEADLINE;
+
         return [$next, $this->transcodePollCmd()];
     }
 
@@ -1969,7 +2015,23 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
             return [$this, null];
         }
 
-        return [$this, Cmd::promise(fn (): PromiseInterface => $this->api->transcodeStatus($jobId)->then(
+        // Every tick is counted and clocked [finding phlix-console-playback-061,
+        // S-playback-048]: past the wall deadline or the attempt cap the
+        // fallback gives up through the SAME withPrepareFailure path a failed
+        // job takes, so 'Preparing…' can never run forever. The counter is the
+        // belt for a wall clock that steps backwards mid-poll.
+        $next = clone $this;
+        $next->transcodePollAttempts++;
+        $expired = $next->transcodePollAttempts >= self::MAX_TRANSCODE_POLL_ATTEMPTS
+            || ($next->transcodePollDeadline !== null && ($next->transcodePollNow)() > $next->transcodePollDeadline);
+        if ($expired) {
+            $failed = $next->withError($next->withPrepareFailure(Lang::t('player.prepare_failed')));
+            $failed->retryableError = true; // the fallback timed out too — 'r' re-runs prepare
+
+            return [$failed, null];
+        }
+
+        return [$next, Cmd::promise(fn (): PromiseInterface => $this->api->transcodeStatus($jobId)->then(
             static fn (TranscodeJob $job): Msg => new TranscodeStatusMsg($job),
             static fn (\Throwable $e): Msg => new PlayerPrepareFailedMsg(Lang::t('player.transcode_failed')),
         ))];
@@ -2303,6 +2365,10 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         $next->transcoding = false;
         $next->transcodeJob = null;
         $next->transcodeProgress = null;
+        // The previous run's poll deadline dies with it — a fresh fallback
+        // re-arms the deadline + counter from now [S-playback-048].
+        $next->transcodePollAttempts = 0;
+        $next->transcodePollDeadline = null;
         $next->prepareFailureReason = null;
         // The previous run's signed ladder dies with the run [S-playback-036
         // r1 info]: a fresh TranscodeStartedMsg re-runs rememberLadder, and
