@@ -767,6 +767,8 @@ return [
     'admin.settings.hint_footer' => '  設定を選択して e で編集。',
     'admin.settings.load_failed' => '設定を読み込めませんでした。',
     'admin.settings.loading' => '設定を読み込み中…',
+    'admin.settings.placeholder_secret' => '現在の値を保持するには空白のままにする',
+    'admin.settings.secret_note' => 'これはシークレットです — 現在の値を保持するには空白のままにしてください。',
     'admin.settings.title' => 'Admin · サーバー設定',
     'admin.settings.title_edit' => 'Admin · サーバー設定 · 編集',
     'admin.settings.updated' => '設定を更新しました',

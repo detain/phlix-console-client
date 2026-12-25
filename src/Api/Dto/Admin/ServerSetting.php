@@ -32,16 +32,41 @@ use Phlix\Console\Api\Dto\Coerce;
  * (the key appears in `secretStatus`, consumed by
  * {@see ServerSettings::fromArray()}) and the key-name heuristic over
  * {@see SECRET_NAME_FRAGMENTS} as the fallback belt. {@see maskedDisplay()} is
- * the table's value: masked by default, revealed only through the screen's
- * explicit edit affordance (which keeps reading the true {@see $displayValue}).
+ * the table's value: masked by default, never unmasked on screen — the edit
+ * pre-fill for a secret-named key is BLANK (blank-to-keep, review
+ * console-admin-017), so the true {@see $displayValue} is kept inside the DTO
+ * only to detect an unset value, and never reaches the editor.
  * This is a display belt, not a write gate — {@see $secretNamed} never gates
- * what is PUT.
+ * what is PUT; the screens' write posture is {@see blankKeepsStoredSecret()}.
+ *
+ * Sentinel contract (review console-admin-017 / CONSOLE-ADMIN-PHP-010, the
+ * load-bearing server law this class relies on): the server's GET replaces
+ * every schema-flagged secret with `Phlix\Plugins\SettingsMasker::MASK`
+ * (the literal `'***'`, phlix-server src/Plugins/SettingsMasker.php:65), and
+ * its PUT treats a secret key submitted with that UNCHANGED sentinel as a
+ * server-side no-op (phlix-server
+ * src/Server/Http/Controllers/Admin/AdminSettingsController.php:674, "PUT
+ * mirrors this"). A BLANK string is NOT a no-op — it stores blank. So the
+ * console never PUTs the sentinel back and never PUTs blank over a secret:
+ * a blank secret submit is intercepted locally by
+ * {@see blankKeepsStoredSecret()} and issues no request, and the client's
+ * display mask ({@see self::MASK}, '••••••') is deliberately a DIFFERENT
+ * string from the server sentinel so a client-side belt can never be
+ * mistaken for the wire no-op token.
  *
  * Immutable.
  */
 final readonly class ServerSetting
 {
-    /** Table mask for a {@see $secretNamed} key (the AdminPluginDetailScreen::SECRET_MASK glyph). */
+    /**
+     * The ONE secret display mask, repo-wide (review console-admin-032,
+     * S-cadmin-007): the rail mask ({@see \Phlix\Console\Api\Admin\AdminRailHelpers::maskKey()}),
+     * the webhook DTO belt, both editor screens and this table cell all render
+     * this single glyph — there is no second copy to drift from. Deliberately a
+     * DIFFERENT string from the server's wire sentinel ('***',
+     * `Phlix\Plugins\SettingsMasker::MASK`) so a client-side belt can never be
+     * mistaken for the server's no-op token (see the sentinel contract above).
+     */
     public const MASK = '••••••';
 
     /**
@@ -51,8 +76,10 @@ final readonly class ServerSetting
      * byte-for-byte (review console-admin-003): the drift-pin laws in
      * {@see \Phlix\Console\Tests\Api\Dto\Admin\ServerSettingTest}
      * reddens if either side moves alone. Deliberately narrow on the
-     * false-POSITIVE side's cost: a false positive merely hides a value behind
-     * the mask until the explicit edit reveals it, never blocks an edit.
+     * false-POSITIVE side's cost: a false positive hides a value behind the
+     * mask and makes a blank submit a keep-no-op via
+     * {@see blankKeepsStoredSecret()}, never blocks an edit — a typed new
+     * value is still PUT.
      *
      * @var list<string>
      */
@@ -146,6 +173,21 @@ final readonly class ServerSetting
     public function maskedDisplay(): string
     {
         return $this->secretNamed ? self::MASK : $this->displayValue;
+    }
+
+    /**
+     * The shared blank-to-keep policy (review console-admin-017, S-cadmin-007):
+     * for a secret field, a submit that is blank OR still carries the display
+     * {@see self::MASK} means "keep the stored secret" — the caller closes the
+     * editor and issues NO request. This is the client half of the sentinel
+     * contract in the class docblock: the server stores a blank PUT and no-ops
+     * only its own unchanged wire sentinel, so neither blank nor mask may ever
+     * leave the console over a secret. A non-secret field never keeps-on-blank:
+     * clearing a plain value is a legitimate edit, not a no-op.
+     */
+    public static function blankKeepsStoredSecret(bool $isSecret, string $raw): bool
+    {
+        return $isSecret && ($raw === '' || $raw === self::MASK);
     }
 
     /** Whether the key name contains a secret-ish fragment (case-insensitive). */

@@ -9,6 +9,7 @@ use Phlix\Console\Api\Admin\AdminAuthProvidersClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\ApiError;
 use Phlix\Console\Api\Dto\Admin\AuthProviderState;
+use Phlix\Console\Api\Dto\Admin\ServerSetting;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Tests\Api\FakeTransport;
 use React\EventLoop\Loop;
@@ -113,7 +114,7 @@ final class AdminAuthProvidersClientTest extends TestCase
 
         $config = $this->await($this->clientWith($transport)->getOidcConfig());
 
-        self::assertSame('********', $config['client_secret'], 'the mask is byte-ident to the providers rail');
+        self::assertSame(ServerSetting::MASK, $config['client_secret'], 'the mask is byte-ident to the providers rail');
         self::assertSame('console', $config['client_id'], 'non-secret keys survive verbatim');
         self::assertTrue($config['enabled']);
     }
@@ -131,7 +132,7 @@ final class AdminAuthProvidersClientTest extends TestCase
     {
         // The blank-keeps-stored merge is a SERVER law; the client's half is
         // to forward the form untouched — substituting the display mask into
-        // the write would overwrite the stored secret with '********'.
+        // the write would overwrite the stored secret with ServerSetting::MASK.
         $transport = (new FakeTransport())->json(200, ['message' => 'OIDC settings saved']);
 
         $message = $this->await($this->clientWith($transport)->saveOidcConfig([
@@ -143,7 +144,7 @@ final class AdminAuthProvidersClientTest extends TestCase
         self::assertSame('OIDC settings saved', $message);
         $request = $transport->requestAt(0);
         self::assertStringEndsWith('/api/v1/admin/auth-providers/oidc/config', $request['url']);
-        self::assertStringNotContainsString('********', (string) $request['body'], 'the mask never leaks into the write');
+        self::assertStringNotContainsString(ServerSetting::MASK, (string) $request['body'], 'the mask never leaks into the write');
 
         $posted = json_decode((string) $request['body'], true);
         self::assertSame('', $posted['client_secret'], 'a blank secret is forwarded verbatim (keep-stored)');
@@ -160,7 +161,7 @@ final class AdminAuthProvidersClientTest extends TestCase
 
         $config = $this->await($this->clientWith($transport)->getLdapConfig());
 
-        self::assertSame('********', $config['bind_pw']);
+        self::assertSame(ServerSetting::MASK, $config['bind_pw']);
         self::assertSame('ldap://dir.example', $config['server']);
     }
 
@@ -172,7 +173,7 @@ final class AdminAuthProvidersClientTest extends TestCase
 
         $request = $transport->requestAt(0);
         self::assertStringEndsWith('/api/v1/admin/auth-providers/ldap/config', $request['url']);
-        self::assertStringNotContainsString('********', (string) $request['body']);
+        self::assertStringNotContainsString(ServerSetting::MASK, (string) $request['body']);
         $posted = json_decode((string) $request['body'], true);
         self::assertSame('', $posted['bind_pw']);
     }
@@ -187,7 +188,7 @@ final class AdminAuthProvidersClientTest extends TestCase
 
         $config = $this->await($this->clientWith($transport)->getGithubConfig());
 
-        self::assertSame('********', $config['client_secret']);
+        self::assertSame(ServerSetting::MASK, $config['client_secret']);
         self::assertSame('gh-app', $config['client_id']);
         self::assertArrayNotHasKey('bind_pw', $config, 'only the config\'s own keys pass through');
     }
@@ -202,7 +203,7 @@ final class AdminAuthProvidersClientTest extends TestCase
 
         $request = $transport->requestAt(0);
         self::assertStringEndsWith('/api/v1/admin/auth-providers/github/config', $request['url']);
-        self::assertStringNotContainsString('********', (string) $request['body']);
+        self::assertStringNotContainsString(ServerSetting::MASK, (string) $request['body']);
         $posted = json_decode((string) $request['body'], true);
         self::assertSame('ghp_new', $posted['client_secret']);
     }

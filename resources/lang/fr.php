@@ -767,6 +767,8 @@ return [
     'admin.settings.hint_footer' => '  sélectionnez un paramètre et appuyez sur e pour le modifier.',
     'admin.settings.load_failed' => 'Impossible de charger les paramètres.',
     'admin.settings.loading' => 'Chargement des paramètres…',
+    'admin.settings.placeholder_secret' => 'laisser vide pour conserver la valeur actuelle',
+    'admin.settings.secret_note' => 'Ceci est un secret — laissez vide pour conserver la valeur actuelle.',
     'admin.settings.title' => 'Admin · Paramètres du serveur',
     'admin.settings.title_edit' => 'Admin · Paramètres du serveur · Modification',
     'admin.settings.updated' => 'Paramètres mis à jour',

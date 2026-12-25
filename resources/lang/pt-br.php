@@ -772,6 +772,8 @@ return [
     'admin.settings.hint_footer' => '  selecione uma configuração e pressione e para editá-la.',
     'admin.settings.load_failed' => 'Não foi possível carregar as configurações.',
     'admin.settings.loading' => 'Carregando configurações…',
+    'admin.settings.placeholder_secret' => 'deixe em branco para manter o valor atual',
+    'admin.settings.secret_note' => 'Isto é um segredo — deixe em branco para manter o valor atual.',
     'admin.settings.title' => 'Admin · Configurações do servidor',
     'admin.settings.title_edit' => 'Admin · Configurações do servidor · Edição',
     'admin.settings.updated' => 'Configurações atualizadas',

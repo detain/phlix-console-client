@@ -6,6 +6,7 @@ namespace Phlix\Console\Tests\Screen;
 
 use Phlix\Console\Api\Admin\AdminWebhooksClient;
 use Phlix\Console\Api\ApiClient;
+use Phlix\Console\Api\Dto\Admin\ServerSetting;
 use Phlix\Console\Api\Dto\Admin\WebhookSubscription;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Msg\AdminWebhooksFailedMsg;
@@ -131,7 +132,7 @@ final class AdminWebhooksScreenTest extends TestCase
         $view = $this->loaded($transport)->view();
 
         self::assertStringNotContainsString('s3cr3t', $view, 'the raw secret must not survive the rail into the frame');
-        self::assertStringNotContainsString(WebhookSubscription::MASKED_SECRET, $view, 'the screen renders no secret column at all — masked or not');
+        self::assertStringNotContainsString(ServerSetting::MASK, $view, 'the screen renders no secret column at all — masked or not');
     }
 
     public function testEnabledColumnReadsTheWireIsActiveFlag(): void

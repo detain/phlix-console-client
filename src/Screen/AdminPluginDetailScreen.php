@@ -12,6 +12,7 @@ namespace Phlix\Console\Screen;
 use Phlix\Console\Api\Admin\AdminPluginsClient;
 use Phlix\Console\Api\Dto\Admin\PluginDetail;
 use Phlix\Console\Api\Dto\Admin\PluginSettingField;
+use Phlix\Console\Api\Dto\Admin\ServerSetting;
 use Phlix\Console\I18n\ExceptionSentences;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\AdminPluginDetailFailedMsg;
@@ -51,7 +52,13 @@ use SugarCraft\Forms\Form;
  *     through verbatim.
  *   - a **secret** field is special: the input pre-fills BLANK (with a "leave
  *     blank to keep" note — the masked value is never put back), and a blank
- *     submit is a NO-OP (the input closes, no request fires).
+ *     submit is a NO-OP (the input closes, no request fires). That policy is
+ *     the shared {@see ServerSetting::blankKeepsStoredSecret()} helper, the one
+ *     home for both editor screens (review console-admin-017 / 032), and an
+ *     invalid re-open carries the operator's typed buffer rather than refetching
+ *     anything.
+ *   - the display mask is {@see ServerSetting::MASK}, the one mask constant
+ *     repo-wide (review console-admin-032).
  *
  * UNLIKE the Server-Settings screen, the PUT response carries the REFRESHED
  * detail (`{plugin}`), so a successful save swaps the whole detail in directly —
@@ -76,7 +83,6 @@ final class AdminPluginDetailScreen implements Breadcrumbed, Themed, HostsTextIn
 
     private const HINT = '↑↓  select      e/↵  edit      r  refresh      q/Esc  back';
     private const EDIT_HINT = '↵  save      Esc  cancel';
-    private const SECRET_MASK = '••••••';
 
     private ?PluginDetail $detail = null;
 
@@ -262,21 +268,24 @@ final class AdminPluginDetailScreen implements Breadcrumbed, Themed, HostsTextIn
 
     /**
      * Coerce the raw input by the field's type and PUT it; an invalid value
-     * re-opens the input with an error toast and issues no request. A blank secret
-     * is a no-op (closes the input, keeps the stored value, no request).
+     * re-opens the input with an error toast and issues no request, carrying the
+     * operator's buffer (review console-admin-017). A blank or still-masked
+     * secret submit is a no-op (closes the input, keeps the stored value, no
+     * request) through the shared {@see ServerSetting::blankKeepsStoredSecret()}
+     * policy.
      *
      * @return array{self, ?\Closure}
      */
     private function submitEdit(string $raw, PluginSettingField $field): array
     {
-        if ($field->secret && $raw === '') {
+        if (ServerSetting::blankKeepsStoredSecret($field->secret, $raw)) {
             // Leave-blank-to-keep: never re-send the masked value.
             return [$this->closeEdit(), null];
         }
 
         $value = $this->coerce($raw, $field->kind());
         if ($value === null) {
-            $fresh = self::buildEditForm($field, '');
+            $fresh = self::buildEditForm($field, $raw);
 
             return [$this->withEditForm($fresh, $field), Cmd::batch(Cmd::send(ShowToastMsg::error($this->coerceError($field->kind()))), $fresh->init())];
         }
@@ -478,7 +487,7 @@ final class AdminPluginDetailScreen implements Breadcrumbed, Themed, HostsTextIn
     private function fieldValue(PluginSettingField $field): string
     {
         if ($field->secret) {
-            return $field->value === '' ? '—' : self::SECRET_MASK;
+            return $field->value === '' ? '—' : ServerSetting::MASK;
         }
 
         return $field->value === '' ? '—' : $field->value;

@@ -38,7 +38,8 @@ final class AdminWebhooksClient
      * `{subscriptions, total}` as `$body` and the list is read from
      * `$body['subscriptions']`. Each row arrives as a parsed
      * {@see WebhookSubscription}: the rail masks any `secret` value to
-     * `********` (secrets are write-only and the server never returns one —
+     * {@see ServerSetting::MASK}, the one secret display mask repo-wide
+     * (S-cadmin-007; secrets are write-only and the server never returns one —
      * the belt exists for bypassed shapes), and the DTO's {@see Coerce}
      * boundary neutralises terminal control bytes in every string. A
      * non-list yields an empty list.

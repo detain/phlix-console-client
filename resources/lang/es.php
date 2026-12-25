@@ -767,6 +767,8 @@ return [
     'admin.settings.hint_footer' => '  selecciona un ajuste y pulsa e para editarlo.',
     'admin.settings.load_failed' => 'No se pudieron cargar los ajustes.',
     'admin.settings.loading' => 'Cargando ajustes…',
+    'admin.settings.placeholder_secret' => 'deja en blanco para conservar el valor actual',
+    'admin.settings.secret_note' => 'Esto es un secreto — deja en blanco para conservar el valor actual.',
     'admin.settings.title' => 'Admin · Ajustes del servidor',
     'admin.settings.title_edit' => 'Admin · Ajustes del servidor · Editar',
     'admin.settings.updated' => 'Ajustes actualizados',

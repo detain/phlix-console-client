@@ -777,6 +777,8 @@ return [
     'admin.settings.hint_footer' => '  select a setting and press e to edit it.',
     'admin.settings.load_failed' => 'Could not load the settings.',
     'admin.settings.loading' => 'Loading settings…',
+    'admin.settings.placeholder_secret' => 'leave blank to keep the current value',
+    'admin.settings.secret_note' => 'This is a secret — leave blank to keep the current value.',
     'admin.settings.title' => 'Admin · Server Settings',
     'admin.settings.title_edit' => 'Admin · Server Settings · Edit',
     'admin.settings.updated' => 'Settings updated',

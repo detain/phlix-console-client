@@ -11,6 +11,7 @@ namespace Phlix\Console\Api\Admin;
 
 use Phlix\Console\Api\ApiError;
 use Phlix\Console\Api\AuthError;
+use Phlix\Console\Api\Dto\Admin\ServerSetting;
 use Phlix\Console\Api\Dto\Coerce;
 use SugarCraft\Core\Util\Sanitize;
 
@@ -25,13 +26,13 @@ use SugarCraft\Core\Util\Sanitize;
  * surface is the operator-URL belt ({@see self::INSECURE_URL_WARNING} and
  * {@see self::isSecureOperatorUrl()}, S-cadmin-011): screens reach it
  * through the client classes that use this trait, so the scheme policy and
- * the refusal warning have exactly one home.
+ * the refusal warning have exactly one home. The mask GLYPH is not defined
+ * here: it rides on {@see ServerSetting::MASK}, the one secret display mask
+ * repo-wide (S-cadmin-007), so the rails and the editor screens can never
+ * drift apart on what a hidden secret looks like.
  */
 trait AdminRailHelpers
 {
-    /** The fixed display stand-in for a write-only secret. */
-    private const SECRET_MASK = '********';
-
     /**
      * Explicit warning carried by the local refusal of an operator-typed URL
      * that fails the https-only scheme policy (plugin install, catalog add —
@@ -92,12 +93,13 @@ trait AdminRailHelpers
 
     /**
      * The single display-mask primitive: replace every present, non-empty
-     * value under $keys in a row with the {@see self::SECRET_MASK}
-     * placeholder. Webhook `secret`, OIDC/GitHub `client_secret` and LDAP
-     * `bind_pw` all ran byte-identical guards apart from the key name — one
-     * mask, keyed by the field, replaces the four helpers (S-admin-22). The
-     * server never returns real secrets on GET, but this keeps the intent
-     * explicit at the client boundary for any future API change.
+     * value under $keys in a row with the {@see ServerSetting::MASK}
+     * placeholder — the one mask constant repo-wide (S-cadmin-007). Webhook
+     * `secret`, OIDC/GitHub `client_secret` and LDAP `bind_pw` all ran
+     * byte-identical guards apart from the key name — one mask, keyed by the
+     * field, replaces the four helpers (S-admin-22). The server never returns
+     * real secrets on GET, but this keeps the intent explicit at the client
+     * boundary for any future API change.
      *
      * @param array<string, mixed> $row
      * @return array<string, mixed>
@@ -106,7 +108,7 @@ trait AdminRailHelpers
     {
         foreach ($keys as $key) {
             if (array_key_exists($key, $row) && $row[$key] !== null && $row[$key] !== '') {
-                $row[$key] = self::SECRET_MASK;
+                $row[$key] = ServerSetting::MASK;
             }
         }
 

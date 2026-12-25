@@ -58,8 +58,12 @@ use SugarCraft\Forms\Form;
  *
  * Secret display belt (review phlix-console-admin-053): a key whose NAME looks
  * secret-ish renders masked in the Value column ({@see ServerSetting::
- * maskedDisplay()}) even when the server sent it unflagged; the true value
- * surfaces only as the explicit edit pre-fill, which logs the reveal.
+ * maskedDisplay()}) even when the server sent it unflagged; the edit never
+ * repaints the fetched value — a secret-named key opens BLANK with the
+ * blank-to-keep policy (review console-admin-017, shared helper
+ * {@see ServerSetting::blankKeepsStoredSecret()}), and a blank or still-masked
+ * submit closes the editor without issuing a request. A validation-error
+ * re-open carries the operator's typed buffer, never the fetched value.
  *
  * The client is injected (built locally by the App from its shared ApiClient, so
  * the App holds no AdminClient field). Stable collaborators are readonly; the
@@ -264,15 +268,26 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput,
 
     /**
      * Coerce the raw input by the setting's internal type and PUT it; an invalid
-     * value re-opens the input with an error toast and issues no request.
+     * value re-opens the input with an error toast and issues no request —
+     * carrying the OPERATOR's buffer, never the fetched value (review
+     * console-admin-017: re-reading displayValue repainted a true secret on
+     * every failed coercion). A blank or still-masked submit on a secret-named
+     * key is blank-to-keep: the editor closes and NO request fires, because the
+     * server stores blank and no-ops only its own wire sentinel (the sentinel
+     * contract in {@see ServerSetting}'s docblock).
      *
      * @return array{self, ?\Closure}
      */
     private function submitEdit(string $raw, ServerSetting $setting): array
     {
+        if (ServerSetting::blankKeepsStoredSecret($setting->secretNamed, $raw)) {
+            // Leave-blank-to-keep: never re-send the mask, never store blank.
+            return [$this->closeEdit(), null];
+        }
+
         $value = $this->coerce($raw, $setting->type);
         if ($value === null) {
-            $fresh = self::buildEditForm($setting->displayValue);
+            $fresh = self::buildEditForm($setting, $raw);
 
             return [$this->withEditForm($fresh, $setting), Cmd::batch(Cmd::send(ShowToastMsg::error($this->coerceError($setting->type))), $fresh->init())];
         }
@@ -323,13 +338,16 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput,
         };
     }
 
-    private static function buildEditForm(string $value): Form
+    private static function buildEditForm(ServerSetting $setting, string $value): Form
     {
-        return Form::new(
-            Input::new('value')
-                ->withTitle(Lang::t('admin.settings.field_new_value'))
-                ->withValue($value),
-        );
+        $input = Input::new('value')
+            ->withTitle(Lang::t('admin.settings.field_new_value'))
+            ->withValue($value);
+        if ($setting->secretNamed) {
+            $input = $input->withPlaceholder(Lang::t('admin.settings.placeholder_secret'));
+        }
+
+        return Form::new($input);
     }
 
     // ---- post-action ---------------------------------------------------
@@ -378,19 +396,21 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput,
     private function openEdit(ServerSetting $setting): self
     {
         if ($setting->secretNamed) {
-            // Belt (phlix-console-admin-053): opening an edit on a secret-named
-            // key is the explicit reveal affordance — the pre-fill below carries
-            // the true value. Leave a trace on the log surface (error_log is the
-            // repo's log channel; stdout is the TUI canvas). The key name is
-            // stripped to a safe charset so a hostile wire key can never inject
-            // log lines.
+            // Belt (review console-admin-017): a secret-named key opens BLANK
+            // (blank-to-keep) — the fetched value is never painted into the
+            // editor. Opening an edit on a secret-named key still leaves a
+            // trace on the log surface (error_log is the repo's log channel;
+            // stdout is the TUI canvas). The key name is stripped to a safe
+            // charset so a hostile wire key can never inject log lines.
             error_log(sprintf(
-                'phlix-console: admin settings value revealed for edit of secret-named key "%s"',
+                'phlix-console: admin settings edit opened for secret-named key "%s"; stored value not revealed (blank-to-keep)',
                 preg_replace('/[^\w.\-]/', '', $setting->key) ?? '',
             ));
         }
 
-        return $this->withEditForm(self::buildEditForm($setting->displayValue), $setting);
+        $prefill = $setting->secretNamed ? '' : $setting->displayValue;
+
+        return $this->withEditForm(self::buildEditForm($setting, $prefill), $setting);
     }
 
     private function closeEdit(): self
@@ -485,8 +505,11 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput,
     {
         $lines = [
             Lang::t('admin.settings.editing_title', ['key' => $setting->key, 'type' => $setting->type]),
-            '',
         ];
+        if ($setting->secretNamed) {
+            $lines[] = Lang::t('admin.settings.secret_note');
+        }
+        $lines[] = '';
 
         return implode("\n", $lines) . $form->view();
     }

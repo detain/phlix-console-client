@@ -767,6 +767,8 @@ return [
     'admin.settings.hint_footer' => '  Einstellung auswählen und e zum Bearbeiten drücken.',
     'admin.settings.load_failed' => 'Die Einstellungen konnten nicht geladen werden.',
     'admin.settings.loading' => 'Einstellungen werden geladen…',
+    'admin.settings.placeholder_secret' => 'leer lassen, um den aktuellen Wert zu behalten',
+    'admin.settings.secret_note' => 'Dies ist ein Geheimnis — leer lassen, um den aktuellen Wert zu behalten.',
     'admin.settings.title' => 'Admin · Server-Einstellungen',
     'admin.settings.title_edit' => 'Admin · Server-Einstellungen · Bearbeiten',
     'admin.settings.updated' => 'Einstellungen aktualisiert',

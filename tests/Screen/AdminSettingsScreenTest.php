@@ -239,7 +239,7 @@ final class AdminSettingsScreenTest extends TestCase
         self::assertStringContainsString('dark', $view);
     }
 
-    public function testSecretNamedEditRevealsTheTrueValueAndLogsTheReveal(): void
+    public function testSecretNamedEditOpensBlankAndLogsTheKeep(): void
     {
         $screen = $this->selectKey($this->loaded((new FakeTransport())->json(200, $this->secretSettingsEnvelope())), 'api_secret');
 
@@ -250,11 +250,80 @@ final class AdminSettingsScreenTest extends TestCase
 
         self::assertTrue($editScreen->isEditing());
         self::assertSame('api_secret', $editScreen->editingKey());
-        // the explicit edit pre-fill carries the true value (the reveal)
-        self::assertStringContainsString('super-secret-value', $editScreen->view());
-        // and the reveal left a trace naming the key on the log surface
+        // blank-to-keep (review console-admin-017): the fetched true value is
+        // never painted into the editor — the input opens blank with the note.
+        self::assertStringNotContainsString('super-secret-value', $editScreen->view());
+        self::assertStringContainsString('leave blank to keep', $editScreen->view());
+        // opening the edit still leaves a trace naming the key on the log
+        // surface, and the trace says what happened: no reveal.
         self::assertStringContainsString('api_secret', $log);
-        self::assertStringContainsString('revealed', $log);
+        self::assertStringContainsString('blank-to-keep', $log);
+        self::assertStringNotContainsString('super-secret-value', $log, 'the log carries the key name, never the value');
+    }
+
+    public function testBlankSecretSubmitKeepsTheStoredValueWithNoRequest(): void
+    {
+        $transport = (new FakeTransport())->json(200, $this->secretSettingsEnvelope());
+        $screen = $this->selectKey($this->loaded($transport), 'api_secret');
+        [$editing] = $screen->update(new KeyMsg(KeyType::Char, 'e'));
+
+        // submit without typing anything (the field is blank).
+        [$after, $cmd] = $editing->update(new KeyMsg(KeyType::Enter));
+
+        self::assertFalse($after->isEditing(), 'the input closes');
+        self::assertFalse($after->isBusy());
+        self::assertNull($cmd);
+        // The shared blankKeepsStoredSecret() policy: the server STORES a blank
+        // PUT (only its own wire sentinel no-ops), so blank must never leave here.
+        self::assertSame(1, $transport->requestCount(), 'a blank secret submit issues no PUT');
+    }
+
+    public function testRetypedSecretSubmitPutsTheNewValue(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->secretSettingsEnvelope())
+            ->json(200, ['success' => true, 'message' => 'Settings updated.'])
+            ->json(200, $this->secretSettingsEnvelope());
+
+        $screen = $this->selectKey($this->loaded($transport), 'api_secret');
+        [$editing] = $screen->update(new KeyMsg(KeyType::Char, 'e'));
+        $typed = $this->type($editing, 'brand-new');
+        [$submitted, $cmd] = $typed->update(new KeyMsg(KeyType::Enter));
+
+        self::assertTrue($submitted->isBusy());
+        self::assertInstanceOf(AdminSettingActionDoneMsg::class, $this->runCmd($cmd));
+
+        /** @var array<string,mixed> $body */
+        $body = json_decode($transport->requests[1]['body'], true);
+        self::assertSame(['settings' => ['api_secret' => 'brand-new']], $body, 'a re-typed secret is a real write');
+    }
+
+    public function testValidationErrorReopenNeverRepaintsTheFetchedSecret(): void
+    {
+        // The console-admin-017 core: a secret-named key whose fetched
+        // displayValue is the true credential. A failed coercion must re-open
+        // carrying the OPERATOR's buffer — re-reading displayValue would
+        // repaint the credential on every rejected submit.
+        $envelope = ['success' => true, 'data' => [
+            'settings' => ['api_secret' => 'true-credential'],
+            'types' => ['api_secret' => 'int'],
+            'overridden' => [],
+        ]];
+        $transport = (new FakeTransport())->json(200, $envelope);
+        $screen = $this->selectKey($this->loaded($transport), 'api_secret');
+        [$editing] = $screen->update(new KeyMsg(KeyType::Char, 'e'));
+        $typed = $this->type($editing, 'abc');
+
+        [$reopened, $cmd] = $typed->update(new KeyMsg(KeyType::Enter));
+
+        self::assertTrue($reopened->isEditing(), 'the input re-opens on an invalid value');
+        self::assertSame(1, $transport->requestCount(), 'no PUT for an invalid int');
+        $view = $reopened->view();
+        self::assertStringNotContainsString('true-credential', $view, 'the fetched true secret is never repainted on re-open');
+        $msgs = $this->collectCmd($cmd);
+        $toast = array_values(array_filter($msgs, static fn (Msg $m): bool => $m instanceof ShowToastMsg))[0] ?? null;
+        self::assertInstanceOf(ShowToastMsg::class, $toast);
+        self::assertSame(ToastType::Error, $toast->type);
     }
 
     public function testPlainKeyEditOpensWithTheValueAndLogsNothing(): void

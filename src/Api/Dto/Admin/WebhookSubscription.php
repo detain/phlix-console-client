@@ -21,16 +21,14 @@ use Phlix\Console\Api\Dto\Coerce;
  * to false (fail-closed display, never a phantom Yes). Secrets are write-only
  * — the server never returns one on GET — but this DTO enforces the same
  * posture independently: any non-empty `secret` reaching it is replaced by the
- * `********` display placeholder at parse, so the terminal can never paint a
- * real secret even on a future API change or a bypassed rail mask. A
+ * shared display mask ({@see ServerSetting::MASK}, the one mask constant
+ * repo-wide — review console-admin-032) at parse, so the terminal can never
+ * paint a real secret even on a future API change or a bypassed rail mask. A
  * present-but-empty or absent secret coerces to null (nothing to show).
  * Strings pass the {@see Coerce} terminal-sanitize boundary. Immutable.
  */
 final readonly class WebhookSubscription
 {
-    /** The fixed display stand-in for a write-only secret. */
-    public const MASKED_SECRET = '********';
-
     /**
      * @param list<string> $events
      */
@@ -54,7 +52,7 @@ final readonly class WebhookSubscription
             id: Coerce::str($data['id'] ?? ''),
             url: Coerce::str($data['url'] ?? ''),
             events: Coerce::stringList($data['events'] ?? null),
-            secret: $secret === null ? null : self::MASKED_SECRET,
+            secret: $secret === null ? null : ServerSetting::MASK,
             active: Coerce::bool($data['is_active'] ?? false),
         );
     }

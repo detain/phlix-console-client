@@ -767,6 +767,8 @@ return [
     'admin.settings.hint_footer' => "  seleziona un'impostazione e premi e per modificarla.",
     'admin.settings.load_failed' => 'Impossibile caricare le impostazioni.',
     'admin.settings.loading' => 'Caricamento impostazioni…',
+    'admin.settings.placeholder_secret' => 'lasciare vuoto per mantenere il valore attuale',
+    'admin.settings.secret_note' => 'Questo è un segreto — lasciare vuoto per mantenere il valore attuale.',
     'admin.settings.title' => 'Admin · Impostazioni del server',
     'admin.settings.title_edit' => 'Admin · Impostazioni del server · Modifica',
     'admin.settings.updated' => 'Impostazioni aggiornate',

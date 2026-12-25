@@ -357,7 +357,7 @@ $ratchetKeeps = [
     'AdminSettingsScreen.php' => [
         '↑↓  select      e/↵  edit      r  refresh      q/Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
         '↵  save      Esc  cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
-        'phlix-console: admin settings value revealed for edit of secret-named key "%s"' => 'log-only notice (error_log sprintf format) — never rendered display prose',
+        'phlix-console: admin settings edit opened for secret-named key "%s"; stored value not revealed (blank-to-keep)' => 'log-only notice (error_log sprintf format) — never rendered display prose',
     ],
 
     'AdminTranscodingScreen.php' => [

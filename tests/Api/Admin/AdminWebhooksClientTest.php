@@ -8,6 +8,7 @@ use PHPUnit\Framework\TestCase;
 use Phlix\Console\Api\Admin\AdminWebhooksClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\ApiError;
+use Phlix\Console\Api\Dto\Admin\ServerSetting;
 use Phlix\Console\Api\Dto\Admin\WebhookSubscription;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Tests\Api\FakeTransport;
@@ -71,7 +72,7 @@ final class AdminWebhooksClientTest extends TestCase
         self::assertCount(1, $rows, 'the stripped subscriptions list must arrive');
         self::assertContainsOnlyInstancesOf(WebhookSubscription::class, $rows);
         self::assertSame('https://hook.example/ep', $rows[0]->url);
-        self::assertSame('********', $rows[0]->secret, 'masking still applies on the fixed path');
+        self::assertSame(ServerSetting::MASK, $rows[0]->secret, 'masking still applies on the fixed path');
         self::assertTrue($rows[0]->active, 'the wire is_active flag resolves at the DTO boundary');
         self::assertStringContainsString('/api/v1/admin/webhooks/subscriptions', $transport->requestAt(0)['url']);
     }
@@ -94,7 +95,7 @@ final class AdminWebhooksClientTest extends TestCase
         $rows = $this->await($this->clientWith($transport)->webhooks());
 
         self::assertCount(1, $rows, 'non-array rows are dropped');
-        self::assertSame('********', $rows[0]->secret, 'a present secret arrives masked, never raw');
+        self::assertSame(ServerSetting::MASK, $rows[0]->secret, 'a present secret arrives masked, never raw');
         self::assertStringNotContainsString('live-value', $rows[0]->secret);
         self::assertStringNotContainsString("\e[", $rows[0]->url, 'terminal bytes are neutralised at the DTO boundary');
         self::assertFalse($rows[0]->active, 'an absent is_active fails closed to false');

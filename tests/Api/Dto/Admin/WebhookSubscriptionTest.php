@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\Api\Dto\Admin;
 
+use Phlix\Console\Api\Dto\Admin\ServerSetting;
 use Phlix\Console\Api\Dto\Admin\WebhookSubscription;
 use PHPUnit\Framework\TestCase;
 
@@ -32,7 +33,7 @@ final class WebhookSubscriptionTest extends TestCase
             'secret' => 's3cr3t-real-value',
         ]);
 
-        self::assertSame('********', $row->secret, 'the DTO boundary masks regardless of the rail');
+        self::assertSame(ServerSetting::MASK, $row->secret, 'the DTO boundary masks regardless of the rail');
         self::assertStringNotContainsString('s3cr3t', (string) $row->secret);
     }
 
@@ -40,9 +41,9 @@ final class WebhookSubscriptionTest extends TestCase
     {
         // The webhooks rail masks server rows BEFORE 22b hands them to this DTO;
         // the mask must survive the second pass unchanged (idempotent belt).
-        $row = WebhookSubscription::fromArray(['secret' => '********']);
+        $row = WebhookSubscription::fromArray(['secret' => ServerSetting::MASK]);
 
-        self::assertSame('********', $row->secret);
+        self::assertSame(ServerSetting::MASK, $row->secret);
     }
 
     public function testEmptyAndNullAndNonScalarSecretsCoerceToNull(): void
@@ -91,7 +92,7 @@ final class WebhookSubscriptionTest extends TestCase
 
         self::assertCount(2, $rows);
         self::assertContainsOnlyInstancesOf(WebhookSubscription::class, $rows);
-        self::assertSame('********', $rows[1]->secret);
+        self::assertSame(ServerSetting::MASK, $rows[1]->secret);
     }
 
     public function testListFromArrayToleratesScalarInput(): void

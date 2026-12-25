@@ -175,6 +175,54 @@ final class ServerSettingTest extends TestCase
         }
     }
 
+    // ── blank-to-keep policy (review console-admin-017, S-cadmin-007) ───
+
+    /**
+     * The shared helper is the ONE blank-to-keep decision both editor screens
+     * route through: a secret field keeps its stored value on a blank submit
+     * AND on a submit still carrying the display mask, while a non-secret field
+     * may always be cleared to blank (a legitimate edit, not a no-op).
+     */
+    public function testBlankKeepsStoredSecretOnlyForASecretField(): void
+    {
+        self::assertTrue(ServerSetting::blankKeepsStoredSecret(true, ''), 'a blank secret submit keeps the stored value');
+        self::assertTrue(ServerSetting::blankKeepsStoredSecret(true, ServerSetting::MASK), 'the display mask is never PUT back');
+        self::assertFalse(ServerSetting::blankKeepsStoredSecret(true, 'brand-new-value'), 'a retyped secret is a real write');
+        self::assertFalse(ServerSetting::blankKeepsStoredSecret(false, ''), 'an ordinary field may be cleared');
+        self::assertFalse(ServerSetting::blankKeepsStoredSecret(false, ServerSetting::MASK), 'only a secret field reads the mask as keep');
+    }
+
+    /**
+     * Census law (review console-admin-032): the repo defines EXACTLY ONE
+     * secret display mask constant. Four vocabularies used to coexist
+     * (AdminRailHelpers::SECRET_MASK '********', ServerSetting::MASK,
+     * AdminPluginDetailScreen::SECRET_MASK and WebhookSubscription::MASKED_SECRET);
+     * a second one minted anywhere in src/ reddens here.
+     */
+    public function testTheRepoCarriesExactlyOneSecretMaskConstant(): void
+    {
+        $srcDir = dirname(__DIR__, 4) . '/src';
+        $found = [];
+        $iterator = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($srcDir, \FilesystemIterator::SKIP_DOTS));
+        /** @var \SplFileInfo $file */
+        foreach ($iterator as $file) {
+            if ($file->getExtension() !== 'php') {
+                continue;
+            }
+            $relative = (string) substr($file->getPathname(), strlen($srcDir) + 1);
+            preg_match_all('/const[ \t]+(\w*MASK\w*)[ \t]*=/i', (string) file_get_contents($file->getPathname()), $m);
+            foreach ($m[1] as $name) {
+                $found[] = $relative . '::' . $name;
+            }
+        }
+
+        self::assertSame(
+            ['Api/Dto/Admin/ServerSetting.php::MASK'],
+            $found,
+            self::GATE_ID . ': a second secret-mask constant appeared — every hidden secret must render the one ServerSetting::MASK glyph'
+        );
+    }
+
     // ── drift-pin laws ─────────────────────────────────────────────────
 
     /** Law 1: the vendored fixture is byte-identical to the cut it was made at. */
