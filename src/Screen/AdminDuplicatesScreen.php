@@ -449,7 +449,7 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
     private function body(): string
     {
         if ($this->loading) {
-            return "\n\n  " . Lang::t('admin.duplicates.loading') . "\n\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 4), $this->shimmerPhase(), $this->theme());
+            return "\n\n  " . Lang::t('admin.duplicates.loading') . "\n\n" . Skeleton::bars($this->cols - 4, Chrome::skeletonHeight($this->rows), $this->shimmerPhase(), $this->theme());
         }
         if ($this->error !== null) {
             return "\n\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n  " . Lang::t('admin.chrome.retry_hint');

@@ -211,7 +211,7 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
             // A query is in flight: keep the live input + "Searching…" lines, but
             // show a shimmer skeleton (animated by the App's gated shimmer tick via
             // $this->shimmerPhase) where the results grid will land.
-            $body = $inputLine . $filter . "\n" . Lang::t('search.searching') . "\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 2), $this->shimmerPhase(), $this->theme());
+            $body = $inputLine . $filter . "\n" . Lang::t('search.searching') . "\n" . Skeleton::bars($this->cols - 4, Chrome::skeletonHeight($this->rows, Chrome::SKELETON_LEAD_CAPTION), $this->shimmerPhase(), $this->theme());
 
             return Chrome::frame(Lang::t('search.title'), $body, $hint, $this->cols, $this->rows, $this->crumbs, $this->theme());
         }

@@ -838,7 +838,7 @@ final class AdminUsersScreen implements Breadcrumbed, Themed, Loadable, Shimmeri
         if ($this->isLoading()) {
             // M-CONSOLE-76: the App's gated shimmer tick animates this skeleton
             // while the first page is in flight (see isLoading()).
-            return "\n  " . Lang::t('admin.users.loading') . "\n\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 3), $this->shimmerPhase(), $this->theme());
+            return "\n  " . Lang::t('admin.users.loading') . "\n\n" . Skeleton::bars($this->cols - 4, Chrome::skeletonHeight($this->rows, Chrome::SKELETON_LEAD_SPACED), $this->shimmerPhase(), $this->theme());
         }
         if ($this->error !== null) {
             return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()) . "\n\n  " . Lang::t('admin.chrome.retry_hint');

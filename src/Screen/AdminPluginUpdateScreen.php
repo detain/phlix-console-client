@@ -467,7 +467,7 @@ final class AdminPluginUpdateScreen implements Breadcrumbed, Themed, Loadable, S
             // surfaces [review phlix-console-admin-052].
             $out .= '  ' . Lang::t('admin.plugin_update.loading') . "\n\n" . Skeleton::bars(
                 $this->cols - 4,
-                max(1, Chrome::bodyHeight($this->rows) - 4),
+                Chrome::skeletonHeight($this->rows),
                 $this->shimmerPhase(),
                 $this->theme()
             ) . "\n\n";

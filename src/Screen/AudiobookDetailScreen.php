@@ -136,7 +136,7 @@ final class AudiobookDetailScreen implements Breadcrumbed, Loadable, Shimmering,
             return Chrome::frame($this->headerTitle(), "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()), Lang::t('audiobook_detail.hint'), $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
         if ($this->isLoading() || $this->audiobook === null) {
-            return Chrome::frame($this->headerTitle(), "\n  " . Lang::t('detail.loading') . "\n\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 4), $this->shimmerPhase(), $this->theme()), Lang::t('audiobook_detail.hint'), $this->cols, $this->rows, $this->crumbs, $this->theme());
+            return Chrome::frame($this->headerTitle(), "\n  " . Lang::t('detail.loading') . "\n\n" . Skeleton::bars($this->cols - 4, Chrome::skeletonHeight($this->rows), $this->shimmerPhase(), $this->theme()), Lang::t('audiobook_detail.hint'), $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
         // M-CONSOLE-75: chapter lists are exactly the long windowed tables the

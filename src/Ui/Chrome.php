@@ -11,6 +11,7 @@ namespace Phlix\Console\Ui;
 
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Screen\Themed;
+use SugarCraft\Core\Util\Clamp;
 use SugarCraft\Core\Util\Width;
 use SugarCraft\Panels\SugarPanels;
 use SugarCraft\NavStack\Breadcrumb;
@@ -193,7 +194,46 @@ final class Chrome
      */
     public static function bodyHeight(int $rows): int
     {
-        return max(0, $rows - self::CHROME_HEIGHT);
+        return Clamp::nonNeg($rows - self::CHROME_HEIGHT);
+    }
+
+    /**
+     * [review phlix-console-admin-054] The lead lines the STANDARD loading
+     * preamble reserves before the skeleton bars: two blanks, the caption, one
+     * blank (`"\n\n  " . $caption . "\n\n"`). The group norm — twenty of the
+     * twenty-nine former hand-offset `Skeleton::bars()` sites sit on it, so
+     * {@see skeletonHeight()} defaults here.
+     */
+    public const SKELETON_LEAD_STANDARD = 4;
+
+    /** Lead tier for bodies whose caption carries a single leading blank. */
+    public const SKELETON_LEAD_SPACED = 3;
+
+    /**
+     * Lead tier at the minimal reserve (2) — the Photos/Library/Books/Search
+     * loading bodies open on the caption line itself. The MusicArtists /
+     * Audiobooks / ArtistAlbums trio carries a leading blank but kept its
+     * legacy −2 at the swap: this API preserves every screen's reserve
+     * byte-for-byte, so normalizing that trio's extra line is rendering
+     * tuning named here as follow-up debt, not part of the centralization.
+     */
+    public const SKELETON_LEAD_CAPTION = 2;
+
+    /**
+     * The one skeleton body-height budget: how many lines
+     * {@see Skeleton::bars()} may draw once the screen's loading-preamble lead
+     * lines are reserved, floored at 1. This replaces the per-screen
+     * `max(1, bodyHeight() − N)` magic offsets that drifted across the
+     * surface [review phlix-console-admin-054]; the floor rides the vendored
+     * {@see Clamp} the repo had never imported [review phlix-console-admin-033].
+     *
+     * Each call site keeps the reserve its hand-rolled offset carried at the
+     * swap — widening or tightening any screen's lead is now a tuning change
+     * made here, in one place, instead of a re-magicked screen.
+     */
+    public static function skeletonHeight(int $rows, int $lead = self::SKELETON_LEAD_STANDARD): int
+    {
+        return Clamp::int(self::bodyHeight($rows) - $lead, 1, PHP_INT_MAX);
     }
 
     /**

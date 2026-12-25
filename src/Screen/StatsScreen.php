@@ -250,7 +250,7 @@ final class StatsScreen implements Model, Breadcrumbed, Loadable, Shimmering, Th
     private function body(): string
     {
         if ($this->isLoading()) {
-            return "\n\n  " . Lang::t('stats.loading') . "\n\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 4), $this->shimmerPhase(), $this->theme());
+            return "\n\n  " . Lang::t('stats.loading') . "\n\n" . Skeleton::bars($this->cols - 4, Chrome::skeletonHeight($this->rows), $this->shimmerPhase(), $this->theme());
         }
 
         if ($this->error !== null) {

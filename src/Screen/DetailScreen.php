@@ -674,7 +674,7 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
             // detail shimmer-matches its siblings (BookDetail/AudiobookDetail)
             // with Skeleton bars across the content panel, animated by the
             // App's gated shimmer tick now that this screen is Shimmering.
-            return Chrome::frame($this->headerTitle(), "\n  " . Lang::t('detail.loading') . "\n\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 4), $this->shimmerPhase(), $this->theme()), Lang::t(self::LOADING_HINT_KEY), $this->cols, $this->rows, $this->crumbs, $this->theme());
+            return Chrome::frame($this->headerTitle(), "\n  " . Lang::t('detail.loading') . "\n\n" . Skeleton::bars($this->cols - 4, Chrome::skeletonHeight($this->rows), $this->shimmerPhase(), $this->theme()), Lang::t(self::LOADING_HINT_KEY), $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
         if ($this->playlistChoices !== null) {
             return $this->playlistPickerFrame();

@@ -349,7 +349,7 @@ final class MusicScreen implements Breadcrumbed, Themed, Loadable, Shimmering
         if ($this->loading) {
             // M-CONSOLE-76: a live shimmer skeleton (the App's gated tick drives
             // it while isLoading() holds), not a static line that reads like a freeze.
-            return "\n  " . Lang::t('music.loading') . "\n\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 3), $this->shimmerPhase(), $this->theme());
+            return "\n  " . Lang::t('music.loading') . "\n\n" . Skeleton::bars($this->cols - 4, Chrome::skeletonHeight($this->rows, Chrome::SKELETON_LEAD_SPACED), $this->shimmerPhase(), $this->theme());
         }
         if ($this->error !== null) {
             return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme());

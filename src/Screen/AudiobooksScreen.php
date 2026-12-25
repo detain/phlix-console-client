@@ -265,7 +265,7 @@ final class AudiobooksScreen implements Breadcrumbed, Loadable, Shimmering, Them
     private function body(): string
     {
         if ($this->isLoading()) {
-            return "\n  " . Lang::t('audiobooks.loading') . "\n\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 2), $this->shimmerPhase(), $this->theme());
+            return "\n  " . Lang::t('audiobooks.loading') . "\n\n" . Skeleton::bars($this->cols - 4, Chrome::skeletonHeight($this->rows, Chrome::SKELETON_LEAD_CAPTION), $this->shimmerPhase(), $this->theme());
         }
         if ($this->error !== null) {
             return "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme());

@@ -134,7 +134,7 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
             // First-load: a full-body shimmer skeleton (animated by the App's
             // gated shimmer tick via $this->shimmerPhase) under a "Loading…" line,
             // until the album list arrives.
-            $body = Lang::t('detail.loading') . "\n\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 2), $this->shimmerPhase(), $this->theme());
+            $body = Lang::t('detail.loading') . "\n\n" . Skeleton::bars($this->cols - 4, Chrome::skeletonHeight($this->rows, Chrome::SKELETON_LEAD_CAPTION), $this->shimmerPhase(), $this->theme());
 
             return Chrome::frame($this->name, $body, Lang::t('photos.hint'), $this->cols, $this->rows, $this->crumbs, $this->theme());
         }

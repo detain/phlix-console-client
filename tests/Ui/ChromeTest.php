@@ -88,6 +88,25 @@ final class ChromeTest extends TestCase
         self::assertGreaterThanOrEqual(0, Chrome::bodyHeight(1));
     }
 
+    public function testSkeletonHeightIsBodyHeightMinusTheLeadTier(): void
+    {
+        // [review phlix-console-admin-054] The one skeleton budget: the standard
+        // tier reproduces the group's old `bodyHeight() - 4` magic exactly.
+        self::assertSame(Chrome::bodyHeight(24) - Chrome::SKELETON_LEAD_STANDARD, Chrome::skeletonHeight(24));
+        self::assertSame(Chrome::bodyHeight(24) - Chrome::SKELETON_LEAD_SPACED, Chrome::skeletonHeight(24, Chrome::SKELETON_LEAD_SPACED));
+        self::assertSame(Chrome::bodyHeight(24) - Chrome::SKELETON_LEAD_CAPTION, Chrome::skeletonHeight(24, Chrome::SKELETON_LEAD_CAPTION));
+    }
+
+    public function testSkeletonHeightFloorsAtOneLine(): void
+    {
+        // The old `max(1, …)` floor every call site hand-rolled now rides the
+        // vendored Clamp in one place: a terminal too short for the lead still
+        // draws exactly one skeleton line, never zero and never negative.
+        self::assertSame(1, Chrome::skeletonHeight(10));
+        self::assertSame(1, Chrome::skeletonHeight(8));
+        self::assertSame(1, Chrome::skeletonHeight(1));
+    }
+
     public function testNocturneThemeIsByteIdenticalToNoTheme(): void
     {
         // The whole approach depends on Nocturne being the identity: a frame with

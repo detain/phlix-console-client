@@ -436,7 +436,7 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput,
             // sibling admin surfaces [review phlix-console-admin-052].
             return "\n\n  " . Lang::t('admin.settings.loading') . "\n\n" . Skeleton::bars(
                 $this->cols - 4,
-                max(1, Chrome::bodyHeight($this->rows) - 4),
+                Chrome::skeletonHeight($this->rows),
                 $this->shimmerPhase(),
                 $this->theme(),
             );

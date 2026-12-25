@@ -127,7 +127,7 @@ final class BookDetailScreen implements Breadcrumbed, Loadable, Shimmering, Them
             return Chrome::frame($this->headerTitle(), "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme()), Lang::t('book_detail.hint'), $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
         if (!$this->loaded || $this->book === null) {
-            return Chrome::frame($this->headerTitle(), "\n  " . Lang::t('detail.loading') . "\n\n" . Skeleton::bars($this->cols - 4, max(1, Chrome::bodyHeight($this->rows) - 4), $this->shimmerPhase(), $this->theme()), Lang::t('book_detail.hint'), $this->cols, $this->rows, $this->crumbs, $this->theme());
+            return Chrome::frame($this->headerTitle(), "\n  " . Lang::t('detail.loading') . "\n\n" . Skeleton::bars($this->cols - 4, Chrome::skeletonHeight($this->rows), $this->shimmerPhase(), $this->theme()), Lang::t('book_detail.hint'), $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
         $hero = $this->heroAnsi ?? $this->heroPlaceholder();
