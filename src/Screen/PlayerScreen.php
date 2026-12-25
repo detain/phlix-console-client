@@ -876,58 +876,53 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         // A graphics-mode base frame carries its pixel blob on one opaque first line;
         // every box composited below it must ride absolute cursor moves.
         $opaqueFrame = !$this->isLineAligned();
-        // The chapter picker dims + centres its box over the current frame.
+        // The room overlay composes beneath EVERY box layered on the frame — the
+        // five pickers included — so a party never loses room identity, member
+        // count and sync status the moment 'C'/'A'/'S'/'v'/'Z' opens a picker
+        // [finding console-playback-073]. The join modal already worked this way;
+        // the pickers early-returned straight over the bare base and hid it.
+        // SyncPlayOverlay::render is a no-op when no room is named, so solo
+        // playback frames are byte-identical to before.
+        $body = SyncPlayOverlay::render(
+            $base,
+            $this->syncPlayRoomName,
+            $this->syncPlayMemberCount,
+            $this->syncPlayStatusLabel(),
+            $this->cols,
+            $this->rows,
+            $this->theme(),
+            $opaqueFrame,
+            $this->syncPlayOverlayInfo,
+            $this->syncPlayOverlayChat,
+        );
+        // The chapter picker dims + centres its box over the overlay-bearing frame.
         if ($this->chapterMenu !== null) {
-            return $this->chapterMenu->render($base, $opaqueFrame);
+            return $this->chapterMenu->render($body, $opaqueFrame);
         }
-        // The audio track picker dims + centres its box over the current frame.
+        // The audio track picker dims + centres its box over the overlay-bearing frame.
         if ($this->audioTrackMenu !== null) {
-            return $this->audioTrackMenu->render($base, $opaqueFrame);
+            return $this->audioTrackMenu->render($body, $opaqueFrame);
         }
-        // The subtitle track picker dims + centres its box over the current frame.
+        // The subtitle track picker dims + centres its box over the overlay-bearing frame.
         if ($this->subtitleTrackMenu !== null) {
-            return $this->subtitleTrackMenu->render($base, $opaqueFrame);
+            return $this->subtitleTrackMenu->render($body, $opaqueFrame);
         }
-        // The quality picker dims + centres its box over the current frame.
+        // The quality picker dims + centres its box over the overlay-bearing frame.
         if ($this->qualityMenu !== null) {
-            return $this->qualityMenu->render($base, $opaqueFrame);
+            return $this->qualityMenu->render($body, $opaqueFrame);
         }
-        // The sleep timer picker dims + centres its box over the current frame.
+        // The sleep timer picker dims + centres its box over the overlay-bearing frame.
         if ($this->sleepTimerMenu !== null) {
-            return $this->sleepTimerMenu->render($base, $opaqueFrame);
+            return $this->sleepTimerMenu->render($body, $opaqueFrame);
         }
         // The SyncPlay modal (create/join room).
         if ($this->syncPlayModal !== null) {
-            $withOverlay = SyncPlayOverlay::render(
-                $base,
-                $this->syncPlayRoomName,
-                $this->syncPlayMemberCount,
-                $this->syncPlayStatusLabel(),
-                $this->cols,
-                $this->rows,
-                $this->theme(),
-                $opaqueFrame,
-                $this->syncPlayOverlayInfo,
-                $this->syncPlayOverlayChat,
-            );
-
-            return $this->syncPlayModal->render($withOverlay, $opaqueFrame);
+            return $this->syncPlayModal->render($body, $opaqueFrame);
         }
 
         // SyncPlay overlay when in a room (but modal not open).
         if ($this->syncPlayService->isInRoom() === true) {
-            return SyncPlayOverlay::render(
-                $base,
-                $this->syncPlayRoomName,
-                $this->syncPlayMemberCount,
-                $this->syncPlayStatusLabel(),
-                $this->cols,
-                $this->rows,
-                $this->theme(),
-                $opaqueFrame,
-                $this->syncPlayOverlayInfo,
-                $this->syncPlayOverlayChat,
-            );
+            return $body;
         }
 
         return $base;

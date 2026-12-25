@@ -5,7 +5,11 @@ declare(strict_types=1);
 namespace Phlix\Console\Tests\Unit\Screen;
 
 use Phlix\Console\Api\ApiClient;
+use Phlix\Console\Api\Dto\Chapter;
 use Phlix\Console\Api\Dto\MediaItem;
+use Phlix\Console\Api\Dto\Rendition;
+use Phlix\Console\Api\Dto\StreamAudioTrack;
+use Phlix\Console\Api\Dto\StreamSubtitleTrack;
 use Phlix\Console\Api\Dto\SyncPlayGroup;
 use Phlix\Console\Api\Dto\SyncPlayUser;
 use Phlix\Console\Api\SyncPlay\SyncPlayService;
@@ -22,12 +26,19 @@ use Phlix\Console\Msg\SyncPlayMemberLeftMsg;
 use Phlix\Console\Msg\SyncPlayPlaybackCommandMsg;
 use Phlix\Console\Screen\PlayerScreen;
 use Phlix\Console\Tests\Api\FakeTransport;
+use Phlix\Console\Ui\AudioTrackList;
+use Phlix\Console\Ui\ChapterList;
+use Phlix\Console\Ui\QualityMenu;
+use Phlix\Console\Ui\SleepTimerMenu;
+use Phlix\Console\Ui\SubtitleTrackList;
 use Phlix\Console\Ui\SyncPlayModal;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Core\KeyType;
+use SugarCraft\Core\Util\Ansi;
 
 /**
  * Tests that SyncPlay callbacks registered in PlayerScreen produce the expected messages.
@@ -831,5 +842,138 @@ final class PlayerScreenSyncPlayTest extends TestCase
         $p->setValue($screen, $modal);
 
         return $screen;
+    }
+
+    // ---- Room overlay beneath the pickers (S-playback-055 / console-playback-073) --
+
+    /**
+     * The five picker early-returns in view() used to composite their box
+     * straight over the bare base frame, so opening C/A/S/v/Z mid-party hid
+     * the room overlay the join modal already preserved: room identity,
+     * member count and sync status all vanished for as long as the picker
+     * was open [finding console-playback-073]. The overlay now composes
+     * beneath every box, exactly as the modal path already did.
+     *
+     * @return array<string, array{string, \Closure(): object, string}>
+     */
+    public static function pickerOverlays(): array
+    {
+        return [
+            'chapter' => [
+                'chapterMenu',
+                static fn (): ChapterList => ChapterList::open(
+                    [new Chapter(start: 0.0, end: 60.0, title: 'Cap 0')],
+                    0.0,
+                    80,
+                    24,
+                ),
+                'Cap 0',
+            ],
+            'audio track' => [
+                'audioTrackMenu',
+                static fn (): AudioTrackList => AudioTrackList::open(
+                    [StreamAudioTrack::fromArray([
+                        'id' => 'track-0', 'codec' => 'aac', 'language' => 'en-US',
+                        'channels' => 2, 'title' => null,
+                    ])],
+                    null,
+                    80,
+                    24,
+                ),
+                'en-US (2 ch)',
+            ],
+            'subtitle track' => [
+                'subtitleTrackMenu',
+                static fn (): SubtitleTrackList => SubtitleTrackList::open(
+                    [StreamSubtitleTrack::fromArray([
+                        'id' => 'sub-0', 'codec' => 'srt', 'language' => 'en', 'label' => 'English',
+                    ])],
+                    null,
+                    80,
+                    24,
+                ),
+                'Off',
+            ],
+            'quality' => [
+                'qualityMenu',
+                static fn (): QualityMenu => QualityMenu::open(
+                    [Rendition::fromArray(['id' => '720p', 'label' => '720p', 'url' => '/hls/j1/media_v720p.m3u8'])],
+                    null,
+                    80,
+                    24,
+                ),
+                'Auto (recommended)',
+            ],
+            'sleep timer' => [
+                'sleepTimerMenu',
+                static fn (): SleepTimerMenu => SleepTimerMenu::open(0, 80, 24),
+                '15 minutes',
+            ],
+        ];
+    }
+
+    /** Seed the private party state the overlay renders from. */
+    private function withRoom(PlayerScreen $screen): PlayerScreen
+    {
+        $ref = new \ReflectionClass($screen);
+        $ref->getProperty('syncPlayRoomName')->setValue($screen, 'Movie Night');
+        $ref->getProperty('syncPlayMemberCount')->setValue($screen, 3);
+        $ref->getProperty('syncPlayStatus')->setValue($screen, 'Synced');
+
+        return $screen;
+    }
+
+    /** Seed one of the five private picker overlays. */
+    private function withPicker(PlayerScreen $screen, string $property, object $menu): PlayerScreen
+    {
+        (new \ReflectionClass($screen))->getProperty($property)->setValue($screen, $menu);
+
+        return $screen;
+    }
+
+    /**
+     * A party-state picker frame shows room identity, member count and sync
+     * status under the picker box — and the picker box is still there on top.
+     */
+    #[DataProvider('pickerOverlays')]
+    public function testPartyPickerFrameKeepsTheRoomOverlayBeneathTheBox(
+        string $property,
+        \Closure $makeMenu,
+        string $pickerNeedle,
+    ): void {
+        $screen = $this->withPicker($this->withRoom($this->createScreen()), $property, $makeMenu());
+
+        $view = Ansi::strip($screen->view());
+
+        $this->assertStringContainsString('Movie Night', $view, $property . ' must not hide the room identity');
+        $this->assertStringContainsString('(3)', $view, $property . ' must not hide the member count');
+        $this->assertStringContainsString('Synced', $view, $property . ' must not hide the sync status');
+        $this->assertStringContainsString($pickerNeedle, $view, 'the picker box itself still renders on top');
+
+        // The picker genuinely layers OVER the overlay-bearing frame — the
+        // frame with the picker open differs from the same party frame with
+        // it closed (the box + its dim veil), so the assertions above are
+        // reading a composited stack, not one box alone.
+        $bare = Ansi::strip($this->withRoom($this->createScreen())->view());
+        $this->assertNotSame($bare, $view, 'the picker box rides above the overlay frame');
+    }
+
+    /**
+     * No-overlay mutation: solo playback (room name unset) must keep the
+     * picker frames overlay-free — the cure must not paint a phantom room.
+     */
+    #[DataProvider('pickerOverlays')]
+    public function testSoloPickerFrameCarriesNoRoomOverlay(
+        string $property,
+        \Closure $makeMenu,
+        string $pickerNeedle,
+    ): void {
+        $screen = $this->withPicker($this->createScreen(), $property, $makeMenu());
+
+        $view = Ansi::strip($screen->view());
+
+        $this->assertStringContainsString($pickerNeedle, $view, 'sanity: the picker box renders');
+        $this->assertStringNotContainsString('Movie Night', $view, 'solo frames carry no room identity');
+        $this->assertStringNotContainsString('◉', $view, 'solo frames carry no overlay box');
     }
 }
