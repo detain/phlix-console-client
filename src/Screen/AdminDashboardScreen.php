@@ -34,6 +34,11 @@ use SugarCraft\Core\SubscriptionCapable;
  * fan-out leg failed renders a per-panel unavailable line while the other panels
  * still show ([phlix-console-admin-044]).
  *
+ * The stacked panels share a row budget derived from {@see Chrome::bodyHeight()}
+ * — the exact number of body lines the frame shows at the current height — so
+ * nothing hides below the fold: a panel the budget cannot fully serve keeps its
+ * last line for an explicit '+N more' marker ([phlix-console-admin-025]).
+ *
  * The client is injected (built locally by the App from its shared ApiClient, so
  * the App holds no AdminDashboardClient field). Stable collaborators are readonly; the
  * loaded data + flags are private mutable view state set via clone-mutate (the
@@ -51,7 +56,12 @@ final class AdminDashboardScreen implements Breadcrumbed, Themed
 
     private const HINT = 'r  refresh      q/Esc  back';
 
-    /** How many leaderboard / activity rows each panel shows. */
+    /**
+     * How many leaderboard / activity rows each panel shows at full height —
+     * the data cap per panel. The shared row budget in {@see fitPanels()} may
+     * cut a panel below this at short terminals, and rows beyond this cap are
+     * disclosed by the '+N more' marker.
+     */
     private const PANEL_ROWS = 5;
 
     private ?AdminDashboard $dashboard = null;
@@ -132,7 +142,7 @@ final class AdminDashboardScreen implements Breadcrumbed, Themed
             return "\n  " . Lang::t('admin.dashboard.loading');
         }
 
-        $sections = [
+        $panels = [
             $this->nowPlayingPanel($dashboard),
             $this->storagePanel($dashboard),
             $this->topUsersPanel($dashboard),
@@ -140,26 +150,132 @@ final class AdminDashboardScreen implements Breadcrumbed, Themed
             $this->activityPanel($dashboard),
         ];
 
+        return $this->fitPanels($panels);
+    }
+
+    /**
+     * [phlix-console-admin-025] Fit the stacked panels into the body the frame
+     * actually shows. The budget is derived from {@see Chrome::bodyHeight()}
+     * (the exact number of body lines {@see Chrome::frame()} displays at
+     * $this->rows), not PANEL_ROWS math alone: every panel spends a title line
+     * plus a blank separator (2 fixed lines, counted up front), and what is
+     * left over is shared out round-robin over the panels' data lines. A panel
+     * the share cannot fully serve keeps its last shared line for an explicit
+     * '+N more' marker, so hidden rows are disclosed instead of sitting below
+     * the fold; a panel starved to zero lines still shows its title.
+     *
+     * @param list<array{title: string, rows: list<string>, extra: int}> $panels
+     */
+    private function fitPanels(array $panels): string
+    {
+        $count = count($panels);
+        $available = max(0, Chrome::bodyHeight($this->rows) - 2 * $count);
+
+        // What each panel would spend: every data line, plus the marker line a
+        // capped panel (extra > 0) needs to disclose the rows it holds back.
+        /** @var list<int> $demand */
+        $demand = [];
+        foreach ($panels as $panel) {
+            $demand[] = count($panel['rows']) + ($panel['extra'] > 0 ? 1 : 0);
+        }
+
+        // One line per panel first (a marker alone is still a disclosure), then
+        // round-robin the rest to panels that can still use one.
+        /** @var list<int> $quota */
+        $quota = [];
+        for ($i = 0; $i < $count; $i++) {
+            $take = $available > 0 ? 1 : 0;
+            $quota[] = $take;
+            $available -= $take;
+        }
+        while ($available > 0) {
+            $grew = false;
+            for ($i = 0; $i < $count && $available > 0; $i++) {
+                if ($quota[$i] < $demand[$i]) {
+                    $quota[$i]++;
+                    $available--;
+                    $grew = true;
+                }
+            }
+            if (!$grew) {
+                break;
+            }
+        }
+
+        $sections = [];
+        for ($i = 0; $i < $count; $i++) {
+            $sections[] = $this->renderFittedPanel($panels[$i], $quota[$i], $demand[$i]);
+        }
+
         return "\n" . implode("\n\n", $sections);
+    }
+
+    /**
+     * One fitted section: all data lines (plus the cap marker, if any) when
+     * the quota covers the demand; otherwise the data lines the quota leaves
+     * after its marker line, and the marker counts every row held back.
+     *
+     * @param array{title: string, rows: list<string>, extra: int} $panel
+     */
+    private function renderFittedPanel(array $panel, int $quota, int $demand): string
+    {
+        if ($quota === 0) {
+            // Starved terminal: the title line (already counted in the 2-line
+            // per-panel overhead) is all that fits.
+            return '  ' . $panel['title'];
+        }
+
+        if ($quota >= $demand) {
+            $rows = $panel['rows'];
+            if ($panel['extra'] > 0) {
+                $rows[] = Lang::t('admin.dashboard.more_rows', ['count' => $panel['extra']]);
+            }
+
+            return Panel::titled($panel['title'], $rows);
+        }
+
+        $shown = $quota - 1; // the panel's last shared line is the marker
+        $hidden = $panel['extra'] + (count($panel['rows']) - $shown);
+        $rows = array_slice($panel['rows'], 0, $shown);
+        $rows[] = Lang::t('admin.dashboard.more_rows', ['count' => $hidden]);
+
+        return Panel::titled($panel['title'], $rows);
     }
 
     /**
      * [phlix-console-admin-044] a panel whose fan-out leg failed renders its
      * title with an unavailable line instead of data — the other panels are
      * unaffected because the client records failed legs per-panel.
+     *
+     * @return array{title: string, rows: list<string>, extra: int}
      */
-    private function unavailablePanel(string $titleKey): string
+    private function unavailablePanel(string $titleKey): array
     {
-        return Panel::titled(Lang::t($titleKey), [Lang::t('admin.dashboard.panel_unavailable')]);
+        return $this->panel($titleKey, [Lang::t('admin.dashboard.panel_unavailable')]);
     }
 
-    private function nowPlayingPanel(AdminDashboard $dashboard): string
+    /**
+     * A panel's shape for the shared row budget: its title, the data lines it
+     * shows at full height, and $extra rows that exist beyond those lines
+     * (disclosed by the '+N more' marker, not silently dropped).
+     *
+     * @param list<string> $rows
+     *
+     * @return array{title: string, rows: list<string>, extra: int}
+     */
+    private function panel(string $titleKey, array $rows, int $extra = 0): array
+    {
+        return ['title' => Lang::t($titleKey), 'rows' => $rows, 'extra' => $extra];
+    }
+
+    /** @return array{title: string, rows: list<string>, extra: int} */
+    private function nowPlayingPanel(AdminDashboard $dashboard): array
     {
         if (in_array('nowPlaying', $dashboard->unavailable, true)) {
             return $this->unavailablePanel('admin.dashboard.panel_now_playing');
         }
         if ($dashboard->nowPlaying === []) {
-            return Panel::titled(Lang::t('admin.dashboard.panel_now_playing'), [Lang::t('admin.dashboard.empty_now_playing')]);
+            return $this->panel('admin.dashboard.panel_now_playing', [Lang::t('admin.dashboard.empty_now_playing')]);
         }
 
         $lines = [];
@@ -168,10 +284,11 @@ final class AdminDashboardScreen implements Breadcrumbed, Themed
             $lines[] = $session->watcherLabel() . ' — ' . $session->titleLabel() . ' (' . $pct . '%)';
         }
 
-        return Panel::titled(Lang::t('admin.dashboard.panel_now_playing'), $lines);
+        return $this->panel('admin.dashboard.panel_now_playing', $lines);
     }
 
-    private function storagePanel(AdminDashboard $dashboard): string
+    /** @return array{title: string, rows: list<string>, extra: int} */
+    private function storagePanel(AdminDashboard $dashboard): array
     {
         if (in_array('storage', $dashboard->unavailable, true)) {
             return $this->unavailablePanel('admin.dashboard.panel_storage');
@@ -186,16 +303,17 @@ final class AdminDashboardScreen implements Breadcrumbed, Themed
             Lang::t('admin.dashboard.storage_total') . Bytes::human($storage->totalBytes()),
         ];
 
-        return Panel::titled(Lang::t('admin.dashboard.panel_storage'), $lines);
+        return $this->panel('admin.dashboard.panel_storage', $lines);
     }
 
-    private function topUsersPanel(AdminDashboard $dashboard): string
+    /** @return array{title: string, rows: list<string>, extra: int} */
+    private function topUsersPanel(AdminDashboard $dashboard): array
     {
         if (in_array('topUsers', $dashboard->unavailable, true)) {
             return $this->unavailablePanel('admin.dashboard.panel_top_users');
         }
         if ($dashboard->topUsers === []) {
-            return Panel::titled(Lang::t('admin.dashboard.panel_top_users'), [Lang::t('admin.dashboard.empty_top_users')]);
+            return $this->panel('admin.dashboard.panel_top_users', [Lang::t('admin.dashboard.empty_top_users')]);
         }
 
         $lines = [];
@@ -203,16 +321,17 @@ final class AdminDashboardScreen implements Breadcrumbed, Themed
             $lines[] = $user->label() . ' — ' . Lang::t($user->playCount === 1 ? 'admin.dashboard.plays_one' : 'admin.dashboard.plays_many', ['count' => $user->playCount]);
         }
 
-        return Panel::titled(Lang::t('admin.dashboard.panel_top_users'), $lines);
+        return $this->panel('admin.dashboard.panel_top_users', $lines, max(0, count($dashboard->topUsers) - self::PANEL_ROWS));
     }
 
-    private function topMediaPanel(AdminDashboard $dashboard): string
+    /** @return array{title: string, rows: list<string>, extra: int} */
+    private function topMediaPanel(AdminDashboard $dashboard): array
     {
         if (in_array('topMedia', $dashboard->unavailable, true)) {
             return $this->unavailablePanel('admin.dashboard.panel_top_media');
         }
         if ($dashboard->topMedia === []) {
-            return Panel::titled(Lang::t('admin.dashboard.panel_top_media'), [Lang::t('admin.dashboard.empty_top_media')]);
+            return $this->panel('admin.dashboard.panel_top_media', [Lang::t('admin.dashboard.empty_top_media')]);
         }
 
         $lines = [];
@@ -220,16 +339,17 @@ final class AdminDashboardScreen implements Breadcrumbed, Themed
             $lines[] = $item->label() . ' — ' . Lang::t($item->playCount === 1 ? 'admin.dashboard.plays_one' : 'admin.dashboard.plays_many', ['count' => $item->playCount]);
         }
 
-        return Panel::titled(Lang::t('admin.dashboard.panel_top_media'), $lines);
+        return $this->panel('admin.dashboard.panel_top_media', $lines, max(0, count($dashboard->topMedia) - self::PANEL_ROWS));
     }
 
-    private function activityPanel(AdminDashboard $dashboard): string
+    /** @return array{title: string, rows: list<string>, extra: int} */
+    private function activityPanel(AdminDashboard $dashboard): array
     {
         if (in_array('activity', $dashboard->unavailable, true)) {
             return $this->unavailablePanel('admin.dashboard.panel_recent_activity');
         }
         if ($dashboard->activity === []) {
-            return Panel::titled(Lang::t('admin.dashboard.panel_recent_activity'), [Lang::t('admin.dashboard.empty_recent_activity')]);
+            return $this->panel('admin.dashboard.panel_recent_activity', [Lang::t('admin.dashboard.empty_recent_activity')]);
         }
 
         $lines = [];
@@ -237,7 +357,7 @@ final class AdminDashboardScreen implements Breadcrumbed, Themed
             $lines[] = $entry->occurredAt . '  ' . $entry->actorLabel() . '  ' . $entry->eventType;
         }
 
-        return Panel::titled(Lang::t('admin.dashboard.panel_recent_activity'), $lines);
+        return $this->panel('admin.dashboard.panel_recent_activity', $lines, max(0, count($dashboard->activity) - self::PANEL_ROWS));
     }
 
     // ---- immutable copies (clone-mutate) -------------------------------

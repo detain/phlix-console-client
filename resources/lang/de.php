@@ -335,6 +335,7 @@ return [
     'admin.dashboard.empty_top_media' => 'Noch keine Wiedergabehistorie.',
     'admin.dashboard.panel_recent_activity' => 'Letzte Aktivitäten',
     'admin.dashboard.empty_recent_activity' => 'Keine aktuellen Aktivitäten.',
+    'admin.dashboard.more_rows' => '+{count} weitere',
     'admin.dlna.title' => 'Administration · DLNA',
     'admin.dlna.load_failed' => 'Der Status des DLNA-Servers konnte nicht geladen werden.',
     'admin.dlna.loading' => 'DLNA-Serverstatus wird geladen…',

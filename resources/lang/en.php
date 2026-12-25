@@ -339,6 +339,7 @@ return [
     'admin.dashboard.empty_top_media' => 'No play history yet.',
     'admin.dashboard.panel_recent_activity' => 'Recent Activity',
     'admin.dashboard.empty_recent_activity' => 'No recent activity.',
+    'admin.dashboard.more_rows' => '+{count} more',
     'admin.dlna.title' => 'Admin · DLNA',
     'admin.dlna.load_failed' => 'Could not load the DLNA server status.',
     'admin.dlna.loading' => 'Loading DLNA server status…',

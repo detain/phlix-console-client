@@ -335,6 +335,7 @@ return [
     'admin.dashboard.empty_top_media' => '再生履歴がまだありません。',
     'admin.dashboard.panel_recent_activity' => '最近のアクティビティ',
     'admin.dashboard.empty_recent_activity' => '最近のアクティビティはありません。',
+    'admin.dashboard.more_rows' => '他{count}件',
     'admin.dlna.title' => '管理者 · DLNA',
     'admin.dlna.load_failed' => 'DLNAサーバーの状態を読み込めませんでした。',
     'admin.dlna.loading' => 'DLNAサーバーの状態を読み込み中…',

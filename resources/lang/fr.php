@@ -335,6 +335,7 @@ return [
     'admin.dashboard.empty_top_media' => 'Aucun historique de lecture.',
     'admin.dashboard.panel_recent_activity' => 'Activité récente',
     'admin.dashboard.empty_recent_activity' => 'Aucune activité récente.',
+    'admin.dashboard.more_rows' => '+{count} autres',
     'admin.dlna.title' => 'Administration · DLNA',
     'admin.dlna.load_failed' => 'Impossible de charger l’état du serveur DLNA.',
     'admin.dlna.loading' => 'Chargement de l’état du serveur DLNA…',

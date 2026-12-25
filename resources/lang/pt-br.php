@@ -340,6 +340,7 @@ return [
     'admin.dashboard.empty_top_media' => 'Nenhum histórico de reprodução ainda.',
     'admin.dashboard.panel_recent_activity' => 'Atividade recente',
     'admin.dashboard.empty_recent_activity' => 'Nenhuma atividade recente.',
+    'admin.dashboard.more_rows' => '+{count} mais',
     'admin.dlna.title' => 'Administração · DLNA',
     'admin.dlna.load_failed' => 'Não foi possível carregar o status do servidor DLNA.',
     'admin.dlna.loading' => 'Carregando o status do servidor DLNA…',

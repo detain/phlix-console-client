@@ -177,6 +177,94 @@ final class AdminDashboardScreenTest extends TestCase
         self::assertStringContainsString('0 B', $view);
     }
 
+    /** @param list<string> $names @return list<array<string, mixed>> */
+    private function sessions(array $names): array
+    {
+        $out = [];
+        foreach ($names as $i => $name) {
+            $out[] = ['stream_id' => 'st-' . $i, 'username' => $name, 'media_title' => 'Film-' . $name, 'progress_percent' => 50.0];
+        }
+
+        return $out;
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function bigDashboardTransport(int $n): FakeTransport
+    {
+        $names = [];
+        for ($i = 1; $i <= $n; $i++) {
+            $names[] = 'u' . $i;
+        }
+        $users = [];
+        $media = [];
+        $activity = [];
+        foreach ($names as $i => $name) {
+            $users[] = ['user_id' => 'u-' . $i, 'username' => $name, 'play_count' => $i + 1];
+            $media[] = ['media_item_id' => 'm-' . $i, 'title' => 'T' . $name, 'play_count' => $i + 1];
+            $activity[] = ['id' => 'a-' . $i, 'event_type' => 'login', 'username' => $name, 'occurred_at' => '2026-06-26 12:0' . $i . ':00'];
+        }
+
+        return (new FakeTransport())
+            ->json(200, $this->envelope($this->sessions($names)))
+            ->json(200, $this->envelope($users))
+            ->json(200, $this->envelope($media))
+            ->json(200, $this->envelope([
+                'movie_bytes' => 1073741824, 'series_bytes' => 0, 'music_bytes' => 1024,
+                'photo_bytes' => 512, 'transcode_cache_bytes' => 1048576,
+            ]))
+            ->json(200, $this->envelope($activity));
+    }
+
+    public function testAt24RowsEveryPanelFitsWithHiddenRowsDisclosed(): void
+    {
+        // [phlix-console-admin-025] at the default 24-row terminal the five
+        // stacked panels cannot all show their rows — the shared budget derived
+        // from Chrome must still surface every panel title and disclose every
+        // held-back row with a '+N more' marker instead of hiding it below the
+        // fold. PANEL_ROWS math alone (5 panels × up to 6 lines + gaps) needs
+        // 35 body lines; the body at 24 rows is Chrome::bodyHeight(24) = 16.
+        $screen = new AdminDashboardScreen(new AdminDashboardClient(new ApiClient('https://srv', $this->bigDashboardTransport(8))), cols: 120, rows: 24);
+        $msg = $this->runCmd($screen->init());
+        self::assertInstanceOf(AdminDashboardLoadedMsg::class, $msg);
+        $view = $screen->update($msg)[0]->view();
+
+        // Every panel keeps its title inside the frame — nothing is clipped
+        // below the fold (sugar-panels right/bottom-clips overflow, so a
+        // missing title would prove the body was too tall).
+        foreach (['Now Playing', 'Storage', 'Top Users', 'Top Media', 'Recent Activity'] as $title) {
+            self::assertStringContainsString($title, $view, "panel '$title' hidden below the fold");
+        }
+
+        // The rows that do not fit are explicitly counted, not silently gone.
+        self::assertMatchesRegularExpression('/\+\d+ more/', $view);
+        // The 8th session (deep in the list) is not shown at 24 rows.
+        self::assertStringNotContainsString('Film-u8', $view);
+    }
+
+    public function testAt24RowsTheBodyLineCountMatchesTheChromeBudget(): void
+    {
+        // The fitted body must occupy at most the lines Chrome::frame() shows:
+        // Chrome::bodyHeight($rows). Counting the rendered frame's lines proves
+        // the budget rides Chrome, not PANEL_ROWS arithmetic.
+        $screen = new AdminDashboardScreen(new AdminDashboardClient(new ApiClient('https://srv', $this->bigDashboardTransport(8))), cols: 120, rows: 24);
+        $msg = $this->runCmd($screen->init());
+        $view = $screen->update($msg)[0]->view();
+
+        self::assertCount(24, explode("\n", $view), 'the frame renders exactly its rows — the body never pushes content past the fold');
+    }
+
+    public function testTallTerminalShowsEveryRowAndOnlyDisclosesTheCap(): void
+    {
+        // At 60 rows the budget covers every visible row; the '+N more' marker
+        // then discloses only the rows PANEL_ROWS itself holds back.
+        $screen = new AdminDashboardScreen(new AdminDashboardClient(new ApiClient('https://srv', $this->bigDashboardTransport(8))), cols: 120, rows: 60);
+        $msg = $this->runCmd($screen->init());
+        $view = $screen->update($msg)[0]->view();
+
+        self::assertStringContainsString('Film-u8', $view, 'a tall terminal shows every now-playing session');
+        self::assertStringContainsString('+3 more', $view, 'the 8-user leaderboard discloses the 3 rows past PANEL_ROWS');
+    }
+
     public function testFailedFetchShowsTheErrorAndARetryHint(): void
     {
         // [phlix-console-admin-044] single-leg failures no longer sink the
