@@ -16,6 +16,8 @@ use Phlix\Console\Api\Dto\AuthUser;
 use Phlix\Console\Config\LoadFailure;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Config\TokenStore;
+use React\EventLoop\Loop;
+use React\EventLoop\LoopInterface;
 use React\Promise\PromiseInterface;
 
 use function React\Promise\resolve;
@@ -23,7 +25,9 @@ use function React\Promise\resolve;
 /**
  * Owns authentication state over the {@see ApiClient} and {@see TokenStore}:
  * boot restore, login, and logout. Persists tokens whenever the client issues
- * or refreshes them.
+ * or refreshes them — deferred off the auth settle path: rotations landing
+ * before the loop next idles coalesce into ONE flush (pending bundle + dirty
+ * flag + a single queued futureTick) [review console-api-023].
  *
  * Per-server isolation [review console__secaudit #1 / CU-004]: when bound to a
  * roster server (constructor id, re-pointed via {@see setCurrentServer()}),
@@ -34,17 +38,35 @@ use function React\Promise\resolve;
  */
 final class AuthStore
 {
+    /**
+     * A token change that has not reached the disk yet, keyed by its persist
+     * target so rotations for one server never ride into another's entry
+     * [review console__secaudit #1 / CU-004]. Non-empty IS the dirty flag: a
+     * burst of rotations overwrites the same key, so the flush at loop idle
+     * writes each target exactly once [review console-api-023].
+     *
+     * @var array<string, array{serverId: ?string, bundle: TokenBundle}>
+     */
+    private array $dirtyBundles = [];
+
+    private bool $flushQueued = false;
+
+    private bool $shutdownFlushArmed = false;
+
     private ?AuthUser $user = null;
     private ?string $serverId;
 
     /**
      * @param ?string $serverId roster id of the server this client is bound
      *                          to, or null for the unbound (legacy-slot) path
+     * @param LoopInterface|null $loop scheduler for the deferred persist
+     *                                 (tests); null = global loop
      */
     public function __construct(
         private readonly ApiClient $api,
         private readonly TokenStore $tokens,
         ?string $serverId = null,
+        private readonly ?LoopInterface $loop = null,
     ) {
         $this->serverId = $serverId;
 
@@ -53,11 +75,73 @@ final class AuthStore
         // server's bundle with another's [review console__secaudit #1 / CU-004].
         // Best-effort: a disk hiccup must not break an otherwise-good session.
         $this->api->onTokenChanged(function (TokenBundle $bundle): void {
+            $this->deferPersist($bundle);
+        });
+    }
+
+    /**
+     * Record a token change and schedule the write for the next loop idle
+     * instead of running it on the auth settle path [review console-api-023].
+     *
+     * The settle path is the promise continuation of a login or a transparent
+     * refresh: everything downstream of it — the boot ladder, the screens
+     * re-rendering off the resolved session — waits on this call. A synchronous
+     * lock-serialized read-merge-write (flock + temp + rename, the whole
+     * {@see TokenStore} write protocol) sat inside that window, so a slow or
+     * contended config directory stalled a session that was already
+     * authenticated in memory. Coalescing turns a refresh burst into one write
+     * and moves the cost off the path the UI is waiting on.
+     */
+    private function deferPersist(TokenBundle $bundle): void
+    {
+        // Durability belt: a pending write must survive a process that exits
+        // before the loop idles again. Deferring may never turn "persisted"
+        // into "lost", or the login that just succeeded silently vanishes at
+        // next boot — the exact failure console-api-043 guards the log for.
+        $this->armShutdownFlush();
+
+        $serverId = $this->serverId;
+        $this->dirtyBundles[self::persistKey($serverId)] = ['serverId' => $serverId, 'bundle' => $bundle];
+
+        if ($this->flushQueued) {
+            // Already scheduled: the queued flush reads the CURRENT value of
+            // this key when it runs, so this rotation is coalesced into it.
+            return;
+        }
+
+        $this->flushQueued = true;
+        ($this->loop ?? Loop::get())->futureTick(function (): void {
+            $this->flushPending();
+        });
+    }
+
+    /**
+     * Write every pending token change now and clear the dirty map. Runs from
+     * the scheduled futureTick, from the shutdown belt, or from a caller that
+     * cannot wait for the loop (a test, a headless script).
+     *
+     * No-op when nothing is pending, so calling it twice costs nothing.
+     */
+    public function flushPending(): void
+    {
+        $this->flushQueued = false;
+
+        if ($this->dirtyBundles === []) {
+            return;
+        }
+
+        // Take the snapshot first: a persist that throws must not leave the
+        // bundle queued to be written again under a stale key, and a rotation
+        // landing mid-flush belongs to the NEXT flush, not this one.
+        $targets = $this->dirtyBundles;
+        $this->dirtyBundles = [];
+
+        foreach ($targets as $target) {
             try {
-                if ($this->serverId === null) {
-                    $this->tokens->save($bundle);
+                if ($target['serverId'] === null) {
+                    $this->tokens->save($target['bundle']);
                 } else {
-                    $this->tokens->setForServer($this->serverId, $bundle);
+                    $this->tokens->setForServer($target['serverId'], $target['bundle']);
                 }
             } catch (\Throwable $error) {
                 // Best-effort: the in-memory token still works for this session —
@@ -68,6 +152,40 @@ final class AuthStore
                 // [review console-api-043].
                 error_log('AuthStore::onTokenChanged persist failed: ' . $error->getMessage(), 0);
             }
+        }
+    }
+
+    /**
+     * The persist target a token change belongs to. Both arms are prefixed so
+     * the unbound legacy slot can never collide with a roster id that happens
+     * to spell its key.
+     */
+    private static function persistKey(?string $serverId): string
+    {
+        return $serverId === null ? 'l:' : 's:' . $serverId;
+    }
+
+    /**
+     * Retire a pending write for one target. Every synchronous removal path
+     * (logout, a rejected bundle, a detached server, the migration stamp that
+     * retires the legacy slot) must cancel a rotation still queued for the
+     * same slot — otherwise the deferred flush resurrects a credential the
+     * removal just proved dead [review console__secaudit #1 / CU-004].
+     */
+    private function discardPending(?string $serverId): void
+    {
+        unset($this->dirtyBundles[self::persistKey($serverId)]);
+    }
+
+    private function armShutdownFlush(): void
+    {
+        if ($this->shutdownFlushArmed) {
+            return;
+        }
+
+        $this->shutdownFlushArmed = true;
+        register_shutdown_function(function (): void {
+            $this->flushPending();
         });
     }
 
@@ -172,6 +290,16 @@ final class AuthStore
                     try {
                         $this->tokens->setForServer($stampServer, $current);
                         $this->tokens->clearLegacy();
+                        // The slot just retired: a rotation still queued for it
+                        // (this very bundle, saved by the persist hook mid-call)
+                        // must not rewrite the legacy key the stamp just cleared
+                        // [review console-api-023].
+                        $this->discardPending(null);
+                        // And the stamp already wrote the server's current
+                        // bundle, so the deferred write queued for the same key
+                        // is the same bytes — drop it rather than pay for a
+                        // second lock-serialized publish.
+                        $this->discardPending($stampServer);
                     } catch (\Throwable $error) {
                         // best-effort stamp — the live session is valid either
                         // way, but the failure is logged, never silent
@@ -187,8 +315,10 @@ final class AuthStore
                     $this->api->clearToken();
                     if ($serverId !== null && !$fromLegacy) {
                         $this->tokens->removeForServer($serverId);
+                        $this->discardPending($serverId);
                     } else {
                         $this->tokens->clearLegacy();
+                        $this->discardPending(null);
                     }
                 }
 
@@ -227,11 +357,13 @@ final class AuthStore
             // it ends lives in the legacy slot — retire that slot, not the
             // keyed entries a bound session would have owned.
             $this->tokens->clearLegacy();
+            $this->discardPending(null);
 
             return;
         }
 
         $this->tokens->removeForServer($serverId);
+        $this->discardPending($serverId);
     }
 
     /**
@@ -246,6 +378,7 @@ final class AuthStore
     {
         $bundle = $this->tokens->getForServer($serverId);
         $this->tokens->removeForServer($serverId);
+        $this->discardPending($serverId);
 
         if ($this->serverId === $serverId) {
             $this->api->clearToken();

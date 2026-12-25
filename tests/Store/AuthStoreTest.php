@@ -12,6 +12,8 @@ use Phlix\Console\Store\AuthStore;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
 use React\EventLoop\Loop;
+use React\EventLoop\LoopInterface;
+use React\EventLoop\TimerInterface;
 use React\Promise\PromiseInterface;
 
 final class AuthStoreTest extends TestCase
@@ -35,10 +37,10 @@ final class AuthStoreTest extends TestCase
         parent::tearDown();
     }
 
-    private function authResponse(): array
+    private function authResponse(string $accessToken = 'access-1'): array
     {
         return [
-            'access_token' => 'access-1',
+            'access_token' => $accessToken,
             'refresh_token' => 'refresh-1',
             'token_type' => 'Bearer',
             'expires_in' => 3600,
@@ -57,7 +59,10 @@ final class AuthStoreTest extends TestCase
         self::assertInstanceOf(AuthUser::class, $user);
         self::assertTrue($store->isLoggedIn());
         self::assertSame('joe', $store->currentUser()?->username);
-        // onTokenChanged persisted the bundle.
+        // The write is deferred off the settle path [review console-api-023]:
+        // the login resolves with the bundle pending, and the flush lands it.
+        self::assertFalse(file_exists($this->tokenPath), 'login must not block on the disk write');
+        $store->flushPending();
         self::assertSame('access-1', $tokens->load()?->accessToken);
     }
 
@@ -256,6 +261,10 @@ final class AuthStoreTest extends TestCase
         ini_set('error_log', $logFile);
         try {
             $user = $this->await($store->login('joe', 'pw'));
+            // The persist — and its failure — now runs at flush time, not on
+            // the settle path [review console-api-023]; the trace law
+            // [console-api-043] is unchanged, only its moment moved.
+            $store->flushPending();
         } finally {
             ini_set('error_log', $previous === false ? '' : (string) $previous);
         }
@@ -289,6 +298,7 @@ final class AuthStoreTest extends TestCase
         $store = new AuthStore($api, $tokens);
 
         $this->await($store->login('joe', 'pw'));
+        $store->flushPending();
         self::assertSame('access-1', $tokens->load()?->accessToken, 'an unbound persist writes the legacy slot');
 
         $store->logout();
@@ -321,6 +331,63 @@ final class AuthStoreTest extends TestCase
         self::assertNull($api->token(), 'removing the bound server entry drops the in-memory bearer');
     }
 
+    // ---- deferred, coalesced persistence [review console-api-023] ----
+
+    public function testTokenRotationsCoalesceIntoOneFlushAtLoopIdle(): void
+    {
+        // The law this cure exists for: the auth settle path carries no disk
+        // write, and a burst of rotations before the loop next idles costs
+        // ONE flush — the newest bundle, on disk, at 0600. The recording loop
+        // makes the coalescing observable: it counts flush jobs armed, and the
+        // test decides when "loop idle" happens.
+        $tokens = new TokenStore($this->tokenPath);
+        $loop = new TickRecordingLoop();
+        $api = new ApiClient('https://srv', (new FakeTransport())
+            ->json(200, $this->authResponse('access-1'))
+            ->json(200, $this->authResponse('access-2'))
+            ->json(200, $this->authResponse('access-3')));
+        $store = new AuthStore($api, $tokens, null, $loop);
+
+        $this->await($store->login('joe', 'pw'));
+        $this->await($store->login('joe', 'pw'));
+        $this->await($store->login('joe', 'pw'));
+
+        self::assertCount(1, $loop->ticks, 'three rotations arm one futureTick, not three writes');
+        self::assertFalse(file_exists($this->tokenPath), 'nothing reaches the disk while the loop has not idled');
+
+        $loop->drainTicks();
+
+        self::assertSame('access-3', $tokens->load()?->accessToken, 'the single flush writes the NEWEST bundle');
+        self::assertCount(0, $loop->ticks, 'the flush consumed its scheduling — no second write is armed');
+        clearstatcache();
+        self::assertSame(
+            0o600,
+            fileperms($this->tokenPath) & 0o777,
+            'the deferred write keeps the vault mode law [review console__shell #002]',
+        );
+    }
+
+    public function testLogoutDiscardsAPendingRotationSoTheFlushNeverResurrectsIt(): void
+    {
+        // Deferral must not smuggle a credential past the removal that ended
+        // its session: logout retires the queued write along with the disk
+        // entry, so the idle flush that follows writes nothing
+        // [review console__secaudit #1 / CU-004].
+        $tokens = new TokenStore($this->tokenPath);
+        $loop = new TickRecordingLoop();
+        $api = new ApiClient('https://srv', (new FakeTransport())->json(200, $this->authResponse()));
+        $store = new AuthStore($api, $tokens, null, $loop);
+
+        $this->await($store->login('joe', 'pw'));
+        self::assertCount(1, $loop->ticks, 'the rotation is pending, not yet written');
+
+        $store->logout();
+        $loop->drainTicks();
+
+        self::assertFalse(file_exists($this->tokenPath), 'the discarded rotation never reaches the disk');
+        self::assertFalse($tokens->exists());
+    }
+
     private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
     {
         $state = ['done' => false, 'value' => null, 'error' => null];
@@ -348,5 +415,96 @@ final class AuthStoreTest extends TestCase
         }
 
         return $state['value'];
+    }
+}
+
+/**
+ * A LoopInterface double that records futureTick() registrations instead of
+ * running a loop. The coalescing proof needs to see HOW MANY flush jobs a
+ * rotation burst armed and to fire them at the moment the test calls idle —
+ * neither of which a real pump can show without reintroducing timing races.
+ *
+ * Sibling of {@see \Phlix\Console\Tests\Api\FakeClockLoop}: same unit boundary
+ * (everything outside the surface under test throws), narrowed to the tick
+ * queue, which is all AuthStore schedules on.
+ */
+final class TickRecordingLoop implements LoopInterface
+{
+    /** @var list<callable> Ticks recorded and not yet drained. */
+    public array $ticks = [];
+
+    public function futureTick($listener)
+    {
+        $this->ticks[] = $listener;
+    }
+
+    /**
+     * Fire every recorded tick exactly as loop idle would: a tick armed by a
+     * fired tick runs in the same drain.
+     */
+    public function drainTicks(): void
+    {
+        while ($this->ticks !== []) {
+            $queue = $this->ticks;
+            $this->ticks = [];
+            foreach ($queue as $listener) {
+                $listener();
+            }
+        }
+    }
+
+    public function addTimer($interval, $callback): TimerInterface
+    {
+        throw new \LogicException('TickRecordingLoop: timers are outside this pump.');
+    }
+
+    public function addPeriodicTimer($interval, $callback): TimerInterface
+    {
+        throw new \LogicException('TickRecordingLoop: periodic timers are outside this pump.');
+    }
+
+    public function cancelTimer(TimerInterface $timer): void
+    {
+        throw new \LogicException('TickRecordingLoop: timer cancellation is outside this pump.');
+    }
+
+    public function addReadStream($stream, $listener)
+    {
+        throw new \LogicException('TickRecordingLoop: stream scheduling is outside this pump.');
+    }
+
+    public function addWriteStream($stream, $listener)
+    {
+        throw new \LogicException('TickRecordingLoop: stream scheduling is outside this pump.');
+    }
+
+    public function removeReadStream($stream)
+    {
+        throw new \LogicException('TickRecordingLoop: stream scheduling is outside this pump.');
+    }
+
+    public function removeWriteStream($stream)
+    {
+        throw new \LogicException('TickRecordingLoop: stream scheduling is outside this pump.');
+    }
+
+    public function addSignal($signal, $listener)
+    {
+        throw new \LogicException('TickRecordingLoop: signal handling is outside this pump.');
+    }
+
+    public function removeSignal($signal, $listener)
+    {
+        throw new \LogicException('TickRecordingLoop: signal handling is outside this pump.');
+    }
+
+    public function run()
+    {
+        throw new \LogicException('TickRecordingLoop: the test drives ticks explicitly; run() must not be reached.');
+    }
+
+    public function stop()
+    {
+        throw new \LogicException('TickRecordingLoop: the test drives ticks explicitly; stop() must not be reached.');
     }
 }
