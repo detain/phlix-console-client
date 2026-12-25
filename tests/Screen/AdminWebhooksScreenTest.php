@@ -15,8 +15,6 @@ use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Screen\AdminWebhooksScreen;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
 use ReflectionMethod;
 use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Core\BatchMsg;
@@ -24,6 +22,7 @@ use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Toast\ToastType;
+use Phlix\Console\Tests\Support\AwaitPromise;
 
 /**
  * S-admin-22b pins for AdminWebhooksScreen after the DTO swap: rows cross the
@@ -36,6 +35,8 @@ use SugarCraft\Toast\ToastType;
  */
 final class AdminWebhooksScreenTest extends TestCase
 {
+    use AwaitPromise;
+
     /** The controller's verbatim envelope after the central success/data strip. */
     private function envelope(array $subscriptions, int $total): array
     {
@@ -96,29 +97,14 @@ final class AdminWebhooksScreenTest extends TestCase
         }
         if ($result instanceof AsyncCmd) {
             $msg = $this->await($result->promise);
+            if ($msg instanceof \Throwable) {
+                throw $msg;
+            }
 
             return $msg instanceof Msg ? $msg : null;
         }
 
         return $result instanceof Msg ? $result : null;
-    }
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null];
-        $promise->then(function ($value) use (&$state): void {
-            $state['value'] = $value;
-            $state['done'] = true;
-            Loop::stop();
-        });
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        return $state['value'];
     }
 
     public function testInitFetchesTheSubscriptionListAndParsesEachRow(): void

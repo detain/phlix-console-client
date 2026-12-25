@@ -21,8 +21,6 @@ use Phlix\Console\Screen\AdminBackupScreen;
 use Phlix\Console\Tests\Api\FakeTransport;
 use Phlix\Console\Ui\Theme;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
 use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Core\BatchMsg;
 use SugarCraft\Core\KeyType;
@@ -32,9 +30,12 @@ use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Core\Util\Ansi;
 use SugarCraft\Toast\ToastType;
+use Phlix\Console\Tests\Support\AwaitPromise;
 
 final class AdminBackupScreenTest extends TestCase
 {
+    use AwaitPromise;
+
     /** The enveloped `GET .../list` shape — list under `data`. */
     private function backupsEnvelope(): array
     {
@@ -1047,6 +1048,9 @@ final class AdminBackupScreenTest extends TestCase
         }
         if ($result instanceof AsyncCmd) {
             $msg = $this->await($result->promise);
+            if ($msg instanceof \Throwable) {
+                throw $msg;
+            }
 
             return $msg instanceof Msg ? $msg : null;
         }
@@ -1078,29 +1082,14 @@ final class AdminBackupScreenTest extends TestCase
         }
         if ($result instanceof AsyncCmd) {
             $msg = $this->await($result->promise);
+            if ($msg instanceof \Throwable) {
+                throw $msg;
+            }
 
             return $msg instanceof Msg ? [$msg] : [];
         }
 
         return $result instanceof Msg ? [$result] : [];
-    }
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null];
-        $promise->then(function ($value) use (&$state): void {
-            $state['value'] = $value;
-            $state['done'] = true;
-            Loop::stop();
-        });
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        return $state['value'];
     }
 
     // ---- [review phlix-console-admin-013] action-busy vs fetch-busy ----

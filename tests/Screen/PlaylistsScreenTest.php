@@ -18,9 +18,7 @@ use Phlix\Console\Msg\PlaylistsLoadedMsg;
 use Phlix\Console\Screen\PlaylistsScreen;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
 use React\EventLoop\StreamSelectLoop;
-use React\Promise\PromiseInterface;
 use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Model;
@@ -29,6 +27,7 @@ use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Program;
 use SugarCraft\Core\ProgramOptions;
 use SugarCraft\Core\Util\Ansi;
+use Phlix\Console\Tests\Support\AwaitPromise;
 
 /**
  * End-to-end delete-confirmation coverage for PlaylistsScreen.
@@ -45,6 +44,8 @@ use SugarCraft\Core\Util\Ansi;
  */
 final class PlaylistsScreenTest extends TestCase
 {
+    use AwaitPromise;
+
     public function testDeletingThroughTheProgramLeavesTheRemainingPlaylistsOnScreen(): void
     {
         $transport = (new FakeTransport())
@@ -162,6 +163,9 @@ final class PlaylistsScreenTest extends TestCase
         $command = $cmd();
         $this->assertInstanceOf(AsyncCmd::class, $command, 'a legal dispatchable command message is the only acceptable return (S-admin-01 class)');
         $msg = $this->await($command->promise);
+        if ($msg instanceof \Throwable) {
+            throw $msg;
+        }
         $this->assertInstanceOf(PlaylistsLoadedMsg::class, $msg, 'the word resolves to the reload, not an empty list');
 
         [$final] = $inFlight->update($msg);
@@ -197,6 +201,9 @@ final class PlaylistsScreenTest extends TestCase
         $command = $cmd();
         $this->assertInstanceOf(AsyncCmd::class, $command);
         $msg = $this->await($command->promise);
+        if ($msg instanceof \Throwable) {
+            throw $msg;
+        }
         $this->assertInstanceOf(PlaylistsFailedMsg::class, $msg);
 
         [$failed] = $inFlight->update($msg);
@@ -294,41 +301,5 @@ final class PlaylistsScreenTest extends TestCase
         [$screen] = $screen->update(new PlaylistsLoadedMsg($items));
 
         return $screen;
-    }
-
-    private function await(PromiseInterface $promise, float $timeout = 5.0): mixed
-    {
-        $state = ['done' => false, 'value' => null];
-        $timer = null;
-        $settle = static function () use (&$timer): void {
-            if ($timer !== null) {
-                Loop::cancelTimer($timer);
-                $timer = null;
-            }
-            Loop::stop();
-        };
-        $promise->then(
-            static function ($v) use (&$state, $settle): void {
-                $state['value'] = $v;
-                $state['done'] = true;
-                $settle();
-            },
-            static function (\Throwable $e) use (&$state, $settle): void {
-                $state['done'] = true;
-                $settle();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            if ($timer !== null) {
-                Loop::cancelTimer($timer);
-            }
-        }
-
-        $this->assertTrue($state['done'], 'the promise settled within the timeout');
-
-        return $state['value'];
     }
 }

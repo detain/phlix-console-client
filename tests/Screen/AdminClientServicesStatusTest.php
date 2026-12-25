@@ -10,8 +10,8 @@ use Phlix\Console\Api\AuthError;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
 use React\Promise\PromiseInterface;
+use Phlix\Console\Tests\Support\AwaitPromise;
 
 /**
  * Wire-contract specs for the admin services STATUS rails (finding
@@ -28,6 +28,8 @@ use React\Promise\PromiseInterface;
  */
 final class AdminClientServicesStatusTest extends TestCase
 {
+    use AwaitPromise;
+
     private const BASE = 'https://srv.example';
 
     public function testTraktStatusReadsTheStatusRouteWithGet(): void
@@ -139,43 +141,16 @@ final class AdminClientServicesStatusTest extends TestCase
         return new AdminClient($api);
     }
 
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($value) use (&$state): void {
-                $state['value'] = $value;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($error) use (&$state): void {
-                $state['error'] = $error;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
-    }
-
     private function awaitError(PromiseInterface $promise): \Throwable
     {
-        try {
-            $this->await($promise);
-        } catch (\Throwable $e) {
-            return $e;
-        }
+        $settled = $this->await($promise);
 
-        self::fail('expected the promise to reject');
+        self::assertInstanceOf(
+            \Throwable::class,
+            $settled,
+            'expected the promise to reject, not to settle with ' . var_export($settled, true),
+        );
+
+        return $settled;
     }
 }

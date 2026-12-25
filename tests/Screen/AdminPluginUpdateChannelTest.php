@@ -16,12 +16,11 @@ use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Screen\AdminPluginUpdateScreen;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
 use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
+use Phlix\Console\Tests\Support\AwaitPromise;
 
 /**
  * [review console__a11y, CU-008] The advertised `c  set channel` on the admin
@@ -34,6 +33,8 @@ use SugarCraft\Core\Msg\KeyMsg;
  */
 final class AdminPluginUpdateChannelTest extends TestCase
 {
+    use AwaitPromise;
+
     private const CHANNEL_URL = '/api/v1/admin/plugins/catalog/channel';
 
     public function testCKeyArmsThePickerWithoutDispatchingAnything(): void
@@ -155,36 +156,14 @@ final class AdminPluginUpdateChannelTest extends TestCase
 
         $result = $cmd();
         if ($result instanceof AsyncCmd) {
-            return $this->await($result->promise);
+            $msg = $this->await($result->promise);
+            if ($msg instanceof \Throwable) {
+                throw $msg;
+            }
+
+            return $msg;
         }
 
         return $result instanceof Msg ? $result : null;
-    }
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($v) use (&$state): void {
-                $state['value'] = $v;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($e) use (&$state): void {
-                $state['error'] = $e;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
     }
 }

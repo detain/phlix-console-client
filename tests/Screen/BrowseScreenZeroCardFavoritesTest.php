@@ -16,14 +16,13 @@ use Phlix\Console\Store\LibrariesStore;
 use Phlix\Console\Store\MediaStore;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
 use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Core\BatchMsg;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Image\Mosaic;
+use Phlix\Console\Tests\Support\AwaitPromise;
 
 /**
  * w13L8-R4 [review console chain ed4423b, MAJOR-1]: the zero-card favorites
@@ -76,6 +75,8 @@ use SugarCraft\Image\Mosaic;
  */
 final class BrowseScreenZeroCardFavoritesTest extends TestCase
 {
+    use AwaitPromise;
+
     /**
      * The probe keys of the reviewer's conviction: the hint token that
      * publishes the arm, and the keystroke that must then be served
@@ -566,54 +567,14 @@ final class BrowseScreenZeroCardFavoritesTest extends TestCase
     {
         $result = $cmd();
         if ($result instanceof AsyncCmd) {
-            return $this->await($result->promise);
+            $msg = $this->await($result->promise);
+            if ($msg instanceof \Throwable) {
+                throw $msg;
+            }
+
+            return $msg;
         }
 
         return $result instanceof Msg ? $result : null;
-    }
-
-    private function await(PromiseInterface $promise, float $timeout = 5.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $timer = null;
-        // Cancelling the safety timer on settle is essential: otherwise the
-        // loop's stream_select stays blocked on that far-future timer for
-        // the whole timeout after stop() (BrowseScreenTest's lesson).
-        $settle = static function () use (&$timer): void {
-            if ($timer !== null) {
-                Loop::cancelTimer($timer);
-                $timer = null;
-            }
-            Loop::stop();
-        };
-        $promise->then(
-            function ($v) use (&$state, $settle): void {
-                $state['value'] = $v;
-                $state['done'] = true;
-                $settle();
-            },
-            function ($e) use (&$state, $settle): void {
-                $state['error'] = $e;
-                $state['done'] = true;
-                $settle();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            if ($timer !== null) {
-                Loop::cancelTimer($timer);
-            }
-        }
-
-        if (!$state['done']) {
-            throw new \RuntimeException('cmd did not settle in time');
-        }
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
     }
 }

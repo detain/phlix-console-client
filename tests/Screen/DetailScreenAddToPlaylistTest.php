@@ -19,14 +19,13 @@ use Phlix\Console\Store\FavoritesStore;
 use Phlix\Console\Store\MediaStore;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
 use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Core\BatchMsg;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Image\Mosaic;
+use Phlix\Console\Tests\Support\AwaitPromise;
 
 /**
  * The media detail screen's 'a' add-to-playlist picker [S-console-once-14].
@@ -37,6 +36,8 @@ use SugarCraft\Image\Mosaic;
  */
 final class DetailScreenAddToPlaylistTest extends TestCase
 {
+    use AwaitPromise;
+
     private FakeTransport $transport;
 
     public function testAddOpensThePickerAndEnterFiresTheRealMembershipCall(): void
@@ -185,6 +186,9 @@ final class DetailScreenAddToPlaylistTest extends TestCase
 
         if ($result instanceof AsyncCmd) {
             $msg = $this->await($result->promise);
+            if ($msg instanceof \Throwable) {
+                throw $msg;
+            }
 
             return $msg instanceof Msg ? [$msg] : [];
         }
@@ -207,6 +211,9 @@ final class DetailScreenAddToPlaylistTest extends TestCase
         }
         if ($result instanceof AsyncCmd) {
             $msg = $this->await($result->promise);
+            if ($msg instanceof \Throwable) {
+                throw $msg;
+            }
             if ($msg instanceof BatchMsg) {
                 foreach ($msg->cmds as $child) {
                     $innerMsg = $this->runCmd($child);
@@ -222,47 +229,5 @@ final class DetailScreenAddToPlaylistTest extends TestCase
         }
 
         return $result instanceof Msg ? $result : null;
-    }
-
-    private function await(PromiseInterface $promise, float $timeout = 5.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $timer = null;
-        $settle = static function () use (&$timer): void {
-            if ($timer !== null) {
-                Loop::cancelTimer($timer);
-                $timer = null;
-            }
-            Loop::stop();
-        };
-        $promise->then(
-            function ($v) use (&$state, $settle): void {
-                $state['value'] = $v;
-                $state['done'] = true;
-                $settle();
-            },
-            function ($e) use (&$state, $settle): void {
-                $state['error'] = $e;
-                $state['done'] = true;
-                $settle();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            if ($timer !== null) {
-                Loop::cancelTimer($timer);
-            }
-        }
-
-        if (!$state['done']) {
-            throw new \RuntimeException('cmd did not settle in time');
-        }
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
     }
 }

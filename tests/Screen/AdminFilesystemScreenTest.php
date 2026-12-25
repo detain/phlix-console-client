@@ -12,13 +12,12 @@ use Phlix\Console\Msg\AdminFilesystemLoadedMsg;
 use Phlix\Console\Screen\AdminFilesystemScreen;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
 use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Core\BatchMsg;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
+use Phlix\Console\Tests\Support\AwaitPromise;
 
 /**
  * S406 fix-round guard: the roots view's local '/' sentinel must NEVER ride
@@ -29,6 +28,8 @@ use SugarCraft\Core\Msg\KeyMsg;
  */
 final class AdminFilesystemScreenTest extends TestCase
 {
+    use AwaitPromise;
+
     /**
      * Real FsBrowseController wire shapes: the roots view answers with
      * data.path null; a jailed directory echoes its realpath.
@@ -429,28 +430,13 @@ final class AdminFilesystemScreenTest extends TestCase
         }
         if ($result instanceof AsyncCmd) {
             $msg = $this->await($result->promise);
+            if ($msg instanceof \Throwable) {
+                throw $msg;
+            }
 
             return $msg instanceof Msg ? $msg : null;
         }
 
         return $result instanceof Msg ? $result : null;
-    }
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null];
-        $promise->then(function ($value) use (&$state): void {
-            $state['value'] = $value;
-            $state['done'] = true;
-            Loop::stop();
-        });
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        return $state['value'];
     }
 }

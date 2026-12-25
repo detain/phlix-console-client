@@ -17,8 +17,6 @@ use Phlix\Console\Screen\ParentalControlsScreen;
 use Phlix\Console\Tests\Api\FakeTransport;
 use Phlix\Console\Ui\Theme;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
 use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Core\BatchMsg;
 use SugarCraft\Core\KeyType;
@@ -26,9 +24,12 @@ use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Toast\ToastType;
+use Phlix\Console\Tests\Support\AwaitPromise;
 
 final class ParentalControlsScreenTest extends TestCase
 {
+    use AwaitPromise;
+
     private const PROFILE_ID = 'p-4f3a9c21-7777-4bbb-9ddd-console';
     private const PROFILE_NAME = 'Kids';
 
@@ -58,40 +59,14 @@ final class ParentalControlsScreenTest extends TestCase
         }
         if ($result instanceof AsyncCmd) {
             $msg = $this->await($result->promise);
+            if ($msg instanceof \Throwable) {
+                throw $msg;
+            }
 
             return $msg instanceof Msg ? $msg : null;
         }
 
         return $result instanceof Msg ? $result : null;
-    }
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($value) use (&$state): void {
-                $state['value'] = $value;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($error) use (&$state): void {
-                $state['error'] = $error;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
     }
 
     // ---- construction & rendering -----------------------------------------
@@ -872,6 +847,9 @@ final class ParentalControlsScreenTest extends TestCase
         }
         if ($result instanceof AsyncCmd) {
             $msg = $this->await($result->promise);
+            if ($msg instanceof \Throwable) {
+                throw $msg;
+            }
 
             return $msg instanceof Msg ? [$msg] : [];
         }

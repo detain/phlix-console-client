@@ -20,12 +20,11 @@ use Phlix\Console\Screen\AdminPluginUpdateScreen;
 use Phlix\Console\Screen\AdminSettingsScreen;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
 use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
+use Phlix\Console\Tests\Support\AwaitPromise;
 
 /**
  * [review phlix-console-admin-007] A failed load or apply no longer hides the
@@ -38,6 +37,8 @@ use SugarCraft\Core\Msg\KeyMsg;
  */
 final class AdminPluginUpdateScreenTest extends TestCase
 {
+    use AwaitPromise;
+
     /** @return list<array{name:string,current_version:string,latest_version:string}> */
     private static function updateRow(): array
     {
@@ -290,36 +291,14 @@ final class AdminPluginUpdateScreenTest extends TestCase
     {
         $result = $cmd();
         if ($result instanceof AsyncCmd) {
-            return $this->await($result->promise);
+            $msg = $this->await($result->promise);
+            if ($msg instanceof \Throwable) {
+                throw $msg;
+            }
+
+            return $msg;
         }
 
         return $result instanceof Msg ? $result : null;
-    }
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($v) use (&$state): void {
-                $state['value'] = $v;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($e) use (&$state): void {
-                $state['error'] = $e;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
     }
 }

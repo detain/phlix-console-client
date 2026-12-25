@@ -19,7 +19,6 @@ use Phlix\Console\Tests\Support\RunCountingLoopSpy;
 use PHPUnit\Framework\TestCase;
 use React\EventLoop\Loop;
 use React\EventLoop\StreamSelectLoop;
-use React\Promise\PromiseInterface;
 use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Core\BatchMsg;
 use SugarCraft\Core\KeyType;
@@ -28,6 +27,7 @@ use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Util\Width;
 use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Core\Util\Ansi;
+use Phlix\Console\Tests\Support\AwaitPromise;
 
 /**
  * M-CONSOLE-36 contract for InviteLinksScreen: hub work rides the OUTER
@@ -51,6 +51,8 @@ use SugarCraft\Core\Util\Ansi;
  */
 final class InviteLinksScreenTest extends TestCase
 {
+    use AwaitPromise;
+
     /** @return list<array<string, mixed>> invite-link rows (hub InviteLink::toPayload shape) */
     private function linksPayload(): array
     {
@@ -118,6 +120,9 @@ final class InviteLinksScreenTest extends TestCase
         self::assertInstanceOf(AsyncCmd::class, $outcome, 'init must yield an AsyncCmd, not a drained value');
 
         $msg = $this->await($outcome->promise);
+        if ($msg instanceof \Throwable) {
+            throw $msg;
+        }
         self::assertInstanceOf(InviteLinksLoadedMsg::class, $msg);
         self::assertSame($this->linksPayload(), $msg->links);
         self::assertSame('GET', $transport->lastRequest()['method']);
@@ -254,6 +259,9 @@ final class InviteLinksScreenTest extends TestCase
         self::assertInstanceOf(AsyncCmd::class, $outcome);
 
         $msg = $this->await($outcome->promise);
+        if ($msg instanceof \Throwable) {
+            throw $msg;
+        }
         self::assertInstanceOf(InviteLinkCreatedMsg::class, $msg);
         self::assertSame($created, $msg->link, 'the created row crosses the boundary parsed');
 
@@ -281,6 +289,9 @@ final class InviteLinksScreenTest extends TestCase
         $outcome = $cmd();
         self::assertInstanceOf(AsyncCmd::class, $outcome);
         $msg = $this->await($outcome->promise);
+        if ($msg instanceof \Throwable) {
+            throw $msg;
+        }
 
         self::assertInstanceOf(InviteLinksFailedMsg::class, $msg);
         self::assertStringContainsString('2 servers', $msg->reason);
@@ -297,6 +308,9 @@ final class InviteLinksScreenTest extends TestCase
         $outcome = $cmd();
         self::assertInstanceOf(AsyncCmd::class, $outcome);
         $msg = $this->await($outcome->promise);
+        if ($msg instanceof \Throwable) {
+            throw $msg;
+        }
 
         self::assertInstanceOf(InviteLinksFailedMsg::class, $msg);
         self::assertStringContainsString('no servers registered', $msg->reason);
@@ -313,6 +327,9 @@ final class InviteLinksScreenTest extends TestCase
         $outcome = $cmd();
         self::assertInstanceOf(AsyncCmd::class, $outcome);
         $msg = $this->await($outcome->promise);
+        if ($msg instanceof \Throwable) {
+            throw $msg;
+        }
 
         self::assertInstanceOf(InviteLinksFailedMsg::class, $msg);
         // [S-screens-26] the user-facing sentence no longer leaks the
@@ -607,29 +624,14 @@ final class InviteLinksScreenTest extends TestCase
     {
         if ($result instanceof AsyncCmd) {
             $msg = $this->await($result->promise);
+            if ($msg instanceof \Throwable) {
+                throw $msg;
+            }
 
             return $msg instanceof Msg ? $msg : null;
         }
 
         return $result instanceof Msg ? $result : null;
-    }
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null];
-        $promise->then(function ($value) use (&$state): void {
-            $state['value'] = $value;
-            $state['done'] = true;
-            Loop::stop();
-        });
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        return $state['value'];
     }
 
 

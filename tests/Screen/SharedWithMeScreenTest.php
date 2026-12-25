@@ -18,7 +18,6 @@ use Phlix\Console\Tests\Support\RunCountingLoopSpy;
 use PHPUnit\Framework\TestCase;
 use React\EventLoop\Loop;
 use React\EventLoop\StreamSelectLoop;
-use React\Promise\PromiseInterface;
 use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Core\BatchMsg;
 use SugarCraft\Core\KeyType;
@@ -26,6 +25,7 @@ use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Util\Width;
 use SugarCraft\Core\Msg\WindowSizeMsg;
+use Phlix\Console\Tests\Support\AwaitPromise;
 
 /**
  * M-CONSOLE-36 contract for SharedWithMeScreen: hub work rides the OUTER
@@ -44,6 +44,8 @@ use SugarCraft\Core\Msg\WindowSizeMsg;
  */
 final class SharedWithMeScreenTest extends TestCase
 {
+    use AwaitPromise;
+
     /** @return list<array<string, mixed>> federation incoming-offer rows (hub FederationController::getIncomingOffers shape) */
     private function sharesPayload(): array
     {
@@ -89,6 +91,9 @@ final class SharedWithMeScreenTest extends TestCase
         self::assertInstanceOf(AsyncCmd::class, $outcome, 'init must yield an AsyncCmd, not a drained value');
 
         $msg = $this->await($outcome->promise);
+        if ($msg instanceof \Throwable) {
+            throw $msg;
+        }
         self::assertInstanceOf(SharedWithMeLoadedMsg::class, $msg);
         self::assertSame($this->sharesPayload(), $msg->shares);
         self::assertSame('GET', $transport->lastRequest()['method']);
@@ -221,6 +226,9 @@ final class SharedWithMeScreenTest extends TestCase
         self::assertInstanceOf(AsyncCmd::class, $outcome);
 
         $msg = $this->await($outcome->promise);
+        if ($msg instanceof \Throwable) {
+            throw $msg;
+        }
         self::assertInstanceOf(SharedWithMeActionDoneMsg::class, $msg);
         self::assertSame('accepted', $msg->reason);
         self::assertSame('POST', $transport->lastRequest()['method']);
@@ -348,29 +356,14 @@ final class SharedWithMeScreenTest extends TestCase
     {
         if ($result instanceof AsyncCmd) {
             $msg = $this->await($result->promise);
+            if ($msg instanceof \Throwable) {
+                throw $msg;
+            }
 
             return $msg instanceof Msg ? $msg : null;
         }
 
         return $result instanceof Msg ? $result : null;
-    }
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null];
-        $promise->then(function ($value) use (&$state): void {
-            $state['value'] = $value;
-            $state['done'] = true;
-            Loop::stop();
-        });
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        return $state['value'];
     }
 
 

@@ -57,17 +57,18 @@ use Phlix\Console\Screen\AdminTranscodingScreen;
 use Phlix\Console\Screen\AdminWatchHistoryScreen;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
 use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Core\BatchMsg;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Toast\ToastType;
+use Phlix\Console\Tests\Support\AwaitPromise;
 
 final class AdminAuthErrorArmTest extends TestCase
 {
+    use AwaitPromise;
+
     /**
      * An admin client whose token carries NO refresh secret: a 401 then rejects
      * as AuthError without a refresh retry, so the screen sees exactly one rail
@@ -382,24 +383,6 @@ final class AdminAuthErrorArmTest extends TestCase
 
     // ---- command runners (AdminDestructiveGateTest idiom) ---------------
 
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null];
-        $promise->then(function ($value) use (&$state): void {
-            $state['value'] = $value;
-            $state['done'] = true;
-            Loop::stop();
-        });
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        return $state['value'];
-    }
-
     private function runCmd(?\Closure $cmd): ?Msg
     {
         if ($cmd === null) {
@@ -418,6 +401,9 @@ final class AdminAuthErrorArmTest extends TestCase
         }
         if ($result instanceof AsyncCmd) {
             $msg = $this->await($result->promise);
+            if ($msg instanceof \Throwable) {
+                throw $msg;
+            }
 
             return $msg instanceof Msg ? $msg : null;
         }
@@ -444,6 +430,9 @@ final class AdminAuthErrorArmTest extends TestCase
         }
         if ($result instanceof AsyncCmd) {
             $msg = $this->await($result->promise);
+            if ($msg instanceof \Throwable) {
+                throw $msg;
+            }
 
             return $msg instanceof Msg ? [$msg] : [];
         }

@@ -16,13 +16,12 @@ use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Screen\AdminAuthProvidersScreen;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
 use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Core\BatchMsg;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
+use Phlix\Console\Tests\Support\AwaitPromise;
 
 /**
  * Pins for AdminAuthProvidersScreen's wire truth: server rows carry
@@ -41,6 +40,8 @@ use SugarCraft\Core\Msg\KeyMsg;
  */
 final class AdminAuthProvidersScreenTest extends TestCase
 {
+    use AwaitPromise;
+
     /** The controller's real bare reply: three rows in server shapes. */
     private function providersPayload(): array
     {
@@ -481,28 +482,13 @@ final class AdminAuthProvidersScreenTest extends TestCase
         }
         if ($result instanceof AsyncCmd) {
             $msg = $this->await($result->promise);
+            if ($msg instanceof \Throwable) {
+                throw $msg;
+            }
 
             return $msg instanceof Msg ? $msg : null;
         }
 
         return $result instanceof Msg ? $result : null;
-    }
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null];
-        $promise->then(function ($value) use (&$state): void {
-            $state['value'] = $value;
-            $state['done'] = true;
-            Loop::stop();
-        });
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        return $state['value'];
     }
 }

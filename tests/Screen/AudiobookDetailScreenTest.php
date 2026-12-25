@@ -17,14 +17,13 @@ use Phlix\Console\Screen\AudiobookDetailScreen;
 use Phlix\Console\Store\AudiobooksStore;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
 use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Core\BatchMsg;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
+use Phlix\Console\Tests\Support\AwaitPromise;
 
 /**
  * The AudiobookDetailScreen is now a pure chapter list — the AUDIO is owned by
@@ -35,6 +34,8 @@ use SugarCraft\Core\Msg\WindowSizeMsg;
  */
 final class AudiobookDetailScreenTest extends TestCase
 {
+    use AwaitPromise;
+
     private const STREAM = 'https://srv/api/v1/audiobooks/ab1/stream?sig=s';
 
     private function screenWith(FakeTransport $transport): AudiobookDetailScreen
@@ -559,6 +560,9 @@ final class AudiobookDetailScreenTest extends TestCase
 
         if ($result instanceof AsyncCmd) {
             $msg = $this->await($result->promise);
+            if ($msg instanceof \Throwable) {
+                throw $msg;
+            }
 
             return $msg instanceof Msg ? [$msg] : [];
         }
@@ -583,50 +587,15 @@ final class AudiobookDetailScreenTest extends TestCase
             return null;
         }
         if ($result instanceof AsyncCmd) {
-            return $this->await($result->promise);
+            $msg = $this->await($result->promise);
+            if ($msg instanceof \Throwable) {
+                throw $msg;
+            }
+
+            return $msg;
         }
 
         return $result instanceof Msg ? $result : null;
-    }
-
-    private function await(PromiseInterface $promise, float $timeout = 5.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($v) use (&$state): void {
-                $state['value'] = $v;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($e) use (&$state): void {
-                $state['error'] = $e;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-
-        if ($state['done']) {
-            // The promise settled synchronously (the AudiobooksStore wraps the
-            // sync FakeTransport in a Deferred). React may still have enqueued the
-            // Deferred's handler on the loop's futureTick queue — flush it with a
-            // single immediate tick so no residual work leaks into a later test's
-            // Loop::run(); a futureTick stop returns at once (no blocking wait).
-            Loop::futureTick(static fn () => Loop::stop());
-            Loop::run();
-        } else {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        if (!$state['done']) {
-            throw new \RuntimeException('cmd did not settle in time');
-        }
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
     }
 
 

@@ -36,10 +36,8 @@ use Phlix\Console\Store\MediaStore;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ServerRequestInterface;
-use React\EventLoop\Loop;
 use React\Http\HttpServer;
 use React\Http\Message\Response;
-use React\Promise\PromiseInterface;
 use React\Socket\SocketServer;
 use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Core\BatchMsg;
@@ -50,9 +48,12 @@ use Phlix\Console\Msg\RequestQuitMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Image\Mosaic;
 use SugarCraft\Toast\ToastType;
+use Phlix\Console\Tests\Support\AwaitPromise;
 
 final class BrowseScreenTest extends TestCase
 {
+    use AwaitPromise;
+
     private ?SocketServer $socket = null;
 
     protected function tearDown(): void
@@ -1606,55 +1607,15 @@ final class BrowseScreenTest extends TestCase
     {
         $result = $cmd();
         if ($result instanceof AsyncCmd) {
-            return $this->await($result->promise);
+            $msg = $this->await($result->promise);
+            if ($msg instanceof \Throwable) {
+                throw $msg;
+            }
+
+            return $msg;
         }
 
         return $result instanceof Msg ? $result : null;
-    }
-
-    private function await(PromiseInterface $promise, float $timeout = 5.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $timer = null;
-        // Cancelling the safety timer on settle is essential: otherwise the
-        // loop's stream_select stays blocked on that far-future timer for the
-        // whole timeout after stop() when there's no other stream activity.
-        $settle = static function () use (&$timer): void {
-            if ($timer !== null) {
-                Loop::cancelTimer($timer);
-                $timer = null;
-            }
-            Loop::stop();
-        };
-        $promise->then(
-            function ($v) use (&$state, $settle): void {
-                $state['value'] = $v;
-                $state['done'] = true;
-                $settle();
-            },
-            function ($e) use (&$state, $settle): void {
-                $state['error'] = $e;
-                $state['done'] = true;
-                $settle();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            if ($timer !== null) {
-                Loop::cancelTimer($timer);
-            }
-        }
-
-        if (!$state['done']) {
-            throw new \RuntimeException('cmd did not settle in time');
-        }
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
     }
 
     private function startPosterServer(): int

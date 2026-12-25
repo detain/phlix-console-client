@@ -27,7 +27,6 @@ use Phlix\Console\Tests\Support\RunCountingLoopSpy;
 use PHPUnit\Framework\TestCase;
 use React\EventLoop\Loop;
 use React\EventLoop\StreamSelectLoop;
-use React\Promise\PromiseInterface;
 use ReflectionMethod;
 use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Core\BatchMsg;
@@ -38,6 +37,7 @@ use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Core\Util\Ansi;
 use SugarCraft\Core\Util\Width;
 use SugarCraft\Image\Mosaic;
+use Phlix\Console\Tests\Support\AwaitPromise;
 
 /**
  * [phlix-console-once-025, S-console-once-18] contract tests for the sign-in
@@ -60,6 +60,8 @@ use SugarCraft\Image\Mosaic;
  */
 final class DeviceSessionsScreenTest extends TestCase
 {
+    use AwaitPromise;
+
     private string $dir;
     private string|false $prevXdg;
 
@@ -152,6 +154,9 @@ final class DeviceSessionsScreenTest extends TestCase
         self::assertInstanceOf(AsyncCmd::class, $outcome, 'init must yield an AsyncCmd, not a drained value');
 
         $msg = $this->await($outcome->promise);
+        if ($msg instanceof \Throwable) {
+            throw $msg;
+        }
         self::assertInstanceOf(DeviceSessionsLoadedMsg::class, $msg);
         self::assertSame($this->sessionsPayload(), $msg->sessions, 'a well-formed wire row crosses the boundary untouched');
         self::assertSame('GET', $transport->lastRequest()['method']);
@@ -616,29 +621,14 @@ final class DeviceSessionsScreenTest extends TestCase
     {
         if ($result instanceof AsyncCmd) {
             $msg = $this->await($result->promise);
+            if ($msg instanceof \Throwable) {
+                throw $msg;
+            }
 
             return $msg instanceof Msg ? $msg : null;
         }
 
         return $result instanceof Msg ? $result : null;
-    }
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null];
-        $promise->then(function ($value) use (&$state): void {
-            $state['value'] = $value;
-            $state['done'] = true;
-            Loop::stop();
-        });
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        return $state['value'];
     }
 
     // ---- [S-screens-34] memoised rows + windowed/clipped body -----------------

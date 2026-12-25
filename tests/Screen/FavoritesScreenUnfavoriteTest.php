@@ -21,12 +21,11 @@ use Phlix\Console\Screen\FavoritesScreen;
 use Phlix\Console\Store\FavoritesStore;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
 use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Util\Ansi;
+use Phlix\Console\Tests\Support\AwaitPromise;
 
 /**
  * [S-console-once-21] Screen-level pins for the favorites list's unfavorite
@@ -38,6 +37,8 @@ use SugarCraft\Core\Util\Ansi;
  */
 final class FavoritesScreenUnfavoriteTest extends TestCase
 {
+    use AwaitPromise;
+
     /** @param list<string> $ids */
     private function rows(array $ids): array
     {
@@ -80,6 +81,9 @@ final class FavoritesScreenUnfavoriteTest extends TestCase
         $command = $cmd();
         self::assertInstanceOf(AsyncCmd::class, $command, 'a legal dispatchable command (S-admin-01 class)');
         $msg = $this->await($command->promise);
+        if ($msg instanceof \Throwable) {
+            throw $msg;
+        }
         self::assertInstanceOf(FavoriteRemoveDoneMsg::class, $msg);
 
         self::assertSame('DELETE', $transport->requestAt(0)['method']);
@@ -105,6 +109,9 @@ final class FavoritesScreenUnfavoriteTest extends TestCase
 
         [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'f'));
         $msg = $this->await($cmd()->promise);
+        if ($msg instanceof \Throwable) {
+            throw $msg;
+        }
         self::assertInstanceOf(FavoriteRemoveDoneMsg::class, $msg);
         [$after] = $screen->update($msg);
         self::assertCount(1, $after->items());
@@ -124,6 +131,9 @@ final class FavoritesScreenUnfavoriteTest extends TestCase
 
         [$same, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'f'));
         $msg = $this->await($cmd()->promise);
+        if ($msg instanceof \Throwable) {
+            throw $msg;
+        }
 
         [$after] = $same->update($msg);
         self::assertSame([], $after->items());
@@ -159,6 +169,9 @@ final class FavoritesScreenUnfavoriteTest extends TestCase
 
         [$same, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'f'));
         $msg = $this->await($cmd()->promise);
+        if ($msg instanceof \Throwable) {
+            throw $msg;
+        }
         self::assertInstanceOf(FavoriteRemoveFailedMsg::class, $msg);
 
         [$failed] = $same->update($msg);
@@ -174,42 +187,9 @@ final class FavoritesScreenUnfavoriteTest extends TestCase
 
         [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'f'));
         $msg = $this->await($cmd()->promise);
-        self::assertInstanceOf(SessionExpiredMsg::class, $msg);
-    }
-
-    private function await(PromiseInterface $promise, float $timeout = 5.0): mixed
-    {
-        $state = ['done' => false, 'value' => null];
-        $timer = null;
-        $settle = static function () use (&$timer): void {
-            if ($timer !== null) {
-                Loop::cancelTimer($timer);
-                $timer = null;
-            }
-            Loop::stop();
-        };
-        $promise->then(
-            static function ($v) use (&$state, $settle): void {
-                $state['value'] = $v;
-                $state['done'] = true;
-                $settle();
-            },
-            static function (\Throwable $e) use (&$state, $settle): void {
-                $state['done'] = true;
-                $settle();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            if ($timer !== null) {
-                Loop::cancelTimer($timer);
-            }
+        if ($msg instanceof \Throwable) {
+            throw $msg;
         }
-
-        $this->assertTrue($state['done'], 'the promise settled within the timeout');
-
-        return $state['value'];
+        self::assertInstanceOf(SessionExpiredMsg::class, $msg);
     }
 }

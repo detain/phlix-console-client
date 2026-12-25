@@ -33,16 +33,17 @@ use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Screen\RecommendationsScreen;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
 use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Core\BatchMsg;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
+use Phlix\Console\Tests\Support\AwaitPromise;
 
 final class RecommendationsAuthErrorArmTest extends TestCase
 {
+    use AwaitPromise;
+
     // ---- harness ---------------------------------------------------------
 
     private function client(FakeTransport $transport): ApiClient
@@ -61,31 +62,6 @@ final class RecommendationsAuthErrorArmTest extends TestCase
     private function recommendationsBody(): array
     {
         return ['recommendations' => [['id' => 'm1', 'title' => 'Dune']]];
-    }
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null];
-        $promise->then(
-            static function (mixed $value) use (&$state): void {
-                $state['done'] = true;
-                $state['value'] = $value;
-                Loop::stop();
-            },
-            static function (\Throwable $error) use (&$state): void {
-                $state['done'] = true;
-                $state['value'] = $error;
-                Loop::stop();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        return $state['value'];
     }
 
     private function runCmd(?\Closure $cmd): ?Msg
@@ -109,6 +85,9 @@ final class RecommendationsAuthErrorArmTest extends TestCase
 
         if ($result instanceof AsyncCmd) {
             $value = $this->await($result->promise);
+            if ($value instanceof \Throwable) {
+                throw $value;
+            }
 
             return $value instanceof Msg ? $value : null;
         }

@@ -18,14 +18,13 @@ use Phlix\Console\Screen\PlayerScreen;
 use Phlix\Console\Tests\Api\FakeTransport;
 use Phlix\Console\Tests\Support\FakeDecoder;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
 use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Core\BatchMsg;
 use SugarCraft\Core\Msg;
 use SugarCraft\Toast\ToastType;
 use SugarCraft\Video\Decode\RgbFrame;
 use SugarCraft\Video\Player;
+use Phlix\Console\Tests\Support\AwaitPromise;
 
 /**
  * Handler and emission coverage for SiblingsLoadedMsg [S-msg-17,
@@ -40,6 +39,8 @@ use SugarCraft\Video\Player;
  */
 final class PlayerScreenSiblingsTest extends TestCase
 {
+    use AwaitPromise;
+
     protected function setUp(): void
     {
         \SugarCraft\Core\I18n\T::reset();
@@ -212,51 +213,14 @@ final class PlayerScreenSiblingsTest extends TestCase
     {
         $result = $cmd();
         if ($result instanceof AsyncCmd) {
-            return $this->await($result->promise);
+            $msg = $this->await($result->promise);
+            if ($msg instanceof \Throwable) {
+                throw $msg;
+            }
+
+            return $msg;
         }
 
         return $result instanceof Msg ? $result : null;
-    }
-
-    private function await(PromiseInterface $promise, float $timeout = 5.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $timer = null;
-        $settle = static function () use (&$timer): void {
-            if ($timer !== null) {
-                Loop::cancelTimer($timer);
-                $timer = null;
-            }
-            Loop::stop();
-        };
-        $promise->then(
-            function ($v) use (&$state, $settle): void {
-                $state['value'] = $v;
-                $state['done'] = true;
-                $settle();
-            },
-            function ($e) use (&$state, $settle): void {
-                $state['error'] = $e;
-                $state['done'] = true;
-                $settle();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            if ($timer !== null) {
-                Loop::cancelTimer($timer);
-            }
-        }
-
-        if (!$state['done']) {
-            throw new \RuntimeException('cmd did not settle in time');
-        }
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
     }
 }

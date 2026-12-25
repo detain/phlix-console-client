@@ -22,12 +22,11 @@ use Phlix\Console\Msg\WatchHistoryLoadedMsg;
 use Phlix\Console\Screen\WatchHistoryScreen;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
 use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Util\Ansi;
+use Phlix\Console\Tests\Support\AwaitPromise;
 
 /**
  * [S-console-once-21] Screen-level pins for the list-side history writes:
@@ -39,6 +38,8 @@ use SugarCraft\Core\Util\Ansi;
  */
 final class WatchHistoryScreenDeleteTest extends TestCase
 {
+    use AwaitPromise;
+
     /** @param list<string> $ids */
     private function rows(array $ids): array
     {
@@ -88,6 +89,9 @@ final class WatchHistoryScreenDeleteTest extends TestCase
         $command = $cmd();
         self::assertInstanceOf(AsyncCmd::class, $command);
         $msg = $this->await($command->promise);
+        if ($msg instanceof \Throwable) {
+            throw $msg;
+        }
         self::assertInstanceOf(HistoryRemoveDoneMsg::class, $msg);
 
         self::assertSame('DELETE', $transport->requestAt(0)['method']);
@@ -108,6 +112,9 @@ final class WatchHistoryScreenDeleteTest extends TestCase
         [$same, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'd'));
         $msg = $this->await($cmd()
             ->promise);
+        if ($msg instanceof \Throwable) {
+            throw $msg;
+        }
 
         [$after] = $same->update($msg);
         self::assertSame(['m1'], array_map(static fn (RecentlyWatchedItem $i): string => $i->mediaItemId, $after->items()));
@@ -183,6 +190,9 @@ final class WatchHistoryScreenDeleteTest extends TestCase
         self::assertStringNotContainsString('Type', Ansi::strip($inFlight->view()));
 
         $msg = $this->await($cmd()->promise);
+        if ($msg instanceof \Throwable) {
+            throw $msg;
+        }
         self::assertInstanceOf(HistoryClearDoneMsg::class, $msg);
 
         [$cleared, $reload] = $inFlight->update($msg);
@@ -202,6 +212,9 @@ final class WatchHistoryScreenDeleteTest extends TestCase
 
         [$same, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'd'));
         $msg = $this->await($cmd()->promise);
+        if ($msg instanceof \Throwable) {
+            throw $msg;
+        }
         self::assertInstanceOf(HistoryRemoveFailedMsg::class, $msg);
 
         [$failed] = $same->update($msg);
@@ -222,6 +235,9 @@ final class WatchHistoryScreenDeleteTest extends TestCase
 
         [$inFlight, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'r'));
         $msg = $this->await($cmd()->promise);
+        if ($msg instanceof \Throwable) {
+            throw $msg;
+        }
         self::assertInstanceOf(HistoryClearFailedMsg::class, $msg);
 
         [$failed] = $inFlight->update($msg);
@@ -237,6 +253,9 @@ final class WatchHistoryScreenDeleteTest extends TestCase
 
         [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'd'));
         $msg = $this->await($cmd()->promise);
+        if ($msg instanceof \Throwable) {
+            throw $msg;
+        }
         self::assertInstanceOf(SessionExpiredMsg::class, $msg);
     }
 
@@ -251,41 +270,5 @@ final class WatchHistoryScreenDeleteTest extends TestCase
         [, $cmd2] = $screen->update(new KeyMsg(KeyType::Char, 'D'));
         self::assertNull($cmd2, 'and the gate never arms over a skeleton');
         self::assertSame(0, $transport->requestCount());
-    }
-
-    private function await(PromiseInterface $promise, float $timeout = 5.0): mixed
-    {
-        $state = ['done' => false, 'value' => null];
-        $timer = null;
-        $settle = static function () use (&$timer): void {
-            if ($timer !== null) {
-                Loop::cancelTimer($timer);
-                $timer = null;
-            }
-            Loop::stop();
-        };
-        $promise->then(
-            static function ($v) use (&$state, $settle): void {
-                $state['value'] = $v;
-                $state['done'] = true;
-                $settle();
-            },
-            static function (\Throwable $e) use (&$state, $settle): void {
-                $state['done'] = true;
-                $settle();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            if ($timer !== null) {
-                Loop::cancelTimer($timer);
-            }
-        }
-
-        $this->assertTrue($state['done'], 'the promise settled within the timeout');
-
-        return $state['value'];
     }
 }

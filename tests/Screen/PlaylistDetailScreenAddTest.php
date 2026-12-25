@@ -17,14 +17,13 @@ use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Screen\PlaylistDetailScreen;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
 use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Core\BatchMsg;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Util\Ansi;
+use Phlix\Console\Tests\Support\AwaitPromise;
 
 /**
  * The add half of the membership screen's add/remove pair [S-console-once-14c].
@@ -38,6 +37,8 @@ use SugarCraft\Core\Util\Ansi;
  */
 final class PlaylistDetailScreenAddTest extends TestCase
 {
+    use AwaitPromise;
+
     public function testAArmsThePickerFromThePlaylistLibrary(): void
     {
         $transport = $this->membershipTransport()
@@ -183,6 +184,9 @@ final class PlaylistDetailScreenAddTest extends TestCase
 
         $screen = $this->loadedMembership($transport);
         $msg = $this->await($screen->update(new KeyMsg(KeyType::Char, 'a'))[1]()->promise);
+        if ($msg instanceof \Throwable) {
+            throw $msg;
+        }
 
         self::assertInstanceOf(SessionExpiredMsg::class, $msg);
     }
@@ -278,6 +282,9 @@ final class PlaylistDetailScreenAddTest extends TestCase
                 $inner = $child();
                 if ($inner instanceof AsyncCmd) {
                     $msg = $this->await($inner->promise);
+                    if ($msg instanceof \Throwable) {
+                        throw $msg;
+                    }
                     if ($msg instanceof Msg) {
                         $msgs[] = $msg;
                     }
@@ -290,47 +297,5 @@ final class PlaylistDetailScreenAddTest extends TestCase
         }
 
         return $result instanceof Msg ? [$result] : [];
-    }
-
-    private function await(PromiseInterface $promise, float $timeout = 5.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $timer = null;
-        $settle = static function () use (&$timer): void {
-            if ($timer !== null) {
-                Loop::cancelTimer($timer);
-                $timer = null;
-            }
-            Loop::stop();
-        };
-        $promise->then(
-            function ($v) use (&$state, $settle): void {
-                $state['value'] = $v;
-                $state['done'] = true;
-                $settle();
-            },
-            function ($e) use (&$state, $settle): void {
-                $state['error'] = $e;
-                $state['done'] = true;
-                $settle();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            if ($timer !== null) {
-                Loop::cancelTimer($timer);
-            }
-        }
-
-        if (!$state['done']) {
-            throw new \RuntimeException('cmd did not settle in time');
-        }
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
     }
 }

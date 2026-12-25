@@ -17,13 +17,12 @@ use Phlix\Console\Screen\PlaylistDetailScreen;
 use Phlix\Console\Screen\PlaylistsScreen;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
 use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Util\Ansi;
+use Phlix\Console\Tests\Support\AwaitPromise;
 
 /**
  * The playlist membership screen and the Enter-routing that reaches it.
@@ -36,6 +35,8 @@ use SugarCraft\Core\Util\Ansi;
  */
 final class PlaylistDetailScreenTest extends TestCase
 {
+    use AwaitPromise;
+
     public function testEnterOnAPlaylistRowCarriesThePlaylistKind(): void
     {
         $transport = new FakeTransport();
@@ -206,50 +207,11 @@ final class PlaylistDetailScreenTest extends TestCase
         self::assertInstanceOf(AsyncCmd::class, $result, 'the mount is a legal dispatchable command message');
 
         $msg = $this->await($result->promise);
+        if ($msg instanceof \Throwable) {
+            throw $msg;
+        }
         self::assertInstanceOf(Msg::class, $msg, 'the settled promise carries a Msg');
 
         return [$msg];
-    }
-
-    private function await(PromiseInterface $promise, float $timeout = 5.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $timer = null;
-        $settle = static function () use (&$timer): void {
-            if ($timer !== null) {
-                Loop::cancelTimer($timer);
-                $timer = null;
-            }
-            Loop::stop();
-        };
-        $promise->then(
-            function ($v) use (&$state, $settle): void {
-                $state['value'] = $v;
-                $state['done'] = true;
-                $settle();
-            },
-            function ($e) use (&$state, $settle): void {
-                $state['error'] = $e;
-                $state['done'] = true;
-                $settle();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            if ($timer !== null) {
-                Loop::cancelTimer($timer);
-            }
-        }
-
-        if (!$state['done']) {
-            throw new \RuntimeException('cmd did not settle in time');
-        }
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
     }
 }

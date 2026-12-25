@@ -15,7 +15,6 @@ use Phlix\Console\Msg\StatsLoadedMsg;
 use Phlix\Console\Screen\StatsScreen;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
 use React\Http\Message\Response;
 use React\Promise\Deferred;
 use React\Promise\PromiseInterface;
@@ -25,6 +24,7 @@ use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
+use Phlix\Console\Tests\Support\AwaitPromise;
 
 /**
  * Tests for the new StatsScreen which uses AdminMetricsClient::statsOverview()
@@ -32,6 +32,8 @@ use SugarCraft\Core\Msg\WindowSizeMsg;
  */
 final class StatsScreenTest extends TestCase
 {
+    use AwaitPromise;
+
     private function screenWith(FakeTransport $transport): StatsScreen
     {
         $api = new ApiClient('https://srv', $transport);
@@ -58,53 +60,14 @@ final class StatsScreenTest extends TestCase
         }
         if ($result instanceof AsyncCmd) {
             $msg = $this->await($result->promise);
+            if ($msg instanceof \Throwable) {
+                throw $msg;
+            }
 
             return $msg instanceof Msg ? $msg : null;
         }
 
         return $result instanceof Msg ? $result : null;
-    }
-
-    private function await(PromiseInterface $promise, float $timeout = 5.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $timer = null;
-        $settle = static function () use (&$timer): void {
-            if ($timer !== null) {
-                Loop::cancelTimer($timer);
-                $timer = null;
-            }
-            Loop::stop();
-        };
-        $promise->then(
-            function ($v) use (&$state, $settle): void {
-                $state['value'] = $v;
-                $state['done'] = true;
-                $settle();
-            },
-            function ($e) use (&$state, $settle): void {
-                $state['error'] = $e;
-                $state['done'] = true;
-                $settle();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            if ($timer !== null) {
-                Loop::cancelTimer($timer);
-            }
-        }
-
-        if (!$state['done']) {
-            throw new \RuntimeException('cmd did not settle in time');
-        }
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
     }
 
     public function testInitFetchesStatsOverview(): void
@@ -469,6 +432,9 @@ final class StatsScreenTest extends TestCase
             ['data' => []],
         ]);
         $msg = $this->await($fresh->promise);
+        if ($msg instanceof \Throwable) {
+            throw $msg;
+        }
         self::assertInstanceOf(StatsLoadedMsg::class, $msg);
         [$screen] = $screen->update($msg);
         self::assertStringContainsString('Plays: 7', $screen->view());

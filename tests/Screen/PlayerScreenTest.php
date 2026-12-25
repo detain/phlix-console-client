@@ -43,13 +43,12 @@ use Phlix\Console\Screen\PlayerScreen;
 use Phlix\Console\Tests\Api\FakeClockLoop;
 use Phlix\Console\Tests\Api\FakeTransport;
 use Phlix\Console\Tests\Api\RecordingConnection;
+use Phlix\Console\Tests\Support\AwaitPromise;
 use Phlix\Console\Tests\Support\FakeDecoder;
 use Phlix\Console\Ui\DisplayCells;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
 use React\Http\Message\Response;
 use React\Promise\Deferred;
-use React\Promise\PromiseInterface;
 use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Core\BatchMsg;
 use SugarCraft\Core\KeyType;
@@ -68,6 +67,8 @@ use function React\Promise\resolve;
 
 final class PlayerScreenTest extends TestCase
 {
+    use AwaitPromise;
+
     private const STREAM = 'https://srv/media/m1/stream?exp=1&sig=abc';
 
     private function item(?string $streamUrl = self::STREAM): MediaItem
@@ -695,6 +696,9 @@ final class PlayerScreenTest extends TestCase
         $async = $cmd();
         self::assertInstanceOf(AsyncCmd::class, $async);
         $msg = $this->await($async->promise);
+        if ($msg instanceof \Throwable) {
+            throw $msg;
+        }
 
         self::assertInstanceOf(SyncPlayGroupsLoadedMsg::class, $msg);
         /** @var SyncPlayGroupsLoadedMsg $msg */
@@ -3327,6 +3331,9 @@ final class PlayerScreenTest extends TestCase
         }
         if ($result instanceof AsyncCmd) {
             $msg = $this->await($result->promise);
+            if ($msg instanceof \Throwable) {
+                throw $msg;
+            }
 
             return $msg instanceof Msg ? [$msg] : [];
         }
@@ -3341,7 +3348,12 @@ final class PlayerScreenTest extends TestCase
         }
         $result = $cmd();
         if ($result instanceof AsyncCmd) {
-            return $this->await($result->promise);
+            $msg = $this->await($result->promise);
+            if ($msg instanceof \Throwable) {
+                throw $msg;
+            }
+
+            return $msg;
         }
 
         return $result instanceof Msg ? $result : null;
@@ -3377,48 +3389,6 @@ final class PlayerScreenTest extends TestCase
         }
 
         return $msgs;
-    }
-
-    private function await(PromiseInterface $promise, float $timeout = 5.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $timer = null;
-        $settle = static function () use (&$timer): void {
-            if ($timer !== null) {
-                Loop::cancelTimer($timer);
-                $timer = null;
-            }
-            Loop::stop();
-        };
-        $promise->then(
-            function ($v) use (&$state, $settle): void {
-                $state['value'] = $v;
-                $state['done'] = true;
-                $settle();
-            },
-            function ($e) use (&$state, $settle): void {
-                $state['error'] = $e;
-                $state['done'] = true;
-                $settle();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            if ($timer !== null) {
-                Loop::cancelTimer($timer);
-            }
-        }
-
-        if (!$state['done']) {
-            throw new \RuntimeException('cmd did not settle in time');
-        }
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
     }
 
     // ---- media authority (M-CONSOLE-55) ----------------------------------
