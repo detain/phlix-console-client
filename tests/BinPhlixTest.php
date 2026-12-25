@@ -472,6 +472,60 @@ final class BinPhlixTest extends TestCase
     }
 
     /**
+     * [S-shell-005 r1] The SKIP arm keys on ABSENCE, never on an empty URL: a
+     * config.json that exists but could not be honoured — invalid JSON, zero
+     * bytes, unreadable — carries Config::$loadError, and Config's own law is
+     * that such a file is LOUD, not silence. The ladder must FAIL that rung
+     * naming the same stable machine code `phlix doctor` leads with, and exit
+     * 1 — never print "no server configured" and send the user off to add a
+     * server for a config that is present and broken.
+     */
+    public function testRunSelftestFailsNotSkipsOnABrokenConfigFile(): void
+    {
+        // name => [bytes written, mode after write, expected machine code]
+        $cases = [
+            'invalid_json' => ['this is not json {{{', 0o600, 'config.load.invalid_json'],
+            'empty' => ['', 0o600, 'config.load.empty'],
+            // chmod, not the write mode: the umask would not stop us reading
+            // our own 0600 file, so 0000 is what mints ConfigUnreadable.
+            'unreadable' => ['{"servers":[]}', 0o000, 'config.load.unreadable'],
+        ];
+
+        foreach ($cases as $name => [$bytes, $mode, $machineCode]) {
+            $home = $this->scratchHome();
+            try {
+                mkdir($home . '/.config/phlix', 0o700, true);
+                $path = $home . '/.config/phlix/config.json';
+                file_put_contents($path, $bytes);
+                chmod($path, $mode);
+
+                $result = $this->runPhlixWithDeadline(['run', '--selftest'], 15.0, $home);
+
+                $this->assertFalse($result['timedOut'], "run --selftest must stay headless-terminating ({$name})");
+                $this->assertSame(
+                    1,
+                    $result['exitCode'],
+                    "a config.json that exists but cannot be honoured ({$name}) is a broken file, never a fresh-install SKIP [S-shell-005 r1]",
+                );
+                $this->assertMatchesRegularExpression(
+                    '/^FAIL config-loaded ' . preg_quote($machineCode, '/') . '$/m',
+                    $result['stdout'],
+                    "the config-loaded rung must name the load failure ({$name}) with the same machine code doctor prints [S-shell-005 r1]",
+                );
+                $this->assertStringNotContainsString(
+                    'no server configured',
+                    $result['stdout'],
+                    "the false reason 'no server configured' must not appear for a present-but-broken file ({$name}) [S-shell-005 r1]",
+                );
+            } finally {
+                if (is_dir($home)) {
+                    exec('rm -rf ' . escapeshellarg($home));
+                }
+            }
+        }
+    }
+
+    /**
      * [S-shell-005] With a server configured the ladder must stay byte-identical
      * to the pre-cure OK/FAIL rungs. The CI smoke job (ci.yml stub server) and
      * the phar smoke (build.yml) exercise it end to end; the venue curl law

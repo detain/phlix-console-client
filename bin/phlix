@@ -222,6 +222,13 @@ function buildContainer(?string $mode): array
  * word, and a genuine wiring failure keeps its FAIL line and exit 1. With a
  * server configured the ladder is byte-stable, exactly as before the cure.
  *
+ * The SKIP arm keys on ABSENCE, never on an empty URL (r1 major): a
+ * `config.json` that exists but could not be honoured carries
+ * {@see Config::$loadError}, and that is a broken file, not a fresh install —
+ * the rung keeps a FAIL naming the machine code (the same token `phlix doctor`
+ * leads with) and the ladder keeps its exit 1, so the headless check never
+ * blames a missing server for a corrupt config.
+ *
  * @return bool true when no rung FAILed (SKIPs count as passing), false otherwise
  */
 function runSelftest(?string $mode): bool
@@ -237,6 +244,18 @@ function runSelftest(?string $mode): bool
     $configured = $serverUrl !== null && $serverUrl !== '';
     if ($configured) {
         $checks[] = 'OK config-loaded';
+    } elseif ($config->loadError !== null) {
+        // [S-shell-005 r1] the SKIP arm keys on ABSENCE, not on an empty URL.
+        // A config.json that exists but could not be honoured (invalid JSON,
+        // zero bytes, unreadable) carries $loadError — the Config law
+        // (src/Config/Config.php: "Absence is silence (fresh install); a file
+        // that exists but cannot be honoured is LOUD"). Calling that state
+        // "no server configured" is factually wrong and rc=0 would hand the
+        // user a clean bill of health for a broken file, so the rung keeps a
+        // FAIL naming the stable machine code — the same token `phlix doctor`
+        // leads with — and the ladder keeps its exit 1.
+        $checks[] = 'FAIL config-loaded ' . $config->loadError->machineCode();
+        $allPassed = false;
     } else {
         // [S-shell-005] the old FAIL here made `run --selftest` unpassable on
         // a fresh checkout; an honest SKIP keeps the no-server state visible

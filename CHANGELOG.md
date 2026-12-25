@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Fixed — `phlix run --selftest` no longer calls a broken config file "no server configured" (phlix-console-client__shell::S-shell-005 r1 cure [console-shell-005]) — 2026-12-24
+
+A `config.json` that exists but cannot be honoured — corrupt JSON, zero bytes, unreadable — made the headless selftest print `SKIP config-loaded no server configured` and exit 0, blaming a missing server for a file that is present and broken. The ladder now FAILs that rung with the same machine code `phlix doctor` leads with (`config.load.invalid_json` / `.empty` / `.unreadable`) and exits 1, exactly as it did before the S-shell-005 cure; only a genuinely absent config keeps the fresh-install SKIP.
+
+- **Why:** r1 major — the S-shell-005 SKIP arm keyed on an empty resolved URL and never consulted `Config::$loadError`, so the cure replaced the old conflation ("no config" vs "broken wiring") with a new one ("broken file" vs "no server") and moved the error across the green line. `src/Config/Config.php:297-300` is the law the arm crossed: "Absence is silence (fresh install); a file that exists but cannot be honoured is LOUD."
+- **What:** `runSelftest()` gains an `elseif ($config->loadError !== null)` arm between OK and SKIP — the FAIL names `$config->loadError->machineCode()` and clears `$allPassed`, so rc=1 is preserved. The configured ladder is untouched (the OK arm still wins whenever a URL resolves, even over a broken file — the env-var case prints the byte-stable `OK config-loaded`), and the pristine-HOME SKIP ladder still exits 0.
+- **Also:** `tests/BinPhlixTest.php` gains `testRunSelftestFailsNotSkipsOnABrokenConfigFile`, pinning all three load-failure states (invalid JSON, empty, unreadable) at rc=1 with the correct machine code and without the false reason — red on the r1 landing, green on this cure; the roster-with-null-`active_server_id` state stays a legitimate SKIP (no `$loadError`: the file was honoured, it just names no active server). `CHANGELOG.md` sits outside the seat's declared Files list, following this repo's landing practice.
+
 ### Fixed — `phlix run --selftest` now passes on a fresh machine: no server configured is a SKIP, not a failure (phlix-console-client__shell::S-shell-005 [console-shell-005]) — 2026-12-24
 
 A first-time user (or a CI runner on a pristine HOME) who ran `phlix run --selftest` got `FAIL config-loaded serverUrl is empty` and exit 1 — the headless check was unpassable on a machine nothing was ever wrong with. The ladder now prints a distinct `SKIP … no server configured` line for each of the three server-dependent rungs and exits 0, while a genuine wiring failure still fails with exit 1 exactly as before.
