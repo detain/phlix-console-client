@@ -157,7 +157,7 @@ final class CollectionsScreen implements Model, Teardownable, Breadcrumbed, Them
             return [
                 $next,
                 Cmd::batch(
-                    Cmd::send(ShowToastMsg::success(str_replace('{name}', $msg->name, Lang::t('playlist.created')))),
+                    Cmd::send(ShowToastMsg::success(Lang::t('playlist.created', ['name' => $msg->name]))),
                     $this->listCommand(),
                 ),
             ];
@@ -486,7 +486,7 @@ final class CollectionsScreen implements Model, Teardownable, Breadcrumbed, Them
         }
 
         if ($state->phase === PlaylistCreateState::PHASE_SUBMIT) {
-            return '  ' . str_replace('{name}', $state->name, Lang::t('playlist.create_submitting')) . "\n\n";
+            return '  ' . Lang::t('playlist.create_submitting', ['name' => $state->name]) . "\n\n";
         }
 
         if ($state->phase === PlaylistCreateState::PHASE_LIBRARY) {

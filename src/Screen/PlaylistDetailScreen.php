@@ -137,7 +137,7 @@ final class PlaylistDetailScreen implements Model, Teardownable, Breadcrumbed, T
             return [
                 $next,
                 Cmd::batch(
-                    Cmd::send(ShowToastMsg::success(str_replace('{name}', $msg->name, Lang::t('playlist.added')))),
+                    Cmd::send(ShowToastMsg::success(Lang::t('playlist.added', ['name' => $msg->name]))),
                     $this->init(),
                 ),
             ];

@@ -1267,7 +1267,7 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
                         function (bool $_) use ($choice): Msg {
                             $label = $choice['name'] !== '' ? $choice['name'] : $choice['id'];
 
-                            return ShowToastMsg::success(str_replace('{name}', $label, Lang::t('detail.added_to_playlist')));
+                            return ShowToastMsg::success(Lang::t('detail.added_to_playlist', ['name' => $label]));
                         },
                         static fn (\Throwable $e): Msg => ShowToastMsg::error(self::expiredSentenceOr($e, 'detail.add_to_playlist_failed')),
                     );

@@ -359,7 +359,13 @@ final class ScreenConcernSingleSourceTest extends TestCase
         'closeForm:d34a890eb71f' => 3,
         'coerce:a822c509e3a0' => 2,
         'coerceJson:07adebc467f8' => 2,
-        'createOverlay:545f60b6ecd6' => 2,
+        // [phlix-console-client__screens::S-screens-045]: 545f60b6ecd6 → fc6700811a00,
+        // count unchanged at 2. The Collections/Playlists createOverlay twins both
+        // carried the same hand-rolled `str_replace('{name}', …, Lang::t(…))` line,
+        // and the migration rewrote that line identically in both files — so the
+        // family re-hashes without gaining, losing or moving a member. Measured
+        // walker red, never hand-edited.
+        'createOverlay:fc6700811a00' => 2,
         'crumbLabel:a26cf16aa513' => 3,
         'crumbLabel:d5115694604e' => 3,
         'editingKey:c8c0a39d4bcf' => 2,
