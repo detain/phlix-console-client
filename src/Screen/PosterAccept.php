@@ -27,6 +27,11 @@ use SugarCraft\Gallery\PosterCard;
  *  - overlay mode whose id was evicted from the layer before delivery: degrade to
  *    the marker text (it carries the block-drawing art) rather than lose the cover.
  *
+ * Consumers (single source for the accept-path screen list —
+ * .claude/rules/poster-placement-modes.md defers to this docblock): BooksScreen,
+ * BrowseScreen, DetailScreen, LibraryScreen, PhotoAlbumScreen, PhotosScreen,
+ * SearchScreen.
+ *
  * Requires the using class to define:
  *  - private readonly PosterLoader $posters
  */

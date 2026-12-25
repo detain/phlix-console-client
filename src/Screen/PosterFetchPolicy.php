@@ -36,6 +36,8 @@ use SugarCraft\Gallery\PosterCard;
  * {@see self::fetchableUrl()} on the discovered URL and build the load promise
  * only from the checked value — the same resolve → scheme-check ordering,
  * enforced before the promise is constructed rather than at the grid seam.
+ * This paragraph is the single source for the consumer list;
+ * .claude/rules/poster-url-resolution.md defers to it.
  *
  * Requires the using class to define:
  *     private function resolveUrl(string $url): string

@@ -3,11 +3,10 @@ name: poster-placement-modes
 description: How PosterLoader hands posters to screens in inline vs overlay render modes, and the digest dedupe that keeps the ImageLayer bounded.
 paths:
   - src/Media/PosterLoader.php
-  - src/Screen/LibraryScreen.php
-  - src/Screen/DetailScreen.php
-  - src/Screen/BrowseScreen.php
-  - src/Screen/SearchScreen.php
+  - src/Screen/PosterAccept.php
+  - src/Screen/**/*.php
   - tests/Media/PosterLoaderTest.php
+  - tests/Screen/PosterCardCallSiteTest.php
 ---
 
 # Poster placement: inline vs overlay
@@ -19,22 +18,22 @@ paths:
 - overlay modes (`sixel` / `kitty` / `iterm2`) — `marker` is a placeholder block and
   `imageId` identifies the placement returned by `PosterLoader::imageLayer()`.
 
-A screen must branch on both before storing the result on a card, and overlay mode must
-hand `withImage()` the **pixel bytes** from the layer, never the marker:
+The branch on both halves must happen before the result is stored on a card, and
+overlay mode must hand `withImage()` the **pixel bytes** from the layer, never the
+marker. That branch lives once in the `PosterAccept` trait
+(`src/Screen/PosterAccept.php`); screens store a loaded poster through it and never
+re-inline the logic:
 
 ```php
-$bytes = ($imageId !== null && !$this->posters->isInline())
-    ? $this->posters->imageLayer()[$imageId]->bytes ?? $ansi
-    : $ansi;
-$newCard = ($imageId !== null && !$this->posters->isInline())
-    ? $card->withImage($bytes, $imageId)   // overlay: bytes + placement id
-    : $card->withPoster($ansi);            // inline: marker is the pixels
+$newCard = $this->acceptPoster($card, $marker, $imageId);
+// trait-internal: overlay with a live placement -> withImage(bytes, imageId);
+// inline -> withPoster(marker); evicted overlay id -> degrade to the marker text
 ```
 
 Calling `withPoster()` in an overlay mode throws the `imageId` away, so the runtime
 never paints (or clears) the placement. `tests/Screen/PosterCardCallSiteTest.php` pins
-that `withImage()` receives real bytes; the same branch runs in
-`src/Screen/BrowseScreen.php` and `src/Screen/SearchScreen.php`.
+that `withImage()` receives real bytes. The consumer list lives in the `PosterAccept`
+trait docblock (single source); this file deliberately does not duplicate it.
 
 ## Digest dedupe
 

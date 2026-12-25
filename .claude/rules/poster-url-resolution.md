@@ -12,23 +12,23 @@ paths:
 
 Signed artwork URLs from the API arrive **relative** (no scheme), so a
 `parse_url(..., PHP_URL_SCHEME)` check on the raw value silently drops every
-poster. Always resolve first, then scheme-check, then load:
+poster. Always resolve first, then scheme-check, then load. The canonical
+implementation is the `PosterFetchPolicy` trait (`src/Screen/PosterFetchPolicy.php`):
+`fetchableUrl()` resolves then scheme-checks (null = drop), and at the grid seam
+`fetchablePosterUrl()` / `isFillablePoster()` wrap it:
 
 ```php
-$url = $this->resolveUrl($card->posterUrl);   // baseUrl + relative -> absolute
-if ($url === '') {
-    continue;                                  // treat as a missing poster
-}
-$scheme = parse_url($url, PHP_URL_SCHEME);     // false = malformed, null = no scheme
-if ($scheme === null || $scheme === false || !in_array($scheme, ['http', 'https'], true)) {
+$url = $this->fetchableUrl($rawPosterUrl);  // resolve, then scheme-check; null = missing poster
+if ($url === null) {
     continue;
 }
-$cmds[] = $this->loadCover($i, $url);          // pass the RESOLVED url to PosterLoader
+$cmds[] = $this->loadCover($i, $url);       // pass the RESOLVED url to PosterLoader
 ```
 
+- Do **not** re-inline the resolve → scheme-check branch — use the trait.
 - Do **not** call `resolveUrl()` again inside the `Cmd::promise()` closure — the loader gets an already-absolute URL.
-- Screens on this pattern: `src/Screen/BrowseScreen.php`, `src/Screen/DetailScreen.php`,
-  `src/Screen/SearchScreen.php`, `src/Screen/PhotosScreen.php`, `src/Screen/PhotoAlbumScreen.php`.
+- The consumer list lives in the `PosterFetchPolicy` trait docblock (single source);
+  this file deliberately does not duplicate it.
 
 ## API side
 
