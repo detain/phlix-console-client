@@ -932,4 +932,32 @@ final class AdminSettingsScreenTest extends TestCase
         [, $again] = $settled->update(new KeyMsg(KeyType::Char, 'e'));
         self::assertNotNull($again, 'the screen accepts new actions once settled');
     }
+
+    public function testTheValueEditorClampsAnOversizedBufferAtTheDeclaredBound(): void
+    {
+        // [review console-admin-051] the value input's bound is set at input
+        // construction from the server's storage cap (setting_value is a TEXT
+        // row, 65,535 bytes), so an oversized value clamps instead of
+        // round-tripping through the editor and the PUT body unbounded.
+        $envelope = ['success' => true, 'data' => [
+            'settings' => ['banner' => str_repeat('x', 20000)],
+            'types' => ['banner' => 'string'],
+            'overridden' => [],
+        ]];
+        $transport = (new FakeTransport())
+            ->json(200, $envelope)
+            ->json(200, ['success' => true, 'message' => 'Settings updated.'])
+            ->json(200, $envelope);
+        $screen = $this->selectKey($this->loaded($transport), 'banner');
+        [$editing] = $screen->update(new KeyMsg(KeyType::Char, 'e'));
+
+        // A paste burst on top of the (clamped) pre-fill stays inside the bound.
+        $typed = $this->type($editing, str_repeat('y', 100));
+        [$submitted, $cmd] = $typed->update(new KeyMsg(KeyType::Enter));
+        self::assertTrue($submitted->isBusy());
+        self::assertInstanceOf(AdminSettingActionDoneMsg::class, $this->runCmd($cmd));
+
+        $body = json_decode($transport->requests[1]['body'], true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame(16383, mb_strlen((string) $body['settings']['banner']), 'the editor buffer clamps at the declared bound');
+    }
 }

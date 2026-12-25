@@ -85,6 +85,20 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput,
     private const HINT = '↑↓  select      e/↵  edit      r  refresh      q/Esc  back';
     private const EDIT_HINT = '↵  save      Esc  cancel';
 
+    /**
+     * The value-editor width bound [review console-admin-051]: the server stores
+     * an override in `server_settings.setting_value`, a MySQL TEXT capped at
+     * 65,535 BYTES (phlix-server migration 026) and validates no length of its
+     * own — the settings schema declares `minimum`/`maximum` for numbers and no
+     * `maxLength` for strings at all. sugar-forms measures its buffer in
+     * characters, so the bound is the largest character count that cannot exceed
+     * the byte cap for any UTF-8 input: 16,383 × 4 = 65,532 bytes. Applied at
+     * construction (BEFORE the pre-fill, so a long stored value clamps to the
+     * declared bound rather than to the widget's generic 4,096 default) and
+     * re-checked by the submit-path validator belt.
+     */
+    private const MAX_VALUE_CHARS = 16383;
+
     /** @var list<ServerSetting> */
     private array $settings = [];
 
@@ -342,7 +356,9 @@ final class AdminSettingsScreen implements Breadcrumbed, Themed, HostsTextInput,
     {
         $input = Input::new('value')
             ->withTitle(Lang::t('admin.settings.field_new_value'))
-            ->withValue($value);
+            ->withCharLimit(self::MAX_VALUE_CHARS)
+            ->withValue($value)
+            ->maxlength(self::MAX_VALUE_CHARS);
         if ($setting->secretNamed) {
             $input = $input->withPlaceholder(Lang::t('admin.settings.placeholder_secret'));
         }

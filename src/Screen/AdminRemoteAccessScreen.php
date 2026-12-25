@@ -99,6 +99,17 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
 
     private const MAX_POLLS = 10;
 
+    /**
+     * The hub-URL input bound [review console-admin-051]: the pairing wizard's
+     * URL buffer is the one hand-rolled text input in this screen (it appends
+     * runes with no cap), and the server stores the enrolled hub URL without a
+     * length check of its own. 2,048 characters mirrors the estate's URL row
+     * width (`webhook_subscriptions.url` VARCHAR(2048), phlix-server migration
+     * 018), so an oversized paste can no longer round-trip into the form and
+     * the claim request body unbounded.
+     */
+    private const MAX_HUB_URL_CHARS = 2048;
+
     /** HTTP 410 Gone: the hub has dropped the claim, whatever its body says. */
     private const CLAIM_GONE_STATUS = 410;
 
@@ -794,6 +805,13 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     /** Append a character to the wizard's URL input buffer. */
     private function wizardAppendChar(string $char): self
     {
+        // Bound the buffer at input construction [review console-admin-051]:
+        // once the cap is reached further runes are refused, so the buffer
+        // never grows past the declared bound (the same clamp posture the
+        // sugar-forms fields take via withCharLimit).
+        if (mb_strlen($this->wizard->inputBuffer(), 'UTF-8') >= self::MAX_HUB_URL_CHARS) {
+            return $this;
+        }
         $next = clone $this;
         $next->wizard = $this->wizard->appendChar($char);
 

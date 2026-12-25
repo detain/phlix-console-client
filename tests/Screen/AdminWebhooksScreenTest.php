@@ -533,4 +533,28 @@ final class AdminWebhooksScreenTest extends TestCase
         $msg = $this->runCmd($cmd);
         self::assertInstanceOf(AdminWebhooksLoadedMsg::class, $msg);
     }
+
+    public function testAnOversizedUrlPasteClampsAtTheDeclaredBound(): void
+    {
+        // [review console-admin-051] the url field's bound is set at input
+        // construction from the server's row width (webhook_subscriptions.url
+        // VARCHAR(2048)), so an oversized paste clamps instead of round-tripping
+        // through the form and the POST body unbounded.
+        $oversized = 'https://new.test/hook' . str_repeat('a', 2100);
+        $transport = (new FakeTransport())
+            ->json(200, $this->envelope([], 0))
+            ->json(200, ['message' => 'Webhook created'])
+            ->json(200, $this->envelope([], 0));
+        $screen = $this->loaded($transport);
+
+        [$adding] = $screen->update(new KeyMsg(KeyType::Char, 'n'));
+        $onEvents = $this->typeInto($adding, $oversized)->update(new KeyMsg(KeyType::Enter))[0];
+        [$busy, $cmd] = $onEvents->update(new KeyMsg(KeyType::Enter));
+        self::assertTrue($busy->isBusy(), 'the clamped url still submits');
+
+        $this->runCmd($cmd);
+        self::assertSame('POST', $transport->requestAt(1)['method']);
+        $body = json_decode($transport->requestAt(1)['body'], true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame(mb_substr($oversized, 0, 2048), $body['url'], 'the buffer clamps at the declared bound');
+    }
 }

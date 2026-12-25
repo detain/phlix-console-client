@@ -1952,4 +1952,27 @@ final class AdminRemoteAccessScreenTest extends TestCase
         [, $again] = $settled->update(new KeyMsg(KeyType::Char, 'e'));
         self::assertNotNull($again, 'the screen accepts new actions once settled');
     }
+
+    public function testTheHubUrlBufferClampsAnOversizedPasteAtTheDeclaredBound(): void
+    {
+        // [review console-admin-051] the wizard's hand-rolled URL buffer is
+        // bounded like the sugar-forms fields: runes past the cap are refused,
+        // so an oversized paste can never round-trip into the claim body.
+        $transport = $this->statusTransport($this->inactivePayloads());
+        $transport->json(200, ['claimCode' => 'ABCD-1234', 'claimId' => 'claim-7', 'expiresIn' => 600]);
+        $screen = $this->loaded($transport);
+
+        [$waiting] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
+        $typing = $this->typedHubUrl($waiting, 'https://hub.example/' . str_repeat('a', 2100));
+        [, $cmd] = $typing->update(new KeyMsg(KeyType::Enter));
+
+        $msg = $this->runCmd($cmd);
+        self::assertInstanceOf(HubPairingDoneMsg::class, $msg);
+        $body = json_decode($transport->requestAt(4)['body'], true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame(
+            'https://hub.example/' . str_repeat('a', 2048 - strlen('https://hub.example/')),
+            $body['hubUrl'],
+            'the URL buffer clamps at the declared bound',
+        );
+    }
 }

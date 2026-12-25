@@ -69,6 +69,21 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, HostsTextInput,
     private const ADD_HINT = '↵  add      Esc  cancel';
 
     /**
+     * Field bounds mirroring the server's storage [review console-admin-051]:
+     * `webhook_subscriptions.url` is VARCHAR(2048) (phlix-server migration
+     * 018), and the events field — a comma list of catalog event names, the
+     * whole server catalog of which fits a small fraction of this width —
+     * rides the same POST body, so it is bounded at the same row width. The
+     * server's own checks (filter_var + SSRF guard) cap neither, so without
+     * these an oversized paste round-trips through the form and request body
+     * unbounded. `withCharLimit` clamps every buffer write (keystroke, paste
+     * burst and pre-fill alike); `maxlength` is the validator belt on the
+     * submit path.
+     */
+    private const MAX_URL_CHARS = 2048;
+    private const MAX_EVENTS_CHARS = 2048;
+
+    /**
      * Subscription rows arrive parsed: the {@see WebhookSubscription} boundary
      * has already applied the terminal-sanitize law, masked any secret, and
      * resolved the wire's `is_active` flag, so every read here is a typed
@@ -297,10 +312,14 @@ final class AdminWebhooksScreen implements Breadcrumbed, Themed, HostsTextInput,
             Input::new('url')
                 ->withTitle(Lang::t('admin.webhooks.field_url'))
                 ->withPlaceholder('https://example.com/hook')
+                ->withCharLimit(self::MAX_URL_CHARS)
+                ->maxlength(self::MAX_URL_CHARS)
                 ->required(),
             Input::new('events')
                 ->withTitle(Lang::t('admin.webhooks.field_events'))
-                ->withPlaceholder(Lang::t('admin.webhooks.placeholder_events')),
+                ->withPlaceholder(Lang::t('admin.webhooks.placeholder_events'))
+                ->withCharLimit(self::MAX_EVENTS_CHARS)
+                ->maxlength(self::MAX_EVENTS_CHARS),
         );
     }
 
