@@ -336,7 +336,6 @@ $ratchetKeeps = [
     'AdminRemoteAccessScreen.php' => [
         '↑/↓  scroll      r  refresh      c/Esc  close' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
         'r  refresh      Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
-        'y  confirm      n  cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
         '      ↑↓  panel      r  refresh      Esc  back' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
         'u  unenroll' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
         'p  pair' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',

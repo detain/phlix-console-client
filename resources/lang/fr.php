@@ -677,6 +677,7 @@ return [
     'admin.duplicates.loading' => 'Chargement des groupes de doublons…',
     'admin.duplicates.merge_complete' => 'Fusion terminée : {moved} déplacés, {deleted} supprimés',
     'admin.duplicates.merge_failed' => 'Échec de la fusion',
+    'admin.duplicates.more_duplicates' => '+{count} autres',
     'admin.duplicates.title' => 'Admin · Doublons',
     'admin.duplicates.title_group' => 'Admin · Doublons · Groupe',
     'admin.logs.all_logs' => 'Tous les journaux (fusionnés)',

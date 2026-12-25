@@ -677,6 +677,7 @@ return [
     'admin.duplicates.loading' => 'Cargando grupos de duplicados…',
     'admin.duplicates.merge_complete' => 'Combinación completa: {moved} movidos, {deleted} eliminados',
     'admin.duplicates.merge_failed' => 'La combinación falló',
+    'admin.duplicates.more_duplicates' => '+{count} más',
     'admin.duplicates.title' => 'Admin · Duplicados',
     'admin.duplicates.title_group' => 'Admin · Duplicados · Grupo',
     'admin.logs.all_logs' => 'Todos los registros (combinados)',

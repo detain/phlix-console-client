@@ -1628,6 +1628,39 @@ final class AdminRemoteAccessScreenTest extends TestCase
         self::assertNull($cmd);
     }
 
+    // ---- [phlix-console-admin-006] the armed question rides the status slot --
+
+    public function testAtATwentyFourRowViewportTheArmedQuestionIsVisibleWhileKeysAreCaptured(): void
+    {
+        // The four-panel body stacks ~22 lines, so at a 24-row viewport the old
+        // in-body status line — and the gate question appended to it — fell
+        // below the fold while the gate still captured every key. The question
+        // now renders through the frame's status slot, the one row Chrome
+        // guarantees inside the viewport.
+        $transport = $this->statusTransport($this->activePayloads());   // init (paired)
+        $transport->json(200, ['success' => true]);                     // unenroll
+        foreach ($this->inactivePayloads() as $p) {                     // refetch
+            $transport->json(200, $p);
+        }
+        $screen = $this->loadedActiveOnTransport($transport, self::PANEL_HUB);
+        [$small] = $screen->update(new WindowSizeMsg(100, 24));
+
+        [$armed, $armCmd] = $small->update(new KeyMsg(KeyType::Char, 'u'));
+        self::assertNull($armCmd);
+        self::assertSame('unenroll', $armed->pendingConfirm(), 'the gate is armed and capturing keys');
+
+        $view = $armed->view();
+        self::assertStringContainsString('Unenroll from the hub?', $view, 'the question is visible at the fake height');
+        self::assertStringContainsString('(y/n)', $view, 'the suffix travels with the question');
+
+        // And the captured keys act — the visible question is the live gate.
+        [$busy, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'y'));
+        self::assertTrue($busy->isBusy());
+        $done = $this->runCmd($cmd);
+        self::assertInstanceOf(AdminRemoteActionDoneMsg::class, $done);
+        self::assertSame('POST', $transport->requestAt(4)['method']);
+    }
+
     public function testAnUnrelatedKeyDuringAConfirmCancels(): void
     {
         $transport = $this->statusTransport($this->activePayloads());

@@ -687,6 +687,7 @@ return [
     'admin.duplicates.loading' => 'Loading duplicate groups…',
     'admin.duplicates.merge_complete' => 'Merge complete: {moved} moved, {deleted} deleted',
     'admin.duplicates.merge_failed' => 'Merge failed',
+    'admin.duplicates.more_duplicates' => '+{count} more',
     'admin.duplicates.title' => 'Admin · Duplicates',
     'admin.duplicates.title_group' => 'Admin · Duplicates · Group',
     'admin.logs.all_logs' => 'All logs (merged)',

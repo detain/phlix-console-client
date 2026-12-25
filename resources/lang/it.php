@@ -677,6 +677,7 @@ return [
     'admin.duplicates.loading' => 'Caricamento gruppi di duplicati…',
     'admin.duplicates.merge_complete' => 'Unione completata: {moved} spostati, {deleted} eliminati',
     'admin.duplicates.merge_failed' => 'Unione non riuscita',
+    'admin.duplicates.more_duplicates' => '+{count} altri',
     'admin.duplicates.title' => 'Admin · Duplicati',
     'admin.duplicates.title_group' => 'Admin · Duplicati · Gruppo',
     'admin.logs.all_logs' => 'Tutti i log (uniti)',

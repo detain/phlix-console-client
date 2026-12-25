@@ -677,6 +677,7 @@ return [
     'admin.duplicates.loading' => 'Duplikatsgruppen werden geladen…',
     'admin.duplicates.merge_complete' => 'Zusammenführen abgeschlossen: {moved} verschoben, {deleted} gelöscht',
     'admin.duplicates.merge_failed' => 'Zusammenführen fehlgeschlagen',
+    'admin.duplicates.more_duplicates' => '+{count} weitere',
     'admin.duplicates.title' => 'Admin · Duplikate',
     'admin.duplicates.title_group' => 'Admin · Duplikate · Gruppe',
     'admin.logs.all_logs' => 'Alle Protokolle (zusammengeführt)',

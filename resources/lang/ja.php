@@ -677,6 +677,7 @@ return [
     'admin.duplicates.loading' => '重複グループを読み込み中…',
     'admin.duplicates.merge_complete' => '統合完了: {moved} 件移動、{deleted} 件削除',
     'admin.duplicates.merge_failed' => '統合に失敗',
+    'admin.duplicates.more_duplicates' => '他{count}件',
     'admin.duplicates.title' => 'Admin · 重複',
     'admin.duplicates.title_group' => 'Admin · 重複 · グループ',
     'admin.logs.all_logs' => 'すべてのログ（統合）',

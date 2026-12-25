@@ -1184,12 +1184,13 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
         return $caret . $label . ' — ' . $state;
     }
 
-    /** A line under the panels: the busy note, the confirm prompt, or a hint. */
+    /** A line under the panels: the busy note, the wizard prompt, or a hint. */
     private function statusLine(): string
     {
-        if ($this->pending !== null) {
-            return $this->pending->prompt();
-        }
+        // The armed gate's question is NOT drawn here [phlix-console-admin-006]:
+        // it rides the frame's status slot instead (see hint()), where one row is
+        // always inside the viewport. Appended to this body stack it landed below
+        // the fold on a short terminal while the gate still captured every key.
         if ($this->wizard->isWaitingForUrl()) {
             $prompt = Lang::t('admin.remote_access.hub_url_prompt') . $this->wizard->inputBuffer() . '_';
 
@@ -1225,8 +1226,17 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
         if ($status === null || $this->error !== null) {
             return 'r  refresh      Esc  back';
         }
+        // [phlix-console-admin-006] The armed gate's question rides the frame's
+        // status slot, not the body stack: the status leaf is one row that is
+        // always inside the viewport, while the body below the four panels can
+        // push the question past the fold on a short terminal — keys were
+        // captured with nothing on screen to confirm. prompt() is the canonical
+        // consequence → instruction grammar, and the (y/n) suffix it carries
+        // stands in for the old `y confirm n cancel` key leg; Chrome::fitHint
+        // then keeps whole words at both ends of the row, so the sentence's
+        // head and the suffix survive an elision at narrow widths.
         if ($this->pending !== null) {
-            return 'y  confirm      n  cancel';
+            return $this->pending->prompt();
         }
 
         return $this->panelActionHint($status) . '      ↑↓  panel      r  refresh      Esc  back';

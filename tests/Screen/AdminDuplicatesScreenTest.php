@@ -487,4 +487,68 @@ final class AdminDuplicatesScreenTest extends TestCase
         );
         self::assertSame(0, $transport->requestCount(), 'the merge rail is never touched');
     }
+
+    // ---- [phlix-console-admin-006] the armed question stays in the frame --
+
+    /**
+     * A group whose duplicate list is far longer than any viewport: the list
+     * must row-window to the frame and the tail lines must survive the fold.
+     *
+     * @return list<DuplicateGroup>
+     */
+    private function wideGroup(): array
+    {
+        $dups = [];
+        for ($i = 0; $i < 40; $i++) {
+            $dups[] = ['id' => "d{$i}", 'name' => "Dup {$i}"];
+        }
+
+        return $this->wireGroups([[
+            'primary' => ['id' => 'm1', 'name' => 'Film A'],
+            'duplicates' => $dups,
+        ]]);
+    }
+
+    private function screenAt(int $cols, int $rows, array $groups): AdminDuplicatesScreen
+    {
+        $screen = new AdminDuplicatesScreen(
+            new AdminLibrariesClient(new ApiClient('https://srv', new FakeTransport())),
+            'l1',
+            $cols,
+            $rows,
+        );
+
+        [$loaded] = $screen->update(new AdminDuplicatesLoadedMsg('l1', $groups));
+
+        return $loaded;
+    }
+
+    public function testADuplicateListRowWindowsSoTheArmHintStaysVisible(): void
+    {
+        // The old body stacked all 40 names, pushing the hint (and, once 'm'
+        // armed the gate, the question) below the fold of a 24-row terminal.
+        $screen = $this->screenAt(100, 24, $this->wideGroup());
+        [$opened] = $screen->update(new KeyMsg(KeyType::Enter));
+
+        $view = Ansi::strip($opened->view());
+
+        self::assertStringContainsString('Press m to arm merge', $view, 'the arm hint sits inside the viewport');
+        self::assertStringContainsString('+32 more', $view, 'the overflow collapses into one marker row');
+        self::assertStringContainsString('Dup 7', $view, 'the window shows the first budget-fitting rows');
+        self::assertStringNotContainsString('Dup 8', $view, 'rows past the window are not drawn');
+    }
+
+    public function testAtATwentyFourRowViewportTheArmedQuestionIsVisibleWhileKeysAreCaptured(): void
+    {
+        $screen = $this->screenAt(100, 24, $this->wideGroup());
+        [$opened] = $screen->update(new KeyMsg(KeyType::Enter));
+        [$armed] = $opened->update($this->key('m'));
+
+        self::assertNotNull($this->pending($armed), 'the gate is armed and capturing keys');
+
+        $view = Ansi::strip($armed->view());
+
+        self::assertStringContainsString("Type 'merge' to confirm", $view, 'the armed question renders inside the viewport');
+        self::assertStringContainsString('+34 more', $view, 'the window tightens by the two rows the prompt takes');
+    }
 }

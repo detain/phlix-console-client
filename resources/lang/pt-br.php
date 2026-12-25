@@ -682,6 +682,7 @@ return [
     'admin.duplicates.loading' => 'Carregando grupos de duplicatas…',
     'admin.duplicates.merge_complete' => 'Mesclagem concluída: {moved} movidos, {deleted} excluídos',
     'admin.duplicates.merge_failed' => 'Falha na mesclagem',
+    'admin.duplicates.more_duplicates' => '+{count} mais',
     'admin.duplicates.title' => 'Admin · Duplicatas',
     'admin.duplicates.title_group' => 'Admin · Duplicatas · Grupo',
     'admin.logs.all_logs' => 'Todos os logs (mesclados)',

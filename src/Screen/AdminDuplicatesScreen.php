@@ -11,6 +11,7 @@ namespace Phlix\Console\Screen;
 
 use Phlix\Console\Api\Admin\AdminLibrariesClient;
 use Phlix\Console\Api\Dto\Admin\DuplicateGroup;
+use Phlix\Console\Api\Dto\Admin\DuplicateItem;
 use Phlix\Console\Api\Dto\Admin\MergeResult;
 use Phlix\Console\I18n\ExceptionSentences;
 use Phlix\Console\I18n\Lang;
@@ -372,6 +373,41 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
         return $this->groups[$this->groupIndex] ?? null;
     }
 
+    /**
+     * How many duplicate rows the group sub-view may draw [phlix-console-admin-006].
+     *
+     * The sub-view's fixed lines are the leading blank, the canonical/type/count
+     * block (3) and its trailing blank, then the blank + arm hint — 7 rows before
+     * the list. An armed gate adds its blank + question (2 more), and the '+N
+     * more' marker the window can produce costs 1. Everything else is the list's
+     * budget; the row math only holds because {@see groupBody()} clamps the armed
+     * question to one row, so a long sentence can never steal the fold back.
+     */
+    private function duplicateRowsBudget(): int
+    {
+        $armed = $this->pendingMerge === null ? 0 : 2;
+
+        return max(1, Chrome::bodyHeight($this->rows) - 8 - $armed);
+    }
+
+    /**
+     * Window the duplicate list to the rows the frame can show above the fold,
+     * returning the rows to draw and the count left hidden [phlix-console-admin-006].
+     *
+     * @param list<DuplicateItem> $duplicates
+     *
+     * @return array{list<DuplicateItem>, int}
+     */
+    private function windowDuplicates(array $duplicates): array
+    {
+        $limit = $this->duplicateRowsBudget();
+        if (count($duplicates) <= $limit) {
+            return [$duplicates, 0];
+        }
+
+        return [array_slice($duplicates, 0, $limit), count($duplicates) - $limit];
+    }
+
     // ---- merge ---------------------------------------------------------
 
     /** @return array{self, ?\Closure} */
@@ -532,22 +568,39 @@ final class AdminDuplicatesScreen implements Breadcrumbed, Themed, Loadable, Shi
             // a selected=-1 to 0, painting a false reverse-video highlight
             // on the first duplicate. The whole-class selectable:false cure
             // is routed upstream; the caller stops lying to the API here.
-            foreach ($duplicates as $dup) {
+            // Row-windowed [phlix-console-admin-006]: an unbounded stack of
+            // duplicate names pushed the tail of the body — the arm hint and,
+            // once 'm' armed the merge gate, its question — below the fold, so
+            // the gate captured every key while the operator could not see what
+            // they were confirming. The list now spends only the rows the frame
+            // leaves after its fixed lines (and the armed prompt's own two),
+            // and rows that do not fit collapse into one '+N more' marker; the
+            // count line above already carries the full total.
+            [$shown, $hidden] = $this->windowDuplicates($duplicates);
+            foreach ($shown as $dup) {
                 $dupName = $dup->name;
                 if ($dupName === '') {
                     $dupName = '(unknown)';
                 }
                 $lines[] = '    ' . Truncate::withEllipsis($dupName, $this->cols - 8);
             }
+            if ($hidden > 0) {
+                $lines[] = '    ' . Lang::t('admin.duplicates.more_duplicates', ['count' => $hidden]);
+            }
         }
 
         $lines[] = '';
         $lines[] = Lang::t('admin.duplicates.hint_arm_merge');
 
-        // Show merge confirmation prompt if armed
+        // Show merge confirmation prompt if armed. Clamped to the body width
+        // [phlix-console-admin-006] — the same law AdminUsersScreen and the
+        // other gate screens pay — so the question is exactly ONE row: the
+        // window math in duplicateRowsBudget() reserves two lines for it, and
+        // an unclamped sentence that wrapped would take a third and push the
+        // question back over the fold it was windowed to stay under.
         if ($this->pendingMerge !== null) {
             $lines[] = '';
-            $lines[] = '  ' . $this->pendingMerge->prompt();
+            $lines[] = Chrome::clampLine('  ' . $this->pendingMerge->prompt(), $this->cols);
         }
 
         return "\n" . implode("\n", $lines);
