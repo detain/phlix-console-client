@@ -1675,10 +1675,19 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
      * console-msg-021]: the denial is a constant sentence, so freezing it at
      * the emit site duplicated wording the screen already owns.
      *
+     * [S-playback-003, finding console-playback-003] The denial can land while
+     * the onReady auto-play child is already streaming — stop it (null-safe:
+     * the session create can also deny before the player is ready) BEFORE the
+     * error row shows, or ffmpeg keeps pulling a title the server just
+     * refused. The stop latch also ends the frame pump: the in-flight tick
+     * forwards into the stopped Player and re-arms nothing.
+     *
      * @return array{self, ?\Closure}
      */
     private function onAccessScheduleDenied(): array
     {
+        $this->inner?->stop();
+
         return [$this->withError(Lang::t('player.access_schedule_denied')), null];
     }
 
@@ -1687,10 +1696,16 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
      *
      * Rendered at the arm for the same reason as {@see self::onAccessScheduleDenied()}.
      *
+     * Stops the playing child for the same reason as that arm [S-playback-003,
+     * finding console-playback-003]: a 429 that lands after the auto-play has
+     * spawned ffmpeg must not leave the child streaming a denied title.
+     *
      * @return array{self, ?\Closure}
      */
     private function onStreamLimitExceeded(): array
     {
+        $this->inner?->stop();
+
         return [$this->withError(Lang::t('player.stream_limit_denied')), null];
     }
 

@@ -20,6 +20,7 @@ use Phlix\Console\Api\SyncPlay\SyncPlayService;
 use Phlix\Console\Api\Transport;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Media\TrickplayCache;
+use Phlix\Console\Msg\AccessScheduleDeniedMsg;
 use Phlix\Console\Msg\AudioTracksLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\PlaybackMarkersLoadedMsg;
@@ -32,6 +33,7 @@ use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\SessionStartedMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Msg\SiblingsLoadedMsg;
+use Phlix\Console\Msg\StreamLimitExceededMsg;
 use Phlix\Console\Msg\SyncPlayGroupsLoadedMsg;
 use Phlix\Console\Msg\TranscodePollMsg;
 use Phlix\Console\Msg\TranscodeStartedMsg;
@@ -1229,6 +1231,93 @@ final class PlayerScreenTest extends TestCase
             $this->firstOfType($msgs, \Phlix\Console\Msg\AccessScheduleDeniedMsg::class),
             'the legacy text-only 403 must still classify'
         );
+    }
+
+    // ---- denial stops the playing child [S-playback-003] ----------------
+
+    /**
+     * [S-playback-003, finding console-playback-003] The denial can land AFTER
+     * onReady auto-played, so a live ffmpeg child is already pulling the stream
+     * of a title the server just refused. Both denial arms must stop the inner
+     * player before returning the error state — observable as the decoder being
+     * closed and the child latched stopped — and the frame pump must not
+     * survive: the in-flight tick forwards into the stopped player, which
+     * answers with no re-arm. Red-on-parent: the arms only swapped the view.
+     */
+    public function testAccessScheduleDenialStopsThePlayingChildAndEndsTheFramePump(): void
+    {
+        [$screen, $decoder] = $this->screen();
+        $ready = $this->ready($screen);
+        self::assertTrue($ready->isPlaying(), 'precondition: onReady auto-play left the child streaming');
+
+        [$after, $cmd] = $ready->update(new AccessScheduleDeniedMsg());
+
+        self::assertNull($cmd, 'the denial surfaces no follow-up work');
+        self::assertNotNull($after->player());
+        self::assertTrue($after->player()->isStopped(), 'the denial stops the playing child');
+        self::assertGreaterThan(0, $decoder->closeCount(), 'the stop command reached the decoder');
+
+        [$pumped, $tick] = $after->update(new VideoTickMsg());
+        self::assertNull($tick, 'no timer survives the denial — the frame pump cannot re-arm');
+        self::assertTrue($pumped->player()->isStopped());
+        self::assertStringContainsString(
+            Lang::t('player.access_schedule_denied'),
+            $after->view(),
+            'the denial still shows its error row'
+        );
+    }
+
+    public function testStreamLimitDenialStopsThePlayingChildAndEndsTheFramePump(): void
+    {
+        [$screen, $decoder] = $this->screen();
+        $ready = $this->ready($screen);
+        self::assertTrue($ready->isPlaying(), 'precondition: onReady auto-play left the child streaming');
+
+        [$after, $cmd] = $ready->update(new StreamLimitExceededMsg());
+
+        self::assertNull($cmd, 'the denial surfaces no follow-up work');
+        self::assertTrue($after->player()->isStopped(), 'the denial stops the playing child');
+        self::assertGreaterThan(0, $decoder->closeCount(), 'the stop command reached the decoder');
+
+        [$pumped, $tick] = $after->update(new VideoTickMsg());
+        self::assertNull($tick, 'no timer survives the denial — the frame pump cannot re-arm');
+        self::assertTrue($pumped->player()->isStopped());
+        self::assertStringContainsString(
+            Lang::t('player.stream_limit_denied'),
+            $after->view(),
+            'the denial still shows its error row'
+        );
+    }
+
+    /**
+     * The session create can deny before the player ever spawns, so the stop
+     * half of the arm must be null-safe rather than fatal.
+     */
+    public function testDenialBeforeThePlayerIsReadyStaysNullSafe(): void
+    {
+        [$screen] = $this->screen();
+
+        [$after, $cmd] = $screen->update(new AccessScheduleDeniedMsg());
+
+        self::assertNull($cmd);
+        self::assertNull($after->player(), 'nothing was playing to stop');
+        self::assertStringContainsString(Lang::t('player.access_schedule_denied'), $after->view());
+    }
+
+    /**
+     * Acceptance tail: the error row is the denial's whole UI, so the chrome
+     * toggle must keep showing it (renderBase answers error-first).
+     */
+    public function testChromeToggleAfterADenialKeepsTheErrorRow(): void
+    {
+        [$screen] = $this->screen();
+        $ready = $this->ready($screen);
+        [$denied] = $ready->update(new StreamLimitExceededMsg());
+
+        [$chromeless] = $denied->update(new KeyMsg(KeyType::Char, 'f'));
+
+        self::assertTrue($chromeless->isChromeHidden());
+        self::assertStringContainsString(Lang::t('player.stream_limit_denied'), $chromeless->view());
     }
 
     /**
