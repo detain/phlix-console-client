@@ -237,7 +237,6 @@ final class BookDetailScreen implements Breadcrumbed, Loadable, Shimmering, Them
         return max(20, $this->cols - 4 - self::HERO_WIDTH - self::COL_GAP);
     }
 
-    /** Resolve a (possibly relative) URL against the server base; absolute/empty pass through. */
     private function headerTitle(): string
     {
         return $this->book->title ?? $this->title;
