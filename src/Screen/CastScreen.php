@@ -62,8 +62,10 @@ use function React\Promise\reject;
  * Transport via Esc/q returns to the picker but LEAVES the device playing; only
  * `x` explicitly stops it. That left-playing session is never orphaned
  * silently [phlix-console-playback-035]: the picker badges it and Enter
- * re-enters the transport, and the cast send carries an in-flight lock so
- * hammering Enter during the round-trip POSTs /cast exactly once. The screen is
+ * re-enters the transport, the cast send carries an in-flight lock so
+ * hammering Enter during the round-trip POSTs /cast exactly once, and Enter on
+ * a DIFFERENT device stops the live session BEFORE the replacement cast is
+ * dispatched, so a second target never strands the first stream. The screen is
  * deliberately NOT {@see Teardownable} — popping it does NOT force-stop the
  * device; it only drops the status-poll tick via the epoch guard.
  *
@@ -114,9 +116,11 @@ final class CastScreen implements Breadcrumbed, Themed
     /**
      * The device left playing when Transport was exited via Esc/q — the live
      * session the picker badges (" · live") and Enter re-enters instead of
-     * spawning a second session [phlix-console-playback-035]. Only the explicit
+     * spawning a second session [phlix-console-playback-035]. The explicit
      * `x` stop retires it (stop intent clears the badge; a failed stop stays
-     * toast-only, the documented residual of the finding).
+     * toast-only, the documented residual of the finding), and a replacement
+     * cast to another device supersedes it after the stop-then-cast sequence
+     * stops the old session first.
      */
     private ?CastDevice $live = null;
 
@@ -352,34 +356,67 @@ final class CastScreen implements Breadcrumbed, Themed
         $next = clone $this;
         $next->castInFlight = true;
 
-        return [$next, $this->castCmd($device)];
+        // Stop-then-cast [phlix-console-playback-035 / finding
+        // console-playback-042]: replacing a live session must not orphan the
+        // first stream. Enter on a DIFFERENT device while one is live stops
+        // the old transport first and dispatches the replacement cast only
+        // once that stop settles. The local refusal gate is consulted BEFORE
+        // the stop is built, so a cast that cannot go out (no streamable
+        // source / foreign host) never disturbs the live session — the old
+        // stream keeps playing and the picker keeps its badge.
+        $live = $this->live;
+        [$mediaUrl, $refusal] = $this->castGate();
+        if ($mediaUrl !== null && $live !== null) {
+            return [$next, $this->stopThenCastCmd($live, $device, $mediaUrl)];
+        }
+
+        return [$next, $this->castCmd($device, $mediaUrl, $refusal)];
     }
 
-    private function castCmd(CastDevice $device): \Closure
+    /**
+     * The local cast gate in one pass: the resolved media URL when a cast
+     * POST would really go out, and the refusal sentence when it cannot —
+     * an empty source [S-playback-29 / playback-048] or a foreign media
+     * host [M-CONSOLE-55]. Shared by the picker branch (which must not
+     * build a stop for a cast that cannot go out) and {@see castCmd()}, so
+     * the two can never drift and the authority gate stays single-sourced
+     * [MediaAuthorityWiringTest].
+     *
+     * @return array{?string, ?string} [mediaUrl, refusal] — exactly one non-null
+     */
+    private function castGate(): array
     {
-        // Media-authority gate [M-CONSOLE-55]: the cast bridge hands media_url
-        // to a living-room device to fetch — never let a hostile server drive
-        // that from an arbitrary host. Refuse locally, before the POST.
         $rawStream = $this->item->streamUrl ?? '';
         if ($rawStream === '') {
             // [S-playback-29 / playback-048] an empty source is not castable at
             // all — the old gate only fired on the foreign-host arm, so the
             // console POSTed media_url:'' and let the device sort it out.
-            return Cmd::send(new CastFailedMsg(Lang::t('cast.no_streamable_source')));
+            return [null, Lang::t('cast.no_streamable_source')];
         }
 
         $mediaUrl = $this->resolveMediaUrl($rawStream);
         if ($mediaUrl === '') {
-            return Cmd::send(new CastFailedMsg(Lang::t('cast.foreign_source')));
+            return [null, Lang::t('cast.foreign_source')];
         }
 
+        return [$mediaUrl, null];
+    }
+
+    /**
+     * Dispatch the cast POST for $device on the gate-resolved $mediaUrl and
+     * map its round-trip to the started/failed Msgs.
+     *
+     * @return PromiseInterface<Msg>
+     */
+    private function castPromise(CastDevice $device, string $mediaUrl): PromiseInterface
+    {
         // [S-playback-29 / playback-023] announce the container the item really
         // is: path metadata outranks the (typically extensionless) signed stream
         // URL; if neither proves it, castTo ships no mime claim at all.
         $mime = CastClient::mimeForPath((string) ($this->item->path ?? ''))
-            ?? CastClient::mimeForPath($rawStream);
+            ?? CastClient::mimeForPath($this->item->streamUrl ?? '');
 
-        $promise = $this->cast->castTo(
+        return $this->cast->castTo(
             $device,
             $this->item->id,
             $mediaUrl,
@@ -387,12 +424,53 @@ final class CastScreen implements Breadcrumbed, Themed
             ($this->item->posterUrl !== null && $this->item->posterUrl !== '') ? $this->resolveUrl($this->item->posterUrl) : null,
             $this->item->runtime ?? $this->item->duration,
             $mime,
-        );
-
-        return Cmd::promise(static fn () => $promise->then(
+        )->then(
             static fn (string $sessionId): Msg => new CastStartedMsg($device),
             static fn (\Throwable $e): Msg => self::expiredOr($e, new CastFailedMsg(ExceptionSentences::sentence($e, 'cast-screen'))),
-        ));
+        );
+    }
+
+    /**
+     * Stop the live session, THEN cast to the replacement device: the stop is
+     * dispatched and settles before the replacement POST is even built, so a
+     * second target never strands the first stream [phlix-console-playback-035
+     * / finding console-playback-042]. Both settle arms proceed to the cast —
+     * a stop that fails (the device may already be gone) is best-effort and
+     * the replacement still goes out, the documented residual of the finding.
+     * The in-flight lock spans both legs and lands with the chain's final
+     * started/failed Msg.
+     */
+    private function stopThenCastCmd(CastDevice $live, CastDevice $device, string $mediaUrl): \Closure
+    {
+        return Cmd::promise(function () use ($live, $device, $mediaUrl): PromiseInterface {
+            // NB: the inner closure must name its captures — PHP captures
+            // nothing implicitly, and a bare $device here is an undefined
+            // variable, not the outer parameter.
+            /** @return PromiseInterface<Msg> */
+            $proceed = function () use ($device, $mediaUrl): PromiseInterface {
+                return $this->castPromise($device, $mediaUrl);
+            };
+
+            return $this->cast->stop($live)->then($proceed, $proceed);
+        });
+    }
+
+    /**
+     * @param ?string $mediaUrl the gate-resolved cast URL, or null when refused
+     * @param ?string $refusal the gate's refusal sentence when $mediaUrl is null
+     */
+    private function castCmd(CastDevice $device, ?string $mediaUrl, ?string $refusal): \Closure
+    {
+        // Media-authority gate [M-CONSOLE-55]: the cast bridge hands media_url
+        // to a living-room device to fetch — never let a hostile server drive
+        // that from an arbitrary host. Refuse locally, before the POST.
+        if ($mediaUrl === null) {
+            return Cmd::send(new CastFailedMsg((string) $refusal));
+        }
+
+        $promise = $this->castPromise($device, $mediaUrl);
+
+        return Cmd::promise(static fn () => $promise);
     }
 
     /** @return array{self, ?\Closure} */

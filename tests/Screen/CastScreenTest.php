@@ -721,6 +721,114 @@ final class CastScreenTest extends TestCase
         $this->runCmd($stopCmd);
     }
 
+    public function testEnterOnADifferentDeviceStopsTheLiveSessionBeforeTheReplacementCast(): void
+    {
+        // Replacing a live session must not orphan the first stream: Enter on
+        // a DIFFERENT device stops the old transport FIRST, and the
+        // replacement cast is dispatched only once that stop settles
+        // [phlix-console-playback-035 / finding console-playback-042].
+        $transport = $this->fullDiscovery()
+            ->json(200, ['session_id' => 'sess-1'])   // cast to cc-1
+            ->json(200, ['state' => 'IDLE'])          // stop cc-1
+            ->json(200, ['session_id' => 'sess-2']);  // cast to roku-1
+        $screen = $this->picker($transport);
+
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Enter));
+        $started = $this->runCmd($cmd);
+        self::assertInstanceOf(CastStartedMsg::class, $started);
+        [$tp] = $screen->update($started);
+        [$back] = $tp->update(new KeyMsg(KeyType::Escape));
+        self::assertSame('cc-1', $back->liveDevice()?->id, 'cc-1 left playing, badged live');
+
+        [$onRoku] = $back->update(new KeyMsg(KeyType::Down));
+        self::assertSame('roku-1', $onRoku->deviceList()[$onRoku->selectedIndex()]->id);
+
+        $before = $transport->requestCount();
+        [$locked, $replaceCmd] = $onRoku->update(new KeyMsg(KeyType::Enter));
+        self::assertNotNull($replaceCmd, 'Enter on a different device while one is live fires the replacement');
+        self::assertTrue($locked->isCastInFlight(), 'the round-trip lock spans the stop AND the cast');
+        self::assertSame($before, $transport->requestCount(), 'nothing hits the wire until the command runs');
+
+        $done = $this->runCmd($replaceCmd);
+        self::assertInstanceOf(CastStartedMsg::class, $done);
+
+        self::assertSame($before + 2, $transport->requestCount(), 'exactly one stop and one replacement cast hit the wire — no orphaned stream');
+        self::assertStringContainsString('/api/v1/cast/devices/cc-1/stop', $transport->requestAt($before)['url'], 'the old session is stopped first');
+        self::assertStringContainsString('/api/v1/roku/devices/roku-1/send', $transport->requestAt($before + 1)['url'], 'the replacement POST dispatches only after the stop settles');
+
+        [$final, $tick] = $locked->update($done);
+        self::assertSame('transport', $final->mode());
+        self::assertSame('roku-1', $final->activeDevice()?->id);
+        self::assertSame('roku-1', $final->liveDevice()?->id, 'the live stamp moves to the replacement device');
+        self::assertFalse($final->isCastInFlight(), 'the started Msg releases the lock');
+        self::assertInstanceOf(\Closure::class, $tick, 'the replacement arms its own status poll');
+    }
+
+    public function testAFailedStopStillProceedsWithTheReplacementCast(): void
+    {
+        // Best-effort stop: the old device may already be gone, so a stop
+        // that FAILS is settled and the replacement cast still goes out —
+        // the documented residual of the finding, mirroring the toast-only
+        // failed `x` stop.
+        $transport = $this->fullDiscovery()
+            ->json(200, ['session_id' => 'sess-1'])           // cast to cc-1
+            ->fail(new \RuntimeException('device unreachable')) // stop cc-1 fails
+            ->json(200, ['session_id' => 'sess-2']);          // cast to roku-1
+        $screen = $this->picker($transport);
+
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Enter));
+        $started = $this->runCmd($cmd);
+        [$tp] = $screen->update($started);
+        [$back] = $tp->update(new KeyMsg(KeyType::Escape));
+
+        [$onRoku] = $back->update(new KeyMsg(KeyType::Down));
+        [, $replaceCmd] = $onRoku->update(new KeyMsg(KeyType::Enter));
+        self::assertNotNull($replaceCmd);
+
+        $done = $this->runCmd($replaceCmd);
+        self::assertInstanceOf(CastStartedMsg::class, $done, 'a failed stop does not block the replacement');
+        self::assertStringContainsString('/api/v1/cast/devices/cc-1/stop', $transport->requestAt(5)['url'], 'the stop was still issued first');
+        self::assertStringContainsString('/api/v1/roku/devices/roku-1/send', $transport->requestAt(6)['url'], 'and the cast followed its settlement');
+    }
+
+    public function testARefusedReplacementNeverStopsTheLiveSession(): void
+    {
+        // The local refusal gate is consulted BEFORE the stop is built: a
+        // replacement cast that cannot go out (no streamable source) must
+        // leave the live session playing and badged, not stop it for a POST
+        // that will never fire.
+        $item = MediaItem::fromArray([
+            'id' => 'm-7',
+            'name' => 'The Matrix',
+            'type' => 'movie',
+            'runtime' => 136,
+        ]);
+        $transport = $this->fullDiscovery();
+        $api = new ApiClient(self::BASE, $transport);
+        $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
+        $screen = $this->pickerOn(new CastScreen(new CastClient($api), $item, self::BASE, cols: 120, rows: 40));
+
+        // Stamp cc-1 as the live session WITHOUT a cast POST — the item is
+        // deliberately uncastable, so the badge is planted via the started
+        // Msg the send would have produced (matched by backend + id).
+        $cc1 = new CastDevice(CastBackend::Chromecast, 'cc-1', 'Living Room TV', 'Chromecast Ultra', null, null);
+        [$tp] = $screen->update(new CastStartedMsg($cc1));
+        [$back] = $tp->update(new KeyMsg(KeyType::Escape));
+        self::assertStringContainsString('· live', $back->view());
+
+        [$onRoku] = $back->update(new KeyMsg(KeyType::Down));
+        [$refusing, $cmd] = $onRoku->update(new KeyMsg(KeyType::Enter));
+        self::assertNotNull($cmd, 'the refusal rides the normal failed path');
+
+        $failed = $this->runCmd($cmd);
+        self::assertInstanceOf(CastFailedMsg::class, $failed);
+        self::assertCount(4, $transport->requests, 'the refusal fires before ANY request — no stop, no cast');
+
+        [$afterFail] = $refusing->update($failed);
+        self::assertNotNull($afterFail->liveDevice(), 'the live session survives a refused replacement');
+        self::assertStringContainsString('· live', $afterFail->view(), 'and the picker still badges it');
+    }
+
     // ---- transport -----------------------------------------------------
 
     /** A screen already in Transport, bound to $backend, with the poll armed. */
