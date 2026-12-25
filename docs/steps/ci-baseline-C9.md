@@ -71,11 +71,11 @@ anymore. Any future floor must live in an executable gate, not in this doc.
 Two steps, both across PHP 8.3, 8.4, 8.5:
 
 1. `vendor/bin/phpstan analyse --no-progress` (`ci.yml:101`) — `phpstan.neon` at
-   **level 9** on `src/` (`phpstan.neon:2,5`).
+   **level 9** on `src/` and the `bin/phlix` entrypoint (`phpstan.neon:2,5,12`).
 2. `vendor/bin/phpstan analyse -c phpstan-tests.neon --no-progress`
    (`ci.yml:104`) — `phpstan-tests.neon` at **level 2** on `tests/`
    (`phpstan-tests.neon:32`; `tests/` carries 1000+ level-9 errors, see the
-   note in `phpstan.neon:6-7`). This leg postdates C9.
+   note in `phpstan.neon:13-14`). This leg postdates C9.
 
 **Failure means:** type-safety regression in production code, or in test code
 at the level 2 bar.
