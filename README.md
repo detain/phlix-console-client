@@ -129,9 +129,10 @@ this package's `composer.json` require block names — plus `ext-ffi`**, which
 composer enforces transitively via sugar-pty (and `ext-curl` for the
 `doctor` / `run --selftest` reachability probes and `watch`'s hub
 relay-token mint). The full list with reasons sits in
-[Requirements](#requirements) above. The published PHAR boots without a
-platform preflight (the baked box check is disabled in `box.json`), so a
-missing extension surfaces as a runtime failure of the feature that needs it
+[Requirements](#requirements) above. The published PHAR ships no
+extension preflight (the baked box check is disabled in `box.json`; composer's
+PHP-version `platform_check.php` still ships inside it and enforces the 8.3
+floor), so a missing extension surfaces as a runtime failure of the feature that needs it
 rather than a refusal to start — raw mode is plain `stty` and sugar-pty's
 termios ladder falls back to `SttyTermios`, so a missing `ext-ffi` costs the
 FFI fast path, not the boot; see
@@ -186,9 +187,10 @@ with "No such file") while the unverified PHAR is already installed.
 
 **Requirements for PHAR:**
 - PHP ≥ 8.3 with `ext-gd`, `ext-mbstring`, `ext-intl`, `ext-ffi`, `ext-json`
-  (the PHAR ships no platform preflight — box's baked extension check is
+  (the PHAR ships no extension preflight — box's baked extension check is
   disabled in `box.json` so the runtime `function_exists()` guards stay
-  reachable — so these are on you; add
+  reachable — so these are on you (composer's PHP-version `platform_check.php`
+  still ships inside the PHAR and enforces the 8.3 floor); add
   `ext-curl` for the `doctor` / `run --selftest` reachability probes and
   `watch`'s hub relay-token mint). `ext-pcntl` is composer-enforced (soft
   only in PHAR): without it the PHAR still runs, minus the exit-signal

@@ -1370,7 +1370,12 @@ final class BinPhlixTest extends TestCase
     {
         $version = $this->runPhlix(['version']);
         $this->assertSame(0, $version['exitCode']);
-        $this->assertMatchesRegularExpression('/^phlix \S+ \(commit dev\)$/m', $version['stdout']);
+        // [review console-once-044] the version line carries the same
+        // rolling-master hedge doctor has always printed.
+        $this->assertMatchesRegularExpression(
+            '/^phlix \S+ \(rolling master stamp, not a release; commit dev\)$/m',
+            $version['stdout'],
+        );
 
         $doctor = $this->runPhlixWithDeadline(['doctor'], 15.0, $this->scratchHome());
         $this->assertStringContainsString('phlix commit: dev', $doctor['stdout']);

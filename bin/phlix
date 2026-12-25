@@ -1124,7 +1124,11 @@ try {
         case '--version':
         case '-V':
         case 'version':
-            echo "phlix " . PHLIX_VERSION . " (commit " . phlixCommit() . ")\n";
+            // [review console-once-044] the bare stamp read like a release tag
+            // while origin carries no v*.*.* tag — pairing with the README's
+            // permanent-URL sentence invited a 404 hunt. `doctor` already said
+            // so; now the version surface carries the same hedge.
+            echo "phlix " . PHLIX_VERSION . " (rolling master stamp, not a release; commit " . phlixCommit() . ")\n";
             exit(0);
 
         case 'help':

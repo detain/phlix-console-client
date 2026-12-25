@@ -27,8 +27,11 @@
  * choice is: keep the hard require, and say so — "`ext-pcntl` is
  * composer-enforced (soft only in PHAR)". Soft-in-PHAR is code truth, not
  * prose, and it has TWO backing legs: every pcntl call in src/ and bin/ sits
- * behind a function_exists() guard (pinned below), AND the PHAR boots with no
- * platform preflight at all — humbug/box otherwise bakes .box/.requirements.php
+ * behind a function_exists() guard (pinned below), AND the PHAR ships no
+ * extension preflight at all (composer's PHP-version platform_check.php still
+ * ships inside the packaged vendor tree and enforces the 8.3 floor — the
+ * absent leg is the extension check) — humbug/box otherwise bakes
+ * .box/.requirements.php
  * from the same composer require + lock ext set (pcntl and ffi included) and
  * its stub hard-exits before any guard runs, so box.json disables the baked
  * check (check-requirements false; box 4.7.1 has no per-extension exclusion)
@@ -146,7 +149,8 @@ final class RuntimeRequirementsDocsTest extends TestCase
             [],
             $unguarded,
             'a pcntl call without a function_exists() guard makes "soft only in PHAR" a lie: the PHAR ships '
-            . 'no platform preflight (the box.json pin below keeps the baked checker off), so on a pcntl-less '
+            . 'no extension preflight (the box.json pin below keeps the baked checker off; composer\'s '
+            . 'PHP-version platform_check.php still ships and enforces the 8.3 floor), so on a pcntl-less '
             . 'PHP that call is an undefined-function fatal. Guard it, '
             . 'or move every requirements site to call pcntl a hard runtime requirement in the same change.'
         );
@@ -185,10 +189,11 @@ final class RuntimeRequirementsDocsTest extends TestCase
             self::extract(self::read('README.md'), self::README_PHAR_MARKER, self::README_PHAR_END)
         );
         self::assertStringContainsString(
-            'the PHAR ships no platform preflight',
+            'the PHAR ships no extension preflight',
             $pharBlock,
-            'README.md "Requirements for PHAR" must tell readers the PHAR ships no platform preflight: '
-            . 'with the baked check disabled the listed extensions are genuinely on the operator.'
+            'README.md "Requirements for PHAR" must tell readers the PHAR ships no extension preflight: '
+            . 'with the baked check disabled the listed extensions are genuinely on the operator '
+            . '(composer\'s PHP-version platform_check.php still ships and enforces the 8.3 floor).'
         );
     }
 

@@ -67,8 +67,9 @@ Step 0 before either route below: **You need PHP 8.3+ with `ext-gd`,
 `ext-curl` for the `doctor` / `run --selftest` reachability probes and
 `watch`'s hub relay-token mint; the enforced set with reasons is in the
 README's [Requirements](../../README.md#requirements)). The published PHAR
-boots without a platform preflight (the baked box check is disabled in
-`box.json`), so a missing extension surfaces as a runtime failure of the
+ships no extension preflight (the baked box check is disabled in
+`box.json`; composer's PHP-version `platform_check.php` still ships inside it
+and enforces the 8.3 floor), so a missing extension surfaces as a runtime failure of the
 feature that needs it rather than a refusal to start — see
 [The PHAR exits immediately about missing requirements](#the-phar-exits-immediately-about-missing-requirements)
 below.
