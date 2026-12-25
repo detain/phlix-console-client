@@ -50,8 +50,12 @@ final class AdminDashboardClient
      * sinks the whole fan-out — it is recorded in the DTO's `unavailable` panel
      * list and the screen renders that one panel as unavailable while the other
      * four still render. Only a total wipeout (every leg failed) rejects, so
-     * the screen's single error + retry path (and its session-expiry handling)
-     * is preserved for the genuinely dead-server case.
+     * the screen's single error + retry path is preserved for the genuinely
+     * dead-server case. Session expiry stays global
+     * ([phlix-console-admin-043]): an {@see AuthError} on ANY leg rejects the
+     * fan-out untouched — but only after EVERY leg has settled and its result
+     * been collected, so a dying session no longer aborts aggregation while
+     * its siblings are still in flight.
      *
      * @return PromiseInterface<AdminDashboard>
      */
@@ -66,12 +70,12 @@ final class AdminDashboardClient
             return $leg
                 ->then(static fn (mixed $data): array => [true, Coerce::map($data)])
                 ->otherwise(static function (\Throwable $e) use (&$errors): array {
-                    // Session expiry is global, not per-panel: an AuthError on
-                    // ANY leg rejects the whole fan-out untouched so the
-                    // screen's TranslatesAuthErrors choke point still fires.
-                    if ($e instanceof AuthError) {
-                        throw $e;
-                    }
+                    // Collect, never abort ([phlix-console-admin-043]): an
+                    // AuthError used to re-throw here, rejecting the fan-out
+                    // while sibling legs already dispatched kept running and
+                    // had their results discarded. Record it like any other
+                    // leg failure so every leg settles; the join below
+                    // classifies.
                     $errors[] = $e;
                     return [false, []];
                 });
@@ -86,6 +90,15 @@ final class AdminDashboardClient
         ];
 
         return all($legs)->then(static function (array $results) use (&$errors): AdminDashboard {
+            // Classify only now that every leg has settled. Session expiry is
+            // global, not per-panel: an AuthError on ANY leg rejects the whole
+            // fan-out untouched so the screen's TranslatesAuthErrors choke
+            // point still fires ([phlix-console-admin-043]).
+            foreach ($errors as $error) {
+                if ($error instanceof AuthError) {
+                    throw $error;
+                }
+            }
             $payload = [];
             $unavailable = [];
             foreach (['nowPlaying', 'topUsers', 'topMedia', 'storage', 'activity'] as $panel) {

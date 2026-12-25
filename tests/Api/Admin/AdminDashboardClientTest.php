@@ -156,6 +156,103 @@ final class AdminDashboardClientTest extends TestCase
         self::assertInstanceOf(ApiError::class, $error);
     }
 
+    // ---- per-leg error mapping ([phlix-console-admin-020]) -------------
+    // One pin per panel leg: the leg 500s, that panel alone is recorded as
+    // unavailable, the other four still map. (The storage leg is pinned by
+    // testDashboardSingleLegFailureStillResolvesOtherPanels above.)
+
+    public function testDashboardNowPlayingLegFailureMarksOnlyNowPlayingUnavailable(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(500, ['error' => 'boom'])
+            ->json(200, $this->envelope([['user_id' => 'u-1', 'username' => 'joe', 'play_count' => 12]]))
+            ->json(200, $this->envelope([]))
+            ->json(200, $this->envelope(['movie_bytes' => 1000]))
+            ->json(200, $this->envelope([]));
+
+        $dashboard = $this->await($this->clientWith($transport)->dashboard());
+
+        self::assertSame(['nowPlaying'], $dashboard->unavailable);
+        self::assertSame([], $dashboard->nowPlaying, 'the failed panel maps to its empty default');
+        self::assertCount(1, $dashboard->topUsers, 'the sibling legs still map');
+        self::assertSame(1000, $dashboard->storage->movieBytes);
+        self::assertSame(5, $transport->requestCount(), 'the failure does not skip the sibling legs');
+    }
+
+    public function testDashboardTopUsersLegFailureMarksOnlyTopUsersUnavailable(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->envelope([
+                ['stream_id' => 'st-1', 'username' => 'joe', 'media_title' => 'Heat', 'progress_percent' => 42.0],
+            ]))
+            ->json(500, ['error' => 'boom'])
+            ->json(200, $this->envelope([]))
+            ->json(200, $this->envelope([]))
+            ->json(200, $this->envelope([]));
+
+        $dashboard = $this->await($this->clientWith($transport)->dashboard());
+
+        self::assertSame(['topUsers'], $dashboard->unavailable);
+        self::assertCount(1, $dashboard->nowPlaying, 'the surviving leg still maps');
+        self::assertSame([], $dashboard->topUsers, 'the failed panel maps to its empty default');
+    }
+
+    public function testDashboardTopMediaLegFailureMarksOnlyTopMediaUnavailable(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->envelope([]))
+            ->json(200, $this->envelope([]))
+            ->json(500, ['error' => 'boom'])
+            ->json(200, $this->envelope([]))
+            ->json(200, $this->envelope([]));
+
+        $dashboard = $this->await($this->clientWith($transport)->dashboard());
+
+        self::assertSame(['topMedia'], $dashboard->unavailable);
+        self::assertSame([], $dashboard->topMedia);
+        self::assertSame(5, $transport->requestCount());
+    }
+
+    public function testDashboardActivityLegFailureMarksOnlyActivityUnavailable(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->envelope([]))
+            ->json(200, $this->envelope([]))
+            ->json(200, $this->envelope([]))
+            ->json(200, $this->envelope([]))
+            ->json(500, ['error' => 'boom']);
+
+        $dashboard = $this->await($this->clientWith($transport)->dashboard());
+
+        self::assertSame(['activity'], $dashboard->unavailable);
+        self::assertSame([], $dashboard->activity);
+        self::assertSame(5, $transport->requestCount());
+    }
+
+    public function testDashboardAuthErrorOnOneLegRejectsTheFanOutAfterEveryLegSettles(): void
+    {
+        // [phlix-console-admin-043] session expiry stays global but no longer
+        // aborts aggregation: the $guarded closure used to re-throw on the
+        // first AuthError while sibling legs already dispatched kept running
+        // and had their results discarded. Now every leg settles, the join
+        // classifies, and the AuthError is re-surfaced UNTOUCHED for the
+        // screen's TranslatesAuthErrors choke point. An empty refresh token
+        // keeps the 401 out of ApiClient's refresh-and-retry ladder.
+        $transport = (new FakeTransport())
+            ->json(401, ['error' => 'Unauthorized'])
+            ->json(200, $this->envelope([]))
+            ->json(200, $this->envelope([]))
+            ->json(200, $this->envelope([]))
+            ->json(200, $this->envelope([]));
+        $api = new ApiClient(self::BASE, $transport);
+        $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
+
+        $error = $this->awaitError((new AdminDashboardClient($api))->dashboard());
+
+        self::assertInstanceOf(\Phlix\Console\Api\AuthError::class, $error);
+        self::assertSame(5, $transport->requestCount(), 'no sibling leg is abandoned mid-flight');
+    }
+
     // ---- logs ----------------------------------------------------------
 
     public function testLogFilesMapsTheFileList(): void

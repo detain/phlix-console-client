@@ -179,6 +179,91 @@ final class AdminRemoteAccessClientTest extends TestCase
         self::assertInstanceOf(ApiError::class, $error);
     }
 
+    public function testRemoteStatusHubLegFailureFallsBackToTheUnpairedDefault(): void
+    {
+        // [phlix-console-admin-020] per-leg error pin: the hub leg 500s, the
+        // hub sub-area lands on its tolerant unpaired default, and the other
+        // three legs still assemble.
+        $transport = (new FakeTransport())
+            ->json(500, ['success' => false, 'message' => 'nope'])
+            ->json(200, ['claimed' => true, 'subdomain' => 'myserver', 'fqdn' => 'myserver.phlix.tv'])
+            ->json(200, ['connected' => true, 'active' => true])
+            ->json(200, ['enabled' => true, 'externalPort' => 32400]);
+
+        $status = $this->await($this->clientWith($transport)->remoteStatus());
+
+        self::assertFalse($status->hub->paired, 'the failed hub leg falls back to its unpaired default');
+        self::assertTrue($status->subdomain->claimed, 'the surviving subdomain leg still renders');
+        self::assertTrue($status->relay->connected);
+        self::assertTrue($status->portForward->enabled);
+        self::assertSame(4, $transport->requestCount(), 'the failure does not skip the sibling legs');
+    }
+
+    public function testRemoteStatusSubdomainLegFailureFallsBackToTheUnclaimedDefault(): void
+    {
+        // [phlix-console-admin-020] per-leg error pin: the subdomain leg 500s,
+        // the subdomain sub-area lands on its tolerant unclaimed default, and
+        // the other three legs still assemble.
+        $transport = (new FakeTransport())
+            ->json(200, ['paired' => true, 'serverId' => 'srv-9'])
+            ->json(500, ['success' => false, 'message' => 'nope'])
+            ->json(200, ['connected' => true, 'active' => true])
+            ->json(200, ['enabled' => true]);
+
+        $status = $this->await($this->clientWith($transport)->remoteStatus());
+
+        self::assertTrue($status->hub->paired);
+        self::assertFalse($status->subdomain->claimed, 'the failed subdomain leg falls back to its unclaimed default');
+        self::assertNull($status->subdomain->subdomain);
+        self::assertTrue($status->relay->connected);
+        self::assertTrue($status->portForward->enabled);
+    }
+
+    public function testRemoteStatusPortForwardLegFailureFallsBackToTheDisabledDefault(): void
+    {
+        // [phlix-console-admin-020] per-leg error pin: the port-forward leg
+        // 500s, the port-forward sub-area lands on its tolerant disabled
+        // default, and the other three legs still assemble.
+        $transport = (new FakeTransport())
+            ->json(200, ['paired' => true, 'serverId' => 'srv-9'])
+            ->json(200, ['claimed' => true, 'fqdn' => 'myserver.phlix.tv'])
+            ->json(200, ['connected' => true, 'active' => true])
+            ->json(500, ['success' => false, 'message' => 'nope']);
+
+        $status = $this->await($this->clientWith($transport)->remoteStatus());
+
+        self::assertTrue($status->hub->paired);
+        self::assertTrue($status->subdomain->claimed);
+        self::assertTrue($status->relay->connected);
+        self::assertFalse(
+            $status->portForward->enabled,
+            'the failed port-forward leg falls back to its disabled default',
+        );
+        self::assertNull($status->portForward->externalPort);
+    }
+
+    public function testRemoteStatusAuthErrorOnOneLegRejectsTheFanOutAfterEveryLegSettles(): void
+    {
+        // [phlix-console-admin-043] session expiry stays global but no longer
+        // aborts sibling aggregation: every leg is dispatched and settles, and
+        // the join then re-surfaces the AuthError UNTOUCHED for the screen's
+        // session-expiry translation. An empty refresh token keeps the 401 out
+        // of ApiClient's refresh-and-retry ladder (the same seam the
+        // remoteAction auth pin uses).
+        $transport = (new FakeTransport())
+            ->json(401, ['error' => 'Unauthorized'])
+            ->json(200, ['claimed' => true, 'fqdn' => 'myserver.phlix.tv'])
+            ->json(200, ['connected' => true, 'active' => true])
+            ->json(200, ['enabled' => true]);
+        $api = new ApiClient(self::BASE, $transport);
+        $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
+
+        $error = $this->awaitError((new AdminRemoteAccessClient($api))->remoteStatus());
+
+        self::assertInstanceOf(\Phlix\Console\Api\AuthError::class, $error);
+        self::assertSame(4, $transport->requestCount(), 'no sibling leg is abandoned mid-flight');
+    }
+
     public function testRelayEnablePostsAndResolvesTheConfirmation(): void
     {
         $transport = (new FakeTransport())->json(200, ['success' => true]);

@@ -60,68 +60,55 @@ final class AdminRemoteAccessClient
      * `[]` into that same tolerant default, so one failing sub-area no longer
      * blanks the other three. Only if EVERY leg rejects is the aggregate
      * meaningless — then the first error is re-thrown and the call rejects,
-     * preserving the screen's single-failure + `r` retry path (and its
-     * session-expiry translation, since an auth failure rejects every leg).
+     * preserving the screen's single-failure + `r` retry path. Session expiry
+     * stays global ([phlix-console-admin-043]): an {@see AuthError} on ANY leg
+     * rejects the fan-out untouched — but only after EVERY leg has settled and
+     * its result been collected, so a dying session no longer aborts the
+     * aggregation while its siblings are still in flight.
      *
      * @return PromiseInterface<RemoteAccessStatus>
      */
     public function remoteStatus(): PromiseInterface
     {
         // Collected by the legs' otherwise-handlers; settled before all() joins.
+        /** @var list<\Throwable> $errors */
         $errors = [];
+        // One guarded arm for all four legs ([phlix-console-admin-020]): the
+        // idiom AdminDashboardClient already carries — the four verbatim
+        // catch arms it replaces here are what made the error mapping
+        // untestable per leg. NOTE: an explicit closure (not an arrow fn) so
+        // $errors binds BY REFERENCE into the per-leg handlers — arrow capture
+        // is by value and the leg appends would land in a throwaway copy.
+        $guarded = static function (PromiseInterface $leg) use (&$errors): PromiseInterface {
+            return $leg
+                ->then(static fn (mixed $body): array => [true, Coerce::map($body)])
+                ->otherwise(static function (\Throwable $e) use (&$errors): array {
+                    // Collect, never abort ([phlix-console-admin-043]): even
+                    // an AuthError is recorded like any other leg failure so
+                    // every sibling settles; the join classifies below.
+                    $errors[] = $e;
+
+                    return [false, []];
+                });
+        };
         /** @var array<string, PromiseInterface<array{0:bool,1:array<string,mixed>}>> $legs */
         $legs = [
-            'hub' => $this->api->send('GET', self::REMOTE . '/hub/status')
-                ->then(static fn (mixed $body): array => [true, Coerce::map($body)])
-                ->otherwise(static function (\Throwable $e) use (&$errors): array {
-                    // Session expiry is global, not per-sub-area: an AuthError
-                    // on ANY leg rejects the whole fan-out untouched.
-                    if ($e instanceof AuthError) {
-                        throw $e;
-                    }
-                    $errors[] = $e;
-
-                    return [false, []];
-                }),
-            'subdomain' => $this->api->send('GET', self::REMOTE . '/subdomain/status')
-                ->then(static fn (mixed $body): array => [true, Coerce::map($body)])
-                ->otherwise(static function (\Throwable $e) use (&$errors): array {
-                    // Session expiry is global, not per-sub-area: an AuthError
-                    // on ANY leg rejects the whole fan-out untouched.
-                    if ($e instanceof AuthError) {
-                        throw $e;
-                    }
-                    $errors[] = $e;
-
-                    return [false, []];
-                }),
-            'relay' => $this->api->send('GET', self::REMOTE . '/relay/status')
-                ->then(static fn (mixed $body): array => [true, Coerce::map($body)])
-                ->otherwise(static function (\Throwable $e) use (&$errors): array {
-                    // Session expiry is global, not per-sub-area: an AuthError
-                    // on ANY leg rejects the whole fan-out untouched.
-                    if ($e instanceof AuthError) {
-                        throw $e;
-                    }
-                    $errors[] = $e;
-
-                    return [false, []];
-                }),
-            'portforward' => $this->api->send('GET', self::REMOTE . '/portforward/status')
-                ->then(static fn (mixed $body): array => [true, Coerce::map($body)])
-                ->otherwise(static function (\Throwable $e) use (&$errors): array {
-                    // Session expiry is global, not per-sub-area: an AuthError
-                    // on ANY leg rejects the whole fan-out untouched.
-                    if ($e instanceof AuthError) {
-                        throw $e;
-                    }
-                    $errors[] = $e;
-
-                    return [false, []];
-                }),
+            'hub' => $guarded($this->api->send('GET', self::REMOTE . '/hub/status')),
+            'subdomain' => $guarded($this->api->send('GET', self::REMOTE . '/subdomain/status')),
+            'relay' => $guarded($this->api->send('GET', self::REMOTE . '/relay/status')),
+            'portforward' => $guarded($this->api->send('GET', self::REMOTE . '/portforward/status')),
         ];
 
         return all($legs)->then(static function (array $results) use (&$errors): RemoteAccessStatus {
+            // Classify only now that every leg has settled. Session expiry is
+            // global, not per-sub-area: an AuthError on ANY leg rejects the
+            // whole fan-out untouched so the screen's session-expiry
+            // translation still fires ([phlix-console-admin-043]).
+            foreach ($errors as $error) {
+                if ($error instanceof AuthError) {
+                    throw $error;
+                }
+            }
             $down = static fn (string $key): bool => ($results[$key] ?? [false, []])[0] !== true;
             if ($down('hub') && $down('subdomain') && $down('relay') && $down('portforward')) {
                 throw $errors[0] ?? new \RuntimeException('remote-status fan-out failed');
