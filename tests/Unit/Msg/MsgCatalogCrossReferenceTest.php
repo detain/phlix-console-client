@@ -178,7 +178,6 @@ final class MsgCatalogCrossReferenceTest extends TestCase
      */
     private const UNTESTED_ALLOWLIST = [
         'AdminDuplicatesFailedMsg',
-        'AdminWatchHistoryFailedMsg',
     ];
 
     /**
