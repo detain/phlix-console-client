@@ -108,6 +108,26 @@ final class HelpTest extends TestCase
         self::assertSame('Esc  cancel', Help::CANCEL);
         self::assertSame('↵', Help::ENTER);
         self::assertSame('r  revoke', Help::REVOKE);
-        self::assertStringNotContainsString(':', Help::BACK . Help::BACK_DUAL . Help::CANCEL . Help::REVOKE);
+        self::assertSame('r  refresh', Help::REFRESH);
+        self::assertStringNotContainsString(':', Help::BACK . Help::BACK_DUAL . Help::CANCEL . Help::REVOKE . Help::REFRESH);
+    }
+
+    public function testComposedAdminBarIsByteIdenticalToTheRetiredLiteral(): void
+    {
+        // [finding console-admin-055] AdminMetricsScreen's hand-spaced HINT
+        // literal retired in favour of this composition — the join must print
+        // the same bytes the screen rendered before, so the bar's rendered
+        // output never rotated with the cure.
+        $composed = Help::REFRESH . Help::ENTRY_GAP . Help::BACK_DUAL;
+
+        self::assertSame('r  refresh      q/Esc  back', $composed);
+        self::assertSame(
+            Help::bar([
+                ['key' => 'r', 'label' => 'refresh'],
+                ['key' => 'q/Esc', 'label' => 'back'],
+            ]),
+            $composed,
+            'the constant join and the composer must agree on one spelling',
+        );
     }
 }

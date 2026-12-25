@@ -19,6 +19,8 @@ use Phlix\Console\Msg\AdminMetricsFailedMsg;
 use Phlix\Console\Msg\AdminMetricsLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\Format;
+use Phlix\Console\Ui\Help;
 use Phlix\Console\Ui\Panel;
 use SugarCraft\Core\Cmd;
 use SugarCraft\Core\KeyType;
@@ -62,9 +64,10 @@ final class AdminMetricsScreen implements Breadcrumbed, Themed
     use LoadState;
     use RetriesFailedLoad;
 
-    // Glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection
-    // law); disclosed in scripts/check-i18n-hardcoded.php ratchet keeps.
-    private const HINT = 'r  refresh      q/Esc  back';
+    // The bar composes from the Help vocabulary [finding console-admin-055]:
+    // no hand-spaced literal, so no i18n ratchet keep to disclose — the gaps
+    // come from the shared constants Chrome::fitHint() relies on.
+    private const HINT = Help::REFRESH . Help::ENTRY_GAP . Help::BACK_DUAL;
 
     private ?MetricsSnapshot $snapshot = null;
     /** @var list<MetricBucket> */
@@ -184,14 +187,14 @@ final class AdminMetricsScreen implements Breadcrumbed, Themed
         }
 
         $lines = [
-            $this->clampLine(Lang::t('admin.metrics.label_bytes_in') . $this->formatFloat($snapshot->bytesInPerSec)),
-            $this->clampLine(Lang::t('admin.metrics.label_bytes_out') . $this->formatFloat($snapshot->bytesOutPerSec)),
+            $this->clampLine(Lang::t('admin.metrics.label_bytes_in') . Format::number($snapshot->bytesInPerSec)),
+            $this->clampLine(Lang::t('admin.metrics.label_bytes_out') . Format::number($snapshot->bytesOutPerSec)),
             $this->clampLine(Lang::t('admin.metrics.label_active_conns') . $snapshot->activeConnections),
-            $this->clampLine(Lang::t('admin.metrics.label_requests') . $this->formatFloat($snapshot->requestsPerSec)),
-            $this->clampLine(Lang::t('admin.metrics.label_error_rate') . $this->formatFloat($snapshot->errorRate) . '%'),
-            $this->clampLine(Lang::t('admin.metrics.label_latency_p50') . $this->formatMs($snapshot->p50Ms)),
-            $this->clampLine(Lang::t('admin.metrics.label_latency_p95') . $this->formatMs($snapshot->p95Ms)),
-            $this->clampLine(Lang::t('admin.metrics.label_latency_p99') . $this->formatMs($snapshot->p99Ms)),
+            $this->clampLine(Lang::t('admin.metrics.label_requests') . Format::number($snapshot->requestsPerSec)),
+            $this->clampLine(Lang::t('admin.metrics.label_error_rate') . Format::number($snapshot->errorRate) . '%'),
+            $this->clampLine(Lang::t('admin.metrics.label_latency_p50') . Format::ms($snapshot->p50Ms)),
+            $this->clampLine(Lang::t('admin.metrics.label_latency_p95') . Format::ms($snapshot->p95Ms)),
+            $this->clampLine(Lang::t('admin.metrics.label_latency_p99') . Format::ms($snapshot->p99Ms)),
         ];
 
         return Panel::titled(Lang::t('admin.metrics.panel_snapshot'), $lines);
@@ -211,7 +214,7 @@ final class AdminMetricsScreen implements Breadcrumbed, Themed
             $time = $bucket->clockLabel();
             $req = $bucket->requests;
             $err = $bucket->errors;
-            $lines[] = $this->clampLine("{$time}  req:{$req}  err:{$err}  p95:" . $this->formatMs($bucket->p95Ms));
+            $lines[] = $this->clampLine("{$time}  req:{$req}  err:{$err}  p95:" . Format::ms($bucket->p95Ms));
         }
 
         return Panel::titled(Lang::t('admin.metrics.panel_history_recent'), $lines);
@@ -254,31 +257,10 @@ final class AdminMetricsScreen implements Breadcrumbed, Themed
             if (Width::string($path) > 30) {
                 $path = Width::truncateMiddle($path, 30);
             }
-            $lines[] = $this->clampLine("{$method} {$path}  {$count}  p95:" . $this->formatMs($route->p95Ms));
+            $lines[] = $this->clampLine("{$method} {$path}  {$count}  p95:" . Format::ms($route->p95Ms));
         }
 
         return Panel::titled(Lang::t('admin.metrics.panel_routes'), $lines);
-    }
-
-    private function formatFloat(float $value): string
-    {
-        if ($value >= 1000) {
-            return number_format($value, 0);
-        }
-        if ($value >= 1) {
-            return number_format($value, 1);
-        }
-
-        return number_format($value, 2);
-    }
-
-    private function formatMs(float $value): string
-    {
-        if ($value >= 1000) {
-            return number_format($value / 1000, 1) . 's';
-        }
-
-        return number_format($value, 0) . 'ms';
     }
 
     /**

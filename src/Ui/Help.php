@@ -84,6 +84,14 @@ final class Help
      */
     public const RETRY = 'r  retry';
 
+    /**
+     * Canonical refresh affordance — spelled as a constant so the admin bars
+     * (S-cadmin-039 [finding console-admin-055]) compose 'r  refresh' from the
+     * vocabulary instead of re-printing literal spacing the i18n ratchet has
+     * to disclose per screen.
+     */
+    public const REFRESH = 'r  refresh';
+
     private function __construct()
     {
     }

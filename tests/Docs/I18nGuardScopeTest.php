@@ -65,11 +65,11 @@ final class I18nGuardScopeTest extends TestCase
 
     /**
      * [S-playback-046] The guard run the dated snapshot in docs/i18n.md
-     * names (2026-12-24): the pair the guard prints and both doc figures
+     * names (2026-12-25): the pair the guard prints and both doc figures
      * must equal. Rotate deliberately with every scope/keep change.
      */
     private const PINNED_GUARD_FILES = 120;
-    private const PINNED_GUARD_KEEPS = 253;
+    private const PINNED_GUARD_KEEPS = 252;
 
     public function testGuardFileListEqualsTheDerivedNonAdminScreenCensus(): void
     {
