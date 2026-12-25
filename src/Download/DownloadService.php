@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Download;
 
 use Phlix\Console\Api\BrowserTransport;
+use Phlix\Console\Api\Dto\Coerce;
 use Phlix\Console\Api\ServerAuthority;
 use Phlix\Console\I18n\Lang;
 use React\EventLoop\Loop;
@@ -391,11 +392,30 @@ final class DownloadService
                         // Get content length if available. A declared length is a
                         // promise the body must keep [CON-9]: $declared records
                         // whether one was made at all (0 is a valid declaration).
+                        // is_numeric alone is not enough [console-playback-059]:
+                        // it admits float spellings like '9.3e30' whose (int) cast
+                        // wraps to garbage — a negative declared size then slips
+                        // past the `> maxBytes` comparison below and the cap
+                        // arithmetic runs inside out. Coerce::nint is the estate
+                        // idiom: a numeric outside the int range never reaches the
+                        // cast, and a number too large to fit an int is past any
+                        // int ceiling by definition, so it is refused as an
+                        // oversize declaration rather than trusted as a size.
                         $totalBytes = 0;
                         $declared = false;
                         $contentLength = $response->getHeaderLine('Content-Length');
                         if (is_numeric($contentLength)) {
-                            $totalBytes = (int) $contentLength;
+                            $coercedLength = Coerce::nint($contentLength);
+                            if ($coercedLength === null) {
+                                $deferred->reject(new DownloadException(
+                                    Lang::t('download.declared_too_large', ['declared' => $contentLength, 'limit' => $this->maxBytes]),
+                                    0,
+                                ));
+                                // Stop the refused body streaming in behind the reject.
+                                $response->getBody()->close();
+                                return;
+                            }
+                            $totalBytes = $coercedLength;
                             $declared = true;
                         }
 
@@ -612,7 +632,7 @@ final class DownloadService
                             // asked for, and a lie about the path is worse than a
                             // rename they can see.
                             $deferred->resolve(new DownloadResult(
-                                url: $publishedFilepath,
+                                path: $publishedFilepath,
                                 filename: basename($publishedFilepath),
                                 size: $receivedBytes,
                                 totalBytes: $totalBytes,

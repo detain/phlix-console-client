@@ -210,7 +210,7 @@ final class DownloadServiceProgressTest extends TestCase
             "a throwing observer is the observer's bug, not the transfer's [S-console-once-16]",
         );
         /** @var string $path */
-        $path = (string) $result->url;
+        $path = (string) $result->path;
         self::assertSame('hello', file_get_contents($path), 'the file is complete despite the broken watcher');
     }
 

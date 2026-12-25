@@ -160,7 +160,7 @@ final class DownloadServiceHardeningTest extends TestCase
 
         self::assertInstanceOf(DownloadResult::class, $result);
         /** @var string $path */
-        $path = (string) $result->url;
+        $path = (string) $result->path;
         $mode = fileperms($path) & 0o777;
         self::assertSame(0o600, $mode, 'the final file is owner-rw only [M-CONSOLE-54]');
         self::assertSame('hello', file_get_contents($path));
@@ -213,7 +213,7 @@ final class DownloadServiceHardeningTest extends TestCase
             'the transfer completes with nobody watching — fire-and-forget [S-playback-37]'
         );
         /** @var string $path */
-        $path = (string) $result->url;
+        $path = (string) $result->path;
         self::assertSame('hello', file_get_contents($path), 'the bytes that landed unobserved are the file');
         self::assertGreaterThanOrEqual(
             1,

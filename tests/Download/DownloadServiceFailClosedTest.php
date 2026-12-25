@@ -264,7 +264,7 @@ final class DownloadServiceFailClosedTest extends TestCase
         $result = $resolved[0];
         self::assertInstanceOf(DownloadResult::class, $result);
         self::assertSame(5, $result->size);
-        self::assertSame('hello', file_get_contents($result->url));
+        self::assertSame('hello', file_get_contents($result->path));
         self::assertSame(0, $loop->pendingOneShotCount(), 'success disarms the idle timer');
     }
 
@@ -416,6 +416,43 @@ final class DownloadServiceFailClosedTest extends TestCase
         self::assertFalse($body->isReadable(), 'the refused body is closed, not left streaming');
     }
 
+    /**
+     * Out-of-range numerics never reach the (int) cast [console-playback-059].
+     * is_numeric admits '9.3e30' and friends, and the plain cast folds them to
+     * garbage — on this build a NEGATIVE declared size, which slips past the
+     * `> maxBytes` comparison and turns the cap arithmetic inside out. The
+     * Coerce::nint idiom rejects them before the cast: a number too large to
+     * fit an int is past every int ceiling by definition, so the download is
+     * refused as an oversize declaration and no file is ever minted.
+     *
+     * @return array<string, array{0: string}>
+     */
+    public static function provideOutOfRangeContentLengths(): array
+    {
+        return [
+            'scientific float past PHP_INT_MAX' => ['9.3e30'],
+            'infinite' => ['1e400'],
+            'integer literal past PHP_INT_MAX' => ['18446744073709551616'],
+            'negative scientific notation' => ['-9.3e30'],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('provideOutOfRangeContentLengths')]
+    public function testAnOutOfRangeDeclaredLengthIsRefusedNotCast(string $contentLength): void
+    {
+        $body = new ThroughStream();
+        $service = $this->service($body, [
+            'Content-Length' => $contentLength,
+            'Content-Type' => 'video/mp4',
+        ]);
+        [$resolved, $rejected] = $this->start($service);
+
+        $this->assertSingleRejection($rejected, 'declared ' . $contentLength . ' bytes');
+        self::assertCount(0, $resolved, 'an out-of-range declaration never resolves');
+        self::assertFalse($body->isReadable(), 'the refused body is closed, not left streaming');
+        self::assertSame([], $this->scratchFiles(), 'the refusal mints no file — the cap never went negative');
+    }
+
     public function testATmpFopenFailureClosesTheBody(): void
     {
         $this->useDiskFullRoot();
@@ -521,8 +558,8 @@ final class DownloadServiceFailClosedTest extends TestCase
         /** @var DownloadResult $result */
         $result = $resolved[0];
         self::assertSame('show (1).mp4', $result->filename, 'the fresh bytes take the next free version name');
-        self::assertSame($this->scratchDir . '/show (1).mp4', $result->url);
-        self::assertSame('hello', file_get_contents($result->url));
+        self::assertSame($this->scratchDir . '/show (1).mp4', $result->path);
+        self::assertSame('hello', file_get_contents($result->path));
         self::assertSame(
             'PRIOR',
             file_get_contents($this->scratchDir . '/show.mp4'),
@@ -558,11 +595,11 @@ final class DownloadServiceFailClosedTest extends TestCase
         self::assertCount(1, $resolved);
         /** @var DownloadResult $result */
         $result = $resolved[0];
-        self::assertSame(DiskFullStreamWrapper::SCHEME . '://dl/show (1).mp4', $result->url);
+        self::assertSame(DiskFullStreamWrapper::SCHEME . '://dl/show (1).mp4', $result->path);
         self::assertSame('show (1).mp4', $result->filename);
         self::assertSame(
             ['PRIOR', 'hello'],
-            [DiskFullStreamWrapper::$files[$prior], DiskFullStreamWrapper::$files[$result->url]],
+            [DiskFullStreamWrapper::$files[$prior], DiskFullStreamWrapper::$files[$result->path]],
             'the prior file survives and the fresh bytes land beside it',
         );
     }

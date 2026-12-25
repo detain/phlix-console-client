@@ -949,7 +949,7 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
                             function (\Phlix\Console\Download\DownloadResult $result) use ($mediaId): Msg {
                                 return new DownloadCompleteMsg(
                                     $mediaId,
-                                    $result->url,
+                                    $result->path,
                                     $result->filename,
                                     $result->size,
                                 );

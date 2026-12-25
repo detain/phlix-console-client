@@ -15,8 +15,8 @@ namespace Phlix\Console\Download;
 final readonly class DownloadResult
 {
     public function __construct(
-        /** The full path where the file was saved. */
-        public string $url,
+        /** The full path where the file was saved [console-playback-082: named $path — it always held a filesystem path, never a URL]. */
+        public string $path,
         /** The filename of the downloaded file. */
         public string $filename,
         /** The size of the downloaded file in bytes. */
