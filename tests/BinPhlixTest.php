@@ -984,6 +984,59 @@ final class BinPhlixTest extends TestCase
     }
 
     /**
+     * [phlix-console-client__admin::S-cadmin-001 / finding console-admin-001]
+     * the boot smoke. The colour install point —
+     * `Style::setDefaultProfile(Theme::detection()->toColorProfile()->toCore())`
+     * — sits BEHIND every refusal gate and AHEAD of App::boot, so nothing that
+     * ran it before this test existed: `--selftest` short-circuits above it,
+     * every piped run dies at the TTY guard below it, and the suite never
+     * executes bin/phlix past those guards. When toColorProfile() began
+     * answering the newer SugarCraft\ColorProfile enum while Style still
+     * took the deprecated Core\Util one, the boundary TypeError fataled the
+     * WHOLE TUI with every gate green (df7838a bridged it with ->toCore()).
+     *
+     * This drives the one vector that reaches the install point: a real pty
+     * (both stream_isatty() guards pass), a capable TERM, first paint as the
+     * readiness signal, then Ctrl-C so the boot terminates on its own. Red at
+     * the parent of df7838a — the fatal paints nothing, prints `Error:` and
+     * exits 1 — green at the tip.
+     */
+    public function testBootSmokeOnAPtyPassesTheColourInstallPointAndQuitsCleanly(): void
+    {
+        $result = $this->runPhlixBootSmoke();
+
+        $this->assertFalse(
+            $result['timedOut'],
+            'the PTY boot must reach a clean Ctrl-C quit inside the deadline',
+        );
+        $this->assertStringNotContainsString(
+            'TypeError',
+            $result['stderr'] . $result['tty'],
+            'a TypeError at the Style::setDefaultProfile install point is the console-admin-001 fatal',
+        );
+        $this->assertStringNotContainsString(
+            'ColorProfile',
+            $result['stderr'] . $result['tty'],
+            'the enum-boundary fatal names ColorProfile in its message',
+        );
+        $this->assertStringNotContainsString(
+            'Error:',
+            $result['stderr'],
+            'the entrypoint catch turns any boot fatal into "Error: …" + exit 1',
+        );
+        $this->assertSame(
+            0,
+            $result['exitCode'],
+            'the boot path must exit 0 on a clean quit (console-admin-001 fatal exit was 1)',
+        );
+        $this->assertGreaterThan(
+            200,
+            strlen($result['tty']),
+            'past the install point the app paints a frame; a boot fatal paints nothing',
+        );
+    }
+
+    /**
      * [review console__screens-007] error_log()'s CLI default sink is stderr
      * — the same stream the alternate-screen TUI renders on, so exception
      * diagnostics spliced text onto live canvas rows. Boot must redirect the
@@ -1524,6 +1577,90 @@ final class BinPhlixTest extends TestCase
                 // is end-of-stream here, not a failure, hence the silence.
                 $tty .= (string) @fread($pipes[1], 65536);
                 $stderr .= (string) @fread($pipes[2], 65536);
+                $status = proc_get_status($process);
+                if (!$status['running']) {
+                    $exitCode = $status['exitcode'];
+                    $timedOut = false;
+                    break;
+                }
+                usleep(20000);
+            }
+            if ($timedOut) {
+                proc_terminate($process, SIGKILL);
+            }
+            $tty .= (string) @stream_get_contents($pipes[1]);
+            $stderr .= (string) @stream_get_contents($pipes[2]);
+            foreach ($pipes as $pipe) {
+                if (is_resource($pipe)) {
+                    @fclose($pipe);
+                }
+            }
+            $closed = proc_close($process);
+            if ($timedOut) {
+                $exitCode = $closed;
+            }
+
+            return ['exitCode' => $exitCode, 'tty' => $tty, 'stderr' => $stderr, 'timedOut' => $timedOut];
+        } finally {
+            exec('rm -rf ' . escapeshellarg($home));
+        }
+    }
+
+    /**
+     * The console-admin-001 boot-smoke driver: spawn `bin/phlix run` on a
+     * real pty with a capable TERM and a throwaway HOME, wait for the first
+     * painted frame (proof the render loop is live and reading keys — and
+     * that the colour install point was passed), send Ctrl-C, and reap the
+     * child under a wall-clock deadline. Skips when this PHP build cannot
+     * allocate a pty; a child still running at the deadline is SIGKILLed and
+     * reported `timedOut: true`, so a boot regression reddens instead of
+     * hanging the suite.
+     *
+     * @return array{exitCode: int, tty: string, stderr: string, timedOut: bool}
+     */
+    private function runPhlixBootSmoke(): array
+    {
+        $home = sys_get_temp_dir() . '/phlix-cadmin001-' . bin2hex(random_bytes(4));
+        if (!mkdir($home, 0o700, true) && !is_dir($home)) {
+            throw new \RuntimeException("scratch HOME {$home} could not be created");
+        }
+        $env = [
+            'HOME' => $home,
+            'XDG_CONFIG_HOME' => $home . '/.config',
+            'PATH' => (string) (getenv('PATH') ?: '/usr/bin:/bin'),
+            'TERM' => 'xterm-256color',
+        ];
+
+        try {
+            $process = @proc_open(
+                [PHP_BINARY, $this->binPath, 'run'],
+                [0 => ['pty'], 1 => ['pty'], 2 => ['pipe', 'w']],
+                $pipes,
+                null,
+                $env,
+            );
+            if (!is_resource($process)) {
+                $this->markTestSkipped('this PHP build cannot allocate a pty');
+            }
+            stream_set_blocking($pipes[1], false);
+            stream_set_blocking($pipes[2], false);
+
+            $tty = '';
+            $stderr = '';
+            $exitCode = -1;
+            $timedOut = true;
+            $quitSent = false;
+            $deadlineAt = microtime(true) + 20.0;
+            while (microtime(true) < $deadlineAt) {
+                // EIO on the pty master once the child side closes: end of
+                // stream here, not a failure, hence the silence.
+                $tty .= (string) @fread($pipes[1], 65536);
+                $stderr .= (string) @fread($pipes[2], 65536);
+                if (!$quitSent && strlen($tty) > 200) {
+                    usleep(300000);
+                    @fwrite($pipes[0], "\x03");
+                    $quitSent = true;
+                }
                 $status = proc_get_status($process);
                 if (!$status['running']) {
                     $exitCode = $status['exitcode'];

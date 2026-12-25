@@ -3,6 +3,13 @@ parameters:
     phpVersion: 80300
     paths:
         - src
+        # [S-cadmin-001 / finding console-admin-001] the entrypoint is a boot
+        # path, not a side script: the ColorProfile TypeError fatal sat in
+        # bin/phlix invisible to every gate because only src/ was analysed.
+        # Named as a file — phpstan's fileExtensions filter skips extensionless
+        # scripts when scanning a directory, so `bin` alone would analyse
+        # nothing. Level 9 covers it like src/.
+        - bin/phlix
     # NOTE: tests/ has 1000+ level-9 PHPStan errors and is analyzed via
     # phpstan-tests.neon (level 2). See that file for test-level analysis.
     tmpDir: .phpstan.cache

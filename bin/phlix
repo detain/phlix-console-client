@@ -268,7 +268,13 @@ function runSelftest(?string $mode): bool
     if ($allPassed) {
         $container = buildContainer($mode);
         $nulls = [];
-        foreach ($container as $name => $value) {
+        // The rung's whole job is to catch a future buildContainer change that
+        // hands back a null service; read the graph through a mixed-typed view
+        // so the probe stays analyzable now that bin/ is under phpstan
+        // [finding console-admin-001].
+        /** @var array<string, mixed> $graph */
+        $graph = $container;
+        foreach ($graph as $name => $value) {
             if ($value === null) {
                 $nulls[] = $name;
             }
@@ -306,7 +312,10 @@ function runSelftest(?string $mode): bool
         // The SyncPlayService is a constructor parameter of PlayerScreen and should
         // be injected via the DI container / App when openPlayer() creates the screen.
         // We verify by checking the openPlayer method's implementation path.
-        if ($allPassed && $app !== null) {
+        // [S-cadmin-001] the `$app !== null` twin of the m37 arm above was
+        // dropped for the same reason: the catch sets $allPassed false, so
+        // $allPassed alone is the honest gate.
+        if ($allPassed) {
             try {
                 // PlayerScreen::openPlayer() calls: new PlayerScreen(..., ?SyncPlayService $syncPlayService = null)
                 // The hole (C1.2) is that SyncPlayService is passed as null.
@@ -314,14 +323,15 @@ function runSelftest(?string $mode): bool
                 // SyncPlayService, the SyncPlayService field should be non-null after construction.
                 // Since we can't easily instantiate PlayerScreen without real dependencies,
                 // we verify the production factory builds correctly (prerequisite).
+                // productionFactory() is declared `: Closure` — a null return
+                // would raise a TypeError before assignment and land in the
+                // catch below, so the former `if ($factory === null)` arm
+                // tested an impossible outcome (m37 doctrine, same law as
+                // the App::boot arm above).
                 $factory = PlayerScreen::productionFactory(
                     $container['posters']->protocol(),
                     $container['posters']->cellSize(),
                 );
-                if ($factory === null) {
-                    $checks[] = 'FAIL graph-wired PlayerScreen::productionFactory returned null';
-                    $allPassed = false;
-                }
                 // Verify SyncPlayService is not nullable in the actual constructor
                 // (if it is still nullable, the hole exists).
                 $refl = new \ReflectionParameter(
@@ -388,7 +398,7 @@ function runSelftest(?string $mode): bool
             }
 
             // 4. decode-ok
-            if ($allPassed && $response !== false) {
+            if ($allPassed && is_string($response)) {
                 try {
                     json_decode($response, false, 512, JSON_THROW_ON_ERROR);
                     $checks[] = 'OK decode-ok';
@@ -431,7 +441,7 @@ $cmd = $argv[1] ?? 'help';
  * options, value-taking options without a value, and malformed values
  * (e.g. a non-numeric `--timeout`) are usage errors (exit 2).
  *
- * @param list<string> $argv Full argv (index 0 = script, 1 = "watch").
+ * @param array<int, string> $argv Full argv (index 0 = script, 1 = "watch").
  *
  * @return array{hub: ?string, serverId: ?string, hubToken: ?string, relayToken: ?string,
  *               hubTokenStdin: bool, relayTokenStdin: bool, once: bool, timeout: int}
@@ -455,16 +465,13 @@ function parseWatchArgs(array $argv): array
     $rest = array_slice($argv, 2);
     for ($i = 0, $n = count($rest); $i < $n; $i++) {
         $arg = $rest[$i];
-        if (!is_string($arg)) {
-            continue;
-        }
         if (str_starts_with($arg, '--')) {
             $name = substr($arg, 2);
             $value = null;
             if (str_contains($name, '=')) {
                 [$name, $value] = explode('=', $name, 2);
             } elseif (in_array($name, $valueOptions, true)) {
-                if (!isset($rest[$i + 1]) || !is_string($rest[$i + 1]) || str_starts_with($rest[$i + 1], '-')) {
+                if (!isset($rest[$i + 1]) || str_starts_with($rest[$i + 1], '-')) {
                     throw new \InvalidArgumentException("Option --{$name} needs a value");
                 }
                 $value = $rest[++$i];
@@ -607,7 +614,7 @@ function mintRelayToken(string $hubUrl, string $serverId, string $hubToken): ?st
     $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
     curl_close($ch);
 
-    if ($body === false || $httpCode < 200 || $httpCode >= 300) {
+    if (!is_string($body) || $httpCode < 200 || $httpCode >= 300) {
         return null;
     }
 
@@ -637,6 +644,8 @@ function mintRelayToken(string $hubUrl, string $serverId, string $hubToken): ?st
  * Exit codes: 0 = a play_media frame was received and dispatched (with
  * `--once`, also on a clean run); 2 = usage error; 1 = watch failed (no
  * frame within the `--once` timeout, or the reconnect ladder gave up).
+ *
+ * @param array<int, string> $argv Full argv (index 0 = script, 1 = "watch").
  */
 function runWatch(array $argv): int
 {
@@ -699,15 +708,22 @@ function runWatch(array $argv): int
         fwrite(STDERR, "⚠ insecure http hub — bearer and relay tokens cross the wire unencrypted\n");
     }
 
+    // @var-pinned to bool: the event-loop closures above and the timer below
+    // write it by reference, and the analyzer cannot see those callbacks run
+    // — without the widening, `!$received` and `$received ? 0 : 1` read as
+    // dead branches [finding console-admin-001].
+    /** @var bool $received */
     $received = false;
     $once = $args['once'];
 
+    // [S-cadmin-001] the former `if ($hubToken === null || $hubToken === '')`
+    // belt here is provably dead and phpstan says so: the carrier guard above
+    // already refused the both-empty state, so a run reaching the mint arm
+    // (relay empty) carries a non-empty hub token. Dropping the unreachable
+    // return-null keeps the ladder honest, not narrower.
     $tokenProvider = static function () use ($relayToken, $hub, $serverId, $hubToken): ?string {
         if ($relayToken !== null && $relayToken !== '') {
             return $relayToken;
-        }
-        if ($hubToken === null || $hubToken === '') {
-            return null;
         }
 
         return mintRelayToken($hub, $serverId, $hubToken);
@@ -731,17 +747,21 @@ function runWatch(array $argv): int
             ));
             $received = true;
             if ($once) {
-                Worker::$globalEvent->stop();
+                // Null-safe: the loop only runs while the event exists (the
+                // Select is installed below, before open()); the ?-> keeps
+                // the stop honest under phpstan's static-property view
+                // [finding console-admin-001].
+                Worker::$globalEvent?->stop();
             }
         },
-        onStatusChange: static function (string $status) use (&$received): void {
+        onStatusChange: static function (string $status): void {
             fwrite(STDERR, "hub relay: {$status}\n");
             if ($status === 'exhausted') {
                 // The reconnect ladder gave up. Stop the loop: the exit code
                 // ($received ? 0 : 1) already says "delivery proven, ladder
                 // dead, shutting down" — a silent idle would be worse than
                 // either outcome.
-                Worker::$globalEvent->stop();
+                Worker::$globalEvent?->stop();
             }
         },
     );
@@ -754,7 +774,7 @@ function runWatch(array $argv): int
     Worker::$globalEvent = new Select();
     Worker::$globalEvent->setErrorHandler(static function (\Throwable $e): void {
         fwrite(STDERR, 'hub relay: event loop error: ' . $e->getMessage() . "\n");
-        Worker::$globalEvent->stop();
+        Worker::$globalEvent?->stop();
     });
     Timer::init(Worker::$globalEvent);
 
@@ -765,7 +785,7 @@ function runWatch(array $argv): int
         Timer::add($timeout, static function () use (&$received, $timeout): void {
             if (!$received) {
                 fwrite(STDERR, "hub relay: no pending_command received within {$timeout}s\n");
-                Worker::$globalEvent->stop();
+                Worker::$globalEvent?->stop();
             }
         }, [], false);
     }
@@ -812,20 +832,17 @@ $allowedModes = static fn(string $command): array =>
 $mode = null;
 $modeFromFlag = false;
 foreach ($argv as $i => $arg) {
-    if (!is_string($arg)) {
-        continue;
-    }
     if (str_starts_with($arg, '--mode=')) {
         $mode = substr($arg, 7);              // --mode=sixel
         $modeFromFlag = true;
-    } elseif ($arg === '--mode' && isset($argv[$i + 1]) && is_string($argv[$i + 1])) {
+    } elseif ($arg === '--mode' && isset($argv[$i + 1])) {
         $mode = $argv[$i + 1];                // --mode sixel
         $modeFromFlag = true;
     }
 }
 if ($mode === null && count($argv) >= 3 && in_array($cmd, ['run', 'poster', 'frame'], true)) {
     $last = $argv[count($argv) - 1];
-    if (is_string($last) && in_array($last, $allowedModes((string) $cmd), true)) {
+    if (in_array($last, $allowedModes((string) $cmd), true)) {
         $mode = $last;                        // trailing bare mode, e.g. `phlix run sixel`
     }
 }
@@ -848,9 +865,6 @@ if ($modeFromFlag && !$modeOblivious && !in_array(strtolower(trim((string) $mode
  */
 $forceColor = false;
 foreach ($argv as $arg) {
-    if (!is_string($arg)) {
-        continue;
-    }
     if ($arg === '--force-color') {
         $forceColor = true;
     } elseif (str_starts_with($arg, '--force-color=')) {
