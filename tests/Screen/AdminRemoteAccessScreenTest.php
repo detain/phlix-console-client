@@ -23,11 +23,9 @@ use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Screen\AdminRemoteAccessScreen;
-use Phlix\Console\Tests\Api\FakeClockLoop;
 use Phlix\Console\Tests\Api\FakeTransport;
 use Phlix\Console\Ui\Theme;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
 use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Core\BatchMsg;
 use SugarCraft\Core\KeyType;
@@ -1338,7 +1336,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
         [$working, $cmd] = $this->typedHubUrl($waiting, 'https://hub.example')->update(new KeyMsg(KeyType::Enter));
         [$polling, $pollCmd] = $working->update($this->runCmd($cmd));
 
-        $expired = $this->settleOnFakeClock($pollCmd);
+        $expired = $this->drivePoll($polling, $pollCmd);
         self::assertInstanceOf(HubPairingExpiredMsg::class, $expired);
         self::assertSame('Hub down', $expired->reason);
         self::assertSame(15, $transport->requestCount(), 'four statuses, the claim, then all ten polls');
@@ -1366,7 +1364,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
         [$working, $cmd] = $this->typedHubUrl($waiting, 'https://hub.example')->update(new KeyMsg(KeyType::Enter));
         [$polling, $pollCmd] = $working->update($this->runCmd($cmd));
 
-        $expired = $this->settleOnFakeClock($pollCmd);
+        $expired = $this->drivePoll($polling, $pollCmd);
         self::assertInstanceOf(HubPairingExpiredMsg::class, $expired);
         self::assertSame('Pairing timed out.', $expired->reason);
         self::assertSame(15, $transport->requestCount(), 'ten pending answers, then the timeout without an eleventh request');
@@ -1398,7 +1396,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
         [$working, $cmd] = $this->typedHubUrl($waiting, 'https://hub.example')->update(new KeyMsg(KeyType::Enter));
         [$polling, $pollCmd] = $working->update($this->runCmd($cmd));
 
-        $expired = $this->settleOnFakeClock($pollCmd);
+        $expired = $this->drivePoll($polling, $pollCmd);
         self::assertInstanceOf(HubPairingExpiredMsg::class, $expired);
         self::assertSame('Claim is still pending.', $expired->reason, 'the server sentence, not a guessed timeout');
         self::assertSame(15, $transport->requestCount(), 'four statuses, the claim, then ten polls');
@@ -1430,7 +1428,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
         [$working, $cmd] = $this->typedHubUrl($waiting, 'https://hub.example')->update(new KeyMsg(KeyType::Enter));
         [$polling, $pollCmd] = $working->update($this->runCmd($cmd));
 
-        $expired = $this->settleOnFakeClock($pollCmd);
+        $expired = $this->drivePoll($polling, $pollCmd);
         self::assertInstanceOf(HubPairingExpiredMsg::class, $expired);
         self::assertSame(
             'Claim has expired.',
@@ -1465,7 +1463,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
         [$working, $cmd] = $this->typedHubUrl($waiting, 'https://hub.example')->update(new KeyMsg(KeyType::Enter));
         [$polling, $pollCmd] = $working->update($this->runCmd($cmd));
 
-        $expired = $this->settleOnFakeClock($pollCmd);
+        $expired = $this->drivePoll($polling, $pollCmd);
         self::assertInstanceOf(HubPairingExpiredMsg::class, $expired);
         self::assertSame('Pairing timed out.', $expired->reason, 'the prose-less machine verdict is a pending poll');
         self::assertSame(15, $transport->requestCount(), 'four statuses, the claim, then ten pending polls');
@@ -1538,9 +1536,9 @@ final class AdminRemoteAccessScreenTest extends TestCase
 
         [$waiting] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
         [$working, $cmd] = $this->typedHubUrl($waiting, 'https://hub.example')->update(new KeyMsg(KeyType::Enter));
-        [, $pollCmd] = $working->update($this->runCmd($cmd));
+        [$polling, $pollCmd] = $working->update($this->runCmd($cmd));
 
-        $expired = $this->settleOnFakeClock($pollCmd);
+        $expired = $this->drivePoll($polling, $pollCmd);
         self::assertInstanceOf(SessionExpiredMsg::class, $expired);
         self::assertSame(6, $transport->requestCount(), 'four statuses, the claim, then one poll with no retry');
     }
@@ -1556,7 +1554,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
         [$working, $cmd] = $this->typedHubUrl($waiting, 'https://hub.example')->update(new KeyMsg(KeyType::Enter));
         [$polling, $pollCmd] = $working->update($this->runCmd($cmd));
 
-        $paired = $this->settleOnFakeClock($pollCmd);
+        $paired = $this->drivePoll($polling, $pollCmd);
         self::assertInstanceOf(HubPairingPollDoneMsg::class, $paired);
         self::assertStringContainsString(
             'Claim code: ABCD-1234',
@@ -1568,35 +1566,133 @@ final class AdminRemoteAccessScreenTest extends TestCase
         self::assertStringNotContainsString('Claim code', $after->view(), 'the message closes the wizard');
     }
 
+    // ---- [review console-admin-030] the poll is a cancellable subscription --
+
+    public function testThePollIsDeclaredAsASubscriptionOnlyWhileTheWizardPolls(): void
+    {
+        $transport = $this->statusTransport($this->inactivePayloads());
+        $transport->json(200, ['claimCode' => 'ABCD-1234', 'claimId' => 'claim-7', 'expiresIn' => 600]);
+        $screen = $this->loaded($transport);
+
+        self::assertNull($screen->subscriptions(), 'an idle screen arms nothing');
+
+        [$waiting] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
+        self::assertNull($waiting->subscriptions(), 'the URL prompt arms no poll yet');
+
+        [$working, $cmd] = $this->typedHubUrl($waiting, 'https://hub.example')->update(new KeyMsg(KeyType::Enter));
+        [$polling] = $working->update($this->runCmd($cmd));
+
+        $subs = $polling->subscriptions();
+        self::assertNotNull($subs, 'the polling wizard arms exactly one subscription');
+        self::assertCount(1, $subs->all());
+        self::assertTrue($subs->has('hub-pairing-poll'));
+    }
+
+    public function testCancellingTheWizardDropsTheArmedPollSoTheProgramCancelsItsTimer(): void
+    {
+        $transport = $this->statusTransport($this->inactivePayloads());
+        $transport->json(200, ['claimCode' => 'ABCD-1234', 'claimId' => 'claim-7', 'expiresIn' => 600]);
+        $screen = $this->loaded($transport);
+
+        [$waiting] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
+        [$working, $cmd] = $this->typedHubUrl($waiting, 'https://hub.example')->update(new KeyMsg(KeyType::Enter));
+        [$polling] = $working->update($this->runCmd($cmd));
+        self::assertNotNull($polling->pairingPoll());
+
+        [$cancelled] = $polling->update(new KeyMsg(KeyType::Escape));
+
+        // The screen stops declaring the subscription; the Program's reconcile
+        // cancels the live timer. This is what the old recursive chain could
+        // not do — its armed sleep had no handle to drop.
+        self::assertNull($cancelled->pairingPoll(), 'the poll VO is dropped on cancel');
+        self::assertNull($cancelled->subscriptions(), 'a cancelled screen arms nothing');
+    }
+
+    public function testReopeningTheWizardReplacesThePollRatherThanStackingASecondChain(): void
+    {
+        $transport = $this->statusTransport($this->inactivePayloads());
+        $transport->json(200, ['claimCode' => 'ABCD-1234', 'claimId' => 'claim-7', 'expiresIn' => 600]);
+        $transport->json(200, ['claimCode' => 'EFGH-5678', 'claimId' => 'claim-8', 'expiresIn' => 600]);
+        $screen = $this->loaded($transport);
+
+        [$waiting] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
+        [$working, $cmd] = $this->typedHubUrl($waiting, 'https://hub.example')->update(new KeyMsg(KeyType::Enter));
+        [$first] = $working->update($this->runCmd($cmd));
+        $firstPoll = $first->pairingPoll();
+
+        [$cancelled] = $first->update(new KeyMsg(KeyType::Escape));
+        [$reopened] = $cancelled->update(new KeyMsg(KeyType::Char, 'p'));
+        [$reclaiming, $secondCmd] = $this->typedHubUrl($reopened, 'https://hub.example')->update(new KeyMsg(KeyType::Enter));
+        [$second] = $reclaiming->update($this->runCmd($secondCmd));
+
+        self::assertNotSame($firstPoll, $second->pairingPoll(), 'a fresh poll replaces the cancelled one');
+        // Both live under the one id, so the reconcile keeps a single arm: there
+        // is no second chain stacked on the first.
+        $subs = $second->subscriptions();
+        self::assertNotNull($subs);
+        self::assertCount(1, $subs->all(), 're-entry arms one subscription, never two');
+    }
+
+    public function testThePollCountdownIsLiveAndDecrementsWithEachAttempt(): void
+    {
+        $transport = $this->statusTransport($this->inactivePayloads());
+        $transport->json(200, ['claimCode' => 'ABCD-1234', 'claimId' => 'claim-7', 'expiresIn' => 600]);
+        // Ten pending answers so the chain runs the full budget.
+        for ($i = 0; $i < 10; $i++) {
+            $transport->json(200, ['paired' => false]);
+        }
+        $screen = $this->loaded($transport);
+
+        [$waiting] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
+        [$working, $cmd] = $this->typedHubUrl($waiting, 'https://hub.example')->update(new KeyMsg(KeyType::Enter));
+        [$polling, $pollCmd] = $working->update($this->runCmd($cmd));
+
+        $poll = $polling->pairingPoll();
+        self::assertNotNull($poll);
+        self::assertSame(10, $poll->remaining(), 'the budget is the declared MAX_POLLS, not a TTL-derived figure');
+
+        $this->runCmd($pollCmd);
+        self::assertSame(9, $poll->remaining(), 'the first attempt decrements the live countdown');
+
+        $this->runCmd($poll->first());
+        self::assertSame(8, $poll->remaining(), 'each retry spends the same budget');
+    }
+
+    public function testTheWizardCarriesNoPrivatePollMathAndTheDoneMessageNoLongerRidesIt(): void
+    {
+        // Structural pin [review console-admin-030]: the pollLeft countdown and
+        // its ceil-derived cap lived on the wizard and were never decremented.
+        // The budget now belongs to the screen's Poll, so the wizard exposes
+        // no poll accessor and the claim message no longer carries the TTL.
+        self::assertFalse(
+            method_exists(\Phlix\Console\Screen\PairingWizard::class, 'pollLeft'),
+            'the wizard must not expose a poll countdown any more',
+        );
+        $done = new \ReflectionClass(HubPairingDoneMsg::class);
+        self::assertFalse($done->hasProperty('expiresIn'), 'the claim message carries no TTL');
+        self::assertFalse($done->hasProperty('pollLeft'), 'the claim message carries no poll budget');
+    }
+
     /**
-     * Run a poll command against the fake clock: each retry sleeps on a one-shot
-     * timer, so the chain is advanced by firing those timers in order instead of
-     * waiting on the wall clock. The real loop is restored before returning.
+     * Run a pairing poll to its terminal outcome. The first attempt rides the
+     * command update() returned; each retry is the periodic subscription's
+     * tick, which the Poll exposes as a drive seam so the chain can be pumped
+     * without a wall clock or a Program. A retry resolves to null (skip the
+     * dispatch); the budget-spending attempt is always terminal.
      */
-    private function settleOnFakeClock(?\Closure $pollCmd): ?Msg
+    private function drivePoll(AdminRemoteAccessScreen $polling, ?\Closure $pollCmd): Msg
     {
         self::assertNotNull($pollCmd);
-        $clock = new FakeClockLoop();
-        $previous = Loop::get();
-        Loop::set($clock);
-        try {
-            $result = $pollCmd();
-            self::assertInstanceOf(AsyncCmd::class, $result);
+        $poll = $polling->pairingPoll();
+        self::assertNotNull($poll, 'the polling wizard arms a pairing poll');
 
-            $settled = null;
-            $done = false;
-            $result->promise->then(static function (mixed $value) use (&$settled, &$done): void {
-                $settled = $value;
-                $done = true;
-            });
-            while (!$done) {
-                $clock->fireNextOneShot();
-            }
-        } finally {
-            Loop::set($previous);
+        $settled = $this->runCmd($pollCmd);
+        while ($settled === null) {
+            self::assertFalse($poll->isSpent(), 'the poll spent its budget without a terminal outcome');
+            $settled = $this->runCmd($poll->first());
         }
 
-        return $settled instanceof Msg ? $settled : null;
+        return $settled;
     }
 
     // ---- hub unenroll --------------------------------------------------

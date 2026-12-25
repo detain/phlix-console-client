@@ -29,14 +29,16 @@ use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\ConfirmGate;
+use Phlix\Console\Ui\Poll;
 use Phlix\Console\Ui\Table;
 use React\Promise\PromiseInterface;
+use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Core\Cmd;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
-use SugarCraft\Core\SubscriptionCapable;
+use SugarCraft\Core\Subscriptions;
 
 /**
  * The admin remote-access surface: four stacked, individually-selectable status
@@ -80,7 +82,6 @@ use SugarCraft\Core\SubscriptionCapable;
  */
 final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
 {
-    use SubscriptionCapable;
     use ThemedScreen;
     use ResizesTo;
     use TracksActionBusy;
@@ -98,6 +99,9 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     private const PANEL_COUNT = 4;
 
     private const MAX_POLLS = 10;
+
+    /** Gap between pairing-poll attempts, in seconds. */
+    private const POLL_INTERVAL_SECONDS = 3.0;
 
     /**
      * The hub-URL input bound [review console-admin-051]: the pairing wizard's
@@ -183,6 +187,14 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
      */
     private static int $pairingSequence = 0;
 
+    /**
+     * The live pairing-poll subscription, or null when no poll is wanted.
+     * Held as a single object so the Program's reconcile can keep the armed
+     * timer across update cycles (stable signature) and cancel it the moment
+     * the wizard closes, cancels, or the screen is left [review console-admin-030].
+     */
+    private ?Poll $pairingPoll = null;
+
     /** @var list<string> */
     private array $crumbs = [];
 
@@ -193,6 +205,16 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
         private int $rows = 24,
     ) {
         $this->wizard = PairingWizard::idle();
+    }
+
+    /**
+     * Declare the pairing poll while one is live; nothing else subscribes.
+     * The Program diffs this set every update cycle: dropping the poll here
+     * (wizard closed, cancelled, screen left) cancels the armed timer.
+     */
+    public function subscriptions(): ?Subscriptions
+    {
+        return $this->pairingPoll?->subscriptions();
     }
 
     public function init(): \Closure
@@ -288,10 +310,9 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
                 // The user cancelled while the request was in flight; the claim is dropped.
                 return [$this, null];
             }
-            // Claim code received — show it, then start the bounded poll on that same instance.
-            $next = $this->withClaim($msg);
-
-            return [$next, $next->hubPairingPollCmd($msg->claimId, $msg->hubUrl, $msg->attempt)];
+            // Claim code received — show it, arm the cancellable poll, and run its
+            // first attempt on that same instance.
+            return $this->withClaim($msg);
         }
         if ($msg instanceof HubPairingPollDoneMsg) {
             // The hub is paired whichever attempt saw it, so the statuses are refetched either
@@ -784,6 +805,7 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     {
         $next = clone $this;
         $next->pairingAttempt = ++self::$pairingSequence;
+        $next->pairingPoll = null;
         $next->wizard = PairingWizard::waitingForUrl();
 
         return $next;
@@ -792,12 +814,15 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     /**
      * Cancel the pairing wizard (Esc during any wizard phase). The busy flag belongs to
      * the pairing request while the wizard is open, so it is cleared with it; the bumped
-     * attempt makes any request or poll still in flight stale.
+     * attempt makes any request or poll still in flight stale, and dropping the poll
+     * here is what cancels its armed timer — the Program reconciles the subscription
+     * away the moment this model becomes the live one [review console-admin-030].
      */
     private function cancelPairingWizard(): self
     {
         $next = clone $this;
         $next->pairingAttempt = ++self::$pairingSequence;
+        $next->pairingPoll = null;
         $next->busy = false;
         $next->actionBusy = false;
         $next->wizard = PairingWizard::idle();
@@ -840,8 +865,6 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
                     $result['claimCode'],
                     $result['claimId'],
                     $hubUrl,
-                    $result['expiresIn'],
-                    self::MAX_POLLS,
                     $attempt,
                 ),
                 static fn (\Throwable $e): Msg => self::expiredOr(
@@ -853,109 +876,113 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     }
 
     /**
-     * Move the wizard to SHOWING_CODE with the claim details from a successful request.
-     * The request is done here and the wizard captures input from now on, so the busy
-     * flag set when Enter was pressed is cleared: the detached poll must not leave the
-     * screen reading "Working…" after the user cancels with Esc.
+     * Move the wizard to SHOWING_CODE with the claim details from a successful
+     * request, arm the bounded poll as a subscription, and hand back the command
+     * running its first attempt. The request is done here and the wizard captures
+     * input from now on, so the busy flag set when Enter was pressed is cleared:
+     * the poll must not leave the screen reading "Working…" after the user
+     * cancels with Esc.
+     *
+     * @return array{self, \Closure}
      */
-    private function withClaim(HubPairingDoneMsg $msg): self
+    private function withClaim(HubPairingDoneMsg $msg): array
     {
         $next = clone $this;
         $next->busy = false;
         $next->actionBusy = false;
-        $next->wizard = PairingWizard::showingCode($msg->claimCode, $msg->claimId, $msg->hubUrl, $msg->expiresIn);
+        $next->wizard = PairingWizard::showingCode($msg->claimCode, $msg->claimId, $msg->hubUrl);
+        $next->pairingPoll = Poll::until(
+            'hub-pairing-poll',
+            self::POLL_INTERVAL_SECONDS,
+            self::MAX_POLLS,
+            fn (int $remaining, \Closure $settle): Msg => $next->pairingAttemptCmd(
+                $msg->claimId,
+                $msg->hubUrl,
+                $msg->attempt,
+                $remaining,
+                $settle,
+            ),
+        );
 
-        return $next;
+        return [$next, $next->pairingPoll->first()];
     }
 
     /**
-     * Build the bounded polling command for hub pairing. Polls up to MAX_POLLS
-     * times with a 3-second gap between each attempt. Resolves to
-     * HubPairingPollDoneMsg on success, or HubPairingExpiredMsg on expiry, timeout
-     * or final network failure. Every outcome carries the attempt, so a poll outliving
-     * a cancelled wizard cannot close or toast over the one that replaced it.
+     * One pairing-poll attempt, started by the {@see Poll} armed in withClaim():
+     * either the periodic tick (after the 3-second gap) or the first() command
+     * dispatched the moment the claim lands. The attempt always hands the
+     * Program an AsyncCmd; its promise resolves to HubPairingPollDoneMsg on
+     * success, HubPairingExpiredMsg on expiry, timeout or final network
+     * failure, or null for "still pending / transient — try the next tick"
+     * (null skips the dispatch). $remaining is the attempt budget left AFTER
+     * this one, so the countdown the Poll carries is what ends the chain —
+     * no recursion, no sleep timers nobody can cancel [review console-admin-030].
+     * Every outcome carries the attempt, so a poll outliving a cancelled
+     * wizard cannot close or toast over the one that replaced it.
      */
-    private function hubPairingPollCmd(string $claimId, string $hubUrl, int $attempt): \Closure
-    {
+    private function pairingAttemptCmd(
+        string $claimId,
+        string $hubUrl,
+        int $attempt,
+        int $remaining,
+        \Closure $settle,
+    ): Msg {
         $hub = $this->hub;
 
-        // Recursive inner that captures the remaining poll count. Terminal outcomes
-        // travel as messages only: the screen captured here is a snapshot that a
-        // resize may have replaced, and the live screen must not change before the
-        // message that closes the wizard is dispatched.
-        $poll = static function (int $remaining) use ($hub, $claimId, $hubUrl, $attempt, &$poll): PromiseInterface {
-            if ($remaining <= 0) {
-                return \React\Promise\Timer\sleep(0)->then(
-                    static fn (): Msg => new HubPairingExpiredMsg($attempt, Lang::t('admin.remote_access.pairing_timeout'))
-                );
-            }
+        // Terminal and retry outcomes both travel as the AsyncCmd's resolution:
+        // a Msg is dispatched (closing the wizard through update()), null skips
+        // the dispatch and leaves the wizard polling. The screen captured by
+        // this closure is a snapshot a resize may have replaced, so nothing
+        // here moves the live model — only the dispatched message does.
+        return new AsyncCmd($hub->hubPoll($claimId, $hubUrl)->then(
+            static function (array $result) use ($hubUrl, $attempt, $remaining, $settle): ?Msg {
+                // The answer has landed: release the in-flight slot so the
+                // next tick may start (or the Poll may stop being declared).
+                $settle();
+                if ($result['paired']) {
+                    return new HubPairingPollDoneMsg($result['serverId'] ?? '', $hubUrl, $attempt);
+                }
 
-            return $hub->hubPoll($claimId, $hubUrl)->then(
-                static function (array $result) use ($hubUrl, $remaining, $poll, $attempt): PromiseInterface {
-                    if ($result['paired']) {
-                        return \React\Promise\Timer\sleep(0)->then(
-                            static fn (): Msg => new HubPairingPollDoneMsg($result['serverId'] ?? '', $hubUrl, $attempt)
-                        );
-                    }
+                // Still pending — the next tick polls again; the spent budget
+                // ends the chain with the timeout verdict.
+                return $remaining <= 0
+                    ? new HubPairingExpiredMsg($attempt, Lang::t('admin.remote_access.pairing_timeout'))
+                    : null;
+            },
+            static function (\Throwable $e) use ($attempt, $remaining, $settle): ?Msg {
+                $settle();
+                // Checked first: AuthError is an ApiError subtype, so a 401 must be
+                // escalated as a session loss before the claim-verdict arms can see it.
+                if (self::isSessionExpired($e)) {
+                    return self::sessionExpired();
+                }
 
-                    // Still pending — poll again after 3 seconds.
-                    return \React\Promise\Timer\sleep(3)->then(
-                        static function () use ($remaining, $poll): PromiseInterface {
-                            return $poll($remaining - 1);
-                        }
-                    );
-                },
-                static function (\Throwable $e) use ($remaining, $poll, $attempt): PromiseInterface {
-                    // Checked first: AuthError is an ApiError subtype, so a 401 must be
-                    // escalated as a session loss before the claim-verdict arms can see it.
-                    if (self::isSessionExpired($e)) {
-                        return \React\Promise\Timer\sleep(0)->then(
-                            static fn (): Msg => self::sessionExpired()
-                        );
-                    }
+                if (self::isClaimExpiry($e)) {
+                    return new HubPairingExpiredMsg($attempt, self::expiryReason($e));
+                }
 
-                    if (self::isClaimExpiry($e)) {
-                        return \React\Promise\Timer\sleep(0)->then(
-                            static fn (): Msg => new HubPairingExpiredMsg($attempt, self::expiryReason($e))
-                        );
-                    }
+                // A 200 {success:false} envelope that POSITIVELY names the
+                // machine `pending` verdict is the same outcome as
+                // paired:false, so it spends a poll like one. An envelope
+                // without the verdict falls through to the transient arm
+                // below rather than being guessed at [review
+                // console-admin-049 fix r1].
+                if (self::isPendingAnswer($e)) {
+                    return $remaining <= 0
+                        ? new HubPairingExpiredMsg($attempt, Lang::t('admin.remote_access.pairing_timeout'))
+                        : null;
+                }
 
-                    // A 200 {success:false} envelope that POSITIVELY names the
-                    // machine `pending` verdict is the same outcome as
-                    // paired:false, so it spends a poll like one. An envelope
-                    // without the verdict falls through to the transient arm
-                    // below rather than being guessed at [review
-                    // console-admin-049 fix r1].
-                    if (self::isPendingAnswer($e)) {
-                        return \React\Promise\Timer\sleep(3)->then(
-                            static function () use ($remaining, $poll): PromiseInterface {
-                                return $poll($remaining - 1);
-                            }
-                        );
-                    }
-
-                    // Transient failure (hub unreachable, etc.) — retry.
-                    if ($remaining > 1) {
-                        return \React\Promise\Timer\sleep(3)->then(
-                            static function () use ($remaining, $poll): PromiseInterface {
-                                return $poll($remaining - 1);
-                            }
-                        );
-                    }
-
-                    return \React\Promise\Timer\sleep(0)->then(
-                        static fn (): Msg => new HubPairingExpiredMsg(
-                            $attempt,
-                            ExceptionSentences::sentence($e, 'admin-remote-access-screen'),
-                        )
-                    );
-                },
-            );
-        };
-
-        // Cmd::promise wraps the chain as an AsyncCmd; a bare closure returning the
-        // promise would be dispatched as a Msg by the Program and never settle.
-        return Cmd::promise(static fn (): PromiseInterface => $poll(self::MAX_POLLS));
+                // Transient failure (hub unreachable, etc.) — the next tick
+                // retries; the final attempt surfaces the server's own sentence.
+                return $remaining <= 0
+                    ? new HubPairingExpiredMsg(
+                        $attempt,
+                        ExceptionSentences::sentence($e, 'admin-remote-access-screen'),
+                    )
+                    : null;
+            },
+        ));
     }
 
     /**
@@ -1291,6 +1318,22 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     public function isBusy(): bool
     {
         return $this->busy;
+    }
+
+    /**
+     * Attempts left on the live pairing poll, or null when no poll is armed —
+     * the countdown the {@see Poll} drives, replacing the wizard's old figure
+     * that was derived once and never decremented [review console-admin-030].
+     */
+    public function pairingPollRemaining(): ?int
+    {
+        return $this->pairingPoll?->remaining();
+    }
+
+    /** The live pairing-poll subscription VO, or null when none is armed. */
+    public function pairingPoll(): ?Poll
+    {
+        return $this->pairingPoll;
     }
 
     public function selectedPanel(): int

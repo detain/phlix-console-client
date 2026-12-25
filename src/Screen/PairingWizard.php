@@ -11,8 +11,10 @@ namespace Phlix\Console\Screen;
 
 /**
  * Immutable hub pairing wizard state machine. Tracks the phase, user input
- * buffer, claim details and the remaining poll countdown. Failures never park
- * the wizard in a phase of their own: the screen closes it and toasts the reason.
+ * buffer and claim details. Failures never park the wizard in a phase of
+ * their own: the screen closes it and toasts the reason. The poll countdown
+ * is NOT wizard state — the screen's {@see \Phlix\Console\Ui\Poll} owns the
+ * live budget the timer decrements [review console-admin-030].
  *
  * @readonly
  */
@@ -29,32 +31,27 @@ final readonly class PairingWizard
         private string $claimCode,
         private string $claimId,
         private string $hubUrl,
-        private int $pollLeft,
     ) {
     }
 
     public static function idle(): self
     {
-        return new self(self::PHASE_IDLE, '', '', '', '', 0);
+        return new self(self::PHASE_IDLE, '', '', '', '');
     }
 
     public static function waitingForUrl(): self
     {
-        return new self(self::PHASE_WAITING_FOR_URL, '', '', '', '', 0);
+        return new self(self::PHASE_WAITING_FOR_URL, '', '', '', '');
     }
 
     /**
      * @param string $claimCode Human-readable claim code (e.g. "ABCD-1234")
      * @param string $claimId   Opaque claim ID for polling
      * @param string $hubUrl    The hub base URL
-     * @param int    $expiresIn Seconds until the claim expires (used to derive pollLeft)
      */
-    public static function showingCode(string $claimCode, string $claimId, string $hubUrl, int $expiresIn): self
+    public static function showingCode(string $claimCode, string $claimId, string $hubUrl): self
     {
-        // Derive initial poll-left from claim TTL: one poll every 3s, max 10.
-        $pollLeft = min(10, (int) ceil($expiresIn / 3.0));
-
-        return new self(self::PHASE_POLLING, '', $claimCode, $claimId, $hubUrl, $pollLeft);
+        return new self(self::PHASE_POLLING, '', $claimCode, $claimId, $hubUrl);
     }
 
     public function phase(): int
@@ -82,16 +79,6 @@ final readonly class PairingWizard
         return $this->hubUrl;
     }
 
-    /**
-     * The initial poll figure from showingCode(). Nothing decrements it during
-     * POLLING: the live poll budget is the countdown in
-     * AdminRemoteAccessScreen::hubPairingPollCmd(), so this value is not a live countdown.
-     */
-    public function pollLeft(): int
-    {
-        return $this->pollLeft;
-    }
-
     public function isIdle(): bool
     {
         return $this->phase === self::PHASE_IDLE;
@@ -111,7 +98,6 @@ final readonly class PairingWizard
             $this->claimCode,
             $this->claimId,
             $this->hubUrl,
-            $this->pollLeft,
         );
     }
 
