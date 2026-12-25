@@ -466,6 +466,86 @@ final class ConfigTest extends TestCase
         self::assertSame((string) $document, (string) file_get_contents($path), 'an id-less row without a fossil still never rewrites');
     }
 
+    public function testUnusableServerRowsAreSkippedAndDisclosed(): void
+    {
+        // [review console-shell-012] Stop the phantom 'Server': a roster row
+        // whose normalized url is '' used to load as an entry labelled
+        // 'Server' with an undialable '' url — one silent picker row per junk
+        // line. Now every path into '' (absent key, JSON null, blank text, a
+        // hostless string normalizeUrl refuses, a non-array row) skips the
+        // entry AND names it on the same loud ConfigIgnoredKeys disclosure
+        // unknown keys ride. Junk rows + one good row → exactly one entry and
+        // one note.
+        @mkdir($this->dir, 0o700, true);
+        $path = $this->dir . '/config.json';
+        file_put_contents($path, (string) json_encode([
+            'servers' => [
+                ['label' => 'No url at all'],
+                ['url' => null],
+                ['url' => '   '],
+                ['url' => 'https://'],
+                'not-a-row',
+                ['id' => 'good', 'label' => 'Real', 'url' => 'https://srv.example'],
+            ],
+        ]));
+
+        $loaded = Config::load($path);
+
+        self::assertCount(1, $loaded->servers, 'exactly the good row survives');
+        self::assertSame('good', $loaded->servers[0]->id);
+        self::assertSame('https://srv.example', $loaded->servers[0]->url);
+        self::assertNotNull($loaded->loadError, 'a skipped roster row is never silent [m51 law]');
+        self::assertSame(LoadErrorCode::ConfigIgnoredKeys, $loaded->loadError->code, '#012: junk rows ride the same machine-coded disclosure as unknown keys');
+        $message = $loaded->loadError->message();
+        foreach ([0, 1, 2, 3, 4] as $dropped) {
+            self::assertStringContainsString("servers[{$dropped}]", $message, "row {$dropped} is named in the note");
+        }
+        self::assertStringNotContainsString('servers[5]', $message, 'the honoured row is never named');
+    }
+
+    public function testAllJunkRosterYieldsNoEntriesAndOneLoudNote(): void
+    {
+        // The repro in its purest form: every row unusable. Before #012 this
+        // minted N phantom 'Server' entries with '' urls; now it renders none,
+        // with one disclosure naming every dropped row.
+        @mkdir($this->dir, 0o700, true);
+        $path = $this->dir . '/config.json';
+        file_put_contents($path, (string) json_encode([
+            'servers' => [
+                ['url' => ''],
+                ['url' => 'http:///'],
+            ],
+        ]));
+
+        $loaded = Config::load($path);
+
+        self::assertSame([], $loaded->servers);
+        self::assertFalse($loaded->hasServer());
+        self::assertNotNull($loaded->loadError);
+        self::assertSame(LoadErrorCode::ConfigIgnoredKeys, $loaded->loadError->code);
+        self::assertStringContainsString('servers[0]', $loaded->loadError->message());
+        self::assertStringContainsString('servers[1]', $loaded->loadError->message());
+    }
+
+    public function testCleanRosterStaysSilentUnderTheRowGate(): void
+    {
+        // The gate discriminates: a roster of well-formed rows loads exactly
+        // as before — every entry honoured, no disclosure, no false alarm.
+        @mkdir($this->dir, 0o700, true);
+        $path = $this->dir . '/config.json';
+        file_put_contents($path, (string) json_encode([
+            'servers' => [
+                ['id' => 'a', 'url' => 'https://a.tld'],
+                ['id' => 'b', 'url' => 'http://b.tld:8096'],
+            ],
+        ]));
+
+        $loaded = Config::load($path);
+
+        self::assertCount(2, $loaded->servers);
+        self::assertNull($loaded->loadError, 'a usable row is never an ignored row');
+    }
+
     public function testTypeGarbageInKnownKeysNamesEveryIgnoredKey(): void
     {
         // The executed m51 repro: three junk-typed fields, previously all

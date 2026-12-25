@@ -352,26 +352,39 @@ final class Config
             $migratedFromLegacy = true;
         }
 
+        // [review console-shell-012] The loud $ignored list starts BEFORE the
+        // roster loop: an unusable row is registered in the very same
+        // ConfigIgnoredKeys disclosure as an unknown key, so no ''-coerced url
+        // can haunt the picker as a phantom 'Server' in silence. Every path
+        // into '' is one gate: absent key, JSON null, junk type (the string()
+        // coercion), blank text, a hostless string normalizeUrl refuses — and
+        // a row that is not even an object.
+        $ignored = [];
         $servers = [];
-        foreach (self::array($data['servers'] ?? null) as $row) {
-            if (is_array($row)) {
-                $rowUrl = self::normalizeUrl(self::string($row['url'] ?? null) ?: '');
-                $servers[] = new ServerEntry(
-                    // Same determinism law as the migration above [#008]: an
-                    // id-less roster row keys off its normalized URL, never a
-                    // fresh random that would orphan id-keyed state on reload.
-                    id: self::string($row['id'] ?? null) ?: self::serverIdForUrl($rowUrl),
-                    label: self::string($row['label'] ?? null) ?: 'Server',
-                    url: $rowUrl,
-                    hubId: self::string($row['hub_id'] ?? null) ?: null,
-                    // Parse at the boundary: only a positive int is a port;
-                    // anything else (junk, out-of-range, absent) is null = default.
-                    wsPort: (isset($row['ws_port']) && is_int($row['ws_port']) && $row['ws_port'] > 0
-                        && $row['ws_port'] <= 65535)
-                        ? $row['ws_port']
-                        : null,
-                );
+        foreach (self::array($data['servers'] ?? null) as $rowIndex => $row) {
+            $rowUrl = is_array($row) ? self::normalizeUrl(self::string($row['url'] ?? null)) : '';
+            if (!is_array($row) || $rowUrl === '') {
+                $ignored[] = 'servers[' . $rowIndex . ']';
+                continue;
             }
+
+            $servers[] = new ServerEntry(
+                // Same determinism law as the migration above [#008]: an
+                // id-less roster row keys off its normalized URL, never a
+                // fresh random that would orphan id-keyed state on reload.
+                // The gate above guarantees that URL is non-empty, so the
+                // derived id can no longer key off ''.
+                id: self::string($row['id'] ?? null) ?: self::serverIdForUrl($rowUrl),
+                label: self::string($row['label'] ?? null) ?: 'Server',
+                url: $rowUrl,
+                hubId: self::string($row['hub_id'] ?? null) ?: null,
+                // Parse at the boundary: only a positive int is a port;
+                // anything else (junk, out-of-range, absent) is null = default.
+                wsPort: (isset($row['ws_port']) && is_int($row['ws_port']) && $row['ws_port'] > 0
+                    && $row['ws_port'] <= 65535)
+                    ? $row['ws_port']
+                    : null,
+            );
         }
 
         $activeServerId = is_string($data['active_server_id'] ?? null) ? $data['active_server_id'] : null;
@@ -383,8 +396,9 @@ final class Config
         // "oops", theme: [], slideshow_interval: "abc") reset to defaults in
         // total silence. Name every ignored key through $loadError, the one
         // surface boot (toast) and doctor (WARN line) already print. A JSON
-        // null is an explicit default, never garbage.
-        $ignored = [];
+        // null is an explicit default, never garbage. ($ignored was minted
+        // above the roster loop [console-shell-012]; this block appends to
+        // the same list, it never restarts it.)
         if (array_key_exists('servers', $data) && !is_array($data['servers'])) {
             $ignored[] = 'servers';
         }
