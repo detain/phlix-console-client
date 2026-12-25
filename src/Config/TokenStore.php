@@ -79,7 +79,7 @@ final class TokenStore
     /** Server id used for tokens migrated from the legacy single-server format. */
     private const LEGACY_SERVER_ID = 'legacy';
 
-    /** @var array<string, array{token: TokenBundle, migrated: bool}> */
+    /** @var array<string, TokenBundle> */
     private array $cache = [];
     private bool $loaded = false;
     private ?LoadFailure $loadError = null;
@@ -137,11 +137,9 @@ final class TokenStore
     {
         $this->ensureLoaded();
 
-        if (isset($this->cache[self::LEGACY_SERVER_ID])) {
-            $entry = $this->cache[self::LEGACY_SERVER_ID];
-            if ($entry['token']->isValid()) {
-                return $entry['token'];
-            }
+        $bundle = $this->cache[self::LEGACY_SERVER_ID] ?? null;
+        if ($bundle !== null && $bundle->isValid()) {
+            return $bundle;
         }
 
         return null;
@@ -197,13 +195,9 @@ final class TokenStore
     {
         $this->ensureLoaded();
 
-        if (isset($this->cache[$serverId])) {
-            $entry = $this->cache[$serverId];
-            if ($entry['token']->isValid()) {
-                return $entry['token'];
-            }
-
-            return null;
+        $bundle = $this->cache[$serverId] ?? null;
+        if ($bundle !== null && $bundle->isValid()) {
+            return $bundle;
         }
 
         return null;
@@ -292,7 +286,7 @@ final class TokenStore
      * rewrites the broken file, and the next successful persist replaces it.
      *
      * @return array{
-     *     entries: array<string, array{token: TokenBundle, migrated: bool}>,
+     *     entries: array<string, TokenBundle>,
      *     map: array<string, array<string, mixed>>,
      *     error: LoadFailure|null,
      * }
@@ -330,7 +324,7 @@ final class TokenStore
             }
 
             return [
-                'entries' => [self::LEGACY_SERVER_ID => ['token' => $bundle, 'migrated' => true]],
+                'entries' => [self::LEGACY_SERVER_ID => $bundle],
                 'map' => [self::LEGACY_SERVER_ID => $bundle->toArray()],
                 'error' => null,
             ];
@@ -353,7 +347,7 @@ final class TokenStore
             : null;
 
         return [
-            'entries' => self::entriesFromMap($reduced['map']),
+            'entries' => array_map(static fn (array $b): TokenBundle => TokenBundle::fromArray($b), $reduced['map']),
             'map' => $reduced['map'],
             'error' => $error,
         ];
@@ -361,7 +355,7 @@ final class TokenStore
 
     /**
      * @return array{
-     *     entries: array<string, array{token: TokenBundle, migrated: bool}>,
+     *     entries: array<string, TokenBundle>,
      *     map: array<string, array<string, mixed>>,
      *     error: LoadFailure|null,
      * }
@@ -373,7 +367,7 @@ final class TokenStore
 
     /**
      * @return array{
-     *     entries: array<string, array{token: TokenBundle, migrated: bool}>,
+     *     entries: array<string, TokenBundle>,
      *     map: array<string, array<string, mixed>>,
      *     error: LoadFailure|null,
      * }
@@ -414,20 +408,6 @@ final class TokenStore
     }
 
     /**
-     * @param array<string, array<string, mixed>> $map
-     * @return array<string, array{token: TokenBundle, migrated: bool}>
-     */
-    private static function entriesFromMap(array $map): array
-    {
-        $entries = [];
-        foreach ($map as $serverId => $bundle) {
-            $entries[$serverId] = ['token' => TokenBundle::fromArray($bundle), 'migrated' => false];
-        }
-
-        return $entries;
-    }
-
-    /**
      * Lock-serialized read-merge-write through {@see AtomicJsonPublisher}.
      * The merge base is the DISK's current valid-bundle map — never this
      * instance's possibly stale cache — so a second writer's concurrent
@@ -455,7 +435,7 @@ final class TokenStore
             return $merged;
         });
 
-        $this->cache = self::entriesFromMap($map);
+        $this->cache = array_map(static fn (array $b): TokenBundle => TokenBundle::fromArray($b), $map);
         // The broken file (if any) has just been replaced by a good one.
         $this->loadError = null;
         $this->loaded = true;

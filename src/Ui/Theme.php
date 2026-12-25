@@ -846,6 +846,13 @@ final readonly class Theme
      * same idiom {@see detectionState()} uses (a readonly class forbids
      * default-valued static properties outright).
      *
+     * PROCESS-GLOBAL, not per-call state [finding console-shell-025]: the
+     * slot holds exactly one last-write-wins verdict for the whole process,
+     * so ANY byName() anywhere overwrites it. Callers that mean to disclose
+     * THEIR OWN resolution must read {@see fallbackDisclosure()} immediately
+     * after their own byName() — that adjacency is the coupling, and it is
+     * the caller's duty to keep it.
+     *
      * @return array{0: ?string}
      */
     private static function &fallbackState(): array

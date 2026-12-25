@@ -2952,24 +2952,26 @@ final class App implements Model
     {
         try {
             $newConfig = $this->config->withServerUrl($url, $label);
-            // Preserve hub_id if provided
+            // Preserve hub_id if provided — and stamp it by SERVER ID, never by
+            // end()-position [finding console-shell-025]. withServerUrl() makes
+            // the entry it just appended the active server, so activeServerId
+            // names the row to rewrite. The old match compared object identity
+            // against end($servers), so two equal rows stamped the wrong one
+            // and a roster whose tail was not the new entry stamped nothing.
             if ($hubId !== null) {
-                $servers = $newConfig->servers;
-                $last = end($servers);
-                // Replace the last-added server's hub_id
+                $newServerId = $newConfig->activeServerId;
                 $serversWithHubId = [];
-                foreach ($servers as $s) {
-                    if ($s === $last) {
-                        $serversWithHubId[] = new ServerEntry(
+                foreach ($newConfig->servers as $s) {
+                    if ($s->id === $newServerId) {
+                        $s = new ServerEntry(
                             id: $s->id,
                             label: $s->label,
                             url: $s->url,
                             hubId: $hubId,
                             wsPort: $s->wsPort,
                         );
-                    } else {
-                        $serversWithHubId[] = $s;
                     }
+                    $serversWithHubId[] = $s;
                 }
                 $newConfig = $newConfig->withServers($serversWithHubId);
             }
@@ -3390,7 +3392,10 @@ final class App implements Model
     {
         $newTheme = Theme::byName($themeId);
         // [S-shell-10 user-visible leg] Read the disclosure immediately after
-        // the apply's own byName() — the recorder is per-call state.
+        // the apply's own byName(): the recorder is a PROCESS-GLOBAL slot
+        // (every byName() anywhere overwrites it), not per-call state, so
+        // reading it here is what binds it to this apply
+        // [finding console-shell-025].
         $themeDisclosure = Theme::fallbackDisclosure();
         $newConfig = $this->config->withTheme($themeId)->withSlideshowInterval($slideshowInterval);
 
