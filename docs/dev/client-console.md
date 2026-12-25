@@ -680,7 +680,10 @@ value beats the constructor parameter — the explicit-TLS-pin leg of f66d58d).
 rails are built with (`AdminClientFactory::ENV_DEADLINE_SECONDS`, default 30 —
 finding console-admin-042; a stalled admin request now rejects with a typed
 timeout before the loop watchdog ends the spinner, and `0` removes the
-client-side bound). To see
+client-side bound). `PHLIX_ERROR_LOG_MAX_BYTES` caps the size of the boot
+redirect's error log (`App::redirectErrorLogOffTty()`, default 1048576 —
+finding console-shell-021); a log past the cap is truncated on boot to its
+newest complete lines under a rotation banner. To see
 API traffic, log temporarily in `BrowserTransport.php`.
 
 ## Backlog

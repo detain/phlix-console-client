@@ -419,6 +419,7 @@ final class ScreenGuideDocsTest extends TestCase
             [
                 'PHLIX_ADMIN_DEADLINE_SECONDS',
                 'PHLIX_DOWNLOAD_DIR',
+                'PHLIX_ERROR_LOG_MAX_BYTES',
                 'PHLIX_HUB_SERVER_ID',
                 'PHLIX_HUB_TOKEN',
                 'PHLIX_HUB_URL',

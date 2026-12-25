@@ -246,6 +246,7 @@ diagnostics commands probe over HTTP with fixed timeouts (10 s in `doctor`,
 | `PHLIX_POSTER_CACHE_ENTRIES` | `16384` | Max poster cache entries |
 | `PHLIX_POSTER_CONCURRENCY` | `6` | Max posters fetched simultaneously |
 | `PHLIX_DOWNLOAD_DIR` | `~/Downloads` | Where downloads are saved (`~`, `$VAR` and `${VAR}` are expanded) |
+| `PHLIX_ERROR_LOG_MAX_BYTES` | `1048576` | Size cap (bytes) for the diagnostics error log the client writes under its log directory at every boot: a log past the cap is truncated to its newest complete lines under a rotation banner, and the result never exceeds the cap. A value that is not a positive integer falls back to the default |
 | `PHLIX_HUB_URL` | — | `watch`: hub base URL (preferred over `--hub`) |
 | `PHLIX_HUB_SERVER_ID` | — | `watch`: hub-side server id — the id the hub assigns your server when it pairs (list yours with `GET /api/v1/me/servers` on the hub; preferred over `--server-id`) |
 | `PHLIX_HUB_TOKEN` | — | `watch`: hub user access token used to mint relay tokens (the `--hub-token` flag was removed) |

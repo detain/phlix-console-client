@@ -168,8 +168,22 @@ final class ExceptionProseDisplayGuardTest extends TestCase
         );
 
         $app = (string) file_get_contents($root . '/src/App.php');
+        // [review console-shell-021] the belt moved to a named constant so the
+        // claim/rotate arms and the sink share one path; the pin follows the
+        // shape — the sink is still a file named phlix-error.log under
+        // Config::dir() . '/logs', never the render surface.
         $this->assertStringContainsString(
-            "ini_set('error_log', \$dir . '/phlix-error.log')",
+            "private const ERROR_LOG_FILE = 'phlix-error.log';",
+            $app,
+            'the file-sink belt must still name phlix-error.log [screens-007 / playback-030 / shell-021]'
+        );
+        $this->assertStringContainsString(
+            "\$file = \$dir . '/' . self::ERROR_LOG_FILE;",
+            $app,
+            'the sink path must still derive from Config::dir(), not a hardcoded HOME [screens-007 / shell-021]'
+        );
+        $this->assertStringContainsString(
+            "ini_set('error_log', \$file);",
             $app,
             'App::boot must keep the file-sink belt for library consumers [screens-007 / playback-030]'
         );

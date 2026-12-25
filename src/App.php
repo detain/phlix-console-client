@@ -559,8 +559,27 @@ final class App implements Model
         );
     }
 
+    /** The off-tty error log's filename inside the app log dir. */
+    private const ERROR_LOG_FILE = 'phlix-error.log';
+
     /**
-     * Point PHP's error_log sink at a file under the app config dir.
+     * The error log's file mode: diagnostics carry exception text, request
+     * fragments and home paths, so the file is owner-only like the vault.
+     * PHP's first error_log() append would create it 0666 & ~umask — world
+     * readable under the stock 022 — which is why the file is claimed here
+     * instead [review console-shell-021].
+     */
+    private const ERROR_LOG_FILE_MODE = 0o600;
+
+    /**
+     * Error-log size cap in bytes when PHLIX_ERROR_LOG_MAX_BYTES is unset or
+     * unusable: 1 MiB, disclosed in docs/clients/console.md.
+     */
+    private const DEFAULT_ERROR_LOG_MAX_BYTES = 1_048_576;
+
+    /**
+     * Point PHP's error_log sink at a private, size-bounded file under the app
+     * config dir.
      *
      * error_log() is the sanctioned diagnostics surface in this app; with the
      * default CLI sink that stream is stderr, which {@see Program} renders on
@@ -577,6 +596,13 @@ final class App implements Model
      * Honouring that promise since [review console__shell #011] requires the
      * catch below: Config::dir() may REFUSE to resolve, and logs are not
      * credentials — the vault refusal stands at the real doors.
+     *
+     * The two custodies the directory alone did not carry [review
+     * console-shell-021]: the FILE is minted 0600 here rather than left to the
+     * first append, and its growth is bounded — error_log() only ever appends,
+     * so a chatty session could otherwise fill the disk unasked. The bound is
+     * PHLIX_ERROR_LOG_MAX_BYTES (default 1 MiB), enforced on boot by
+     * truncate-on-exceed rotation.
      */
     private static function redirectErrorLogOffTty(): void
     {
@@ -597,10 +623,137 @@ final class App implements Model
                 error_log('phlix-console: could not tighten the log directory to 0700: ' . $dir);
             }
 
-            ini_set('error_log', $dir . '/phlix-error.log');
+            $file = $dir . '/' . self::ERROR_LOG_FILE;
+
+            // Cap the log BEFORE the sink moves: an oversized leftover is
+            // rotated while error_log() still points at its old target, so the
+            // rotation's own failure trace cannot land in the file it is
+            // rewriting.
+            self::rotateOversizedErrorLog($file);
+
+            // ...and only then claim the file, so the chmod covers the bytes
+            // the rotation just wrote as well as a fresh creation.
+            self::claimPrivateErrorLogFile($file);
+
+            ini_set('error_log', $file);
         } catch (\Throwable) {
             return;
         }
+    }
+
+    /**
+     * Create the error log when it is not there yet and pin it to 0600,
+     * whether it is brand new or a leftover from an earlier release
+     * (heal-on-existing, the same custody idiom as its directory). A file
+     * minted here is 0600 AT BIRTH — the umask covers the open-to-chmod
+     * window a plain fopen would leave (0666 & ~umask is world-readable under
+     * the stock 022).
+     *
+     * 'ab' never truncates what is already there. chmod-by-path, not fchmod:
+     * this estate's PHP build has no fchmod (measured function_exists false).
+     */
+    private static function claimPrivateErrorLogFile(string $file): void
+    {
+        $previousUmask = umask(0o177);
+        $handle = @fopen($file, 'ab');
+        umask($previousUmask);
+        if ($handle === false) {
+            error_log('phlix-console: could not create the error log file: ' . $file);
+
+            return;
+        }
+        fclose($handle);
+
+        if (!@chmod($file, self::ERROR_LOG_FILE_MODE)) {
+            error_log('phlix-console: could not tighten the error log to 0600: ' . $file);
+        }
+    }
+
+    /**
+     * Truncate-on-exceed rotation, run on boot: a log past the cap keeps its
+     * newest lines — the ones whoever opens the file came for — under a banner
+     * naming the cut, and the result never exceeds the cap.
+     */
+    private static function rotateOversizedErrorLog(string $file): void
+    {
+        clearstatcache(true, $file);
+        if (!is_file($file)) {
+            return;
+        }
+
+        $size = @filesize($file);
+        $max = self::errorLogMaxBytes();
+        if ($size === false || $size <= $max) {
+            return;
+        }
+
+        $banner = 'phlix-console: error log rotated on boot, newest bytes kept (cap '
+            . 'PHLIX_ERROR_LOG_MAX_BYTES=' . $max . ")\n";
+        $tailBudget = $max - strlen($banner);
+        $kept = $banner
+            . ($tailBudget > 0 ? self::readErrorLogTail($file, $tailBudget) : '');
+        if (strlen($kept) > $max) {
+            // A cap smaller than any banner: the bound still holds, the
+            // disclosure does not.
+            $kept = (string) substr($kept, 0, $max);
+        }
+
+        if (@file_put_contents($file, $kept) === false) {
+            error_log('phlix-console: could not rotate the oversized error log: ' . $file);
+
+            return;
+        }
+    }
+
+    /**
+     * The last $bytes of $file, cut forward to the first complete line so the
+     * surviving log never opens mid-line. Empty when the read is refused: a
+     * refused tail is a banner-only rotation, never an unbounded log.
+     *
+     * @param positive-int $bytes
+     */
+    private static function readErrorLogTail(string $file, int $bytes): string
+    {
+        $handle = @fopen($file, 'rb');
+        if ($handle === false) {
+            return '';
+        }
+
+        $tail = '';
+        try {
+            if (fseek($handle, -$bytes, SEEK_END) === 0) {
+                $read = fread($handle, $bytes);
+                $tail = is_string($read) ? $read : '';
+            }
+        } finally {
+            fclose($handle);
+        }
+
+        if ($tail === '') {
+            return '';
+        }
+
+        $newline = strpos($tail, "\n");
+
+        return $newline === false ? $tail : (string) substr($tail, $newline + 1);
+    }
+
+    /**
+     * The error-log size cap in bytes: PHLIX_ERROR_LOG_MAX_BYTES when it parses
+     * as a positive integer, else the default. getenv() is the one true
+     * process-environment read (the idiom of PosterLoader::concurrencyLimit());
+     * a junk value is not a licence for an unbounded log, so it falls back.
+     */
+    private static function errorLogMaxBytes(): int
+    {
+        $env = getenv('PHLIX_ERROR_LOG_MAX_BYTES');
+        if ($env === false || $env === '') {
+            return self::DEFAULT_ERROR_LOG_MAX_BYTES;
+        }
+
+        $parsed = filter_var($env, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+
+        return $parsed !== false ? $parsed : self::DEFAULT_ERROR_LOG_MAX_BYTES;
     }
 
     /**
