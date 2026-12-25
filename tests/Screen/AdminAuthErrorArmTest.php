@@ -144,19 +144,32 @@ final class AdminAuthErrorArmTest extends TestCase
 
     public function testMetricsLoad401BecomesSessionExpiry(): void
     {
-        $transport = (new FakeTransport())->json(401, []);
+        // [finding console-admin-002] the load is a four-rail fan-out, so all
+        // four legs are dispatched; the expiry is global and surfaces once
+        // every leg has settled.
+        $transport = (new FakeTransport())
+            ->json(401, [])   // GET /metrics/snapshot
+            ->json(401, [])   // GET /metrics/history
+            ->json(401, [])   // GET /metrics/connections
+            ->json(401, []);  // GET /metrics/routes
         $screen = new AdminMetricsScreen($this->metricsWithNoRefresh($transport), 120, 40);
 
         $msg = $this->runCmd($screen->init());
 
         self::assertInstanceOf(SessionExpiredMsg::class, $msg);
-        self::assertSame(1, $transport->requestCount(), 'the load is exactly one snapshot request');
+        self::assertSame(4, $transport->requestCount(), 'all four rails of the fan-out are dispatched');
         self::assertStringContainsString('/api/v1/admin/metrics/snapshot', $transport->requestAt(0)['url']);
     }
 
     public function testMetricsLoad500StaysTheFriendlyFailure(): void
     {
-        $transport = (new FakeTransport())->json(500, []);
+        // The snapshot leg (the fan-out's spine) 500s while the other three
+        // answer; that is the load-failure path, not a half-rendered frame.
+        $transport = (new FakeTransport())
+            ->json(500, [])   // GET /metrics/snapshot (reject)
+            ->json(200, ['success' => true, 'data' => []])
+            ->json(200, ['success' => true, 'data' => []])
+            ->json(200, ['success' => true, 'data' => []]);
         $screen = new AdminMetricsScreen($this->metricsWithNoRefresh($transport), 120, 40);
 
         $msg = $this->runCmd($screen->init());

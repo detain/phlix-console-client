@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Api\Admin;
 
 use Phlix\Console\Api\ApiClient;
+use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\Coerce;
 use Phlix\Console\Api\Dto\Admin\ConnectionStat;
 use Phlix\Console\Api\Dto\Admin\MetricBucket;
@@ -96,6 +97,89 @@ final class AdminMetricsClient
     {
         return $this->api->send('GET', self::METRICS . '/routes', ['minutes' => $minutes, 'limit' => $limit])
             ->then(static fn (array $body): array => RouteStat::listFromArray($body));
+    }
+
+    /**
+     * Fetch all four MetricsController rails at once for the metrics screen.
+     *
+     * [finding console-admin-002] the screen once called only
+     * {@see metricsSnapshot()} and handed its panels three empty lists, so
+     * history, connections and routes rendered their placeholders forever.
+     * This fan-out is the per-leg-tolerant `all()` idiom
+     * ({@see AdminDashboardClient::dashboard}): every leg settles and its
+     * result is collected, so one dead rail no longer sinks the load — it
+     * arrives as the empty list the panel already renders honestly, while the
+     * surviving rails show their data. Two failures are load failures:
+     * the snapshot (the screen's spine, with no panel of its own to mark
+     * unavailable) and an {@see AuthError} on ANY leg — session expiry stays
+     * global, but only after EVERY leg has settled, so a dying session cannot
+     * abort aggregation while its siblings are still in flight
+     * ([phlix-console-admin-043]).
+     *
+     * @return PromiseInterface<array{
+     *     snapshot: MetricsSnapshot,
+     *     history: list<MetricBucket>,
+     *     connections: list<ConnectionStat>,
+     *     routes: list<RouteStat>,
+     * }>
+     */
+    public function metricsAll(): PromiseInterface
+    {
+        /** @var list<\Throwable> $errors */
+        $errors = [];
+        // NOTE: an explicit closure (not an arrow fn) so $errors binds BY
+        // REFERENCE into the per-leg handlers — arrow capture is by value and
+        // the leg appends would land in a throwaway copy.
+        $guarded = static function (PromiseInterface $leg) use (&$errors): PromiseInterface {
+            return $leg
+                ->then(static fn (mixed $data): array => [true, $data])
+                ->otherwise(static function (\Throwable $e) use (&$errors): array {
+                    // Collect, never abort: an AuthError is recorded like any
+                    // other leg failure so every sibling settles; the join
+                    // below classifies.
+                    $errors[] = $e;
+
+                    return [false, null];
+                });
+        };
+        /** @var array<string, PromiseInterface<array{0:bool, 1:mixed}>> $legs */
+        $legs = [
+            'snapshot' => $guarded($this->metricsSnapshot()),
+            'history' => $guarded($this->metricsHistory()),
+            'connections' => $guarded($this->metricsConnections()),
+            'routes' => $guarded($this->metricsRoutes()),
+        ];
+
+        return all($legs)->then(static function (array $legs) use (&$errors): array {
+            // Classify only now that every leg has settled. Session expiry is
+            // global, not per-panel: the AuthError re-throws untouched so the
+            // screen's TranslatesAuthErrors choke point still fires.
+            foreach ($errors as $error) {
+                if ($error instanceof AuthError) {
+                    throw $error;
+                }
+            }
+            if (($legs['snapshot'][0] ?? false) !== true) {
+                // The snapshot is the spine the whole frame is built on.
+                throw $errors[0] ?? new \RuntimeException('metrics fan-out failed');
+            }
+
+            /** @var MetricsSnapshot $snapshot */
+            $snapshot = $legs['snapshot'][1];
+            /** @var list<MetricBucket> $history */
+            $history = $legs['history'][0] === true ? $legs['history'][1] : [];
+            /** @var list<ConnectionStat> $connections */
+            $connections = $legs['connections'][0] === true ? $legs['connections'][1] : [];
+            /** @var list<RouteStat> $routes */
+            $routes = $legs['routes'][0] === true ? $legs['routes'][1] : [];
+
+            return [
+                'snapshot' => $snapshot,
+                'history' => $history,
+                'connections' => $connections,
+                'routes' => $routes,
+            ];
+        });
     }
 
     /**

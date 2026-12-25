@@ -11,10 +11,16 @@ use Phlix\Console\Api\Dto\Admin\MetricBucket;
 use Phlix\Console\Api\Dto\Admin\MetricsSnapshot;
 use Phlix\Console\Api\Dto\Admin\RouteStat;
 use Phlix\Console\Config\TokenBundle;
+use Phlix\Console\Msg\AdminMetricsFailedMsg;
 use Phlix\Console\Msg\AdminMetricsLoadedMsg;
+use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Screen\AdminMetricsScreen;
 use Phlix\Console\Tests\Api\FakeTransport;
+use Phlix\Console\Tests\Support\AwaitPromise;
 use PHPUnit\Framework\TestCase;
+use SugarCraft\Core\AsyncCmd;
+use SugarCraft\Core\BatchMsg;
+use SugarCraft\Core\Msg;
 use SugarCraft\Core\Util\Ansi;
 use SugarCraft\Core\Util\Width;
 
@@ -29,6 +35,188 @@ use SugarCraft\Core\Util\Width;
  */
 final class AdminMetricsScreenTest extends TestCase
 {
+    use AwaitPromise;
+
+    /** Wrap a `data` payload in the MetricsController `{success, data}` envelope. */
+    private function envelope(mixed $data): array
+    {
+        return ['success' => true, 'data' => $data];
+    }
+
+    private function screenWith(FakeTransport $transport): AdminMetricsScreen
+    {
+        $api = new ApiClient('https://srv', $transport);
+        $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
+
+        return new AdminMetricsScreen(new AdminMetricsClient($api), 80, 24);
+    }
+
+    /** Drive init() → the loaded/failed Msg through the command. */
+    private function runCmd(\Closure $cmd): ?Msg
+    {
+        $result = $cmd();
+        if ($result instanceof BatchMsg) {
+            foreach ($result->cmds as $child) {
+                $msg = $this->runCmd($child);
+                if ($msg !== null) {
+                    return $msg;
+                }
+            }
+
+            return null;
+        }
+        if ($result instanceof AsyncCmd) {
+            $msg = $this->await($result->promise);
+            if ($msg instanceof \Throwable) {
+                throw $msg;
+            }
+
+            return $msg instanceof Msg ? $msg : null;
+        }
+
+        return $result instanceof Msg ? $result : null;
+    }
+
+    /** The canned snapshot body every fan-out test shares. */
+    private function snapshotBody(): array
+    {
+        return [
+            'bytes_in_per_sec' => 1500.0,
+            'bytes_out_per_sec' => 6789.0,
+            'active_connections' => 3,
+            'requests_per_sec' => 12.0,
+            'error_rate' => 0.5,
+            'p50_ms' => 5.0,
+            'p95_ms' => 18.75,
+            'p99_ms' => 40.0,
+        ];
+    }
+
+    // ---- [finding console-admin-002] the fetch fans out to all four rails ----
+
+    public function testInitFansOutToAllFourMetricsEndpoints(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->envelope($this->snapshotBody()))
+            ->json(200, $this->envelope([
+                ['bucket' => '2026-12-01 10:00:00', 'requests' => 3, 'errors' => 1, 'p95_ms' => 12],
+            ]))
+            ->json(200, $this->envelope([
+                ['id' => 'c-1', 'kind' => 'websocket', 'user_id' => 'joe', 'remote_ip' => '10.0.0.5', 'opened_at' => 0],
+            ]))
+            ->json(200, $this->envelope([
+                ['route' => '/api/v1/media', 'method' => 'GET', 'request_count' => 90, 'p95_ms' => 4.0],
+            ]));
+
+        $msg = $this->runCmd($this->screenWith($transport)->init());
+
+        self::assertInstanceOf(AdminMetricsLoadedMsg::class, $msg);
+        self::assertSame(4, $transport->requestCount(), 'all four rails are fetched, not just the snapshot');
+        $urls = array_column($transport->requests, 'url');
+        foreach (['/snapshot', '/history', '/connections', '/routes'] as $rail) {
+            $dialled = array_filter(
+                $urls,
+                static fn (string $url): bool => str_contains($url, '/api/v1/admin/metrics' . $rail),
+            );
+            self::assertNotEmpty($dialled, 'the ' . $rail . ' rail is dialed');
+        }
+    }
+
+    public function testFanOutRendersRealDataInEveryPanel(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->envelope($this->snapshotBody()))
+            ->json(200, $this->envelope([
+                ['bucket' => '2026-12-01 10:00:00', 'requests' => 3, 'errors' => 1, 'p95_ms' => 12],
+            ]))
+            ->json(200, $this->envelope([
+                ['id' => 'c-1', 'kind' => 'websocket', 'user_id' => 'joe', 'remote_ip' => '10.0.0.5', 'opened_at' => 0],
+            ]))
+            ->json(200, $this->envelope([
+                ['route' => '/api/v1/media', 'method' => 'GET', 'request_count' => 90, 'p95_ms' => 4.0],
+            ]));
+
+        $screen = $this->screenWith($transport);
+        $msg = $this->runCmd($screen->init());
+        self::assertInstanceOf(AdminMetricsLoadedMsg::class, $msg);
+        [$loaded] = $screen->update($msg);
+
+        $view = Ansi::strip($loaded->view());
+
+        self::assertStringContainsString('Bytes in/sec    1,500', $view, 'snapshot panel renders wire data');
+        self::assertStringContainsString('10:00  req:3  err:1  p95:12ms', $view, 'history renders the wire bucket');
+        self::assertStringContainsString('websocket  user:joe  ip:10.0.0.5', $view, 'connections render the wire row');
+        self::assertStringContainsString('GET /api/v1/media  90  p95:4ms', $view, 'routes panel renders the wire row');
+        self::assertStringNotContainsString('No history data.', $view, 'the placeholder yields to real rows');
+        self::assertStringNotContainsString('No active connections.', $view);
+        self::assertStringNotContainsString('No route data.', $view);
+    }
+
+    public function testADeadRailSettlesToItsPlaceholderWhileTheRestRenders(): void
+    {
+        // Per-leg tolerance (the dashboard idiom): the connections rail 500s;
+        // the other three still render and the dead one shows its honest
+        // empty placeholder — the screen never dies for one leg.
+        $transport = (new FakeTransport())
+            ->json(200, $this->envelope($this->snapshotBody()))
+            ->json(200, $this->envelope([
+                ['bucket' => '2026-12-01 10:00:00', 'requests' => 3, 'errors' => 1, 'p95_ms' => 12],
+            ]))
+            ->json(500, ['error' => 'boom'])
+            ->json(200, $this->envelope([
+                ['route' => '/api/v1/media', 'method' => 'GET', 'request_count' => 90, 'p95_ms' => 4.0],
+            ]));
+
+        $screen = $this->screenWith($transport);
+        $msg = $this->runCmd($screen->init());
+        self::assertInstanceOf(AdminMetricsLoadedMsg::class, $msg, 'a single dead leg does not sink the load');
+        [$loaded] = $screen->update($msg);
+
+        $view = Ansi::strip($loaded->view());
+
+        self::assertStringContainsString('No active connections.', $view, 'the dead rail renders its placeholder');
+        self::assertStringContainsString('10:00  req:3', $view, 'the surviving rails still render');
+        self::assertStringContainsString('GET /api/v1/media', $view);
+        self::assertNull($loaded->error());
+    }
+
+    public function testASnapshotFailureIsTheLoadFailure(): void
+    {
+        // The snapshot is the screen's spine: its leg failing (while the other
+        // three answer) is the error + retry path, not a half-rendered frame.
+        $transport = (new FakeTransport())
+            ->json(500, ['error' => 'boom'])
+            ->json(200, $this->envelope([]))
+            ->json(200, $this->envelope([]))
+            ->json(200, $this->envelope([]));
+
+        $screen = $this->screenWith($transport);
+        $msg = $this->runCmd($screen->init());
+
+        self::assertInstanceOf(AdminMetricsFailedMsg::class, $msg);
+    }
+
+    public function testAnAuthErrorOnAnyLegSurfacesSessionExpired(): void
+    {
+        // Session expiry stays global: the history leg 401s (no refresh token
+        // queued by the caller's token bundle... it is present, so force the
+        // AuthError with a bare token) and the join classifies it.
+        $transport = (new FakeTransport())
+            ->json(200, $this->envelope($this->snapshotBody()))
+            ->json(401, ['error' => 'expired'])
+            ->json(200, $this->envelope([]))
+            ->json(200, $this->envelope([]));
+
+        $api = new ApiClient('https://srv', $transport);
+        $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
+        $screen = new AdminMetricsScreen(new AdminMetricsClient($api), 80, 24);
+
+        $msg = $this->runCmd($screen->init());
+
+        self::assertInstanceOf(SessionExpiredMsg::class, $msg);
+        self::assertSame(4, $transport->requestCount(), 'every leg settles before the join classifies the expiry');
+    }
+
     private function adminClient(): AdminMetricsClient
     {
         $api = new ApiClient('https://srv', new FakeTransport());

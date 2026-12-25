@@ -31,8 +31,13 @@ use SugarCraft\Core\Util\Width;
 /**
  * The admin Metrics & Traffic screen: read-only panels showing server metrics
  * from the four {@see MetricsController} endpoints (snapshot, history, connections,
- * routes). `r` refetches; Esc/q go back. A fetch failure shows a line plus a
- * retry hint; an auth failure surfaces a session expiry.
+ * routes), fetched together through the per-leg-tolerant all() fan-out
+ * ([finding console-admin-002]): a failed rail settles to the empty list its
+ * panel already renders as an honest placeholder while the surviving rails
+ * still show their data; only the snapshot — the screen's spine — failing
+ * ends the load as a failure. `r` refetches; Esc/q go back. A fetch failure
+ * shows a line plus a retry hint; an auth failure on ANY leg surfaces a
+ * session expiry once every leg has settled.
  *
  * Every row arrives as a parsed DTO (S-admin-22): the snapshot is a typed
  * {@see MetricsSnapshot}, the series rows {@see MetricBucket}s carrying a
@@ -85,8 +90,28 @@ final class AdminMetricsScreen implements Breadcrumbed, Themed
 
     private function fetchCmd(): \Closure
     {
-        return Cmd::promise(fn () => $this->admin->metricsSnapshot()->then(
-            static fn (MetricsSnapshot $snapshot): Msg => new AdminMetricsLoadedMsg($snapshot, [], [], []),
+        // [finding console-admin-002] the four rails are fetched together
+        // through the client's per-leg-tolerant fan-out (the dashboard
+        // idiom): a failed rail settles to the empty list its panel already
+        // renders as an honest placeholder; only the snapshot — the screen's
+        // spine — failing, or an auth failure on any leg, ends the load. The
+        // client re-throws the AuthError after every leg settles, so this
+        // reject arm stays the screen layer's single expiry choke point.
+        return Cmd::promise(fn () => $this->admin->metricsAll()->then(
+            /**
+             * @param array{
+             *     snapshot: MetricsSnapshot,
+             *     history: list<MetricBucket>,
+             *     connections: list<ConnectionStat>,
+             *     routes: list<RouteStat>,
+             * } $metrics
+             */
+            static fn (array $metrics): Msg => new AdminMetricsLoadedMsg(
+                $metrics['snapshot'],
+                $metrics['history'],
+                $metrics['connections'],
+                $metrics['routes'],
+            ),
             static fn (\Throwable $e): Msg => self::expiredOr($e, new AdminMetricsFailedMsg(Lang::t('admin.metrics.load_failed'))),
         ));
     }
