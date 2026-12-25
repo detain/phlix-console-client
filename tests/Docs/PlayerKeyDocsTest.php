@@ -80,7 +80,7 @@ final class PlayerKeyDocsTest extends TestCase
      * change. The six missing from every table (a, S, C, w, y, z) are
      * exactly what review console__a11y found (M-CONSOLE-02).
      */
-    private const DOCUMENTED_KEYS = ['q', 'l', 'f', 'v', 'a', 'S', 'C', 's', 'o', 'c', 'n', 'p', 'w', 'y', 'z'];
+    private const DOCUMENTED_KEYS = ['r', 'q', 'l', 'f', 'v', 'a', 'S', 'C', 's', 'o', 'c', 'n', 'p', 'w', 'y', 'z'];
 
     public function testTheExtractedPlayerKeyCensusMatchesThePinnedList(): void
     {

@@ -96,6 +96,7 @@ final class KeyReference
                 ['l', Lang::t('keys.row.leave_group')],
                 ['z', Lang::t('keys.row.sleep_timer')],
                 ['f', Lang::t('keys.row.toggle_chrome')],
+                ['r', Lang::t('keys.row.retry_prepare')],
                 ['q or Esc', Lang::t('keys.row.close_player')],
             ]],
             ['title' => Lang::t('keys.section.media_detail'), 'rows' => [

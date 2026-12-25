@@ -557,12 +557,19 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     public function init(): \Closure
     {
         // Build the player and fetch its markers + resume + episode queue concurrently.
+        // The resume leg asks the rail only while NO saved position is held: a
+        // rail miss resolves ResumeInfoMsg(null), so re-issuing it over an
+        // error-frame retry [S-playback-036, finding console-playback-044]
+        // would erase the very position that retry is required to preserve.
+        // The first prepare holds nothing, so the leg is unconditional there.
         $cmds = [
             $this->buildPlayerCmd($this->streamUrl()),
             $this->fetchMarkers(),
-            $this->fetchResume(),
-            $this->fetchAudioTracks(),
         ];
+        if ($this->resumeSeconds === null) {
+            $cmds[] = $this->fetchResume();
+        }
+        $cmds[] = $this->fetchAudioTracks();
         $siblings = $this->fetchSiblings();
         if ($siblings !== null) {
             $cmds[] = $siblings;
@@ -879,7 +886,10 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     {
         if ($this->error !== null) {
             // Budget the wire reason to the content panel [review M-CONSOLE-70/M15].
-            return Chrome::frame($this->item->name, "\n  " . Truncate::withEllipsis($this->error, $this->cols - 6), Lang::t('player.esc_back'), $this->cols, $this->rows, theme: $this->theme());
+            // The error frame's hint row publishes the 'r' retry the handler
+            // really arms [S-playback-036, finding console-playback-044]; the
+            // plain preparing/resize frames keep `player.esc_back`.
+            return Chrome::frame($this->item->name, "\n  " . Truncate::withEllipsis($this->error, $this->cols - 6), Lang::t('player.error_hint'), $this->cols, $this->rows, theme: $this->theme());
         }
         if ($this->inner === null) {
             $body = "\n  " . ($this->transcoding
@@ -2099,6 +2109,14 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
             return $this->handleSleepTimerKey($this->sleepTimerMenu, $msg);
         }
 
+        // 'r' retries a failed prepare [S-playback-036, finding
+        // console-playback-044]: the error frame publishes the key, so the arm
+        // must exist. Transient 500/timeout failures re-offer the title in
+        // place instead of dumping the viewer to the library; Esc stays as-is.
+        if ($this->error !== null && $msg->type === KeyType::Char && ($msg->rune === 'r' || $msg->rune === 'R')) {
+            return $this->retryPrepare();
+        }
+
         // Esc / q → report a final position, end the session, tear down the
         // subprocesses, and pop back to the detail screen. (Intercepted BEFORE
         // forwarding so the inner player's own quit — which would Cmd::quit the
@@ -2215,6 +2233,35 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
 
         // Everything else the inner player handles (Space, [ , ] , m, 0–9) → forward.
         return $this->forwardToInner($msg);
+    }
+
+    /**
+     * Re-run prepare from the error frame [S-playback-036, finding
+     * console-playback-044] — the player-screen shape of LoadState's
+     * established retry law (clear the sentence, re-arm the wait, dispatch
+     * init()). Beside the shared pair it must reset the transcode-fallback
+     * flags, or a retried direct-play failure would short-circuit straight to
+     * the terminal error (`$transcodeTried` still true) instead of re-offering
+     * the fallback, and `resumeApplied` must fall back so the FRESH player
+     * re-seeks to the saved position. `$resumeSeconds` itself is deliberately
+     * kept: init() skips the rail leg while a position is held, so the retry
+     * can never erase the place the viewer is returning to.
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function retryPrepare(): array
+    {
+        $next = clone $this;
+        $next->error = null;
+        $next->loading = true;
+        $next->transcodeTried = false;
+        $next->transcoding = false;
+        $next->transcodeJob = null;
+        $next->transcodeProgress = null;
+        $next->prepareFailureReason = null;
+        $next->resumeApplied = false;
+
+        return [$next, $this->init()];
     }
 
     /**

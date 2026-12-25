@@ -307,7 +307,8 @@ advertises an ABR ladder; without one — direct-play and legacy items — the
 press answers with a "Nothing available for this item." toast) ·
 `n` / `p` next / previous episode · `w` "For You" recommendations ·
 `y` SyncPlay watch group (create/join) · `l` leave the group · `z` sleep timer (pause playback after a
-15–120 min preset) · `f` toggle chrome · `q`/`Esc` back. Transport keys are
+15–120 min preset) · `f` toggle chrome · `r` retry a failed prepare (on the error
+frame, from the saved position) · `q`/`Esc` back. Transport keys are
 inert until the stream is up (`q`/`Esc` always close the player); while a
 picker or modal is open it captures every keystroke (`↑`/`↓` move, `Enter`
 picks, `q`/`Esc` dismisses).

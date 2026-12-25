@@ -629,6 +629,7 @@ and will never press Enter for you.
 | `l` | Leave the SyncPlay watch group (transport-independent: works while the stream is still loading or after it died; outside a group it is a no-op) |
 | `z` | Sleep-timer picker (presets 15/30/45/60/90/120 min; playback pauses when the countdown expires) |
 | `f` | Toggle player chrome |
+| `r` | Retry a failed prepare (on the error frame: re-runs prepare from the saved position; transient failures re-offer the title instead of dropping back to the library) |
 | `q` or `Esc` | Back / close player |
 
 Transport keys are inert until the stream is up — `q`/`Esc` always close the

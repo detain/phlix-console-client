@@ -605,6 +605,110 @@ final class PlayerScreenTest extends TestCase
         );
     }
 
+    /** Drive a screen to the terminal prepare-failure error frame. */
+    private function errored(PlayerScreen $screen): PlayerScreen
+    {
+        [$fallback] = $screen->update(new PlayerPrepareFailedMsg('Could not start playback.'));
+        [$failed] = $fallback->update(new PlayerPrepareFailedMsg('Could not prepare this title for playback.'));
+        self::assertNotNull($failed->error(), 'the double failure lands on the error frame');
+
+        return $failed;
+    }
+
+    /**
+     * S-playback-036 / finding console-playback-044: the error frame must
+     * publish "r  retry" and the key must really arm a re-prepare — the
+     * transient 500/timeout path re-offers the title in place instead of
+     * dumping the viewer back to the library.
+     */
+    public function testErrorFramePublishesTheRetryHintAndRReArmsPrepare(): void
+    {
+        [$screen] = $this->screen();
+        $failed = $this->errored($screen);
+
+        self::assertStringContainsString('r  retry', $failed->view(), 'the error frame names the retry key');
+
+        [$retry, $cmd] = $failed->update(new KeyMsg(KeyType::Char, 'r'));
+
+        self::assertNull($retry->error(), "'r' clears the failed-prepare sentence");
+        self::assertNotNull($cmd, "'r' over the error frame must dispatch a re-prepare");
+        self::assertTrue($retry->isLoading(), 'the retry re-arms the preparing wait');
+    }
+
+    /**
+     * The retry law LoadState established: 'r' re-runs prepare PRESERVING
+     * resumeSeconds. The retry init() must not re-ask the rail (a rail miss
+     * resolves null and would erase the saved position), and the fresh player
+     * must re-seek to the held position once it becomes ready.
+     */
+    public function testRetryRerunsPreparePreservingResumeSeconds(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->markersResponse())
+            ->json(200, $this->continueWatching())
+            ->json(200, $this->playbackResponse())
+            ->json(200, $this->markersResponse())
+            ->json(200, $this->playbackResponse());
+        [$screen] = $this->screen(transport: $transport);
+
+        $cur = $screen;
+        foreach ($this->runBatch($screen->init()) as $msg) {
+            [$cur] = $cur->update($msg);
+        }
+        self::assertSame(3, $transport->requestCount(), 'the open spends markers + rail + playback-info');
+
+        // The saved position resolves, then prepare dies twice → error frame.
+        [$cur] = $cur->update(new ResumeInfoMsg(42.0));
+        $failed = $this->errored($cur);
+
+        [$retry, $cmd] = $failed->update(new KeyMsg(KeyType::Char, 'r'));
+        self::assertSame(42.0, $retry->resumeSeconds(), 'the retry keeps the saved position');
+        self::assertFalse($retry->isResumed(), 'the fresh player must re-apply the resume');
+
+        foreach ($this->runBatch($cmd) as $msg) {
+            [$retry] = $retry->update($msg);
+        }
+
+        self::assertSame(5, $transport->requestCount(), 'the retry spends markers + playback-info only');
+        foreach (array_slice($transport->requests, 3) as $request) {
+            self::assertStringNotContainsString(
+                'continue-watching',
+                $request['url'],
+                'the retry never re-asks the rail',
+            );
+        }
+        self::assertTrue($retry->isResumed(), 'the rebuilt player re-seeks to the saved position');
+        self::assertSame(42.0, $retry->position());
+    }
+
+    /**
+     * Esc stays as-is over the error frame [S-playback-036]: the retry arm
+     * must not swallow the back-out path.
+     */
+    public function testEscapeStillBacksOutOfTheErrorFrame(): void
+    {
+        [$screen] = $this->screen();
+        $failed = $this->errored($screen);
+
+        [, $cmd] = $failed->update(new KeyMsg(KeyType::Escape));
+
+        self::assertInstanceOf(NavigateBackMsg::class, $cmd?->__invoke());
+    }
+
+    /**
+     * 'r' is inert while healthy: on the ready screen it must not fire the
+     * retry arm (it forwards to the inner player like any unclaimed key).
+     */
+    public function testRetryKeyIsInertWithoutAnError(): void
+    {
+        $ready = $this->ready($this->screen()[0]);
+
+        [$next, $cmd] = $ready->update(new KeyMsg(KeyType::Char, 'r'));
+
+        self::assertTrue($next->isReady(), 'a healthy player is not reset by r');
+        self::assertNull($next->error());
+    }
+
     public function testFactoryFailureBecomesAPrepareFailure(): void
     {
         $factory = static fn (string $url, int $c, int $r): Player => throw new \RuntimeException('ffmpeg missing');
