@@ -204,6 +204,7 @@ use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\PasteMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Core\SubscriptionCapable;
+use SugarCraft\Core\Subscriptions;
 use SugarCraft\Core\Util\Ansi;
 use SugarCraft\Core\Util\Semaphore;
 use SugarCraft\Core\Util\Width;
@@ -811,6 +812,32 @@ final class App implements Model
         $this->armExitSignals();
 
         return $this->bootCmd;
+    }
+
+    /**
+     * Relay the top frame's subscription declarations, replacing the
+     * {@see SubscriptionCapable} null default.
+     *
+     * The Program consults subscriptions on its ACTIVE model and re-runs the
+     * reconcile after every update cycle, but {@see Program::activeModel()}
+     * only unwraps a {@see ScreenStackCapable} root and its collection walk
+     * descends only into {@see Composite}, {@see Panes} and
+     * {@see RootModelWithScreenStack} children. This root is a hand-rolled
+     * stack implementing plain {@see Model} — none of those — so a screen
+     * pushed here could never arm a subscription: its declaration was read by
+     * nobody and the arm was structurally dead [review console-admin-030 r1].
+     * Forwarding the top frame is what makes the vendor's route reach this
+     * app's screens, and it keeps the reconcile's cancellation law intact: pop
+     * the screen (or have it drop its own arm) and the declaration disappears
+     * from this set, so the live timer is cancelled on the next cycle.
+     *
+     * Only the top frame is relayed — the screen underneath is not rendered
+     * and must not keep ticking. No screen here composes children, so nothing
+     * below the top frame is lost by not walking further.
+     */
+    public function subscriptions(): ?Subscriptions
+    {
+        return $this->topScreen()?->subscriptions();
     }
 
     /**

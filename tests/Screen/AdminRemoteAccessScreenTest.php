@@ -8,6 +8,16 @@ use Phlix\Console\Api\Admin\AdminHubClient;
 use Phlix\Console\Api\Admin\AdminRemoteAccessClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\ApiError;
+use Phlix\Console\App;
+use Phlix\Console\Config\Config;
+use Phlix\Console\Config\ServerEntry;
+use Phlix\Console\Config\TokenStore;
+use Phlix\Console\Media\PosterLoader;
+use Phlix\Console\Route;
+use Phlix\Console\Store\AuthStore;
+use Phlix\Console\Store\LibrariesStore;
+use Phlix\Console\Store\MediaStore;
+use Phlix\Console\Tests\Support\VirtualTimeLoop;
 use Phlix\Console\Api\Dto\Admin\PortForwardCandidate;
 use Phlix\Console\Msg\AdminPortForwardCandidatesFailedMsg;
 use Phlix\Console\Msg\AdminPortForwardCandidatesLoadedMsg;
@@ -29,9 +39,13 @@ use PHPUnit\Framework\TestCase;
 use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Core\BatchMsg;
 use SugarCraft\Core\KeyType;
+use SugarCraft\Core\Model;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
+use SugarCraft\Core\Program;
+use SugarCraft\Core\ProgramOptions;
+use SugarCraft\Image\Mosaic;
 use SugarCraft\Toast\ToastType;
 use Phlix\Console\Tests\Support\AwaitPromise;
 
@@ -1671,6 +1685,132 @@ final class AdminRemoteAccessScreenTest extends TestCase
         $done = new \ReflectionClass(HubPairingDoneMsg::class);
         self::assertFalse($done->hasProperty('expiresIn'), 'the claim message carries no TTL');
         self::assertFalse($done->hasProperty('pollLeft'), 'the claim message carries no poll budget');
+    }
+
+    // ---- [r1 critical + major] the arm reaches a real Program -------------
+
+    public function testTheArmedPollTicksUnderARealProgramOverTheAppRoot(): void
+    {
+        // The screen's declarations are consulted only through the Program's
+        // reconcile of the ACTIVE model, and this app's active model is always
+        // the App root: Program::activeModel() unwraps a ScreenStackCapable
+        // root and collectSubscriptions() descends only into Composite, Panes
+        // and RootModelWithScreenStack children — App is none of those. Until
+        // the root relayed its top frame's declarations the poll was
+        // structurally dead: the one-shot first attempt was the only driver
+        // that ever ran, so pairing died the moment the claim landed [review
+        // console-admin-030, r1 critical]. This rail runs the REAL Program over
+        // an App-shaped root and the test never touches the poll: every retry
+        // below is the armed timer's own doing.
+        $transport = $this->statusTransport($this->inactivePayloads());
+        $transport->json(200, ['claimCode' => 'ABCD-1234', 'claimId' => 'claim-7', 'expiresIn' => 600]);
+        // Exactly two pending answers for the two periodic ticks (3 s and 6 s
+        // on the virtual clock). A third tick would over-drain the transport
+        // and fail loud, so the budget cannot quietly run past the window.
+        $transport->json(200, ['paired' => false]);
+        $transport->json(200, ['paired' => false]);
+
+        $polling = $this->pollingScreen($transport);
+        self::assertSame(5, $transport->requestCount(), 'four statuses + the claim; no attempt dispatched yet');
+
+        $top = $this->runAppRoot($polling, 7.0);
+        self::assertInstanceOf(AdminRemoteAccessScreen::class, $top);
+
+        self::assertSame(7, $transport->requestCount(), 'the armed subscription fired twice on its own cadence');
+        self::assertStringContainsString('/api/v1/admin/remote/hub/poll', $transport->requestAt(5)['url']);
+        self::assertStringContainsString('/api/v1/admin/remote/hub/poll', $transport->requestAt(6)['url']);
+        // The first attempt was never dispatched here (only the claim landed),
+        // so the whole budget was live at arm time and two timer ticks spent
+        // two of the ten — the countdown the Poll owns, decremented by the
+        // Program's timer rather than by this test.
+        self::assertSame(8, $top->pairingPoll()?->remaining(), 'two ticks spent two of the ten attempts');
+    }
+
+    public function testCancellingUnderARealProgramStopsTheArmedTimer(): void
+    {
+        // The acceptance's first bullet, measured rather than vacuous: leaving
+        // the wizard kills the ARMED timer. The Esc lands mid-run through the
+        // Program, so the reconcile is the thing that drops the arm; the ticks
+        // due at 6 s and 9 s must never reach the transport.
+        $transport = $this->statusTransport($this->inactivePayloads());
+        $transport->json(200, ['claimCode' => 'ABCD-1234', 'claimId' => 'claim-7', 'expiresIn' => 600]);
+        for ($i = 0; $i < 4; $i++) {
+            $transport->json(200, ['paired' => false]);
+        }
+
+        $polling = $this->pollingScreen($transport);
+        $top = $this->runAppRoot($polling, 10.0, static function (Program $program, VirtualTimeLoop $loop): void {
+            $loop->addTimer(4.0, static fn () => $program->send(new KeyMsg(KeyType::Escape)));
+        });
+        self::assertInstanceOf(AdminRemoteAccessScreen::class, $top);
+
+        // 4 statuses + claim + the single tick that fired at 3 s, before the
+        // cancel at 4 s. The two answers left queued are proof the chain — not
+        // the budget — ended the run.
+        self::assertSame(6, $transport->requestCount(), 'the cancel cancelled the live timer: no tick after it');
+        self::assertNull($top->pairingPoll(), 'the live model holds no poll after the cancel');
+        self::assertNull($top->subscriptions(), 'and declares nothing for the reconcile to keep');
+    }
+
+    /**
+     * Drive the screen to PHASE_POLLING without dispatching the poll's first
+     * attempt, so every later request can only be the armed subscription's.
+     */
+    private function pollingScreen(FakeTransport $transport): AdminRemoteAccessScreen
+    {
+        $screen = $this->loaded($transport);
+        [$waiting] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
+        [$working, $cmd] = $this->typedHubUrl($waiting, 'https://hub.example')->update(new KeyMsg(KeyType::Enter));
+
+        [$polling] = $working->update($this->runCmd($cmd));
+        self::assertNotNull($polling->pairingPoll(), 'the claim arms the poll');
+
+        return $polling;
+    }
+
+    /**
+     * Run a real Program over an App-shaped root carrying $screen as its top
+     * frame — the wiring bin/phlix installs (no ProgramOptions::$subscriptions
+     * override, so the model route is the only one). The virtual clock
+     * jump-clocks to each armed due instant, so a 3-second cadence costs no
+     * wall time; $script may drop a key mid-run.
+     */
+    private function runAppRoot(AdminRemoteAccessScreen $screen, float $runSeconds, ?\Closure $script = null): Model
+    {
+        $api = new ApiClient('https://srv', new FakeTransport());
+        $app = new App(
+            new Config(servers: [new ServerEntry(id: 's1', label: 'Server', url: 'https://srv')], activeServerId: 's1'),
+            new AuthStore($api, TokenStore::default()),
+            $api,
+            new LibrariesStore($api),
+            new MediaStore($api),
+            new PosterLoader(Mosaic::halfBlock()),
+            [['route' => Route::AdminRemote, 'screen' => $screen]],
+            cols: 120,
+            rows: 44,
+        );
+
+        $loop = new VirtualTimeLoop();
+        $pair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP)
+            ?: throw new \RuntimeException('socket pair unavailable');
+        $program = new Program($app, new ProgramOptions(
+            input: $pair[0],
+            output: fopen('php://memory', 'r+') ?: throw new \RuntimeException('memory stream unavailable'),
+            loop: $loop,
+            windowSize: ['cols' => 120, 'rows' => 44],
+        ));
+
+        $loop->addTimer($runSeconds, static fn () => $program->quit());
+        if ($script !== null) {
+            $script($program, $loop);
+        }
+
+        try {
+            return $program->run()->screen() ?? $app;
+        } finally {
+            fclose($pair[0]);
+            fclose($pair[1]);
+        }
     }
 
     /**

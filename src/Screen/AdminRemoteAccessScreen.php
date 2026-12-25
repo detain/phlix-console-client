@@ -1321,16 +1321,20 @@ final class AdminRemoteAccessScreen implements Breadcrumbed, Themed
     }
 
     /**
-     * Attempts left on the live pairing poll, or null when no poll is armed —
-     * the countdown the {@see Poll} drives, replacing the wizard's old figure
-     * that was derived once and never decremented [review console-admin-030].
+     * The live pairing-poll subscription VO, or null when none is armed. Its
+     * {@see Poll::remaining()} is the live attempt budget the timer decrements
+     * — it drives the chain's terminal timeout verdict and is pinned by
+     * PollTest. It is deliberately NOT painted as a UI countdown: a pending
+     * tick's AsyncCmd resolves to null, which the Program's AsyncCmd arm
+     * dispatches nothing for and repaints nothing on, so a rendered figure
+     * would sit frozen at the value it held when the claim landed — the exact
+     * stale-countdown illusion [review console-admin-030] retired, just with a
+     * live source behind it. Making it animate would require a per-tick
+     * dispatch, which the seat's "per-tick Msg family retired" bullet forbids.
+     * The r1 screen-level `pairingPollRemaining()` accessor was dead for this
+     * reason (no view seat, no test) and is dropped [review console-admin-030
+     * r1 minor].
      */
-    public function pairingPollRemaining(): ?int
-    {
-        return $this->pairingPoll?->remaining();
-    }
-
-    /** The live pairing-poll subscription VO, or null when none is armed. */
     public function pairingPoll(): ?Poll
     {
         return $this->pairingPoll;
