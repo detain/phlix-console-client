@@ -252,6 +252,18 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
      */
     private ?string $prepareFailureReason = null;
     /**
+     * True ONLY on the retryable error frame — the terminal prepare failure
+     * [S-playback-036 r1 major]. The error frame is ALSO the access-schedule /
+     * stream-limit denial frame (S-playback-003), and a denial is a deliberate
+     * server refusal: retrying it would re-earn exactly what
+     * {@see createSessionCmd()}'s law refuses ("retrying a deliberate refusal
+     * would only re-earn it") and re-enact the harm S-playback-003 was filed
+     * for, this time with the viewer holding 'r'. Both the 'r' arm and the
+     * hint row therefore key off this error CLASS, never off
+     * `$error !== null` alone.
+     */
+    private bool $retryableError = false;
+    /**
      * The ABR ladder rungs the active transcode exposes (highest-first), or []
      * for a direct-played / legacy item with no per-rung choice.
      *
@@ -887,9 +899,13 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         if ($this->error !== null) {
             // Budget the wire reason to the content panel [review M-CONSOLE-70/M15].
             // The error frame's hint row publishes the 'r' retry the handler
-            // really arms [S-playback-036, finding console-playback-044]; the
-            // plain preparing/resize frames keep `player.esc_back`.
-            return Chrome::frame($this->item->name, "\n  " . Truncate::withEllipsis($this->error, $this->cols - 6), Lang::t('player.error_hint'), $this->cols, $this->rows, theme: $this->theme());
+            // really arms [S-playback-036, finding console-playback-044] — and
+            // ONLY on the retryable class: the same frame is the access-schedule
+            // / stream-limit DENIAL frame, where 'r' stays inert (r1 major), so
+            // a denial keeps the plain `player.esc_back` row rather than
+            // advertising a retry that bypasses the server's refusal. The plain
+            // preparing/resize frames also keep `player.esc_back`.
+            return Chrome::frame($this->item->name, "\n  " . Truncate::withEllipsis($this->error, $this->cols - 6), $this->retryableError ? Lang::t('player.error_hint') : Lang::t('player.esc_back'), $this->cols, $this->rows, theme: $this->theme());
         }
         if ($this->inner === null) {
             $body = "\n  " . ($this->transcoding
@@ -1698,7 +1714,12 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     {
         $this->inner?->stop();
 
-        return [$this->withError(Lang::t('player.access_schedule_denied')), null];
+        // A deliberate refusal is not a transient failure: the frame keeps the
+        // plain esc_back hint and 'r' stays inert [S-playback-036 r1 major].
+        $denied = $this->withError(Lang::t('player.access_schedule_denied'));
+        $denied->retryableError = false;
+
+        return [$denied, null];
     }
 
     /**
@@ -1716,7 +1737,12 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     {
         $this->inner?->stop();
 
-        return [$this->withError(Lang::t('player.stream_limit_denied')), null];
+        // Non-retryable for the same reason as the access-schedule arm
+        // [S-playback-036 r1 major].
+        $denied = $this->withError(Lang::t('player.stream_limit_denied'));
+        $denied->retryableError = false;
+
+        return [$denied, null];
     }
 
     /** @return array{self, ?\Closure} */
@@ -1883,7 +1909,10 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
             return [$next, $this->startTranscodeCmd()];
         }
 
-        return [$this->withError($this->withPrepareFailure($reason)), null];
+        $failed = $this->withError($this->withPrepareFailure($reason));
+        $failed->retryableError = true; // transient prepare failure — 'r' re-runs prepare
+
+        return [$failed, null];
     }
 
     private function startTranscodeCmd(): \Closure
@@ -1950,7 +1979,10 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     private function onTranscodeStatus(TranscodeJob $job): array
     {
         if ($job->isFailed()) {
-            return [$this->withError($this->withPrepareFailure(Lang::t('player.prepare_failed'))), null];
+            $failed = $this->withError($this->withPrepareFailure(Lang::t('player.prepare_failed')));
+            $failed->retryableError = true; // the fallback died too — 'r' re-runs prepare
+
+            return [$failed, null];
         }
 
         $next = clone $this;
@@ -2113,7 +2145,12 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         // console-playback-044]: the error frame publishes the key, so the arm
         // must exist. Transient 500/timeout failures re-offer the title in
         // place instead of dumping the viewer to the library; Esc stays as-is.
-        if ($this->error !== null && $msg->type === KeyType::Char && ($msg->rune === 'r' || $msg->rune === 'R')) {
+        // Gated on the RETRYABLE error class, not on `$error !== null`
+        // [S-playback-036 r1 major]: the error frame is also the access-
+        // schedule / stream-limit denial frame, and a deliberate refusal must
+        // never be re-earned by a keystroke — the hint row narrows with this
+        // same flag, so the frame only publishes what it really arms.
+        if ($this->error !== null && $this->retryableError && $msg->type === KeyType::Char && ($msg->rune === 'r' || $msg->rune === 'R')) {
             return $this->retryPrepare();
         }
 
@@ -2247,6 +2284,13 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
      * kept: init() skips the rail leg while a position is held, so the retry
      * can never erase the place the viewer is returning to.
      *
+     * Reachable ONLY from the retryable prepare-failure frame — the 'r' arm
+     * checks `$retryableError`, so a classified denial (access-schedule /
+     * stream-limit) can never re-prepare through here [S-playback-036 r1
+     * major]: the denial lands after the first ready, so a retry would have
+     * played the refused title session-less (`sessionRequested` is already
+     * set) over a stopped player showing a frozen frame.
+     *
      * @return array{self, ?\Closure}
      */
     private function retryPrepare(): array
@@ -2254,11 +2298,17 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         $next = clone $this;
         $next->error = null;
         $next->loading = true;
+        $next->retryableError = false;
         $next->transcodeTried = false;
         $next->transcoding = false;
         $next->transcodeJob = null;
         $next->transcodeProgress = null;
         $next->prepareFailureReason = null;
+        // The previous run's signed ladder dies with the run [S-playback-036
+        // r1 info]: a fresh TranscodeStartedMsg re-runs rememberLadder, and
+        // until then the picker must not target the old master URL.
+        $next->transcodeMasterUrl = null;
+        $next->variants = [];
         $next->resumeApplied = false;
 
         return [$next, $this->init()];

@@ -709,6 +709,83 @@ final class PlayerScreenTest extends TestCase
         self::assertNull($next->error());
     }
 
+    /**
+     * [S-playback-036 r1 major] Classified denials are deliberate refusals —
+     * the retry law must not bypass them (createSessionCmd's own intent:
+     * "retrying a deliberate refusal would only re-earn it"). 'r' on the
+     * access-schedule denial frame must keep the sentence on screen and arm
+     * no re-prepare behind the stopped player.
+     */
+    public function testRetryIsInertOnTheAccessScheduleDenialFrame(): void
+    {
+        [$screen] = $this->screen();
+        [$denied] = $this->ready($screen)->update(new AccessScheduleDeniedMsg());
+
+        [$after] = $denied->update(new KeyMsg(KeyType::Char, 'r'));
+
+        self::assertStringContainsString(
+            Lang::t('player.access_schedule_denied'),
+            $after->view(),
+            "'r' must not clear a deliberate refusal off the screen",
+        );
+        self::assertFalse($after->isLoading(), "'r' arms no re-prepare behind a denial");
+    }
+
+    public function testRetryIsInertOnTheStreamLimitDenialFrame(): void
+    {
+        [$screen] = $this->screen();
+        [$denied] = $this->ready($screen)->update(new StreamLimitExceededMsg());
+
+        [$after] = $denied->update(new KeyMsg(KeyType::Char, 'r'));
+
+        self::assertStringContainsString(
+            Lang::t('player.stream_limit_denied'),
+            $after->view(),
+            "'r' must not clear a deliberate refusal off the screen",
+        );
+        self::assertFalse($after->isLoading(), "'r' arms no re-prepare behind a denial");
+    }
+
+    /**
+     * The denial can land before the player is ready (the stop half of the arm
+     * is null-safe for exactly that case), so the retry gate must be the error
+     * CLASS, not merely the absence of a live player.
+     */
+    public function testRetryIsInertOnADenialThatLandedBeforeThePlayerWasReady(): void
+    {
+        [$screen] = $this->screen();
+        [$denied] = $screen->update(new AccessScheduleDeniedMsg());
+        self::assertNull($denied->player(), 'precondition: nothing was playing to stop');
+
+        [$after] = $denied->update(new KeyMsg(KeyType::Char, 'r'));
+
+        self::assertStringContainsString(Lang::t('player.access_schedule_denied'), $after->view());
+        self::assertFalse($after->isLoading(), "'r' arms no re-prepare behind a denial");
+    }
+
+    /**
+     * The hint row must publish only the key the frame really arms: denial
+     * frames keep the plain `player.esc_back` row, never "r  retry"
+     * [S-playback-036 r1 major].
+     */
+    public function testDenialFramesOfferOnlyEscInTheHintRow(): void
+    {
+        [$screen] = $this->screen();
+        $ready = $this->ready($screen);
+
+        [$accessDenied] = $ready->update(new AccessScheduleDeniedMsg());
+        [$limitDenied] = $ready->update(new StreamLimitExceededMsg());
+
+        foreach ([$accessDenied, $limitDenied] as $frame) {
+            self::assertStringNotContainsString(
+                'r  retry',
+                $frame->view(),
+                'the retry hint must not advertise on a deliberate refusal',
+            );
+            self::assertStringContainsString('Esc  back', $frame->view());
+        }
+    }
+
     public function testFactoryFailureBecomesAPrepareFailure(): void
     {
         $factory = static fn (string $url, int $c, int $r): Player => throw new \RuntimeException('ffmpeg missing');
