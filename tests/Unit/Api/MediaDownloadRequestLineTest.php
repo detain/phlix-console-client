@@ -10,62 +10,117 @@ declare(strict_types=1);
 namespace Phlix\Console\Tests\Unit\Api;
 
 use Phlix\Console\Api\ApiClient;
+use Phlix\Console\Config\TokenBundle;
+use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
+use React\EventLoop\Loop;
+use React\Promise\PromiseInterface;
 
 /**
- * Verifies that the media download HTTP call targets the correct route.
+ * Wire contract for {@see ApiClient::downloadMedia()} — the media download
+ * rail's request line, observed as the outgoing call through FakeTransport.
+ *
+ * This replaces the former source-scan arms (greps over ApiClient.php that
+ * reddened on a comment reword and stayed green through any behavioural
+ * change they did not spell out literally — including the section-comment
+ * pin, deleted here per [review console-api-015]).
  *
  * Route contract (confirmed against MediaItemController::getDownload):
  *   GET /api/v1/media/{id}/download → returns {url, filename, size, content_type}
+ *
+ * [phlix-console-client__api::S-api-014] Mutation of the rail's request
+ * line — method swap, path rewrite, dropped rawurlencode, lost bearer
+ * header, or an added body — reddens an arm below.
  */
 final class MediaDownloadRequestLineTest extends TestCase
 {
-    public function testDownloadMediaRouteUsesGet(): void
-    {
-        $source = file_get_contents(__DIR__ . '/../../../src/Api/ApiClient.php');
+    private const BASE = 'https://srv.example';
 
-        // downloadMedia must use GET, not POST or other methods
-        $this->assertStringContainsString(
-            "'GET', '/api/v1/media/' . rawurlencode(\$mediaId) . '/download'",
-            $source,
-            'downloadMedia() must GET /api/v1/media/{id}/download'
+    public function testIssuesGetOnTheDownloadRouteWithBearerAuth(): void
+    {
+        $transport = (new FakeTransport())->json(200, [
+            'url' => 'https://cdn.example/signed/abc',
+            'filename' => 'movie.mkv',
+            'size' => 123,
+            'content_type' => 'video/x-matroska',
+        ]);
+        $client = new ApiClient(self::BASE, $transport);
+        $client->setToken(new TokenBundle('t', 'r'));
+
+        $url = $this->await($client->downloadMedia('m1'));
+
+        $this->assertSame(1, $transport->requestCount(), 'downloadMedia() must issue exactly one request');
+
+        $request = $transport->requestAt(0);
+        $this->assertSame(
+            'GET',
+            $request['method'],
+            'the download rail must GET /download — a swap to another verb reddens this'
+        );
+        $this->assertSame(
+            self::BASE . '/api/v1/media/m1/download',
+            $request['url'],
+            'the rail must call /api/v1/media/{id}/download on the configured base'
+        );
+        $this->assertSame(
+            'Bearer t',
+            $request['headers']['Authorization'],
+            'the download rail must ride the current bearer token'
+        );
+        $this->assertSame(
+            '',
+            $request['body'],
+            'a GET download lookup carries no request body'
+        );
+
+        $this->assertSame(
+            'https://cdn.example/signed/abc',
+            $url,
+            'the rail must fulfill with the wire url field'
         );
     }
 
-    public function testDownloadMediaPathContainsMediaSegment(): void
+    public function testMediaIdIsPercentEncodedInThePath(): void
     {
-        $source = file_get_contents(__DIR__ . '/../../../src/Api/ApiClient.php');
+        $transport = (new FakeTransport())->json(200, ['url' => 'https://cdn.example/signed/abc']);
+        $client = new ApiClient(self::BASE, $transport);
+        $client->setToken(new TokenBundle('t', 'r'));
 
-        // The path must contain /media/ and /download
-        $this->assertStringContainsString(
-            '/api/v1/media/',
-            $source,
-            'downloadMedia() must call a /media/ path'
-        );
-        $this->assertStringContainsString(
-            '/download',
-            $source,
-            'downloadMedia() must call a /download path'
+        $this->await($client->downloadMedia('m 1/2'));
+
+        $this->assertSame(
+            self::BASE . '/api/v1/media/m%201%2F2/download',
+            $transport->requestAt(0)['url'],
+            'the id segment must be rawurlencoded — dropping the escape reddens this'
         );
     }
 
-    public function testDownloadMediaMethodExists(): void
+    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
     {
-        $this->assertStringContainsString(
-            'public function downloadMedia(string $mediaId)',
-            file_get_contents(__DIR__ . '/../../../src/Api/ApiClient.php'),
-            'downloadMedia() method must exist in ApiClient.php'
+        $state = ['done' => false, 'value' => null, 'error' => null];
+        $promise->then(
+            function ($value) use (&$state): void {
+                $state['value'] = $value;
+                $state['done'] = true;
+                Loop::stop();
+            },
+            function ($error) use (&$state): void {
+                $state['error'] = $error;
+                $state['done'] = true;
+                Loop::stop();
+            },
         );
-    }
 
-    public function testDownloadSectionCommentExists(): void
-    {
-        $source = file_get_contents(__DIR__ . '/../../../src/Api/ApiClient.php');
+        if (!$state['done']) {
+            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
+            Loop::run();
+            Loop::cancelTimer($timer);
+        }
 
-        $this->assertStringContainsString(
-            '// ---- download -----',
-            $source,
-            'A download section comment must exist in ApiClient.php'
-        );
+        if ($state['error'] !== null) {
+            throw $state['error'];
+        }
+
+        return $state['value'];
     }
 }
