@@ -449,7 +449,14 @@ final class HubRelayConsumer
         // this property; no handshake path touches it, and destroy() nulls it on
         // teardown.)
         $socket->errorHandler = static function (Throwable $throwable): void {
-            error_log('Hub relay WS callback error: ' . $throwable->getMessage());
+            // The message can carry wire-derived text: sanitized and
+            // length-bounded so nothing reaching this sink can splice the
+            // terminal when error_log inherits stderr (console-playback-084,
+            // the shape the reconnect arm above standardises).
+            error_log(
+                'Hub relay WS callback error: '
+                . substr(Sanitize::untrustedForDisplay($throwable->getMessage()), 0, 96)
+            );
         };
 
         // S237/S298: the relay token travels in the upgrade request's

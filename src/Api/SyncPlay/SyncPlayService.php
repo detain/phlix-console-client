@@ -1582,8 +1582,18 @@ final class SyncPlayService
             // line rides the sanctioned off-tty error_log sink so an
             // upstream writing garbage onto our socket is visible instead
             // of looking like a dead room. Only the exception's own
-            // message is quoted — never the raw frame bytes.
-            error_log('SyncPlay inbound frame undecodable: ' . $throwable::class . ': ' . $throwable->getMessage());
+            // message is quoted — never the raw frame bytes. Both quoted
+            // legs are decode-error text this process did not author:
+            // each passes through the display sanitizer and a 96-char
+            // bound, so an error_log sink that inherits stderr can never
+            // render control bytes or an overlong field (console-
+            // playback-084, the shape S-playback-004 standardised).
+            error_log(
+                'SyncPlay inbound frame undecodable: '
+                . substr(Sanitize::untrustedForDisplay($throwable::class), 0, 96)
+                . ': '
+                . substr(Sanitize::untrustedForDisplay($throwable->getMessage()), 0, 96)
+            );
 
             return;
         }
@@ -1664,9 +1674,16 @@ final class SyncPlayService
                 // drift is observable instead of dark. The is_string guard is
                 // the type-narrowing belt mirroring what the gate already
                 // pins (the validator refuses non-string types): the log arm
-                // must never cast blind mixed on this config's rules.
+                // must never cast blind mixed on this config's rules. The
+                // type is an untrusted wire field, so it rides the sink
+                // sanitized and length-bounded — the same 96-char
+                // untrustedForDisplay shape as every other arm (console-
+                // playback-084).
                 if (is_string($type)) {
-                    error_log('SyncPlay inbound frame type has no handler: ' . $type);
+                    error_log(
+                        'SyncPlay inbound frame type has no handler: '
+                        . substr(Sanitize::untrustedForDisplay($type), 0, 96)
+                    );
                 }
                 break;
         }
@@ -2063,7 +2080,13 @@ final class SyncPlayService
 
         if ($type === null) {
             if (is_string($rawType)) {
-                error_log('SyncPlay playback command carries no known action type: ' . $rawType);
+                // The action type is an untrusted wire field: sanitized
+                // and bounded to 96 chars before the sink (console-
+                // playback-084).
+                error_log(
+                    'SyncPlay playback command carries no known action type: '
+                    . substr(Sanitize::untrustedForDisplay($rawType), 0, 96)
+                );
             }
 
             return;

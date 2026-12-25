@@ -20,6 +20,7 @@ use LogicException;
 use React\EventLoop\LoopInterface;
 use React\EventLoop\TimerInterface;
 use RuntimeException;
+use SugarCraft\Core\Util\Sanitize;
 use Throwable;
 use Workerman\Events\EventInterface;
 use Workerman\Timer;
@@ -147,9 +148,15 @@ final class WorkermanEventBridge implements EventInterface
     private static function pumpWatchdog(self $bridge): callable
     {
         return static function (Throwable $throwable) use ($bridge): void {
+            // console-playback-084: the sink may inherit stderr, so the
+            // dump passes through the display sanitizer — an exception
+            // message can carry wire bytes, and one ESC would splice the
+            // terminal. The dump itself stays whole (no 96-char bound):
+            // class, message, file:line and stack are exactly the
+            // diagnostics this watchdog exists to record.
             error_log(
                 'WorkermanEventBridge watchdog: unhandled error in pump-dispatched callback; draining the bridge. '
-                . (string) $throwable
+                . Sanitize::untrustedForDisplay((string) $throwable)
             );
             $bridge->stop();
         };
@@ -463,7 +470,10 @@ final class WorkermanEventBridge implements EventInterface
                 return;
             }
 
-            error_log((string) $throwable);
+            // console-playback-084: same law as the watchdog arm — the
+            // throwable string may embed untrusted bytes and this fallback
+            // rides the same sink; sanitized, dump kept whole.
+            error_log(Sanitize::untrustedForDisplay((string) $throwable));
         }
     }
 }
