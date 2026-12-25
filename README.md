@@ -39,7 +39,8 @@ The command palette is the one keypress to all of it — **Search**, **Home**,
 **Show metrics** / **Hide metrics**, **Stats** and **Admin** (admins only —
 Stats reads the admin stats API),
 **Resume playback** / **Pause playback** / **Stop playback** (while a
-music or audiobook session is live), **Sign out** and **Quit** — plus a
+music or audiobook session is live), **Next track** / **Previous track** (while
+a music session is live), **Sign out** and **Quit** — plus a
 **Go to <library>** jump per library.
 
 ![The console rendering the same screen in every mode](docs/images/modes.gif)

@@ -815,6 +815,8 @@ return [
     'palette.resume_playback'  => 'Wiedergabe fortsetzen',
     'palette.pause_playback'  => 'Wiedergabe pausieren',
     'palette.stop_playback'  => 'Wiedergabe stoppen',
+    'palette.next_track'  => 'Nächster Titel',
+    'palette.prev_track'  => 'Vorheriger Titel',
     'palette.sign_out'   => 'Abmelden',
     'palette.quit'       => 'Beenden',
     'palette.go_to'      => 'Wechseln zu {name}',

@@ -815,6 +815,8 @@ return [
     'palette.resume_playback'  => '再生を再開',
     'palette.pause_playback'  => '再生を一時停止',
     'palette.stop_playback'  => '再生を停止',
+    'palette.next_track'  => '次のトラック',
+    'palette.prev_track'  => '前のトラック',
     'palette.sign_out'   => 'サインアウト',
     'palette.quit'       => '終了',
     'palette.go_to'      => '{name} へ移動',

@@ -4138,6 +4138,64 @@ final class AppTest extends TestCase
         self::assertNotContains('Resume playback', $labels);
     }
 
+    public function testThePaletteGainsNextAndPrevTrackActionsWhileMusicPlays(): void
+    {
+        $playing = $this->startPlaying($this->audioApp());
+
+        [$open] = $playing->update($this->ctrlK());
+        $labels = array_map(static fn ($a): string => $a->label, $open->palette()->actions());
+
+        self::assertContains('Next track', $labels, 'a playing music session adds a Next track action');
+        self::assertContains('Previous track', $labels);
+    }
+
+    public function testThePaletteHasNoTrackActionsForAudiobooksOrWhenIdle(): void
+    {
+        // skipAudio is MUSIC-only (an audiobook seeks via PlayAudiobookMsg), so
+        // the track actions must not promise a skip the seam would swallow.
+        [$open] = $this->audioApp()->update($this->ctrlK());
+        $labels = array_map(static fn ($a): string => $a->label, $open->palette()->actions());
+        self::assertNotContains('Next track', $labels);
+        self::assertNotContains('Previous track', $labels);
+
+        $ab = $this->startAudiobook($this->audiobookApp());
+        [$abOpen] = $ab->update($this->ctrlK());
+        $abLabels = array_map(static fn ($a): string => $a->label, $abOpen->palette()->actions());
+        self::assertNotContains('Next track', $abLabels, 'an audiobook session adds no track actions');
+        self::assertNotContains('Previous track', $abLabels);
+    }
+
+    public function testThePaletteTrackActionsDriveTheSameSkipSeamAsTheAlbumKeys(): void
+    {
+        $playing = $this->startPlaying($this->audioApp());
+        [$open] = $playing->update($this->ctrlK());
+
+        // "next" narrows to the Next track action; Enter sends its message —
+        // the same AudioSkipMsg(+1) the album screen's `n` key emits.
+        $typed = $open;
+        foreach (['n', 'e', 'x', 't'] as $rune) {
+            [$typed] = $typed->update(new KeyMsg(KeyType::Char, $rune));
+        }
+        self::assertSame('Next track', $typed->palette()->selectedAction()?->label);
+
+        [, $cmd] = $typed->update(new KeyMsg(KeyType::Enter));
+        $msg = $this->runCmd($cmd);
+        self::assertInstanceOf(AudioSkipMsg::class, $msg);
+        self::assertSame(1, $msg->delta);
+
+        // "prev" selects the Previous track action: AudioSkipMsg(-1), the `p` key's msg.
+        $typed = $open;
+        foreach (['p', 'r', 'e', 'v'] as $rune) {
+            [$typed] = $typed->update(new KeyMsg(KeyType::Char, $rune));
+        }
+        self::assertSame('Previous track', $typed->palette()->selectedAction()?->label);
+
+        [, $cmd] = $typed->update(new KeyMsg(KeyType::Enter));
+        $msg = $this->runCmd($cmd);
+        self::assertInstanceOf(AudioSkipMsg::class, $msg);
+        self::assertSame(-1, $msg->delta);
+    }
+
     /**
      * A liveness-aware player double for the backend-availability tests: it models
      * the REAL AudioPlayer contract — start() only yields a playing companion when

@@ -825,6 +825,8 @@ return [
     'palette.resume_playback'  => 'Resume playback',
     'palette.pause_playback'  => 'Pause playback',
     'palette.stop_playback'  => 'Stop playback',
+    'palette.next_track'  => 'Next track',
+    'palette.prev_track'  => 'Previous track',
     'palette.sign_out'   => 'Sign out',
     'palette.quit'       => 'Quit',
     'palette.go_to'      => 'Go to {name}',

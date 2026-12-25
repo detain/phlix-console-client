@@ -820,6 +820,8 @@ return [
     'palette.resume_playback'  => 'Retomar reprodução',
     'palette.pause_playback'  => 'Pausar reprodução',
     'palette.stop_playback'  => 'Parar reprodução',
+    'palette.next_track'  => 'Faixa seguinte',
+    'palette.prev_track'  => 'Faixa anterior',
     'palette.sign_out'   => 'Sair da conta',
     'palette.quit'       => 'Sair',
     'palette.go_to'      => 'Ir para {name}',

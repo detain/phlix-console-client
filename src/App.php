@@ -1919,6 +1919,13 @@ final class App implements Model
                 new ToggleAudioMsg(),
             );
             $actions[] = new PaletteAction(Lang::t('palette.stop_playback'), new StopAudioMsg());
+            // Next / previous track ride the same seam as the album screen's
+            // n / p keys: an AudioSkipMsg of ±1. MUSIC-only — skipAudio is a
+            // no-op for an audiobook session, so the actions follow the seam.
+            if ($this->nowPlaying instanceof MusicSession) {
+                $actions[] = new PaletteAction(Lang::t('palette.next_track'), new AudioSkipMsg(1));
+                $actions[] = new PaletteAction(Lang::t('palette.prev_track'), new AudioSkipMsg(-1));
+            }
         }
         $actions[] = new PaletteAction(Lang::t('palette.sign_out'), new RequestLogoutMsg());
         $actions[] = new PaletteAction(Lang::t('palette.quit'), new RequestQuitMsg());
