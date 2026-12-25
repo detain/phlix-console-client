@@ -205,6 +205,7 @@ use SugarCraft\Core\Msg\PasteMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Core\SubscriptionCapable;
 use SugarCraft\Core\Util\Ansi;
+use SugarCraft\Core\Util\Semaphore;
 use SugarCraft\Core\Util\Width;
 use SugarCraft\Core\View;
 use SugarCraft\Toast\Position;
@@ -236,6 +237,15 @@ final class App implements Model
      * phase per tick). ~0.12s ≈ 8 fps — a smooth sweep without flooding the loop.
      */
     private const SHIMMER_INTERVAL = 0.12;
+
+    /**
+     * Rows the boot revocation drain keeps in flight at once [S-shell-033]:
+     * revokes are independent best-effort dials, so a slow or unreachable
+     * server must not stall the rest of the queue behind it. The cap is
+     * disclosed here and in the drain's docblock; the accounting per row is
+     * identical to the old sequential chain.
+     */
+    private const REVOCATION_CONCURRENCY = 4;
 
     /** The single toast host, floating above whatever screen is on top. */
     private readonly Toast $toast;
@@ -3922,11 +3932,16 @@ final class App implements Model
 
     /**
      * Boot drain for the [review phlix-console-shell-038] queue: dials each
-     * queued server revoke sequentially, settles the confirmed rows on disk,
-     * and surfaces the still-pending count as a warning toast so a bearer
-     * that outlived its local record is never silently forgotten. Rows whose
-     * bearer the server already rejects (401/403) count as confirmed; every
-     * other failure stays queued for the next boot. Raw-English toast by
+     * queued server revoke through a bounded parallel gather — at most
+     * {@see REVOCATION_CONCURRENCY} rows in flight, the rest queued behind
+     * them — settles the confirmed rows on disk, and surfaces the still-pending
+     * count as a warning toast so a bearer that outlived its local record is
+     * never silently forgotten. Rows whose bearer the server already rejects
+     * (401/403) count as confirmed; every other failure stays queued for the
+     * next boot. Per-row accounting is unchanged from the old ->then chain:
+     * every error is captured INSIDE the gather task (Semaphore::map mirrors
+     * Promise\all() error semantics, so a rejection escaping $fn would abort
+     * the batch and lose the other rows' results). Raw-English toast by
      * design: this is console-local queue bookkeeping, not a catalog string
      * (App.php is outside the hardcoded-scan roster, same as the 'Server
      * removed.' disclosure).
@@ -3936,14 +3951,16 @@ final class App implements Model
         return Cmd::promise(static function () use ($api, $config): PromiseInterface {
             /** @var list<array{server_url:string,access_token:string}> $confirmed */
             $confirmed = [];
-            $chain = \React\Promise\resolve(null);
-            foreach ($config->pendingRevocations as $row) {
-                $chain = $chain->then(static function () use ($api, $row, &$confirmed): mixed {
+            $gather = Semaphore::new(self::REVOCATION_CONCURRENCY);
+
+            return $gather->map(
+                $config->pendingRevocations,
+                static function (array $row) use ($api, &$confirmed): PromiseInterface {
                     try {
                         $bundle = new TokenBundle($row['access_token'], '');
                     } catch (\InvalidArgumentException) {
                         // Unreachable via Config::load's shape filter; belt.
-                        return null;
+                        return \React\Promise\resolve(null);
                     }
 
                     return $api->logoutAt($row['server_url'], $bundle)->then(
@@ -3960,10 +3977,8 @@ final class App implements Model
                             return null;
                         },
                     );
-                });
-            }
-
-            return $chain->then(static function () use ($config, &$confirmed): ?Msg {
+                },
+            )->then(static function () use ($config, &$confirmed): ?Msg {
                 $remaining = self::settleQueuedRevocations($confirmed);
                 if ($remaining === -1) {
                     // Queue write is broken: fall back to the in-memory view
