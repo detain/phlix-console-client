@@ -52,6 +52,7 @@ use Phlix\Console\Ui\SyncPlayModal;
 use PHPUnit\Framework\TestCase;
 use React\Http\Message\Response;
 use React\Promise\Deferred;
+use React\Promise\PromiseInterface;
 use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Core\BatchMsg;
 use SugarCraft\Core\KeyType;
@@ -334,6 +335,7 @@ final class PlayerScreenTest extends TestCase
         int $rows = 24,
         ?FakeTransport $transport = null,
         ?MediaItem $item = null,
+        ?\Closure $sessionRetryDelay = null,
     ): array {
         $decoder = new FakeDecoder($this->frames());
         $factory = function (string $url, int $c, int $r) use ($decoder, &$captured): Player {
@@ -343,9 +345,25 @@ final class PlayerScreenTest extends TestCase
             return Player::fromDecoder($decoder, fps: 24.0, totalFrames: 2400, cellsW: $c, cellsH: $r, videoPath: '/fake', paused: true);
         };
         $transport ??= (new FakeTransport())->json(200, $this->markersResponse());
+        // The session-create ladder arms a real loop timer in production
+        // (React\Promise\Timer\sleep on the process loop). Every test in this
+        // file drives the promise chain synchronously through await(), so the
+        // default here is an immediate-settle sleeper: no suite spends wall
+        // clock on a retry rung. The rung VALUES are pinned by the
+        // recording-seam tests below (S-playback-039).
+        $sessionRetryDelay ??= static fn (float $seconds): PromiseInterface => resolve(null);
         $api = new ApiClient($base, $transport);
         $syncPlayService = new SyncPlayService($api);
-        $screen = new PlayerScreen($item ?? $this->item($streamUrl), $base, $api, $factory, $syncPlayService, cols: $cols, rows: $rows);
+        $screen = new PlayerScreen(
+            $item ?? $this->item($streamUrl),
+            $base,
+            $api,
+            $factory,
+            $syncPlayService,
+            cols: $cols,
+            rows: $rows,
+            sessionRetryDelay: $sessionRetryDelay,
+        );
 
         return [$screen, $decoder];
     }
@@ -371,9 +389,9 @@ final class PlayerScreenTest extends TestCase
      * one response per request `init()` makes — markers, resume, playback (audio
      * tracks) — then the session, then any progress responses the test triggers.
      */
-    private function readyWithSession(FakeTransport $transport): PlayerScreen
+    private function readyWithSession(FakeTransport $transport, ?\Closure $sessionRetryDelay = null): PlayerScreen
     {
-        [$screen] = $this->screen(transport: $transport);
+        [$screen] = $this->screen(transport: $transport, sessionRetryDelay: $sessionRetryDelay);
         $cur = $screen;
         foreach ($this->runBatch($screen->init()) as $msg) {
             [$cur, $cmd] = $cur->update($msg);
@@ -3538,6 +3556,70 @@ final class PlayerScreenTest extends TestCase
             ini_set('error_log', is_string($previous) ? $previous : '');
             @unlink($log);
         }
+    }
+
+    /**
+     * [finding phlix-console-playback-052, step S-playback-039] The retry
+     * ladder waits on the vendor sugar-async Backoff ceiling schedule
+     * instead of re-POSTing back-to-back: 1.0s after the first failure, 2.0s
+     * after the second. The rung VALUES are read off a scripted sleeper (the
+     * injected seam records them and settles at once), so the pin states
+     * the schedule as numbers and never spends wall clock.
+     */
+    public function testSessionCreateRetriesWaitTheVendorBackoffLadder(): void
+    {
+        /** @var list<float> $rungs */
+        $rungs = [];
+        $sleeper = static function (float $seconds) use (&$rungs): PromiseInterface {
+            $rungs[] = $seconds;
+
+            return resolve(null);
+        };
+
+        $transport = (new FakeTransport())
+            ->json(200, $this->markersResponse())
+            ->json(200, $this->continueWatching())
+            ->json(200, $this->playbackResponse())
+            ->fail(new \RuntimeException('boom'))
+            ->fail(new \RuntimeException('boom'))
+            ->fail(new \RuntimeException('boom'));
+
+        $this->readyWithSession($transport, $sleeper);
+
+        self::assertSame(
+            [1.0, 2.0],
+            $rungs,
+            'the waits between the three POSTs must be the vendor doubling ladder from 1.0s — never back-to-back',
+        );
+        self::assertSame(
+            3,
+            $this->countRequests($transport, '/api/v1/sessions'),
+            'the budget is unchanged: exactly MAX_SESSION_CREATE_ATTEMPTS POSTs',
+        );
+    }
+
+    /** The first rung is the ladder base: a recovering create waits 1.0s, not zero. */
+    public function testSessionCreateRecoveryStillPaysTheFirstBackoffRung(): void
+    {
+        /** @var list<float> $rungs */
+        $rungs = [];
+        $sleeper = static function (float $seconds) use (&$rungs): PromiseInterface {
+            $rungs[] = $seconds;
+
+            return resolve(null);
+        };
+
+        $transport = (new FakeTransport())
+            ->json(200, $this->markersResponse())
+            ->json(200, $this->continueWatching())
+            ->json(200, $this->playbackResponse())
+            ->fail(new \RuntimeException('transient blip'))
+            ->json(201, ['session_id' => 'sess-2']);
+
+        $ready = $this->readyWithSession($transport, $sleeper);
+
+        self::assertSame('sess-2', $ready->sessionId(), 'the bounded retry still recovers the session');
+        self::assertSame([1.0], $rungs, 'one failure earns exactly the base rung before the retry');
     }
 
     public function testClassifiedSessionDenialIsNotRetriedOrLogged(): void

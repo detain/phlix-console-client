@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Api\SyncPlay;
 
 use JsonException;
+use SugarCraft\Async\Backoff;
 use SugarCraft\Core\Util\Sanitize;
 use Throwable;
 use Workerman\Connection\AsyncTcpConnection;
@@ -68,7 +69,10 @@ final class HubRelayConsumer
     public const MAX_RECONNECT_ATTEMPTS = 5;
 
     /**
-     * Base delay in seconds for the exponential backoff ladder.
+     * Base delay in seconds for the exponential backoff ladder — rung 1
+     * of the vendor {@see Backoff} schedule (finding console-playback-047,
+     * step S-playback-039: the doubling law is the vendor's, not a local
+     * `base * 2 ** n` re-formulation).
      */
     public const RECONNECT_BASE_DELAY_SECONDS = 1.0;
 
@@ -158,6 +162,17 @@ final class HubRelayConsumer
     private readonly \Closure $clock;
 
     /**
+     * The ONE backoff law behind the reconnect ladder (finding
+     * console-playback-047, step S-playback-039): the vendor sugar-async
+     * {@see Backoff} ceiling schedule `base * 2^(n-1)` after the n-th
+     * failure, no jitter — replacing the hand-rolled `base * 2 ** n`
+     * re-formulation this class and {@see SyncPlayService} each kept.
+     * The rung COUNT stays this class's budget ({@see MAX_RECONNECT_ATTEMPTS});
+     * only the delay law moved upstream.
+     */
+    private readonly Backoff $reconnectBackoff;
+
+    /**
      * @param string  $hubBaseUrl     Hub base origin, e.g. `https://hub.example.com`.
      *                                Its port is honored as the relay port
      *                                when present (S-playback-10); absent,
@@ -216,6 +231,7 @@ final class HubRelayConsumer
         $this->connectionFactory = $connectionFactory
             ?? static fn (string $url): AsyncTcpConnection => WebSocketDialer::dial($url);
         $this->clock = $clock ?? static fn (): int => time();
+        $this->reconnectBackoff = Backoff::new(self::RECONNECT_BASE_DELAY_SECONDS * 1000.0);
     }
 
     // ---- lifecycle -------------------------------------------------------
@@ -506,7 +522,9 @@ final class HubRelayConsumer
     }
 
     /**
-     * Schedule the next reconnect attempt with exponential backoff.
+     * Schedule the next reconnect attempt on the vendor {@see Backoff}
+     * ladder (finding console-playback-047: the doubling law is the
+     * vendor's, not a local `base * 2 ** n`).
      *
      * Capped and self-terminating: after {@see MAX_RECONNECT_ATTEMPTS} the
      * ladder gives up and emits the terminal `exhausted` status — the caller
@@ -529,7 +547,9 @@ final class HubRelayConsumer
             return;
         }
 
-        $delay = self::RECONNECT_BASE_DELAY_SECONDS * (2 ** $this->reconnectAttempts);
+        // Backoff attempts are 1-based: this rung follows failure number
+        // reconnectAttempts + 1 of the current budget.
+        $delay = $this->reconnectBackoff->secondsForAttempt($this->reconnectAttempts + 1);
         $this->reconnectAttempts++;
         $this->setStatus('reconnecting');
 

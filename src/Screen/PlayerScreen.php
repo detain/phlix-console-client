@@ -80,6 +80,7 @@ use Phlix\Console\Ui\SyncPlayModal;
 use Phlix\Console\Ui\SyncPlayOverlay;
 use Phlix\Console\Ui\DisplayCells;
 use Phlix\Console\Ui\Truncate;
+use SugarCraft\Async\Backoff;
 use SugarCraft\Core\BatchMsg;
 use SugarCraft\Core\Cmd;
 use SugarCraft\Core\KeyType;
@@ -101,6 +102,7 @@ use React\Promise\PromiseInterface;
 
 use function React\Promise\reject;
 use function React\Promise\resolve;
+use function React\Promise\Timer\sleep;
 
 /**
  * The in-terminal video player — the centrepiece of Phase 4.
@@ -189,6 +191,16 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     /** [finding phlix-console-playback-029] createSession retries this many attempts in total. */
     private const MAX_SESSION_CREATE_ATTEMPTS = 3;
 
+    /**
+     * Base of the session-create retry ladder in seconds (rung 1) — the
+     * wait AFTER the first failed POST [finding phlix-console-playback-052,
+     * step S-playback-039]. The retry used to re-POST immediately, hammering
+     * a server that was already failing; the doubling law is now the vendor
+     * sugar-async {@see Backoff} ceiling schedule, the same object both
+     * SyncPlay transports ride.
+     */
+    private const SESSION_CREATE_BACKOFF_BASE_SECONDS = 1.0;
+
     private ?Player $inner = null;
     private bool $chromeHidden = false;
     private bool $tornDown = false;
@@ -231,6 +243,23 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
      * instead makes the "request the session at most once" decision race-free.
      */
     private bool $sessionRequested = false;
+    /**
+     * The ONE backoff law behind the session-create retry ladder (finding
+     * phlix-console-playback-052, step S-playback-039): vendor {@see Backoff}
+     * ceiling schedule, no jitter — 1s after the first failure, 2s after the
+     * second, replacing the old back-to-back re-POST. The attempt COUNT stays
+     * {@see MAX_SESSION_CREATE_ATTEMPTS}; only the wait between rungs is new.
+     */
+    private readonly Backoff $sessionCreateBackoff;
+    /**
+     * Delay seam for that ladder: production arms a real loop timer on the
+     * process loop; tests inject a scripted sleeper that records the rung and
+     * settles at once, so the timing pins are stated numbers and never spend
+     * wall clock (the {@see $transcodePollNow} seam idiom in this class).
+     *
+     * @var \Closure(float): PromiseInterface<mixed>
+     */
+    private readonly \Closure $sessionRetryDelay;
     /**
      * True once completeSession has been sent for the current playback run —
      * deliberately NOT cleared by onReady rebuilds, so a quality switch past
@@ -477,7 +506,11 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         private int $rows = 24,
         private readonly ?TrickplayCache $trickplayCache = null,
         private readonly bool $graphicsCapable = false,
+        ?\Closure $sessionRetryDelay = null,
     ) {
+        $this->sessionCreateBackoff = Backoff::new(self::SESSION_CREATE_BACKOFF_BASE_SECONDS * 1000.0);
+        $this->sessionRetryDelay = $sessionRetryDelay
+            ?? static fn (float $seconds): PromiseInterface => sleep($seconds);
         $this->syncPlayService = $syncPlayService;
         $this->pendingSyncPlayEvents = new \ArrayObject();
         /** @var \ArrayObject<int, ?Player> $syncPlaySurface */
@@ -1699,7 +1732,9 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
      * in total, then logs ONE error_log line and playback continues
      * session-less [finding phlix-console-playback-029]. Classified denials
      * (403 access-schedule / 429 stream-limit) surface immediately — retrying
-     * a deliberate refusal would only re-earn it.
+     * a deliberate refusal would only re-earn it. Since [finding
+     * phlix-console-playback-052, step S-playback-039] the retries wait on
+     * the vendor {@see Backoff} ladder instead of re-POSTing back-to-back.
      */
     private function createSessionCmd(): \Closure
     {
@@ -1710,7 +1745,10 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
      * One attempt at the watch-session create [finding phlix-console-playback-029]:
      * generic failures recurse until the bounded budget is exhausted, then exactly
      * one error_log line names the failure class. Classified server denials return
-     * before the retry branch and are never re-earned.
+     * before the retry branch and are never re-earned. The recursion waits
+     * {@see self::$sessionCreateBackoff} seconds (1s, 2s, …) so a failing
+     * server is not hammered with back-to-back POSTs [finding
+     * phlix-console-playback-052].
      *
      * @return PromiseInterface<Msg|null>
      */
@@ -1742,8 +1780,15 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
                 }
 
                 if ($attempt < self::MAX_SESSION_CREATE_ATTEMPTS) {
-                    // Transient blips get a bounded immediate retry.
-                    return $this->createSessionAttempt($attempt + 1);
+                    // Transient blips get a bounded retry — on the vendor
+                    // Backoff ladder, never the old immediate re-POST
+                    // [finding phlix-console-playback-052]. Backoff attempts
+                    // are 1-based: this wait follows failure number $attempt.
+                    $delaySeconds = $this->sessionCreateBackoff->secondsForAttempt($attempt);
+
+                    return ($this->sessionRetryDelay)($delaySeconds)->then(
+                        fn (): PromiseInterface => $this->createSessionAttempt($attempt + 1),
+                    );
                 }
 
                 error_log('phlix-player: could not open a playback session after ' . $attempt . ' attempts: ' . $e::class);

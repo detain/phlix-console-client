@@ -22,6 +22,7 @@ use React\EventLoop\LoopInterface;
 use React\EventLoop\TimerInterface;
 use React\Promise\Deferred;
 use React\Promise\PromiseInterface;
+use SugarCraft\Async\Backoff;
 use SugarCraft\Core\Cmd;
 use SugarCraft\Core\Util\Sanitize;
 use Throwable;
@@ -52,9 +53,13 @@ use Workerman\Connection\AsyncTcpConnection;
  * client sends exactly one. No token ⇒ no offer at all, which the server
  * rejects pre-101 exactly as it rejected an empty `?token=`.
  *
- * Reconnect law: capped exponential backoff mirroring {@see HubRelayConsumer}
- * — base delay doubling per attempt, at most {@see MAX_RECONNECT_ATTEMPTS},
- * then a terminal stop until the room is (re)joined.
+ * Reconnect law: capped exponential backoff on the vendor sugar-async
+ * {@see Backoff} ceiling schedule (finding console-playback-047, step
+ * S-playback-039 — the doubling law moved upstream, shared with
+ * {@see HubRelayConsumer} instead of each transport hand-rolling
+ * `base * 2 ** n`): base delay doubling per attempt, at most
+ * {@see MAX_RECONNECT_ATTEMPTS}, then a terminal stop until the room is
+ * (re)joined.
  */
 final class SyncPlayService
 {
@@ -100,6 +105,15 @@ final class SyncPlayService
 
     /** First rung of the doubling reconnect ladder, in seconds. */
     public const RECONNECT_BASE_DELAY_SECONDS = 1.0;
+
+    /**
+     * The ONE backoff law behind the reconnect ladder (finding
+     * console-playback-047, step S-playback-039): the vendor {@see Backoff}
+     * ceiling schedule, no jitter — the same object shape
+     * {@see HubRelayConsumer} now keeps instead of both classes
+     * re-formulating `base * 2 ** n`.
+     */
+    private readonly Backoff $reconnectBackoff;
 
     /** Protocol ping cadence while connected, in seconds. */
     private const TIME_SYNC_INTERVAL_SECONDS = 30.0;
@@ -395,6 +409,7 @@ final class SyncPlayService
         $this->connectionFactory = $connectionFactory !== null
             ? \Closure::fromCallable($connectionFactory)
             : static fn (string $url): AsyncTcpConnection => WebSocketDialer::dial($url);
+        $this->reconnectBackoff = Backoff::new(self::RECONNECT_BASE_DELAY_SECONDS * 1000.0);
     }
 
     /**
@@ -1502,7 +1517,9 @@ final class SyncPlayService
         }
 
         $this->reconnecting = true;
-        $delay = self::RECONNECT_BASE_DELAY_SECONDS * (2 ** $this->reconnectAttempts);
+        // Backoff attempts are 1-based: this rung follows failure number
+        // reconnectAttempts + 1 of the current budget.
+        $delay = $this->reconnectBackoff->secondsForAttempt($this->reconnectAttempts + 1);
         $this->reconnectAttempts++;
 
         $this->reconnectTimer = $this->loop->addTimer($delay, function (): void {
