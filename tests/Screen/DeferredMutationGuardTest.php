@@ -34,9 +34,14 @@ final class DeferredMutationGuardTest extends TestCase
 {
     /**
      * Files whose remaining eager sites are known debt, pinned by exact count.
+     * CastScreen reads 2 (was 3): the explicit `x` stop site was cured
+     * deliberately by [phlix-console-client__playback::S-playback-034 /
+     * finding console-playback-054], whose settle-only stop dispatches through
+     * a deferred Cmd::promise arm (stopCmd()) instead of handing a
+     * started promise to actionCmd().
      */
     private const KNOWN_OUT_OF_SCOPE = [
-        'CastScreen.php' => 3,
+        'CastScreen.php' => 2,
         'ParentalControlsScreen.php' => 6,
     ];
 

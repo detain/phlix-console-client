@@ -24,6 +24,8 @@ use Phlix\Console\Msg\CastFailedMsg;
 use Phlix\Console\Msg\CastStartedMsg;
 use Phlix\Console\Msg\CastStatusLoadedMsg;
 use Phlix\Console\Msg\CastStatusTickMsg;
+use Phlix\Console\Msg\CastStopDoneMsg;
+use Phlix\Console\Msg\CastStopFailedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
@@ -52,12 +54,18 @@ use function React\Promise\reject;
  *    select, `r` rescan, Enter sends to the selection (→ Transport), Esc/q back.
  *    An empty list shows a "no devices / r to rescan" placeholder. A session
  *    left playing carries a " · live" badge on its row, and Enter on it
- *    RE-ENTERS the transport instead of spawning a second session.
+ *    RE-ENTERS the transport instead of spawning a second session. While a
+ *    cast send is unresolved the picker renders a "Casting to X…" line from
+ *    the in-flight lock, so Enter never looks dead for seconds
+ *    [finding console-playback-041].
  *  • TRANSPORT — a header showing the device + title + last-known state, with
  *    Space pause/resume (capability-gated: DLNA has no resume, so Space only
  *    pauses), `x` stop (only when the backend `canStop()` — Roku has none),
  *    `r` refresh-now, Esc/q back to the picker (the remote session keeps
- *    playing, and the picker badges it).
+ *    playing, and the picker badges it). The header wears a " · stopping…"
+ *    badge while the stop POST is in flight, and only the settled SUCCESS
+ *    demotes to the picker — a failed stop keeps the transport and its
+ *    device-live affordance [finding console-playback-054].
  *
  * Casting is FIRE-TO-DEVICE, not a persistent now-playing session: leaving
  * Transport via Esc/q returns to the picker but LEAVES the device playing; only
@@ -118,8 +126,9 @@ final class CastScreen implements Breadcrumbed, Themed
      * The device left playing when Transport was exited via Esc/q — the live
      * session the picker badges (" · live") and Enter re-enters instead of
      * spawning a second session [phlix-console-playback-035]. The explicit
-     * `x` stop retires it (stop intent clears the badge; a failed stop stays
-     * toast-only, the documented residual of the finding), and a replacement
+     * `x` stop retires it once the stop POST SETTLES successfully — a failed
+     * stop keeps the badge and the transport affordance
+     * [finding console-playback-054] — and a replacement
      * cast to another device supersedes it after the stop-then-cast sequence
      * stops the old session first.
      */
@@ -131,6 +140,17 @@ final class CastScreen implements Breadcrumbed, Themed
      * sessions / last-wins device thrash [phlix-console-playback-035].
      */
     private bool $castInFlight = false;
+
+    /**
+     * The device the in-flight cast send is going to (null while nothing is
+     * being cast) — the picker's "Casting to X…" line names it from the
+     * round-trip lock instead of leaving Enter looking dead for seconds
+     * [finding console-playback-041].
+     */
+    private ?CastDevice $casting = null;
+
+    /** True while the explicit `x` stop POST is unresolved [finding console-playback-054]. */
+    private bool $stopping = false;
 
     private bool $paused = false;
     private ?string $state = null;
@@ -192,6 +212,18 @@ final class CastScreen implements Breadcrumbed, Themed
         }
         if ($msg instanceof CastActionFailedMsg) {
             return [$this, Cmd::send(ShowToastMsg::error($msg->reason))];
+        }
+        if ($msg instanceof CastStopDoneMsg) {
+            // Settle-only demotion [finding console-playback-054]: the picker
+            // badge retires when the stop POST SUCCEEDS, not when stop intent
+            // is dispatched.
+            return [$this->stoppedToPicker(), null];
+        }
+        if ($msg instanceof CastStopFailedMsg) {
+            // The device may still be streaming: keep Transport, keep the
+            // live session and its affordance, clear only the stopping badge,
+            // and toast the reason [finding console-playback-054].
+            return [$this->stopFailed(), Cmd::send(ShowToastMsg::error($msg->reason))];
         }
 
         return [$this, null];
@@ -356,6 +388,9 @@ final class CastScreen implements Breadcrumbed, Themed
 
         $next = clone $this;
         $next->castInFlight = true;
+        // The picker names the target the locked Enter is waiting on
+        // [finding console-playback-041].
+        $next->casting = $device;
 
         // Stop-then-cast [phlix-console-playback-035 / finding
         // console-playback-042]: replacing a live session must not orphan the
@@ -495,6 +530,7 @@ final class CastScreen implements Breadcrumbed, Themed
         $next->active = $device;
         $next->live = $device;
         $next->castInFlight = false;
+        $next->casting = null;
         $next->paused = false;
         $next->state = null;
         // The device position is UNKNOWN until the first status poll lands —
@@ -534,13 +570,62 @@ final class CastScreen implements Breadcrumbed, Themed
     /** @return array{self, ?\Closure} */
     private function stop(CastDevice $device): array
     {
-        // Stop the remote session, then return to the picker. The poll is dropped
-        // (toPicker bumps the epoch) and the explicit stop is the one intent that
-        // retires the live badge [phlix-console-playback-035]; a failed stop
-        // stays toast-only, the documented residual of the finding.
+        // Stop the remote session, and demote to the picker ONLY once the POST
+        // settles successfully [finding console-playback-054]: the old arm
+        // returned toPicker(sessionStopped: true) beside the still-pending
+        // actionCmd, so a failed stop showed the device as released while it
+        // kept streaming. While the round-trip is unresolved Transport wears
+        // the " · stopping…" badge; a failure keeps the device-live
+        // affordance and stays put.
         $promise = $this->cast->stop($device);
 
-        return [$this->toPicker(sessionStopped: true), $this->actionCmd($promise)];
+        $next = clone $this;
+        $next->stopping = true;
+
+        return [$next, $this->stopCmd($promise)];
+    }
+
+    /**
+     * Map the explicit stop's round-trip to the settle carriers: the success
+     * arm demotes, the failure arm keeps Transport. A 401 still surfaces the
+     * session expiry through {@see TranslatesAuthErrors}, the same posture as
+     * every other reject arm on this screen.
+     *
+     * @param PromiseInterface<string> $promise
+     */
+    private function stopCmd(PromiseInterface $promise): \Closure
+    {
+        return Cmd::promise(static fn () => $promise->then(
+            static fn (string $state): Msg => new CastStopDoneMsg(),
+            static fn (\Throwable $e): Msg => self::expiredOr(
+                $e,
+                new CastStopFailedMsg(ExceptionSentences::sentence($e, 'cast-screen')),
+            ),
+        ));
+    }
+
+    /**
+     * The stop POST settled: only now does the session retire — demote to the
+     * picker (the epoch bump strands the poll of a session that is over) and
+     * clear the badge with the settled stop [finding console-playback-054].
+     */
+    private function stoppedToPicker(): self
+    {
+        // toPicker already clears the stopping stamp with the lock.
+        return $this->toPicker(sessionStopped: true);
+    }
+
+    /**
+     * The stop POST failed — the device may still be streaming, so the
+     * transport keeps its controls and the live session keeps its badge;
+     * only the stopping badge clears [finding console-playback-054].
+     */
+    private function stopFailed(): self
+    {
+        $next = clone $this;
+        $next->stopping = false;
+
+        return $next;
     }
 
     /** @return array{self, ?\Closure} */
@@ -647,6 +732,8 @@ final class CastScreen implements Breadcrumbed, Themed
         $next->state = null;
         $next->positionMs = null;
         $next->castInFlight = false;
+        $next->casting = null;
+        $next->stopping = false;
         if ($sessionStopped) {
             $next->live = null;
         }
@@ -722,7 +809,19 @@ final class CastScreen implements Breadcrumbed, Themed
 
     private function castingLine(): string
     {
-        return Lang::t('cast.launch_prompt', ['name' => $this->item->name]) . Table::positionIndicator(count($this->devices), $this->selected);
+        $position = Table::positionIndicator(count($this->devices), $this->selected);
+        // The in-flight send is visible [finding console-playback-041]: while
+        // the POST /cast is unresolved the head line names the target
+        // ("Casting to X…") instead of the launch prompt, so the locked Enter
+        // carries a progress affordance rather than looking dead for seconds —
+        // the flag's first reader outside the lock's own arms.
+        // The swap stays on the SAME line, so the table window never shifts.
+        $casting = $this->casting;
+        if ($this->isCastInFlight() && $casting !== null) {
+            return Lang::t('cast.in_flight', ['device' => $casting->label()]) . $position;
+        }
+
+        return Lang::t('cast.launch_prompt', ['name' => $this->item->name]) . $position;
     }
 
     private function deviceTable(): string
@@ -767,6 +866,14 @@ final class CastScreen implements Breadcrumbed, Themed
             default => Lang::t('cast.state_unknown'),
         };
         $header = Lang::t('cast.casting_to', ['device' => $device->label()]);
+        // The stop round-trip is visible [finding console-playback-054]: while
+        // the POST is unresolved the header wears a " · stopping…" badge —
+        // the demotion below it only ever rides the success arm. The badge is
+        // appended BEFORE the cell billing, so it can never push the header
+        // past the content panel [CU-054].
+        if ($this->stopping) {
+            $header .= Lang::t('cast.badge_stopping');
+        }
         // CU-054 [finding console-playback-075]: both transport rows are fixed
         // layout inside the content panel (cols - 4 cells), and the now-line
         // leads with the ⏸/▶ reservation glyph while interpolating server
@@ -928,5 +1035,17 @@ final class CastScreen implements Breadcrumbed, Themed
     public function isCastInFlight(): bool
     {
         return $this->castInFlight;
+    }
+
+    /** The device the in-flight cast send is going to, or null [finding console-playback-041]. */
+    public function castingDevice(): ?CastDevice
+    {
+        return $this->casting;
+    }
+
+    /** True while the explicit `x` stop POST is unresolved [finding console-playback-054]. */
+    public function isStopping(): bool
+    {
+        return $this->stopping;
     }
 }

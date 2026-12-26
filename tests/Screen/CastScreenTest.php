@@ -20,6 +20,8 @@ use Phlix\Console\Msg\CastFailedMsg;
 use Phlix\Console\Msg\CastStartedMsg;
 use Phlix\Console\Msg\CastStatusLoadedMsg;
 use Phlix\Console\Msg\CastStatusTickMsg;
+use Phlix\Console\Msg\CastStopDoneMsg;
+use Phlix\Console\Msg\CastStopFailedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShowToastMsg;
@@ -644,6 +646,68 @@ final class CastScreenTest extends TestCase
         self::assertTrue($blocked->isCastInFlight(), 'the lock is the screen state, not a side effect');
     }
 
+    public function testThePickerRendersTheCastingLineWhileTheSendIsInFlight(): void
+    {
+        // [finding console-playback-041] The in-flight lock was tracked but
+        // never surfaced: Enter looked dead for seconds while the POST
+        // round-tripped. pickerBody now renders "Casting to X…" from the
+        // tracked flag — which is what finally gives isCastInFlight() its
+        // caller.
+        $transport = $this->fullDiscovery();
+        $screen = $this->picker($transport);
+        $transport->pending();
+
+        self::assertStringContainsString(
+            'Cast "The Matrix" to:',
+            $screen->view(),
+            'an idle picker keeps the launch prompt',
+        );
+
+        [$onEnter] = $screen->update(new KeyMsg(KeyType::Enter));
+        self::assertTrue($onEnter->isCastInFlight());
+        self::assertStringContainsString(
+            'Casting to Living Room TV · Chromecast…',
+            $onEnter->view(),
+            'the locked picker names the target',
+        );
+        self::assertStringNotContainsString(
+            'Cast "The Matrix" to:',
+            $onEnter->view(),
+            'the head line swaps in place — the table never shifts',
+        );
+        self::assertSame('cc-1', $onEnter->castingDevice()?->id);
+
+        // The row still renders the device table under the progress line.
+        self::assertStringContainsString('Living Room TV', $onEnter->view());
+    }
+
+    public function testTheCastingLineClearsWhenTheSendResolvesFailed(): void
+    {
+        // The progress line rides the lock, not the mode: once the round-trip
+        // fails the launch prompt returns with the retry affordance.
+        $transport = $this->fullDiscovery()->fail(new \RuntimeException('device offline'));
+        $screen = $this->picker($transport);
+
+        [$onEnter, $cmd] = $screen->update(new KeyMsg(KeyType::Enter));
+        self::assertStringContainsString(
+            'Casting to Living Room TV · Chromecast…',
+            $onEnter->view(),
+        );
+
+        $failed = $this->runCmd($cmd);
+        self::assertInstanceOf(CastFailedMsg::class, $failed);
+
+        [$afterFail] = $onEnter->update($failed);
+        self::assertFalse($afterFail->isCastInFlight());
+        self::assertNull($afterFail->castingDevice(), 'the target stamp clears with the lock');
+        self::assertStringNotContainsString(
+            'Casting to Living Room TV · Chromecast…',
+            $afterFail->view(),
+            'the failed settle restores the launch prompt',
+        );
+        self::assertStringContainsString('Cast "The Matrix" to:', $afterFail->view());
+    }
+
     public function testInFlightLockReleasesOnCastFailure(): void
     {
         // The lock is only lawful while the round-trip is unresolved: once the
@@ -705,8 +769,12 @@ final class CastScreenTest extends TestCase
     public function testStopClearsTheLiveBadge(): void
     {
         // Stop is the one key that ends the session, so it is also the one that
-        // retires the badge [phlix-console-playback-035].
-        $transport = $this->fullDiscovery()->json(200, ['session_id' => 'sess-1']);
+        // retires the badge [phlix-console-playback-035] — but only once the
+        // POST SETTLES successfully [finding console-playback-054]: the intent
+        // alone shows the stopping badge and keeps the transport.
+        $transport = $this->fullDiscovery()
+            ->json(200, ['session_id' => 'sess-1'])
+            ->json(200, ['state' => 'IDLE']); // the stop POST
         $screen = $this->picker($transport);
 
         [, $cmd] = $screen->update(new KeyMsg(KeyType::Enter));
@@ -714,11 +782,48 @@ final class CastScreenTest extends TestCase
         self::assertInstanceOf(CastStartedMsg::class, $started);
         [$tp] = $screen->update($started);
 
-        [$afterStop, $stopCmd] = $tp->update(new KeyMsg(KeyType::Char, 'x'));
+        [$stopping, $stopCmd] = $tp->update(new KeyMsg(KeyType::Char, 'x'));
+        self::assertSame('transport', $stopping->mode(), 'the stop POST is still in flight: no premature demotion');
+        self::assertTrue($stopping->isStopping(), 'the round-trip carries a stopping stamp');
+        self::assertStringContainsString('stopping…', $stopping->view(), 'the header wears the stopping badge');
+        self::assertNotNull($stopping->liveDevice(), 'the live session survives until the settle');
+
+        $done = $this->runCmd($stopCmd);
+        self::assertInstanceOf(CastStopDoneMsg::class, $done);
+        $afterStop = $stopping->update($done)[0];
         self::assertSame('picker', $afterStop->mode());
-        self::assertNull($afterStop->liveDevice(), 'an explicit stop retires the live session');
+        self::assertNull($afterStop->liveDevice(), 'the settled stop retires the live session');
+        self::assertFalse($afterStop->isStopping(), 'the stopping badge is gone with the round-trip');
         self::assertStringNotContainsString('· live', $afterStop->view(), 'the badge is gone with the session');
-        $this->runCmd($stopCmd);
+    }
+
+    public function testAFailedStopKeepsTheTransportAndTheLiveAffordance(): void
+    {
+        // [finding console-playback-054] The old arm demoted to the picker and
+        // cleared the badge BEFORE the POST settled, so a failed stop showed a
+        // released device that was still streaming. The failure arm now stays
+        // in Transport, keeps the live session, and toasts the reason.
+        $transport = $this->fullDiscovery()
+            ->json(200, ['session_id' => 'sess-1'])
+            ->fail(new \RuntimeException('stop refused'));
+        $screen = $this->picker($transport);
+
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Enter));
+        $started = $this->runCmd($cmd);
+        [$tp] = $screen->update($started);
+
+        [$stopping, $stopCmd] = $tp->update(new KeyMsg(KeyType::Char, 'x'));
+        $failed = $this->runCmd($stopCmd);
+        self::assertInstanceOf(CastStopFailedMsg::class, $failed);
+
+        [$afterFail, $toastCmd] = $stopping->update($failed);
+        self::assertSame('transport', $afterFail->mode(), 'a failed stop never strands the control surface');
+        self::assertNotNull($afterFail->liveDevice(), 'the live session keeps its badge — the device may still stream');
+        self::assertFalse($afterFail->isStopping(), 'the stopping badge clears with the failed settle');
+        self::assertStringNotContainsString('stopping…', $afterFail->view());
+        $toast = $toastCmd?->__invoke();
+        self::assertInstanceOf(ShowToastMsg::class, $toast);
+        self::assertSame(ToastType::Error, $toast->type);
     }
 
     public function testEnterOnADifferentDeviceStopsTheLiveSessionBeforeTheReplacementCast(): void
@@ -904,14 +1009,15 @@ final class CastScreenTest extends TestCase
 
     public function testStopOnlyWhenCanStop(): void
     {
-        // Chromecast can stop → x stops then returns to the picker.
+        // Chromecast can stop → x starts the stop round-trip and the demotion
+        // rides the settled success [finding console-playback-054].
         $transport = $this->fullDiscovery()->json(200, ['state' => 'IDLE']);
         $screen = $this->picker($transport);
         [$tp] = $screen->update(new CastStartedMsg($this->device(CastBackend::Chromecast)));
         self::assertStringContainsString('x  stop', $tp->view());
 
         [$next, $cmd] = $tp->update(new KeyMsg(KeyType::Char, 'x'));
-        self::assertSame('picker', $next->mode());
+        self::assertSame('transport', $next->mode(), 'the picker demotion waits for the settle');
         $this->runCmd($cmd);
         self::assertStringContainsString('/api/v1/cast/devices/id-1/stop', $transport->requests[4]['url']);
     }
