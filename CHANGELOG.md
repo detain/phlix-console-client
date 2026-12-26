@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Fixed — the `?` overlay's binding cross-check can no longer be satisfied by a key that must NOT be Ctrl (phlix-console-client__screens::S-screens-026 r1 cure [console-screens-028]) — 2026-12-26
+
+Nothing changes on screen: pressing `?` shows the same shortcut list. What changed is what CI believes — delete the real Ctrl-C or Ctrl-K handler and the cross-check now reddens, where the first round's evidence rule let the drift through green.
+
+- **Why:** r1 minor — the Ctrl-C / Ctrl-K arms of `testEveryRenderedKeyExistsInTheBindingSource` proved the chord with `preg_match("/rune === '$rune'[^\n]*\\\$msg->ctrl/", $src)`, and the unanchored `[^\n]*` gap happily swallowed a `!`: `src/Screen/SearchScreen.php:398` (`$msg->rune === 'c' && !$msg->ctrl && !$msg->alt` — a guard that requires the key NOT be ctrl) counted as binding evidence. Mutation-proven by the review: striking the real choke at `src/App.php:4140` left the test green while the overlay kept advertising a chord nothing handles — exactly the -064 drift class this step exists to catch. The Ctrl-K hole was latent (only `src/App.php:1823` carries the chord today).
+- **What:** the ctrl clause is anchored — `&&\s*\$msg->ctrl` — so a negated guard no longer counts as evidence, with a comment naming the negated-site trap. The four info findings are observations the review itself ruled met or out-of-scope (per-screen granularity satisfies the seat wording; comment-masking is clean at HEAD; the CHANGELOG Files-list note is repo landing practice; the SpikeTest anomaly is a pre-existing load-dependent flake), so no change is due on them; each is answered in the fix report.
+- **Also:** mutation re-proof at the cure commit: with `App.php:4140` struck the arm fails on `Ctrl-C`, with `App.php:1823` struck it fails on `Ctrl-K`, and both are green on the unmutated tree. The full battery also surfaced one pre-existing load-dependent flake outside this seat (`PlayerScreenTest::testSecondsScaleStampAdoptsAnchorNotFiftyFiveYearsOut`, a sub-second timing band, green in isolation) — reported for the record, untouched. `CHANGELOG.md` sits outside the seat's declared Files list, following this repo's landing practice.
+
 ### Added — the `?` key-help overlay now proves it draws the key table, and that every key it names is really bound (phlix-console-client__screens::S-screens-026 [console-screens-028]) — 2026-12-26
 
 Pressing `?` shows the same shortcut list as before; what changed is that a stale row can no longer ship. A shortcut the overlay advertises but no screen actually handles now reddens CI, instead of quietly teaching you a keypress that does nothing.

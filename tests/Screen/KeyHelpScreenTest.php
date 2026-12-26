@@ -143,7 +143,12 @@ final class KeyHelpScreenTest extends TestCase
                 }
                 if ($chord === 'Ctrl-C' || $chord === 'Ctrl-K') {
                     $rune = $chord === 'Ctrl-C' ? 'c' : 'k';
-                    if (preg_match("/rune === '$rune'[^\n]*\\\$msg->ctrl/", $src) !== 1) {
+                    // Evidence must be a POSITIVE ctrl arm: an anchored
+                    // `&& $msg->ctrl` after the rune gate. The unanchored
+                    // gap let a negated guard (`&& !$msg->ctrl`, e.g.
+                    // SearchScreen's plain-c arm) stand in as proof, so a
+                    // deleted chord handler could drift silently [-064].
+                    if (preg_match("/rune === '$rune'[^\n]*&&\\s*\\\$msg->ctrl/", $src) !== 1) {
                         $missing[] = $chord;
                     }
 
