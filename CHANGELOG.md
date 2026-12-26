@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Changed — a cast command is now proven replayable: building it touches the network zero times and running it posts exactly once (phlix-console-client__playback::S-playback-057 [console-playback-076]) — 2026-12-26
+
+Nothing moves on screen. What changed is the guarantee behind the Cast screen: the law that a cast command hits the wire only when the command RUNS — never while the key press is being handled — is now pinned by a test that dispatches the same command twice, so the next edit that reaches for the old eager build reddens CI instead of quietly re-firing a POST /cast per pass.
+
+- **Why:** [console-playback-076] `castCmd()` performed its network POST eagerly inside `update()`, deferring only the await: the command was not replayable and double-fired if the builder ever ran twice, while `discoverCmd()`/`statusFetchCmd()` already deferred the call inside the closure. The deferral itself landed with the prereq's shared wrap (`guardedCmd()`, S-playback-044 / console-playback-053), which dispatches the client call inside the `Cmd::promise` closure body — but no test counted BOTH halves of the acceptance, so the law had no pin of its own.
+- **What:** `CastScreen::castCmd()`'s deferral comment now names the replayability law beside the sync-throw law, and the screen keeps its one shared wrap: every builder on the file defers the client call into the command.
+- **Also:** `testCastCommandFiresOnePostPerExecutionAndNeverAtBuildTime` in `tests/Screen/CastScreenTest.php` — the Enter pass that only BUILDS the command must leave the request count at the four discovery legs (zero wire hits per update pass), the first execution must add exactly one POST /cast, and a SECOND execution of the same closure must add one fresh POST (once per execution, matched to the discoverCmd idiom). Reverting the builder to an eager build reddens the zero-hit arm; re-introducing a build-time side effect reddens the replay arm. `CHANGELOG.md` sits outside the seat's declared Files list, following this repo's landing practice.
+
 ### Fixed — a dead cast transport can no longer crash the cast screen, and a total discovery outage now says which failure families killed it (phlix-console-client__playback::S-playback-044 [console-playback-053, console-playback-080]) — 2026-12-26
 
 Every cast command — device discovery, the cast send, pause/resume/seek, the `x` stop and the status poll — now routes the client call through one shared guard, so an HTTP stack that dies before it can hand back a promise lands as the screen's own failure message instead of escaping as a raw throw; and when every cast backend is down, the error row cites the exception CLASSES the dead legs failed with (e.g. "Cast discovery failed — no cast backend answered. (Phlix\Console\Api\NetworkError)"), so the outage names its failure families without ever quoting a server message.

@@ -568,6 +568,10 @@ final class CastScreen implements Breadcrumbed, Themed
 
         // The promise is BUILT inside the command, so the wrap guards the cast
         // call itself — the old eager build sync-threw before the command ran.
+        // The same deferral is what makes the command REPLAYABLE [finding
+        // console-playback-076]: building it during an update pass touches the
+        // wire zero times and every execution dispatches exactly one POST, the
+        // law the double-dispatch pin in CastScreenTest counts both ways.
         // castPromise maps both of its own settle arms to Msgs; the reject arm
         // here only ever sees a SYNCHRONOUS throw from the transport layer
         // (a dead HTTP stack that never handed back a promise), and maps it to

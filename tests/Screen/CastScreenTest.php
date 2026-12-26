@@ -455,6 +455,42 @@ final class CastScreenTest extends TestCase
         self::assertCount(6, $transport->requests, 'the stop and the replacement cast were both attempted');
     }
 
+    public function testCastCommandFiresOnePostPerExecutionAndNeverAtBuildTime(): void
+    {
+        // The deferred-invocation law [finding console-playback-076], pinned by
+        // DOUBLE dispatch: castCmd used to build its POST eagerly inside
+        // update(), deferring only the await — the wire was hit at build time,
+        // the command was not replayable, and a builder that ever ran twice
+        // double-fired. The call now sits inside the Cmd::promise closure body
+        // (the discoverCmd idiom), and the honest proof counts BOTH halves:
+        // zero POSTs for the update pass that only builds the command, and
+        // exactly one fresh POST per execution of that same closure.
+        $transport = $this->fullDiscovery()
+            ->json(200, ['session_id' => 'sess-1'])
+            ->json(200, ['session_id' => 'sess-2']);
+        $screen = $this->picker($transport);
+
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Enter));
+        self::assertNotNull($cmd, 'Enter builds the cast command');
+        self::assertSame(
+            4,
+            $transport->requestCount(),
+            'the update pass that only BUILDS the command touches the wire zero times',
+        );
+
+        $first = $this->runCmd($cmd);
+        self::assertInstanceOf(CastStartedMsg::class, $first);
+        self::assertSame(5, $transport->requestCount(), 'the first execution dispatches exactly one POST /cast');
+
+        $second = $this->runCmd($cmd);
+        self::assertInstanceOf(CastStartedMsg::class, $second, 'the command is replayable, not a one-shot side effect');
+        self::assertSame(
+            6,
+            $transport->requestCount(),
+            'a second execution of the SAME closure fires one fresh POST — once per execution, never at build time',
+        );
+    }
+
     public function testVideoIncapableDeviceIsBadgedAndRefusedWithoutAPost(): void
     {
         // [phlix-console-playback-034] An AirPlay renderer reporting
