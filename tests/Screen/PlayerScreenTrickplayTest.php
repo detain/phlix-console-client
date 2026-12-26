@@ -107,7 +107,7 @@ final class PlayerScreenTrickplayTest extends TestCase
         $screen = $this->readyScreen();
         $pair = new Trickplay('/sp.png', '/tl.json');
 
-        [$next, $cmd] = $screen->update(new TrickplayLoadedMsg($pair));
+        [$next, $cmd] = $screen->update(new TrickplayLoadedMsg('m1', $pair));
 
         self::assertNull($cmd);
         self::assertSame($pair, $next->trickplay());
@@ -118,25 +118,113 @@ final class PlayerScreenTrickplayTest extends TestCase
     {
         $screen = $this->readyScreen();
 
-        [$next, $cmd] = $screen->update(new TrickplayFailedMsg());
+        [$next, $cmd] = $screen->update(new TrickplayFailedMsg('m1'));
 
         self::assertSame($screen, $next);
         self::assertNull($cmd);
     }
 
+    // ---- mediaId stamp + guard [review console-msg-009] ------------------
+
+    /**
+     * The producer law: the lazy fetch stamps the item it asked for onto
+     * BOTH settled arms, so each carrier names its own item.
+     */
+    public function testTheTrickplayFetchStampsTheRequestedIdOnBothArms(): void
+    {
+        $loadedTransport = (new FakeTransport())->json(200, ['sprite_url' => '/sp.png', 'timeline_url' => '/tl.json']);
+        $loaded = $this->firstTrickplayMsg($this->scrubAndCollect($loadedTransport));
+        self::assertInstanceOf(TrickplayLoadedMsg::class, $loaded);
+        self::assertSame('m1', $loaded->mediaId, 'the loaded carrier names the item the fetch asked for');
+
+        $failedTransport = (new FakeTransport())->fail(new \RuntimeException('no sprites'));
+        $failed = $this->firstTrickplayMsg($this->scrubAndCollect($failedTransport));
+        self::assertInstanceOf(TrickplayFailedMsg::class, $failed);
+        self::assertSame('m1', $failed->mediaId, 'the failed carrier names the item whose sprites missed');
+    }
+
+    /**
+     * The guard law: a player drops a trickplay pair that resolved for a
+     * different item — the stacked/advanced-player shape the hero carriers
+     * already defend against [S-msg-001].
+     */
+    public function testATrickplayPairForAnotherItemIsDropped(): void
+    {
+        $screen = $this->readyScreen();
+        $stray = new Trickplay('/other.png', '/other.json');
+
+        [$next, $cmd] = $screen->update(new TrickplayLoadedMsg('someone-else', $stray));
+
+        self::assertSame($screen, $next, 'a stray pair never mutates the receiver');
+        self::assertNull($cmd);
+        self::assertNull($next->trickplay(), 'the scrubber stays without a strip');
+
+        [$fed] = $screen->update(new TrickplayLoadedMsg('m1', $stray));
+        self::assertNotNull($fed->trickplay(), 'the guard is not a blanket drop');
+    }
+
+    /**
+     * The acceptance shape: the viewer advances (PlayNextMsg swaps in a new
+     * player) while the previous item's trickplay fetch is still in flight;
+     * the late pair must leave the NEW player's scrubber untouched.
+     */
+    public function testTrickplayResolvingAfterAnAdvanceLeavesTheNewPlayerUntouched(): void
+    {
+        // The old player (m1) dispatches its lazy fetch; the promise settles
+        // with a pair stamped for m1.
+        $transport = (new FakeTransport())->json(200, ['sprite_url' => '/sp.png', 'timeline_url' => '/tl.json']);
+        $settled = $this->firstTrickplayMsg($this->scrubAndCollect($transport));
+        self::assertInstanceOf(TrickplayLoadedMsg::class, $settled);
+
+        // The advance has already swapped in a fresh player for m2.
+        $newScreen = $this->readyScreen(null, 'm2');
+
+        [$next, $cmd] = $newScreen->update($settled);
+
+        self::assertSame($newScreen, $next, 'the new player is not painted with the old item\'s strip');
+        self::assertNull($cmd);
+        self::assertNull($next->trickplay(), 'the new player\'s scrubber is untouched');
+    }
+
     // ---- helpers --------------------------------------------------------
 
+    /**
+     * Drive the first scrub to its settled message list.
+     *
+     * @return list<Msg>
+     */
+    private function scrubAndCollect(FakeTransport $transport): array
+    {
+        $screen = $this->readyScreen($transport);
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Right));
+        self::assertInstanceOf(\Closure::class, $cmd);
+
+        return $this->runBatch($cmd);
+    }
+
+    /** @param list<Msg> $msgs */
+    private function firstTrickplayMsg(array $msgs): ?Msg
+    {
+        foreach ($msgs as $msg) {
+            if ($msg instanceof TrickplayLoadedMsg || $msg instanceof TrickplayFailedMsg) {
+                return $msg;
+            }
+        }
+
+        self::fail('the scrub fetch settled on neither trickplay arm');
+    }
+
     /** A constructed player screen already fed PlayerReadyMsg (the state a scrub needs). */
-    private function readyScreen(?FakeTransport $transport = null): PlayerScreen
+    private function readyScreen(?FakeTransport $transport = null, string $id = 'm1'): PlayerScreen
     {
         $transport ??= new FakeTransport();
         $api = new ApiClient('https://srv', $transport);
 
         $item = MediaItem::fromArray([
-            'id' => 'm1',
+            'id' => $id,
             'name' => 'The Matrix',
             'type' => 'movie',
-            'stream_url' => 'https://srv/media/m1/stream?exp=1&sig=abc',
+            'stream_url' => 'https://srv/media/' . $id . '/stream?exp=1&sig=abc',
         ]);
 
         $decoder = new FakeDecoder($this->frames());

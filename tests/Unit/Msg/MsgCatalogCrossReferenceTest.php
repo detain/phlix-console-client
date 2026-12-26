@@ -43,7 +43,10 @@ use ReflectionClass;
  *     shrinking), admin failure text is uniformly `message`, nothing declares
  *     `error`, the poster family speaks `marker`/`imageId`, never `mediaId`
  *     (the two hero carriers are the adjudicated exception — they MUST stamp
- *     `mediaId`, [review console-msg-001]), and no non-admin carrier speaks
+ *     `mediaId`, [review console-msg-001], and so MUST the three player
+ *     async carriers S-msg-009 stamped: TrickplayLoaded/Failed and
+ *     SiblingsLoaded, pinned by testPlayerAsyncCarriersStampMediaId), and no
+ *     non-admin carrier speaks
  *     `mediaItemId` (S-msg-004 renamed the three drifting carriers onto
  *     `mediaId`). The supersession stamp — the counter whose whole job is
  *     "apply only if still the latest request" — speaks `generation` and
@@ -191,7 +194,8 @@ final class MsgCatalogCrossReferenceTest extends TestCase
     /**
      * Non-admin FailedMsg carriers whose error text is still `$message` — or
      * that carry no user-visible error text at all (pure markers / generation
-     * carriers: `TrickplayFailedMsg` is a bare marker, `PhotoImageFailedMsg`
+     * carriers: `TrickplayFailedMsg` names only the failed item's `$mediaId`
+     * [review console-msg-009], `PhotoImageFailedMsg`
      * holds only the load `$generation`). The S-msg-14 rename wave
      * standardises the visible cohort onto `reason`; these are the measured
      * survivors — shrinking only, rot-guarded.
@@ -231,6 +235,19 @@ final class MsgCatalogCrossReferenceTest extends TestCase
     private const HERO_POSTER_LOADED_FAMILY = [
         'BookDetailPosterLoadedMsg',
         'DetailPosterLoadedMsg',
+    ];
+
+    /**
+     * The player's async carriers S-msg-009 stamped with the requested
+     * `mediaId` [review console-msg-009]: the App routes resolved messages
+     * to the TOP screen, so each player arm compares this id against its own
+     * item before applying — the stamp is mandatory, pinned by
+     * testPlayerAsyncCarriersStampMediaId.
+     */
+    private const PLAYER_ASYNC_STAMPED = [
+        'SiblingsLoadedMsg',
+        'TrickplayFailedMsg',
+        'TrickplayLoadedMsg',
     ];
 
     /**
@@ -525,6 +542,21 @@ final class MsgCatalogCrossReferenceTest extends TestCase
             }
         }
         self::assertSame([], $offenders, 'hero-poster carrier missing its mediaId stamp');
+    }
+
+    public function testPlayerAsyncCarriersStampMediaId(): void
+    {
+        // Rot guard for the S-msg-009 stamp law: the player's trickplay and
+        // sibling arms drop a carrier whose id is not the screen's own item,
+        // so a stamped carrier that loses mediaId makes the guard toothless —
+        // the stamp is required, not optional.
+        $offenders = [];
+        foreach (self::PLAYER_ASYNC_STAMPED as $name) {
+            if (!in_array('mediaId', self::ctorParamNames($name), true)) {
+                $offenders[] = $name;
+            }
+        }
+        self::assertSame([], $offenders, 'player async carrier missing its mediaId stamp');
     }
 
     public function testNoNonAdminCarrierSpeaksMediaItemId(): void

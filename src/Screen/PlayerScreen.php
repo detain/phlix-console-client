@@ -724,20 +724,39 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
             return $this->armCaptionsFromPrefs($next);
         }
         if ($msg instanceof TrickplayLoadedMsg) {
+            // Ignore sprites that resolved for the item this player left —
+            // the App routes resolved messages to the TOP screen, so the
+            // fetch stamps the requested id [review console-msg-009].
+            if ($msg->mediaId !== $this->item->id) {
+                return [$this, null];
+            }
             $next = clone $this;
             $next->trickplay = $msg->trickplay;
 
             return [$next, null];
         }
         if ($msg instanceof TrickplayFailedMsg) {
-            // Silently absorb — the player functions without scrub previews.
+            // A miss is a silent identity transition — no strip, no toast —
+            // and the id comparison is the same law the loaded arm runs: a
+            // failure for the episode the viewer advanced past is never
+            // attributed to this player [review console-msg-009].
+            if ($msg->mediaId !== $this->item->id) {
+                return [$this, null]; // dropped: the miss belongs to another item
+            }
 
-            return [$this, null];
+            return [$this, null]; // silently absorbed: the player works without previews
         }
         if ($msg instanceof ResumeInfoMsg) {
             return $this->onResumeInfo($msg->seconds);
         }
         if ($msg instanceof SiblingsLoadedMsg) {
+            // Ignore a season window hunted for the episode this player left:
+            // the fetch stamps the episode it walked for
+            // [review console-msg-009], so a late hunt cannot overwrite the
+            // advanced player's own up-next queue.
+            if ($msg->mediaId !== $this->item->id) {
+                return [$this, null];
+            }
             $next = clone $this;
             $next->siblings = $msg->siblings;
             $next->currentIndex = $msg->currentIndex;
@@ -1066,8 +1085,11 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         $cache = $this->trickplayCache ?? TrickplayCache::forProduction($this->api);
 
         return Cmd::promise(fn (): PromiseInterface => $cache->load($id)->then(
-            static fn (Trickplay $tp): Msg => new TrickplayLoadedMsg($tp),
-            static fn (\Throwable $_): Msg => new TrickplayFailedMsg(),
+            // Stamp the requested id at the request boundary [review
+            // console-msg-009]: the App routes resolved messages to the TOP
+            // screen, so both arms need to say which item they answer for.
+            static fn (Trickplay $tp): Msg => new TrickplayLoadedMsg($id, $tp),
+            static fn (\Throwable $_): Msg => new TrickplayFailedMsg($id),
         ));
     }
 
@@ -1270,7 +1292,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
                 }
 
                 // Not found after exhausting all pages.
-                return \React\Promise\resolve(new SiblingsLoadedMsg([], -1));
+                return \React\Promise\resolve(new SiblingsLoadedMsg($currentId, [], -1));
             };
 
             return $this->api->media(new MediaQuery(parentId: $parentId, limit: $limit, offset: $offset))
@@ -1290,6 +1312,9 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
      * The three-slot sibling window the player consumes: prev (possibly
      * absent at season start), the current episode, next (possibly absent at
      * season end). `currentIndex` indexes into exactly this list.
+     *
+     * The window is stamped with the current episode's id [review
+     * console-msg-009] — the id the player's arm compares against its own.
      */
     private static function siblingWindow(?MediaItem $prev, MediaItem $current, ?MediaItem $next): SiblingsLoadedMsg
     {
@@ -1299,7 +1324,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
             $list[] = $next;
         }
 
-        return new SiblingsLoadedMsg($list, $index);
+        return new SiblingsLoadedMsg($current->id, $list, $index);
     }
 
     private function nextItem(): ?MediaItem

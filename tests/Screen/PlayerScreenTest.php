@@ -4789,7 +4789,7 @@ final class PlayerScreenTest extends TestCase
     {
         $ready = $this->ready($this->screen()[0]);
 
-        [$after, $cmd] = $ready->update(new SiblingsLoadedMsg([], -1));
+        [$after, $cmd] = $ready->update(new SiblingsLoadedMsg('m1', [], -1));
         self::assertInstanceOf(\Closure::class, $cmd, 'the -1 index arms a warning dispatch');
 
         $toast = $this->runCmd($cmd);
