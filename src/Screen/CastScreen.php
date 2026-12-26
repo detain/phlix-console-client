@@ -496,6 +496,28 @@ final class CastScreen implements Breadcrumbed, Themed
     }
 
     /**
+     * The poster URL forwarded to the renderer device, on the SAME gated arm
+     * as the media URL [finding console-playback-062]: the cast bridge hands
+     * this URL to a living-room device to FETCH, so the bare resolveUrl()
+     * join was a scheme/host the stream could never carry — a hostile server
+     * could point the device at file:// or any foreign host while the media
+     * itself stayed authority-pinned. A poster the gate refuses degrades to
+     * "no poster" (null), the same arm an empty posterUrl already takes; the
+     * cast itself is unaffected — art is optional, the stream is not.
+     */
+    private function castPosterUrl(): ?string
+    {
+        $poster = $this->item->posterUrl;
+        if ($poster === null || $poster === '') {
+            return null;
+        }
+
+        $resolved = $this->resolveMediaUrl($poster);
+
+        return $resolved === '' ? null : $resolved;
+    }
+
+    /**
      * Dispatch the cast POST for $device on the gate-resolved $mediaUrl and
      * map its round-trip to the started/failed Msgs.
      *
@@ -517,7 +539,7 @@ final class CastScreen implements Breadcrumbed, Themed
             $this->item->id,
             $mediaUrl,
             $this->item->name,
-            ($this->item->posterUrl !== null && $this->item->posterUrl !== '') ? $this->resolveUrl($this->item->posterUrl) : null,
+            $this->castPosterUrl(),
             $this->item->runtime ?? $this->item->duration,
             $mime,
         ))->then(

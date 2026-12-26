@@ -63,7 +63,7 @@ final class MediaAuthorityWiringTest extends TestCase
     public function testTheGateIsWiredAtEveryMediaSink(): void
     {
         self::assertSame(5, substr_count($this->src('Screen/PlayerScreen.php'), '$this->resolveMediaUrl('), 'stream + 2 transcode starts + ladder + quality rendition');
-        self::assertSame(1, substr_count($this->src('Screen/CastScreen.php'), '$this->resolveMediaUrl('));
+        self::assertSame(2, substr_count($this->src('Screen/CastScreen.php'), '$this->resolveMediaUrl('), 'stream + the poster forwarded to the renderer device [finding console-playback-062]');
         self::assertSame(2, substr_count($this->src('App.php'), '$this->resolveMediaUrl('), 'track + audiobook');
     }
 
@@ -71,8 +71,23 @@ final class MediaAuthorityWiringTest extends TestCase
     {
         // Display-only art is cross-host by server design (TMDB/CDN) — it must
         // NOT be host-pinned, and the carve-out must stay written down.
-        self::assertStringContainsString('resolveUrl($this->item->posterUrl', $this->src('Screen/CastScreen.php'));
         self::assertStringContainsString('carve-out from the media-authority gate', $this->src('Screen/PosterFetchPolicy.php'));
+    }
+
+    public function testThePosterForwardedToACastDeviceRidesTheMediaGate(): void
+    {
+        // [finding console-playback-062] The cast bridge hands the poster URL to
+        // a living-room device to FETCH — the same trust boundary as media_url —
+        // so it must NOT ride the bare join any more. A rejected poster degrades
+        // to "no poster" inside castPosterUrl(); behavior pins live in
+        // CastScreenTest.
+        $cast = $this->src('Screen/CastScreen.php');
+        self::assertStringNotContainsString(
+            'resolveUrl($this->item->posterUrl',
+            $cast,
+            'a device-forwarded poster reached the renderer through the ungated join [finding console-playback-062]',
+        );
+        self::assertStringContainsString('$this->castPosterUrl(),', $cast, 'castPromise must take the poster from the gated helper');
     }
 
     public function testTheDownloadSinkIsWiredWithTheServerAuthority(): void

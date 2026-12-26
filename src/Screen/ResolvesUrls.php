@@ -45,18 +45,22 @@ trait ResolvesUrls
     }
 
     /**
-     * resolveUrl() PLUS the media-authority gate [M-CONSOLE-55] and the
-     * explicit scheme allow-list [phlix-console-playback-051]: a server-
-     * supplied URL destined for a playback/download sink is honoured only when
-     * it declares http(s) (or no scheme at all, the relative-path and
-     * dev/selftest local-clip arms) AND is hosted at (or beneath) the
-     * configured server's host. A foreign host — or any other declared scheme
+     * resolveUrl() PLUS the media-authority gate [M-CONSOLE-55], the explicit
+     * scheme allow-list [phlix-console-playback-051] and the local-media-root
+     * confinement of the no-scheme arm [S-playback-049 / finding
+     * console-playback-083]: a server-supplied URL destined for a
+     * playback/download sink is honoured only when it declares http(s) (or no
+     * scheme at all) AND is either hosted at (or beneath) the configured
+     * server's host or, for the scheme-less dev/selftest local-clip arm, an
+     * absolute path sitting at or beneath one of {@see
+     * self::localMediaRoots()}. A foreign host — or any other declared scheme
      * such as file:// or phony:// — resolves to ''; every caller already
      * treats an empty source URL as its failure signal ("no playable source",
      * the transcode arm, the error toast), so the refusal lands on existing UX
-     * with zero new states. Artwork keeps using plain resolveUrl()/
-     * PosterFetchPolicy on purpose: cross-host CDN art is absolute by server
-     * design and display-only.
+     * with zero new states. Artwork displayed by the console itself keeps
+     * using plain resolveUrl()/PosterFetchPolicy on purpose: cross-host CDN
+     * art is absolute by server design and display-only — art FORWARDED to a
+     * renderer device rides this gate instead [finding console-playback-062].
      */
     private function resolveMediaUrl(string $url): string
     {
@@ -80,12 +84,53 @@ trait ResolvesUrls
 
         // Only http(s) targets carry the arbitrary-host fetch risk this gate
         // exists for; a resolved local path (dev/selftest clips) has no host
-        // to pin.
+        // to pin — but [finding console-playback-083] that pass-through is now
+        // confined: a scheme-less resolved value survives only as an absolute
+        // path at or beneath one of the explicit local media roots, so a
+        // hostile server value ('/etc/passwd', a join onto a non-http base)
+        // lands on the same empty-string refusal as a foreign host instead of
+        // reaching ffmpeg/downloads/renderer devices unchecked.
         if (preg_match('#^https?://#i', $resolved) !== 1) {
-            return $resolved;
+            return self::withinLocalMediaRoot($resolved) ? $resolved : '';
         }
 
         return ServerAuthority::trusted($this->baseUrl, $resolved) ? $resolved : '';
+    }
+
+    /**
+     * The explicit local-media-root allowlist confining resolveMediaUrl()'s
+     * scheme-less arm [finding console-playback-083]: the dev/selftest clips
+     * the pass-through exists for live under the system temp directory
+     * (tests/Screen/PlayerScreenTest.php generates its fixture clip there),
+     * and nothing outside these roots is honoured as a local media target.
+     *
+     * @return list<string>
+     */
+    private static function localMediaRoots(): array
+    {
+        return [sys_get_temp_dir()];
+    }
+
+    /**
+     * Is $path an absolute, traversal-free path sitting at or beneath one of
+     * {@see self::localMediaRoots()}? Compared on the literal resolved string
+     * (no realpath): a value that cannot be proven inside a root by shape
+     * alone refuses, which is the posture the gate takes everywhere else.
+     */
+    private static function withinLocalMediaRoot(string $path): bool
+    {
+        if ($path === '' || !str_starts_with($path, '/') || preg_match('#(^|/)\.\.(/|$)#', $path) === 1) {
+            return false;
+        }
+
+        foreach (self::localMediaRoots() as $root) {
+            $root = rtrim($root, '/');
+            if ($root !== '' && ($path === $root || str_starts_with($path, $root . '/'))) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

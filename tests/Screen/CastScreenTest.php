@@ -660,6 +660,71 @@ final class CastScreenTest extends TestCase
         self::assertInstanceOf(CastStartedMsg::class, $castMsg, 'cast with empty string posterUrl does not crash');
     }
 
+    public function testDeviceForwardedPosterRidesTheMediaGate(): void
+    {
+        // [finding console-playback-062] The Roku `send` body carries the poster
+        // to the DEVICE as a thumbnail the living-room box fetches — the same
+        // trust boundary as media_url — so it must run through the gated arm,
+        // not the bare join.
+        $item = MediaItem::fromArray([
+            'id' => 'm-7',
+            'name' => 'The Matrix',
+            'type' => 'movie',
+            'poster_url' => '/p/m-7.jpg',
+            'runtime' => 136,
+            'stream_url' => 'https://srv.example/media/m-7/stream?sig=x',
+        ]);
+        $api = new ApiClient(self::BASE, $transport = $this->fullDiscovery()->json(200, ['session_id' => 'sess-1']));
+        $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
+        $screen = $this->pickerOn(new CastScreen(new CastClient($api), $item, self::BASE, cols: 120, rows: 40));
+
+        // Down to roku-1 (the backend whose cast body carries the thumbnail).
+        [$onRoku] = $screen->update(new KeyMsg(KeyType::Down));
+        [, $cmd] = $onRoku->update(new KeyMsg(KeyType::Enter));
+        self::assertInstanceOf(CastStartedMsg::class, $this->runCmd($cmd));
+
+        $body = json_decode($transport->requestAt(4)['body'], true);
+        self::assertStringContainsString('/roku/devices/roku-1/send', $transport->requestAt(4)['url']);
+        self::assertSame(
+            'https://srv.example/p/m-7.jpg',
+            $body['thumbnail'],
+            'a server-hosted relative poster is made absolute through the SAME gated arm as the stream',
+        );
+    }
+
+    public function testAHostilePosterDegradesToNoPosterWithoutDisturbingTheCast(): void
+    {
+        // The gate's refusal on art is a degrade, not a cast failure: a
+        // foreign-host or foreign-scheme poster never reaches the renderer
+        // device (thumbnail ''), while the authority-pinned stream still
+        // casts [finding console-playback-062].
+        foreach (['https://evil.example.org/pwn.jpg', 'file:///etc/passwd'] as $hostilePoster) {
+            $item = MediaItem::fromArray([
+                'id' => 'm-7',
+                'name' => 'The Matrix',
+                'type' => 'movie',
+                'poster_url' => $hostilePoster,
+                'runtime' => 136,
+                'stream_url' => 'https://srv.example/media/m-7/stream?sig=x',
+            ]);
+            $api = new ApiClient(self::BASE, $transport = $this->fullDiscovery()->json(200, ['session_id' => 'sess-1']));
+            $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
+            $screen = $this->pickerOn(new CastScreen(new CastClient($api), $item, self::BASE, cols: 120, rows: 40));
+
+            [$onRoku] = $screen->update(new KeyMsg(KeyType::Down));
+            [, $cmd] = $onRoku->update(new KeyMsg(KeyType::Enter));
+            self::assertInstanceOf(
+                CastStartedMsg::class,
+                $this->runCmd($cmd),
+                "the cast survives a refused poster ({$hostilePoster}) — art is optional, the stream is not",
+            );
+
+            $body = json_decode($transport->requestAt(4)['body'], true);
+            self::assertSame('', $body['thumbnail'], "the refused poster never reaches the device ({$hostilePoster})");
+            self::assertSame('https://srv.example/media/m-7/stream?sig=x', $body['media_url']);
+        }
+    }
+
     public function testEnterWithNoDevicesIsANoOp(): void
     {
         $transport = (new FakeTransport())
