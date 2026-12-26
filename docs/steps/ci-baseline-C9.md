@@ -193,7 +193,7 @@ longer leave the repo without a `latest` release, and the window where the
 release tracks master HEAD and is mutable by design; the durable artifacts are
 the versioned releases below.
 
-### release-tag job (`build.yml:210-299`, on tag push `v*.*.*`)
+### release-tag job (`build.yml:210-292`, on tag push `v*.*.*`)
 
 The immutable release path (not yet exercised — no `v*.*.*` tag has ever been
 pushed; cutting the first one is an owner action, see
@@ -202,9 +202,9 @@ pushed; cutting the first one is an owner action, see
 1. Extracts the version from the tag name (`build.yml:228-234`) and verifies
    `SHA256SUMS` integrity (`build.yml:248-252`)
 2. Compares the tag version against `PHLIX_VERSION` baked in the phar
-   (`build.yml:254-277`)
+   (`build.yml:254-270`)
 3. Publishes a version-named, non-prerelease GitHub Release with
-   `phlix.phar` + `SHA256SUMS` (`build.yml:279-299`); the tag is never moved
+   `phlix.phar` + `SHA256SUMS` (`build.yml:272-292`); the tag is never moved
    or deleted afterwards — fixes ship as new versions.
 
 **Failure means:** Version number mismatch between tag and built artifact.

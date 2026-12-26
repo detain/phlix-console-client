@@ -253,21 +253,14 @@ jobs:
 
       - name: Tag-vs-version consistency check
         run: |
-          # Extract version constant from the built phar
-          PHAR_VERSION=$(php -r "
-            \$phar = new Phar('artifacts/phlix.phar');
-            \$version = 'not-found';
-            foreach (\$phar as \$file) {
-              if (\$file->getFilename() === 'bin/phlix') {
-                \$content = file_get_contents('phar://artifacts/phlix.phar/bin/phlix');
-                if (preg_match('/PHLIX_VERSION\s*=\s*[\'\"]([^\'\"]+)[\'\"]/', \$content, \$m)) {
-                  \$version = \$m[1];
-                }
-                break;
-              }
-            }
-            echo \$version;
-          ")
+          # Extract the version constant from the built phar [console-once-003]:
+          # scripts/phar-version.php reads the bin/phlix entry directly through
+          # the phar:// wrapper. The old shape iterated the phar ROOT
+          # (foreach $phar as $file) and matched getFilename() against
+          # 'bin/phlix' — a root iteration only yields the top-level bin
+          # DIRECTORY (filename 'bin'), never the nested file, so the stamp was
+          # always 'not-found' and a correctly tagged build could never pass.
+          PHAR_VERSION=$(php scripts/phar-version.php artifacts/phlix.phar)
           echo "Tag version: ${{ steps.version.outputs.version }}"
           echo "Phar version: $PHAR_VERSION"
           if [ "$PHAR_VERSION" != "${{ steps.version.outputs.version }}" ]; then
