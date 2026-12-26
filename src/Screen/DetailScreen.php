@@ -118,6 +118,7 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
     use PosterFetchPolicy;
     use ResolvesUrls;
     use TranslatesAuthErrors;
+    use RowMemoized;
 
     private const HERO_WIDTH = 26;
     private const HERO_HEIGHT = 16;
@@ -384,6 +385,7 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
             $next = clone $this;
             $next->isFavorited = $msg->isFavorite;
             $next->favoriteRevert = null;
+            $next->rowsVersion++; // [S-screens-017] metadata-memo invalidation
 
             return [$next, null];
         }
@@ -401,6 +403,7 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
             if ($this->favoriteRevert !== null) {
                 $next->isFavorited = $this->favoriteRevert;
                 $next->favoriteRevert = null;
+                $next->rowsVersion++; // [S-screens-017] metadata-memo invalidation
             }
 
             return [$next, Cmd::send(ShowToastMsg::error($msg->reason))];
@@ -423,6 +426,7 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
             $next = clone $this;
             $next->isWatched = $msg->isWatched;
             $next->watchedRevert = null;
+            $next->rowsVersion++; // [S-screens-017] metadata-memo invalidation
 
             return [$next, null];
         }
@@ -439,6 +443,7 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
             if ($this->watchedRevert !== null) {
                 $next->isWatched = $this->watchedRevert;
                 $next->watchedRevert = null;
+                $next->rowsVersion++; // [S-screens-017] metadata-memo invalidation
             }
 
             return [$next, Cmd::send(ShowToastMsg::error($msg->reason))];
@@ -454,6 +459,7 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
             $next = clone $this;
             $next->likeLevel = $msg->likeLevel;
             $next->likeRevert = null;
+            $next->rowsVersion++; // [S-screens-017] metadata-memo invalidation
 
             return [$next, null];
         }
@@ -470,6 +476,7 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
             if ($this->likeRevert !== null) {
                 $next->likeLevel = $this->likeRevert;
                 $next->likeRevert = null;
+                $next->rowsVersion++; // [S-screens-017] metadata-memo invalidation
             }
 
             return [$next, Cmd::send(ShowToastMsg::error($msg->reason))];
@@ -496,6 +503,7 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
             if ($this->previousRatings !== null) {
                 $next->ratings = $this->previousRatings;
                 $next->previousRatings = null;
+                $next->rowsVersion++; // [S-screens-017] the reverted badge recomposes
             }
 
             return [$next, Cmd::send(ShowToastMsg::error(Lang::t('detail.rating_save_failed') . $msg->reason))];
@@ -551,6 +559,7 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
             $next = clone $this;
             $next->downloadBytes = $this->downloadProgress->bytes();
             $next->downloadTotalBytes = $this->downloadProgress->totalBytes();
+            $next->rowsVersion++; // [S-screens-017] the sampled bytes ride the actions line
 
             return [$next, $this->downloadTickCmd($this->downloadEpoch)];
         }
@@ -572,6 +581,7 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
             $next->downloadBytes = 0;
             $next->downloadTotalBytes = null;
             $next->downloadEpoch = 0;
+            $next->rowsVersion++; // [S-screens-017] the actions line returns to the hint
 
             // Show download completed successfully.
             return [$next, Cmd::send(ShowToastMsg::success("Download complete: {$msg->filename} ({$msg->sizeFormatted()}) saved to {$msg->filepath}"))];
@@ -594,6 +604,7 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
             $next->downloadBytes = 0;
             $next->downloadTotalBytes = null;
             $next->downloadEpoch = 0;
+            $next->rowsVersion++; // [S-screens-017] the actions line returns to the hint
 
             return [$next, Cmd::send(ShowToastMsg::error("Download failed: {$msg->reason}"))];
         }
@@ -791,6 +802,7 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
             // No signed stream on this item → nothing to direct-play.
             $next = clone $this;
             $next->playNotice = true;
+            $next->rowsVersion++; // [S-screens-017] the notice replaces the actions hint
 
             return [$next, null];
         }
@@ -826,6 +838,7 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
             // No signed stream on this item → nothing to cast; notice, not silence.
             $next = clone $this;
             $next->playNotice = true;
+            $next->rowsVersion++; // [S-screens-017] the notice replaces the actions hint
 
             return [$next, null];
         }
@@ -916,6 +929,7 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
             $next->downloadEpoch = $epoch;
             $next->downloadBytes = 0;
             $next->downloadTotalBytes = null;
+            $next->rowsVersion++; // [S-screens-017] the busy marker replaces the actions hint
 
             // Get signed URL, then download the file. The progress seam is
             // now wired: the service reports live bytes into the shared holder
@@ -1378,6 +1392,7 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         } else {
             $next->ratings = $this->withOptimisticUserRating($this->ratings, $rating ?? 0);
         }
+        $next->rowsVersion++; // [S-screens-017] the optimistic badge recomposes
 
         // Build the API promise
         $id = $this->id;
@@ -1471,6 +1486,7 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         // Per-kind revert snapshot: only the favorite failure arm reads it,
         // so a stacked watched/like toggle can no longer overwrite it.
         $next->favoriteRevert = $wasFavorited;
+        $next->rowsVersion++; // [S-screens-017] metadata-memo invalidation
 
         $id = $this->id;
         $apiPromise = !$wasFavorited
@@ -1511,6 +1527,7 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         $next->isWatched = !$wasWatched;
         // Per-kind revert snapshot: only the watched failure arm reads it.
         $next->watchedRevert = $wasWatched;
+        $next->rowsVersion++; // [S-screens-017] metadata-memo invalidation
 
         $id = $this->id;
         $apiPromise = !$wasWatched
@@ -1560,6 +1577,7 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         $next->likeLevel = $newLevel;
         // Per-kind revert snapshot: only the like failure arm reads it.
         $next->likeRevert = $currentLevel;
+        $next->rowsVersion++; // [S-screens-017] metadata-memo invalidation
 
         $id = $this->id;
         $apiPromise = $this->media->api()->setLike($id, $newLevel);
@@ -1595,6 +1613,7 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
             $delta > 0 => $this->similarSelectedIndex < $count - 1 ? $this->similarSelectedIndex + 1 : 0,
             default => $this->similarSelectedIndex,
         };
+        $next->rowsVersion++; // [S-screens-017] the rail's ▶ cursor rides INSIDE the column
 
         return [$next, null];
     }
@@ -1640,6 +1659,7 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         }
         $next = clone $this;
         $next->synopsisScroll = $scroll;
+        $next->rowsVersion++; // [S-screens-017] the scrolled window is part of the column
 
         return $next;
     }
@@ -1699,6 +1719,9 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         // An open picker overlays data it was seeded from; the load replaces
         // that data, so the overlay drops with the rest of the pending state.
         $next->ratingPicker = null;
+        // [S-screens-017] The item and its reaction state are the metadata
+        // column's row-source data: a fresh load advances the memo version.
+        $next->rowsVersion++;
 
         if ($item->isContainer()) {
             $grid = GridSweep::newGrid()
@@ -1988,7 +2011,29 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
 
     // ---- rendering: leaf -----------------------------------------------
 
+    /**
+     * The leaf metadata column, memoized [S-screens-017 / finding
+     * console-screens-019]: view() runs every frame, and every frame used to
+     * recompose the whole header block, the cast avatars, the similar rail
+     * and the synopsis window from scratch. The RowMemoized idiom keeps the
+     * built column across re-frames — the rowBuildCount() seam pins that a
+     * repeat view with no mutation Msg composes zero rows. The key carries
+     * the data version (advanced at every write to the column's inputs: the
+     * item, the ratings, the favorite/watched/like state and its pending
+     * slots, the similar list and cursor, the synopsis scroll, the play
+     * notice and the download status) plus the geometry and theme id the
+     * builder reads directly — a resize or a re-theme recomposes, and nothing
+     * else can serve stale pixels.
+     */
     private function metadataColumn(MediaItem $item): string
+    {
+        $key = $this->rowsVersion . ':' . $this->columnWidth() . ':' . $this->bodyHeight() . ':' . $this->theme()->id;
+
+        return $this->memoRowLine('metadata', $key, fn (): string => $this->composeMetadataColumn($item));
+    }
+
+    /** The column composition the memo caches — the law lives at {@see metadataColumn()}. */
+    private function composeMetadataColumn(MediaItem $item): string
     {
         $width = $this->columnWidth();
         $header = $this->leafHeaderLines($item, $width);
@@ -2427,6 +2472,7 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
     {
         $next = clone $this;
         $next->ratings = $ratings;
+        $next->rowsVersion++; // [S-screens-017] the meta line's badges ride the ratings
 
         return $next;
     }
@@ -2491,6 +2537,7 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         $next = clone $this;
         $next->similar = $items;
         $next->similarSelectedIndex = 0;
+        $next->rowsVersion++; // [S-screens-017] the rail section is part of the column
 
         return [$next, null];
     }
