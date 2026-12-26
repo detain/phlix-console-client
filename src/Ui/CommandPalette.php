@@ -108,6 +108,55 @@ final class CommandPalette
         return $next;
     }
 
+    /**
+     * Scroll the selection one list-page up [finding phlix-console-shell-029].
+     *
+     * The page size is the row count the box actually paints — QuickPick shows
+     * windowHeight-2 items (header + separator take two rows, the same law the
+     * dims() height carries) — with a floor of 1 so a degenerate window still
+     * moves one row instead of freezing.
+     */
+    public function pageUp(): self
+    {
+        $next = clone $this;
+        $next->quickPick = $this->quickPick->cursorUp(self::pageSize($this->winHeight));
+
+        return $next;
+    }
+
+    /** Scroll the selection one list-page down (see {@see self::pageUp()}). */
+    public function pageDown(): self
+    {
+        $next = clone $this;
+        $next->quickPick = $this->quickPick->cursorDown(self::pageSize($this->winHeight));
+
+        return $next;
+    }
+
+    /** Jump the selection to the first visible action. */
+    public function first(): self
+    {
+        $next = clone $this;
+        $next->quickPick = $this->quickPick->cursorTop();
+
+        return $next;
+    }
+
+    /** Jump the selection to the last visible action. */
+    public function last(): self
+    {
+        $next = clone $this;
+        $next->quickPick = $this->quickPick->cursorBottom();
+
+        return $next;
+    }
+
+    /** The painted row count for a window height (header + separator take two). */
+    private static function pageSize(int $winHeight): int
+    {
+        return max(1, $winHeight - 2);
+    }
+
     public function resizedTo(int $cols, int $rows): self
     {
         [$w, $h] = self::dims($cols, $rows, count($this->actions));

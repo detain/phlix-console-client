@@ -255,6 +255,7 @@ return [
     'palette.music_albums'  => 'Musikalben',
     'palette.recommendations'  => 'Empfehlungen',
     'palette.no_books'       => 'Keine Buchbibliothek verfügbar.',
+    'palette.libraries_failed' => 'Bibliotheken für die Palette konnten nicht geladen werden.',
     'palette.playlists'  => 'Wiedergabelisten',
     'palette.collections'  => 'Sammlungen',
     'palette.servers'    => 'Server',

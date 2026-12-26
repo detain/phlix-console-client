@@ -260,6 +260,7 @@ return [
     'palette.music_albums'  => 'Álbuns musicais',
     'palette.recommendations'  => 'Recomendações',
     'palette.no_books'       => 'Nenhuma biblioteca de livros disponível.',
+    'palette.libraries_failed' => 'Não foi possível carregar as bibliotecas da paleta.',
     'palette.playlists'  => 'Listas de reprodução',
     'palette.collections'  => 'Coleções',
     'palette.servers'    => 'Servidores',

@@ -1485,6 +1485,17 @@ final class App implements Model
             $view = $this->palette->render($view, $opaqueFrame);
         }
 
+        // Toast anchor [finding phlix-console-shell-029]: the SyncPlay room box
+        // is spliced into the TOP-RIGHT corner of the player frame, so an alert
+        // anchored at the same corner paints over the room name, member count
+        // and sync status a party host must keep reading. While the top screen
+        // occupies that corner, the toast host drops to the vertical middle of
+        // the same right rail — clear of the overlay above it, of the top-left
+        // HUD, and of the centred palette box.
+        $toastHost = $topScreen instanceof PlayerScreen && $topScreen->syncPlayRoomName() !== null
+            ? $this->toast->withPosition(Position::MiddleRight)
+            : $this->toast;
+
         // Toast::View is a no-op (returns the background unchanged) when nothing
         // is queued. On an opaque graphics frame it is skipped outright: sugar-toast
         // splices its boxes into newline-indexed rows (its own splitLines canvas),
@@ -1492,7 +1503,7 @@ final class App implements Model
         // path, so queued toasts wait out the graphics frame rather than corrupt it.
         $frame = $opaqueFrame
             ? $view
-            : $this->toast->View($view, max(1, $this->cols), max(1, $this->rows));
+            : $toastHost->View($view, max(1, $this->cols), max(1, $this->rows));
 
         // In a pixel-graphics mode the poster cells carry overlay markers; hand
         // the loader's image layer to the runtime so it paints the blobs on top
@@ -1739,7 +1750,7 @@ final class App implements Model
     private function maybeArmShimmer(array $result): array
     {
         [$app, $cmd] = $result;
-        if (!$app->topIsLoading() || $app->shimmerTicking || !Motion::enabled()) {
+        if (!$app->topIsLoading() || $app->shimmerTicking || !Motion::enabled($app->config->noMotion)) {
             return $result;
         }
 
@@ -1879,6 +1890,22 @@ final class App implements Model
         }
         if ($msg->type === KeyType::Down) {
             return [$this->withPalette($palette->down()), null];
+        }
+        // Paging keys scroll the palette list instead of being swallowed
+        // [finding phlix-console-shell-029]: the box shows a windowed slice of
+        // the actions, so PageUp/PageDown jump one window and Home/End jump to
+        // the ends — the same movement law the grid screens already honour.
+        if ($msg->type === KeyType::PageUp) {
+            return [$this->withPalette($palette->pageUp()), null];
+        }
+        if ($msg->type === KeyType::PageDown) {
+            return [$this->withPalette($palette->pageDown()), null];
+        }
+        if ($msg->type === KeyType::Home) {
+            return [$this->withPalette($palette->first()), null];
+        }
+        if ($msg->type === KeyType::End) {
+            return [$this->withPalette($palette->last()), null];
         }
         if ($msg->type === KeyType::Backspace) {
             return [$this->withPalette($palette->backspace()), null];
@@ -2049,8 +2076,15 @@ final class App implements Model
     {
         return Cmd::promise(fn () => $this->libraries->all()->then(
             static fn (array $libraries): Msg => new PaletteLibrariesLoadedMsg($libraries),
-            // Best-effort: a failure just leaves the static actions in place.
-            static fn (\Throwable $e): ?Msg => null,
+            // A rejection is never silent [finding phlix-console-shell-029]:
+            // the reason goes to the error log and the user gets exactly ONE
+            // toast naming it (the static actions stay in place — the palette
+            // itself keeps working, so this is a notice, not a refusal).
+            static function (\Throwable $e): Msg {
+                error_log('phlix-console: palette libraries fetch failed: ' . $e->getMessage());
+
+                return ShowToastMsg::error(Lang::t('palette.libraries_failed'));
+            },
         ));
     }
 

@@ -77,7 +77,7 @@ final class I18nGuardScopeTest extends TestCase
      * must equal. Rotate deliberately with every scope/keep change.
      */
     private const PINNED_GUARD_FILES = 140;
-    private const PINNED_GUARD_KEEPS = 267;
+    private const PINNED_GUARD_KEEPS = 268;
 
     public function testGuardFileListEqualsTheDerivedNonAdminScreenCensus(): void
     {

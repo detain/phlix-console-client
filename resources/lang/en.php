@@ -259,6 +259,7 @@ return [
     'palette.music_albums'  => 'Music Albums',
     'palette.recommendations'  => 'Recommendations',
     'palette.no_books'       => 'No book library available.',
+    'palette.libraries_failed' => 'Could not load the libraries for the palette.',
     'palette.playlists'  => 'Playlists',
     'palette.collections'  => 'Collections',
     'palette.servers'    => 'Servers',

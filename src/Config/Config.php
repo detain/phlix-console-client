@@ -31,6 +31,10 @@ use Phlix\Console\Ui\Theme;
  *   - syncplay_ws_scheme : explicit 'ws'/'wss' override for the SyncPlay
  *                          worker dial (S-playback-11 escape hatch); null
  *                          infers from the active server URL (https → wss).
+ *   - no_motion          : persisted reduced-motion opt-out [review
+ *                          console-shell-029] — the config-file twin of the
+ *                          NO_MOTION / PHLIX_NO_ANIMATION environment pair;
+ *                          true freezes the loading-skeleton shimmer.
  *   - pending_revocations : retry queue for server-side token revocations
  *                          whose local-first delete succeeded but whose
  *                          revoke was never confirmed [review
@@ -123,6 +127,13 @@ final class Config
         public readonly int $slideshowInterval = self::SLIDESHOW_DEFAULT,
         /** 'ws'|'wss' forcing the SyncPlay dial scheme; null → infer from https/http (S-playback-11). */
         public readonly ?string $syncPlayWsScheme = null,
+        /**
+         * Persisted reduced-motion opt-out [review console-shell-029]: the
+         * config-file twin of the NO_MOTION / PHLIX_NO_ANIMATION environment
+         * pair. True freezes the loading-skeleton shimmer (see
+         * {@see \Phlix\Console\Ui\Motion::enabled()}).
+         */
+        public readonly bool $noMotion = false,
         /**
          * Queued server-side revocations [review phlix-console-shell-038]:
          * the local-first delete already happened, the revoke was never
@@ -443,6 +454,20 @@ final class Config
                 $ignored[] = 'syncplay_ws_scheme';
             }
         }
+        // [review console-shell-029] The persisted twin of the reduced-motion
+        // env pair: a JSON null/absent value is the explicit default (animate);
+        // a real bool is honoured; anything else (a string, a number, an array)
+        // is type-garbage named on the $ignored loud list, never silently
+        // swallowed — the same shape law the ws-scheme arm follows.
+        $rawNoMotion = $data['no_motion'] ?? null;
+        $noMotion = false;
+        if ($rawNoMotion !== null) {
+            if (is_bool($rawNoMotion)) {
+                $noMotion = $rawNoMotion;
+            } else {
+                $ignored[] = 'no_motion';
+            }
+        }
         // [review phlix-console-shell-038] Queued server-side revocations: the
         // local-first delete happened but the revoke was never confirmed. Only
         // well-formed rows survive — a row missing its URL or carrying a token
@@ -498,6 +523,7 @@ final class Config
             theme: (is_string($theme) && $theme !== '') ? $theme : null,
             slideshowInterval: is_numeric($interval) ? self::clampInterval((int) $interval) : self::SLIDESHOW_DEFAULT,
             syncPlayWsScheme: $wsScheme,
+            noMotion: $noMotion,
             pendingRevocations: $pendingRevocations,
             loadError: $ignoredFailure,
         );
@@ -524,6 +550,7 @@ final class Config
                 theme: $config->theme,
                 slideshowInterval: $config->slideshowInterval,
                 syncPlayWsScheme: $config->syncPlayWsScheme,
+                noMotion: $config->noMotion,
                 pendingRevocations: $config->pendingRevocations,
                 loadError: new LoadFailure(
                     LoadErrorCode::ConfigMigrationWriteFailed,
@@ -587,6 +614,7 @@ final class Config
             'theme' => $this->theme,
             'slideshow_interval' => $this->slideshowInterval,
             'syncplay_ws_scheme' => $this->syncPlayWsScheme,
+            'no_motion' => $this->noMotion,
             'pending_revocations' => $this->pendingRevocations,
         ];
     }
@@ -653,6 +681,7 @@ final class Config
             // [CU-043] the boot-time loud diagnostic is config state: a copy
             // that drops it silently reclassifies a broken file as "absent".
             syncPlayWsScheme: $this->syncPlayWsScheme,
+            noMotion: $this->noMotion,
             pendingRevocations: $this->pendingRevocations,
             loadError: $this->loadError,
         );
@@ -667,6 +696,7 @@ final class Config
             theme: $this->theme,
             slideshowInterval: $this->slideshowInterval,
             syncPlayWsScheme: $this->syncPlayWsScheme,
+            noMotion: $this->noMotion,
             pendingRevocations: $this->pendingRevocations,
             loadError: $this->loadError,
         );
@@ -685,6 +715,7 @@ final class Config
             theme: $this->theme,
             slideshowInterval: $this->slideshowInterval,
             syncPlayWsScheme: $this->syncPlayWsScheme,
+            noMotion: $this->noMotion,
             pendingRevocations: $this->pendingRevocations,
             loadError: $this->loadError,
         );
@@ -707,6 +738,7 @@ final class Config
             theme: $this->theme,
             slideshowInterval: $this->slideshowInterval,
             syncPlayWsScheme: $this->syncPlayWsScheme,
+            noMotion: $this->noMotion,
             pendingRevocations: $this->pendingRevocations,
             loadError: $this->loadError,
         );
@@ -726,6 +758,7 @@ final class Config
             theme: $themeId,
             slideshowInterval: $this->slideshowInterval,
             syncPlayWsScheme: $this->syncPlayWsScheme,
+            noMotion: $this->noMotion,
             pendingRevocations: $this->pendingRevocations,
             loadError: $this->loadError,
         );
@@ -743,6 +776,7 @@ final class Config
             theme: $this->theme,
             slideshowInterval: self::clampInterval($seconds),
             syncPlayWsScheme: $this->syncPlayWsScheme,
+            noMotion: $this->noMotion,
             pendingRevocations: $this->pendingRevocations,
             loadError: $this->loadError,
         );
@@ -764,6 +798,7 @@ final class Config
             theme: $this->theme,
             slideshowInterval: $this->slideshowInterval,
             syncPlayWsScheme: $this->syncPlayWsScheme,
+            noMotion: $this->noMotion,
             pendingRevocations: $revocations,
             loadError: $this->loadError,
         );

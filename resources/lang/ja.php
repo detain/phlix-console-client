@@ -255,6 +255,7 @@ return [
     'palette.music_albums'  => 'ミュージックアルバム',
     'palette.recommendations'  => 'おすすめ',
     'palette.no_books'       => '書籍ライブラリがありません。',
+    'palette.libraries_failed' => 'パレットのライブラリを読み込めませんでした。',
     'palette.playlists'  => 'プレイリスト',
     'palette.collections'  => 'コレクション',
     'palette.servers'    => 'サーバー',

@@ -200,7 +200,7 @@ Within that directory:
 
 | File | Purpose |
 | --- | --- |
-| `config.json` | Server entries, active server, theme, slideshow interval, `syncplay_ws_scheme` (explicit `ws`/`wss` override for the SyncPlay dial; unset infers from the server URL), `pending_revocations` (retry queue for token revocations whose local delete landed but whose server revoke was never confirmed — drained at next boot; each row carries an `added_at` epoch, a timestamp-less legacy row is stamped at first sight, and rows older than the disclosed 30-day window are dropped at boot with a warning) — render mode is NOT stored here; it is chosen per invocation with `--mode` (see Render modes) |
+| `config.json` | Server entries, active server, theme, slideshow interval, `syncplay_ws_scheme` (explicit `ws`/`wss` override for the SyncPlay dial; unset infers from the server URL), `no_motion` (boolean — the persisted twin of the `NO_MOTION`/`PHLIX_NO_ANIMATION` reduced-motion opt-out; `true` freezes the loading-skeleton shimmer, and beats the environment pair when set), `pending_revocations` (retry queue for token revocations whose local delete landed but whose server revoke was never confirmed — drained at next boot; each row carries an `added_at` epoch, a timestamp-less legacy row is stamped at first sight, and rows older than the disclosed 30-day window are dropped at boot with a warning) — render mode is NOT stored here; it is chosen per invocation with `--mode` (see Render modes) |
 | `token.json` | Auth tokens (access + refresh, keyed by server id) |
 | `posters/` | Poster image cache (tiled per render mode) |
 
@@ -240,7 +240,10 @@ Every variable below is read from the process environment (`getenv`). A
 `PHLIX_*` one, where it exists, takes precedence over the stored `config.json`
 value; the un-prefixed colour and glyph knobs at the foot of the table are
 terminal conventions the client honours rather than phlix settings, and they
-have no `config.json` counterpart at all. The diagnostics commands probe over
+have no `config.json` counterpart at all — `NO_MOTION` is the exception that
+proves the rule: it keeps its env spelling AND gained a persisted twin
+(`"no_motion": true`, where the file knob outranks the env pair). The
+diagnostics commands probe over
 HTTP with fixed timeouts (10 s in `doctor`, 20 s in `run --selftest`).
 
 | Variable | Default | Description |
@@ -255,7 +258,7 @@ HTTP with fixed timeouts (10 s in `doctor`, 20 s in `run --selftest`).
 | `PHLIX_HUB_TOKEN` | — | `watch`: hub user access token used to mint relay tokens (the `--hub-token` flag was removed) |
 | `PHLIX_RELAY_TOKEN` | — | `watch`: ready-made relay token, skips minting (the `--relay-token` flag was removed) |
 | `PHLIX_SYNCPLAY_WS_SCHEME` | from config | Force the SyncPlay WebSocket dial scheme (`ws` or `wss`), overriding the https/http inference and the `syncplay_ws_scheme` config value; a malformed value refuses to start the service rather than dial silently |
-| `NO_MOTION` / `PHLIX_NO_ANIMATION` | unset | Reduced-motion opt-out — either variable set to any non-empty value other than `0`, `false`, `no` or `off` stops the loading-skeleton shimmer everywhere: every skeleton renders as a static placeholder and the app never arms the animation tick. `NO_MOTION` is the community-standard name and `PHLIX_NO_ANIMATION` its `PHLIX_`-namespaced twin; both are environment-only with no `config.json` counterpart (see the reduced-motion note under "Accessibility and basic terminals") |
+| `NO_MOTION` / `PHLIX_NO_ANIMATION` | unset | Reduced-motion opt-out — either variable set to any non-empty value other than `0`, `false`, `no` or `off` stops the loading-skeleton shimmer everywhere: every skeleton renders as a static placeholder and the app never arms the animation tick. `NO_MOTION` is the community-standard name and `PHLIX_NO_ANIMATION` its `PHLIX_`-namespaced twin; the same opt-out persists in `config.json` as `no_motion: true` (the file knob outranks the environment pair — see the reduced-motion note under "Accessibility and basic terminals") |
 | `FORCE_COLOR` | unset | Colour force declaration, chain step 2 (chalk/support-colors convention): a non-empty `true`/`yes`/`on` or a number `>=3` pins truecolor, `2` pins ansi256, `1` pins ansi, and any other spelling (`0`, `false`, `off`, …) asks for the colorless rung — colour dropped, decoration kept. An empty value is treated as unset. It outranks `NO_COLOR`: this is an active "give me colour anyway", `NO_COLOR` a passive preference |
 | `CLICOLOR_FORCE` | unset | Colour force declaration, chain step 1 — the highest env leg there is. Set to any non-empty value other than `0` and the client renders truecolor whatever else the environment claims, `NO_COLOR` and `TERM=dumb` included. `phlix run --force-color` feeds this same leg in-process without mutating the real environment, so a child process never inherits a dishonest picture |
 | `PHX_TERMINAL` | unset | Override `TERM` for the whole detection — the colour arm and the `run` basic-terminal gate share one verdict, so `PHX_TERMINAL=xterm-256color` both restores colour and clears a `TERM=dumb` refusal, while `PHX_TERMINAL=dumb` reproduces one on a machine that has none. An empty value is ignored and the real `TERM` stands. Read once per process and cached with the colour chain |
@@ -564,7 +567,11 @@ can draw.
   loads. A reduced-motion opt-out ships: set `NO_MOTION` or
   `PHLIX_NO_ANIMATION` to any non-empty value other than `0`/`false`/`no`/
   `off` and the shimmer never runs — every skeleton renders as a static
-  placeholder and the app does not arm the tick at all.
+  placeholder and the app does not arm the tick at all. The same refusal
+  persists: set `"no_motion": true` in `config.json` and the shimmer stays
+  frozen on every later boot without any environment variable — the file
+  knob outranks the env pair, while either env opt-out still works on its
+  own.
 
 ### Keybindings
 
@@ -604,6 +611,7 @@ and will never press Enter for you.
 | `/` | Global search (or filter within a grid) — once you're signed in; on the sign-in and server-pick forms it types as characters |
 | Filter bar keys | While the library filter bar is open: `Tab` cycles to the next field (shift-`Tab` back), `←`/`→` change the focused field's value, `c` clears all filters, `Esc` closes the bar (applied filters stay) |
 | `Ctrl-K` or `:` | Open command palette — same sign-in gate as `/` |
+| `PgUp` / `PgDn` / `Home` / `End` (in the palette) | While the command palette is open: scroll the action list one page per keypress, or jump to the first / last action |
 | `?` | In-app key reference (scrollable; `Esc`/`q`/`?` close it) — same sign-in gate as `/`; also the palette's **Keyboard shortcuts** action. It renders every table in this chapter up to Administration keys, and tests/Ui/KeyReferenceTest cross-checks the two in both directions, so they cannot drift; the admin surface stays out of the overlay — each admin screen advertises its own keys in its hint line and the Administration keys table below is its reference |
 
 #### Media playback
@@ -829,7 +837,7 @@ without moving it, and a screen's own keys are consolidated under
 | **Player** | In-terminal video player with scrubber and controls |
 | **Cast** | Casting target list — Chromecast/DLNA/AirPlay/Roku — opened with `C` on a detail screen (works on streamable items) |
 | **Search** | Global debounced search over virtualized results grid |
-| **Command palette** | (its Keyboard shortcuts action, like the `?` key, opens the scrollable in-app key reference) Fuzzy-ranked actions: Search, Home, Settings, Keyboard shortcuts, Watch History, Favorites, Photos, Books, Audiobooks, Music Artists, Music Albums, Recommendations, Playlists, Collections, Servers, Shared With Me, Invite Links, Federation Shares, Device Sessions, Show metrics / Hide metrics, Sign out, Quit — plus a `Go to <library>` jump per library, Stats and Admin when signed in as an admin, and Resume playback / Pause playback and Stop playback while a music or audiobook session is live, Next track / Previous track while a music session is live |
+| **Command palette** | (its Keyboard shortcuts action, like the `?` key, opens the scrollable in-app key reference) Fuzzy-ranked actions: Search, Home, Settings, Keyboard shortcuts, Watch History, Favorites, Photos, Books, Audiobooks, Music Artists, Music Albums, Recommendations, Playlists, Collections, Servers, Shared With Me, Invite Links, Federation Shares, Device Sessions, Show metrics / Hide metrics, Sign out, Quit — plus a `Go to <library>` jump per library, Stats and Admin when signed in as an admin, and Resume playback / Pause playback and Stop playback while a music or audiobook session is live, Next track / Previous track while a music session is live. `↑`/`↓` move one action, `PgUp`/`PgDn` scroll a page, `Home`/`End` jump to the ends, typing fuzzy-filters, `Enter` runs the highlighted action, `Esc`/`Ctrl-K` close |
 | **Admin** | Admin menu over the server: dashboard, users, auth providers, backups, plugins (install / catalog / edit / updates), logs, metrics, server settings, transcoding, libraries, filesystem, DLNA, port-forward candidates, server restart, live TV, parental profiles and controls, watch history, webhooks, duplicates |
 | **Settings** | Theme selection, photo slideshow interval; `s` opens **Servers**, `d` opens **Device Sessions**, `l` signs out |
 | **Stats** | Read-only server statistics screen — admin accounts only: the palette gates it behind the same `is_admin` check as **Admin**, since the data comes from the server's admin stats API. Playback totals and storage snapshot sums render in the shared chrome with humanized byte counts; a failed fetch shows its reason in the frame with `r` to retry. The live metrics HUD is separate, toggled by the palette's Show/Hide metrics actions |

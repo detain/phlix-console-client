@@ -668,7 +668,10 @@ are `PHLIX_SERVER_URL` (server override for `run`) and
 additionally reads `PHLIX_HUB_URL`, `PHLIX_HUB_SERVER_ID`, `PHLIX_HUB_TOKEN`,
 and `PHLIX_RELAY_TOKEN`. `NO_MOTION` or `PHLIX_NO_ANIMATION` set to any non-empty value
 other than `0`/`false`/`no`/`off` (trimmed, case-insensitive) freezes the loading-skeleton
-shimmer into a static placeholder (`Ui\Motion`); `NO_MOTION=false` still animates. Inside
+shimmer into a static placeholder (`Ui\Motion`); `NO_MOTION=false` still animates. The
+pair has a persisted twin: `"no_motion": true` in `config.json` (`Config::$noMotion`,
+honoured by the App's shimmer gate and outranking the env pair [finding
+phlix-console-shell-029]). Inside
 `src/`, `PHLIX_POSTER_CONCURRENCY` caps
 concurrent poster fetches (`PosterLoader::concurrencyLimit()`, default 6)
 and `PHLIX_DOWNLOAD_DIR` sets the download target directory

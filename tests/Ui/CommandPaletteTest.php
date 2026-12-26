@@ -50,6 +50,53 @@ final class CommandPaletteTest extends TestCase
         self::assertSame('Apple', $p->down()->up()->selectedAction()?->label);
     }
 
+    /**
+     * [finding phlix-console-shell-029] Paging: PageDown/PageUp scroll one
+     * painted page (winHeight-2 rows — the same law dims() uses), and Home/End
+     * jump to the ends of the visible list. A 24-row terminal with 15 actions
+     * paints a 12-row box (10 item rows), so one PageDown lands on row 11.
+     */
+    public function testPagingScrollsOnePaintedPage(): void
+    {
+        $labels = [];
+        for ($i = 1; $i <= 15; $i++) {
+            $labels[] = 'Act' . $i;
+        }
+        $p = $this->paletteOf($labels);
+
+        self::assertSame('Act11', $p->pageDown()->selectedAction()?->label, 'one PageDown jumps the 10-row page');
+        self::assertSame('Act1', $p->pageDown()->pageUp()->selectedAction()?->label, 'PageUp is the inverse');
+        self::assertSame(
+            'Act15',
+            $p->pageDown()->pageDown()->selectedAction()?->label,
+            'a page step past the end clamps to the last action, never overruns',
+        );
+        self::assertSame(
+            'Act15',
+            $p->pageDown()->pageDown()->pageDown()->selectedAction()?->label,
+            'a third page press stays clamped at the end',
+        );
+    }
+
+    public function testHomeAndEndJumpToEndsOfTheVisibleList(): void
+    {
+        $p = $this->paletteOf(['Apple', 'Banana', 'Cherry'])->down();
+
+        self::assertSame('Cherry', $p->last()->selectedAction()?->label);
+        self::assertSame('Apple', $p->last()->first()->selectedAction()?->label);
+    }
+
+    public function testHomeAndEndRespectTheTypedFilter(): void
+    {
+        // Typing 'music' ranks Music first while the weaker partial matches
+        // stay in the list; the ends are the FILTERED list's ends, in rank
+        // order (measured: Music, Movies, Books).
+        $p = $this->paletteOf(['Movies', 'Music', 'Books'])->type('music');
+
+        self::assertSame('Books', $p->last()->selectedAction()?->label, 'End jumps to the filtered list tail');
+        self::assertSame('Music', $p->last()->first()->selectedAction()?->label, 'Home jumps to its head');
+    }
+
     public function testSelectedActionMapsBackAfterReranking(): void
     {
         $p = $this->paletteOf(['Apple', 'Banana', 'Cherry']);
