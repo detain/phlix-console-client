@@ -6,6 +6,7 @@ namespace Phlix\Console\Tests\Unit\Api;
 
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\ApiError;
+use Phlix\Console\Api\AuthError;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
 use React\Http\Message\Response;
@@ -125,5 +126,78 @@ final class EnvelopeTest extends TestCase
         $this->expectExceptionMessage('Not found');
 
         $this->decode(404, ['error' => 'Not found']);
+    }
+
+    // -------------------------------------------------------------------------
+    // Server error code [console-once-034]
+    // -------------------------------------------------------------------------
+
+    #[Test]
+    public function authControllerEnvelopeCarriesTheStableErrorCode(): void
+    {
+        // AuthController-shaped body: {error, code} on a 401.
+        $error = $this->captureError(
+            401,
+            ['error' => 'Invalid username or password', 'code' => 'auth.invalid_credentials'],
+        );
+
+        self::assertInstanceOf(AuthError::class, $error);
+        self::assertSame('Invalid username or password', $error->getMessage(), 'message rendering default unchanged');
+        self::assertSame(401, $error->statusCode);
+        self::assertSame('auth.invalid_credentials', $error->errorCode);
+    }
+
+    #[Test]
+    public function forbiddenEnvelopeCarriesTheStableErrorCode(): void
+    {
+        // AuthController's 403 arm (AccountInactiveException shape).
+        $error = $this->captureError(403, ['error' => 'Account pending review.', 'code' => 'auth.account_inactive']);
+
+        self::assertInstanceOf(ApiError::class, $error);
+        self::assertSame('Account pending review.', $error->getMessage());
+        self::assertSame('auth.account_inactive', $error->errorCode);
+    }
+
+    #[Test]
+    public function successFalseEnvelopeCarriesTheStableErrorCode(): void
+    {
+        $error = $this->captureError(200, ['success' => false, 'message' => 'Nope', 'code' => 'library.locked']);
+
+        self::assertSame('Nope', $error->getMessage());
+        self::assertSame('library.locked', $error->errorCode);
+    }
+
+    #[Test]
+    public function errorCodeIsNullWhenTheEnvelopeSendsNone(): void
+    {
+        $error = $this->captureError(404, ['error' => 'Not found']);
+
+        self::assertNull($error->errorCode);
+    }
+
+    #[Test]
+    public function nonStringCodeIsNotAdopted(): void
+    {
+        // Only a top-level string `code` is the wire contract; a numeric or
+        // nested code is never fabricated into one.
+        $error = $this->captureError(500, ['error' => 'boom', 'code' => 42]);
+
+        self::assertNull($error->errorCode);
+    }
+
+    /**
+     * Run decode() expecting a throw and hand back the typed error.
+     *
+     * @param array<array-key,mixed> $body
+     */
+    private function captureError(int $status, array $body): ApiError
+    {
+        try {
+            $this->decode($status, $body);
+        } catch (ApiError $error) {
+            return $error;
+        }
+
+        $this->fail('expected ApiError for HTTP ' . $status);
     }
 }

@@ -456,12 +456,6 @@ final class ApiClient
         $this->hubConnection = $isHub;
     }
 
-    /** Current hub-ness knowledge: null means not yet known. */
-    public function isHubConnection(): ?bool
-    {
-        return $this->hubConnection;
-    }
-
     /** True when the connection is KNOWN to be a plain server. */
     public function hubRailsBlocked(): bool
     {
@@ -919,8 +913,10 @@ final class ApiClient
     }
 
     /**
-     * Report playback position for a session. `position`/`duration` are seconds;
-     * the server stores Jellyfin-style 100ns ticks (1s = 10,000,000).
+     * Report playback position for a session. `position_ticks`/`duration_ticks`
+     * are Jellyfin-style 100ns ticks (1s = 10,000,000), posted verbatim; the
+     * server stores them as ticks — callers convert seconds at the seam
+     * (see PlayerScreen::reportProgressCmd).
      *
      * @return PromiseInterface<bool>
      */
@@ -2218,13 +2214,19 @@ final class ApiClient
                         Lang::t('errors.invalid_response'),
                         $status,
                         self::sanitizeDisplayLeaves($verdict['payload']),
+                        errorCode: self::serverErrorCode($decoded),
                     );
 
                 case Envelope::KIND_ERROR:
                     $message = $verdict['message'] !== null
                         ? Sanitize::untrustedForDisplay($verdict['message'])
                         : Lang::t('api.request_failed');
-                    throw new ApiError($message, $status, self::sanitizeDisplayLeaves($verdict['payload']));
+                    throw new ApiError(
+                        $message,
+                        $status,
+                        self::sanitizeDisplayLeaves($verdict['payload']),
+                        errorCode: self::serverErrorCode($decoded),
+                    );
 
                 default:
                     // Envelope::KIND_BARE: bare objects and arrays pass
@@ -2242,7 +2244,12 @@ final class ApiClient
             : Lang::t('api.request_failed_status', ['status' => $status]);
 
         if ($status === 401) {
-            throw new AuthError($message, 401, self::sanitizeDisplayLeaves($decoded));
+            throw new AuthError(
+                $message,
+                401,
+                self::sanitizeDisplayLeaves($decoded),
+                errorCode: self::serverErrorCode($decoded),
+            );
         }
 
         $body = self::sanitizeDisplayLeaves($decoded);
@@ -2258,7 +2265,24 @@ final class ApiClient
             }
         }
 
-        throw new ApiError($message, $status, $body);
+        throw new ApiError($message, $status, $body, errorCode: self::serverErrorCode($decoded));
+    }
+
+    /**
+     * [console-once-034] The server's stable machine code: the top-level
+     * `code` member of the error envelope (AuthController sends it alongside
+     * `error`, e.g. `auth.invalid_credentials`). Only a string qualifies —
+     * a numeric or nested `code` is not the wire contract — and absence is
+     * null, never a fabricated code. This rides the typed error as an
+     * additive property; message rendering is untouched.
+     *
+     * @param array<array-key,mixed> $decoded
+     */
+    private static function serverErrorCode(array $decoded): ?string
+    {
+        $code = $decoded['code'] ?? null;
+
+        return is_string($code) ? $code : null;
     }
 
     /**
