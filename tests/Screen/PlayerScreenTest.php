@@ -1315,6 +1315,65 @@ final class PlayerScreenTest extends TestCase
     }
 
     /**
+     * SSRF transport pin [console-playback-005, S-playback-005]: every http(s)
+     * URL the factory is handed has already passed resolveMediaUrl()'s
+     * server-authority gate, so it must open with the vendor's hostRestricted
+     * pin — `-max_redirects 0` on every network child — or a listed server's
+     * 302 rides playback out of the allowlist. Load-bearing: drop the arg in
+     * productionFactory() and both restricted arms redden. (The vendor's own
+     * threading is pinned upstream by ReelTest's SV-H2 case; this pins OUR
+     * construction site.)
+     */
+    public function testProductionFactoryPinsTheSsrfTransportOnHttpSources(): void
+    {
+        $read = static fn (Player $p): bool => (new \ReflectionProperty(Player::class, 'hostRestricted'))->getValue($p);
+
+        // Unresolvable host: the probe and the poster pull fail fast and the
+        // vendor swallows the decode failure into `failure` — the Player still
+        // carries the pin, which is all this test reads.
+        self::assertTrue(
+            $read((PlayerScreen::productionFactory())(self::STREAM, 60, 20)),
+            'an https source at the no-cellSize arm must open host-restricted',
+        );
+        self::assertTrue(
+            $read(PlayerScreen::productionFactory(null, ['cellWidth' => 8, 'cellHeight' => 16])(self::STREAM, 60, 20)),
+            'an https source at the graphics arm must open host-restricted too',
+        );
+
+        // A local path has no transport to pin: the vendor default stays off.
+        // The file must be a REAL decodable clip: probe() zeroes a missing
+        // path but the decoder then refuses it synchronously, and an empty
+        // file reddens ffprobe. Same generation as the live test below, at
+        // the smallest honest size, pid-scoped name.
+        if (!\SugarCraft\Video\Source\Probe::hasFFmpeg()) {
+            $this->markTestSkipped('ffmpeg not present');
+        }
+        $local = sys_get_temp_dir() . '/phlix-ssrf-pin-' . getmypid() . '.mp4';
+        try {
+            $gen = proc_open(
+                ['ffmpeg', '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=duration=1:size=128x96:rate=10', '-y', $local],
+                [['pipe', 'r'], ['pipe', 'w'], ['pipe', 'w']],
+                $genPipes,
+            );
+            self::assertIsResource($gen);
+            foreach ($genPipes as $p) {
+                if (is_resource($p)) {
+                    fclose($p);
+                }
+            }
+            proc_close($gen);
+            self::assertFileExists($local);
+
+            self::assertFalse(
+                $read((PlayerScreen::productionFactory())($local, 60, 20)),
+                'a scheme-less local source must not be pinned',
+            );
+        } finally {
+            @unlink($local);
+        }
+    }
+
+    /**
      * Live end-to-end with real ffmpeg (watchdog-guarded, skipped when absent):
      * an empty base + a local absolute path makes streamUrl() yield the path
      * verbatim, so the production factory opens the real clip — proving the whole

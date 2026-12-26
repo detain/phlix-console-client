@@ -565,6 +565,20 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
      * sugar-video ever grows a non-argv input channel, the pinning test fails
      * and this note must be replaced by that channel.
      *
+     * SSRF transport pin [console-playback-005, S-playback-005]: the same
+     * signed URL is also the ffmpeg/ffprobe child's FIRST HOP, and the default
+     * transport follows redirects — a listed server answering
+     * `302 → http://169.254.169.254/…` would ride playback straight out of the
+     * authority {@see ResolvesUrls::resolveMediaUrl()} checked the string
+     * against. Every http(s) `$url` reaching this factory has already passed
+     * that gate (a foreign host resolves to '' and never gets here), so an
+     * http(s) source at this site is by law server-bound — and it opens with
+     * the vendor's `$hostRestricted` pin, which runs every network child at
+     * `-max_redirects 0` (the same allowlist law as
+     * {@see \SugarCraft\Video\Reel}'s bound-host path: the string check
+     * covers the first hop only, so the transport must not move). A local
+     * path has no transport to pin and keeps the vendor default.
+     *
      * @param string|null $mode sugar-image protocol the app is rendering with
      *                          ('sixel'/'halfblock'/'quarterblock'/…). The player
      *                          opens in the matching {@see Mode} so video plays in
@@ -585,16 +599,24 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         // The measurement from Mosaic::fontSize() is all-or-nothing. When the
         // terminal never reported a cell box the args are simply omitted, so
         // the upstream Player::open() defaults are the single source of truth.
-        return static fn (string $url, int $cols, int $rows): Player => $cellSize === null
-            ? Player::open($url, $cols, $rows, mode: $reelMode)
-            : Player::open(
-                $url,
-                $cols,
-                $rows,
-                mode: $reelMode,
-                cellPxW: $cellSize['cellWidth'],
-                cellPxH: $cellSize['cellHeight'],
-            );
+        // The scheme test mirrors the vendor's own network-source predicate
+        // (FfmpegCommandBuilder::isNetworkSource): pin exactly what ffmpeg will
+        // treat as a network input, nothing else.
+        return static function (string $url, int $cols, int $rows) use ($reelMode, $cellSize): Player {
+            $hostRestricted = preg_match('#^https?://#i', $url) === 1;
+
+            return $cellSize === null
+                ? Player::open($url, $cols, $rows, mode: $reelMode, hostRestricted: $hostRestricted)
+                : Player::open(
+                    $url,
+                    $cols,
+                    $rows,
+                    mode: $reelMode,
+                    cellPxW: $cellSize['cellWidth'],
+                    cellPxH: $cellSize['cellHeight'],
+                    hostRestricted: $hostRestricted,
+                );
+        };
     }
 
     /**

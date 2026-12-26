@@ -92,13 +92,30 @@ final class MusicSession implements NowPlayingSession
      * The real factory: a sugar-video {@see AudioPlayer} over the resolved stream
      * URL (it spawns ffplay/mpv on start(), or silently no-ops if neither is
      * installed). Lives here — the neutral audio home — rather than on a screen,
-     * since the App now owns the music audio.
+     * since the App now owns the music audio. The App's audiobook session is
+     * built through this same factory, so the SSRF transport pin below covers
+     * music AND audiobooks.
+     *
+     * SSRF transport pin [console-playback-005, S-playback-005]: every URL the
+     * App hands this factory has already passed the media-authority gate
+     * ({@see \Phlix\Console\Screen\ResolvesUrls::resolveMediaUrl()} — a foreign
+     * host resolves to '' and never reaches a play arm), so an http(s) URL at
+     * this site is by law server-bound. It still opens with the vendor's
+     * `$hostRestricted` pin (`-max_redirects 0` on ffplay/mpv): the gate
+     * validates the URL STRING — the first hop only — and the default
+     * transport follows redirects, so a listed server answering
+     * `302 → http://169.254.169.254/…` would otherwise ride audio out of the
+     * allowlist. A local path has no transport to pin and keeps the default.
      *
      * @return \Closure(string $url, ?int $startMs=): AudioPlayer
      */
     public static function productionAudioFactory(): \Closure
     {
-        return static fn (string $url, ?int $startMs = null): AudioPlayer => new AudioPlayer($url, $startMs);
+        return static fn (string $url, ?int $startMs = null): AudioPlayer => new AudioPlayer(
+            $url,
+            $startMs,
+            hostRestricted: preg_match('#^https?://#i', $url) === 1,
+        );
     }
 
     // ---- accessors -----------------------------------------------------

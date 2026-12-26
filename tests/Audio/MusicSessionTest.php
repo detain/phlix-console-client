@@ -274,4 +274,34 @@ final class MusicSessionTest extends TestCase
 
         self::assertInstanceOf(AudioPlayer::class, $player);
     }
+
+    /**
+     * SSRF transport pin [console-playback-005, S-playback-005]: the App's
+     * music AND audiobook arms both build through this factory, and every URL
+     * they hand it has already passed resolveMediaUrl()'s server-authority
+     * gate — so an http(s) URL here is server-bound by law and must open with
+     * the vendor's hostRestricted pin (`-max_redirects 0` on ffplay/mpv), or a
+     * listed server's 302 rides audio out of the allowlist. Load-bearing: drop
+     * the arg in productionAudioFactory() and the restricted arms redden.
+     */
+    public function testProductionAudioFactoryPinsTheSsrfTransportOnHttpSources(): void
+    {
+        $read = static fn (AudioPlayer $p): bool => (new \ReflectionProperty(AudioPlayer::class, 'hostRestricted'))->getValue($p);
+        $factory = MusicSession::productionAudioFactory();
+
+        self::assertTrue(
+            $read($factory('https://srv/s/t1', null)),
+            'an https track URL must open host-restricted',
+        );
+        self::assertTrue(
+            $read($factory('http://srv/s/t2', 1000)),
+            'an http track URL (a local-LAN server) is a network source too',
+        );
+
+        // A local path has no transport to pin: the vendor default stays off.
+        self::assertFalse(
+            $read($factory('/tmp/clip.mp3', null)),
+            'a scheme-less local source must not be pinned',
+        );
+    }
 }
