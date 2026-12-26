@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Changed — transport timing proofs settle on a fake clock, never a port bind or the wall clock (phlix-console-client__api::S-api-036 [console-api-040, console-api-041, console-api-042]) — 2026-12-26
+
+Nothing changes for someone running the client. What changed is how its deadline and retry laws are proven: the timing tests no longer start a real HTTP server on a loopback port and race the wall clock, so a loaded CI box can no longer make them flaky — and they can no longer silently SKIP themselves away when an ephemeral bind fails.
+
+- **Why:** [findings console-api-040/041/042] `BrowserTransportDeadlineTest` and the transport-honour arms of `RetryAfterTest` proved deadline trips with elapsed-time bands (`0.2 <= t < 5.0`) around live `SocketServer` binds, and `RetryAfterTest::driveUntilArmed()` busy-polled the global React loop in 0.01 s bursts against a 5 s wall-clock budget. The bind path carried a `markTestSkipped` escape hatch, so the ghost-retry and deadline laws could vanish from the summary line unnoticed.
+- **What:** new `tests/Api/ScriptedBrowser.php` — a socket-free `React\Http\Browser` double that answers every request from a scripted handler and records the traffic (its `with*()` seam methods are inert no-ops, so the transport's constructor chain never touches it). `tests/Api/FakeClockLoop.php` gains `fireAllPendingOneShots()`, the drive-to-exhaustion ghost probe: a queued retry would find its timer there. Both timing files now settle purely through the injected fake clock and held `Deferred` answers: the deadline trip is a timer the test fires, the ghost-retry guard is fake-clock bookkeeping, and the giant-hint arm's deadline race became structural (the deadline timer is simply never fired). A run-level guard test (`testTransportTimingHarnessCarriesNoSocketOrSkipSurface`) greps both files' source for the banned surface — bind, global-loop drive, wall-clock reads, skip paths — so a regression fails loudly instead of quietly returning.
+- **Also:** the ghost-retry law from S-api-002 is now testable without sockets, exactly as its acceptance asked; the S-api-019 loop-equality pin keeps its `RecordingEventLoop` shape and sheds its bind. `CHANGELOG.md` sits outside the seat's declared Files list, following this repo's landing practice.
+
 ### Changed — a rate-limit hint is read off the response, not off the production HTTP transport (phlix-console-client__api::S-api-015 [console-api-016]) — 2026-12-26
 
 Nothing changes for someone running the client: a `Retry-After` from the server still reaches the screen that wants to back off, with the same number. What changed is who is allowed to read it — the API client no longer has to know which HTTP transport carried the answer, so the hint works the same on every rail and can be tested without the real browser.

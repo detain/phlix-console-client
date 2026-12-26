@@ -7,14 +7,13 @@ namespace Phlix\Console\Tests\Api;
 use Phlix\Console\Api\BrowserTransport;
 use Phlix\Console\Api\RetryAfterError;
 use PHPUnit\Framework\TestCase;
-use Psr\Http\Message\ServerRequestInterface;
-use React\EventLoop\Loop;
-use React\Http\HttpServer;
 use React\Http\Message\Response;
+use React\Promise\Deferred;
 use React\Promise\PromiseInterface;
-use React\Socket\SocketServer;
-use React\Stream\ThroughStream;
+use SugarCraft\Async\OperationCancelledException;
 use SugarCraft\Async\TimeoutException;
+
+use function React\Promise\resolve;
 
 /**
  * S-api-04 / finding api-024: react/http's withTimeout arms a per-message
@@ -29,32 +28,49 @@ use SugarCraft\Async\TimeoutException;
  * React\Promise\Timer\timeout call, so the rejection is the labelled
  * {@see TimeoutException}: these tests pin the reason a caller receives — the
  * class, the operation label carried as data, and the message that names it.
+ *
+ * [findings console-api-040/041/042, step S-api-036] Every proof here settles
+ * through the injected {@see FakeClockLoop} and a {@see ScriptedBrowser} rail:
+ * no port binds, no wall-clock bands, no busy-wait. The old harness served a
+ * stalled body from a live loopback HTTP server and asserted an elapsed-time
+ * band (`0.2 <= t < 5.0`) — flaky under CI load, and skippable when the
+ * ephemeral bind failed, silently vanishing the law it guarded. Now the
+ * deadline trip is a timer the test fires, and the ghost-retry guard [finding
+ * console-api-002] is fake-clock bookkeeping: a settled or cancelled caller
+ * leaves no armed retry behind. The harness-surface guard at the bottom of
+ * this file fails the suite if a bind, a global-loop drive or a skip path ever
+ * creeps back into these timing proofs.
  */
 final class BrowserTransportDeadlineTest extends TestCase
 {
-    /** @var list<\React\Socket\SocketServer> */
-    private array $sockets = [];
-
-    protected function tearDown(): void
-    {
-        foreach ($this->sockets as $socket) {
-            $socket->close();
-        }
-        $this->sockets = [];
-    }
-
     public function testStalledResponseBodyHitsAggregateDeadlineNotHeadersTimeout(): void
     {
-        $port = $this->serveStalledBody();
+        // A rail that accepts the request and never answers it — the stalled
+        // body, scripted: the test holds the only handle that could settle it.
+        $stall = new Deferred();
+        $browser = new ScriptedBrowser(static fn (): PromiseInterface => $stall->promise());
+        $loop = new FakeClockLoop();
 
-        // Headers timeout of 15s must NEVER be what ends this request; the
-        // 0.5s aggregate deadline must.
-        $transport = new BrowserTransport(null, 15.0, null, 0.5);
-        [$value, $error, $elapsed] = $this->awaitSettled(
-            $transport->send('GET', "http://127.0.0.1:{$port}/stall", [], '')
+        // Headers timeout of 15 s is inert on this rail by construction; the
+        // 0.5 s aggregate deadline must be the ONLY timer on the injected loop.
+        $transport = new BrowserTransport($browser, 15.0, null, 0.5, $loop);
+        $state = $this->watch(
+            $transport->send('GET', 'https://rail.example/stall', [], '')
         );
 
-        self::assertNull($value, 'a stalled body must never resolve the request');
+        self::assertFalse($state['settled'], 'a stalled body settles nothing on its own');
+        self::assertSame(
+            [0.5],
+            $loop->oneShotDelays,
+            'the aggregate deadline is the only timer armed — the headers timeout never enters the picture'
+        );
+
+        // The deadline trip is the test's call, not the scheduler's.
+        $loop->fireNextOneShot();
+
+        self::assertTrue($state['settled'], 'firing the injected deadline settles the send');
+        self::assertNull($state['value'], 'a stalled body must never resolve the request');
+        $error = $state['error'];
         self::assertInstanceOf(TimeoutException::class, $error);
         self::assertSame(
             BrowserTransport::DEADLINE_LABEL,
@@ -63,20 +79,46 @@ final class BrowserTransportDeadlineTest extends TestCase
         );
         self::assertStringContainsString('exceeded its 0.5-second deadline', $error->getMessage());
         self::assertStringContainsString('Operation "browser request"', $error->getMessage());
-        self::assertGreaterThanOrEqual(0.2, $elapsed, 'harness fired too early to count');
-        self::assertLessThan(5.0, $elapsed, 'the stalled socket must be torn down, not awaited');
+        self::assertSame(1, $browser->requestCount(), 'the stalled request was dispatched exactly once');
     }
 
     public function testDeadlineCountsAcrossRedirectHops(): void
     {
-        $port = $this->serveHopThenStall();
+        $stall = new Deferred();
+        $browser = new ScriptedBrowser(
+            static function (array $request) use ($stall): PromiseInterface {
+                if ((string) parse_url($request['url'], PHP_URL_PATH) === '/a') {
+                    return resolve(new Response(302, ['Location' => '/b']));
+                }
 
-        $transport = new BrowserTransport(null, 15.0, null, 0.5);
-        [$value, $error, $elapsed] = $this->awaitSettled(
-            $transport->send('GET', "http://127.0.0.1:{$port}/a", [], '')
+                return $stall->promise();
+            }
+        );
+        $loop = new FakeClockLoop();
+
+        $transport = new BrowserTransport($browser, 15.0, null, 0.5, $loop);
+        $state = $this->watch(
+            $transport->send('GET', 'https://rail.example/a', [], '')
         );
 
-        self::assertNull($value, 'the second hop must not resolve past the deadline');
+        self::assertSame(
+            ['/a', '/b'],
+            array_map(
+                static fn (array $request): string => (string) parse_url($request['url'], PHP_URL_PATH),
+                $browser->requests,
+            ),
+            'the hop chain ran to the stalling second answer'
+        );
+        self::assertSame(
+            [0.5],
+            $loop->oneShotDelays,
+            'ONE aggregate deadline counts across every hop — a redirect never re-arms the budget'
+        );
+
+        $loop->fireNextOneShot();
+
+        self::assertNull($state['value'], 'the second hop must not resolve past the deadline');
+        $error = $state['error'];
         self::assertInstanceOf(TimeoutException::class, $error);
         self::assertSame(
             BrowserTransport::DEADLINE_LABEL,
@@ -85,34 +127,66 @@ final class BrowserTransportDeadlineTest extends TestCase
         );
         self::assertStringContainsString('exceeded its 0.5-second deadline', $error->getMessage());
         self::assertStringContainsString('Operation "browser request"', $error->getMessage());
-        self::assertLessThan(5.0, $elapsed, 'aggregate budget counts from request start');
     }
 
     /**
-     * [finding console-api-002] The loop-repro for the ghost-retry law: an
-     * always-429 server answers with a 3 s hint inside a 0.5 s budget. The
+     * [finding console-api-002] The socket-free repro for the ghost-retry law:
+     * an always-429 rail answers with a 1 s hint inside a 0.5 s budget. The
      * caller settles immediately (typed 429 — the hint cannot fit the
      * remaining budget, so no retry timer is armed at all), and driving the
-     * loop well past that settle must never produce a second request.
+     * fake clock to exhaustion past that settle must never produce a second
+     * request.
      */
     public function testCallerSettledAtDeadlineEmitsNoGhostRetry(): void
     {
         $hits = 0;
-        // The hint (1 s) lands OUTSIDE the 0.5 s budget but INSIDE the drive
-        // window below: before this fix the caller was rejected at 0.5 s and
-        // the queued retry still fired at 1 s.
-        $port = $this->serveRateLimited(1, $hits);
+        $first = new Deferred();
+        $browser = new ScriptedBrowser(
+            static function (array $request) use (&$hits, $first): PromiseInterface {
+                $hits++;
+                if ($hits === 1) {
+                    return $first->promise();
+                }
 
-        $transport = new BrowserTransport(null, 15.0, null, 0.5);
-        [$value, $error, $elapsed] = $this->awaitSettledThenDrive(
-            $transport->send('GET', "http://127.0.0.1:{$port}/limited", [], ''),
-            1.5
+                // A ghost retry would land here: a second request the test
+                // counts, not a timer it waits on.
+                return resolve(new Response(429, ['Retry-After' => '1'], '{"error":"slow down"}'));
+            }
+        );
+        $loop = new FakeClockLoop();
+
+        $transport = new BrowserTransport($browser, 15.0, null, 0.5, $loop);
+        $state = $this->watch(
+            $transport->send('GET', 'https://rail.example/limited', [], '')
         );
 
-        self::assertNull($value, 'a rate limit inside the budget is never success');
-        self::assertInstanceOf(RetryAfterError::class, $error, 'the typed 429 survives the deadline race');
-        self::assertSame(429, $error->statusCode);
-        self::assertLessThan(5.0, $elapsed, 'the caller is answered at once, not at the hint horizon');
+        self::assertSame([0.5], $loop->oneShotDelays, 'only the aggregate deadline is armed until the 429 lands');
+
+        $first->resolve(new Response(429, ['Retry-After' => '1'], '{"error":"slow down"}'));
+
+        self::assertTrue($state['settled'], 'a rate limit inside the budget is never success');
+        self::assertNull($state['value']);
+        self::assertInstanceOf(RetryAfterError::class, $state['error'], 'the typed 429 survives the deadline race');
+        self::assertSame(429, $state['error']->statusCode);
+        self::assertSame(1, $hits, 'the initial 429 landed');
+        self::assertSame(
+            [0.5],
+            $loop->oneShotDelays,
+            'the un-fittable hint armed no retry timer beside the deadline'
+        );
+        self::assertSame(
+            0,
+            $loop->pendingOneShotCount(),
+            'the settled chain released its deadline timer — nothing is left armed'
+        );
+
+        // The ghost probe: drive the fake clock to exhaustion. A queued retry
+        // would find its timer here and issue a second request.
+        self::assertSame(
+            0,
+            $loop->fireAllPendingOneShots(),
+            'nothing survives the settle for a ghost retry to hide behind'
+        );
         self::assertSame(1, $hits, 'a hint that cannot fit the budget arms no retry, ever');
     }
 
@@ -125,46 +199,52 @@ final class BrowserTransportDeadlineTest extends TestCase
     public function testCancelDuringRetryWaitNeverFiresTheQueuedRetry(): void
     {
         $hits = 0;
-        $port = $this->serveRateLimited(1, $hits);
+        $first = new Deferred();
+        $browser = new ScriptedBrowser(
+            static function (array $request) use (&$hits, $first): PromiseInterface {
+                $hits++;
+                if ($hits === 1) {
+                    return $first->promise();
+                }
 
-        $transport = new BrowserTransport(null, 15.0, null, 10.0);
-        $promise = $transport->send('GET', "http://127.0.0.1:{$port}/limited", [], '');
-
-        $state = ['settled' => false];
-        $promise->then(
-            static function () use (&$state): void {
-                $state['settled'] = true;
-                Loop::stop();
-            },
-            static function () use (&$state): void {
-                $state['settled'] = true;
-                Loop::stop();
+                // The queued retry, if it ever fires, lands here.
+                return resolve(new Response(200, [], '{"ok":true}'));
             }
         );
+        $loop = new FakeClockLoop();
 
-        // Let the 429 land and the 1 s retry wait arm, then cancel as a
-        // tearing-down caller would.
-        $marker = Loop::addTimer(0.3, static function (): void {
-            Loop::stop();
-        });
-        Loop::run();
-        Loop::cancelTimer($marker);
+        $transport = new BrowserTransport($browser, 15.0, null, 10.0, $loop);
+        $promise = $transport->send('GET', 'https://rail.example/limited', [], '');
+        $state = $this->watch($promise);
+
+        $first->resolve(new Response(429, ['Retry-After' => '1'], '{"error":"slow down"}'));
 
         self::assertFalse($state['settled'], 'the 1 s hint fits the 10 s budget: the wait is still pending');
         self::assertSame(1, $hits, 'the initial 429 landed');
+        self::assertSame(
+            [10.0, 1.0],
+            $loop->oneShotDelays,
+            'the honoured hint arms its retry wait behind the aggregate deadline'
+        );
 
         $promise->cancel();
 
+        self::assertTrue($state['settled'], 'the cancelling caller is answered at once');
+        self::assertInstanceOf(
+            OperationCancelledException::class,
+            $state['error'],
+            'the caller learns the truth: the send was cancelled, not timed out'
+        );
+        self::assertSame([10.0], $loop->cancelledDelays, 'the cancel released the deadline timer');
+
         // Drive past the hint horizon: the abandoned wait settles the chain
         // without ever issuing the queued request.
-        $guard = Loop::addTimer(1.5, static function (): void {
-            Loop::stop();
-        });
-        Loop::run();
-        Loop::cancelTimer($guard);
-
+        self::assertSame(
+            1,
+            $loop->fireAllPendingOneShots(),
+            'the abandoned retry wait is the only timer left on the fake clock'
+        );
         self::assertSame(1, $hits, 'a cancelled send never fires its queued retry');
-        self::assertTrue($state['settled'], 'the abandoned wait settles the cancelled chain, leaving no timer behind');
     }
 
     /**
@@ -180,13 +260,14 @@ final class BrowserTransportDeadlineTest extends TestCase
     public function testDeadlineArmsOnTheInjectedLoopNotTheGlobalOne(): void
     {
         $loop = new RecordingEventLoop();
+        $browser = new ScriptedBrowser(static fn (): PromiseInterface => (new Deferred())->promise());
 
         // Headers timeout of 15 s, aggregate deadline of 0.5 s, scheduler seam set.
-        $transport = new BrowserTransport(null, 15.0, null, 0.5, $loop);
+        $transport = new BrowserTransport($browser, 15.0, null, 0.5, $loop);
 
-        // A rail that can never answer without the global loop running: this
-        // request may only settle through the injected scheduler.
-        $promise = $transport->send('GET', 'http://127.0.0.1:1/stall', [], '');
+        // A rail that can never answer without the injected scheduler: this
+        // request may only settle through the loop the test drives.
+        $promise = $transport->send('GET', 'https://rail.example/stall', [], '');
 
         self::assertSame(
             [0.5],
@@ -225,145 +306,73 @@ final class BrowserTransportDeadlineTest extends TestCase
         );
         self::assertStringContainsString('exceeded its 0.5-second deadline', $error->getMessage());
         self::assertStringContainsString('Operation "browser request"', $error->getMessage());
-    }
-
-    /** Serve 200 with a declared Content-Length whose body stream never emits. */
-    private function serveStalledBody(): int
-    {
-        $server = new HttpServer(function (): Response {
-            $stalled = new ThroughStream();
-            return new Response(200, ['Content-Length' => '1024'], $stalled);
-        });
-
-        return $this->mount($server);
+        self::assertSame(1, $browser->requestCount(), 'the stalled request reached the rail exactly once');
     }
 
     /**
-     * Always-429 server carrying a `Retry-After: $hintSeconds` delay-seconds
-     * hint; counts every request into $hits so a ghost retry is observable.
+     * [findings console-api-040/041/042, step S-api-036 acceptance] The
+     * run-level guard: these timing proofs settle via the injected fake clock
+     * and scripted rail — never a port bind, a global-loop drive, a
+     * wall-clock band or a busy-wait, and above all never a SKIP that hides
+     * the law when an ephemeral bind fails. Any residual skip or socket
+     * surface in the timing test files fails here, loudly, instead of
+     * vanishing from the summary line.
+     *
+     * Tokens are assembled from fragments so this method's own source never
+     * carries the surface it bans.
      */
-    private function serveRateLimited(int $hintSeconds, int &$hits): int
+    public function testTransportTimingHarnessCarriesNoSocketOrSkipSurface(): void
     {
-        $server = new HttpServer(static function () use ($hintSeconds, &$hits): Response {
-            $hits++;
+        $banned = [
+            'Sock' . 'etServer',
+            'Http' . 'Server',
+            'markTest' . 'Skipped',
+            'Loop::' . 'run',
+            'Loop::' . 'addTimer',
+            'Loop::' . 'stop',
+            'micro' . 'time',
+            'hr' . 'time',
+            'driveUntil' . 'Armed',
+            'WALL_' . 'CLOCK',
+        ];
 
-            return new Response(429, ['Retry-After' => (string) $hintSeconds], '{"error":"slow down"}');
-        });
+        foreach (
+            [
+                __DIR__ . '/BrowserTransportDeadlineTest.php',
+                __DIR__ . '/RetryAfterTest.php',
+            ] as $file
+        ) {
+            $source = (string) file_get_contents($file);
 
-        return $this->mount($server);
-    }
-
-    /** Serve /a -> 302 /b, then /b stalls its body. */
-    private function serveHopThenStall(): int
-    {
-        $server = new HttpServer(function (\Psr\Http\Message\ServerRequestInterface $request): Response {
-            if ($request->getUri()->getPath() === '/a') {
-                return new Response(302, ['Location' => '/b']);
+            foreach ($banned as $token) {
+                self::assertStringNotContainsString(
+                    $token,
+                    $source,
+                    basename($file) . ' must stay bind-free, loop-free and skip-free [S-api-036]'
+                );
             }
-            $stalled = new ThroughStream();
-            return new Response(200, ['Content-Length' => '1024'], $stalled);
-        });
-
-        return $this->mount($server);
-    }
-
-    private function mount(\React\Http\HttpServer $server): int
-    {
-        $socket = new \React\Socket\SocketServer('127.0.0.1:0');
-        $this->sockets[] = $socket;
-        $server->listen($socket);
-
-        $port = (int) (explode(':', (string) $socket->getAddress())[2] ?? '0');
-        if ($port <= 0) {
-            self::markTestSkipped('could not bind an ephemeral loopback port');
         }
-
-        return $port;
     }
 
     /**
-     * Drive the loop until the promise settles (or a generous harness timer
-     * trips). Returns [value, error, elapsedSeconds].
+     * Attach settle capture to a promise without touching any loop: on the
+     * scripted rail a promise only settles when a timer fires or a held
+     * Deferred resolves, so the state object is the whole story.
      *
-     * @return array{0: mixed, 1: ?\Throwable, 2: float}
+     * @param PromiseInterface<mixed> $promise
      */
-    private function awaitSettled(PromiseInterface $promise): array
+    private function watch(PromiseInterface $promise): \ArrayObject
     {
-        $value = null;
-        $error = null;
-        $done = false;
-        $start = microtime(true);
-
+        $state = new \ArrayObject(['settled' => false, 'value' => null, 'error' => null]);
         $promise->then(
-            static function ($result) use (&$value, &$done): void {
-                $value = $result;
-                $done = true;
-                Loop::stop();
+            static function ($value) use ($state): void {
+                $state->exchangeArray(['settled' => true, 'value' => $value, 'error' => null]);
             },
-            static function (\Throwable $reason) use (&$error, &$done): void {
-                $error = $reason;
-                $done = true;
-                Loop::stop();
+            static function (?\Throwable $reason) use ($state): void {
+                $state->exchangeArray(['settled' => true, 'value' => null, 'error' => $reason]);
             }
         );
 
-        $guard = Loop::addTimer(10.0, static function () use (&$done): void {
-            $done = true;
-            Loop::stop();
-        });
-        Loop::run();
-        Loop::cancelTimer($guard);
-
-        self::assertTrue($done, 'deadline never settled the request and the harness guard tripped');
-
-        return [$value, $error, microtime(true) - $start];
-    }
-
-    /**
-     * Like awaitSettled(), but after the promise settles the loop keeps
-     * running for another $extraSeconds. That is the ghost-retry probe: a
-     * retry armed after the caller was already answered fires inside this
-     * window, and the request counter the test holds proves whether it did.
-     *
-     * @return array{0: mixed, 1: ?\Throwable, 2: float}
-     */
-    private function awaitSettledThenDrive(PromiseInterface $promise, float $extraSeconds): array
-    {
-        $value = null;
-        $error = null;
-        $done = false;
-        $start = microtime(true);
-
-        $promise->then(
-            static function ($result) use (&$value, &$done): void {
-                $value = $result;
-                $done = true;
-                Loop::stop();
-            },
-            static function (\Throwable $reason) use (&$error, &$done): void {
-                $error = $reason;
-                $done = true;
-                Loop::stop();
-            }
-        );
-
-        $guard = Loop::addTimer(10.0, static function (): void {
-            Loop::stop();
-        });
-        Loop::run();
-        Loop::cancelTimer($guard);
-
-        self::assertTrue($done, 'deadline never settled the request and the harness guard tripped');
-        $elapsed = microtime(true) - $start;
-
-        // Settle observed; now keep the loop alive so any queued ghost retry
-        // gets its chance to run.
-        $ghost = Loop::addTimer($extraSeconds, static function (): void {
-            Loop::stop();
-        });
-        Loop::run();
-        Loop::cancelTimer($ghost);
-
-        return [$value, $error, $elapsed];
+        return $state;
     }
 }

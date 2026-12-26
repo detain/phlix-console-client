@@ -87,6 +87,23 @@ final class FakeClockLoop implements LoopInterface
         return count($this->pendingOneShots);
     }
 
+    /**
+     * Fire every pending one-shot in arming order and report how many fired.
+     * This is the socket-free stand-in for "keep driving the loop well past
+     * the settle" [step S-api-036]: a ghost retry would find its timer here,
+     * and the scripted rail's request counter proves whether it fired.
+     */
+    public function fireAllPendingOneShots(): int
+    {
+        $fired = 0;
+        while ($this->pendingOneShots !== []) {
+            $this->fireNextOneShot();
+            $fired++;
+        }
+
+        return $fired;
+    }
+
     public function addReadStream($stream, $listener)
     {
         throw new \LogicException('FakeClockLoop: stream scheduling is outside unit-test scope.');
