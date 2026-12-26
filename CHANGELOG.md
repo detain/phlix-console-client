@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Changed — the test suite can no longer bleed environment state or kill a sibling lane's player (phlix-console-client__playback::S-playback-051 [console-playback-064, console-playback-065, console-playback-066]) — 2026-12-26
+
+Nothing moves on screen. Three hygiene holes in the test suite itself are closed, so a green run means the same thing regardless of which order the tests executed in.
+
+- **Why:** [console-playback-064] `SyncPlayTlsDialRoundTripTest`'s two env-override tests restored `PHLIX_SYNCPLAY_WS_SCHEME` with `putenv(KEY.'=')`, which leaves the variable DEFINED-EMPTY rather than unset; any later env-read path that distinguishes `''` from unset (and `getenv()` does — false vs. empty string) would then behave differently depending on whether these tests had run first — order-dependent cross-test bleed. [console-playback-065] `Framing::decode()`'s non-object arm (`JsonException('Message must be a JSON object')`, the guard that keeps bare scalars like `'"x"'` from becoming frames) had zero test references — grep of `tests/` found no hit on the message. [console-playback-066] the live-playback test's watchdog ran `pkill -9 -f phlix-player`, a pattern matching ANY process whose command line contains that string — sibling lanes' fixtures, other terminals — while the same test's own clip name was already `getmypid()`-suffixed.
+- **What:** both TLS tests now capture the prior `getenv()` value and restore it exactly — `putenv(KEY)` (unset) when it was unset, `putenv(KEY.'='.$prior)` when it was set. The new `tests/Unit/Api/SyncPlay/FramingTest.php` pins the guard with `expectException`/`expectExceptionMessage` arms on `decode('"x"')` and `decode('5')`, plus an object round-trip twin proving the refusal is the non-object arm and not `decode()` rejecting everything. The watchdog pattern is now built from the pid-suffixed clip basename, so it can only ever match this test's own ffmpeg.
+- **Also:** `CHANGELOG.md` sits outside the seat's declared Files list, following this repo's landing practice.
+
 ### Fixed — a cast can no longer be pointed at a local file path or a hostile poster by a bad server (phlix-console-client__playback::S-playback-049 [console-playback-062, console-playback-083]) — 2026-12-26
 
 Two holes in the cast/playback URL gate are closed: the poster image forwarded to a TV now passes the same authority check the stream does (a refused poster simply shows no art — the cast is unaffected), and a media path with no scheme is honoured only when it sits inside the local media roots the client actually uses, so a server value like `/etc/passwd` lands on the ordinary "no playable source" refusal instead of reaching ffmpeg or a renderer device.

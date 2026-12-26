@@ -1288,7 +1288,13 @@ final class PlayerScreenTest extends TestCase
         }
 
         $clip = sys_get_temp_dir() . '/phlix-player-' . getmypid() . '.mp4';
-        $wd = proc_open(['sh', '-c', 'sleep 20; pkill -9 -f phlix-player'], [['pipe', 'r'], ['pipe', 'w'], ['pipe', 'w']], $wdPipes);
+        // The watchdog pattern is the pid-suffixed clip basename, not the bare
+        // 'phlix-player' stem: a broad -f pattern matches ANY process whose
+        // command line contains that string — sibling lanes, other terminals —
+        // while this fixture's own clip name is already getmypid()-scoped
+        // (console-playback-066).
+        $clipBasename = basename($clip);
+        $wd = proc_open(['sh', '-c', 'sleep 20; pkill -9 -f ' . $clipBasename], [['pipe', 'r'], ['pipe', 'w'], ['pipe', 'w']], $wdPipes);
 
         try {
             $gen = proc_open(

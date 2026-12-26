@@ -472,6 +472,7 @@ final class SyncPlayTlsDialRoundTripTest extends TestCase
 
     public function testEnvironmentEscapeHatchOverridesConstructorParam(): void
     {
+        $priorScheme = getenv(SyncPlayService::ENV_WS_SCHEME);
         putenv(SyncPlayService::ENV_WS_SCHEME . '=ws');
         try {
             $harness = $this->schemeHarness('https://srv', 'wss');
@@ -483,7 +484,15 @@ final class SyncPlayTlsDialRoundTripTest extends TestCase
                 'documented doctrine: the env var takes precedence over the stored/param value',
             );
         } finally {
-            putenv(SyncPlayService::ENV_WS_SCHEME . '=');
+            // Unset, not set-empty: getenv() reads an unset var as false and a
+            // set-empty var as '', and an env-read path may distinguish the
+            // two — restoring '' would leave the var defined and bleed into
+            // later tests order-dependently (console-playback-064).
+            if ($priorScheme === false) {
+                putenv(SyncPlayService::ENV_WS_SCHEME);
+            } else {
+                putenv(SyncPlayService::ENV_WS_SCHEME . '=' . $priorScheme);
+            }
         }
     }
 
@@ -499,6 +508,7 @@ final class SyncPlayTlsDialRoundTripTest extends TestCase
 
     public function testMalformedEnvironmentFailsLoudAtConstruction(): void
     {
+        $priorScheme = getenv(SyncPlayService::ENV_WS_SCHEME);
         putenv(SyncPlayService::ENV_WS_SCHEME . '=tls');
         try {
             $this->expectException(\InvalidArgumentException::class);
@@ -508,7 +518,11 @@ final class SyncPlayTlsDialRoundTripTest extends TestCase
 
             self::fail('a malformed env scheme must reject at construction');
         } finally {
-            putenv(SyncPlayService::ENV_WS_SCHEME . '=');
+            if ($priorScheme === false) {
+                putenv(SyncPlayService::ENV_WS_SCHEME);
+            } else {
+                putenv(SyncPlayService::ENV_WS_SCHEME . '=' . $priorScheme);
+            }
         }
     }
 
