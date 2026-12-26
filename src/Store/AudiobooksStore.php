@@ -177,7 +177,10 @@ final class AudiobooksStore
                     }
                 }
             }
-            ksort($audiobooks);
+            // No re-sort: RangeWindow::offsets() hands out ascending offsets
+            // and all() keys its result by that input order rather than by
+            // settle order, so the window is appended strictly ascending
+            // [S-api-030 / console-api-034].
 
             return new AudiobookRange($audiobooks);
         });

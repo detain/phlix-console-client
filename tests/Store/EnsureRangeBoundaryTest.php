@@ -12,6 +12,7 @@ namespace Phlix\Console\Tests\Store;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\MediaItem;
 use Phlix\Console\Api\MediaQuery;
+use Phlix\Console\Api\Transport;
 use Phlix\Console\Store\AudiobookRange;
 use Phlix\Console\Store\AudiobooksStore;
 use Phlix\Console\Store\ArtistAlbumsStore;
@@ -25,6 +26,7 @@ use Phlix\Console\Store\MusicStore;
 use Phlix\Console\Store\PhotoRange;
 use Phlix\Console\Store\PhotosStore;
 use Phlix\Console\Tests\Api\FakeTransport;
+use Phlix\Console\Tests\Support\DeferredTransport;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use React\EventLoop\Loop;
@@ -132,6 +134,45 @@ final class EnsureRangeBoundaryTest extends TestCase
     }
 
     /**
+     * Order-invariant pin [S-api-030 / console-api-034]: the merged window is
+     * appended strictly ascending because RangeWindow::offsets() hands out
+     * ascending offsets and all() keys its result by that INPUT order rather
+     * than by settle order — so the ksort the stores used to run was a no-op.
+     * This drives a three-page window with a transport whose pages settle in
+     * REVERSE request order (the worst case for settle-order leakage) and
+     * asserts the resolved map's keys are still ascending. If a future edit
+     * ever made the merge arrival-order dependent, this pin goes red first.
+     */
+    #[DataProvider('storeProvider')]
+    public function testReverseSettleOrderStillYieldsAnOrderedWindow(string $kind): void
+    {
+        $limit = self::LIMIT;
+        $end = $limit * 2;
+        $transport = new DeferredTransport();
+        $fetch = $this->fetcher($kind, $transport);
+
+        $promise = $fetch(3, $end);
+        self::assertSame(3, $transport->requestCount(), "{$kind}: three covering pages requested");
+        self::assertStringContainsString('offset=0', $transport->requests[0]['url'], $kind);
+        self::assertStringContainsString("offset={$end}", $transport->requests[2]['url'], $kind);
+
+        // Settle the LAST page first and the FIRST page last: the merge must
+        // not depend on arrival order now that no re-sort follows it.
+        $transport->respondJson(2, $this->pageEnvelope($kind, $end, $limit));
+        $transport->respondJson(1, $this->pageEnvelope($kind, $limit, $limit));
+        $transport->respondJson(0, $this->pageEnvelope($kind, 0, $limit));
+
+        $items = $this->await($promise);
+
+        self::assertSame(
+            range(3, $end),
+            array_keys($items),
+            "{$kind}: reverse settle order still yields an ascending window",
+        );
+        self::assertSame((string) $end, $items[$end], "{$kind}: boundary item present");
+    }
+
+    /**
      * Build a page envelope for the store kind whose item identities equal
      * their ABSOLUTE index (as a string), so a range can be asserted
      * positionally.
@@ -193,7 +234,7 @@ final class EnsureRangeBoundaryTest extends TestCase
      *
      * @return callable(int, int): PromiseInterface<array<int, string>>
      */
-    private function fetcher(string $kind, FakeTransport $transport): callable
+    private function fetcher(string $kind, Transport $transport): callable
     {
         $api = new ApiClient('https://srv', $transport);
         $clock = static fn (): float => 1000.0;
