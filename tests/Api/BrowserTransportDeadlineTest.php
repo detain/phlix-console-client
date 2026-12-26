@@ -12,17 +12,23 @@ use React\EventLoop\Loop;
 use React\Http\HttpServer;
 use React\Http\Message\Response;
 use React\Promise\PromiseInterface;
-use React\Promise\Timer\TimeoutException;
 use React\Socket\SocketServer;
 use React\Stream\ThroughStream;
+use SugarCraft\Async\TimeoutException;
 
 /**
  * S-api-04 / finding api-024: react/http's withTimeout arms a per-message
  * HEADERS timer only — a response whose body stalls forever never ends, and
- * the redirect chain could multiply the per-hop budget. The transport now
- * wraps the whole followRedirects chain in a React\Promise\Timer\timeout:
- * one aggregate deadline across every hop, retry and delay; when it fires
- * the timeout cancels the pending request, tearing the stalled socket down.
+ * the redirect chain could multiply the per-hop budget. The transport wraps the
+ * whole followRedirects chain in ONE aggregate deadline across every hop, retry
+ * and delay; when it fires the deadline cancels the pending request, tearing
+ * the stalled socket down.
+ *
+ * [finding console-api-046] That deadline is sugar-async's work-side combinator
+ * ({@see \SugarCraft\Async\Timeouts::withDeadline()}) rather than the raw
+ * React\Promise\Timer\timeout call, so the rejection is the labelled
+ * {@see TimeoutException}: these tests pin the reason a caller receives — the
+ * class, the operation label carried as data, and the message that names it.
  */
 final class BrowserTransportDeadlineTest extends TestCase
 {
@@ -50,7 +56,13 @@ final class BrowserTransportDeadlineTest extends TestCase
 
         self::assertNull($value, 'a stalled body must never resolve the request');
         self::assertInstanceOf(TimeoutException::class, $error);
-        self::assertStringContainsString('Timed out after 0.5', $error->getMessage());
+        self::assertSame(
+            BrowserTransport::DEADLINE_LABEL,
+            $error->label(),
+            'the rejection names the wrapped operation as data, not prose'
+        );
+        self::assertStringContainsString('exceeded its 0.5-second deadline', $error->getMessage());
+        self::assertStringContainsString('Operation "browser request"', $error->getMessage());
         self::assertGreaterThanOrEqual(0.2, $elapsed, 'harness fired too early to count');
         self::assertLessThan(5.0, $elapsed, 'the stalled socket must be torn down, not awaited');
     }
@@ -66,7 +78,13 @@ final class BrowserTransportDeadlineTest extends TestCase
 
         self::assertNull($value, 'the second hop must not resolve past the deadline');
         self::assertInstanceOf(TimeoutException::class, $error);
-        self::assertStringContainsString('Timed out after 0.5', $error->getMessage());
+        self::assertSame(
+            BrowserTransport::DEADLINE_LABEL,
+            $error->label(),
+            'the rejection names the wrapped operation as data, not prose'
+        );
+        self::assertStringContainsString('exceeded its 0.5-second deadline', $error->getMessage());
+        self::assertStringContainsString('Operation "browser request"', $error->getMessage());
         self::assertLessThan(5.0, $elapsed, 'aggregate budget counts from request start');
     }
 
@@ -200,7 +218,13 @@ final class BrowserTransportDeadlineTest extends TestCase
         self::assertTrue($settled, 'firing the injected loop settles the send');
         self::assertNull($value, 'a deadline trip is never a response');
         self::assertInstanceOf(TimeoutException::class, $error);
-        self::assertStringContainsString('Timed out after 0.5', $error->getMessage());
+        self::assertSame(
+            BrowserTransport::DEADLINE_LABEL,
+            $error->label(),
+            'the rejection names the wrapped operation as data, not prose'
+        );
+        self::assertStringContainsString('exceeded its 0.5-second deadline', $error->getMessage());
+        self::assertStringContainsString('Operation "browser request"', $error->getMessage());
     }
 
     /** Serve 200 with a declared Content-Length whose body stream never emits. */

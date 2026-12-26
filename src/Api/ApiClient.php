@@ -50,6 +50,7 @@ use React\Promise\Deferred;
 use React\Promise\PromiseInterface;
 use React\Promise\Timer\TimeoutException;
 use SugarCraft\Async\AsyncCache;
+use SugarCraft\Async\TimeoutException as AsyncTimeoutException;
 use SugarCraft\Core\Util\Sanitize;
 
 use function React\Promise\reject;
@@ -1921,7 +1922,11 @@ final class ApiClient
 
         return \React\Promise\Timer\timeout($ladder, $this->deadlineSeconds)
             ->otherwise(static function (\Throwable $error): never {
-                if ($error instanceof TimeoutException) {
+                // [finding console-api-046] Two timeout classes land here: this
+                // wrapper's own (react's) and the transport's sugar-async
+                // deadline rejection, which now carries its operation label as
+                // data. Both are a time bound, so both take the same typed arm.
+                if ($error instanceof TimeoutException || $error instanceof AsyncTimeoutException) {
                     // Typed timeout, not a raw timer error: the screens' error
                     // arms classify through the ApiError family, and the
                     // NetworkError docblock already owns the timeout case —

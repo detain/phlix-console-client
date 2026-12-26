@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Fixed — a request that runs out its deadline now says which operation timed out (phlix-console-client__api::S-api-039 [console-api-046]) — 2026-12-26
+
+Nothing new breaks when the server is slow: a stalled request still ends on the same aggregate deadline and the same network sentence on screen. What changed is that the timeout the client rejects with is now self-identifying — it carries the name of the operation it bounded as data, so a caller holding several wrapped waits can tell the browser request's deadline from any other without reading a stack trace.
+
+- **Why:** [finding console-api-046] `BrowserTransport::send()` bounded the whole redirect/retry chain with the raw `\React\Promise\Timer\timeout()` call. That combinator rejects with a message-only `TimeoutException`: the identity of the wrapped work was recoverable only from prose or archaeology through the trace, and the repo already depends on sugar-async, whose `Timeouts::withDeadline()` is the same work-side contract (cancel the inner on expiry) plus a structured `label()`.
+- **What:** the seam now calls `\SugarCraft\Async\Timeouts::withDeadline($guarded, $this->deadlineSeconds, $this->loop, null, self::DEADLINE_LABEL)`. The loop argument is still threaded (the S-api-016 law), `null` keeps the abort hook unused, and the new public constant `BrowserTransport::DEADLINE_LABEL = 'browser request'` is the label — quoted by the tests rather than restated. Because the rejection class changed, `ApiClient::send()`'s mapper now recognises both timeout classes so a transport deadline trip keeps minting the curated `NetworkError` instead of leaking as an unexpected error. The class docblock records the labelled rejection beside the deadline law.
+- **Also:** `tests/Api/BrowserTransportDeadlineTest.php`'s three rejection-reason pins now assert the sugar-async class, `$error->label()` against the constant, and the labelled message (`Operation "browser request" exceeded its 0.5-second deadline`) — red at the parent, where the rejection was react's unlabelled class. `CHANGELOG.md` sits outside the seat's declared Files list, following this repo's landing practice.
+
 ### Fixed — the client now refuses to negotiate legacy TLS 1.0/1.1 (phlix-console-client__api::S-api-024 [console-api-028]) — 2026-12-26
 
 Every HTTPS request the console makes now insists on TLS 1.2 or newer: a server that will only speak TLS 1.0 or 1.1 fails at the handshake instead of the client silently downgrading to a deprecated protocol.

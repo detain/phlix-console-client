@@ -16,6 +16,7 @@ use React\EventLoop\LoopInterface;
 use React\Http\Browser;
 use React\Promise\PromiseInterface;
 use React\Socket\Connector;
+use SugarCraft\Async\Timeouts;
 
 /**
  * Default {@see Transport} backed by ReactPHP's HTTP Browser.
@@ -115,6 +116,15 @@ final class BrowserTransport implements Transport
 
     /** Redirect hops followed before giving up. */
     private const MAX_REDIRECTS = 10;
+
+    /**
+     * Operation label the aggregate deadline carries [finding console-api-046]:
+     * a TUI catching one TimeoutException among several wrapped calls needs the
+     * identity as data ({@see \SugarCraft\Async\TimeoutException::label()}),
+     * not archaeology through the stack trace. Public because the tests quote
+     * the string rather than restate it; it is not a knob any caller may raise.
+     */
+    public const DEADLINE_LABEL = 'browser request';
 
     /**
      * Hard cap on ONE buffered response body, in bytes [finding
@@ -287,8 +297,21 @@ final class BrowserTransport implements Transport
         // out fell back to React's global loop, so a caller running its own
         // loop (the constructor seam exists for exactly that) never saw the
         // aggregate deadline fire. Null keeps production on the shared loop.
+        // [finding console-api-046] sugar-async's deadline combinator replaces
+        // the raw React\Promise\Timer\timeout call: withDeadline() is the
+        // work-side bound (it cancels the inner chain on expiry, exactly as
+        // react's timeout did) AND it carries the operation label as data on
+        // the rejection, so a caller holding several wrapped waits can branch
+        // on TimeoutException::label() instead of parsing prose or walking a
+        // stack trace.
         /** @var PromiseInterface<\Psr\Http\Message\ResponseInterface> $timed */
-        $timed = \React\Promise\Timer\timeout($guarded, $this->deadlineSeconds, $this->loop);
+        $timed = Timeouts::withDeadline(
+            $guarded,
+            $this->deadlineSeconds,
+            $this->loop,
+            null,
+            self::DEADLINE_LABEL,
+        );
 
         return $timed->otherwise(static function (\Throwable $error): never {
             // [finding console-api-001] react/http rejects an over-cap body
@@ -298,8 +321,9 @@ final class BrowserTransport implements Transport
             // error arms already classify (statusCode 0, the size diagnostic
             // riding `previous` to the log), so no caller ever has to know
             // react/http's exception taxonomy. Everything else passes through
-            // untouched — the deadline's TimeoutException and the socket
-            // failures the ApiClient's own mapper wraps stay as they were.
+            // untouched — the deadline's labelled sugar-async TimeoutException
+            // [finding console-api-046] and the socket failures the ApiClient's
+            // own mapper wraps stay as they were.
             if ($error instanceof \OverflowException) {
                 throw new NetworkError(ExceptionSentences::network(), 0, null, $error);
             }
