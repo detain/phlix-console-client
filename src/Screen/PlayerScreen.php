@@ -457,6 +457,15 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
      * @param \Closure(string $url, int $cols, int $rows): Player $playerFactory
      *        Builds the inner sugar-video player (injected so tests use a
      *        fake-decoder-backed player instead of spawning real ffmpeg).
+     * @param bool $graphicsCapable Whether the terminal renders pixel graphics
+     *        (sixel/kitty/iTerm2) rather than inline cell text. This is the
+     *        app's single terminal-capability answer — the poster mosaic's
+     *        render mode, the same verdict the video path already opens in
+     *        [review console-playback-040, S-playback-033]. A cell-text
+     *        terminal (the half-block default) has no consumer for trickplay
+     *        sprite tiles, so the lazy scrub fetch never dispatches there;
+     *        the fail-closed default keeps every other construction site
+     *        silent until it states its terminal.
      */
     public function __construct(
         private readonly MediaItem $item,
@@ -467,6 +476,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         private int $cols = 80,
         private int $rows = 24,
         private readonly ?TrickplayCache $trickplayCache = null,
+        private readonly bool $graphicsCapable = false,
     ) {
         $this->syncPlayService = $syncPlayService;
         $this->pendingSyncPlayEvents = new \ArrayObject();
@@ -1076,8 +1086,10 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
 
     /**
      * Fetch trickplay sprite-preview URLs for this item, firing only once —
-     * lazily on the first scrub (not on player init). A failure is silently
-     * absorbed so the player functions without scrub previews.
+     * lazily on the first scrub (not on player init) and only when the
+     * terminal is graphics-capable (the {@see self::$graphicsCapable} gate in
+     * seekBy()). A failure is silently absorbed so the player functions
+     * without scrub previews.
      */
     private function fetchTrickplay(): \Closure
     {
@@ -2402,7 +2414,10 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
 
     /**
      * Seek the inner player by $delta seconds (time domain), re-arming the tick if it had ended.
-     * On the first scrub, also fires the trickplay fetch (lazy — not on player init).
+     * On the first scrub, also fires the trickplay fetch (lazy — not on player
+     * init) but only on a graphics-capable terminal: a cell-text terminal has
+     * no consumer for the sprite tiles, so the fetch must not spend a request
+     * there [review console-playback-040, S-playback-033].
      *
      * @return array{self, ?\Closure}
      */
@@ -2424,9 +2439,12 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         $next = clone $this;
         $next->inner = $seeked;
 
-        // Lazy trickplay fetch on first scrub — not on every render or on init.
+        // Lazy trickplay fetch on first scrub — not on every render or on
+        // init, and only behind the terminal graphics capability: a cell-text
+        // terminal has no consumer for the sprite tiles, so it must spend zero
+        // requests on them [review console-playback-040, S-playback-033].
         $cmds = [];
-        if (!$this->trickplayFetchAttempted) {
+        if ($this->graphicsCapable && !$this->trickplayFetchAttempted) {
             $next->trickplayFetchAttempted = true;
             $cmds[] = $this->fetchTrickplay();
         }

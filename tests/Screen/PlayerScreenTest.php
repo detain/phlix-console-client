@@ -4905,7 +4905,17 @@ final class PlayerScreenTest extends TestCase
         $decoder = new FakeDecoder($this->frames());
         $factory = static fn (string $u, int $c, int $r): Player => Player::fromDecoder($decoder, fps: 24.0, totalFrames: 2400, cellsW: $c, cellsH: $r, videoPath: '/fake', paused: true);
         $api = new ApiClient('https://srv', $transport);
-        $screen = new PlayerScreen($this->item(), 'https://srv', $api, $factory, new SyncPlayService($api), cols: 80, rows: 24, trickplayCache: $cache);
+        $screen = new PlayerScreen(
+            $this->item(),
+            'https://srv',
+            $api,
+            $factory,
+            new SyncPlayService($api),
+            cols: 80,
+            rows: 24,
+            trickplayCache: $cache,
+            graphicsCapable: true,
+        );
 
         $ready = $this->ready($screen);
         self::assertNull($ready->trickplay(), 'nothing is fetched before the first scrub');
@@ -4935,7 +4945,17 @@ final class PlayerScreenTest extends TestCase
         $decoder = new FakeDecoder($this->frames());
         $factory = static fn (string $u, int $c, int $r): Player => Player::fromDecoder($decoder, fps: 24.0, totalFrames: 2400, cellsW: $c, cellsH: $r, videoPath: '/fake', paused: true);
         $api = new ApiClient('https://srv', $transport);
-        $screen = new PlayerScreen($this->item(), 'https://srv', $api, $factory, new SyncPlayService($api), cols: 80, rows: 24, trickplayCache: $cache);
+        $screen = new PlayerScreen(
+            $this->item(),
+            'https://srv',
+            $api,
+            $factory,
+            new SyncPlayService($api),
+            cols: 80,
+            rows: 24,
+            trickplayCache: $cache,
+            graphicsCapable: true,
+        );
 
         $ready = $this->ready($screen);
         [$scrubbed, $cmd] = $ready->update(new KeyMsg(KeyType::Left));

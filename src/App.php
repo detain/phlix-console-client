@@ -3912,6 +3912,13 @@ final class App implements Model
             cols: $this->cols,
             rows: $this->rows,
             trickplayCache: $trickplayCache,
+            // Trickplay tiles are only worth fetching where a consumer exists:
+            // the app's single terminal-capability answer is the poster
+            // mosaic's render mode (the same verdict the line above opens the
+            // video in), and pixel graphics — not inline cell text — is what
+            // can compose the sprite strip [review console-playback-040,
+            // S-playback-033].
+            graphicsCapable: !$this->posters->isInline(),
         );
 
         return [$this->push(Route::Player, $screen), $screen->init()];

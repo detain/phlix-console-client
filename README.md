@@ -23,7 +23,8 @@ What it does once connected:
   **Chromecast / Roku / AirPlay / DLNA**, and item **downloads**.
 - **Play in the terminal** — an in-terminal video player that **direct-plays**
   HEVC/AV1 the browser can't, with **trickplay** sprite thumbnails previewing
-  while you scrub; posters and video render as **sixel / kitty / iTerm2 /
+  while you scrub on a graphics-capable terminal (sixel / kitty / iTerm2);
+  posters and video render as **sixel / kitty / iTerm2 /
   half-block ANSI** via the [SugarCraft](https://sugarcraft.github.io/) stack.
 - **Stay in control** — a **command palette** wired to every top-level screen in the
   client (the full screen-by-screen list lives in the manual's
@@ -422,7 +423,8 @@ screen through every `--mode`; the stills below compare them side by side.
 > the item's signed stream straight through ffmpeg — decoding HEVC/MKV/AV1 the
 > browser can't and bypassing the server transcode — with a **scrubber** (chapter
 > ticks + intro/outro skip + **trickplay** sprite thumbnails previewing while
-> you drag, where the server publishes them for the item), **resume** from
+> you drag, where the server publishes them for the item and the terminal
+> renders pixel graphics), **resume** from
 > where you left off, **progress reporting**, **up-next** auto-advance
 > between episodes, on-demand **subtitles**,
 > and a **transcode fallback** when a file can't be direct-played.

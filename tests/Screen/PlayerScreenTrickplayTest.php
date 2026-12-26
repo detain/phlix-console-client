@@ -186,6 +186,44 @@ final class PlayerScreenTrickplayTest extends TestCase
         self::assertNull($next->trickplay(), 'the new player\'s scrubber is untouched');
     }
 
+    /**
+     * The capability gate [review console-playback-040, S-playback-033]: on a
+     * terminal that renders inline cell text there is no consumer for sprite
+     * tiles, so scrubbing must spend ZERO requests — no fetch is dispatched,
+     * the cache transport is never dialed, and neither settled carrier can
+     * ever surface.
+     */
+    public function testANonCapableTerminalSpendsNoTrickplayRequestAcrossScrubs(): void
+    {
+        $transport = (new FakeTransport())->json(200, ['sprite_url' => '/sp.png', 'timeline_url' => '/tl.json']);
+        $screen = $this->readyScreen($transport, 'm1', graphicsCapable: false);
+
+        $cur = $screen;
+        for ($i = 0; $i < 3; $i++) {
+            [$cur, $cmd] = $cur->update(new KeyMsg($i % 2 === 0 ? KeyType::Right : KeyType::Left));
+            self::assertNull($cmd, 'a scrub on a cell-text terminal dispatches no trickplay fetch');
+        }
+
+        self::assertSame(0, $transport->requestCount(), 'the trickplay endpoint is never dialed');
+        self::assertNull($cur->trickplay(), 'no pair, so no strip');
+    }
+
+    /**
+     * The gate is the terminal answer, not a blanket suppression: the same
+     * scrub on a graphics-capable terminal dispatches the fetch and spends
+     * exactly one request (the law the rest of this file pins).
+     */
+    public function testTheCapableTerminalStillDispatchesTheFetchTheGateIsNotACoverFor(): void
+    {
+        $transport = (new FakeTransport())->json(200, ['sprite_url' => '/sp.png', 'timeline_url' => '/tl.json']);
+        $screen = $this->readyScreen($transport, 'm1', graphicsCapable: true);
+
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Right));
+        self::assertInstanceOf(\Closure::class, $cmd, 'the capable terminal keeps the lazy fetch');
+        $this->runBatch($cmd);
+        self::assertSame(1, $transport->requestCount(), 'the one request is the sprite pair');
+    }
+
     // ---- helpers --------------------------------------------------------
 
     /**
@@ -214,9 +252,17 @@ final class PlayerScreenTrickplayTest extends TestCase
         self::fail('the scrub fetch settled on neither trickplay arm');
     }
 
-    /** A constructed player screen already fed PlayerReadyMsg (the state a scrub needs). */
-    private function readyScreen(?FakeTransport $transport = null, string $id = 'm1'): PlayerScreen
-    {
+    /**
+     * A constructed player screen already fed PlayerReadyMsg (the state a scrub
+     * needs). Graphics-capable by default: these pins hold the fetch law as it
+     * runs on a terminal that CAN compose sprite tiles; the non-capable gate
+     * side is pinned separately [S-playback-033].
+     */
+    private function readyScreen(
+        ?FakeTransport $transport = null,
+        string $id = 'm1',
+        bool $graphicsCapable = true,
+    ): PlayerScreen {
         $transport ??= new FakeTransport();
         $api = new ApiClient('https://srv', $transport);
 
@@ -248,6 +294,7 @@ final class PlayerScreenTrickplayTest extends TestCase
             cols: 80,
             rows: 24,
             trickplayCache: new TrickplayCache($api),
+            graphicsCapable: $graphicsCapable,
         );
 
         [$ready] = $screen->update(new PlayerReadyMsg($player));
