@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Api;
 
+use Phlix\Console\I18n\ExceptionSentences;
 use Psr\Http\Message\ResponseInterface;
 use React\EventLoop\LoopInterface;
 use React\Http\Browser;
@@ -44,6 +45,22 @@ use React\Socket\Connector;
  * the aggregate deadline, so a hint longer than the budget surfaces as the
  * deadline rejecting, never as an unbounded wait and never as success.
  *
+ * Every response body is bounded [finding console-api-001]: the Browser this
+ * class hands out — built here OR injected through the test seam — is
+ * configured with `withResponseBuffer(self::MAX_RESPONSE_BYTES)`, so an
+ * over-cap declared `Content-Length` is refused AT THE HEADERS, before a single
+ * body byte is materialised, and an over-cap streamed body is refused the
+ * instant its buffer crosses the line. Both arms reject send()'s promise with a
+ * typed {@see NetworkError} carrying the curated network sentence (react/http's
+ * raw `\OverflowException` rides the `previous` chain to the log and never
+ * reaches a caller), and neither is ever retried — re-dialling would re-fetch
+ * the same oversized payload. The cap is a constant, not a knob: an unbounded
+ * rail is not a configuration this transport can be talked into. ApiClient
+ * documents the smaller bound it enforces on top of this one for the `text/vtt`
+ * subtitle rail, and the unbounded media download path deliberately lives
+ * outside this class ({@see \Phlix\Console\Download\DownloadService}, which
+ * streams to disk instead of buffering).
+ *
  * The retry timer is armed on the injected loop (constructor seam, default
  * null → the shared React loop), which lets tests observe the honoured hint
  * on a FakeClockLoop without waiting on the wall clock.
@@ -76,6 +93,19 @@ final class BrowserTransport implements Transport
 
     /** Redirect hops followed before giving up. */
     private const MAX_REDIRECTS = 10;
+
+    /**
+     * Hard cap on ONE buffered response body, in bytes [finding
+     * console-api-001]: 10 MiB, the JSON-rail ceiling named by the finding.
+     * Every JSON envelope the client decodes is orders of magnitude smaller —
+     * the largest paged window is capped by {@see RangeWindow::MAX_RANGE_PAGES}
+     * dials of a bounded page — so the ceiling exists to stop a misbehaving or
+     * hostile trusted-tier server (and a captive-portal page) from OOM-killing
+     * the TUI inside one `(string) $response->getBody()` cast, with no typed
+     * error path to catch. Public because the tests and the docs quote the
+     * number rather than restate it; it is not a knob any caller may raise.
+     */
+    public const MAX_RESPONSE_BYTES = 10 * 1024 * 1024;
 
     /**
      * Environment variable naming a CA bundle (PEM file) that the TLS pin
@@ -134,7 +164,13 @@ final class BrowserTransport implements Transport
         $this->browser = ($browser ?? new Browser(new Connector(['tls' => self::tlsContext($caFile)])))
             ->withRejectErrorResponse(false)
             ->withFollowRedirects(false)
-            ->withTimeout($timeoutSeconds);
+            ->withTimeout($timeoutSeconds)
+            // [finding console-api-001] Applied to an INJECTED Browser too: the
+            // cap is the transport's law, not a caller's option, so the test
+            // seam cannot build an unbounded rail. react/http checks the
+            // declared size at the headers and the running buffer per chunk, so
+            // this one call bounds both the Content-Length and streamed arms.
+            ->withResponseBuffer(self::MAX_RESPONSE_BYTES);
         $this->deadlineSeconds = $totalDeadlineSeconds !== null && $totalDeadlineSeconds > 0.0
             ? $totalDeadlineSeconds
             : $timeoutSeconds;
@@ -189,7 +225,22 @@ final class BrowserTransport implements Transport
         return \React\Promise\Timer\timeout(
             $this->followRedirects($method, $url, $headers, $body, self::originOf($url), 0),
             $this->deadlineSeconds,
-        );
+        )->otherwise(static function (\Throwable $error): never {
+            // [finding console-api-001] react/http rejects an over-cap body
+            // with a raw \OverflowException. A body the client refuses to
+            // materialise is a transport failure, not an HTTP answer: it is
+            // minted here as the curated NetworkError family the screens'
+            // error arms already classify (statusCode 0, the size diagnostic
+            // riding `previous` to the log), so no caller ever has to know
+            // react/http's exception taxonomy. Everything else passes through
+            // untouched — the deadline's TimeoutException and the socket
+            // failures the ApiClient's own mapper wraps stay as they were.
+            if ($error instanceof \OverflowException) {
+                throw new NetworkError(ExceptionSentences::network(), 0, null, $error);
+            }
+
+            throw $error;
+        });
     }
 
     /**
@@ -443,6 +494,13 @@ final class BrowserTransport implements Transport
                 return $response;
             },
             function (\Throwable $reason) use ($method, $url, $headers, $body, $attempt): PromiseInterface {
+                // [finding console-api-001] An over-cap body is a verdict on
+                // the payload, not a transient socket failure: a retry would
+                // re-download the same oversized answer to hit the same wall,
+                // so it short-circuits here and send() types it.
+                if ($reason instanceof \OverflowException) {
+                    return \React\Promise\reject($reason);
+                }
                 if ($attempt >= self::MAX_RETRIES) {
                     return \React\Promise\reject($reason);
                 }

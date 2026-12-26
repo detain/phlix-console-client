@@ -70,6 +70,18 @@ use function React\Promise\resolve;
  * recovery path for every rejection this up-front check cannot predict (an
  * unknown expiry, a server-side revocation, a clock the client disagrees with).
  *
+ * Response bodies reach this class already bounded [finding console-api-001]:
+ * {@see BrowserTransport} refuses anything over
+ * {@see BrowserTransport::MAX_RESPONSE_BYTES} (10 MiB, the JSON-rail ceiling)
+ * and fails the promise with a typed {@see NetworkError}, so every
+ * `(string) $response->getBody()` cast below — `decode()` and the `text/vtt`
+ * rail — casts a body proven to fit, and a hostile or misbehaving trusted-tier
+ * server can no longer OOM the TUI inside a string cast with no error path to
+ * catch. The subtitle rail enforces the smaller ceiling its payloads justify
+ * ({@see self::MAX_VTT_BYTES}) on top of the transport's, before the bytes
+ * reach the caption renderer. Binary media never rides this seam: downloads
+ * stream to disk through {@see \Phlix\Console\Download\DownloadService}.
+ *
  * Scope note: the server's quick-connect pairing family (`/auth/quick-connect*`
  * and `GET /auth/identities`) is deliberately not called here — keyboardless
  * sign-in is a web/TV-surface affordance, and the terminal's join path today is
@@ -84,6 +96,19 @@ final class ApiClient
      * console-api-008].
      */
     private const RATE_LIMITED = 429;
+
+    /**
+     * Hard cap on one WebVTT subtitle body, in bytes [finding console-api-001]:
+     * 2 MiB, the smaller ceiling the finding names for the `text/vtt` rail on
+     * top of {@see BrowserTransport::MAX_RESPONSE_BYTES} (10 MiB) that already
+     * bounds everything the transport hands out. A real cue sheet is tens of
+     * kilobytes; the headroom exists for a two-hour film with per-word cues,
+     * and past it a caption body is as unusable as an oversized JSON envelope —
+     * {@see self::vttExchange()} fails closed with a typed {@see NetworkError}
+     * rather than feeding megabytes of junk to the caption renderer. Public
+     * because the tests and the docs quote the number instead of restating it.
+     */
+    public const MAX_VTT_BYTES = 2 * 1024 * 1024;
 
     /**
      * The string-valued keys of the per-user settings map — phlix-server's
@@ -1035,6 +1060,26 @@ final class ApiClient
                 $status = $response->getStatusCode();
                 if ($status >= 200 && $status < 300) {
                     $body = (string) $response->getBody();
+                    // [finding console-api-001] The subtitle rail's own ceiling,
+                    // smaller than the transport's 10 MiB JSON bound that
+                    // already held this body in check. Measured on the cast
+                    // bytes, not the declared Content-Length, so a lying header
+                    // cannot smuggle a bigger file past it. An oversized
+                    // caption body is as unusable as an over-cap envelope: it
+                    // fails closed with the same typed NetworkError family the
+                    // transport's over-cap arm mints — the size diagnostic
+                    // rides `previous` to the log, never into the UI.
+                    if (strlen($body) > self::MAX_VTT_BYTES) {
+                        throw new NetworkError(
+                            ExceptionSentences::network(),
+                            0,
+                            null,
+                            new \OverflowException(
+                                'WebVTT response body of ' . strlen($body) . ' bytes exceeds maximum of '
+                                    . self::MAX_VTT_BYTES . ' bytes',
+                            ),
+                        );
+                    }
                     // [S-api-027 / review console-api-031] Magic sniff: a 2xx
                     // body must actually open with the WebVTT token (an
                     // optional UTF-8 BOM may precede it, per the spec). A

@@ -1493,6 +1493,45 @@ final class ApiClientTest extends TestCase
         self::assertSame($vtt, $body, 'the body passes through unchanged, BOM included');
     }
 
+    /**
+     * [finding console-api-001] The subtitle rail's documented ceiling: a 2xx
+     * body past {@see ApiClient::MAX_VTT_BYTES} is refused BEFORE the caption
+     * renderer ever sees it, with the same curated NetworkError family the
+     * transport's over-cap arm mints (statusCode 0, the size diagnostic on
+     * `previous`). Measured on the body bytes, so a lying Content-Length
+     * cannot smuggle a bigger file past it.
+     */
+    public function testSubtitleVttRefusesOverCapBodyWithTypedNetworkError(): void
+    {
+        $vtt = "WEBVTT\n" . str_repeat('x', ApiClient::MAX_VTT_BYTES + 1);
+        $t = (new FakeTransport())->raw(200, $vtt);
+        $client = new ApiClient(self::BASE, $t);
+        $client->setToken(new TokenBundle('t', 'r'));
+
+        $error = $this->awaitError($client->subtitleVtt('m1', 0));
+
+        self::assertInstanceOf(NetworkError::class, $error);
+        self::assertSame(0, $error->statusCode);
+        self::assertSame(Lang::t('errors.network'), $error->getMessage());
+        self::assertInstanceOf(\OverflowException::class, $error->getPrevious());
+        self::assertStringContainsString('exceeds maximum', $error->getPrevious()->getMessage());
+    }
+
+    /** The cap is a bound, not a target: a body at exactly MAX_VTT_BYTES passes. */
+    public function testSubtitleVttAcceptsBodyAtExactlyTheCap(): void
+    {
+        $head = "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n";
+        $vtt = $head . str_repeat('x', ApiClient::MAX_VTT_BYTES - strlen($head));
+        self::assertSame(ApiClient::MAX_VTT_BYTES, strlen($vtt), 'fixture sits exactly on the cap');
+        $t = (new FakeTransport())->raw(200, $vtt);
+        $client = new ApiClient(self::BASE, $t);
+        $client->setToken(new TokenBundle('t', 'r'));
+
+        $body = $this->await($client->subtitleVtt('m1', 0));
+
+        self::assertSame($vtt, $body);
+    }
+
     public function testSubtitleVttThrowsOnNon2xx(): void
     {
         $t = (new FakeTransport())->raw(404, 'nope');
