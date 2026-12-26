@@ -111,7 +111,13 @@ use function React\Promise\Timer\sleep;
  * the item's signed `stream_url` by feeding it straight to ffmpeg: ffmpeg
  * decodes HEVC/MKV/AV1 natively, so the console plays containers the browser
  * cannot and bypasses the server's HLS transcode entirely. The signed URL needs
- * no auth header (it carries its own `?exp=&sig=`), so it is fed verbatim.
+ * no auth header (it carries its own `?exp=&sig=`), so it is fed verbatim —
+ * and "verbatim" is a recorded tradeoff, not an oversight: the vendor channel
+ * hands that bearer-bearing URL to the media children as argv, so a local
+ * `` `ps` `` can see it for the play duration. The note, why no stdin/file
+ * channel exists on this vendor, and what bounds the exposure live at the
+ * construction site, {@see self::productionFactory()} [S-playback-060,
+ * console-playback-085].
  *
  * The inner player is built off the synchronous path (its probe + decoder spawn
  * happen inside the init Cmd, after "Preparing…" renders) and delivered via
@@ -527,6 +533,37 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
 
     /**
      * The real factory: probe the stream and open an ffmpeg-backed player.
+     *
+     * Construction site of the signed-URL argv tradeoff [console-playback-085,
+     * S-playback-060] — the path chosen here is PINNED by
+     * tests/Docs/SignedUrlArgvDocsTest.php, which re-reads both the prose below
+     * and the vendor source it describes, so a change on either side reddens
+     * the suite.
+     *
+     * The `$url` handed to {@see Player::open()} is the item's signed
+     * `stream_url` — a bearer credential (`?exp=&sig=`) that any local
+     * `` `ps` `` observer can read from the ffmpeg/ffplay/mpv child's argv for
+     * the play duration. The stdin-option/file channel that would hide it is
+     * FORBIDDEN by the vendor channel, not merely unwired here:
+     * {@see \SugarCraft\Video\Decode\FfmpegDecoder::buildCommand()} places the
+     * source verbatim after `-i` and ends the argv with a bare `-`, which in
+     * ffmpeg is the OUTPUT pipe (the decoded frames ride stdout) — there is no
+     * input-from-stdin seam to feed a URL through, and
+     * {@see \SugarCraft\Video\Decode\FfmpegDecoder::open()} rejects the exotic
+     * input protocols (`pipe:`, `fd:`) that could smuggle one. A temp-file
+     * input is no cure either: the file would carry the same bearer URL in a
+     * world-readable path while adding a cleanup surface. Redacting argv in
+     * place is impossible without a shell wrapper, which the vendor's
+     * no-shell `proc_open()` array form exists to forbid. (The vendor's
+     * SECRET_QUERY_KEY_PATTERN posture — {@see \SugarCraft\Video\AudioPlayer::redactCredentials()}
+     * — scrubs signed query values from LOGS and error text, a different
+     * channel than the live process listing.)
+     *
+     * Accepted exposure, stated: a same-uid local observer, only while the
+     * child is alive, sees a URL the server already minted short-lived and
+     * revocable; the alternative is forking the vendor's decoder boundary. If
+     * sugar-video ever grows a non-argv input channel, the pinning test fails
+     * and this note must be replaced by that channel.
      *
      * @param string|null $mode sugar-image protocol the app is rendering with
      *                          ('sixel'/'halfblock'/'quarterblock'/…). The player
