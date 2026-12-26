@@ -45,6 +45,7 @@ use SugarCraft\Core\ImageOverlay;
 use Phlix\Console\Api\Dto\AuthUser;
 use Phlix\Console\Api\Dto\Library;
 use Phlix\Console\Api\Dto\MediaPage;
+use Phlix\Console\Msg\BrowsePosterFlushMsg;
 use Phlix\Console\Msg\ChildPosterLoadedMsg;
 use Phlix\Console\Msg\ChildrenLoadedMsg;
 use Phlix\Console\Msg\DetailLoadedMsg;
@@ -662,7 +663,9 @@ final class PosterCardCallSiteTest extends TestCase
         self::seedImageLayer($loader, 21, $expectedBytes);
 
         $screen = $this->loadedBrowseScreen($loader);
-        [$next] = $screen->update(new PosterLoadedMsg('lib-a', 'c1', '▀▀▀', 21, 'd21'));
+        // [S-screens-016] The arrival buffers; the flush tick applies it.
+        [$screen] = $screen->update(new PosterLoadedMsg('lib-a', 'c1', '▀▀▀', 21, 'd21'));
+        [$next] = $screen->update(new BrowsePosterFlushMsg());
 
         $card = $next->rail('lib-a')?->cards[0] ?? null;
         self::assertNotNull($card);
@@ -675,7 +678,9 @@ final class PosterCardCallSiteTest extends TestCase
         $loader = new PosterLoader(Mosaic::sixel());
 
         $screen = $this->loadedBrowseScreen($loader);
-        [$next] = $screen->update(new PosterLoadedMsg('lib-a', 'c1', '▀▀▀', 91, 'd91'));
+        // [S-screens-016] The arrival buffers; the flush tick applies it.
+        [$screen] = $screen->update(new PosterLoadedMsg('lib-a', 'c1', '▀▀▀', 91, 'd91'));
+        [$next] = $screen->update(new BrowsePosterFlushMsg());
 
         $card = $next->rail('lib-a')?->cards[0] ?? null;
         self::assertNotNull($card);

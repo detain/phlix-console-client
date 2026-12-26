@@ -22,6 +22,7 @@ use Phlix\Console\Media\PosterLoader;
 use Phlix\Console\Msg\BrowseFavoritesLoadedMsg;
 use Phlix\Console\Msg\BrowseMostWatchedFailedMsg;
 use Phlix\Console\Msg\BrowseMostWatchedLoadedMsg;
+use Phlix\Console\Msg\BrowsePosterFlushMsg;
 use Phlix\Console\Msg\ContinueWatchingLoadedMsg;
 use Phlix\Console\Msg\FavoritesFailedMsg;
 use Phlix\Console\Msg\NextUpFailedMsg;
@@ -56,6 +57,7 @@ use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Core\SubscriptionCapable;
 use SugarCraft\Focus\FocusRing;
+use SugarCraft\Gallery\PosterGrid;
 use SugarCraft\Gallery\Rail;
 use SugarCraft\Style\Layout;
 
@@ -76,6 +78,7 @@ use SugarCraft\Style\Layout;
 final class BrowseScreen implements Breadcrumbed, Themed
 {
     use PosterAccept;
+    use PosterFetchPolicy;
     use SubscriptionCapable;
     use ThemedScreen;
     use LoadState;
@@ -94,6 +97,13 @@ final class BrowseScreen implements Breadcrumbed, Themed
     private const FILTER_WATCHED = 1;
     private const FILTER_UNWATCHED = 2;
     private const FILTER_FAVORITES = 3;
+
+    /**
+     * The poster coalescing window [phlix-console-client__screens::S-screens-016]:
+     * one frame at the runtime's default 60 fps render cap. Arrivals inside it
+     * apply in a single pass on the flush tick, so a burst costs one rebuild.
+     */
+    private const POSTER_FLUSH_SECONDS = 1.0 / 60.0;
 
     private const SIDEBAR_HINT = '↑↓  library      ↵  open      H  history      P  playlists      Tab  rails      q  quit';
 
@@ -126,6 +136,35 @@ final class BrowseScreen implements Breadcrumbed, Themed
     private array $crumbs = [];
     /** The digest keep-set for rail art, keyed 'railId:cardId' [phlix-console-screens-012]. */
     private GridSweep $digests;
+    /**
+     * Poster arrivals buffered for one batched apply [phlix-console-client__screens::S-screens-016,
+     * review console-screens-018]: the arrival arm queues instead of rebuilding
+     * the rail per message, and the first flush tick to fire applies the whole
+     * burst in a single pass.
+     *
+     * @var list<PosterLoadedMsg>
+     */
+    private array $posterQueue = [];
+    /** Flushes that actually applied at least one buffered arrival — the paint-counter pin [S-screens-016]. */
+    private int $posterFlushes = 0;
+    /**
+     * Rails whose cards landed OUTSIDE the visible window, so their poster fill
+     * is deferred until first shown [phlix-console-client__screens::S-screens-016,
+     * review console-screens-017]. Keyed by rail id; drained by
+     * {@see self::withDrainedDeferred()}.
+     *
+     * @var array<string, true>
+     */
+    private array $railsDeferred = [];
+    /**
+     * The last window each rail actually fetched, so a cursor move that stays
+     * inside it queues nothing [phlix-console-client__screens::S-screens-016]:
+     * the grids dedup through {@see GridSweep::needsFetch()}; rails ride the
+     * same law keyed per rail. Cleared when a rail's cards are replaced.
+     *
+     * @var array<string, array{0:int, 1:int}>
+     */
+    private array $railWindows = [];
 
     public function __construct(
         private readonly AuthUser $user,
@@ -154,7 +193,10 @@ final class BrowseScreen implements Breadcrumbed, Themed
     public function update(Msg $msg): array
     {
         if ($msg instanceof WindowSizeMsg) {
-            return [$this->reanchoredRails($this->resizedTo($msg->cols, $msg->rows)), null];
+            // [S-screens-016] The resize can slide the rail window over a
+            // deferred rail, so the re-anchor answers with a Cmd: the drain of
+            // whatever the new window just revealed.
+            return $this->reanchoredRails($this->resizedTo($msg->cols, $msg->rows));
         }
         if ($msg instanceof KeyMsg) {
             return $this->handleKey($msg);
@@ -169,7 +211,15 @@ final class BrowseScreen implements Breadcrumbed, Themed
             return $this->onLibraryMedia($msg->libraryId, $msg->page);
         }
         if ($msg instanceof PosterLoadedMsg) {
-            return [$this->onPoster($msg->railId, $msg->cardId, $msg->marker, $msg->imageId, $msg->digest), null];
+            // [phlix-console-client__screens::S-screens-016, review
+            // console-screens-018] The arrival is BUFFERED, not applied: the
+            // old arm rebuilt (clone + rail-withCard) the whole screen for
+            // every single poster, so a rail landing of ~20 cards paid ~20
+            // full state passes. The buffer rides one flush tick per burst.
+            return $this->queuePoster($msg);
+        }
+        if ($msg instanceof BrowsePosterFlushMsg) {
+            return $this->flushPosters();
         }
         if ($msg instanceof LibrariesFailedMsg) {
             return [$this->withError($msg->reason), null];
@@ -353,34 +403,201 @@ final class BrowseScreen implements Breadcrumbed, Themed
         ));
     }
 
-    /** Batch the poster loads for a freshly-populated rail. */
+    /** Batch the poster loads for the VISIBLE window (+ overscan) of a freshly populated rail. */
     private function loadPostersFor(string $railId, Rail $rail): ?\Closure
     {
-        $cmds = [];
-        foreach ($rail->cards as $card) {
-            if ($card->posterUrl === null || $card->posterUrl === '' || $card->hasPoster()) {
-                continue;
-            }
-            // Resolve relative URLs against the server base URL; absolute/empty pass through.
-            $url = $this->resolveUrl($card->posterUrl);
-            if ($url === '') {
-                continue;
-            }
-            // Defensive: validate URL has a valid http/https scheme before attempting load.
-            // parse_url returns false for malformed URLs and null for URLs with no scheme.
-            $scheme = parse_url($url, PHP_URL_SCHEME);
-            if ($scheme === null || $scheme === false || !in_array($scheme, ['http', 'https'], true)) {
-                // Skip malformed URLs or non-http(s) schemes silently - treat them the same as a missing poster.
-                continue;
-            }
-            $cardId = $card->id;
-            $cmds[] = Cmd::promise(fn () => $this->posters->load($url, GridSweep::CARD_WIDTH, GridSweep::POSTER_HEIGHT)->then(
-                static fn (\Phlix\Console\Media\PosterLoadResult $result): Msg => new PosterLoadedMsg($railId, $cardId, $result->marker, $result->imageId, $result->digest),
-                static fn (\Throwable $e): ?Msg => null, // a broken poster keeps its placeholder
-            ));
+        // [phlix-console-client__screens::S-screens-016, review
+        // console-screens-017] The rail's cards are measured through a
+        // transient PosterGrid laid out with the rail's own geometry, so the
+        // fill rides the shared GridSweep::fillBatch seam — the same
+        // window+overscan law every grid screen honors. The old walk queued a
+        // fetch for EVERY card of EVERY rail on landing: the app's largest
+        // single fan-out, painting skeletons the user never sees.
+        $grid = $this->railFillGrid($rail);
+        [$start, $end] = $grid->visibleRange(GridSweep::OVERSCAN);
+        if (($this->railWindows[$railId] ?? null) === [$start, $end]) {
+            return null; // the dedup law: a move inside the fetched window queues nothing
+        }
+        // Written on the receiver — every call site runs this on its successor
+        // clone, exactly as the clone-mutate idiom threads the other fields.
+        $this->railWindows[$railId] = [$start, $end];
+
+        return GridSweep::fillBatch(
+            $grid,
+            $this->isFillablePoster(...),
+            function (int $index) use ($railId, $rail): ?\Closure {
+                $card = $rail->cards[$index] ?? null;
+                if ($card === null) {
+                    return null; // unreachable: the seam only yields loaded indices
+                }
+                $url = $this->fetchablePosterUrl($card);
+                if ($url === null) {
+                    return null; // unreachable: the seam already applied the predicate
+                }
+
+                return $this->posterLoadCmd($railId, $card->id, $url);
+            },
+        );
+    }
+
+    /**
+     * The rail's cards as a one-row {@see PosterGrid} at the rail's render
+     * geometry — the seam {@see loadPostersFor()} measures its window with.
+     * The grid's cursor tracks the RAIL's cursor, so the fetched window is the
+     * window the rail will paint (Rail::render() window-clamps the same pair).
+     */
+    private function railFillGrid(Rail $rail): PosterGrid
+    {
+        $grid = GridSweep::newGrid()
+            ->withViewport(RailStack::railWidth($this->cols), GridSweep::POSTER_HEIGHT + 2)
+            ->withReset(count($rail->cards))
+            ->withItems($rail->cards);
+
+        return $grid->moveTo($rail->cursorIndex());
+    }
+
+    /** The transport half of one card's poster load: promise -> PosterLoadedMsg, skeleton on failure. */
+    private function posterLoadCmd(string $railId, string $cardId, string $url): \Closure
+    {
+        return Cmd::promise(fn () => $this->posters->load($url, GridSweep::CARD_WIDTH, GridSweep::POSTER_HEIGHT)->then(
+            static fn (\Phlix\Console\Media\PosterLoadResult $result): Msg => new PosterLoadedMsg($railId, $cardId, $result->marker, $result->imageId, $result->digest),
+            static fn (\Throwable $e): ?Msg => null, // a broken poster keeps its placeholder
+        ));
+    }
+
+    /**
+     * Buffer one poster arrival and arm its flush [S-screens-016]. Every
+     * arrival re-arms the tick (a lost flush — the tick landing while another
+     * screen is top — is healed by the next arrival rather than stalling the
+     * buffer); the no-op flushes that follow the one that drains the queue
+     * apply nothing and cost nothing. The repaint itself is the runtime's
+     * frame cap; what this removes is the per-arrival model rebuild.
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function queuePoster(PosterLoadedMsg $msg): array
+    {
+        $next = clone $this;
+        $next->posterQueue[] = $msg;
+
+        return [$next, Cmd::tick(self::POSTER_FLUSH_SECONDS, static fn (): Msg => new BrowsePosterFlushMsg())];
+    }
+
+    /**
+     * Apply the whole buffered burst in ONE pass [S-screens-016]: N arrivals
+     * collapse to one state rebuild, and the flush counter — the acceptance's
+     * paint pin — moves by at most 1 per tick however long the burst was.
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function flushPosters(): array
+    {
+        if ($this->posterQueue === []) {
+            return [$this, null];
         }
 
-        return $cmds === [] ? null : Cmd::batch(...$cmds);
+        $next = clone $this;
+        $next->posterQueue = [];
+        $applied = 0;
+        foreach ($this->posterQueue as $msg) {
+            $staged = $next->onPoster($msg->railId, $msg->cardId, $msg->marker, $msg->imageId, $msg->digest);
+            if ($staged !== $next) {
+                $applied++;
+            }
+            $next = $staged;
+        }
+
+        if ($applied > 0) {
+            $next->posterFlushes++;
+        }
+
+        return [$next, null];
+    }
+
+    /**
+     * Landing law [S-screens-016, review console-screens-017]: the rail whose
+     * cards just landed fetches its posters only when it is ON SCREEN — a rail
+     * below the fold is marked deferred and idles until first shown. Because a
+     * prepend or a clamp can slide the rail window under every rail at once,
+     * the drain of the deferred set runs here too.
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function landedRail(string $railId, Rail $rail): array
+    {
+        $next = clone $this;
+        $cmds = [];
+
+        if ($this->isRailShown($railId)) {
+            unset($next->railsDeferred[$railId]);
+            // Fresh cards: the superseded window pins nothing.
+            unset($next->railWindows[$railId]);
+            $cmd = $next->loadPostersFor($railId, $rail);
+            if ($cmd !== null) {
+                $cmds[] = $cmd;
+            }
+        } else {
+            $next->railsDeferred[$railId] = true;
+        }
+
+        return $this->withDrainedDeferred($next, $cmds);
+    }
+
+    /**
+     * Whether the rail sits inside the window {@see view()} paints (the
+     * visible slice, not the wider keep-window). Below the rails-fit collapse
+     * the rails paint nowhere at all, so nothing is "shown" and every fill
+     * stays deferred until a resize brings them back [M-CONSOLE-71].
+     */
+    private function isRailShown(string $railId): bool
+    {
+        if (!RailStack::railsFit($this->cols)) {
+            return false;
+        }
+        $index = array_search($railId, $this->orderedRailIds(), true);
+        if ($index === false) {
+            return false;
+        }
+
+        return $index >= $this->railStack->scroll()
+            && $index < $this->railStack->scroll() + RailStack::visibleRailCount($this->rows);
+    }
+
+    /**
+     * Fill every deferred rail the current window now shows and drop it from
+     * the set; a rail that vanished with its cards goes silently. Joins its
+     * fetches onto $cmds for the caller's batch.
+     *
+     * @param list<\Closure> $cmds
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function withDrainedDeferred(self $next, array $cmds): array
+    {
+        foreach (array_keys($next->railsDeferred) as $railId) {
+            $rail = $next->railById($railId);
+            if ($rail === null) {
+                unset($next->railsDeferred[$railId]);
+                continue;
+            }
+            if (!$next->isRailShown($railId)) {
+                continue;
+            }
+            unset($next->railsDeferred[$railId]);
+            unset($next->railWindows[$railId]); // first shown: nothing fetched yet
+            $cmd = $next->loadPostersFor($railId, $rail);
+            if ($cmd !== null) {
+                $cmds[] = $cmd;
+            }
+        }
+
+        // One command needs no wrapper: a lone rail landing keeps the plain
+        // fill batch, and only a multi-rail drain joins.
+        return [$next, match (count($cmds)) {
+            0 => null,
+            1 => $cmds[0],
+            default => Cmd::batch(...$cmds),
+        }];
     }
 
     /** Resolve a (possibly relative) URL against the server base; absolute/empty pass through. */
@@ -413,6 +630,12 @@ final class BrowseScreen implements Breadcrumbed, Themed
         $next->libraryTypes = $types;
         $next->libraryCounts = $counts;
         $next->librariesLoaded = true;
+        // [S-screens-016] A reload replaces every rail: the deferred set and
+        // the fetched-window pins of the superseded cards are stale from the
+        // first rebuilt rail on — the fresh onLibraryMedia landings re-decide
+        // fill-vs-defer per shelf.
+        $next->railsDeferred = [];
+        $next->railWindows = [];
         $next = $next->withSidebar($next->sidebar->withEntries($next->sidebarEntries()));
 
         // Clamp the cursor in case a reload returned fewer rails than before
@@ -469,7 +692,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
             $next = $next->withRailStack($this->railStack->afterPrepend());
         }
 
-        return [$next, $next->loadPostersFor(self::CONTINUE_ID, $rail)];
+        return $next->landedRail(self::CONTINUE_ID, $rail);
     }
 
     /**
@@ -523,7 +746,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
         $rail = new Rail(Lang::t('browse.rail_favorites'), $cards);
         $next = $this->withFavoritesRail($rail)->clampedRails();
 
-        return [$next, $next->loadPostersFor(self::FAVORITES_ID, $rail)];
+        return $next->landedRail(self::FAVORITES_ID, $rail);
     }
 
     /**
@@ -564,9 +787,8 @@ final class BrowseScreen implements Breadcrumbed, Themed
         $cursor = $this->mostWatchedRail?->cursorIndex() ?? 0;
         $scroll = $this->mostWatchedRail?->scrollIndex() ?? 0;
         $rail = new Rail(Lang::t('browse.rail_most_watched'), $cards, $cursor, $scroll);
-        $next = $this->withMostWatchedRail($rail);
 
-        return [$next, $next->loadPostersFor(self::MOST_WATCHED_ID, $rail)];
+        return $this->withMostWatchedRail($rail)->landedRail(self::MOST_WATCHED_ID, $rail);
     }
 
     /**
@@ -586,9 +808,8 @@ final class BrowseScreen implements Breadcrumbed, Themed
             $cards[] = PosterCardFactory::fromMediaItem($item);
         }
         $rail = new Rail(Lang::t('browse.rail_up_next'), $cards);
-        $next = $this->withNextUpRail($rail);
 
-        return [$next, $next->loadPostersFor(self::NEXT_UP_ID, $rail)];
+        return $this->withNextUpRail($rail)->landedRail(self::NEXT_UP_ID, $rail);
     }
 
     /** @return array{self, ?\Closure} */
@@ -607,9 +828,8 @@ final class BrowseScreen implements Breadcrumbed, Themed
         }
 
         $rail = $this->libraryRails[$libraryId]->withCards($cards);
-        $next = $this->replaceRail($libraryId, $rail);
 
-        return [$next, $next->loadPostersFor($libraryId, $rail)];
+        return $this->replaceRail($libraryId, $rail)->landedRail($libraryId, $rail);
     }
 
     private function onPoster(string $railId, string $cardId, string $marker, ?int $imageId, ?string $digest = null): self
@@ -689,6 +909,11 @@ final class BrowseScreen implements Breadcrumbed, Themed
             // fresh load happens to overwrite the same key
             // [phlix-console-screens-026].
             $next->digests = $this->digests->withoutAllDigests();
+            // [S-screens-016] The rails are gone; the deferred fills and the
+            // fetched-window pins that keyed them go with them (the fresh
+            // landings re-decide).
+            $next->railsDeferred = [];
+            $next->railWindows = [];
             // [review console-screens-018] The filter badge and the paging
             // offset are per-fetch state: kept across 'R' they advertise
             // "♥ Favorites" over freshly-fetched UNFILTERED rails (the batch
@@ -796,6 +1021,10 @@ final class BrowseScreen implements Breadcrumbed, Themed
                 $next = $next->withLibraryRails([]);
                 $next = $next->withContinueRail(null);
                 $next = $next->withFavoritesRail(null);
+                // [S-screens-016] Same law as the 'R' teardown: the shelves
+                // these deferred fills and window pins named are cleared.
+                $next->railsDeferred = [];
+                $next->railWindows = [];
 
                 return [$next, $next->fetchFavorites()];
             }
@@ -859,10 +1088,10 @@ final class BrowseScreen implements Breadcrumbed, Themed
     private function handleRailMoveKey(KeyMsg $msg, array $ids, int $count): ?array
     {
         if ($msg->type === KeyType::Up) {
-            return [$this->stepRail(-1, $count), null];
+            return $this->stepRail(-1, $count);
         }
         if ($msg->type === KeyType::Down) {
-            return [$this->stepRail(1, $count), null];
+            return $this->stepRail(1, $count);
         }
         if ($msg->type === KeyType::Left || $msg->type === KeyType::Right) {
             $railId = $ids[$this->railStack->cursor()] ?? null;
@@ -873,7 +1102,14 @@ final class BrowseScreen implements Breadcrumbed, Themed
             $perRow = Rail::perRow(RailStack::railWidth($this->cols), GridSweep::CARD_WIDTH);
             $delta = $msg->type === KeyType::Right ? 1 : -1;
 
-            return [$this->replaceRail($railId, $rail->moveCursor($delta, $perRow)), null];
+            // [S-screens-016] The rail's fetch window tracks its paint window:
+            // walking the card cursor past the fetched edge queues the new
+            // window's skeletons (fillBatch skips cards already loaded), so
+            // horizontal travel never outruns the art.
+            $moved = $rail->moveCursor($delta, $perRow);
+            $next = $this->replaceRail($railId, $moved);
+
+            return [$next, $next->loadPostersFor($railId, $moved)];
         }
         return null;
     }
@@ -893,7 +1129,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
             $count = count($ids);
             $nextUpIndex = array_search(self::NEXT_UP_ID, $ids, true);
             if ($nextUpIndex !== false) {
-                return [$this->stepRail($nextUpIndex - $this->railStack->cursor(), $count), null];
+                return $this->stepRail($nextUpIndex - $this->railStack->cursor(), $count);
             }
 
             return [$this, null];
@@ -985,15 +1221,18 @@ final class BrowseScreen implements Breadcrumbed, Themed
      * Move the rail focus by $delta rails and release image layer entries that
      * are no longer in the visible window. The cursor/scroll arithmetic lives in
      * RailStack::move() [step S-screens-18]; the sweep keeps its poster side
-     * effect here on the screen.
+     * effect here on the screen. [S-screens-016] The move can also walk the
+     * window onto a deferred rail, so it answers with the drain's Cmd.
+     *
+     * @return array{self, ?\Closure}
      */
-    private function stepRail(int $delta, int $count): self
+    private function stepRail(int $delta, int $count): array
     {
         $next = $this->withRailStack(
             $this->railStack->move($delta, $count, RailStack::visibleRailCount($this->rows)),
         );
 
-        return $this->releaseOutsideWindow($next);
+        return $this->withDrainedDeferred($this->releaseOutsideWindow($next), []);
     }
 
     /**
@@ -1089,9 +1328,12 @@ final class BrowseScreen implements Breadcrumbed, Themed
      * selection painted nowhere until the next arrow press. The re-anchor
      * arithmetic lives in RailStack::reanchorTo() (the same slide law move()
      * runs); releasing the poster art the new window no longer keeps is the
-     * screen's side effect, exactly as stepRail() does after a move.
+     * screen's side effect, exactly as stepRail() does after a move. A resize
+     * that reveals a deferred rail pays its fill too [S-screens-016].
+     *
+     * @return array{self, ?\Closure}
      */
-    private function reanchoredRails(self $next): self
+    private function reanchoredRails(self $next): array
     {
         $reanchored = $next->withRailStack(
             $next->railStack->reanchorTo(
@@ -1100,7 +1342,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
             ),
         );
 
-        return $this->releaseOutsideWindow($reanchored);
+        return $this->withDrainedDeferred($this->releaseOutsideWindow($reanchored), []);
     }
 
     /**
@@ -1473,6 +1715,27 @@ final class BrowseScreen implements Breadcrumbed, Themed
     public function mostWatchedGeneration(): int
     {
         return $this->mostWatchedGeneration;
+    }
+
+    /**
+     * @internal Test seam: flushes that applied at least one buffered poster
+     *     arrival [phlix-console-client__screens::S-screens-016]. A burst of N
+     *     arrivals moves it by exactly 1, not by N.
+     */
+    public function posterFlushCount(): int
+    {
+        return $this->posterFlushes;
+    }
+
+    /**
+     * @internal Test seam: rail ids whose poster fill is deferred until the
+     *     rail is first shown [phlix-console-client__screens::S-screens-016].
+     *
+     * @return list<string>
+     */
+    public function deferredRailIds(): array
+    {
+        return array_keys($this->railsDeferred);
     }
 
     public function sidebar(): Sidebar

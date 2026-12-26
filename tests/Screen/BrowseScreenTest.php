@@ -13,6 +13,7 @@ use Phlix\Console\Api\Dto\MediaPage;
 use Phlix\Console\Media\PosterLoader;
 use Phlix\Console\Msg\BrowseMostWatchedFailedMsg;
 use Phlix\Console\Msg\BrowseMostWatchedLoadedMsg;
+use Phlix\Console\Msg\BrowsePosterFlushMsg;
 use Phlix\Console\Msg\ContinueWatchingLoadedMsg;
 use Phlix\Console\Msg\FavoritesFailedMsg;
 use Phlix\Console\Msg\LibrariesFailedMsg;
@@ -524,6 +525,9 @@ final class BrowseScreenTest extends TestCase
 
         $old = $this->await($loader->load("http://127.0.0.1:{$port}/poster.png", 14, 9));
         [$screen] = $screen->update(new PosterLoadedMsg('lib-a', 'm1', $old->marker, $old->imageId, $old->digest));
+        // [S-screens-016] The digest only enters the keep-set when the flush
+        // applies the arrival; flush so the pin tests the digest-clear law.
+        [$screen] = $screen->update(new BrowsePosterFlushMsg());
         self::assertArrayHasKey(
             $old->imageId,
             $loader->imageLayer(),
@@ -756,7 +760,9 @@ final class BrowseScreenTest extends TestCase
         $screen = $this->withLibraryMedia('lib-a', 'Movies', 'm1', 'm2');
         $cardId = $screen->rail('lib-a')?->cards[0]->id ?? '';
 
-        [$next] = $screen->update(new PosterLoadedMsg('lib-a', $cardId, "POSTER-ANSI"));
+        // [S-screens-016] Arrivals buffer; the flush tick applies the burst.
+        [$screen] = $screen->update(new PosterLoadedMsg('lib-a', $cardId, "POSTER-ANSI"));
+        [$next] = $screen->update(new BrowsePosterFlushMsg());
 
         self::assertTrue($next->rail('lib-a')?->cards[0]->hasPoster());
         self::assertFalse($next->rail('lib-a')?->cards[1]->hasPoster());
@@ -766,11 +772,131 @@ final class BrowseScreenTest extends TestCase
     {
         $screen = $this->withLibraryMedia('lib-a', 'Movies', 'm1');
 
-        [$unknownRail] = $screen->update(new PosterLoadedMsg('nope', 'm1', 'X'));
-        [$unknownCard] = $screen->update(new PosterLoadedMsg('lib-a', 'ghost', 'X'));
+        [$screen] = $screen->update(new PosterLoadedMsg('nope', 'm1', 'X'));
+        [$screen] = $screen->update(new PosterLoadedMsg('lib-a', 'ghost', 'X'));
+        // [S-screens-016] Both sit in the buffer until the flush — apply them
+        // so the assertion tests the arrival law, not just the buffering.
+        [$flushed] = $screen->update(new BrowsePosterFlushMsg());
 
-        self::assertFalse($unknownRail->rail('lib-a')?->cards[0]->hasPoster());
-        self::assertFalse($unknownCard->rail('lib-a')?->cards[0]->hasPoster());
+        self::assertFalse($flushed->rail('lib-a')?->cards[0]->hasPoster());
+    }
+
+    // ---- S-screens-016: windowed fetch + deferred rails + coalesced repaint ----
+
+    /**
+     * A freshly landed rail enqueues AT MOST the visible window plus one row of
+     * overscan [review console-screens-017]. At the fixture geometry (cols 120,
+     * rows 40) the rail column is RailStack::railWidth(120)=92 cells wide, so
+     * Rail::perRow(92, 14)=5 cards fit per row and the grid seam measures one
+     * visible row + GridSweep::OVERSCAN=1 → a 10-card window. The old walk
+     * queued a fetch for every one of the rail's 18 cards on landing.
+     */
+    public function testAFreshlyLandedRailFetchesOnlyWindowPlusOverscan(): void
+    {
+        $ids = [];
+        for ($i = 1; $i <= 18; $i++) {
+            $ids[] = "m{$i}";
+        }
+        $screen = $this->screen()->update(new LibrariesLoadedMsg([$this->library('lib-a', 'Movies')]))[0];
+        [, $cmd] = $screen->update(new LibraryMediaLoadedMsg('lib-a', $this->page(...$ids)));
+
+        $queued = $this->scheduledPosterLoads($cmd);
+
+        self::assertSame(10, $queued, 'window (5 cards/row x 1 visible row) + overscan (5) = 10 fetches for an 18-card rail');
+        self::assertLessThan(18, $queued, '…strictly fewer than the whole rail — the fan-out the finding names');
+    }
+
+    /**
+     * Rails below the fold idle until first shown [review console-screens-017]:
+     * a landing outside the painted window queues NOTHING and marks the rail
+     * deferred; walking the rail cursor onto it drains the deferred fill.
+     */
+    public function testRailsBelowTheFoldIdleUntilFirstShown(): void
+    {
+        $screen = $this->screen()->update(new LibrariesLoadedMsg([
+            $this->library('lib-a', 'A'),
+            $this->library('lib-b', 'B'),
+            $this->library('lib-c', 'C'),
+            $this->library('lib-d', 'D'),
+        ]))[0];
+
+        $cmds = [];
+        foreach (['lib-a', 'lib-b', 'lib-c', 'lib-d'] as $libId) {
+            [$screen, $cmd] = $screen->update(new LibraryMediaLoadedMsg($libId, $this->page('m1', 'm2')));
+            $cmds[$libId] = $cmd;
+        }
+
+        // rows=40 paints two rails at once: [lib-a, lib-b] are shown, the rest idle.
+        self::assertNotNull($cmds['lib-a'], 'a shown rail fills at landing');
+        self::assertNotNull($cmds['lib-b'], '…both visible rails do');
+        self::assertNull($cmds['lib-c'], 'a rail below the fold queues nothing');
+        self::assertNull($cmds['lib-d'], '…nor does one deeper still');
+        self::assertSame(['lib-c', 'lib-d'], $screen->deferredRailIds(), 'the idle rails are marked deferred');
+
+        // Down x2 walks the cursor onto lib-c; the window slides to [1,2] and the drain fills it.
+        [$screen, $cmd] = $screen->update(new KeyMsg(KeyType::Down));
+        self::assertNull($cmd, 'the first Down stays inside the window — nothing to drain');
+        [$screen, $cmd] = $screen->update(new KeyMsg(KeyType::Down));
+        self::assertNotNull($cmd, 'the move that reveals lib-c pays its deferred fill');
+        self::assertGreaterThanOrEqual(1, $this->scheduledPosterLoads($cmd));
+        self::assertSame(['lib-d'], $screen->deferredRailIds(), 'lib-c left the deferred set; lib-d still idles');
+    }
+
+    /**
+     * A burst of arrivals applies in ONE flush [review console-screens-018]:
+     * the arrival arm buffers (no per-arrival rail rebuild) and arms the flush
+     * tick; the tick applies the whole burst and moves the paint counter by
+     * exactly 1, not by the arrival count.
+     */
+    public function testABurstOfPosterArrivalsRepaintsOncePerTick(): void
+    {
+        $screen = $this->withLibraryMedia('lib-a', 'Movies', 'm1', 'm2', 'm3');
+        $cardIds = array_map(static fn ($card): string => $card->id, $screen->rail('lib-a')?->cards ?? []);
+        self::assertCount(3, $cardIds);
+
+        $before = $screen->posterFlushCount();
+        foreach ($cardIds as $cardId) {
+            [$screen, $cmd] = $screen->update(new PosterLoadedMsg('lib-a', $cardId, 'POSTER-ANSI'));
+            self::assertNotNull($cmd, 'each arrival arms the flush tick');
+        }
+        self::assertFalse($screen->rail('lib-a')?->cards[0]->hasPoster(), 'but nothing applies before the tick');
+
+        [$screen] = $screen->update(new BrowsePosterFlushMsg());
+
+        self::assertTrue($screen->rail('lib-a')?->cards[0]->hasPoster());
+        self::assertTrue($screen->rail('lib-a')?->cards[2]->hasPoster(), 'the whole burst landed in one pass');
+        self::assertSame($before + 1, $screen->posterFlushCount(), 'three arrivals cost ONE flush, not three');
+
+        // An empty tick is inert: identity, no cmd, counter unmoved.
+        [$same, $cmd] = $screen->update(new BrowsePosterFlushMsg());
+        self::assertSame($screen, $same, 'a flush with an empty buffer returns the receiver');
+        self::assertNull($cmd);
+        self::assertSame($before + 1, $same->posterFlushCount());
+    }
+
+    /**
+     * The rail-window dedup law [S-screens-016], the grid screens'
+     * needsFetch() companion: a card-cursor move that stays inside the last
+     * fetched window queues nothing; crossing its edge queues the new window.
+     */
+    public function testARailCursorMoveInsideTheFetchedWindowQueuesNothing(): void
+    {
+        $ids = [];
+        for ($i = 1; $i <= 18; $i++) {
+            $ids[] = "m{$i}";
+        }
+        $screen = $this->screen()->update(new LibrariesLoadedMsg([$this->library('lib-a', 'Movies')]))[0];
+        [$screen] = $screen->update(new LibraryMediaLoadedMsg('lib-a', $this->page(...$ids)));
+
+        // Window [0,9]: the first four Rights stay inside it.
+        for ($i = 0; $i < 4; $i++) {
+            [$screen, $cmd] = $screen->update(new KeyMsg(KeyType::Right));
+            self::assertNull($cmd, "cursor move " . ($i + 1) . ' stays inside the fetched window');
+        }
+
+        // The fifth lands on index 4 but slides the grid row — the window moves to [0,14].
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Right));
+        self::assertNotNull($cmd, 'walking past the fetched edge queues the new window');
     }
 
     public function testVerticalAndHorizontalNavigation(): void
@@ -1083,7 +1209,9 @@ final class BrowseScreenTest extends TestCase
         [$screen] = $this->screen()->update(new ContinueWatchingLoadedMsg([$entry]));
         $cardId = $screen->rail('continue')?->cards[0]->id ?? '';
 
-        [$next] = $screen->update(new PosterLoadedMsg('continue', $cardId, 'POSTER-ANSI'));
+        // [S-screens-016] Buffer, then flush.
+        [$screen] = $screen->update(new PosterLoadedMsg('continue', $cardId, 'POSTER-ANSI'));
+        [$next] = $screen->update(new BrowsePosterFlushMsg());
 
         self::assertTrue($next->rail('continue')?->cards[0]->hasPoster());
     }
@@ -1815,7 +1943,10 @@ final class BrowseScreenTest extends TestCase
 
     /**
      * Run a Cmd::batch (or single Cmd), resolving async children, and collect
-     * the non-null Msgs they produce.
+     * the non-null Msgs they produce. Batches may NEST [S-screens-016]: the
+     * landing sites join a per-rail fill batch into the drain batch, and the
+     * runtime dispatches nested BatchMsgs recursively (Program's BatchMsg arm),
+     * so the harness unwraps to the same depth.
      *
      * @return list<Msg>
      */
@@ -1826,17 +1957,27 @@ final class BrowseScreenTest extends TestCase
         }
 
         $result = $cmd();
-        $children = $result instanceof BatchMsg ? $result->cmds : [$cmd];
 
-        $msgs = [];
-        foreach ($children as $child) {
-            $msg = $this->runCmd($child);
-            if ($msg !== null) {
-                $msgs[] = $msg;
+        if ($result instanceof BatchMsg) {
+            $msgs = [];
+            foreach ($result->cmds as $child) {
+                self::assertInstanceOf(\Closure::class, $child);
+                $msgs = [...$msgs, ...$this->runBatch($child)];
             }
+
+            return $msgs;
         }
 
-        return $msgs;
+        if ($result instanceof AsyncCmd) {
+            $msg = $this->await($result->promise);
+            if ($msg instanceof \Throwable) {
+                throw $msg;
+            }
+
+            return $msg === null ? [] : [$msg];
+        }
+
+        return $result instanceof Msg ? [$result] : [];
     }
 
     private function runCmd(\Closure $cmd): ?Msg
