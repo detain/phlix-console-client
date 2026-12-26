@@ -190,12 +190,24 @@ final class SyncPlayOverlay
      * more than its share of cells on an emoji-aware terminal: the vendor
      * take runs first and the budget shrinks by the surviving reserved-glyph
      * count until the reservation is paid.
+     *
+     * Unlike {@see self::fitCells()}, the vendor take here INCLUDES a wide
+     * cluster straddling the boundary whole (Width::takeAnsi, unlike
+     * truncateAnsi), so a re-take can return the identical string: a CJK leg
+     * re-taken at its own budget is a fixed point, and with a reserved glyph
+     * also present (extra > 0) the budget never moves either. The loop
+     * therefore breaks on no-progress — the unpaid remainder is the
+     * pre-existing one-cell straddle overhang, never a hang [r1 cure].
      */
     private static function takeCells(string $under, int $cells): string
     {
         $taken = Width::takeAnsi($under, $cells);
         while (DisplayCells::string($taken) > $cells) {
-            $taken = Width::takeAnsi($taken, $cells - DisplayCells::extra($taken));
+            $shorter = Width::takeAnsi($taken, $cells - DisplayCells::extra($taken));
+            if ($shorter === $taken) {
+                break;
+            }
+            $taken = $shorter;
         }
 
         return $taken;

@@ -118,6 +118,46 @@ final class SyncPlayOverlayWideGlyphTest extends TestCase
         }
     }
 
+    public function testACjkStraddleAtAnOddBoxStartDoesNotHangTheSplice(): void
+    {
+        // [r1 cure / critical] Width::takeAnsi INCLUDES a straddling wide
+        // cluster whole, so a CJK leg re-taken at its own budget is a fixed
+        // point: the reservation loop used to spin forever and freeze the
+        // client. Room 'Room' (2) bills inner 11, so boxWidth 15 lands the
+        // box at boxStartX 25 — odd — and the 花 cluster straddles.
+        $base = implode("\n", array_fill(0, 3, str_repeat('花', 30)));
+        $rendered = SyncPlayOverlay::render($base, 'Room', 2, 'Synced', self::COLS, 3);
+
+        foreach (self::lines($rendered) as $i => $line) {
+            // The break accepts the pre-existing one-cell straddle overhang:
+            // the leg comes back at 26 cells, one past its share, and the
+            // composed row is at most cols + 1 — never a hang.
+            self::assertLessThanOrEqual(
+                self::COLS + 1,
+                DisplayCells::string($line),
+                "frame row {$i} blows the straddle allowance: [{$line}]",
+            );
+        }
+    }
+
+    public function testAReservedGlyphAndACjkStraddleTogetherDoNotHangTheSplice(): void
+    {
+        // The mixed fixed point: ⏸ (extra > 0) plus a straddling CJK tail.
+        // The budget moves (cells - extra) yet takeAnsi returns the identical
+        // string, so a break keyed on extra alone would still hang — the
+        // guard must key on no-progress.
+        $base = implode("\n", array_fill(0, 3, "\u{23F8}" . str_repeat('花', 12)));
+        $rendered = SyncPlayOverlay::render($base, 'Room', 2, 'Synced', self::COLS, 3);
+
+        foreach (self::lines($rendered) as $i => $line) {
+            self::assertLessThanOrEqual(
+                self::COLS + 1,
+                DisplayCells::string($line),
+                "frame row {$i} blows the straddle allowance: [{$line}]",
+            );
+        }
+    }
+
     public function testTheAsciiFrameIsByteIdenticalToTheVendorMeasure(): void
     {
         // No reserved glyph anywhere means the conservative bill equals the
