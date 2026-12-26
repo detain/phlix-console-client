@@ -6,9 +6,13 @@ namespace Phlix\Console\Tests\Unit\Api\SyncPlay;
 
 use Phlix\Console\Api\SyncPlay\HubRelayConsumer;
 use Phlix\Console\Api\SyncPlay\PendingPlayMediaCommand;
+use Phlix\Console\Api\SyncPlay\WorkermanEventBridge;
+use Phlix\Console\Tests\Api\FakeClockLoop;
 use Phlix\Console\Tests\Api\RecordingConnection;
 use PHPUnit\Framework\TestCase;
+use ReflectionProperty;
 use Workerman\Connection\AsyncTcpConnection;
+use Workerman\Timer;
 
 /**
  * Tests the hub-relay pending-command consumer (S298 — console half).
@@ -20,6 +24,15 @@ use Workerman\Connection\AsyncTcpConnection;
  */
 final class HubRelayConsumerTest extends TestCase
 {
+    protected function tearDown(): void
+    {
+        // Never leak the process-wide Timer facade onto other suites (the
+        // auth-hint pin installs it; same discipline as
+        // ReconnectBackoffLawTest).
+        (new ReflectionProperty(Timer::class, 'event'))->setValue(null, null);
+        parent::tearDown();
+    }
+
     // ---- parsePendingCommandFrame -----------------------------------------
 
     public function testParsesValidPendingPlayMediaFrame(): void
@@ -554,6 +567,145 @@ final class HubRelayConsumerTest extends TestCase
         ($connection->onError)($connection, 1, null);
         ($connection->onError)($connection, 2, ['x']);
         $this->addToAssertionCount(1);
+    }
+
+    /**
+     * phlix-console-playback-051 (S-playback-043): the vendor callback shape
+     * {@see SyncPlayService}'s own onError arm documents may deliver a
+     * STRING code (a WebSocket close code arrives as text), and this class
+     * runs under strict_types — an `int $code` parameter would TypeError
+     * inside the pump for one late error echo. The handler takes
+     * int|string; it uses nothing today, so the widened signature IS the
+     * contract.
+     */
+    public function testOnErrorAcceptsStringCloseCodeLikeVendor(): void
+    {
+        $connection = new RecordingConnection();
+        $consumer = new HubRelayConsumer(
+            hubBaseUrl: 'http://hub.example.com',
+            serverId: 'srv-123',
+            tokenProvider: static fn (): string => 'relay-token',
+            onPendingCommand: static function (PendingPlayMediaCommand $command): void {
+            },
+            connectionFactory: static fn (string $url): AsyncTcpConnection => $connection,
+        );
+        $consumer->open();
+
+        self::assertIsCallable($connection->onError);
+
+        // The string close code — the shape that TypeErrors an `int $code`
+        // under strict_types — then the int shapes already pinned above.
+        ($connection->onError)($connection, '1005', null);
+        ($connection->onError)($connection, 0, 'x');
+        $this->addToAssertionCount(1);
+    }
+
+    /**
+     * phlix-console-playback-058 (S-playback-043): the freshness horizon was
+     * one-sided, so a far-future `issued_at` passed it and churned the
+     * dedupe window. A stamp beyond now + {@see
+     * HubRelayConsumer::FUTURE_ISSUED_AT_GRACE_SECONDS} is now refused at
+     * ingestion BEFORE the dedupe guard — the idempotence map never sees the
+     * triple — while a slightly future stamp (hub/client clock skew inside
+     * the grace) still dispatches (that skew case stays pinned by
+     * testStaleIssuedAtFrameIsDroppedBeyondTheDocumentedHorizon). Scripted
+     * clock (console-api-045): the offsets are stated numbers, never
+     * wall-clock drift.
+     */
+    public function testFarFutureIssuedAtIsRefusedWithoutDedupeChurn(): void
+    {
+        $received = [];
+        $now = 1_750_000_000;
+        $consumer = new HubRelayConsumer(
+            hubBaseUrl: 'http://hub.example.com',
+            serverId: 'srv-123',
+            tokenProvider: static fn (): string => 'relay-token',
+            onPendingCommand: static function (PendingPlayMediaCommand $command) use (&$received): void {
+                $received[] = $command->mediaId;
+            },
+            clock: static function () use (&$now): int {
+                return $now;
+            },
+        );
+
+        $frame = static fn (int $issuedAt): string => (string) json_encode([
+            'type' => 'pending_command',
+            'command' => 'play_media',
+            'server_id' => 'srv-123',
+            'media_id' => 'media-' . $issuedAt,
+            'title' => 'T',
+            'issued_at' => $issuedAt,
+        ], JSON_THROW_ON_ERROR);
+
+        // Beyond the grace: refused, and refused on every echo — no answer,
+        // and no stamp in the dedupe map either (the churn the finding
+        // convicted).
+        $farFuture = $frame($now + HubRelayConsumer::FUTURE_ISSUED_AT_GRACE_SECONDS + 5);
+        $this->invokeHandleFrame($consumer, $farFuture);
+        $this->invokeHandleFrame($consumer, $farFuture);
+
+        self::assertSame([], $received, 'a far-future issued_at must never dispatch');
+
+        $map = new ReflectionProperty($consumer, 'answeredCommands');
+        self::assertSame(
+            [],
+            $map->getValue($consumer),
+            'a frame refused by the future ceiling must not stamp the dedupe window',
+        );
+
+        // Inside the grace: dispatched — the ceiling governs only the
+        // far-future side, a few seconds of skew is normal.
+        $this->invokeHandleFrame($consumer, $frame($now + HubRelayConsumer::FUTURE_ISSUED_AT_GRACE_SECONDS - 5));
+        self::assertCount(1, $received, 'a stamp inside the grace is clock skew, not a forged future');
+    }
+
+    /**
+     * phlix-console-playback-078 (S-playback-043): a throwing token provider
+     * used to map to a null token in total silence, so the reconnect ladder
+     * ticked invisibly and the terminal `exhausted` status said nothing
+     * about auth. The catch arm now error_logs the class — one line, class
+     * only (never the message, which can carry token material), sanitized
+     * and length-bounded per console-playback-084 — so an exhausted ladder
+     * carries an auth hint in the log. The ladder contract is unchanged:
+     * the failure stays reconnectable, arming one rung on the Timer facade
+     * without dialing.
+     */
+    public function testThrowingTokenProviderIsErrorLoggedWithTheClass(): void
+    {
+        $clock = new FakeClockLoop();
+        Timer::init(new WorkermanEventBridge($clock));
+
+        $consumer = new HubRelayConsumer(
+            hubBaseUrl: 'http://hub.example.com',
+            serverId: 'srv-123',
+            tokenProvider: static function (): ?string {
+                throw new \RuntimeException('mint refused');
+            },
+            onPendingCommand: static function (): void {
+            },
+        );
+
+        $logFile = tempnam(sys_get_temp_dir(), 'phlix-hr-');
+        self::assertIsString($logFile);
+        $previous = ini_get('error_log');
+        ini_set('error_log', $logFile);
+        try {
+            $consumer->open();
+        } finally {
+            ini_set('error_log', $previous === false ? '' : (string) $previous);
+        }
+
+        $written = (string) file_get_contents($logFile);
+        unlink($logFile);
+
+        self::assertStringContainsString('Hub relay token provider error', $written);
+        self::assertStringContainsString('RuntimeException', $written);
+        self::assertStringNotContainsString(
+            'mint refused',
+            $written,
+            'the provider message never reaches the sink — only the class',
+        );
+        self::assertSame(1, $clock->pendingOneShotCount(), 'the failure stays reconnectable: one rung armed');
     }
 
     /**

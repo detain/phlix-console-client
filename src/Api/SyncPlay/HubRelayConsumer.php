@@ -43,7 +43,9 @@ use Workerman\Timer;
  *   command comes out, garbage yields `null` and is dropped. A well-formed
  *   command whose `issued_at` is older than
  *   {@see self::STALE_COMMAND_HORIZON_SECONDS} is dropped at ingestion as a
- *   stale replay, not dispatched.
+ *   stale replay, not dispatched, and one dated further ahead than
+ *   {@see self::FUTURE_ISSUED_AT_GRACE_SECONDS} is refused as an anomalous
+ *   future stamp (clock skew inside the grace still dispatches).
  * - **Lifecycle** — open-whenever: `open()` connects immediately and keeps the
  *   socket up with a capped, self-terminating reconnect ladder until `close()`.
  *   The token is re-read on EVERY (re)connect attempt because relay tokens
@@ -88,6 +90,22 @@ final class HubRelayConsumer
      * dispatched normally.
      */
     public const STALE_COMMAND_HORIZON_SECONDS = 60;
+
+    /**
+     * Future-stamp ceiling for delivered frames (finding
+     * console-playback-058, step S-playback-043).
+     *
+     * The stale horizon above is one-sided: a far-future `issued_at` passed
+     * it and churned the dedupe window for a full horizon. The hub's
+     * dispatcher stamps `issued_at = time()`, so a frame dated more than
+     * this many seconds ahead of the client clock is an anomalous or
+     * forged replay, not current intent, and {@see handleFrame()} refuses it
+     * at ingestion — BEFORE the dedupe guard, so the idempotence map never
+     * sees the triple. The ceiling tolerates the skew side: a slightly
+     * future `issued_at` (hub/client clock drift) is dispatched normally,
+     * exactly as the stale horizon's docblock has always promised.
+     */
+    public const FUTURE_ISSUED_AT_GRACE_SECONDS = 30;
 
     /**
      * Client-side dedupe window for delivered commands (phlix-console-once-049).
@@ -434,8 +452,17 @@ final class HubRelayConsumer
 
         try {
             $token = ($this->tokenProvider)();
-        } catch (\Throwable) {
+        } catch (\Throwable $throwable) {
             // A throwing provider (e.g. a mint failure) is a null token.
+            // The failure must not be silent (console-playback-078, step
+            // S-playback-043): one line, class only — never the message,
+            // which can carry token material — sanitized and length-bounded
+            // so nothing reaching this sink can splice the terminal
+            // (console-playback-084, the shape the reconnect arm keeps).
+            error_log(
+                'Hub relay token provider error: '
+                . substr(Sanitize::untrustedForDisplay($throwable::class), 0, 96)
+            );
             $token = null;
         }
 
@@ -503,7 +530,12 @@ final class HubRelayConsumer
             $this->handleFrame($data);
         };
 
-        $socket->onError = function (AsyncTcpConnection $connection, int $code, mixed $msg): void {
+        // The vendor may hand a STRING close code here — the shape
+        // SyncPlayService's own onError arm documents (console-playback-051,
+        // step S-playback-043). Under strict_types an `int $code` parameter
+        // would TypeError inside the pump for one late echo, so the widened
+        // signature is the contract; nothing is read off the code today.
+        $socket->onError = function (AsyncTcpConnection $connection, int|string $code, mixed $msg): void {
             // `onClose` follows `onError` for a failed socket; the ladder lives there.
         };
 
@@ -626,6 +658,16 @@ final class HubRelayConsumer
         // frame is a replay, not an instruction. Running BEFORE the dedupe
         // window keeps stale replays out of the idempotence map entirely.
         if (($this->clock)() - $command->issuedAt > self::STALE_COMMAND_HORIZON_SECONDS) {
+            return;
+        }
+
+        // Future ceiling (console-playback-058, step S-playback-043, see
+        // {@see FUTURE_ISSUED_AT_GRACE_SECONDS}): the horizon above is
+        // one-sided, so a far-future stamp used to pass it and churn the
+        // dedupe window for a full minute. Refusing it here — before the
+        // dedupe guard — keeps the forged/anomalous triple out of the
+        // idempotence map too. Skew inside the grace still dispatches.
+        if ($command->issuedAt - ($this->clock)() > self::FUTURE_ISSUED_AT_GRACE_SECONDS) {
             return;
         }
 

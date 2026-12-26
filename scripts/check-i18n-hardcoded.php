@@ -568,6 +568,7 @@ $ratchetKeeps = [
         'Hub relay WS callback error: ' => 'log-only prefix (error_log) — never rendered display prose [S-playback-43]',
         'Hub relay pending-command handler error: ' => 'log-only prefix (error_log) — never rendered display prose [S-playback-43]',
         'Hub relay reconnect error: ' => 'log-only prefix (error_log) — never rendered display prose [S-playback-004]',
+        'Hub relay token provider error: ' => 'log-only prefix (error_log) — never rendered display prose [S-playback-043]',
     ],
     'InviteLinksScreen.php' => [
         '↑↓  navigate' => 'help/error constants composed into the header bar by design',
