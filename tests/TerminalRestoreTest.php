@@ -36,9 +36,8 @@ use SugarCraft\Image\Mosaic;
  *
  * 045 asked for the end-to-end proof the suite never had: the app runs under a
  * REAL PTY, gets SIGTERMed, and the terminal demonstrably comes back cooked
- * with the cursor shown. The e2e legs boot the very same Program wiring the
- * real CLI installs (see [self::bootScript()] for why not bin/phlix itself)
- * inside `script -qec '<inner>' /dev/null` (the plan's named harness;
+ * with the cursor shown. The e2e legs boot the real `php bin/phlix run`
+ * itself inside `script -qec '<inner>' /dev/null` (the plan's named harness;
  * util-linux's script allocates its own pty and never touches any multiplexer
  * the operator has open), poll the slave from INSIDE that PTY session until
  * `stty -a` proves raw mode engaged (the poll also makes a boot that never
@@ -67,6 +66,13 @@ use SugarCraft\Image\Mosaic;
  * clean 0. The restore pins (S13COOKED / S13ECHOOK / cursor-show) stay green
  * on both legs: the handler's releaseTerminal() is what puts the terminal
  * back BEFORE the re-raise kills the process.
+ *
+ * [S-shell-002] completes the exit-code law from the other side: the legs
+ * boot the real `php bin/phlix run` (not a mirror fixture — the S-shell-09
+ * boot breakage they were written around is cured by S-shell-001), and the
+ * cooperative Ctrl-C leg pins a POSITIVE rc=0 clean exit. A "not 2" pin
+ * would have let any crash pass; 0 is asserted, so both the signal deaths
+ * and a fataled boot redden the battery.
  */
 final class TerminalRestoreTest extends TestCase
 {
@@ -150,6 +156,55 @@ final class TerminalRestoreTest extends TestCase
             $run['bytes'],
             'echo never came back after the SIGINT unwind' . $this->dumpTail($run['bytes']),
         );
+    }
+
+    /**
+     * [S-shell-002] the positive rc=0 leg: the cooperative quit — a real
+     * Ctrl-C byte written into the PTY session once the app has proven raw
+     * mode — must exit the REAL bin clean with 0, not merely "not a usage
+     * error". The 128+N signal legs pin the re-raise; this one pins the other
+     * half of the law: a quit that unwinds run()'s finally exits 0 with the
+     * terminal cooked, the echo back and the cursor shown again. A crash
+     * cannot pass: exit 1/2 or a 128+N death fails the rc pin.
+     */
+    public function testCooperativeCtrlCQuitExitsZeroWithTheTerminalRestored(): void
+    {
+        $run = $this->runUnderScript('QUIT');
+
+        self::assertStringContainsString(
+            'S13RAWW',
+            $run['bytes'],
+            'the app never engaged raw mode on the pty — the rc=0 and restore asserts would be vacuous'
+            . $this->dumpTail($run['bytes']),
+        );
+        self::assertSame(
+            1,
+            preg_match('/S13EXIT=0(?![0-9])/', $run['bytes']),
+            'the cooperatively quit app must exit 0 — a positive rc=0 pin, since assertNotSame(2, ...) '
+            . 'would let a crash (exit 1) or a signal death (128+N) pass' . $this->dumpTail($run['bytes']),
+        );
+        self::assertStringContainsString(
+            'S13COOKED',
+            $run['bytes'],
+            'stty inside the PTY session still reports -icanon after the clean quit: run()\'s finally'
+            . ' stranded the terminal in raw mode' . $this->dumpTail($run['bytes']),
+        );
+        self::assertStringContainsString(
+            'S13ECHOOK',
+            $run['bytes'],
+            'echo never came back after the clean quit' . $this->dumpTail($run['bytes']),
+        );
+
+        $bytes = $run['bytes'];
+        $hide = strrpos($bytes, self::CURSOR_HIDE);
+        $show = strrpos($bytes, self::CURSOR_SHOW);
+        self::assertNotFalse($hide, 'the app never hid the cursor — nothing proves the restore fired');
+        self::assertNotFalse(
+            $show,
+            'no cursor-show sequence followed the clean quit: the user keeps an invisible cursor'
+            . $this->dumpTail($bytes),
+        );
+        self::assertGreaterThan($hide, $show, 'the cursor was hidden again after the clean-quit restore');
     }
 
     public function testUnarmedSignalStrandsTheTerminalAndTheHarnessSeesIt(): void
@@ -261,12 +316,14 @@ final class TerminalRestoreTest extends TestCase
     }
 
     /**
-     * Boot [self::bootScript()] — the exact Program/armSignalTeardown/run
-     * wiring bin/phlix's `run` case uses — under `script -qec '<inner>'
-     * /dev/null`, wait for the inner script to finish, and return everything
-     * the PTY session printed. $signalKind is the `kill -<KIND>` argument the
-     * inner script uses once raw mode is confirmed (TERM/INT for the 128+N
-     * legs, USR1 for the control).
+     * Boot [self::bootScript()] — the real `php bin/phlix run` — under
+     * `script -qec '<inner>' /dev/null`, wait for the inner script to finish,
+     * and return everything the PTY session printed. $signalKind is the
+     * `kill -<KIND>` argument the inner script uses once raw mode is confirmed
+     * (TERM/INT for the 128+N legs, USR1 for the control); the sentinel 'QUIT'
+     * arms no kill at all — this driver instead writes a literal Ctrl-C byte
+     * into the session once raw mode is proven, so the app exits through its
+     * own cooperative quit path and the leg can assert a positive rc=0.
      *
      * @return array{bytes: string, exitCode: int}
      */
@@ -277,14 +334,11 @@ final class TerminalRestoreTest extends TestCase
             self::markTestSkipped('util-linux script(1) is not available');
         }
 
+        $cooperativeQuit = $signalKind === 'QUIT';
         $scratch = $this->scratchDir();
         $home = $scratch . '/home';
         if (!mkdir($home, 0o700, true) && !is_dir($home)) {
             throw new RuntimeException("scratch HOME {$home} could not be created");
-        }
-        $boot = $scratch . '/pty-boot.php';
-        if (file_put_contents($boot, $this->bootScript()) === false) {
-            throw new RuntimeException("boot fixture {$boot} could not be written");
         }
 
         $inner = $this->innerScript($signalKind);
@@ -295,8 +349,7 @@ final class TerminalRestoreTest extends TestCase
             'SHELL' => '/bin/sh',
             'TERM' => 'xterm-256color',
             'PHPI' => PHP_BINARY,
-            'PHLIXREPO' => dirname(__DIR__),
-            'PHLIXBOOT' => $boot,
+            'PHLIXBIN' => dirname(__DIR__) . '/bin/phlix',
         ];
 
         $process = @proc_open(
@@ -310,7 +363,14 @@ final class TerminalRestoreTest extends TestCase
             self::markTestSkipped('script(1) could not be spawned under proc_open');
         }
 
-        fclose($pipes[0]);
+        // The QUIT leg keeps the session's stdin open: script(1) forwards
+        // bytes written to it onto the pty master, where the discipline turns
+        // \x03 into a real SIGINT for the app's own process group — the same
+        // vector a user's Ctrl-C takes. Every other leg needs no more input.
+        $quitSent = false;
+        if (!$cooperativeQuit) {
+            fclose($pipes[0]);
+        }
         stream_set_blocking($pipes[1], false);
         stream_set_blocking($pipes[2], false);
 
@@ -320,6 +380,11 @@ final class TerminalRestoreTest extends TestCase
         while (microtime(true) < $deadline) {
             $bytes .= (string) @fread($pipes[1], 65536);
             $bytes .= (string) @fread($pipes[2], 65536);
+            if ($cooperativeQuit && !$quitSent && str_contains($bytes, 'S13RAWW')) {
+                @fwrite($pipes[0], "\x03");
+                @fflush($pipes[0]);
+                $quitSent = true;
+            }
             $status = proc_get_status($process);
             if (!$status['running']) {
                 break;
@@ -335,6 +400,9 @@ final class TerminalRestoreTest extends TestCase
         // One final drain: the master may still hold output written before exit.
         $bytes .= (string) @stream_get_contents($pipes[1]);
         $bytes .= (string) @stream_get_contents($pipes[2]);
+        if ($cooperativeQuit && is_resource($pipes[0])) {
+            fclose($pipes[0]);
+        }
         fclose($pipes[1]);
         fclose($pipes[2]);
         $exitCode = proc_close($process);
@@ -356,10 +424,10 @@ final class TerminalRestoreTest extends TestCase
         // Newline-joined: proc_open hands this to script(1) as ONE argv, which
         // execs `sh -c <string>` — a multi-line command string is a complete
         // POSIX script, and no `;`-vs-`&` join hazards arise between statements.
-        return implode("\n", [
+        $lines = [
             // Explicit /dev/tty: POSIX shells give background jobs /dev/null
             // stdin; same-pg reads then need no SIGTTIN exemption games.
-            '$PHPI "$PHLIXBOOT" < /dev/tty &',
+            $this->bootScript() . ' &',
             'APP=$!',
             'i=0',
             "while [ \$i -lt {$rawPolls} ]; do kill -0 \"\$APP\" 2>/dev/null || break;"
@@ -369,7 +437,12 @@ final class TerminalRestoreTest extends TestCase
             // cursor-hide bytes; signalling on the instant of -icanon races the
             // flush and would end a healthy run with show-but-no-hide.
             'sleep 0.3',
-            'kill -' . $signalKind . ' "$APP" 2>/dev/null',
+        ];
+        if ($signalKind !== 'QUIT') {
+            $lines[] = 'kill -' . $signalKind . ' "$APP" 2>/dev/null';
+        }
+
+        return implode("\n", array_merge($lines, [
             'j=0',
             "while [ \$j -lt {$rawPolls} ]; do kill -0 \"\$APP\" 2>/dev/null || break;"
             . ' sleep 0.25; j=$((j+1)); done',
@@ -382,55 +455,29 @@ final class TerminalRestoreTest extends TestCase
             'if stty -a 2>/dev/null | grep -Eq "(^|[[:space:]])echo([[:space:]]|$)";'
             . ' then echo S13ECHOOK; else echo S13ECHOBAD; fi',
             'exit 0',
-        ]);
+        ]));
     }
 
     /**
-     * The PTY legs' child process: the exact vendor wiring bin/phlix's `run`
-     * case installs (Program over the App model, ProgramOptions(bracketedPaste),
-     * armSignalTeardown, run()) with a one-frame App stack built the same way
-     * AppTest::appWithStack builds the unit legs'.
+     * The command the PTY legs boot: the REAL CLI, `php bin/phlix run`. Every
+     * law this class pins — the colour install point behind the TTY/TERM
+     * gates, App::boot(), armSignalTeardown(), Program::run()'s finally and
+     * the vendor terminal-restore chain — is then the bin's own code rather
+     * than a hand-built mirror of it.
      *
-     * Deliberately NOT `php bin/phlix run`: as of this step's landing the bin's
-     * S-shell-09 colour-install line TypeErrors on master — vendor sugar-style
-     * Style::setDefaultProfile() still takes SugarCraft\Core\Util\ColorProfile
-     * while Theme::detection()->toColorProfile() yields the newer
-     * SugarCraft\ColorProfile\ColorProfile enum — a pre-existing boot breakage
-     * OUTSIDE this step's file scope (banked as a report-only row; this very
-     * test class is the reason it is known). The signal → teardown → kill →
-     * vendor terminal-restore chain exercised by both legs is the bin's own.
+     * The legs used to boot a mirror fixture instead: the bin's S-shell-09
+     * colour-install line TypeErrors on a vendor enum boundary and the banked
+     * breakage made the real boot untestable here. S-shell-001 bridged it with
+     * the ->toCore() projection, so the bypass is retired — a boot that fatals
+     * now reddens these legs at the S13RAWW poll instead of passing unseen.
+     *
+     * `$PHPI`/`$PHLIXBIN` travel through the session environment (see
+     * [self::runUnderScript()]); the script is deliberately POSIX-sh so it
+     * survives whatever shell script(1) execs.
      */
     private function bootScript(): string
     {
-        return <<<'PHP'
-        <?php
-        declare(strict_types=1);
-
-        $repo = getenv('PHLIXREPO');
-        if (!is_string($repo) || !is_dir($repo)) {
-            fwrite(STDERR, "S13BOOT: PHLIXREPO missing\n");
-            exit(3);
-        }
-        require $repo . '/vendor/autoload.php';
-        require_once $repo . '/tests/TerminalRestoreTest.php';
-
-        $api = new Phlix\Console\Api\ApiClient('https://srv.invalid', new Phlix\Console\Tests\Api\FakeTransport());
-        $app = new Phlix\Console\App(
-            new Phlix\Console\Config\Config(
-                servers: [new Phlix\Console\Config\ServerEntry(id: 's1', label: 'Server', url: 'https://srv.invalid')],
-                activeServerId: 's1',
-            ),
-            new Phlix\Console\Store\AuthStore($api, Phlix\Console\Config\TokenStore::default()),
-            $api,
-            new Phlix\Console\Store\LibrariesStore($api),
-            new Phlix\Console\Store\MediaStore($api),
-            new Phlix\Console\Media\PosterLoader(SugarCraft\Image\Mosaic::halfBlock()),
-            [['route' => Phlix\Console\Route::Browse, 'screen' => new Phlix\Console\Tests\CountingTeardownScreen()]],
-        );
-        $program = new SugarCraft\Core\Program($app, new SugarCraft\Core\ProgramOptions(bracketedPaste: true));
-        $app->armSignalTeardown($program);
-        $program->run();
-        PHP;
+        return '$PHPI "$PHLIXBIN" run < /dev/tty';
     }
 
     /**
