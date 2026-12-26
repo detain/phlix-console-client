@@ -62,7 +62,7 @@ final class MediaAuthorityWiringTest extends TestCase
 
     public function testTheGateIsWiredAtEveryMediaSink(): void
     {
-        self::assertSame(5, substr_count($this->src('Screen/PlayerScreen.php'), '$this->resolveMediaUrl('), 'stream + 2 transcode starts + ladder + quality rendition');
+        self::assertSame(6, substr_count($this->src('Screen/PlayerScreen.php'), '$this->resolveMediaUrl('), 'stream + 2 transcode starts + ladder + quality rendition + the decode-failure re-mint [finding console-playback-069, S-playback-053]');
         self::assertSame(2, substr_count($this->src('Screen/CastScreen.php'), '$this->resolveMediaUrl('), 'stream + the poster forwarded to the renderer device [finding console-playback-062]');
         self::assertSame(2, substr_count($this->src('App.php'), '$this->resolveMediaUrl('), 'track + audiobook');
     }

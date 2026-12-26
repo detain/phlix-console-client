@@ -45,6 +45,7 @@ use Phlix\Console\Screen\PlayerScreen;
 use Phlix\Console\Tests\Api\FakeClockLoop;
 use Phlix\Console\Tests\Api\FakeTransport;
 use Phlix\Console\Tests\Api\RecordingConnection;
+use Phlix\Console\Tests\Support\ArmingFailDecoder;
 use Phlix\Console\Tests\Support\AwaitPromise;
 use Phlix\Console\Tests\Support\FakeDecoder;
 use Phlix\Console\Ui\DisplayCells;
@@ -74,6 +75,9 @@ final class PlayerScreenTest extends TestCase
     use AwaitPromise;
 
     private const STREAM = 'https://srv/media/m1/stream?exp=1&sig=abc';
+
+    /** A freshly minted signature for the same stream (far-future exp). */
+    private const FRESH_STREAM = 'https://srv/media/m1/stream?exp=99999999999&sig=fresh';
 
     private function item(?string $streamUrl = self::STREAM): MediaItem
     {
@@ -5283,5 +5287,173 @@ final class PlayerScreenTest extends TestCase
             self::assertFalse($m instanceof TrickplayLoadedMsg || $m instanceof TrickplayFailedMsg, 'the attempt guard never refires');
         }
         self::assertSame(1, $cacheTransport->requestCount(), 'exactly one cache request was ever made');
+    }
+
+    // ---- decode-failure signed-URL re-mint ladder [S-playback-053] -----
+
+    /**
+     * Count the exact media-item re-resolve GETs (the re-mint leg). The
+     * needle must be an EXACT url match: the markers/playback routes are
+     * `/api/v1/media/m1/playback-info` and `/api/v1/media/m1/playback`, both
+     * of which CONTAIN the bare `/api/v1/media/m1` the re-mint requests.
+     */
+    private function countRemintRequests(FakeTransport $transport): int
+    {
+        $count = 0;
+        foreach ($transport->requests as $request) {
+            if ($request['method'] === 'GET' && $request['url'] === 'https://srv/api/v1/media/m1') {
+                $count++;
+            }
+        }
+
+        return $count;
+    }
+
+    /**
+     * Build a screen whose direct-play source is $streamUrl, backed by two
+     * arming decoder doubles (one per factory call — a rebuild spawns a fresh
+     * ffmpeg, so each build reads its own decoder). The first decoder is the
+     * live one; the second is what the re-mint rebuild opens.
+     *
+     * @param list<string> $captured
+     *
+     * @return array{PlayerScreen, ArmingFailDecoder, ArmingFailDecoder}
+     */
+    private function remintScreen(string $streamUrl, FakeTransport $transport, array &$captured): array
+    {
+        $frames = $this->frames();
+        $first = new ArmingFailDecoder($frames);
+        $second = new ArmingFailDecoder($frames);
+        $decoders = [$first, $second];
+        $factory = function (string $url, int $c, int $r) use (&$decoders, $second, &$captured): Player {
+            $captured[] = $url;
+            $decoder = array_shift($decoders) ?? $second;
+
+            return Player::fromDecoder($decoder, fps: 24.0, totalFrames: 2400, cellsW: $c, cellsH: $r, videoPath: '/fake', paused: true);
+        };
+        $api = new ApiClient('https://srv', $transport);
+        $screen = new PlayerScreen($this->item($streamUrl), 'https://srv', $api, $factory, new SyncPlayService($api), cols: 80, rows: 24);
+
+        return [$screen, $first, $second];
+    }
+
+    /** The standard three init() transport legs (markers, resume, audio). */
+    private function remintInitTransport(string $freshStreamUrl): FakeTransport
+    {
+        return (new FakeTransport())
+            ->json(200, $this->markersResponse())
+            ->json(200, $this->continueWatching())
+            ->json(200, $this->playbackResponse())
+            ->json(200, ['item' => [
+                'id' => 'm1',
+                'name' => 'The Matrix',
+                'type' => 'movie',
+                'stream_url' => $freshStreamUrl,
+            ]]);
+    }
+
+    public function testAnExpiredSignedUrlReMintsOnceAndResumesAtTheLastPosition(): void
+    {
+        // STREAM carries exp=1 — already in the past, so the decode failure
+        // over it is expired-suspect. The transport's fourth leg answers the
+        // re-resolve with a far-future signature.
+        $transport = $this->remintInitTransport(self::FRESH_STREAM);
+        $captured = [];
+        [$screen, $live] = $this->remintScreen(self::STREAM, $transport, $captured);
+
+        $ready = $this->ready($screen);
+        self::assertSame([self::STREAM], $captured, 'direct-play opened on the item\'s signed URL');
+
+        [$seeked] = $ready->update(new KeyMsg(KeyType::Right)); // +10s → the last position
+        self::assertSame(10.0, $seeked->position());
+
+        $live->armed = true; // the next frame pull dies like a crashed ffmpeg
+        [$crashed, $cmd] = $seeked->update(new VideoTickMsg());
+
+        self::assertNotNull($cmd, 'the expired decode failure dispatches the one re-mint instead of erroring');
+
+        $msg = $this->firstOfType($this->runBatch($cmd), PlayerReadyMsg::class);
+        self::assertInstanceOf(PlayerReadyMsg::class, $msg, 'the re-mint rebuilds a live player');
+
+        [$recovered] = $crashed->update($msg);
+
+        self::assertTrue($recovered->isReady(), 'playback recovers on the fresh signature');
+        self::assertNull($recovered->error(), 'the viewer never saw an error frame');
+        self::assertSame(10.0, $recovered->position(), 'the rebuild re-seeks to the last position');
+        self::assertSame([self::STREAM, self::FRESH_STREAM], $captured, 'exactly the stale URL then the minted one');
+        self::assertSame(1, $this->countRemintRequests($transport), 'the re-resolve is spent exactly once');
+    }
+
+    public function testASecondDecodeFailureOverTheMintedUrlReachesTheErrorFrameWithoutALoop(): void
+    {
+        $transport = $this->remintInitTransport(self::FRESH_STREAM);
+        $captured = [];
+        [$screen, $live, $minted] = $this->remintScreen(self::STREAM, $transport, $captured);
+
+        $ready = $this->ready($screen);
+        [$seeked] = $ready->update(new KeyMsg(KeyType::Right));
+        $live->armed = true;
+        [$crashed, $cmd] = $seeked->update(new VideoTickMsg());
+        $msg = $this->firstOfType($this->runBatch($cmd), PlayerReadyMsg::class);
+        self::assertInstanceOf(PlayerReadyMsg::class, $msg, 'the first failure re-mints');
+        [$recovered] = $crashed->update($msg);
+
+        // The fresh signature ALSO fails to decode (a genuinely broken stream).
+        $minted->armed = true;
+        [$failedAgain, $secondCmd] = $recovered->update(new VideoTickMsg());
+
+        self::assertNull($secondCmd, 'the spent retry counter arms no second re-mint — it never loops');
+        self::assertSame(1, $this->countRemintRequests($transport), 'the re-resolve stays single');
+        self::assertSame([self::STREAM, self::FRESH_STREAM], $captured, 'no third player is ever built');
+        self::assertStringContainsString('[error]', $failedAgain->view(), 'the second failure lands on the error row');
+    }
+
+    public function testADecodeFailureOverAFutureExpiryDoesNotReMint(): void
+    {
+        // A not-yet-expired signature is not an expired-suspect failure: the
+        // ladder must stay silent and keep today's plain vendor error row.
+        $transport = $this->remintInitTransport(self::FRESH_STREAM);
+        $captured = [];
+        [$screen, $live] = $this->remintScreen(self::FRESH_STREAM, $transport, $captured);
+
+        $ready = $this->ready($screen);
+        [$seeked] = $ready->update(new KeyMsg(KeyType::Right));
+
+        $live->armed = true;
+        [$next, $cmd] = $seeked->update(new VideoTickMsg());
+
+        self::assertNull($cmd, 'a live-expiry decode failure arms no re-mint');
+        self::assertSame(0, $this->countRemintRequests($transport), 'the item is never re-resolved');
+        self::assertStringContainsString('[error]', $next->view(), 'the failure keeps the plain error row');
+    }
+
+    public function testTheExpirySuspectReadsTheClockSeamNotJustTheLiteralExp(): void
+    {
+        // Pins that signedUrlLooksExpired() consults the seam: a far-future
+        // exp is NOT suspect at wall-now, but becomes suspect once the seam is
+        // fast-forwarded past it — the same test-seam law as $transcodePollNow.
+        $transport = $this->remintInitTransport('https://srv/media/m1/stream?exp=200000000000&sig=fresh2');
+        $captured = [];
+        [$screen, $live] = $this->remintScreen(self::FRESH_STREAM, $transport, $captured);
+
+        // Fast-forward the clock seam past FRESH_STREAM's exp (99999999999).
+        (function (): void {
+            $this->signedUrlNow = static fn (): float => 100000000000.0;
+        })->call($screen);
+
+        $ready = $this->ready($screen);
+        [$seeked] = $ready->update(new KeyMsg(KeyType::Right));
+
+        $live->armed = true;
+        [$crashed, $cmd] = $seeked->update(new VideoTickMsg());
+
+        self::assertNotNull($cmd, 'a URL expired against the seam clock IS suspect and re-mints');
+        $msg = $this->firstOfType($this->runBatch($cmd), PlayerReadyMsg::class);
+        self::assertInstanceOf(PlayerReadyMsg::class, $msg, 'the seam-driven suspect recovers on the minted URL');
+        self::assertSame(
+            [self::FRESH_STREAM, 'https://srv/media/m1/stream?exp=200000000000&sig=fresh2'],
+            $captured,
+            'the re-mint re-opened on a distinct fresh signature',
+        );
     }
 }

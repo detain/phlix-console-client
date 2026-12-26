@@ -317,6 +317,24 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
      */
     private \Closure $transcodePollNow;
     /**
+     * One-shot latch of the decode-failure re-mint ladder [finding
+     * console-playback-069, S-playback-053]: true once a mid-playback decode
+     * failure over an expired-suspect signed URL has spent its single
+     * re-resolve. The retry counter never loops — the SECOND failure lands on
+     * the plain error path. Cleared only by {@see retryPrepare()} (the
+     * viewer's explicit re-prepare); a new playback run starts a new screen,
+     * so advanceTo is fresh by construction.
+     */
+    private bool $decodeRemintUsed = false;
+    /**
+     * Clock seam for the signed-URL expiry suspect check: production reads
+     * wall time, tests pin it (the {@see $transcodePollNow} seam idiom)
+     * [finding console-playback-069, S-playback-053].
+     *
+     * @var \Closure(): float
+     */
+    private \Closure $signedUrlNow;
+    /**
      * The first prepare-failure sentence that armed the transcode fallback.
      * Rendered alongside the fallback state, and folded ahead of the final
      * error when the fallback also fails, so the specific codec/fault reason
@@ -527,6 +545,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         $this->watchState = $watchState;
         $this->sleepTimer = new SleepTimer();
         $this->transcodePollNow = static fn (): float => microtime(true);
+        $this->signedUrlNow = static fn (): float => microtime(true);
         $this->syncPlayStatus = Lang::t('syncplay.status_not_in_group');
         $this->initSyncPlay();
     }
@@ -2525,6 +2544,10 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         $next->transcodeMasterUrl = null;
         $next->variants = [];
         $next->resumeApplied = false;
+        // An explicit re-prepare is a fresh run: the decode-failure re-mint
+        // ladder gets its one shot back [finding console-playback-069,
+        // S-playback-053].
+        $next->decodeRemintUsed = false;
 
         return [$next, $this->init()];
     }
@@ -2583,6 +2606,22 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         [$updated, $cmd] = $inner->update($msg);
         $nextInner = $updated instanceof Player ? $updated : $inner;
 
+        // A FRESH decode failure (the vendor's M12/M3 choke converts the typed
+        // FfmpegDecodeFailure into an ended player carrying the sanitized
+        // sentence — the null→non-null transition is the console-side
+        // detector). Over an expired-suspect signed URL this is the one case
+        // the server can cure without the viewer noticing: re-resolve the
+        // item once for a freshly minted URL, re-seek to the last position and
+        // keep playing, BEFORE the ended/up-next and completion arms below
+        // treat the crashed session as a finished episode [finding
+        // console-playback-069, S-playback-053].
+        if ($nextInner->failure !== null && $inner->failure === null) {
+            $reminted = $this->remintAfterDecodeFailure($inner);
+            if ($reminted !== null) {
+                return $reminted;
+            }
+        }
+
         // Space reached the inner player and flipped its pause flag → a real
         // user transport toggle ([S-console-once-30]): the host broadcasts it
         // to the group. Digits/seek keys handled inside the inner player do
@@ -2626,6 +2665,108 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         }
 
         return [$next, $cmd];
+    }
+
+    // ---- decode-failure re-mint ladder ----------------------------------
+
+    /**
+     * Cure a mid-playback decode failure over an expired-suspect signed URL
+     * by re-resolving the item ONCE [finding console-playback-069,
+     * S-playback-053]. Returns null when the ladder declines — the failure
+     * was not an expired direct-play URL, or the one shot is already spent —
+     * and the caller adopts the failed player exactly as before (the vendor
+     * error row, never a loop).
+     *
+     * The server re-mints `stream_url` on every media-item read (phlix-server
+     * MediaItemController::show), so a fresh GET of the item is a fresh
+     * signature; the mobile client's re-mint rung (S-mnative-034) established
+     * the same law device-side. On acceptance the crashed child is stopped
+     * (no leaked ffmpeg), the last position is preserved through the same
+     * {@see $pendingSeek} machinery the quality switch re-uses, and the
+     * screen shows 'Preparing…' while the re-mint round-trip settles. The
+     * rebuild rides the existing PlayerReadyMsg/PlayerPrepareFailedMsg pair:
+     * an echo/empty mint (or any fetch failure) falls through to the
+     * prepare-failure path — transcode fallback first, then the error frame —
+     * so the viewer never sits on a silently dead frame.
+     *
+     * The direct-play gate is `!$this->transcodeTried`, not a recorded URL:
+     * a rung switch or master play only ever happens AFTER the fallback has
+     * armed (the picker has no variants until rememberLadder populates them),
+     * so a not-yet-tried run is by construction reading the item's own signed
+     * `streamUrl()` — and unlike a field written inside buildPlayer()'s
+     * promise closure (which mutates the captured parent, not the clone the
+     * Elm loop keeps), `transcodeTried` is set on a surviving clone.
+     *
+     * @param Player $failed  the player as it was when the tick/key arrived
+     *
+     * @return array{self, ?\Closure}|null
+     */
+    private function remintAfterDecodeFailure(Player $failed): ?array
+    {
+        $erroredUrl = $this->streamUrl();
+        if (
+            $this->decodeRemintUsed || $this->transcodeTried
+            || $erroredUrl === '' || !$this->signedUrlLooksExpired($erroredUrl)
+        ) {
+            return null;
+        }
+
+        $position = $failed->position();
+        $failed->stop(); // the crashed child is closed before the replacement spawns
+
+        $next = clone $this;
+        $next->decodeRemintUsed = true; // one re-mint per playback run — never loops
+        $next->inner = null;            // renders 'Preparing…' while the mint settles
+        // Re-seed the last position through the established rebuild seam; the
+        // below-floor/resume law matches applyQualitySelection().
+        $next->pendingSeek = ($position > 0.0 && ($position > self::RESUME_FLOOR || $this->resumeApplied))
+            ? $position
+            : null;
+
+        $remintCmd = Cmd::promise(function (): PromiseInterface {
+            return $this->api->mediaItem($this->item->id)->then(
+                /** @return Msg|PromiseInterface<Msg> buildPlayer's promise flattens through React */
+                function (MediaItem $fresh) {
+                    $reminted = $this->resolveMediaUrl($fresh->streamUrl ?? '');
+                    $erroredUrl = $this->streamUrl();
+                    // Echo law (S-mnative-034): a mint that answers with the
+                    // same dead signature, or nothing usable, is not a cure —
+                    // fall through to the prepare-failure path instead of
+                    // re-spawning on the URL that just failed.
+                    if ($reminted === '' || $reminted === $erroredUrl) {
+                        return new PlayerPrepareFailedMsg(Lang::t('player.start_failed'));
+                    }
+
+                    return $this->buildPlayer($reminted);
+                },
+                static fn (\Throwable $e): Msg => new PlayerPrepareFailedMsg(
+                    ExceptionSentences::contextOnly(Lang::t('player.start_failed'), $e),
+                ),
+            );
+        });
+
+        return [$next, $remintCmd];
+    }
+
+    /**
+     * Is $url a signed stream URL whose `exp` (unix seconds, as minted by
+     * phlix-server's SignedUrl::mint) has already passed? A URL without a
+     * parseable exp carries no expiry to suspect, so it answers false and the
+     * failure keeps today's behaviour verbatim — the ladder fires only where
+     * an expired bearer signature is the plausible cause [finding
+     * console-playback-069, S-playback-053].
+     */
+    private function signedUrlLooksExpired(string $url): bool
+    {
+        $query = parse_url($url, PHP_URL_QUERY);
+        if (!is_string($query) || $query === '') {
+            return false;
+        }
+
+        parse_str($query, $params);
+        $exp = $params['exp'] ?? null;
+
+        return is_string($exp) && is_numeric($exp) && (float) $exp <= ($this->signedUrlNow)();
     }
 
     // ---- quality picker ------------------------------------------------
