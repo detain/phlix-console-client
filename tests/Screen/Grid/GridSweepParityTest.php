@@ -110,7 +110,10 @@ final class GridSweepParityTest extends TestCase
     {
         $src = $this->sources()['GridSweep'];
         self::assertSame(1, substr_count($src, 'CARD_WIDTH = 14'));
-        self::assertSame(1, preg_match_all('/private readonly int \$generation/', $src));
+        // [S-screens-029] the sweep's epoch is the shared Ticket (the raw int
+        // field left with the unification); the pin follows the shape.
+        self::assertSame(1, preg_match_all('/private readonly Ticket \$ticket/', $src));
+        self::assertSame(0, preg_match_all('/private readonly int \$generation/', $src));
         self::assertSame(1, preg_match_all('/private readonly array \$requestedRange/', $src));
     }
 }

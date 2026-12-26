@@ -30,8 +30,8 @@ use SugarCraft\Gallery\PosterGrid;
  * untagged-generation doctrine [phlix-console-screens-025] was ad-hoc per file.
  *
  * This class is the planner those screens converge onto: an immutable value
- * object holding the protocol STATE (generation, requested window, rewind
- * target, retry window, digest keep-map) plus the pure geometry math (card
+ * object holding the protocol STATE (the {@see Ticket} epoch, requested window,
+ * rewind target, retry window, digest keep-map) plus the pure geometry math (card
  * metrics, viewport fit, initial window end, fill batching). It performs no
  * I/O — screens keep composing their own transport {@see \Closure}s and call
  * the shared methods below, so the DEDUP DECISION, the REWIND LAW and the
@@ -64,7 +64,7 @@ final class GridSweep
      * @param array<array-key, string> $digestByKey digest keyed by grid index (or 'railId:cardId')
      */
     private function __construct(
-        private readonly int $generation,
+        private readonly Ticket $ticket,
         private readonly array $requestedRange,
         private readonly array $rewindTarget,
         private readonly ?array $retryWindow,
@@ -72,10 +72,10 @@ final class GridSweep
     ) {
     }
 
-    /** A fresh sweep: generation 0, nothing requested, nothing held. */
+    /** A fresh sweep: the start ticket, nothing requested, nothing held. */
     public static function start(): self
     {
-        return new self(0, [0, -1], [0, -1], null, []);
+        return new self(Ticket::start(), [0, -1], [0, -1], null, []);
     }
 
     // ---- pure geometry (no state) ----------------------------------------
@@ -138,7 +138,7 @@ final class GridSweep
 
     public function generation(): int
     {
-        return $this->generation;
+        return $this->ticket->value();
     }
 
     /** @return array{0:int,1:int} */
@@ -181,18 +181,19 @@ final class GridSweep
      * always current — the doctrine every grid screen shares: messages from
      * transports that never grew generation tracking (Books/Detail posters, the
      * failure-message precedent) must not be dropped by the supersession gate
-     * [phlix-console-screens-025].
+     * [phlix-console-screens-025]. The law itself lives in {@see Ticket::holds()}
+     * [S-screens-029]; this is the sweep's call into it.
      */
     public function isCurrent(?int $generation): bool
     {
-        return $generation === null || $generation === $this->generation;
+        return $this->ticket->holds($generation);
     }
 
-    /** Bump the generation: in-flight windows and posters become superseded. */
+    /** Advance the ticket: in-flight windows and posters become superseded. */
     public function nextGeneration(): self
     {
         return new self(
-            $this->generation + 1,
+            $this->ticket->next(),
             $this->requestedRange,
             $this->rewindTarget,
             $this->retryWindow,
@@ -211,7 +212,7 @@ final class GridSweep
     {
         $window = [0, self::windowEnd($grid)];
 
-        return new self($this->generation, $window, $window, null, $this->digestByKey);
+        return new self($this->ticket, $window, $window, null, $this->digestByKey);
     }
 
     /**
@@ -227,7 +228,7 @@ final class GridSweep
         $window = [$start, $end];
         $rewind = $window === $this->requestedRange ? $this->rewindTarget : $this->requestedRange;
 
-        return new self($this->generation, $window, $rewind, $this->retryWindow, $this->digestByKey);
+        return new self($this->ticket, $window, $rewind, $this->retryWindow, $this->digestByKey);
     }
 
     /**
@@ -247,13 +248,13 @@ final class GridSweep
      */
     public function rewoundAfterFailure(): self
     {
-        return new self($this->generation, $this->rewindTarget, $this->rewindTarget, $this->requestedRange, $this->digestByKey);
+        return new self($this->ticket, $this->rewindTarget, $this->rewindTarget, $this->requestedRange, $this->digestByKey);
     }
 
     /** The parked retry window was dispatched (the caller re-requests it via withWindow). */
     public function withRetryDispatched(): self
     {
-        return new self($this->generation, $this->requestedRange, $this->rewindTarget, null, $this->digestByKey);
+        return new self($this->ticket, $this->requestedRange, $this->rewindTarget, null, $this->digestByKey);
     }
 
     /**
@@ -303,7 +304,7 @@ final class GridSweep
         $map = $this->digestByKey;
         $map[$key] = $digest;
 
-        return new self($this->generation, $this->requestedRange, $this->rewindTarget, $this->retryWindow, $map);
+        return new self($this->ticket, $this->requestedRange, $this->rewindTarget, $this->retryWindow, $map);
     }
 
     /**
@@ -321,7 +322,7 @@ final class GridSweep
             unset($map[$key]);
         }
 
-        return new self($this->generation, $this->requestedRange, $this->rewindTarget, $this->retryWindow, $map);
+        return new self($this->ticket, $this->requestedRange, $this->rewindTarget, $this->retryWindow, $map);
     }
 
     /** Drop every digest: the cells they keyed are gone (grid reset / rail clear) [phlix-console-screens-026]. */
@@ -331,7 +332,7 @@ final class GridSweep
             return $this;
         }
 
-        return new self($this->generation, $this->requestedRange, $this->rewindTarget, $this->retryWindow, []);
+        return new self($this->ticket, $this->requestedRange, $this->rewindTarget, $this->retryWindow, []);
     }
 
     /**

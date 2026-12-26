@@ -56,17 +56,17 @@ use SugarCraft\Style\Style;
  * the panel collapses to full-width `Label: value` lines instead of silently
  * clipping (phlix-console-screens-050).
  *
- * TWO independent generations guard the async work (the epoch-tick discipline
- * from AlbumScreen, applied twice):
- *   • `$gen` — the image+EXIF load generation. Bumped on every nav / EXIF toggle
- *     / resize so a result resolved for a superseded photo or width is dropped.
- *     Manual nav arms its load off a settle timer keyed to this generation, so an
- *     arrow-key burst fetches only the slide the user stopped on
- *     (phlix-console-screens-062).
- *   • `$slideEpoch` — the slideshow countdown generation. Bumped when the
+ * TWO independent {@see Ticket} epochs guard the async work (the epoch-tick
+ * discipline from AlbumScreen, applied twice):
+ *   • `$gen` — the image+EXIF load ticket. Advanced on every nav / EXIF toggle
+ *     / resize so a result resolved for a superseded photo or width is dropped
+ *     by the shared {@see Ticket::holds()} law. Manual nav arms its load off a
+ *     settle timer keyed to this epoch, so an arrow-key burst fetches only the
+ *     slide the user stopped on (phlix-console-screens-062).
+ *   • `$slideEpoch` — the slideshow countdown ticket. Advanced when the
  *     slideshow toggles off and on every MANUAL nav while it runs (resetting the
  *     countdown), so a leftover tick from a superseded chain is dropped — an
- *     auto-advance continues the SAME epoch (no bump) to keep one chain alive.
+ *     auto-advance continues the SAME epoch (no advance) to keep one chain alive.
  *
  * This is deliberately NOT {@see Teardownable}: there is no subprocess to stop.
  * A slide tick that arrives after the screen is popped routes to the new top
@@ -125,10 +125,10 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
     private array $exifCache = [];
     private bool $showExif = false;
     private bool $slideshow = false;
-    /** The image+EXIF load generation (bumped on nav / EXIF toggle / resize). */
-    private int $gen = 0;
-    /** The slideshow countdown generation (bumped on toggle-off + manual nav). */
-    private int $slideEpoch = 0;
+    /** The image+EXIF load ticket (advanced on nav / EXIF toggle / resize). */
+    private Ticket $gen;
+    /** The slideshow countdown ticket (advanced on toggle-off + manual nav). */
+    private Ticket $slideEpoch;
     /** @var list<string> */
     private array $crumbs = [];
 
@@ -145,6 +145,8 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
         // Clamp into [0, last]; an empty album floors to 0 (currentPhoto() is then
         // null and the view renders "No photos").
         $this->index = max(0, min($index, count($album->photos) - 1));
+        $this->gen = Ticket::start();
+        $this->slideEpoch = Ticket::start();
     }
 
     public function init(): ?\Closure
@@ -160,7 +162,7 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
         }
         if ($msg instanceof PhotoImageLoadedMsg) {
             return [
-                $msg->generation === $this->gen
+                $this->gen->holds($msg->generation)
                     ? $this->withImage($msg->marker, $msg->imageId, $msg->digest)
                     : $this,
                 null,
@@ -168,25 +170,25 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
         }
         if ($msg instanceof PhotoImageFailedMsg) {
             return [
-                $msg->generation === $this->gen
+                $this->gen->holds($msg->generation)
                     ? $this->withImageFailed()
                     : $this,
                 null,
             ];
         }
         if ($msg instanceof PhotoExifLoadedMsg) {
-            return [$msg->generation === $this->gen ? $this->withExif($msg->exif) : $this, null];
+            return [$this->gen->holds($msg->generation) ? $this->withExif($msg->exif) : $this, null];
         }
         if ($msg instanceof PhotoViewerSettleMsg) {
             // [phlix-console-screens-062] Only the settle armed under the current
-            // generation fetches; superseded ticks from an arrow burst stay inert.
+            // epoch fetches; superseded ticks from an arrow burst stay inert.
             return [
                 $this,
-                $msg->generation === $this->gen ? $this->batchOrNull($this->loadCmdList()) : null,
+                $this->gen->holds($msg->generation) ? $this->batchOrNull($this->loadCmdList()) : null,
             ];
         }
         if ($msg instanceof PhotoSlideTickMsg) {
-            return $this->slideshow && $msg->epoch === $this->slideEpoch ? $this->advanceSlide() : [$this, null];
+            return $this->slideshow && $this->slideEpoch->holds($msg->epoch) ? $this->advanceSlide() : [$this, null];
         }
         if ($msg instanceof KeyMsg) {
             return $this->handleKey($msg);
@@ -266,7 +268,7 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
         $next->imageAnsi = null;
         $next->imageDigest = null;
         $next->imageFailed = false;
-        $next->gen = $this->gen + 1;
+        $next->gen = $this->gen->next();
         // [phlix-console-screens-020] Paging back to a photo whose EXIF was
         // already fetched renders it from the per-photo cache; a fresh photo
         // leaves the loading notice up for the settle's lazy fetch — and with
@@ -278,13 +280,13 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
         // shape queued a full fetch + decode for every intermediate. Superseded
         // settles fall through the generation guard, so only the slide the user
         // stopped on is ever loaded (the SearchScreen debounce idiom).
-        $gen = $next->gen;
+        $gen = $next->gen->value();
         $cmds = [Cmd::tick(self::NAV_SETTLE_SECONDS, static fn (): Msg => new PhotoViewerSettleMsg($gen))];
         if ($next->slideshow) {
-            // Manual nav resets the slideshow countdown: bump the epoch (dropping
+            // Manual nav resets the slideshow countdown: advance the epoch (dropping
             // the pending tick) and arm a fresh one from the new photo.
-            $next->slideEpoch = $this->slideEpoch + 1;
-            $cmds[] = $next->slideTickCmd($next->slideEpoch);
+            $next->slideEpoch = $this->slideEpoch->next();
+            $cmds[] = $next->slideTickCmd($next->slideEpoch->value());
         }
 
         return [$next, $this->batchOrNull($cmds)];
@@ -306,7 +308,7 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
 
         $next = clone $this;
         $next->showExif = !$this->showExif;
-        $next->gen = $this->gen + 1;
+        $next->gen = $this->gen->next();
         $next->imageAnsi = null;
         $next->imageDigest = null;
         $next->imageFailed = false;
@@ -326,9 +328,9 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
     {
         $next = clone $this;
         $next->slideshow = !$this->slideshow;
-        $next->slideEpoch = $this->slideEpoch + 1;
+        $next->slideEpoch = $this->slideEpoch->next();
 
-        return [$next, $next->slideshow ? $next->slideTickCmd($next->slideEpoch) : null];
+        return [$next, $next->slideshow ? $next->slideTickCmd($next->slideEpoch->value()) : null];
     }
 
     /**
@@ -342,7 +344,7 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
     {
         $count = count($this->album->photos);
         if ($count <= 1) {
-            return [$this, $this->slideTickCmd($this->slideEpoch)];
+            return [$this, $this->slideTickCmd($this->slideEpoch->value())];
         }
 
         $this->releaseImage();
@@ -352,15 +354,15 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
         $next->imageAnsi = null;
         $next->imageDigest = null;
         $next->imageFailed = false;
-        $next->gen = $this->gen + 1;
+        $next->gen = $this->gen->next();
         // [phlix-console-screens-020] Same lazy law as manual paging: a slide
         // advance with the panel closed fetches no EXIF, and the slideshow's
         // wrap back onto a visited photo renders it from the cache.
         $next->seedExif();
 
         $cmds = $next->loadCmdList();
-        // Continue the SAME slide epoch (do NOT bump) so one chain stays alive.
-        $cmds[] = $next->slideTickCmd($this->slideEpoch);
+        // Continue the SAME slide epoch (do NOT advance) so one chain stays alive.
+        $cmds[] = $next->slideTickCmd($this->slideEpoch->value());
 
         return [$next, Cmd::batch(...$cmds)];
     }
@@ -378,7 +380,7 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
         // view state carries over untouched (a resize is not a photo change):
         // loadCmdList() re-arms a fetch only for a panel left open before its
         // first result landed, which the store de-duplicates.
-        $next->gen = $this->gen + 1;
+        $next->gen = $this->gen->next();
         $next->imageAnsi = null;
         $next->imageDigest = null;
         $next->imageFailed = false;
@@ -415,7 +417,7 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
             return [];
         }
 
-        $gen = $this->gen;
+        $gen = $this->gen->value();
         $cmds = [];
 
         $fullUrl = $photo->fullUrl !== null ? $this->fetchableUrl($photo->fullUrl) : null;
@@ -705,15 +707,15 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
         return $this->imageAnsi !== null;
     }
 
-    /** The current image+EXIF load generation (a load result carries this). */
+    /** The current image+EXIF load epoch (a load result carries this raw tag). */
     public function gen(): int
     {
-        return $this->gen;
+        return $this->gen->value();
     }
 
-    /** The current slideshow countdown generation (an armed slide tick carries this). */
+    /** The current slideshow countdown epoch (an armed slide tick carries this raw tag). */
     public function slideEpoch(): int
     {
-        return $this->slideEpoch;
+        return $this->slideEpoch->value();
     }
 }

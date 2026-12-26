@@ -116,6 +116,7 @@ $files = [
     'src/Screen/Teardownable.php',
     'src/Screen/Themed.php',
     'src/Screen/ThemedScreen.php',
+    'src/Screen/Ticket.php',
     'src/Screen/TracksActionBusy.php',
     'src/Screen/TranslatesAuthErrors.php',
     'src/Screen/WatchHistoryScreen.php',

@@ -58,11 +58,14 @@ use SugarCraft\Core\SubscriptionCapable;
  *
  * Refresh discipline [phlix-console-screens-048]: 'r' is gated on the
  * in-flight flag (rapid presses can no longer stack overview fetches), every
- * fetch is armed with a generation stamp MUTATED IN THE UPDATE FLOW (the
+ * fetch is armed with a {@see Ticket} epoch advanced IN THE UPDATE FLOW (the
  * loading write used to live inside the command body, outside update()), and
- * a response settling for a superseded generation resolves to null — which
- * the runner never dispatches — so the newest fetch always owns the frame
- * regardless of arrival order (last-writer-wins).
+ * a response settling for a superseded epoch fails the shared
+ * {@see Ticket::holds()} check and resolves to null — which the runner never
+ * dispatches — so the newest fetch always owns the frame regardless of
+ * arrival order (last-writer-wins). The epoch arithmetic is the one ticket
+ * law [S-screens-029]; the ArrayObject here is only the by-reference cell
+ * that keeps it live across the screen's clone-mutate copies.
  */
 final class StatsScreen implements Model, Breadcrumbed, Loadable, Shimmering, Themed
 {
@@ -78,10 +81,11 @@ final class StatsScreen implements Model, Breadcrumbed, Loadable, Shimmering, Th
      * the resize/crumbs clones copy scalars by value, but a fetch armed before
      * a clone still has to compare against the LIVE model's counter — an
      * ArrayObject is carried by reference, so every clone of this screen
-     * shares one generation/load flag. Keys: 'generation' (int, bumped per
-     * armed fetch) and 'loading' (bool, a fetch is in flight).
+     * shares one epoch/load cell. Keys: 'ticket' (the live {@see Ticket},
+     * advanced per armed fetch — the raw int never lives here [S-screens-029])
+     * and 'loading' (bool, a fetch is in flight).
      *
-     * @var \ArrayObject<string, bool|int>
+     * @var \ArrayObject<string, bool|Ticket>
      */
     private \ArrayObject $fetchState;
 
@@ -98,7 +102,19 @@ final class StatsScreen implements Model, Breadcrumbed, Loadable, Shimmering, Th
         private int $cols = 80,
         private int $rows = 24,
     ) {
-        $this->fetchState = new \ArrayObject(['generation' => 0, 'loading' => false]);
+        $this->fetchState = new \ArrayObject(self::initialFetchState());
+    }
+
+    /**
+     * The seed cell contents, spelled through a docblock so the ArrayObject
+     * carries the full bool|Ticket value type (a bare literal narrows to
+     * Ticket|false, which the invariant TValue refuses at phpstan level 9).
+     *
+     * @return array<string, bool|Ticket>
+     */
+    private static function initialFetchState(): array
+    {
+        return ['ticket' => Ticket::start(), 'loading' => false];
     }
 
     public function init(): \Closure
@@ -148,30 +164,40 @@ final class StatsScreen implements Model, Breadcrumbed, Loadable, Shimmering, Th
         return $next;
     }
 
+    /** The live epoch, read through the by-reference cell every clone shares. */
+    private function liveTicket(): Ticket
+    {
+        $ticket = $this->fetchState['ticket'];
+        assert($ticket instanceof Ticket);
+
+        return $ticket;
+    }
+
     /**
-     * Arm a fetch from the update flow: the loading flag and the generation
-     * stamp are mutated HERE, synchronously, instead of inside the command
+     * Arm a fetch from the update flow: the loading flag and the epoch ticket
+     * are mutated HERE, synchronously, instead of inside the command
      * body [phlix-console-screens-048 — this file's own mutation-in-update
-     * convention]. The error is left for the settling message to own: body()
-     * checks loading first, so a retry shows the spinner either way.
+     * convention]. The advance itself is the shared {@see Ticket::next()} law
+     * [S-screens-029]. The error is left for the settling message to own:
+     * body() checks loading first, so a retry shows the spinner either way.
      */
     private function beginFetch(): \Closure
     {
         $this->fetchState['loading'] = true;
-        $generation = (int) $this->fetchState['generation'] + 1;
-        $this->fetchState['generation'] = $generation;
+        $ticket = $this->liveTicket()->next();
+        $this->fetchState['ticket'] = $ticket;
 
-        return $this->fetchCmd($generation);
+        return $this->fetchCmd($ticket);
     }
 
-    private function fetchCmd(int $generation): \Closure
+    private function fetchCmd(Ticket $ticket): \Closure
     {
-        return Cmd::promise(fn (): PromiseInterface => $this->doFetchCmd($generation));
+        return Cmd::promise(fn (): PromiseInterface => $this->doFetchCmd($ticket));
     }
 
 
     /** @return PromiseInterface<Msg|null> */
-    private function doFetchCmd(int $generation): PromiseInterface
+    private function doFetchCmd(Ticket $ticket): PromiseInterface
     {
         return $this->adminClient->statsOverview()
             ->then(static fn (array $stats): Msg => new StatsLoadedMsg($stats))
@@ -187,10 +213,11 @@ final class StatsScreen implements Model, Breadcrumbed, Loadable, Shimmering, Th
                 ),
             }))
             // Attribution [phlix-console-screens-048]: a response settling for
-            // a superseded generation resolves to null, which the runner never
-            // dispatches — the newest fetch armed always owns the frame, no
-            // matter in which order the responses land (last-writer-wins).
-            ->then(fn (Msg $msg): ?Msg => $generation === (int) $this->fetchState['generation'] ? $msg : null);
+            // a superseded epoch fails the shared holds() law and resolves to
+            // null, which the runner never dispatches — the newest fetch armed
+            // always owns the frame, no matter in which order the responses
+            // land (last-writer-wins).
+            ->then(fn (Msg $msg): ?Msg => $this->liveTicket()->holds($ticket->value()) ? $msg : null);
     }
 
     /** @return array{self, null} */
