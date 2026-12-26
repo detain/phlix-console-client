@@ -2691,6 +2691,13 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
      * the old ffmpeg first (no leak) and re-seeking to the current position. When
      * no target URL is known the menu just closes.
      *
+     * The switch is also a fresh prepare for the transcode-fallback state: the
+     * auto fallback's `$transcodeTried` latch is cleared here (and only here —
+     * the automatic retry ladder stays sticky), so a rung the viewer picked by
+     * hand can re-offer the fallback instead of landing the terminal error over
+     * the stream that was working moments before [S-playback-029, finding
+     * console-playback-035].
+     *
      * @return array{self, ?\Closure}
      */
     private function applyQualitySelection(QualityMenu $menu): array
@@ -2718,7 +2725,20 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         // A user-initiated rebuild is a fresh prepare — the fallback
         // diagnostic no longer describes what the screen is waiting for.
         $next->prepareFailureReason = null;
-        $next->pendingSeek = ($position !== null && $position > self::RESUME_FLOOR) ? $position : null;
+        // The switch is the viewer's OWN retry, so it clears the auto
+        // fallback's one-shot latch [S-playback-029, finding
+        // console-playback-035]: without this a rung picked by hand after the
+        // fallback had run re-triggers the tried-guard on the rebuild's first
+        // hiccup and lands the terminal error over a stream that worked
+        // seconds before. The automatic ladder (onPrepareFailed) stays
+        // sticky — only explicit switches re-arm the fallback.
+        $next->transcodeTried = false;
+        // Below the resume floor the rebuild normally starts fresh, but when
+        // the resume already landed the playhead is real progress the hint
+        // and anchors still believe, so the pre-switch position re-seeds the
+        // fresh player [S-playback-029, finding console-playback-077].
+        $next->pendingSeek = ($position !== null && $position > 0.0
+            && ($position > self::RESUME_FLOOR || $this->resumeApplied)) ? $position : null;
 
         return [$next, $this->buildPlayerCmd($target)];
     }

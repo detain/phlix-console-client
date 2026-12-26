@@ -5015,6 +5015,129 @@ final class PlayerScreenTest extends TestCase
         self::assertNull($menu->getValue($closed), 'the menu closed');
     }
 
+    /**
+     * [S-playback-029, finding console-playback-035] The auto transcode
+     * fallback's one-shot `transcodeTried` latch used to poison any later
+     * manual rung switch: the rebuild's first prepare failure hit the
+     * tried-guard and landed the terminal error frame over a stream that
+     * had worked seconds before. An explicit switch is the viewer's own
+     * retry, so it clears the latch — the automatic ladder stays sticky.
+     */
+    public function testManualQualitySwitchAfterTheAutoFallbackReArmsTheFallback(): void
+    {
+        $transport = new FakeTransport();
+        $captured = [];
+        [$current] = $this->seededSessionScreen($transport, $captured);
+
+        // Direct-play prepare fails → the auto fallback arms and latches.
+        [$fallback, $startCmd] = $current->update(new PlayerPrepareFailedMsg('Could not start playback.'));
+        $tried = (new \ReflectionProperty(PlayerScreen::class, 'transcodeTried'));
+        self::assertTrue($tried->getValue($fallback), 'the auto fallback latches on the first failure');
+
+        // The fallback's transcode completes with a ladder and its rebuild
+        // reaches ready — with the latch still set.
+        $transport->json(200, [
+            'job_id' => 'job-1',
+            'status' => 'completed',
+            'master_url' => '/hls/job-1/master.m3u8',
+            'progress' => 100.0,
+            'playlist_ready' => true,
+            'variants' => [[
+                'id' => '720p',
+                'label' => '720p',
+                'width' => 1280,
+                'height' => 720,
+                'bitrate' => 3000000,
+                'codecs' => 'avc1.4d401f',
+                'url' => '/hls/job-1/media_v720p.m3u8',
+                'is_original' => false,
+                'is_copy' => false,
+                'video_bitrate' => 2500000,
+            ]],
+        ]);
+        $started = $this->firstOfType($this->runBatch($startCmd), TranscodeStartedMsg::class);
+        self::assertInstanceOf(TranscodeStartedMsg::class, $started);
+        [$rebuilt, $spawn] = $fallback->update($started);
+        $ready = $this->firstOfType($this->runBatch($spawn), PlayerReadyMsg::class);
+        self::assertInstanceOf(PlayerReadyMsg::class, $ready);
+        [$current, $readyCmd] = $rebuilt->update($ready);
+        $this->runBatch($readyCmd);
+        self::assertTrue($current->isReady(), 'the fallback stream is playing');
+
+        self::assertTrue($tried->getValue($current), 'the auto-fallback latch is set over the working stream');
+
+        // The viewer manually picks the 720p rung.
+        [$current] = $current->update(new KeyMsg(KeyType::Char, 'v'));
+        [$current] = $current->update(new KeyMsg(KeyType::Down));
+        [$switched, $command] = $current->update(new KeyMsg(KeyType::Enter));
+        self::assertNotNull($command, 'the rung switch rebuilds the player');
+        self::assertFalse($tried->getValue($switched), 'an explicit switch clears the auto-fallback latch');
+
+        // The rebuild's prepare fails: the fallback is re-offered instead of
+        // the terminal error frame.
+        [$rearmed, $fallbackCmd] = $switched->update(new PlayerPrepareFailedMsg('Could not start playback.'));
+        self::assertNull($rearmed->error(), 'no terminal error over a recoverable stream');
+        self::assertTrue($rearmed->isTranscoding(), 'the fallback re-arms behind the manual switch');
+        self::assertNotNull($fallbackCmd, 'the re-armed fallback dispatches a fresh transcode');
+    }
+
+    /**
+     * [S-playback-029, finding console-playback-077] A switch at a position
+     * below RESUME_FLOOR used to restart the item from zero while the resume
+     * hint and the group anchors still believed the old position. Once the
+     * resume has been applied, the pre-switch position rides the rebuild
+     * even inside the floor window.
+     */
+    public function testQualitySwitchInsideResumeFloorKeepsTheResumedPosition(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->markersResponse())
+            ->json(200, $this->continueWatching([
+                $this->watchedRow('m1', 60 * 10_000_000, 100 * 10_000_000),
+            ]))
+            ->json(200, $this->playbackResponse())
+            ->json(201, ['session_id' => 'sess-1']);
+        $captured = [];
+        [$screen] = $this->screen(transport: $transport, captured: $captured);
+        $current = $screen;
+        foreach ($this->runBatch($current->init()) as $message) {
+            [$current, $command] = $current->update($message);
+            foreach ($this->runBatch($command) as $inner) {
+                [$current, $nested] = $current->update($inner);
+                foreach ($this->runBatch($nested) as $deepest) {
+                    [$current] = $current->update($deepest);
+                }
+            }
+        }
+        self::assertSame(60.0, $current->position(), 'the resume landed');
+
+        // Seek back inside the floor window: 60s → 3s, resumeApplied stays.
+        [$current] = (function (float $delta): array {
+            return $this->seekBy($delta);
+        })->call($current, -57.0);
+        self::assertSame(3.0, $current->position());
+        self::assertTrue($current->isResumed(), 'the session resumed');
+
+        [$current, $plant] = $current->update(new TranscodeStatusMsg($this->completedLadderJob()));
+        self::assertNotNull($plant);
+
+        [$current] = $current->update(new KeyMsg(KeyType::Char, 'v'));
+        [$current] = $current->update(new KeyMsg(KeyType::Down));
+        [$switched, $command] = $current->update(new KeyMsg(KeyType::Enter));
+
+        $pending = (new \ReflectionProperty(PlayerScreen::class, 'pendingSeek'));
+        self::assertSame(3.0, $pending->getValue($switched), 'the pre-switch position inside the floor window rides the rebuild');
+
+        $ready = $this->firstOfType($this->runBatch($command), PlayerReadyMsg::class);
+        self::assertInstanceOf(PlayerReadyMsg::class, $ready);
+        [$after, $afterCmd] = $switched->update($ready);
+        $this->runBatch($afterCmd);
+
+        self::assertSame(3.0, $after->position(), 'the fresh rung re-seeks to the pre-switch position, not to zero');
+        self::assertCount(2, $captured, 'exactly the open plus the rebuild spawn');
+        self::assertSame(1, $this->countRequests($transport, 'api/v1/sessions'), 'the session dup-guard holds across the rebuild');
+    }
+
     // ---- siblings window + trickplay scrub: emission + handling [S-msg-17, phlix-console-msg-014] ----
 
     /**
