@@ -38,6 +38,7 @@ return [
     'api.subtitle_fetch_failed' => 'Subtitle fetch failed (HTTP {status})',
     'api.server_changed' => 'The server changed while the request was in flight.',
     'api.playlist_id_absent' => 'Invalid response: the created playlist has no id.',
+    'api.download_url_absent' => 'Invalid response: the download has no url.',
 
     // ---- RecommendationsScreen ----------------------------------------
     'recommendations.title' => 'For You',

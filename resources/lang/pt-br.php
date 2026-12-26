@@ -46,6 +46,7 @@ return [
     'api.subtitle_fetch_failed' => 'Falha ao buscar as legendas (HTTP {status})',
     'api.server_changed' => 'O servidor mudou enquanto a solicitação estava em andamento.',
     'api.playlist_id_absent' => 'Resposta inválida: a nova playlist não tem id.',
+    'api.download_url_absent' => 'Resposta inválida: o download não tem URL.',
 
     // ---- RecommendationsScreen ----------------------------------------
     'recommendations.title' => 'Para você',

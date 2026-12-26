@@ -1254,7 +1254,19 @@ final class ApiClient
     public function downloadMedia(string $mediaId): PromiseInterface
     {
         return $this->authed('GET', '/api/v1/media/' . rawurlencode($mediaId) . '/download')
-            ->then(static fn (array $data): string => Coerce::str($data['url'] ?? null));
+            ->then(static function (array $data): string {
+                // Mirrors the createPlaylist precedent: a wire shape that
+                // cannot carry the promised value is a server contract break,
+                // surfaced as the typed ApiError here — never as the empty
+                // string Coerce::str() would fold it to, which the download
+                // leg would then try to dial as a path.
+                $url = Coerce::nstr($data['url'] ?? null);
+                if ($url === null) {
+                    throw new ApiError(Lang::t('api.download_url_absent'), 500, $data);
+                }
+
+                return $url;
+            });
     }
 
     // ---- discovery ----------------------------------------------------

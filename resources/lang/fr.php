@@ -41,6 +41,7 @@ return [
     'api.subtitle_fetch_failed' => 'Échec de la récupération des sous-titres (HTTP {status})',
     'api.server_changed' => 'Le serveur a changé pendant le traitement de la requête.',
     'api.playlist_id_absent' => "Réponse invalide : la nouvelle liste de lecture n'a pas d'identifiant.",
+    'api.download_url_absent' => "Réponse invalide : le téléchargement n'a pas d'URL.",
 
     // ---- RecommendationsScreen ----------------------------------------
     'recommendations.title' => 'Pour vous',

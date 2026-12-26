@@ -41,6 +41,7 @@ return [
     'api.subtitle_fetch_failed' => '字幕の取得に失敗しました (HTTP {status})',
     'api.server_changed' => 'リクエストの処理中にサーバーが変更されました。',
     'api.playlist_id_absent' => '無効な応答：作成したプレイリストに ID がありません。',
+    'api.download_url_absent' => '無効な応答：ダウンロードに URL がありません。',
 
     // ---- RecommendationsScreen ----------------------------------------
     'recommendations.title' => 'おすすめ',

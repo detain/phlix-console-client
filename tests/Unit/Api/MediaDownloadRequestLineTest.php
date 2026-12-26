@@ -10,7 +10,9 @@ declare(strict_types=1);
 namespace Phlix\Console\Tests\Unit\Api;
 
 use Phlix\Console\Api\ApiClient;
+use Phlix\Console\Api\ApiError;
 use Phlix\Console\Config\TokenBundle;
+use Phlix\Console\I18n\Lang;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
 use React\EventLoop\Loop;
@@ -93,6 +95,68 @@ final class MediaDownloadRequestLineTest extends TestCase
             $transport->requestAt(0)['url'],
             'the id segment must be rawurlencoded — dropping the escape reddens this'
         );
+    }
+
+    /**
+     * [phlix-console-client__api::S-api-026] A 200 reply whose body carries no
+     * `url` is a server contract break: the rail must reject with the typed
+     * ApiError (mirroring the createPlaylist `playlist_id_absent` precedent),
+     * never fulfill with the empty string Coerce::str() used to fold it to —
+     * that empty path was dialed downstream by DownloadService as a location.
+     */
+    public function testReplyWithoutUrlRejectsWithTypedApiError(): void
+    {
+        $transport = (new FakeTransport())->json(200, ['filename' => 'movie.mkv']);
+        $client = new ApiClient(self::BASE, $transport);
+        $client->setToken(new TokenBundle('t', 'r'));
+
+        $error = $this->awaitError($client->downloadMedia('m1'));
+
+        self::assertInstanceOf(ApiError::class, $error);
+        self::assertSame(500, $error->statusCode, 'the contract break surfaces as the 500-shaped ApiError');
+        self::assertSame(Lang::t('api.download_url_absent'), $error->getMessage());
+        self::assertSame(1, $transport->requestCount(), 'no retry, no empty-path dial — exactly the one GET');
+    }
+
+    /** A `url` of the wrong type (a JSON object/array) is the same contract break. */
+    public function testWrongTypeUrlRejectsWithTypedApiError(): void
+    {
+        $transport = (new FakeTransport())->json(200, ['url' => ['https://cdn.example/signed/abc']]);
+        $client = new ApiClient(self::BASE, $transport);
+        $client->setToken(new TokenBundle('t', 'r'));
+
+        $error = $this->awaitError($client->downloadMedia('m1'));
+
+        self::assertInstanceOf(ApiError::class, $error);
+        self::assertSame(Lang::t('api.download_url_absent'), $error->getMessage());
+    }
+
+    /**
+     * An empty-string url is absent text, not a location: it must reject too
+     * (Coerce::nstr folds it to null), which is the literal empty-path dial
+     * the old Coerce::str() fold handed downstream.
+     */
+    public function testEmptyUrlRejectsWithTypedApiError(): void
+    {
+        $transport = (new FakeTransport())->json(200, ['url' => '']);
+        $client = new ApiClient(self::BASE, $transport);
+        $client->setToken(new TokenBundle('t', 'r'));
+
+        $error = $this->awaitError($client->downloadMedia('m1'));
+
+        self::assertInstanceOf(ApiError::class, $error);
+        self::assertSame(Lang::t('api.download_url_absent'), $error->getMessage());
+    }
+
+    private function awaitError(PromiseInterface $promise): \Throwable
+    {
+        try {
+            $this->await($promise);
+        } catch (\Throwable $e) {
+            return $e;
+        }
+
+        self::fail('Expected the promise to reject, but it resolved.');
     }
 
     private function await(PromiseInterface $promise, float $timeout = 2.0): mixed

@@ -41,6 +41,7 @@ return [
     'api.subtitle_fetch_failed' => 'No se pudieron obtener los subtítulos (HTTP {status})',
     'api.server_changed' => 'El servidor cambió mientras la solicitud estaba en curso.',
     'api.playlist_id_absent' => 'Respuesta no válida: la nueva lista de reproducción no tiene id.',
+    'api.download_url_absent' => 'Respuesta no válida: la descarga no tiene URL.',
 
     // ---- RecommendationsScreen ----------------------------------------
     'recommendations.title' => 'Para ti',

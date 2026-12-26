@@ -41,6 +41,7 @@ return [
     'api.subtitle_fetch_failed' => 'Abruf der Untertitel fehlgeschlagen (HTTP {status})',
     'api.server_changed' => 'Der Server hat sich geändert, während die Anfrage lief.',
     'api.playlist_id_absent' => 'Ungültige Antwort: die neue Wiedergabeliste hat keine ID.',
+    'api.download_url_absent' => 'Ungültige Antwort: der Download hat keine URL.',
 
     // ---- RecommendationsScreen ----------------------------------------
     'recommendations.title' => 'Für dich',

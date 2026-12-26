@@ -41,6 +41,7 @@ return [
     'api.subtitle_fetch_failed' => 'Impossibile recuperare i sottotitoli (HTTP {status})',
     'api.server_changed' => 'Il server è cambiato mentre la richiesta era in corso.',
     'api.playlist_id_absent' => 'Risposta non valida: la nuova playlist non ha un id.',
+    'api.download_url_absent' => "Risposta non valida: il download non ha un URL.",
 
     // ---- RecommendationsScreen ----------------------------------------
     'recommendations.title' => 'Per te',
