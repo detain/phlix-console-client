@@ -501,12 +501,16 @@ final class PlayerScreenSyncPlayTest extends TestCase
             $this->assertInstanceOf(SyncPlayFailedMsg::class, $settled);
             // M11 cure flip (console__copywriter M6): the bridge stopguard
             // throw is program-internal prose — under the old shape it rode
-            // verbatim into the visible toast ('SyncPlay socket join failed:
-            // React-loop event bridge …'). Post-cure the user sees the
-            // context sentence alone; the bridge detail reaches the log
-            // (ExceptionSentences::composed non-API arm).
-            $this->assertSame('SyncPlay socket join failed.', $settled?->reason ?? '');
+            // verbatim into the visible toast ('…: React-loop event bridge
+            // …'). Post-cure the user sees the context sentence alone; the
+            // bridge detail reaches the log (ExceptionSentences::composed
+            // non-API arm). [console-playback-006] the context clause is now
+            // the glossary key syncplay.ctx_join_failed — the CON-S18 term
+            // ('Could not join watch group'), not the retired wire-jargon
+            // 'SyncPlay socket join failed' row.
+            $this->assertSame('Could not join watch group.', $settled?->reason ?? '');
             $this->assertStringNotContainsString('React-loop event bridge', $settled?->reason ?? '');
+            $this->assertStringNotContainsString('socket', $settled?->reason ?? '');
         } finally {
             \Workerman\Worker::$globalEvent = $globalEventBefore;
         }

@@ -552,11 +552,16 @@ final class ExceptionSentencesTest extends TestCase
     public function testTheLogSinkNeverDoublesTheFailedWord(): void
     {
         // Review w12 L1 round-2 info 4: contexts whose sentence already ends
-        // in 'failed' ('SyncPlay socket join failed', PlayerScreen :2315;
-        // 'Settings saved locally, but server sync failed', App :2408) were
-        // logged '...failed failed: ...'. Both discriminator arms pinned: a
-        // 'failed'-ending context stays single; a plain context still gains
-        // its ' failed' suffix, byte-identical to the pre-cure template.
+        // in 'failed' were logged '...failed failed: ...'. The two contexts
+        // the review named ('SyncPlay socket join failed' at the PlayerScreen
+        // socket-join arm; 'Settings saved locally, but server sync failed'
+        // at the App settings arm) were the live witnesses then — the join
+        // row has since been retired [console-playback-006], so this pin
+        // carries the 'failed'-ending shape as a synthetic context: the
+        // discriminator under test is the suffix rule, not the catalog. Both
+        // arms pinned: a 'failed'-ending context stays single; a plain
+        // context still gains its ' failed' suffix, byte-identical to the
+        // pre-cure template.
         $logFile = (string) tempnam(sys_get_temp_dir(), 'phlix-console-exception-log-');
         $previous = ini_get('error_log');
         ini_set('error_log', $logFile);

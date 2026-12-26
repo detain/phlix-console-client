@@ -78,8 +78,12 @@ final class SyncPlayModalGlossaryTest extends TestCase
             'list' => Ansi::strip($list->render('')),
             'create' => Ansi::strip($create->render('')),
             'joining' => Ansi::strip($list->joining()->render('')),
-            // The error state: the composed context the PlayerScreen hands the
-            // modal speaks the same glossary term [CON-S18].
+            // The error state: the fixture hands the modal the same composed
+            // context the live socket-join failure arm produces —
+            // PlayerScreen::onSyncPlayJoined() now wraps
+            // syncplay.ctx_join_failed [console-playback-006], so this state
+            // mirrors the live path and speaks the catalog's glossary term
+            // [CON-S18].
             'error' => Ansi::strip($list->withError(
                 Lang::t('syncplay.ctx_join_failed') . ': ' . Lang::t('syncplay.group_full'),
             )->render('')),

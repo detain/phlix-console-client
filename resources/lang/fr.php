@@ -1280,7 +1280,6 @@ return [
     'player.stream_limit_denied' => 'Limite de flux atteinte. Arrêtez un autre flux pour continuer à regarder.',
     'player.mark_watched_failed' => 'Impossible de marquer comme vu.',
     'player.transcode_failed' => 'Le transcodage a échoué.',
-    'player.socket_join_failed' => 'Échec de la jointure au socket SyncPlay',
     'player.up_next_banner' => '▶ À suivre : {title} · démarre dans {seconds}…   n lire maintenant   Esc retour',
     'player.resumed_from' => '   ↺ Reprise depuis {position} · o pour recommencer',
     // ---- PlaylistDetail screen (S-screens-23d, finding screens-003) ---------------------------------------------------------

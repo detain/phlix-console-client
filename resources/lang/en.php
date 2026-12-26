@@ -1306,7 +1306,6 @@ return [
     'player.stream_limit_denied' => 'Stream limit reached. Stop another stream to continue watching.',
     'player.mark_watched_failed' => 'Could not mark as watched.',
     'player.transcode_failed' => 'The transcode failed.',
-    'player.socket_join_failed' => 'SyncPlay socket join failed',
     'player.up_next_banner' => '▶ Up next: {title} · starting in {seconds}…   n play now   Esc back',
     'player.resumed_from' => '   ↺ Resumed from {position} · o start over',
     // ---- PlaylistDetail screen (S-screens-23d, finding screens-003) ---------------------------------------------------------

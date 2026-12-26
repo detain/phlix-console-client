@@ -163,7 +163,7 @@ final class ExceptionSentences
     /**
      * $context clause with at most one sanitized reason appended — never a
      * second sentence prefix. Sites whose catch can see API or transport
-     * failures (server add, watch-room load/create/join, playback start).
+     * failures (server add, watch-group load/create/join, playback start).
      */
     public static function composed(string $context, \Throwable $e, ?string $logContext = null): string
     {

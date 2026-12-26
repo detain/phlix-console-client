@@ -3322,7 +3322,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
             fn (): PromiseInterface => $this->syncPlayService->joinRoom($room->id, $room)->then(
                 static fn (): ?Msg => null,
                 static fn (\Throwable $e): Msg => new SyncPlayFailedMsg(
-                    ExceptionSentences::composed(Lang::t('player.socket_join_failed'), $e),
+                    ExceptionSentences::composed(Lang::t('syncplay.ctx_join_failed'), $e),
                 ),
             ),
         )];

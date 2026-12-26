@@ -1279,7 +1279,6 @@ return [
     'player.stream_limit_denied' => 'ストリーム上限に達しました。別のストリームを停止して視聴を続けてください。',
     'player.mark_watched_failed' => '既視としてマークできませんでした。',
     'player.transcode_failed' => 'トランスコードに失敗しました。',
-    'player.socket_join_failed' => 'SyncPlay ソケットへの参加に失敗しました',
     'player.up_next_banner' => '▶ 次回: {title} · {seconds} 秒後に開始…   n 今すぐ再生   Esc 戻る',
     'player.resumed_from' => '   ↺ {position} から再開 · o で最初から',
     // ---- PlaylistDetail screen (S-screens-23d, finding screens-003) ---------------------------------------------------------

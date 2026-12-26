@@ -1279,7 +1279,6 @@ return [
     'player.stream_limit_denied' => 'Límite de streams alcanzado. Detén otro stream para seguir viendo.',
     'player.mark_watched_failed' => 'No se pudo marcar como visto.',
     'player.transcode_failed' => 'La transcodificación falló.',
-    'player.socket_join_failed' => 'Fallo al unirse al socket SyncPlay',
     'player.up_next_banner' => '▶ A continuación: {title} · empieza en {seconds}…   n reproducir ya   Esc atrás',
     'player.resumed_from' => '   ↺ Reanudado desde {position} · o empezar de nuevo',
     // ---- PlaylistDetail screen (S-screens-23d, finding screens-003) ---------------------------------------------------------
