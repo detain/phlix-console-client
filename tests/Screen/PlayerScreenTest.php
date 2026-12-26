@@ -2207,6 +2207,69 @@ final class PlayerScreenTest extends TestCase
         self::assertStringContainsString(Lang::t('player.nothing_available'), $toast->message);
     }
 
+    // ---- chapter pick tick-chain re-arm (S-playback-028 / phlix-console-playback-034) --
+
+    /**
+     * seekBy's $wasEnded discipline, applied to the chapter picker: a pick
+     * while the pump is running must arm NOTHING — a tick is already in
+     * flight, and a second arm doubles the frame rate. Red-on-parent: the
+     * old unconditional `tickCmd` return made this Cmd non-null.
+     */
+    public function testChapterPickMidPlayArmsNoExtraTick(): void
+    {
+        $ready = $this->ready($this->screen()[0]);
+        self::assertFalse($ready->player()?->ended ?? true, 'the chain is running');
+
+        [$at10] = $ready->update(new KeyMsg(KeyType::Right)); // 10s, chapter 0
+        [$menu] = $at10->update(new KeyMsg(KeyType::Char, 'C'));
+        self::assertNotNull($menu->chapterMenu(), 'the picker opened');
+
+        [$moved] = $menu->update(new KeyMsg(KeyType::Down)); // cursor → chapter 2 (50s)
+        [$picked, $cmd] = $moved->update(new KeyMsg(KeyType::Enter));
+
+        self::assertNull($picked->chapterMenu(), 'the pick closes the overlay');
+        self::assertSame(50.0, $picked->position(), 'the pick seeks to the chapter start');
+        self::assertNull($cmd, 'a mid-play pick must not double-arm the tick chain [finding phlix-console-playback-034]');
+    }
+
+    /**
+     * The mirror case: the chain died with the player ended, and the pick is
+     * what revives it — the arm must still fire. One-frame movie, driven out
+     * with real elapsed time (the pump is wall-clock-gated at 1/fps per pull,
+     * cf. testUpNextCancelsWhenScrubbedBack).
+     */
+    public function testChapterPickFromEndedRearmsTheTickPump(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->markersResponse())
+            ->json(200, $this->continueWatching())
+            ->json(200, $this->playbackResponse());
+        $decoder = new FakeDecoder($this->frames(1));
+        $factory = static fn (string $u, int $c, int $r): Player => Player::fromDecoder($decoder, fps: 24.0, totalFrames: 2400, cellsW: $c, cellsH: $r, videoPath: '/fake', paused: true);
+        $api = new ApiClient('https://srv', $transport);
+        $syncPlayService = new SyncPlayService($api);
+        $screen = new PlayerScreen($this->item(), 'https://srv', $api, $factory, $syncPlayService, cols: 80, rows: 24);
+
+        $cur = $this->ready($screen);
+        for ($i = 0; $i < 5 && !($cur->player()?->ended ?? false); $i++) {
+            usleep(60_000);
+            [$cur] = $cur->update(new VideoTickMsg());
+        }
+        self::assertTrue($cur->player()?->ended ?? false, 'the one-frame stream ended the pump');
+
+        [$menu] = $cur->update(new KeyMsg(KeyType::Char, 'C'));
+        self::assertNotNull($menu->chapterMenu(), 'the picker opens over an ended player');
+
+        [, $cmd] = $menu->update(new KeyMsg(KeyType::Enter));
+
+        self::assertNotNull($cmd, 'an ended→chapter-select re-arms the dead frame pump');
+        self::assertInstanceOf(
+            VideoTickMsg::class,
+            $this->firstOfType($this->firedTickMsgs($cmd), VideoTickMsg::class),
+            'the arm is the tick itself',
+        );
+    }
+
     // ---- up-next (episode queue) ---------------------------------------
 
     private function episodeItem(string $id): MediaItem

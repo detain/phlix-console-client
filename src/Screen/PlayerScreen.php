@@ -2943,13 +2943,20 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
             return [$next, null];
         }
 
+        // The re-arm discipline seekBy/skipMarker/startOver already honour: a
+        // normally-playing chain has a tick already in flight, so arming another
+        // here double-ticks (the pump runs at 2× speed). Only the ended→pick
+        // case — the chain had stopped — must re-arm.
+        // [finding phlix-console-playback-034]
+        $wasEnded = $this->inner->ended;
+
         $next = clone $this;
         $next->chapterMenu = null;
         $seeked = $this->inner->seekToSeconds($chapter->start);
         $this->broadcastTransportSeek($this->inner->position(), $seeked->position()); // [S-console-once-30]
         $next->inner = $seeked;
 
-        return [$next, $this->tickCmd($seeked)];
+        return [$next, $wasEnded ? $this->tickCmd($seeked) : null];
     }
 
     // ---- SyncPlay modal -------------------------------------------------
