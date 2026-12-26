@@ -482,7 +482,14 @@ final class ScreenConcernSingleSourceTest extends TestCase
         'viewportRows:ce5064a54ecb' => 6,
         'withCrumbs:1c62c2ce3e24' => 51,
         'withGrid:618a99b61c5d' => 4,
-        'withHero:ced471cbb73c' => 2,
+        // [phlix-console-client__msg::S-msg-002]: withHero:ced471cbb73c x2 (the
+        // DetailScreen/BookDetailScreen clone-mutate pair) dropped out of the
+        // census — DetailScreen's copy grew the inline/overlay embed branch
+        // (heroImageId) and is now a singleton, while BookDetailScreen's cover
+        // arm already embeds through the load-time marker and keeps the old
+        // shape. Measured walker red, re-pinned by deletion; no new cohort
+        // formed. Named follow-up debt: if BookDetailScreen ever needs its own
+        // embed branch, the two want one hero-accept concern, not a re-inline.
         'withPendingCreate:bf67159b0e16' => 2,
         'withPendingRevoke:6a4d757d484c' => 3,
         'withSelectedIndex:415180d2cb34' => 4,

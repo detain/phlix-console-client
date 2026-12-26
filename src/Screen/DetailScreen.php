@@ -73,6 +73,7 @@ use Phlix\Console\Ui\Skeleton;
 use Phlix\Console\Ui\Truncate;
 use Phlix\Console\Ui\UserRatingPicker;
 use SugarCraft\Core\Cmd;
+use SugarCraft\Core\ImageOverlay;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Model;
 use SugarCraft\Core\Msg;
@@ -154,6 +155,12 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
 
     // Leaf mode.
     private ?string $heroAnsi = null;
+    /**
+     * [review console-msg-002] The live overlay placement id embedded behind the
+     * hero, null in inline mode and when the placement had already been evicted
+     * at delivery (the marker text paints in those cases).
+     */
+    private ?int $heroImageId = null;
     /** The hero's image-layer window digest (overlay mode), for release. */
     private ?string $heroDigest = null;
     private bool $playNotice = false;
@@ -297,7 +304,7 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
                 return [$this, null];
             }
 
-            return [$this->withHero($msg->marker, $msg->digest), null];
+            return [$this->withHero($msg->marker, $msg->imageId, $msg->digest), null];
         }
         if ($msg instanceof DetailFailedMsg) {
             return [$this->withError($msg->reason), null];
@@ -2466,10 +2473,21 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
 
     // ---- immutable copies (clone-mutate) -------------------------------
 
-    private function withHero(string $ansi, ?string $digest = null): self
+    private function withHero(string $ansi, ?int $imageId = null, ?string $digest = null): self
     {
+        // The inline/overlay branch .claude/rules/poster-placement-modes.md
+        // demands, same shape as the PosterAccept trait and PhotoViewerScreen's
+        // withImage [review console-msg-002]: on an overlay terminal the hero
+        // embeds the live layer placement through a marker block sized to the
+        // hero slot; inline modes — and an id whose placement was evicted
+        // before delivery — paint the marker text as before. The digest
+        // keep-set/release bookkeeping is unchanged either way.
+        $embeds = $imageId !== null && !$this->posters->isInline()
+            && isset($this->posters->imageLayer()[$imageId]);
+
         $next = clone $this;
-        $next->heroAnsi = $ansi;
+        $next->heroAnsi = $embeds ? ImageOverlay::markerBlock($imageId, self::HERO_WIDTH, self::HERO_HEIGHT) : $ansi;
+        $next->heroImageId = $embeds ? $imageId : null;
         $next->heroDigest = $digest;
 
         return $next;
@@ -2597,6 +2615,12 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
     public function hasHero(): bool
     {
         return $this->heroAnsi !== null;
+    }
+
+    /** [review console-msg-002] The hero's live overlay placement id; null in inline mode. */
+    public function heroImageId(): ?int
+    {
+        return $this->heroImageId;
     }
 
     public function showsPlayNotice(): bool

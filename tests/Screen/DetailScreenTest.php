@@ -58,6 +58,7 @@ use React\Http\Message\Response;
 use React\Socket\SocketServer;
 use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Core\BatchMsg;
+use SugarCraft\Core\ImageOverlay;
 use SugarCraft\Core\Util\Ansi;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
@@ -863,6 +864,94 @@ final class DetailScreenTest extends TestCase
 
         self::assertSame($withHero, $after, 'a late hero for another item cannot repaint the hero');
         self::assertSame($withHero->view(), $after->view());
+    }
+
+    public function testHeroEmbedsTheLivePlacementOnOverlayModes(): void
+    {
+        // [review console-msg-002] On an overlay terminal the hero arm must
+        // branch inline/overlay like PosterAccept and PhotoViewer's withImage:
+        // the carrier's imageId names a live layer placement, so the hero
+        // embeds a marker block referencing it instead of the raw marker text.
+        // Red before the cure: the arm dropped $imageId and painted the
+        // placeholder escape forever.
+        $port = $this->startPosterServer();
+        $loader = new PosterLoader(Mosaic::sixel(), serverBaseUrl: static fn (): string => "http://127.0.0.1:{$port}");
+        $screen = $this->screenWith((new FakeTransport())->json(200, $this->detailResponse()), $loader);
+        [$loaded] = $screen->update($this->runBatch($screen->init())[0]);
+
+        $result = $this->await($loader->load("http://127.0.0.1:{$port}/p.png", 26, 16));
+        self::assertNotNull($result->imageId, 'an overlay load hands back a placement id');
+
+        [$withHero] = $loaded->update(new DetailPosterLoadedMsg('m1', 'RAW-MARKER-FALLBACK', $result->imageId, $result->digest));
+
+        self::assertTrue($withHero->hasHero());
+        self::assertSame($result->imageId, $withHero->heroImageId(), 'the hero arm stores the live placement id');
+        $view = $withHero->view();
+        self::assertStringContainsString(
+            ImageOverlay::marker($result->imageId),
+            $view,
+            'the hero embeds the marker referencing the live layer image',
+        );
+        self::assertStringNotContainsString(
+            'RAW-MARKER-FALLBACK',
+            $view,
+            'the raw marker text is not the paintable payload on overlay modes',
+        );
+    }
+
+    public function testHeroDegradesToMarkerTextWhenThePlacementWasEvicted(): void
+    {
+        // The PosterAccept law for an id whose placement left the layer before
+        // delivery: degrade to the marker text rather than lose the cover.
+        $loader = new PosterLoader(Mosaic::sixel());
+        $screen = $this->screenWith((new FakeTransport())->json(200, $this->detailResponse()), $loader);
+        [$loaded] = $screen->update($this->runBatch($screen->init())[0]);
+
+        [$withHero] = $loaded->update(new DetailPosterLoadedMsg('m1', 'MARKER-BODY', 92, 'd92'));
+
+        self::assertNull($withHero->heroImageId(), 'no live placement, no embed');
+        self::assertStringContainsString('MARKER-BODY', $withHero->view());
+    }
+
+    public function testInlineHeroPaintsTheMarkerTextUnchanged(): void
+    {
+        // Acceptance: inline-mode behavior stays byte-identical — the marker IS
+        // the poster text and nothing is embedded.
+        $screen = $this->loaded();
+
+        [$withHero] = $screen->update(new DetailPosterLoadedMsg('m1', "▀▀▀\n▄▄▄", null, null));
+
+        self::assertNull($withHero->heroImageId());
+        self::assertStringContainsString('▀▀▀', $withHero->view());
+    }
+
+    public function testHeroDigestKeepsItsPlacementAliveAcrossAReleasePass(): void
+    {
+        // The digest keep-set is still honored after the embed cure: a
+        // container's keep-set pass (resize → afterChildGridChange →
+        // releaseAllExcept) merges the hero digest into the child keep-set, so
+        // the hero's placement survives even though the hero never renders in
+        // container view.
+        $port = $this->startPosterServer();
+        $loader = new PosterLoader(Mosaic::sixel(), serverBaseUrl: static fn (): string => "http://127.0.0.1:{$port}");
+        [$container] = $this->loadedContainerWithPosterCmd(
+            [['id' => 's1', 'name' => 'Season 1', 'type' => 'season']],
+            "http://127.0.0.1:{$port}",
+            $loader,
+        );
+
+        $result = $this->await($loader->load("http://127.0.0.1:{$port}/p.png", 26, 16));
+        [$withHero] = $container->update(new DetailPosterLoadedMsg('m1', $result->marker, $result->imageId, $result->digest));
+        self::assertArrayHasKey($result->imageId, $loader->imageLayer(), 'the hero placement is live');
+
+        [$afterPass] = $withHero->update(new WindowSizeMsg(120, 40));
+
+        self::assertArrayHasKey(
+            $result->imageId,
+            $loader->imageLayer(),
+            'the hero digest joins the keep-set, so the release pass spares it',
+        );
+        self::assertSame($result->imageId, $afterPass->heroImageId(), 'the embed survives the pass');
     }
 
     public function testRatingsLoadedMsgIsEmittedAndRendered(): void
