@@ -1153,18 +1153,24 @@ final class SyncPlayService
             // posture, the 5s cadence is client-side policy the wire owns.
             $this->startPeriodicPositionReport();
 
-            // Join the group. [S-console-once-07] The held room password rides
+            // Join the group. [S-console-once-07] The held room credential rides
             // every join frame this path produces — first dial or reconnect
             // rung — because the server gate treats each one as a fresh join;
             // omitted (not emptied) for open groups, which is the shape the
             // gate's malformed-digest refusal is written around.
+            // [phlix-console-once-001] On the socket that credential is the
+            // client's OWN SHA-256 digest (SPEC §4 `password_hash`), never the
+            // plaintext: the server consumes the digest verbatim, so a captured
+            // or logged frame can never be replayed as a password. The REST
+            // legacy arm (ApiClient create/join) still sends `password` and is
+            // hashed server-side — deliberately unchanged.
             $joinPayload = [
                 'group_id' => $session->roomId,
                 'member_id' => $this->memberId ?? '',
                 'member_name' => $this->memberName ?? 'Anonymous',
             ];
             if ($this->groupPassword !== null && $this->groupPassword !== '') {
-                $joinPayload['password'] = $this->groupPassword;
+                $joinPayload['password_hash'] = strtolower(hash('sha256', $this->groupPassword));
             }
 
             $joinMessage = Framing::frame(SyncPlayDialect::TYPE_GROUP_JOIN, $joinPayload);

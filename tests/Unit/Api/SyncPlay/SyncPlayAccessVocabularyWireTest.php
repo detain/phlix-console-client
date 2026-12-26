@@ -26,9 +26,10 @@ use Workerman\Connection\AsyncTcpConnection;
  *   REST join body:   {password?, memberName?} — the old console POSTed a
  *       body-less request, so a password-protected group could never be
  *       entered over REST.
- *   WS join payload:  {group_id, member_name, password? (legacy plaintext
- *       admitted by the server's groupPasswordGate)} — the old frame carried
- *       no credential, so even after a successful REST join the socket join
+ *   WS join payload:  {group_id, member_name, password_hash? (SPEC §4 — the
+ *       client's own SHA-256 hex digest; the server consumes it verbatim and
+ *       the plaintext NEVER rides the socket)} — the old frame carried no
+ *       credential, so even after a successful REST join the socket join
  *       hit the password gate empty-handed.
  *
  * Reconnect law: a held group password must be REPLAYED on every join frame
@@ -167,7 +168,12 @@ final class SyncPlayAccessVocabularyWireTest extends TestCase
 
         $join = (array) json_decode($connection->sent[0] ?? '', true, 512, JSON_THROW_ON_ERROR);
         self::assertSame(SyncPlayDialect::TYPE_GROUP_JOIN, $join['type'] ?? null);
-        self::assertSame('secret-pass', $join['password'] ?? null, 'the creator of a locked group must present the password on the socket join too');
+        self::assertSame(
+            strtolower(hash('sha256', 'secret-pass')),
+            $join['password_hash'] ?? null,
+            'the creator of a locked group must present the SPEC §4 digest on the socket join too',
+        );
+        self::assertArrayNotHasKey('password', $join, 'the plaintext must never ride the socket');
     }
 
     // ---- WS join frame -------------------------------------------------------
@@ -192,7 +198,12 @@ final class SyncPlayAccessVocabularyWireTest extends TestCase
         $join = Framing::decode((string) ($connection->sent[0] ?? ''));
         self::assertSame(SyncPlayDialect::TYPE_GROUP_JOIN, $join['type'] ?? null);
         self::assertSame(self::GROUP_ID, $join['group_id'] ?? null);
-        self::assertSame('secret-pass', $join['password'] ?? null, 'a password-gated group must present the legacy plaintext password the server gate admits');
+        self::assertSame(
+            strtolower(hash('sha256', 'secret-pass')),
+            $join['password_hash'] ?? null,
+            'a password-gated group must present the client-side SHA-256 digest the server gate consumes verbatim',
+        );
+        self::assertArrayNotHasKey('password', $join, 'the plaintext password must never reach the wire');
     }
 
     public function testWsJoinFrameOmitsPasswordForOpenGroup(): void
@@ -258,9 +269,9 @@ final class SyncPlayAccessVocabularyWireTest extends TestCase
         $rejoin = Framing::decode((string) ($second->sent[0] ?? ''));
         self::assertSame(SyncPlayDialect::TYPE_GROUP_JOIN, $rejoin['type'] ?? null, 'the first frame on a reconnected socket is the join again');
         self::assertSame(
-            'secret-pass',
-            $rejoin['password'] ?? null,
-            'the server treats every join frame as a gated join — the held access data must survive the reconnect, not just the first dial',
+            strtolower(hash('sha256', 'secret-pass')),
+            $rejoin['password_hash'] ?? null,
+            'the server treats every join frame as a gated join — the held access digest must survive the reconnect, not just the first dial',
         );
     }
 
@@ -361,8 +372,8 @@ final class SyncPlayAccessVocabularyWireTest extends TestCase
         $rejoin = Framing::decode((string) ($second->sent[0] ?? ''));
         self::assertSame(SyncPlayDialect::TYPE_GROUP_JOIN, $rejoin['type'] ?? null);
         self::assertSame(
-            'pwA',
-            $rejoin['password'] ?? null,
+            strtolower(hash('sha256', 'pwA')),
+            $rejoin['password_hash'] ?? null,
             'a rejected join attempt must not mutate the live room\'s access hold — the ladder replay presents the hold as the room\'s credential',
         );
     }
@@ -424,8 +435,8 @@ final class SyncPlayAccessVocabularyWireTest extends TestCase
         $rejoin = Framing::decode((string) ($second->sent[0] ?? ''));
         self::assertSame(SyncPlayDialect::TYPE_GROUP_JOIN, $rejoin['type'] ?? null);
         self::assertSame(
-            'pwA',
-            $rejoin['password'] ?? null,
+            strtolower(hash('sha256', 'pwA')),
+            $rejoin['password_hash'] ?? null,
             'a rejected create attempt must not mutate the live room\'s access hold',
         );
     }
