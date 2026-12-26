@@ -15,8 +15,15 @@ use function React\Promise\resolve;
 
 /**
  * A scripted {@see Transport} for ApiClient tests: queue canned responses (or a
- * transport failure), then assert on the recorded requests. No real HTTP, no
- * live server — exactly what CI needs.
+ * transport failure), then assert on the recorded requests. No real HTTP,
+ * no live server — exactly what CI needs.
+ *
+ * [finding console-api-016] The 429 arm of the client reads its Retry-After
+ * hint off the RESPONSE at its law home ({@see \Phlix\Console\Api\RetryAfterHint}),
+ * never through a static of the production transport — so a hint scripted here
+ * ({@see json()}'s headers argument) rides to decode exactly as the browser's
+ * would, and retry-aware client behaviour is testable without BrowserTransport
+ * anywhere in the process.
  */
 final class FakeTransport implements Transport
 {

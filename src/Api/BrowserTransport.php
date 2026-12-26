@@ -622,7 +622,7 @@ final class BrowserTransport implements Transport
                     // of the 429 arm: the deadline tripping or a caller cancel
                     // already answered the request — the hint must not queue a
                     // later attempt onto the loop.
-                    $hint = self::retryAfterSeconds($response);
+                    $hint = RetryAfterHint::secondsFrom($response);
                     if (isset($settled['done']) || microtime(true) >= $deadlineAt) {
                         return \React\Promise\reject(self::rateLimitedWithinBudget($hint));
                     }
@@ -730,37 +730,17 @@ final class BrowserTransport implements Transport
     }
 
     /**
-     * Parse the Retry-After header of a response into seconds [finding
-     * console-api-008]. Accepts the two RFC 9110 §10.2.3 forms:
-     * delay-seconds (non-negative integer) and an IMF-fixdate HTTP-date
-     * ('Mon, 02 Jan 2023 12:00:00 GMT') measured against the present clock
-     * (a past date clamps to 0.0 — the retry may proceed immediately).
-     * Anything else — absent header, garbage, a relative string that is not
-     * a date — yields null so the caller keeps its default posture; the
-     * year token guard stops PHP's lenient date parser from inventing hints
-     * out of junk like '-5'.
+     * This transport's reading of the server hint [finding console-api-008].
+     *
+     * The RFC 9110 §10.2.3 parse law itself lives at {@see RetryAfterHint}
+     * [finding console-api-016]: the hint is a pure function of the response
+     * any transport handed back, so the API kernel must not have to name THIS
+     * class to read it. What stays here is the transport's own posture — the
+     * raw value, before the clamping to {@see MAX_RETRY_AFTER_SECONDS} that
+     * only applies to a wait this class is about to arm a timer with.
      */
     public static function retryAfterSeconds(ResponseInterface $response): ?float
     {
-        $header = trim($response->getHeaderLine('Retry-After'));
-        if ($header === '') {
-            return null;
-        }
-        if (preg_match('/^\d{1,9}$/', $header) === 1) {
-            return (float) $header;
-        }
-        if (preg_match('/\b(?:19|20)\d{2}\b/', $header) !== 1) {
-            return null;
-        }
-        $date = \DateTimeImmutable::createFromFormat(
-            'D, d M Y H:i:s \G\M\T',
-            $header,
-            new \DateTimeZone('UTC'),
-        );
-        if ($date === false) {
-            return null;
-        }
-
-        return max(0.0, (float) ($date->getTimestamp() - time()));
+        return RetryAfterHint::secondsFrom($response);
     }
 }

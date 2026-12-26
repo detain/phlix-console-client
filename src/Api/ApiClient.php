@@ -2309,7 +2309,12 @@ final class ApiClient
             // real backoff pressure and the callers (stores, refresh/authed
             // paths) deserve the hint the server sent, not just the status.
             // Surface it on the typed error body under a reserved key.
-            $hint = BrowserTransport::retryAfterSeconds($response);
+            // [finding console-api-016] The hint is read off the RESPONSE at
+            // its law home, not through the production transport's static: a
+            // 429 scripted through FakeTransport (or any other transport)
+            // carries its hint to decode exactly as the browser's does, so the
+            // client kernel names nothing behind its own seam.
+            $hint = RetryAfterHint::secondsFrom($response);
             if ($hint !== null) {
                 $body += ['retry_after_seconds' => $hint];
             }
