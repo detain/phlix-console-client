@@ -11,6 +11,7 @@ use Phlix\Console\Config\LoadFailure;
 use Phlix\Console\Config\ServerEntry;
 use Phlix\Console\Ui\Theme;
 use PHPUnit\Framework\TestCase;
+use SugarCraft\Image\DiskCache;
 
 final class ConfigTest extends TestCase
 {
@@ -751,8 +752,10 @@ final class ConfigTest extends TestCase
 
     public function testPreparePosterCacheDirIsCreatedOwnerOnly(): void
     {
-        // [review console m45] 0700 at construction — BEFORE the vendored
-        // DiskCache (which would create it 0775) ever sees the path.
+        // [review console m45] 0700 at construction. The vendor now creates
+        // 0700 itself at the pinned revision (see
+        // testPosterCacheDirIs0700FromTheVendorPathAlone); this gate leg
+        // pre-empts it and carries the 0775-heal the vendor cannot [S-shell-034].
         $home = $this->dir . '/xdg';
         @mkdir($home, 0o700, true);
         $previous = getenv('XDG_CONFIG_HOME');
@@ -827,6 +830,28 @@ final class ConfigTest extends TestCase
             @rmdir($home . '/phlix');
             @rmdir($home);
         }
+    }
+
+    public function testPosterCacheDirIs0700FromTheVendorPathAlone(): void
+    {
+        // [review console__shell S-shell-034] Runtime verification of the
+        // preparePosterCacheDir rationale: the stale m45 claim was that the
+        // vendored DiskCache creates 0775 and so needed pre-emption. At the
+        // pinned sugarcraft/sugar-image dev-master 0d0106999dfb that is
+        // false — ensureDir() lands 0700 by itself. This pin proves it with
+        // NO client gate in sight, so the workaround comment may keep
+        // naming the vendor revision it was verified against.
+        $dir = $this->dir . '/vendor-only-posters';
+
+        (new DiskCache($dir, 8))->put('poster-key', 'bytes');
+
+        clearstatcache();
+        self::assertDirectoryExists($dir);
+        self::assertSame(
+            0o700,
+            fileperms($dir) & 0o777,
+            'the vendor path alone must keep rendered posters out of co-group reach',
+        );
     }
 
     public function testWithSlideshowIntervalClampsAndPreservesOtherFields(): void

@@ -715,7 +715,14 @@ final readonly class Theme
     public static function all(): array
     {
         $themes = [self::nocturne(), self::daylight(), self::midnight()];
-        $seen = ['nocturne' => true, 'daylight' => true, 'midnight' => true];
+        // One local source of truth for the built-in vocabulary: the trio's
+        // ids are DERIVED from the presets above, not re-listed [review
+        // console__shell S-shell-034, finding 056 local half]. When the
+        // upstream rider publishes the shared constant, this derivation and
+        // the estate copies (phlix-server BuiltInThemes::IDS, phlix-ui
+        // presets) swap to it together; ThemePaletteSoleSourceTest reddens
+        // any drift meanwhile.
+        $seen = array_fill_keys(array_map(static fn (self $t): string => $t->id, $themes), true);
 
         // Server-catalog entries merge in AFTER the built-in trio, in server
         // order, deduped by id — the /api/v1/themes response lists the built-ins

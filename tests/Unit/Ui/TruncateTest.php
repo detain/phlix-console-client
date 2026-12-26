@@ -112,9 +112,9 @@ final class TruncateTest extends TestCase
                 if (Width::string($text) > $cells) {
                     self::assertTrue(str_ends_with($result, '…'), "a cut must show the ellipsis @ {$cells}");
                     self::assertSame(
-                        rtrim(Width::truncate($text, $cells - 1)) . '…',
+                        Width::clipCells($text, $cells, '…'),
                         $result,
-                        'the cut is exactly the fitted prefix plus one ellipsis'
+                        'behavior equality with the vendored delegate at every budget, cells-edge included [S-shell-034]'
                     );
                 } else {
                     self::assertSame($text, $result, 'fits → untouched');

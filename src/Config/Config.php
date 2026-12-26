@@ -284,11 +284,16 @@ final class Config
 
     /**
      * Ensure the poster disk-cache directory exists under the app's own
-     * custody mode (0700) BEFORE the vendored sugar-image DiskCache sees it:
-     * its ensureDir creates with 0775 and early-returns on an existing
-     * directory, so a pre-emptive 0700 construction (and a 0700 heal of
-     * caches made 0775 by older builds) keeps rendered posters out of
-     * co-group reach [review console__secaudit m45 — 0700 at construction].
+     * custody mode (0700). The original m45 rationale — pre-empting a
+     * vendored DiskCache::ensureDir that created 0775 — is DEAD at runtime:
+     * the pinned sugarcraft/sugar-image dev-master 0d0106999dfb creates the
+     * directory 0700 itself (verified by
+     * ConfigTest::testPosterCacheDirIs0700FromTheVendorPathAlone, which
+     * mints the dir through DiskCache::put() with no client gate in sight)
+     * [review console__shell S-shell-034]. The gate stays for the one arm
+     * the vendor cannot serve: ensureDir early-returns on an EXISTING
+     * directory, so caches built 0775 by older builds are tightened only
+     * here — rendered posters never stay within co-group reach.
      *
      * The @-arms stay silent-success — a cache dir that cannot be honoured is
      * DiskCache's failure to report — but since [review console__shell #022]

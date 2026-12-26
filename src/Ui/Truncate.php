@@ -27,6 +27,12 @@ use SugarCraft\Core\Util\Width;
  * the input that survives the cut is whole. ANSI sequences are dropped from
  * the truncated branch (Width strips them); the fits branch returns the
  * input untouched, matching the family's original behavior at every site.
+ * Since [review console__shell S-shell-034] the cut itself IS the vendored
+ * {@see Width::clipCells()} — the local re-roll of its guard/fits/budget
+ * arithmetic is deleted. One disclosed shape note: clipCells lets whitespace
+ * stranded at the cut ride into the result before the marker ('plain …'),
+ * which is the shape the extinct mb_substr family produced; the interim
+ * choke's extra rtrim was never part of the swept callers' contract.
  */
 final class Truncate
 {
@@ -40,16 +46,6 @@ final class Truncate
      */
     public static function withEllipsis(string $text, int $maxCells): string
     {
-        if ($maxCells <= 0) {
-            return '';
-        }
-
-        if (Width::string($text) <= $maxCells) {
-            return $text;
-        }
-
-        $budget = $maxCells - Width::string(self::ELLIPSIS);
-
-        return rtrim(Width::truncate($text, $budget)) . self::ELLIPSIS;
+        return Width::clipCells($text, $maxCells, self::ELLIPSIS);
     }
 }
