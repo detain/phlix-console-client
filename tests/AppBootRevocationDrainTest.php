@@ -109,7 +109,19 @@ final class AppBootRevocationDrainTest extends TestCase
     }
 
     /**
-     * @param list<array{server_url:string,access_token:string}> $rows
+     * One queue row. The added_at stamp is [review console-shell-010]'s: the
+     * drain ages rows from it, so a test that wants a row DIALLED stamps it
+     * now and a test that wants one EXPIRED stamps it past the window.
+     *
+     * @return array{server_url:string,access_token:string,added_at:int}
+     */
+    private static function row(string $url, string $token, ?int $addedAt = null): array
+    {
+        return ['server_url' => $url, 'access_token' => $token, 'added_at' => $addedAt ?? time()];
+    }
+
+    /**
+     * @param list<array{server_url:string,access_token:string,added_at:int}> $rows
      */
     private function configWithQueue(array $rows): Config
     {
@@ -145,7 +157,7 @@ final class AppBootRevocationDrainTest extends TestCase
         $rows = [];
         for ($i = 1; $i <= 6; $i++) {
             $url = "https://h{$i}.example";
-            $rows[] = ['server_url' => $url, 'access_token' => "tok-{$i}"];
+            $rows[] = self::row($url, "tok-{$i}");
             // Every row takes the same fake 0.10 s: six sequential dials floor
             // at 0.60 s; the bounded gather finishes in two waves ≈ 0.20 s.
             $transport->set($url . '/auth/logout', 0.10, 200, '{}');
@@ -174,11 +186,12 @@ final class AppBootRevocationDrainTest extends TestCase
         $transport = self::latencyTransport();
         // Staggered latencies in reverse dial order: the SLOWEST row answers
         // first, so completion-order bookkeeping must not mis-settle rows.
+        $survivor = self::row('https://slow-fail.example', 'tok-slow-fail');
         $rows = [
-            ['server_url' => 'https://ok.example', 'access_token' => 'tok-ok'],
-            ['server_url' => 'https://dead.example', 'access_token' => 'tok-dead'],
-            ['server_url' => 'https://slow-fail.example', 'access_token' => 'tok-slow-fail'],
-            ['server_url' => 'https://refused.example', 'access_token' => 'tok-refused'],
+            self::row('https://ok.example', 'tok-ok'),
+            self::row('https://dead.example', 'tok-dead'),
+            $survivor,
+            self::row('https://refused.example', 'tok-refused'),
         ];
         $transport->set('https://ok.example/auth/logout', 0.05, 200, '{}');
         $transport->set('https://dead.example/auth/logout', 0.15, 401, '{"error":"Unauthorized"}');
@@ -193,9 +206,81 @@ final class AppBootRevocationDrainTest extends TestCase
         self::assertInstanceOf(ShowToastMsg::class, $msg);
         self::assertSame(Lang::t('boot.revocation_pending_one'), $msg->message);
         self::assertSame(
-            [['server_url' => 'https://slow-fail.example', 'access_token' => 'tok-slow-fail']],
+            [$survivor],
             Config::load()->pendingRevocations,
-            'only the row that failed for a retryable reason stays queued for the next boot',
+            'only the row that failed for a retryable reason stays queued for the next boot, stamp intact',
+        );
+    }
+
+    /**
+     * [review console-shell-010] A row past the disclosed window is never
+     * dialled and never stays: it leaves the on-disk queue with its own
+     * localized warning. The fresh row that fails for a retryable reason
+     * stays queued, and the two disclosures stack in one toast (same-frame
+     * law, console__shell #047) — pending first, then the age-out line.
+     */
+    public function testBootDrainDropsRowsPastTheDisclosedWindowWithAWarning(): void
+    {
+        $windowSeconds = Config::REVOCATION_MAX_AGE_DAYS * 86400;
+        $stale = self::row(
+            'https://gone.example',
+            'tok-gone',
+            time() - $windowSeconds - 600,
+        );
+        $survivor = self::row('https://flaky.example', 'tok-flaky');
+
+        $transport = self::latencyTransport();
+        $transport->set('https://flaky.example/auth/logout', 0.0, 500, '{"error":"boom"}');
+        // gone.example deliberately has NO transport spec: a dial would be
+        // counted in $transport->urls and caught by the assertion below.
+        $config = $this->configWithQueue([$stale, $survivor]);
+        $api = new ApiClient('https://home.example', $transport);
+
+        $msg = $this->runDrain($api, $config);
+
+        self::assertNotContains(
+            'https://gone.example/auth/logout',
+            $transport->urls,
+            'an aged-out row is dropped, not dialled',
+        );
+        self::assertSame([$survivor], Config::load()->pendingRevocations, 'the stale row left the queue for good');
+        self::assertInstanceOf(ShowToastMsg::class, $msg);
+        self::assertSame(
+            Lang::t('boot.revocation_pending_one') . "\n"
+            . Lang::t('boot.revocation_expired_one', ['days' => Config::REVOCATION_MAX_AGE_DAYS]),
+            $msg->message,
+            'the age-out warning stacks onto the pending-count warning',
+        );
+    }
+
+    /**
+     * [review console-shell-010] An all-stale queue drains to empty with
+     * ONLY the age-out disclosure — no pending-count toast for rows that
+     * were dropped by law rather than left to retry.
+     */
+    public function testBootDrainAgeOutAloneWarnsWithoutAPendingCount(): void
+    {
+        $windowSeconds = Config::REVOCATION_MAX_AGE_DAYS * 86400;
+        $rows = [
+            self::row('https://gone1.example', 'tok-g1', time() - $windowSeconds - 1),
+            self::row('https://gone2.example', 'tok-g2', time() - 2 * $windowSeconds),
+        ];
+
+        $transport = self::latencyTransport();
+        $config = $this->configWithQueue($rows);
+        $api = new ApiClient('https://home.example', $transport);
+
+        $msg = $this->runDrain($api, $config);
+
+        self::assertSame([], $transport->urls, 'no stale row earns a dial');
+        self::assertSame([], Config::load()->pendingRevocations, 'the aged-out queue is empty on disk');
+        self::assertInstanceOf(ShowToastMsg::class, $msg);
+        self::assertSame(
+            Lang::t('boot.revocation_expired_many', [
+                'count' => 2,
+                'days' => Config::REVOCATION_MAX_AGE_DAYS,
+            ]),
+            $msg->message,
         );
     }
 }

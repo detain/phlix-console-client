@@ -1067,7 +1067,7 @@ final class ConfigTest extends TestCase
     public function testPendingRevocationsRoundTrip(): void
     {
         $path = $this->dir . '/config.json';
-        $roster = [['server_url' => 'https://a.example', 'access_token' => 'keep-me']];
+        $roster = [['server_url' => 'https://a.example', 'access_token' => 'keep-me', 'added_at' => 1700000000]];
 
         (new Config(
             servers: [new ServerEntry(id: 's1', label: 'Server', url: 'https://srv')],
@@ -1078,7 +1078,41 @@ final class ConfigTest extends TestCase
         self::assertSame($roster, Config::load($path)->pendingRevocations, 'the queue survives a save/load cycle');
     }
 
-    public function testPendingRevocationGarbageRowsNeverLoad(): void
+    /**
+     * [review console-shell-010] A stored number AND a numeric string both
+     * parse-coerce to int; a non-numeric stamp is absence — the row is
+     * migrated as now.
+     */
+    public function testPendingRevocationAddedAtIsParseCoerced(): void
+    {
+        @mkdir($this->dir, 0o700, true);
+        $path = $this->dir . '/config.json';
+        file_put_contents($path, (string) json_encode([
+            'servers' => [],
+            'pending_revocations' => [
+                ['server_url' => 'https://a.example', 'access_token' => 'tok-a', 'added_at' => 1700000000],
+                ['server_url' => 'https://b.example', 'access_token' => 'tok-b', 'added_at' => '1700000001'],
+                ['server_url' => 'https://c.example', 'access_token' => 'tok-c', 'added_at' => 'soon'],
+            ],
+        ]));
+
+        $rows = Config::load($path)->pendingRevocations;
+
+        self::assertSame(1700000000, $rows[0]['added_at'], 'a stored int rides unchanged');
+        self::assertSame(1700000001, $rows[1]['added_at'], 'a numeric string is coerced to int');
+        self::assertIsInt($rows[2]['added_at']);
+        self::assertGreaterThanOrEqual(time() - 5, $rows[2]['added_at'], 'un-parseable stamp migrates as now');
+        self::assertLessThanOrEqual(time() + 5, $rows[2]['added_at']);
+    }
+
+    /**
+     * [review console-shell-010] A legacy timestamp-less row loads, ages from
+     * first sight, AND the stamp is persisted on the spot — the same
+     * write-back law the shell #008 roster migration runs. A stamp that
+     * lived only in memory would re-migrate to "now" on every load and the
+     * row could never age out of the retry window.
+     */
+    public function testLegacyTimestamplessRevocationRowIsStampedAndPersisted(): void
     {
         @mkdir($this->dir, 0o700, true);
         $path = $this->dir . '/config.json';
@@ -1086,6 +1120,38 @@ final class ConfigTest extends TestCase
             'servers' => [],
             'pending_revocations' => [
                 ['server_url' => 'https://a.example', 'access_token' => 'keep-me'],
+            ],
+        ]));
+
+        $loaded = Config::load($path);
+        $row = $loaded->pendingRevocations[0];
+
+        self::assertArrayHasKey('added_at', $row, 'the legacy row loads stamped');
+        self::assertIsInt($row['added_at']);
+        self::assertGreaterThanOrEqual(time() - 5, $row['added_at'], 'the migration stamp is now');
+        self::assertLessThanOrEqual(time() + 5, $row['added_at']);
+
+        $raw = json_decode((string) file_get_contents($path), true);
+        self::assertSame(
+            $row['added_at'],
+            $raw['pending_revocations'][0]['added_at'],
+            'the stamp rode the on-the-spot write-back — it never re-migrates to now',
+        );
+        self::assertSame(
+            $loaded->pendingRevocations,
+            Config::load($path)->pendingRevocations,
+            'a second load reads the persisted stamp, age continues from first sight',
+        );
+    }
+
+    public function testPendingRevocationGarbageRowsNeverLoad(): void
+    {
+        @mkdir($this->dir, 0o700, true);
+        $path = $this->dir . '/config.json';
+        file_put_contents($path, (string) json_encode([
+            'servers' => [],
+            'pending_revocations' => [
+                ['server_url' => 'https://a.example', 'access_token' => 'keep-me', 'added_at' => 1700000000],
                 ['server_url' => 'https://a.example', 'access_token' => 'bad token'],
                 ['server_url' => '', 'access_token' => 'keep-too'],
                 'not-a-row',
@@ -1097,7 +1163,7 @@ final class ConfigTest extends TestCase
 
         self::assertNull($loaded->loadError, 'unshapely rows inside a well-typed queue are dropped silently');
         self::assertSame(
-            [['server_url' => 'https://a.example', 'access_token' => 'keep-me']],
+            [['server_url' => 'https://a.example', 'access_token' => 'keep-me', 'added_at' => 1700000000]],
             $loaded->pendingRevocations,
             'only rows with a usable url and a bearer-well-formed token may queue',
         );
@@ -1133,7 +1199,7 @@ final class ConfigTest extends TestCase
 
     public function testWithCopiesPreservePendingRevocations(): void
     {
-        $roster = [['server_url' => 'https://a.example', 'access_token' => 'keep-me']];
+        $roster = [['server_url' => 'https://a.example', 'access_token' => 'keep-me', 'added_at' => 1700000000]];
         $base = new Config(
             servers: [new ServerEntry(id: 's1', label: 'Server', url: 'https://srv')],
             activeServerId: 's1',

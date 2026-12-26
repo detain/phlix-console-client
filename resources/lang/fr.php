@@ -1352,6 +1352,8 @@ return [
     'boot.settings_fetch_failed' => 'Impossible de récupérer les paramètres du serveur ; configuration locale utilisée',
     'boot.revocation_pending_one' => '1 révocation de session serveur est encore en attente - elle sera réessayée au prochain lancement.',
     'boot.revocation_pending_many' => '{count} révocations de sessions serveur sont encore en attente - elles seront réessayées au prochain lancement.',
+    'boot.revocation_expired_one' => '1 révocation de session serveur datait de plus de {days} jours et a été abandonnée - elle ne sera pas réessayée.',
+    'boot.revocation_expired_many' => '{count} révocations de sessions serveur dataient de plus de {days} jours et ont été abandonnées - elles ne seront pas réessayées.',
     'servers.not_found' => 'Serveur introuvable : {server_id}',
     'servers.select_save_failed' => 'Impossible d’enregistrer la sélection de serveur',
     'servers.add_failed' => 'Impossible d’ajouter le serveur',

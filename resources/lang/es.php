@@ -1351,6 +1351,8 @@ return [
     'boot.settings_fetch_failed' => 'No se pudo obtener la configuración del servidor; se usará la configuración local',
     'boot.revocation_pending_one' => '1 revocación de sesión de servidor sigue pendiente - se reintentará en el próximo inicio.',
     'boot.revocation_pending_many' => '{count} revocaciones de sesiones de servidor siguen pendientes - se reintentarán en el próximo inicio.',
+    'boot.revocation_expired_one' => '1 revocación de sesión de servidor tenía más de {days} días y se descartó - no se reintentará.',
+    'boot.revocation_expired_many' => '{count} revocaciones de sesiones de servidor tenían más de {days} días y se descartaron - no se reintentarán.',
     'servers.not_found' => 'Servidor no encontrado: {server_id}',
     'servers.select_save_failed' => 'No se pudo guardar la selección de servidor',
     'servers.add_failed' => 'No se pudo añadir el servidor',

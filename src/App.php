@@ -3107,22 +3107,27 @@ final class App implements Model
 
     /**
      * One queue row for [review phlix-console-shell-038]: the normalised URL
-     * to dial plus the bearer to revoke. Tokens are never written raw to the
-     * roster if the shape law rejects them (same pattern load() enforces).
+     * to dial plus the bearer to revoke, stamped with the queue time the boot
+     * drain ages it from [review console-shell-010]. Tokens are never written
+     * raw to the roster if the shape law rejects them (same pattern load()
+     * enforces).
      *
-     * @return array{server_url:string,access_token:string}
+     * @return array{server_url:string,access_token:string,added_at:int}
      */
     private static function revocationRow(string $url, string $accessToken): array
     {
-        return ['server_url' => Config::normalizeUrl($url), 'access_token' => $accessToken];
+        return ['server_url' => Config::normalizeUrl($url), 'access_token' => $accessToken, 'added_at' => time()];
     }
 
     /**
      * Append $row to $roster, deduplicated on (server_url, access_token).
+     * A dedup hit returns the roster untouched — the row keeps the added_at
+     * it was FIRST queued with, so a re-queued revoke ages from its original
+     * sight, not from the retry [review console-shell-010].
      *
-     * @param list<array{server_url:string,access_token:string}> $roster
+     * @param list<array{server_url:string,access_token:string,added_at:int}> $roster
      *
-     * @return list<array{server_url:string,access_token:string}>
+     * @return list<array{server_url:string,access_token:string,added_at:int}>
      */
     private static function revocationQueueRow(array $roster, string $url, string $accessToken): array
     {
@@ -3132,7 +3137,7 @@ final class App implements Model
             }
         }
 
-        $roster[] = ['server_url' => $url, 'access_token' => $accessToken];
+        $roster[] = ['server_url' => $url, 'access_token' => $accessToken, 'added_at' => time()];
 
         return $roster;
     }
@@ -3144,7 +3149,7 @@ final class App implements Model
      * Best-effort: the in-memory queue already carries the row; a failed
      * write only loses the retry, never the local drop [038].
      *
-     * @param array{server_url:string,access_token:string} $row
+     * @param array{server_url:string,access_token:string,added_at:int} $row
      */
     private static function persistQueuedRevocation(array $row): void
     {
@@ -3159,21 +3164,25 @@ final class App implements Model
     }
 
     /**
-     * Drop confirmed rows from the on-disk queue and persist the remainder
-     * [038]. Returns the still-pending count, or -1 when the queue could not
-     * be written (a broken disk must not block the boot command — the rows
-     * stay queued and the retry is honest).
+     * Drop confirmed rows from the on-disk queue — and, from the boot drain,
+     * the rows past the disclosed retry window [review console-shell-010],
+     * which leave without a dial — and persist the remainder [038]. Returns
+     * the still-pending count, or -1 when the queue could not be written (a
+     * broken disk must not block the boot command — the rows stay queued and
+     * the retry is honest).
      *
-     * @param list<array{server_url:string,access_token:string}> $confirmed
+     * @param list<array{server_url:string,access_token:string,added_at:int}> $confirmed
+     * @param list<array{server_url:string,access_token:string,added_at:int}> $expired
      */
-    private static function settleQueuedRevocations(array $confirmed): int
+    private static function settleQueuedRevocations(array $confirmed, array $expired = []): int
     {
         try {
             $fresh = Config::load();
-            $remaining = $confirmed === [] ? $fresh->pendingRevocations : array_values(array_filter(
+            $dropped = $confirmed === [] ? $expired : ($expired === [] ? $confirmed : [...$confirmed, ...$expired]);
+            $remaining = $dropped === [] ? $fresh->pendingRevocations : array_values(array_filter(
                 $fresh->pendingRevocations,
-                static function (array $row) use ($confirmed): bool {
-                    foreach ($confirmed as $done) {
+                static function (array $row) use ($dropped): bool {
+                    foreach ($dropped as $done) {
                         if (
                             $done['server_url'] === $row['server_url']
                             && $done['access_token'] === $row['access_token']
@@ -3185,7 +3194,7 @@ final class App implements Model
                     return true;
                 },
             ));
-            if ($confirmed !== [] && count($remaining) !== count($fresh->pendingRevocations)) {
+            if ($dropped !== [] && count($remaining) !== count($fresh->pendingRevocations)) {
                 $fresh->withPendingRevocations($remaining)->save();
             }
 
@@ -3204,7 +3213,7 @@ final class App implements Model
      * message stays exactly the pre-#038 one — the count surfacing is the
      * boot drain's job, not this toast's.
      *
-     * @param array{server_url:string,access_token:string}|null $row
+     * @param array{server_url:string,access_token:string,added_at:int}|null $row
      */
     private static function finishQueuedRevocation(?array $row, \Throwable $error): void
     {
@@ -4008,23 +4017,41 @@ final class App implements Model
      * count as a warning toast so a bearer that outlived its local record is
      * never silently forgotten. Rows whose bearer the server already rejects
      * (401/403) count as confirmed; every other failure stays queued for the
-     * next boot. Per-row accounting is unchanged from the old ->then chain:
-     * every error is captured INSIDE the gather task (Semaphore::map mirrors
+     * next boot. [review console-shell-010] Rows older than the disclosed
+     * {@see Config::REVOCATION_MAX_AGE_DAYS}-day window are never dialled:
+     * they drop from the queue with their own localized warning, so a server
+     * that is permanently gone cannot strand its bearer's row forever.
+     * Per-row accounting is unchanged from the old ->then chain: every error
+     * is captured INSIDE the gather task (Semaphore::map mirrors
      * Promise\all() error semantics, so a rejection escaping $fn would abort
-     * the batch and lose the other rows' results). Raw-English toast by
-     * design: this is console-local queue bookkeeping, not a catalog string
-     * (App.php is outside the hardcoded-scan roster, same as the 'Server
-     * removed.' disclosure).
+     * the batch and lose the other rows' results). Both disclosures render
+     * from the catalog, and the age-out line stacks onto the pending-count
+     * warning through {@see self::appendedToast()} so two same-frame toasts
+     * never clobber each other [review console__shell #047].
      */
     private static function pendingRevocationsCmd(ApiClient $api, Config $config): \Closure
     {
         return Cmd::promise(static function () use ($api, $config): PromiseInterface {
-            /** @var list<array{server_url:string,access_token:string}> $confirmed */
+            /** @var list<array{server_url:string,access_token:string,added_at:int}> $confirmed */
             $confirmed = [];
+            // [review console-shell-010] The age split runs BEFORE any dial:
+            // a row past the window is dropped with a warning, never retried.
+            $maxAgeSeconds = Config::REVOCATION_MAX_AGE_DAYS * 86400;
+            $now = time();
+            /** @var list<array{server_url:string,access_token:string,added_at:int}> $expired */
+            $expired = [];
+            $dialable = [];
+            foreach ($config->pendingRevocations as $row) {
+                if ($now - $row['added_at'] > $maxAgeSeconds) {
+                    $expired[] = $row;
+                } else {
+                    $dialable[] = $row;
+                }
+            }
             $gather = Semaphore::new(self::REVOCATION_CONCURRENCY);
 
             return $gather->map(
-                $config->pendingRevocations,
+                $dialable,
                 static function (array $row) use ($api, &$confirmed): PromiseInterface {
                     try {
                         $bundle = new TokenBundle($row['access_token'], '');
@@ -4048,27 +4075,37 @@ final class App implements Model
                         },
                     );
                 },
-            )->then(static function () use ($config, &$confirmed): ?Msg {
-                $remaining = self::settleQueuedRevocations($confirmed);
+            )->then(static function () use ($config, &$confirmed, $expired): ?Msg {
+                $remaining = self::settleQueuedRevocations($confirmed, $expired);
                 if ($remaining === -1) {
                     // Queue write is broken: fall back to the in-memory view
-                    // minus what this run confirmed (they were at least tried).
-                    $remaining = max(count($config->pendingRevocations) - count($confirmed), 0);
+                    // minus what this run settled (confirmed rows were tried,
+                    // expired rows are gone by law — neither retries).
+                    $remaining = max(count($config->pendingRevocations) - count($confirmed) - count($expired), 0);
                 }
 
+                $toast = null;
                 if ($remaining === 1) {
-                    return ShowToastMsg::warning(
+                    $toast = ShowToastMsg::warning(
                         Lang::t('boot.revocation_pending_one'),
                     );
-                }
-
-                if ($remaining > 1) {
-                    return ShowToastMsg::warning(
+                } elseif ($remaining > 1) {
+                    $toast = ShowToastMsg::warning(
                         Lang::t('boot.revocation_pending_many', ['count' => $remaining]),
                     );
                 }
 
-                return null;
+                if ($expired !== []) {
+                    $ageLine = count($expired) === 1
+                        ? Lang::t('boot.revocation_expired_one', ['days' => Config::REVOCATION_MAX_AGE_DAYS])
+                        : Lang::t(
+                            'boot.revocation_expired_many',
+                            ['count' => count($expired), 'days' => Config::REVOCATION_MAX_AGE_DAYS],
+                        );
+                    $toast = self::appendedToast($toast, $ageLine);
+                }
+
+                return $toast;
             });
         });
     }

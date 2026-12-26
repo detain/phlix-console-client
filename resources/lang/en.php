@@ -1378,6 +1378,8 @@ return [
     'boot.settings_fetch_failed' => 'Could not fetch server settings, using local config',
     'boot.revocation_pending_one' => '1 server session revocation is still pending — it will be retried at next launch.',
     'boot.revocation_pending_many' => '{count} server session revocations are still pending — they will be retried at next launch.',
+    'boot.revocation_expired_one' => '1 server session revocation was older than {days} days and was dropped — it will not be retried.',
+    'boot.revocation_expired_many' => '{count} server session revocations were older than {days} days and were dropped — they will not be retried.',
     'servers.not_found' => 'Server not found: {server_id}',
     'servers.select_save_failed' => 'Could not save server selection',
     'servers.add_failed' => 'Could not add server',

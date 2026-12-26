@@ -34,7 +34,12 @@ use Phlix\Console\Ui\Theme;
  *   - pending_revocations : retry queue for server-side token revocations
  *                          whose local-first delete succeeded but whose
  *                          revoke was never confirmed [review
- *                          phlix-console-shell-038]; drained at boot.
+ *                          phlix-console-shell-038]; drained at boot. Rows
+ *                          carry an added_at epoch stamped when they are
+ *                          queued [review console-shell-010]; a legacy row
+ *                          without one is stamped at load (it ages from
+ *                          first sight), and the boot drain drops rows past
+ *                          its disclosed retry window with a warning.
  *
  * Server-synced (GET/PUT /api/v1/users/me/settings):
  *   - theme              : canonical lowercase wire id — nocturne|daylight|
@@ -77,6 +82,14 @@ final class Config
     private const SLIDESHOW_MAX = 300;
     private const SLIDESHOW_DEFAULT = 4;
 
+    /**
+     * Days a pending-revocation row may sit in the boot retry queue before
+     * the drain gives up on it [review console-shell-010]: a server that is
+     * permanently gone must not strand its bearer's row forever. The window
+     * is disclosed here, in the drain's localized warning, and in the manual.
+     */
+    public const REVOCATION_MAX_AGE_DAYS = 30;
+
     private readonly AtomicJsonPublisher $publisher;
 
     /**
@@ -97,10 +110,11 @@ final class Config
      *                                            real writer. The with* copy helpers
      *                                            never forward it: derived copies
      *                                            always write through the real writer.
-     * @param list<array{server_url:string,access_token:string}> $pendingRevocations
-     *                               queued unconfirmed server revocations (the shell-038 roster);
-     *                               the inline param docblock above is prose for readers —
-     *                               phpstan reads types only from this docblock.
+     * @param list<array{server_url:string,access_token:string,added_at:int}> $pendingRevocations
+     *                               queued unconfirmed server revocations (the shell-038 roster),
+     *                               each stamped with the epoch it was queued [review
+     *                               console-shell-010]; the inline param docblock above is prose
+     *                               for readers — phpstan reads types only from this docblock.
      */
     public function __construct(
         public readonly array $servers = [],
@@ -112,10 +126,11 @@ final class Config
         /**
          * Queued server-side revocations [review phlix-console-shell-038]:
          * the local-first delete already happened, the revoke was never
-         * confirmed. Boot drains the roster; rows carry the URL to dial and
-         * the access token to revoke.
+         * confirmed. Boot drains the roster; rows carry the URL to dial,
+         * the access token to revoke, and the added_at epoch the boot drain
+         * ages them from [review console-shell-010].
          *
-         * @param list<array{server_url:string,access_token:string}> $pendingRevocations
+         * @param list<array{server_url:string,access_token:string,added_at:int}> $pendingRevocations
          */
         public readonly array $pendingRevocations = [],
         public readonly ?LoadFailure $loadError = null,
@@ -433,7 +448,13 @@ final class Config
         // well-formed rows survive — a row missing its URL or carrying a token
         // that could never be dialled is dropped (it could never succeed), and
         // a whole key of the wrong shape is named on the $ignored loud list.
+        // [review console-shell-010] Every surviving row carries an added_at
+        // epoch: a stored number or numeric string is parse-coerced to int;
+        // a timestamp-less legacy row is migrated as NOW and the stamp rides
+        // the on-the-spot write-back below, so it ages from first sight and
+        // the drain's disclosed window can expire a permanently-gone server.
         $pendingRevocations = [];
+        $revocationStamped = false;
         $rawRevocations = $data['pending_revocations'] ?? null;
         if (array_key_exists('pending_revocations', $data) && $rawRevocations !== null && !is_array($rawRevocations)) {
             $ignored[] = 'pending_revocations';
@@ -449,7 +470,19 @@ final class Config
                     continue;
                 }
 
-                $pendingRevocations[] = ['server_url' => self::normalizeUrl($rowUrl), 'access_token' => $rowToken];
+                $rawAddedAt = $rawRow['added_at'] ?? null;
+                if (is_numeric($rawAddedAt)) {
+                    $addedAt = max(0, (int) $rawAddedAt);
+                } else {
+                    $addedAt = time();
+                    $revocationStamped = true;
+                }
+
+                $pendingRevocations[] = [
+                    'server_url' => self::normalizeUrl($rowUrl),
+                    'access_token' => $rowToken,
+                    'added_at' => $addedAt,
+                ];
             }
         }
         // [review console__shell #015] The ignored-key note is a code plus its
@@ -475,7 +508,10 @@ final class Config
         // migrated roster at all. Type-garbage in the same file suppresses the
         // write-back — the loud law leaves those files untouched — but the
         // derived stable id keeps the in-memory fossil harmless across loads.
-        if (!$migratedFromLegacy || $ignoredFailure !== null) {
+        // The same on-the-spot law carries the shell-010 added_at stamp: a
+        // legacy row whose stamp lived only in memory would re-migrate to
+        // "now" on every load and never age out of the retry window.
+        if ((!$migratedFromLegacy && !$revocationStamped) || $ignoredFailure !== null) {
             return $config;
         }
 
@@ -715,9 +751,10 @@ final class Config
     /**
      * Return a copy with a new pending-revocation roster
      * [review phlix-console-shell-038] — rows the boot drain has not yet
-     * confirmed — preserving every other setting.
+     * confirmed — preserving every other setting. Rows carry the added_at
+     * epoch they age from [review console-shell-010].
      *
-     * @param list<array{server_url:string,access_token:string}> $revocations
+     * @param list<array{server_url:string,access_token:string,added_at:int}> $revocations
      */
     public function withPendingRevocations(array $revocations): self
     {

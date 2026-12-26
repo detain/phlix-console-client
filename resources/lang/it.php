@@ -1351,6 +1351,8 @@ return [
     'boot.settings_fetch_failed' => 'Impossibile recuperare le impostazioni del server, viene usata la configurazione locale',
     'boot.revocation_pending_one' => '1 revoca di sessione del server è ancora in sospeso - verrà ritentata al prossimo avvio.',
     'boot.revocation_pending_many' => '{count} revoche di sessioni del server sono ancora in sospeso - verranno ritentate al prossimo avvio.',
+    'boot.revocation_expired_one' => '1 revoca di sessione del server era più vecchia di {days} giorni ed è stata scartata - non verrà ritentata.',
+    'boot.revocation_expired_many' => '{count} revoche di sessioni del server erano più vecchie di {days} giorni e sono state scartate - non verranno ritentate.',
     'servers.not_found' => 'Server non trovato: {server_id}',
     'servers.select_save_failed' => 'Impossibile salvare la selezione del server',
     'servers.add_failed' => 'Impossibile aggiungere il server',

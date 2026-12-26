@@ -1351,6 +1351,8 @@ return [
     'boot.settings_fetch_failed' => 'Server-Einstellungen konnten nicht abgerufen werden, lokale Konfiguration wird verwendet',
     'boot.revocation_pending_one' => '1 Widerruf einer Serversitzung ist noch ausstehend - er wird beim nächsten Start erneut versucht.',
     'boot.revocation_pending_many' => '{count} Widerrufe von Serversitzungen sind noch ausstehend - sie werden beim nächsten Start erneut versucht.',
+    'boot.revocation_expired_one' => '1 Widerruf einer Serversitzung war älter als {days} Tage und wurde verworfen - er wird nicht erneut versucht.',
+    'boot.revocation_expired_many' => '{count} Widerrufe von Serversitzungen waren älter als {days} Tage und wurden verworfen - sie werden nicht erneut versucht.',
     'servers.not_found' => 'Server nicht gefunden: {server_id}',
     'servers.select_save_failed' => 'Serverauswahl konnte nicht gespeichert werden',
     'servers.add_failed' => 'Server konnte nicht hinzugefügt werden',
