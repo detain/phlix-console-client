@@ -13,6 +13,7 @@ use Phlix\Console\Api\Dto\MediaItem;
 use Phlix\Console\I18n\ExceptionSentences;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\CreateLibrariesLoadedMsg;
+use Phlix\Console\Msg\DetailEntityKind;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\OpenDetailMsg;
 use Phlix\Console\Msg\PlaylistCreateFailedMsg;
@@ -503,7 +504,7 @@ final class PlaylistsScreen implements Model, Teardownable, Breadcrumbed, Themed
 
         $item = $this->items[$this->selectedIndex];
 
-        return [$this, Cmd::send(new OpenDetailMsg($item->id, $item->name, 'playlist'))];
+        return [$this, Cmd::send(new OpenDetailMsg($item->id, $item->name, DetailEntityKind::Playlist))];
     }
 
     private function body(): string

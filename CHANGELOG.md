@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Changed — opening a playlist, collection or library can no longer route to the wrong screen by a stray string (phlix-console-client__msg::S-msg-007 [console-msg-007]) — 2026-12-26
+
+Nothing changes for someone running the client on a well-behaved server: the same keys open the same screens. What changed is that the two open commands now carry their routing word as an enum instead of a free-form string, so a playlist or collection id can no longer slip past the router into the media-detail fetch, and a library type the client does not recognize is now named in the error log instead of silently opening the poster grid.
+
+- **Why:** [finding console-msg-007] `OpenDetailMsg::$kind` and `OpenLibraryMsg::$type` were strings, and the App's router leaned on them with a silent `default`: any kind other than the exact words `'playlist'`/`'collection'` fell through to the media-detail fetch, and any library type string other than the four hard-coded `if` arms fell through to the poster grid unlogged. A misspelled or future wire value was indistinguishable from `media`/`movie`.
+- **What:** new `src/Msg/DetailEntityKind.php` and `src/Msg/LibraryKind.php` — string-backed enums mirroring `ShufflePlayMode`, `LibraryKind` covering the server's seven-member `libraries.type` ENUM (migrations 001 + 035) plus an explicit `Unknown` case with a traced `fromWire()` boundary parse. Both carriers now type the discriminator as the enum and the library word converges on `$kind`; `App.php`'s detail arm is a match naming all three `DetailEntityKind` cases with no default, and `openLibrary()` became a total match over all eight `LibraryKind` cases whose `Unknown` arm logs the surprise before opening the generic grid. Producers (`PlaylistsScreen`, `CollectionsScreen`, `BrowseScreen`, the palette) emit cases directly or parse the wire through `fromWire()`.
+- **Also:** the harness pin `tests/Unit/Msg/OpenDiscriminatorsEnumTest.php` proves both discriminators are enum-backed, the matches name every case and carry no `default`, and the `fromWire` fallback traces once naming the value. `CHANGELOG.md` sits outside the seat's declared Files list, following this repo's landing practice.
+
 ### Changed — transport timing proofs settle on a fake clock, never a port bind or the wall clock (phlix-console-client__api::S-api-036 [console-api-040, console-api-041, console-api-042]) — 2026-12-26
 
 Nothing changes for someone running the client. What changed is how its deadline and retry laws are proven: the timing tests no longer start a real HTTP server on a loopback port and race the wall clock, so a loaded CI box can no longer make them flaky — and they can no longer silently SKIP themselves away when an ephemeral bind fails.

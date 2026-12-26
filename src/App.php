@@ -41,7 +41,9 @@ use Phlix\Console\Media\TrickplayCache;
 use Phlix\Console\Msg\AudiobookTickMsg;
 use Phlix\Console\Msg\AudioSkipMsg;
 use Phlix\Console\Msg\BootResolvedMsg;
+use Phlix\Console\Msg\DetailEntityKind;
 use Phlix\Console\Msg\GoHomeMsg;
+use Phlix\Console\Msg\LibraryKind;
 use Phlix\Console\Msg\LoginFailedMsg;
 use Phlix\Console\Msg\OpenAdminMsg;
 use Phlix\Console\Msg\OpenAdminPluginCatalogMsg;
@@ -1264,7 +1266,7 @@ final class App implements Model
             OpenLibraryMsg::class => static function (App $app, Msg $msg): array {
                 assert($msg instanceof OpenLibraryMsg);
 
-                return $app->openLibrary($msg->libraryId, $msg->name, $msg->type, $msg->itemCount);
+                return $app->openLibrary($msg->libraryId, $msg->name, $msg->kind, $msg->itemCount);
             },
             OpenAlbumMsg::class => static function (App $app, Msg $msg): array {
                 assert($msg instanceof OpenAlbumMsg);
@@ -1306,10 +1308,14 @@ final class App implements Model
 
                 // A playlist/collection id is not a media id: the kind routes
                 // the push to the membership screen fed by
-                // GET /api/v1/collections/{id} [S-console-once-14].
+                // GET /api/v1/collections/{id} [S-console-once-14]. The match
+                // is total over DetailEntityKind [S-msg-007] — every case is
+                // named, so a container id can never fall through to the
+                // media-detail fetch behind a silent default.
                 return match ($msg->kind) {
-                    'playlist', 'collection' => $app->openPlaylistDetail($msg->mediaId, $msg->name),
-                    default => $app->openDetail($msg->mediaId, $msg->name),
+                    DetailEntityKind::Playlist,
+                    DetailEntityKind::Collection => $app->openPlaylistDetail($msg->mediaId, $msg->name),
+                    DetailEntityKind::Media => $app->openDetail($msg->mediaId, $msg->name),
                 };
             },
             OpenSearchMsg::class => static fn (App $app, Msg $msg): array => $app->openSearch(),
@@ -2100,7 +2106,7 @@ final class App implements Model
 
         $actions = [];
         foreach ($libraries as $library) {
-            $actions[] = new PaletteAction(Lang::t('palette.go_to', ['name' => $library->name]), new OpenLibraryMsg($library->id, $library->name, $library->type, $library->itemCount));
+            $actions[] = new PaletteAction(Lang::t('palette.go_to', ['name' => $library->name]), new OpenLibraryMsg($library->id, $library->name, LibraryKind::fromWire($library->type), $library->itemCount));
         }
         foreach ($this->staticActions() as $action) {
             $actions[] = $action;
@@ -2412,65 +2418,94 @@ final class App implements Model
     }
 
     /** @return array{App, ?\Closure} */
-    private function openLibrary(string $libraryId, string $name, string $type = '', int $itemCount = 0): array
+    private function openLibrary(string $libraryId, string $name, LibraryKind $kind = LibraryKind::Unknown, int $itemCount = 0): array
     {
-        // Library type decides the screen: music gets the album list; book gets
-        // the lazy-cover grid; everything else (movie / tv / series) gets the
-        // virtualized poster grid.
-        if ($type === 'music') {
-            $screen = new MusicScreen($this->music, cols: $this->cols, rows: $this->rows);
+        // Library kind decides the screen [S-msg-007]: the match is TOTAL
+        // over LibraryKind — every case routes explicitly and the unknown
+        // type takes its own logged arm, so nothing falls through to the
+        // poster grid in silence anymore. Music gets the album list; book
+        // the lazy-cover grid; audiobook and photo their stores; movie /
+        // series / video the virtualized poster grid.
+        return match ($kind) {
+            LibraryKind::Music => $this->pushMusicLibrary(),
+            LibraryKind::Book => $this->pushBookLibrary($libraryId, $name, $itemCount),
+            LibraryKind::Audiobook => $this->pushAudiobookLibrary($libraryId, $name),
+            LibraryKind::Photo => $this->pushPhotoLibrary($libraryId, $name),
+            LibraryKind::Movie,
+            LibraryKind::Series,
+            LibraryKind::Video => $this->pushPosterGridLibrary($libraryId, $name),
+            LibraryKind::Unknown => $this->pushUnknownLibrary($libraryId, $name),
+        };
+    }
 
-            return [$this->push(Route::Music, $screen), $screen->init()];
-        }
-        if ($type === 'book') {
-            // The App-held BooksStore (no per-open construction) lets a re-open
-            // within the TTL ride the cache; the library's item count seeds the
-            // grid total (the /books endpoint sends none).
-            $screen = new BooksScreen(
-                $this->books,
-                $this->posters,
-                $this->api->baseUrl(),
-                $libraryId,
-                $name,
-                $itemCount,
-                cols: $this->cols,
-                rows: $this->rows,
-            );
+    /** @return array{App, ?\Closure} */
+    private function pushMusicLibrary(): array
+    {
+        $screen = new MusicScreen($this->music, cols: $this->cols, rows: $this->rows);
 
-            return [$this->push(Route::Books, $screen), $screen->init()];
-        }
-        if ($type === 'audiobook') {
-            // The App-held AudiobooksStore (no per-open construction, like
-            // BooksStore); the screen pages lazily, fetching one
-            // viewport-plus-overscan window via AudiobooksStore::ensureRange()
-            // and extending it on scroll.
-            $screen = new AudiobooksScreen(
-                $this->audiobooks,
-                $libraryId,
-                $name,
-                cols: $this->cols,
-                rows: $this->rows,
-            );
+        return [$this->push(Route::Music, $screen), $screen->init()];
+    }
 
-            return [$this->push(Route::Audiobooks, $screen), $screen->init()];
-        }
-        if ($type === 'photo') {
-            // The App-held PhotosStore (no per-open construction, like
-            // BooksStore); the store fetches every album (each with its photos and
-            // signed thumbnails) in one call, so the screen needs no item count.
-            $screen = new PhotosScreen(
-                $this->photos,
-                $this->posters,
-                $this->api->baseUrl(),
-                $libraryId,
-                $name,
-                cols: $this->cols,
-                rows: $this->rows,
-            );
+    /** @return array{App, ?\Closure} */
+    private function pushBookLibrary(string $libraryId, string $name, int $itemCount): array
+    {
+        // The App-held BooksStore (no per-open construction) lets a re-open
+        // within the TTL ride the cache; the library's item count seeds the
+        // grid total (the /books endpoint sends none).
+        $screen = new BooksScreen(
+            $this->books,
+            $this->posters,
+            $this->api->baseUrl(),
+            $libraryId,
+            $name,
+            $itemCount,
+            cols: $this->cols,
+            rows: $this->rows,
+        );
 
-            return [$this->push(Route::Photos, $screen), $screen->init()];
-        }
+        return [$this->push(Route::Books, $screen), $screen->init()];
+    }
 
+    /** @return array{App, ?\Closure} */
+    private function pushAudiobookLibrary(string $libraryId, string $name): array
+    {
+        // The App-held AudiobooksStore (no per-open construction, like
+        // BooksStore); the screen pages lazily, fetching one
+        // viewport-plus-overscan window via AudiobooksStore::ensureRange()
+        // and extending it on scroll.
+        $screen = new AudiobooksScreen(
+            $this->audiobooks,
+            $libraryId,
+            $name,
+            cols: $this->cols,
+            rows: $this->rows,
+        );
+
+        return [$this->push(Route::Audiobooks, $screen), $screen->init()];
+    }
+
+    /** @return array{App, ?\Closure} */
+    private function pushPhotoLibrary(string $libraryId, string $name): array
+    {
+        // The App-held PhotosStore (no per-open construction, like
+        // BooksStore); the store fetches every album (each with its photos and
+        // signed thumbnails) in one call, so the screen needs no item count.
+        $screen = new PhotosScreen(
+            $this->photos,
+            $this->posters,
+            $this->api->baseUrl(),
+            $libraryId,
+            $name,
+            cols: $this->cols,
+            rows: $this->rows,
+        );
+
+        return [$this->push(Route::Photos, $screen), $screen->init()];
+    }
+
+    /** @return array{App, ?\Closure} */
+    private function pushPosterGridLibrary(string $libraryId, string $name): array
+    {
         $screen = new LibraryScreen(
             $libraryId,
             $name,
@@ -2483,6 +2518,19 @@ final class App implements Model
         );
 
         return [$this->push(Route::Library, $screen), $screen->init()];
+    }
+
+    /** @return array{App, ?\Closure} */
+    private function pushUnknownLibrary(string $libraryId, string $name): array
+    {
+        // An unrecognised server type never routes dark [S-msg-007]: this
+        // explicit arm logs the surprise, then opens the generic poster
+        // grid — LibraryScreen pages media by library id whatever the type
+        // claims — so browsing fails open, visibly, where the old chain
+        // failed open in silence.
+        LibraryKind::logUnknownOpen($libraryId);
+
+        return $this->pushPosterGridLibrary($libraryId, $name);
     }
 
     /** @return array{App, ?\Closure} */

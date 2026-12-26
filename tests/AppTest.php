@@ -34,6 +34,7 @@ use Phlix\Console\Msg\BootResolvedMsg;
 use Phlix\Console\Msg\DetailLoadedMsg;
 use Phlix\Console\Msg\FavoriteToggledMsg;
 use Phlix\Console\Msg\GoHomeMsg;
+use Phlix\Console\Msg\LibraryKind;
 use Phlix\Console\Msg\LoginFailedMsg;
 use Phlix\Console\Msg\LoginDoneMsg;
 use Phlix\Console\Msg\MediaRangeLoadedMsg;
@@ -863,7 +864,7 @@ final class AppTest extends TestCase
     {
         $browse = $this->browsing();
 
-        [$music, $cmd] = $browse->update(new OpenLibraryMsg('lib-music', 'Tunes', 'music'));
+        [$music, $cmd] = $browse->update(new OpenLibraryMsg('lib-music', 'Tunes', LibraryKind::Music));
 
         self::assertSame(Route::Music, $music->route());
         self::assertInstanceOf(MusicScreen::class, $music->screen());
@@ -892,13 +893,13 @@ final class AppTest extends TestCase
         $this->await($auth->login('joe', 'secret'));
         [$browse] = $app->update(new LoginDoneMsg($auth->currentUser() ?? AuthUser::fromArray([])));
 
-        [$music, $cmd] = $browse->update(new OpenLibraryMsg('lib-music', 'Tunes', 'music'));
+        [$music, $cmd] = $browse->update(new OpenLibraryMsg('lib-music', 'Tunes', LibraryKind::Music));
         $this->drainBatchCmds($cmd);
         $afterFirst = $transport->requestCount();
         self::assertGreaterThan(1, $afterFirst, 'precondition: the first open fetched the album page');
 
         [$back] = $music->update(new NavigateBackMsg());
-        [$again, $cmd2] = $back->update(new OpenLibraryMsg('lib-music', 'Tunes', 'music'));
+        [$again, $cmd2] = $back->update(new OpenLibraryMsg('lib-music', 'Tunes', LibraryKind::Music));
         $this->drainBatchCmds($cmd2);
 
         self::assertSame(Route::Music, $again->route(), 'sanity: the re-open pushed the screen again');
@@ -1008,7 +1009,7 @@ final class AppTest extends TestCase
     {
         $browse = $this->browsing();
 
-        [$lib] = $browse->update(new OpenLibraryMsg('lib-a', 'Movies', 'movie'));
+        [$lib] = $browse->update(new OpenLibraryMsg('lib-a', 'Movies', LibraryKind::Movie));
 
         self::assertSame(Route::Library, $lib->route());
         self::assertInstanceOf(LibraryScreen::class, $lib->screen());
@@ -1018,7 +1019,7 @@ final class AppTest extends TestCase
     {
         $browse = $this->browsing();
 
-        [$books, $cmd] = $browse->update(new OpenLibraryMsg('lib-books', 'Reads', 'book', 42));
+        [$books, $cmd] = $browse->update(new OpenLibraryMsg('lib-books', 'Reads', LibraryKind::Book, 42));
 
         self::assertSame(Route::Books, $books->route());
         $screen = $books->screen();
@@ -1044,7 +1045,7 @@ final class AppTest extends TestCase
     {
         // The end-to-end thread: a book-typed OpenLibraryMsg with a non-zero item
         // count surfaces as the BooksScreen grid total.
-        [$books] = $this->browsing()->update(new OpenLibraryMsg('lib-books', 'Reads', 'book', 7));
+        [$books] = $this->browsing()->update(new OpenLibraryMsg('lib-books', 'Reads', LibraryKind::Book, 7));
 
         $screen = $books->screen();
         self::assertInstanceOf(BooksScreen::class, $screen);
@@ -1055,7 +1056,7 @@ final class AppTest extends TestCase
     {
         $browse = $this->browsing();
 
-        [$audiobooks, $cmd] = $browse->update(new OpenLibraryMsg('lib-ab', 'Listens', 'audiobook'));
+        [$audiobooks, $cmd] = $browse->update(new OpenLibraryMsg('lib-ab', 'Listens', LibraryKind::Audiobook));
 
         self::assertSame(Route::Audiobooks, $audiobooks->route());
         self::assertInstanceOf(AudiobooksScreen::class, $audiobooks->screen());
@@ -1067,7 +1068,7 @@ final class AppTest extends TestCase
     {
         $browse = $this->browsing();
 
-        [$lib] = $browse->update(new OpenLibraryMsg('lib-a', 'Movies', 'movie'));
+        [$lib] = $browse->update(new OpenLibraryMsg('lib-a', 'Movies', LibraryKind::Movie));
 
         self::assertSame(Route::Library, $lib->route());
         self::assertInstanceOf(LibraryScreen::class, $lib->screen());
@@ -1104,7 +1105,7 @@ final class AppTest extends TestCase
     {
         $browse = $this->browsing();
 
-        [$photos, $cmd] = $browse->update(new OpenLibraryMsg('lib-photos', 'Snaps', 'photo'));
+        [$photos, $cmd] = $browse->update(new OpenLibraryMsg('lib-photos', 'Snaps', LibraryKind::Photo));
 
         self::assertSame(Route::Photos, $photos->route());
         self::assertInstanceOf(PhotosScreen::class, $photos->screen());
@@ -1116,7 +1117,7 @@ final class AppTest extends TestCase
     {
         $browse = $this->browsing();
 
-        [$lib] = $browse->update(new OpenLibraryMsg('lib-a', 'Movies', 'movie'));
+        [$lib] = $browse->update(new OpenLibraryMsg('lib-a', 'Movies', LibraryKind::Movie));
 
         self::assertSame(Route::Library, $lib->route());
         self::assertInstanceOf(LibraryScreen::class, $lib->screen());
@@ -2251,7 +2252,7 @@ final class AppTest extends TestCase
         $msg = $this->runCmd($cmd);
         self::assertInstanceOf(OpenLibraryMsg::class, $msg);
         self::assertSame('lib1', $msg->libraryId);
-        self::assertSame('movie', $msg->type, 'the palette action carries the library type');
+        self::assertSame(LibraryKind::Movie, $msg->kind, 'the palette action carries the library kind');
     }
 
     public function testPaletteGoToAMusicLibraryCarriesTheMusicType(): void
@@ -2270,7 +2271,7 @@ final class AppTest extends TestCase
         $msg = $this->runCmd($cmd);
         self::assertInstanceOf(OpenLibraryMsg::class, $msg);
         self::assertSame('lib2', $msg->libraryId);
-        self::assertSame('music', $msg->type);
+        self::assertSame(LibraryKind::Music, $msg->kind);
     }
 
     public function testPaletteGoToAnAudiobookLibraryCarriesTheAudiobookType(): void
@@ -2292,7 +2293,7 @@ final class AppTest extends TestCase
         $msg = $this->runCmd($cmd);
         self::assertInstanceOf(OpenLibraryMsg::class, $msg);
         self::assertSame('lib-ab', $msg->libraryId);
-        self::assertSame('audiobook', $msg->type, 'the palette action carries the audiobook type');
+        self::assertSame(LibraryKind::Audiobook, $msg->kind, 'the palette action carries the audiobook kind');
     }
 
     public function testPaletteGoToAPhotoLibraryCarriesThePhotoType(): void
@@ -2314,7 +2315,7 @@ final class AppTest extends TestCase
         $msg = $this->runCmd($cmd);
         self::assertInstanceOf(OpenLibraryMsg::class, $msg);
         self::assertSame('lib-ph', $msg->libraryId);
-        self::assertSame('photo', $msg->type, 'the palette action carries the photo type');
+        self::assertSame(LibraryKind::Photo, $msg->kind, 'the palette action carries the photo kind');
     }
 
     public function testPaletteLibrariesIgnoredWhenPaletteClosed(): void
@@ -4911,7 +4912,7 @@ final class AppTest extends TestCase
     {
         // Drill Browse → Library, turn the HUD on: it reflects the live route +
         // stack depth (read off the current App, no counters).
-        [$lib] = $this->browsing()->update(new OpenLibraryMsg('lib-a', 'Movies', 'movie'));
+        [$lib] = $this->browsing()->update(new OpenLibraryMsg('lib-a', 'Movies', LibraryKind::Movie));
         [$on] = $lib->update(new ToggleMetricsMsg());
 
         $view = $on->view();
@@ -4969,7 +4970,7 @@ final class AppTest extends TestCase
         [$on] = $this->browsing()->update(new ToggleMetricsMsg());
         self::assertStringContainsString('Mem', $on->view());
 
-        [$lib] = $on->update(new OpenLibraryMsg('lib-a', 'Movies', 'movie'));
+        [$lib] = $on->update(new OpenLibraryMsg('lib-a', 'Movies', LibraryKind::Movie));
 
         self::assertStringContainsString('Mem', $lib->view(), 'the HUD survives a drill-in (flag threaded through push)');
 
@@ -5066,7 +5067,7 @@ final class AppTest extends TestCase
             ->json(200, ['items' => [], 'total' => 0, 'limit' => 50, 'offset' => 0])
             ->json(200, ['letters' => [], 'total' => 0]);
 
-        return $this->browsing($transport)->update(new OpenLibraryMsg('lib-a', 'Movies', 'movie'));
+        return $this->browsing($transport)->update(new OpenLibraryMsg('lib-a', 'Movies', LibraryKind::Movie));
     }
 
     /** Drive a top LibraryScreen to its loaded state by feeding it a range. */

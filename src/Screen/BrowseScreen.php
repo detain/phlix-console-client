@@ -28,6 +28,7 @@ use Phlix\Console\Msg\NextUpFailedMsg;
 use Phlix\Console\Msg\NextUpLoadedMsg;
 use Phlix\Console\Msg\LibrariesFailedMsg;
 use Phlix\Console\Msg\LibrariesLoadedMsg;
+use Phlix\Console\Msg\LibraryKind;
 use Phlix\Console\Msg\LibraryMediaLoadedMsg;
 use Phlix\Console\Msg\OpenDetailMsg;
 use Phlix\Console\Msg\OpenLibraryMsg;
@@ -977,7 +978,7 @@ final class BrowseScreen implements Breadcrumbed, Themed
             return [$this, null];
         }
 
-        return [$this, Cmd::send(new OpenLibraryMsg($libraryId, $rail->title, $this->libraryTypes[$libraryId] ?? '', $this->libraryCounts[$libraryId] ?? 0))];
+        return [$this, Cmd::send(new OpenLibraryMsg($libraryId, $rail->title, LibraryKind::fromWire($this->libraryTypes[$libraryId] ?? ''), $this->libraryCounts[$libraryId] ?? 0))];
     }
 
     /**

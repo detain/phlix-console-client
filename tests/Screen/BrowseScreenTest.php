@@ -17,6 +17,7 @@ use Phlix\Console\Msg\ContinueWatchingLoadedMsg;
 use Phlix\Console\Msg\FavoritesFailedMsg;
 use Phlix\Console\Msg\LibrariesFailedMsg;
 use Phlix\Console\Msg\LibrariesLoadedMsg;
+use Phlix\Console\Msg\LibraryKind;
 use Phlix\Console\Msg\LibraryMediaLoadedMsg;
 use Phlix\Console\Msg\NextUpFailedMsg;
 use Phlix\Console\Msg\NextUpLoadedMsg;
@@ -913,7 +914,7 @@ final class BrowseScreenTest extends TestCase
         self::assertInstanceOf(OpenLibraryMsg::class, $msg);
         self::assertSame('lib-mus', $msg->libraryId);
         self::assertSame('Tunes', $msg->name);
-        self::assertSame('music', $msg->type);
+        self::assertSame(LibraryKind::Music, $msg->kind);
     }
 
     public function testSidebarEnterOnANonMusicLibraryCarriesItsType(): void
@@ -927,7 +928,7 @@ final class BrowseScreenTest extends TestCase
         $msg = $cmd?->__invoke();
 
         self::assertInstanceOf(OpenLibraryMsg::class, $msg);
-        self::assertSame('movie', $msg->type, 'movie-typed libraries keep their type too');
+        self::assertSame(LibraryKind::Movie, $msg->kind, 'movie-typed libraries keep their kind too');
     }
 
     public function testSidebarEnterOnAnAudiobookLibraryCarriesTheAudiobookType(): void
@@ -948,7 +949,7 @@ final class BrowseScreenTest extends TestCase
         self::assertInstanceOf(OpenLibraryMsg::class, $msg);
         self::assertSame('lib-ab', $msg->libraryId);
         self::assertSame('Listens', $msg->name);
-        self::assertSame('audiobook', $msg->type);
+        self::assertSame(LibraryKind::Audiobook, $msg->kind);
     }
 
     public function testSidebarEnterOnAPhotoLibraryCarriesThePhotoType(): void
@@ -969,7 +970,7 @@ final class BrowseScreenTest extends TestCase
         self::assertInstanceOf(OpenLibraryMsg::class, $msg);
         self::assertSame('lib-ph', $msg->libraryId);
         self::assertSame('Snaps', $msg->name);
-        self::assertSame('photo', $msg->type);
+        self::assertSame(LibraryKind::Photo, $msg->kind);
     }
 
     public function testSidebarEnterThreadsTheLibraryItemCountIntoTheOpenMessage(): void
@@ -987,7 +988,7 @@ final class BrowseScreenTest extends TestCase
 
         self::assertInstanceOf(OpenLibraryMsg::class, $msg);
         self::assertSame('lib-books', $msg->libraryId);
-        self::assertSame('book', $msg->type);
+        self::assertSame(LibraryKind::Book, $msg->kind);
         self::assertSame(33, $msg->itemCount, 'the library item count is carried for the grid total');
     }
 

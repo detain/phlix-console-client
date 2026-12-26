@@ -8,6 +8,7 @@ use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\ApiError;
 use Phlix\Console\Api\Dto\MediaItem;
 use Phlix\Console\Msg\CollectionsLoadedMsg;
+use Phlix\Console\Msg\DetailEntityKind;
 use Phlix\Console\Msg\OpenDetailMsg;
 use Phlix\Console\Msg\PlaylistDetailFailedMsg;
 use Phlix\Console\Msg\PlaylistDetailLoadedMsg;
@@ -27,7 +28,8 @@ use Phlix\Console\Tests\Support\AwaitPromise;
 /**
  * The playlist membership screen and the Enter-routing that reaches it.
  *
- * Pins [S-console-once-14]: Enter on a playlist row carries kind 'playlist'
+ * Pins [S-console-once-14]: Enter on a playlist row carries kind
+ * DetailEntityKind::Playlist
  * (App routes it to PlaylistDetailScreen, not media detail); the screen is
  * fed by GET /api/v1/collections/{id}; 'r' fires the real membership DELETE
  * and re-reads the members; failures surface the load/remove sentences the
@@ -50,7 +52,7 @@ final class PlaylistDetailScreenTest extends TestCase
         self::assertNotNull($cmd, 'Enter on a loaded row dispatches the open');
         $msg = $cmd();
         self::assertInstanceOf(OpenDetailMsg::class, $msg);
-        self::assertSame('playlist', $msg->kind, 'a playlist row routes to the playlist membership screen, not media detail');
+        self::assertSame(DetailEntityKind::Playlist, $msg->kind, 'a playlist row routes to the playlist membership screen, not media detail');
         self::assertSame('p1', $msg->mediaId);
     }
 
@@ -66,7 +68,7 @@ final class PlaylistDetailScreenTest extends TestCase
         self::assertNotNull($cmd);
         $msg = $cmd();
         self::assertInstanceOf(OpenDetailMsg::class, $msg);
-        self::assertSame('collection', $msg->kind);
+        self::assertSame(DetailEntityKind::Collection, $msg->kind);
         self::assertSame('c1', $msg->mediaId);
     }
 

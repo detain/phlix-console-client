@@ -15,6 +15,7 @@ use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\CollectionsFailedMsg;
 use Phlix\Console\Msg\CollectionsLoadedMsg;
 use Phlix\Console\Msg\CreateLibrariesLoadedMsg;
+use Phlix\Console\Msg\DetailEntityKind;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\OpenDetailMsg;
 use Phlix\Console\Msg\PlaylistCreateFailedMsg;
@@ -507,7 +508,7 @@ final class CollectionsScreen implements Model, Teardownable, Breadcrumbed, Them
 
         $item = $this->items[$this->selectedIndex];
 
-        return [$this, Cmd::send(new OpenDetailMsg($item->id, $item->name, 'collection'))];
+        return [$this, Cmd::send(new OpenDetailMsg($item->id, $item->name, DetailEntityKind::Collection))];
     }
 
     private function body(): string
