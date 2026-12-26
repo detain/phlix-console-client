@@ -14,6 +14,7 @@ use Phlix\Console\Api\Dto\Coerce;
 use Phlix\Console\I18n\Lang;
 use SugarCraft\ColorProfile\DetectionChain;
 use SugarCraft\Core\Util\Color;
+use SugarCraft\Style\Border;
 use SugarCraft\Style\Style;
 
 /**
@@ -339,6 +340,16 @@ final readonly class Theme
      * degradation is uniform, never a re-flow (the S-screens-20
      * map-before-fit law in the widget form).
      *
+     * [phlix-console-once-017 r1] the review measured that the app-wide
+     * frame still leaked: sugar-panels draws ROUNDED corners (U+256D..2570),
+     * keyed nowhere, so the light sextet above could not sweep a vendor
+     * frame — the frame border is now handed {@see frameBorder()} at
+     * composition, and the rounded quartet rides here as the backstop for
+     * any composed surface mapped after the fact. The palette's overflow
+     * sibling (U+22EF) and its position-marker arrow (U+2195) join the
+     * caret: both are emitted by the vendor's own chrome, and both get
+     * one-cell forms because the palette box is mapped post-composition.
+     *
      * @var array<string, string>
      */
     public const GLYPH_FALLBACKS = [
@@ -368,6 +379,32 @@ final readonly class Theme
         "\u{2502}" => '|', // box-drawing light vertical (also the scrubber chapter tick) [console-once-017]
         "\u{2588}" => '#', // full block (scrubber / bar filled cell) [console-once-017]
         "\u{258F}" => '|', // left one-eighth block (palette end-of-filter caret) [console-once-017]
+        "\u{256D}" => '+', // rounded upper-left (sugar-panels' default corner) [console-once-017 r1]
+        "\u{256E}" => '+', // rounded upper-right [console-once-017 r1]
+        "\u{256F}" => '+', // rounded lower-right [console-once-017 r1]
+        "\u{2570}" => '+', // rounded lower-left [console-once-017 r1]
+        "\u{22EF}" => '.', // midline horizontal ellipsis (palette filter-overflow dots) [console-once-017 r1]
+        "\u{2195}" => '^', // up-down arrow (palette showing-position marker) [console-once-017 r1]
+    ];
+
+    /**
+     * The box/palette CHROME vocabulary: the subset of {@see GLYPH_FALLBACKS}
+     * a vendor-drawn frame may carry — the light box-drawing sextet, the
+     * rounded corner quartet sugar-panels actually paints, the palette
+     * caret, its overflow dots and the position-marker arrow. Every
+     * substitute is one display cell wide, so {@see chromeText()} may run
+     * AFTER a vendor measured the frame it sweeps (the composed palette
+     * box keeps its exact display width on the ASCII arm). The
+     * CONTENT-reading substitutes (stars, the half mark, the multiplication
+     * sign, en dash, ellipsis, angle quote) are deliberately NOT in this
+     * set: server/user bytes riding a composed surface — a media title
+     * containing `½` — must survive byte-identical on an ASCII terminal
+     * [review console-once-017 r1, minor].
+     */
+    private const CHROME_GLYPHS = [
+        "\u{250C}", "\u{2510}", "\u{2514}", "\u{2518}", "\u{2500}", "\u{2502}",
+        "\u{256D}", "\u{256E}", "\u{256F}", "\u{2570}",
+        "\u{258F}", "\u{22EF}", "\u{2195}",
     ];
 
     /**
@@ -446,6 +483,49 @@ final readonly class Theme
         }
 
         return strtr($text, self::GLYPH_FALLBACKS);
+    }
+
+    /**
+     * The border set a vendor-drawn frame should use: the app's rounded
+     * default on a Unicode terminal (byte-identical to sugar-panels' own
+     * draw-time fallback, so every golden frame is untouched), and
+     * {@see Border::ascii()} — '+', '-', '|' at the SAME one-cell geometry
+     * — when {@see glyphsSuppressed()} reports a non-Unicode locale.
+     * Handing it at the border seam (before the vendor measures) means a
+     * frame never emits a box-drawing byte an ASCII terminal would
+     * mojibake, and no composed frame has to be swept afterwards — the
+     * body text inside it stays server bytes [review console-once-017 r1,
+     * major]. Call sites: Chrome::frame(), the vendor-bordered src/Ui
+     * modals and the App's insecure-banner splice.
+     */
+    public static function frameBorder(): Border
+    {
+        return self::glyphsSuppressed() ? Border::ascii() : Border::rounded();
+    }
+
+    /**
+     * Render $text through the chrome-only subset of the table — the
+     * POST-COMPOSITION map for a vendor-drawn box (the palette frame).
+     * Identity whenever the terminal has Unicode, exactly like
+     * {@see glyphText()}; unlike it, it never touches content-reading
+     * substitutes, so labels and typed filter text inside the swept box
+     * survive byte-identical on an ASCII terminal. Every entry it maps is
+     * one cell wide (pinned in the suite), which is what makes running it
+     * after the vendor's width math safe.
+     */
+    public static function chromeText(string $text): string
+    {
+        if ($text === '' || !self::glyphsSuppressed()) {
+            return $text;
+        }
+
+        /** @var ?array<string, string> $map */
+        static $map = null;
+        if ($map === null) {
+            $map = array_intersect_key(self::GLYPH_FALLBACKS, array_flip(self::CHROME_GLYPHS));
+        }
+
+        return strtr($text, $map);
     }
 
     /**

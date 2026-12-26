@@ -188,16 +188,24 @@ final class CommandPalette
      * table before it is grafted: QuickPick draws its own header separator with
      * the light horizontal (U+2500) and its own elision with the ellipsis, and
      * those vendor literals are palette chrome the LANG/C acceptance sweep
-     * counts. Every substitute is one cell wide, so the box keeps the exact
-     * display width {@see self::dims()} budgeted — the map runs AFTER the
+     * counts. Because every substitute is one cell wide, the box keeps the
+     * exact display width {@see self::dims()} budgeted — the map runs AFTER the
      * vendor's width math, which is what makes it safe to apply to a composed
      * frame (Chrome::frame() runs it BEFORE the fit only because an ASCII
      * substitute can be WIDER than the glyph, as '↵' → 'Enter' is).
+     *
+     * [phlix-console-once-017 r1] the sweep is {@see Theme::chromeText()}, not
+     * the whole table: the composed box carries the command LABELS, and
+     * library actions are built from server text (`palette.go_to` with a
+     * library name), so a full-table map rewrote a title's '½' to the badge's
+     * 'h'. The chrome subset covers everything the vendor draws as frame —
+     * the U+2500 rule, the U+258F caret, its U+22EF overflow sibling and the
+     * U+2195 position marker — and leaves label bytes alone.
      */
     public function render(string $background, bool $opaqueFrame = false): string
     {
         $blank = implode("\n", array_fill(0, $this->winHeight, str_repeat(' ', $this->winWidth)));
-        $box = Theme::glyphText($this->quickPick->View($blank));
+        $box = Theme::chromeText($this->quickPick->View($blank));
 
         if ($opaqueFrame) {
             // The background's first line is an opaque pixel-graphics blob — a line

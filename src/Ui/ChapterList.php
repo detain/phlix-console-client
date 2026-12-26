@@ -100,8 +100,16 @@ final class ChapterList
     /** Composite the menu box centred over a sugar-overlay dimmed background. */
     public function render(string $background, bool $opaqueFrame = false): string
     {
+        // The box frame rides Theme::frameBorder() — '+---+' on a plain LANG/C
+        // terminal, the app's rounded runes everywhere else, so this modal never
+        // draws a border byte the terminal cannot print. [console-once-017 r1]
         $box = PanelRender::render(
-            SugarPanels::new()->leaf($this->body())->withBorder(true)->withPadding(0)->withTitle(Lang::t('chapters.header')),
+            SugarPanels::new()
+                ->leaf($this->body())
+                ->withBorder(true)
+                ->withBorderStyle(Theme::frameBorder())
+                ->withPadding(0)
+                ->withTitle(Lang::t('chapters.header')),
             $this->winWidth,
             $this->winHeight,
         );

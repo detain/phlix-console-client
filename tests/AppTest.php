@@ -643,12 +643,21 @@ final class AppTest extends TestCase
     {
         [$insecure] = $this->makeApp('http://lab.local:8096', new FakeTransport());
 
-        self::assertStringStartsWith('╭ ⚠ This server uses an insecure connection', $insecure->view(), 'the top border carries the warning');
+        // [console-once-017 r1] the frame border is now arm-aware (rounded on
+        // a Unicode terminal, '+---+' on a plain one), so the pin reads the
+        // arm's OWN top-left rune rather than a hard-coded ╭ — it proves the
+        // banner rides the border on either terminal, not just the ambient one.
+        $corner = Theme::frameBorder()->topLeft;
+        self::assertStringStartsWith(
+            $corner . ' ⚠ This server uses an insecure connection',
+            $insecure->view(),
+            'the top border carries the warning'
+        );
 
         [$secure] = $this->makeApp('https://good.tld', new FakeTransport());
 
         $view = $secure->view();
-        self::assertStringStartsWith('╭', $view, 'the frame is still framed');
+        self::assertStringStartsWith($corner, $view, 'the frame is still framed');
         self::assertStringNotContainsString('insecure connection', $view, 'TLS gets no banner');
     }
 
@@ -674,7 +683,11 @@ final class AppTest extends TestCase
         // auth.insecure_warning renders it, and the banner's width truncation
         // never reaches this far.
         $clause = 'This server uses an insecure connection';
-        self::assertStringStartsWith('╭ ⚠ ' . $clause, $view, 'the single occurrence rides the top border');
+        self::assertStringStartsWith(
+            Theme::frameBorder()->topLeft . ' ⚠ ' . $clause,
+            $view,
+            'the single occurrence rides the top border'
+        );
         self::assertSame(1, substr_count($view, $clause), 'the warning renders exactly once — the banner layer owns it');
     }
 

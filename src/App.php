@@ -1718,16 +1718,21 @@ final class App implements Model
 
     /**
      * Splice the `auth.insecure_warning` catalog sentence into the rendered
-     * frame's top border — rebuilding the rounded rule at the same display
-     * width so every screen keeps its chrome. Frames that do not open with a
-     * rounded border (a bespoke layout) are left untouched rather than
-     * mangled; the entry-screen warnings and the save-time toast still cover
-     * the choice.
+     * frame's top border — rebuilding that rule at the same display width so
+     * every screen keeps its chrome. The border is no longer hard-coded
+     * rounded: it reads {@see Theme::frameBorder()}, the same border set
+     * Chrome::frame() hands the vendor, so an ASCII terminal keeps its banner
+     * on a '+---+' frame instead of losing it to a shape check that only the
+     * Unicode arm passes [review console-once-017 r1, major]. Frames that do
+     * not open with the arm's own border rune (a bespoke layout) are left
+     * untouched rather than mangled; the entry-screen warnings and the
+     * save-time toast still cover the choice.
      */
     private function withInsecureBanner(string $view): string
     {
+        $border = Theme::frameBorder();
         $lines = explode("\n", $view);
-        if ($lines[0] === '' || !str_starts_with($lines[0], '╭')) {
+        if ($lines[0] === '' || !str_starts_with($lines[0], $border->topLeft)) {
             return $view;
         }
 
@@ -1738,7 +1743,7 @@ final class App implements Model
             return $view; // Degenerate width: the shape check above already saved the frame.
         }
 
-        $lines[0] = '╭ ' . $label . ' ' . str_repeat('─', $dashes) . '╮';
+        $lines[0] = $border->topLeft . ' ' . $label . ' ' . str_repeat($border->top, $dashes) . $border->topRight;
 
         return implode("\n", $lines);
     }

@@ -41,10 +41,12 @@ use Phlix\Console\Ui\RatingBadge;
 use Phlix\Console\Ui\Scrubber;
 use Phlix\Console\Ui\SyncPlayOverlay;
 use Phlix\Console\Ui\Theme;
+use Phlix\Console\Ui\UserRatingPicker;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use SugarCraft\Core\Util\Ansi;
 use SugarCraft\Core\Util\Width;
+use SugarCraft\Style\Border;
 
 final class ThemeGlyphFallbackTest extends TestCase
 {
@@ -125,6 +127,16 @@ final class ThemeGlyphFallbackTest extends TestCase
             self::assertArrayHasKey($glyph, Theme::GLYPH_FALLBACKS, "fallback for {$glyph}");
         }
 
+        // [review console-once-017 r1] the families the first round measured
+        // leaking: the ROUNDED corner quartet sugar-panels actually paints
+        // (keyed as the backstop for any composed sweep, though the frame is
+        // now handed an ASCII border at the seam), the palette's overflow
+        // sibling ⋯ and its position-marker arrow ↕ — both emitted by the
+        // vendor's own chrome next to the caret.
+        foreach (['╭', '╮', '╰', '╯', '⋯', '↕'] as $glyph) {
+            self::assertArrayHasKey($glyph, Theme::GLYPH_FALLBACKS, "fallback for {$glyph}");
+        }
+
         // Absolute census of the table (measure-from-red law: rotate ONLY
         // from a measured change to this vocabulary, never silently).
         // 13 since phlix-console-screens-069 keyed both Enter marks: the
@@ -133,7 +145,10 @@ final class ThemeGlyphFallbackTest extends TestCase
         // notice's U+00D7. 26 since console-once-017 keyed the widget/box
         // set: the star trio (★/☆/½), the angle quote ›, the box-drawing
         // sextet (┌┐└┘─│), the fill block █ and the palette caret ▏.
-        self::assertCount(26, Theme::GLYPH_FALLBACKS);
+        // 32 since console-once-017 r1 keyed the rounded corner quartet
+        // (╭╮╰╯) the vendor actually paints plus the palette's overflow
+        // dots ⋯ and position marker ↕.
+        self::assertCount(32, Theme::GLYPH_FALLBACKS);
     }
 
     public function testEverySubstituteIsPurePrintableAscii(): void
@@ -436,7 +451,11 @@ final class ThemeGlyphFallbackTest extends TestCase
      */
     public function testTheWidgetSubstitutesAreOneCellWide(): void
     {
-        foreach (['★', '☆', '½', '›', '┌', '┐', '└', '┘', '─', '│', '█', '▏'] as $glyph) {
+        // [r1] the rounded quartet, the overflow dots and the position marker
+        // join the set: the palette box is mapped AFTER the vendor composed
+        // it, so every chrome substitute must be exactly one cell or the
+        // dims() fit budget re-flows.
+        foreach (['★', '☆', '½', '›', '┌', '┐', '└', '┘', '─', '│', '█', '▏', '╭', '╮', '╰', '╯', '⋯', '↕'] as $glyph) {
             $ascii = Theme::GLYPH_FALLBACKS[$glyph];
             self::assertSame(
                 1,
@@ -625,5 +644,187 @@ final class ThemeGlyphFallbackTest extends TestCase
         $out = Ansi::strip(Scrubber::of(50.0, 100.0, 20, [new Chapter(50.0, 100.0, 'Two')])->render());
 
         self::assertSame('0:50 [████│░░░] 1:40', $out, 'the Unicode bar is byte-ident');
+    }
+
+    // ---- the r1 cures [review console-once-017 r1] -----------------------
+
+    /**
+     * [major] Chrome::frame()'s OWN box borders — the one frame every screen
+     * draws — no longer emit a box-drawing byte on an ASCII terminal. The
+     * first round routed the inner widgets but the vendor defaulted the frame
+     * to ROUNDED runes (U+256D..2570) that no sweep keyed, so a full render
+     * leaked 370 non-ASCII codepoints. The border is now handed at the seam
+     * via Theme::frameBorder(), so the whole frame lands ASCII-clean.
+     */
+    public function testTheFrameBordersThemselvesFallBackClean(): void
+    {
+        $this->setEnv('PHX_GLYPHS', 'ascii');
+
+        $frame = Chrome::frame('Movies', 'body', 'hint', 80, 20, ['Home', 'Movies', 'The Matrix']);
+
+        self::assertSame(
+            0,
+            preg_match('/[\x80-\xFF]/', Ansi::strip($frame)),
+            'the app-wide frame emits zero non-ASCII on LANG=C — the acceptance bullet\'s'
+            . ' "box borders" category is clean on the one box every screen draws'
+        );
+        self::assertStringStartsWith('+', Ansi::strip($frame), 'the outer frame opens with an ASCII corner');
+        self::assertStringNotContainsString('╭', $frame, 'no rounded rune survives the border seam');
+        self::assertStringNotContainsString('─', Ansi::strip($frame), 'no light rule survives the border seam');
+
+        $this->setEnv('PHX_GLYPHS', 'unicode');
+
+        $frame = Chrome::frame('Movies', 'body', 'hint', 80, 20, ['Home', 'Movies', 'The Matrix']);
+
+        self::assertStringStartsWith('╭', Ansi::strip($frame), 'a Unicode frame keeps the rounded corner byte-ident');
+    }
+
+    /**
+     * [major] The sibling vendor-bordered src/Ui modals leak the same way the
+     * frame did, so the border seam is routed for the whole family. The
+     * UserRatingPicker box (180 non-ASCII bytes measured under LANG=C in r1)
+     * now draws its frame in ASCII; its inner rating row stays on the r2
+     * owner-queue list (finding #4, content vocabulary, out of this step's
+     * Files list).
+     */
+    public function testTheModalBoxBordersFallBackClean(): void
+    {
+        $this->setEnv('PHX_GLYPHS', 'ascii');
+
+        $bg = implode("\n", array_fill(0, 24, str_repeat('.', 80)));
+        $box = Ansi::strip(UserRatingPicker::open(6, 80, 24)->render($bg, Theme::nocturne()));
+
+        // Every border rune the picker draws must be ASCII now: the frame
+        // corners/rules/posts. The remaining non-ASCII in the box is the
+        // rating STAR row (content vocabulary, r2), never a border byte.
+        self::assertStringNotContainsString('╭', $box, 'the picker frame opens ASCII on a plain terminal');
+        self::assertStringNotContainsString('─', $box, 'no box-drawing rule survives the border seam');
+        self::assertStringNotContainsString('│', $box, 'no box-drawing post survives the border seam');
+
+        $this->setEnv('PHX_GLYPHS', 'unicode');
+
+        $box = Ansi::strip(UserRatingPicker::open(6, 80, 24)->render($bg, Theme::nocturne()));
+
+        self::assertStringContainsString('╭', $box, 'the Unicode picker box is byte-ident (rounded)');
+    }
+
+    /**
+     * [minor] The palette's zero-non-ASCII guarantee holds past the empty-
+     * filter shape the first round pinned: the vendor emits the caret and its
+     * overflow sibling `⋯` (U+22EF) as one unit, and once the filter reaches
+     * MAX_FILTER_LENGTH the ASCII frame used to carry a non-ASCII byte again.
+     */
+    public function testThePaletteOverflowIndicatorFallsBackAtTheFilterCap(): void
+    {
+        $this->setEnv('PHX_GLYPHS', 'ascii');
+
+        $palette = CommandPalette::open([new PaletteAction('Movies', new GoHomeMsg())], 80, 24);
+        $bg = implode("\n", array_fill(0, 24, str_repeat('.', 80)));
+        // Type past QuickPick::MAX_FILTER_LENGTH so the overflow arm fires.
+        $atCap = $palette->type(str_repeat('a', 300));
+
+        self::assertGreaterThanOrEqual(
+            256,
+            mb_strlen($atCap->filterText(), 'UTF-8'),
+            'the filter actually reached QuickPick::MAX_FILTER_LENGTH — the overflow arm is exercised'
+        );
+
+        $out = $atCap->render($bg);
+
+        self::assertStringNotContainsString('⋯', $out, 'the overflow dots are keyed now');
+        self::assertSame(
+            0,
+            preg_match('/[\x80-\xFF]/', $out),
+            'a full ASCII palette frame at the filter cap still emits zero non-ASCII'
+        );
+    }
+
+    /**
+     * [minor] Routing the composed header/box used to sweep server-provided
+     * CONTENT through the widget vocabulary, so a media title containing `½`
+     * read `h` on an ASCII terminal. Chrome now maps only its OWN joins
+     * (brand separator, breadcrumb separator, elision marker) and hands the
+     * vendor an ASCII border — the title bytes ride untouched.
+     */
+    public function testServerContentBytesSurviveTheAsciiArm(): void
+    {
+        $this->setEnv('PHX_GLYPHS', 'ascii');
+
+        // A bare title is server/user text; its widget-vocabulary bytes must
+        // NOT be rewritten by the chrome map.
+        $frame = Ansi::strip(Chrome::frame('Sailor Moon ½ × 2 – special', 'body', 'hint', 100, 20));
+
+        self::assertStringContainsString('½', $frame, 'a title half-mark is preserved, not read as the badge h');
+        self::assertStringContainsString('×', $frame, 'the multiplication sign in a title is preserved');
+        self::assertStringContainsString('–', $frame, 'the en dash in a title is preserved');
+        // ...but the chrome's own angle quote still degrades cleanly.
+        self::assertStringNotContainsString('›', $frame, 'the breadcrumb join is still chrome vocabulary');
+
+        $this->setEnv('PHX_GLYPHS', 'unicode');
+
+        $frame = Ansi::strip(Chrome::frame('Sailor Moon ½ × 2 – special', 'body', 'hint', 100, 20));
+
+        self::assertStringContainsString('Sailor Moon ½ × 2 – special', $frame, 'the Unicode header is byte-ident');
+    }
+
+    /**
+     * [minor] The palette box carries command labels, and library actions are
+     * built from server text, so the post-composition sweep must be the
+     * chrome-only subset — a label's `½` survives, the frame's `─` does not.
+     */
+    public function testThePaletteLabelBytesSurviveWhileItsFrameFallsBack(): void
+    {
+        $this->setEnv('PHX_GLYPHS', 'ascii');
+
+        $palette = CommandPalette::open([new PaletteAction('Half ½ lib', new GoHomeMsg())], 80, 24);
+        $out = $palette->render(implode("\n", array_fill(0, 24, str_repeat('.', 80))));
+
+        self::assertStringContainsString('½', $out, 'the label content byte is preserved through the chrome-only map');
+        self::assertStringNotContainsString('─', $out, 'the vendor header rule is still swept to ASCII');
+    }
+
+    /**
+     * [major] The chrome-only subset the palette sweep uses is exactly the
+     * border/palette families; the content-reading substitutes must stay OUT
+     * of it, or a title byte inside a composed box gets rewritten.
+     */
+    public function testChromeTextMapsOnlyBorderAndPaletteVocabulary(): void
+    {
+        $this->setEnv('PHX_GLYPHS', 'ascii');
+
+        // Border + palette chrome → ASCII.
+        self::assertSame('+-|', Theme::chromeText('┌─│'), 'box chrome maps');
+        self::assertSame('++', Theme::chromeText('╭╮'), 'rounded corners map (the post-composition backstop)');
+        self::assertSame('.', Theme::chromeText('⋯'), 'the overflow dots map to one cell');
+        self::assertSame('||', Theme::chromeText('▏▏'), 'the caret maps');
+
+        // Content vocabulary → untouched, unlike glyphText().
+        self::assertSame('½×–›', Theme::chromeText('½×–›'), 'content glyphs are NOT chrome');
+        self::assertSame('h', Theme::glyphText('½'), 'the whole map still rewrites them (contrast)');
+
+        $this->setEnv('PHX_GLYPHS', 'unicode');
+
+        self::assertSame('┌─│╭╮⋯▏', Theme::chromeText('┌─│╭╮⋯▏'), 'chromeText is identity on a Unicode arm');
+    }
+
+    /**
+     * [major] frameBorder() is the one border set every routed surface shares:
+     * the app's rounded default on Unicode (byte-ident to sugar-panels' own
+     * draw-time fallback), Border::ascii() on a plain terminal, and always
+     * one cell per rune so no frame re-flows.
+     */
+    public function testFrameBorderIsTheArmAwareSharedBorderSet(): void
+    {
+        $this->setEnv('PHX_GLYPHS', 'unicode');
+        self::assertSame('╭', Theme::frameBorder()->topLeft, 'Unicode arm hands the rounded corner');
+
+        $this->setEnv('PHX_GLYPHS', 'ascii');
+        $ascii = Theme::frameBorder();
+        self::assertSame('+', $ascii->topLeft, 'ASCII arm hands a plus corner');
+        self::assertSame('-', $ascii->top, 'ASCII arm hands a dash rule');
+        self::assertSame('|', $ascii->left, 'ASCII arm hands a pipe post');
+        foreach ([$ascii->topLeft, $ascii->top, $ascii->left, $ascii->right] as $rune) {
+            self::assertSame(1, Width::string($rune), 'every border rune stays one cell — no re-flow');
+        }
     }
 }

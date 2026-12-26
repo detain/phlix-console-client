@@ -15,6 +15,7 @@ use SugarCraft\Core\Util\Clamp;
 use SugarCraft\Core\Util\Width;
 use SugarCraft\Panels\SugarPanels;
 use SugarCraft\NavStack\Breadcrumb;
+use SugarCraft\NavStack\NavStack;
 
 /**
  * The full-window app shell: a header, a bordered content region, and a status
@@ -139,23 +140,31 @@ final class Chrome
         // $title/$trail are app literals or server text already sanitized at
         // DTO parse (Coerce::str law) — Chrome renders the app's OWN intentional
         // escapes and is deliberately not a re-escaping boundary.
-        // [phlix-console-once-017] the whole header — brand, separator and
-        // the breadcrumb/title label (whose ' › ' joins and vendor '…' elision
-        // ride through headerLabel) — falls back through the table, so an
-        // ASCII terminal reads `Home > Movies > The Matrix`. Identity on a
-        // Unicode locale, so the golden headers are byte-untouched.
-        $headerText = Theme::glyphText(
-            $theme->brandStyle()->render(self::BRAND)
-            . self::BRAND_SEP
-            . self::headerLabel($title, $trail, $cols)
-        );
+        // [phlix-console-once-017 r1] that law decides WHAT the glyph map may
+        // touch: the header's own joins (the brand separator, the breadcrumb
+        // separator, the vendor elision/truncation markers) fall back through
+        // the table, while $title/$trail bytes ride untouched — sweeping the
+        // composed label rewrote a media title's '½' to the badge's 'h'.
+        // Identity on a Unicode locale, so the golden headers are byte-untouched.
+        $headerText = $theme->brandStyle()->render(self::BRAND)
+            . Theme::glyphText(self::BRAND_SEP)
+            . self::headerLabel($title, $trail, $cols);
         $header = $b->leaf($headerText)->withBorder(false)->withMinHeight(1);
-        $content = $b->leaf($body)->withBorder(true)->withGrow();
+        // The frame's own borders are app chrome, and they are the one box
+        // every screen draws [review console-once-017 r1, major]: sugar-panels
+        // defaults a bordered node to ROUNDED runes (U+256D..2570), which no
+        // post-composition sweep keyed — so the routed inner widgets degraded
+        // to '+---+' while the frame around them mojibaked. Hand the border
+        // seam the arm's border set instead of mapping the composed frame:
+        // the vendor then measures and draws ASCII runes on a plain terminal,
+        // and the body it frames stays server bytes.
+        $frameBorder = Theme::frameBorder();
+        $content = $b->leaf($body)->withBorder(true)->withBorderStyle($frameBorder)->withGrow();
         $status = $b->leaf(
             $theme->statusStyle()->render(' ' . self::fitHint($hint, $cols))
         )->withBorder(false)->withMinHeight(1);
 
-        $root = $b->vertical($header, $content, $status)->withSpacing(1);
+        $root = $b->vertical($header, $content, $status)->withSpacing(1)->withBorderStyle($frameBorder);
 
         return PanelRender::plain($b->render($root, max(1, $cols), max(1, $rows)));
     }
@@ -390,13 +399,30 @@ final class Chrome
         // Reserve the " Phlix  ·  " prefix (~11 cols) and a small margin.
         $maxWidth = max(10, $cols - 14);
 
+        // The elision marker is Chrome's own glyph (Truncate::ELLIPSIS) and
+        // rides the table; the cut itself stays at the house clip so the
+        // title's bytes are never swept [review console-once-017 r1, minor].
+        // Identity on a Unicode terminal — the mapped marker IS '…' there —
+        // and clipCells reserves the marker's real width on the ASCII arm
+        // (' ... ' is 3 cells, so the title loses 3, not 1).
+        $marker = Theme::glyphText(Truncate::ELLIPSIS);
+
         if ($trail === []) {
             // A bare title is server/user text on several screens (a library
             // name, a media title) — it gets the SAME budget law the crumb
             // path already pays, or it pushes the header line past the frame.
-            return Truncate::withEllipsis($title, $maxWidth);
+            return Width::clipCells($title, $maxWidth, $marker);
         }
 
-        return (new Breadcrumb())->setMaxWidth($maxWidth)->renderTitles($trail);
+        // The vendor joins crumbs with NavStack::SEPARATOR and marks elided
+        // crumbs with NavStack::TRUNCATOR — both breadcrumb CHROME, so they
+        // are routed at composition and the vendor measures the row with
+        // whatever bytes it will actually draw. The titles themselves are
+        // server text and pass through untouched.
+        return (new Breadcrumb())
+            ->setMaxWidth($maxWidth)
+            ->withSeparator(Theme::glyphText(NavStack::SEPARATOR))
+            ->withTruncator(Theme::glyphText(NavStack::TRUNCATOR))
+            ->renderTitles($trail);
     }
 }

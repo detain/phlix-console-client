@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Tests\Ui;
 
 use Phlix\Console\Ui\SleepTimerMenu;
+use Phlix\Console\Ui\Theme;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -105,7 +106,9 @@ final class SleepTimerMenuTest extends TestCase
         $out = SleepTimerMenu::open(3, 80, 24)->render($this->background(80, 24));
 
         self::assertStringContainsString('Sleep Timer', $out, 'the box carries its header');
-        self::assertStringContainsString('╭', $out, 'the box is bordered');
+        // [console-once-017 r1] the box border is arm-aware now, so the pin
+        // reads the arm's own top-left rune rather than a hard-coded ╭.
+        self::assertStringContainsString(Theme::frameBorder()->topLeft, $out, 'the box is bordered');
     }
 
     public function testRenderHighlightsExactlyTheCursorRow(): void

@@ -384,7 +384,12 @@ final class SyncPlayModal
         $body = implode("\n", $lines);
 
         return PanelRender::render(
-            SugarPanels::new()->leaf($body)->withBorder(true)->withPadding(0)->withTitle(' ' . Lang::t('syncplay.modal_title', ['brand' => self::BRAND]) . ' '),
+            SugarPanels::new()
+                ->leaf($body)
+                ->withBorder(true)
+                ->withBorderStyle(Theme::frameBorder())
+                ->withPadding(0)
+                ->withTitle(' ' . Lang::t('syncplay.modal_title', ['brand' => self::BRAND]) . ' '),
             $this->winWidth,
             $this->winHeight,
         );
@@ -421,7 +426,12 @@ final class SyncPlayModal
         $body = implode("\n", $lines);
 
         return PanelRender::render(
-            SugarPanels::new()->leaf($body)->withBorder(true)->withPadding(0)->withTitle(' ' . $this->fitTitle($createTitle) . ' '),
+            SugarPanels::new()
+                ->leaf($body)
+                ->withBorder(true)
+                ->withBorderStyle(Theme::frameBorder())
+                ->withPadding(0)
+                ->withTitle(' ' . $this->fitTitle($createTitle) . ' '),
             $this->winWidth,
             $this->winHeight,
         );
@@ -437,7 +447,12 @@ final class SyncPlayModal
         $body = implode("\n", $lines);
 
         return PanelRender::render(
-            SugarPanels::new()->leaf($body)->withBorder(true)->withPadding(0)->withTitle(' ' . Lang::t('syncplay.modal_title', ['brand' => self::BRAND]) . ' '),
+            SugarPanels::new()
+                ->leaf($body)
+                ->withBorder(true)
+                ->withBorderStyle(Theme::frameBorder())
+                ->withPadding(0)
+                ->withTitle(' ' . Lang::t('syncplay.modal_title', ['brand' => self::BRAND]) . ' '),
             $this->winWidth,
             $this->winHeight,
         );
@@ -459,7 +474,12 @@ final class SyncPlayModal
         $body = implode("\n", $lines);
 
         return PanelRender::render(
-            SugarPanels::new()->leaf($body)->withBorder(true)->withPadding(0)->withTitle(' ' . Lang::t('syncplay.modal_title', ['brand' => self::BRAND]) . ' '),
+            SugarPanels::new()
+                ->leaf($body)
+                ->withBorder(true)
+                ->withBorderStyle(Theme::frameBorder())
+                ->withPadding(0)
+                ->withTitle(' ' . Lang::t('syncplay.modal_title', ['brand' => self::BRAND]) . ' '),
             $this->winWidth,
             $this->winHeight,
         );
