@@ -991,14 +991,21 @@ final class SyncPlayService
             return SyncPlayControlResult::NOT_CONNECTED;
         }
 
-        $serverTime = $this->timeSync->getSynchronizedTime();
-
-        $message = Framing::frame(SyncPlayDialect::TYPE_PLAYBACK_PLAY, [
+        $fields = [
             'group_id' => $this->session->roomId ?? '',
             'member_id' => $this->memberId ?? '',
             'position' => $position,
-            'server_time' => $serverTime,
-        ]);
+        ];
+
+        // M-SYNCPLAY-12 (finding console-once-002): same law the report leg
+        // obeys — stamp server_time only while sync-ready; with zero accepted
+        // TIME_PONG samples the key is ABSENT, never a bare local-clock read
+        // dressed up as synchronized time.
+        if ($this->timeSync->getSampleCount() > 0) {
+            $fields['server_time'] = $this->timeSync->getSynchronizedTime();
+        }
+
+        $message = Framing::frame(SyncPlayDialect::TYPE_PLAYBACK_PLAY, $fields);
 
         $this->wsConnection?->send($message);
 
@@ -1022,14 +1029,19 @@ final class SyncPlayService
             return SyncPlayControlResult::NOT_CONNECTED;
         }
 
-        $serverTime = $this->timeSync->getSynchronizedTime();
-
-        $message = Framing::frame(SyncPlayDialect::TYPE_PLAYBACK_PAUSE, [
+        $fields = [
             'group_id' => $this->session->roomId ?? '',
             'member_id' => $this->memberId ?? '',
             'position' => $position,
-            'server_time' => $serverTime,
-        ]);
+        ];
+
+        // M-SYNCPLAY-12 (finding console-once-002): stamp only while
+        // sync-ready — see the sendPlay arm for the law.
+        if ($this->timeSync->getSampleCount() > 0) {
+            $fields['server_time'] = $this->timeSync->getSynchronizedTime();
+        }
+
+        $message = Framing::frame(SyncPlayDialect::TYPE_PLAYBACK_PAUSE, $fields);
 
         $this->wsConnection?->send($message);
 
@@ -1054,15 +1066,20 @@ final class SyncPlayService
             return SyncPlayControlResult::NOT_CONNECTED;
         }
 
-        $serverTime = $this->timeSync->getSynchronizedTime();
-
-        $message = Framing::frame(SyncPlayDialect::TYPE_PLAYBACK_SEEK, [
+        $fields = [
             'group_id' => $this->session->roomId ?? '',
             'member_id' => $this->memberId ?? '',
             'from_position' => $fromPosition,
             'to_position' => $toPosition,
-            'server_time' => $serverTime,
-        ]);
+        ];
+
+        // M-SYNCPLAY-12 (finding console-once-002): stamp only while
+        // sync-ready — see the sendPlay arm for the law.
+        if ($this->timeSync->getSampleCount() > 0) {
+            $fields['server_time'] = $this->timeSync->getSynchronizedTime();
+        }
+
+        $message = Framing::frame(SyncPlayDialect::TYPE_PLAYBACK_SEEK, $fields);
 
         $this->wsConnection?->send($message);
 

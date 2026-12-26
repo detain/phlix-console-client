@@ -4201,9 +4201,32 @@ final class PlayerScreenTest extends TestCase
         return $frame;
     }
 
+    /**
+     * M-SYNCPLAY-12 gate (finding console-once-002): the command senders now
+     * stamp `server_time` ONLY while the TimeSync window holds an accepted
+     * TIME_PONG sample. These screen-leg pins keep asserting the sync-ready
+     * arm, so train the estimator the same way SyncPlayServiceTest does —
+     * a real TimeSync with scripted clocks and five accepted quads — before
+     * the key press. The untrained arm (key ABSENT) is pinned by
+     * SyncPlayCommandStampGateTest.
+     */
+    private function trainSyncClock(SyncPlayService $service): void
+    {
+        $trained = new \Phlix\Console\Api\SyncPlay\TimeSync(
+            static fn (): int => 1_788_300_111_000,
+            static fn (): int => 1_788_300_111_000,
+        );
+        for ($i = 0; $i < 5; $i++) {
+            self::assertTrue($trained->addSample(0, 100, 100, 0));
+        }
+        (new \ReflectionProperty(SyncPlayService::class, 'timeSync'))
+            ->setValue($service, $trained);
+    }
+
     public function testHostSpacePauseBroadcastsPlaybackPauseWithStampedTime(): void
     {
-        [$ready, $connection] = $this->readyInSyncPlayRoom(asHost: true);
+        [$ready, $connection, $service] = $this->readyInSyncPlayRoom(asHost: true);
+        $this->trainSyncClock($service);
         self::assertTrue($ready->isPlaying());
         $before = count($connection->sent);
 
@@ -4222,7 +4245,8 @@ final class PlayerScreenTest extends TestCase
 
     public function testHostSpaceResumeBroadcastsPlaybackPlay(): void
     {
-        [$ready, $connection] = $this->readyInSyncPlayRoom(asHost: true);
+        [$ready, $connection, $service] = $this->readyInSyncPlayRoom(asHost: true);
+        $this->trainSyncClock($service);
         [$paused] = $ready->update(new KeyMsg(KeyType::Space));
 
         [$playing] = $paused->update(new KeyMsg(KeyType::Space));
@@ -4261,7 +4285,8 @@ final class PlayerScreenTest extends TestCase
 
     public function testHostArrowSeekBroadcastsPlaybackSeek(): void
     {
-        [$ready, $connection] = $this->readyInSyncPlayRoom(asHost: true);
+        [$ready, $connection, $service] = $this->readyInSyncPlayRoom(asHost: true);
+        $this->trainSyncClock($service);
         $before = count($connection->sent);
 
         [$seeked] = $ready->update(new KeyMsg(KeyType::Right));
