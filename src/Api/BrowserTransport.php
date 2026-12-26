@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Api;
 
 use Phlix\Console\I18n\ExceptionSentences;
+use Phlix\Console\I18n\Lang;
 use Psr\Http\Message\ResponseInterface;
 use React\EventLoop\LoopInterface;
 use React\Http\Browser;
@@ -42,8 +43,13 @@ use React\Socket\Connector;
  * or HTTP-date, RFC 9110 §10.2.3) which the server means literally, and the
  * hint decides the wait (a missing or unparseable header keeps the flat
  * default retry delay). The whole chain — hint included — still lives inside
- * the aggregate deadline, so a hint longer than the budget surfaces as the
- * deadline rejecting, never as an unbounded wait and never as success.
+ * the aggregate deadline [finding console-api-002]: every hint is clamped to
+ * {@see MAX_RETRY_AFTER_SECONDS} before it arms a timer, a clamped wait that
+ * no longer fits the remaining budget surfaces the 429 immediately as the
+ * typed {@see RetryAfterError} (never a generic timeout, never success), and
+ * both retry arms re-check settled state before issuing anything — a caller
+ * already settled at the deadline (or cancelled mid-chain) never sees a ghost
+ * retry fire later.
  *
  * Every response body is bounded [finding console-api-001]: the Browser this
  * class hands out — built here OR injected through the test seam — is
@@ -90,6 +96,16 @@ final class BrowserTransport implements Transport
      * the GET/HEAD-only retry law of RETRYABLE_METHODS includes 429 retries.
      */
     private const RATE_LIMITED_STATUS = 429;
+
+    /**
+     * Hard ceiling on ONE honoured Retry-After wait, in seconds [finding
+     * console-api-002]: the parser accepts up to 999999999 s (RFC 9110 §10.2.3
+     * delay-seconds is unbounded), and a hint longer than the aggregate
+     * deadline would otherwise pin the shared event loop for decades while
+     * the caller has already settled. Public because the tests quote the
+     * number rather than restate it; it is not a knob any caller may raise.
+     */
+    public const MAX_RETRY_AFTER_SECONDS = 60.0;
 
     /** Redirect hops followed before giving up. */
     private const MAX_REDIRECTS = 10;
@@ -222,10 +238,40 @@ final class BrowserTransport implements Transport
         // withTimeout is headers-only, so bound the WHOLE chain here instead
         // [finding console-api-024]. On expiry the inner promise is cancelled,
         // tearing the stalled socket down.
-        return \React\Promise\Timer\timeout(
-            $this->followRedirects($method, $url, $headers, $body, self::originOf($url), 0),
-            $this->deadlineSeconds,
-        )->otherwise(static function (\Throwable $error): never {
+        // [finding console-api-002] Settled state rides the chain explicitly:
+        // the deadline tripping (or a caller cancelling the returned promise)
+        // marks the chain settled HERE, so both retry arms can short-circuit
+        // at their top instead of firing a ghost request after the caller has
+        // already been answered. The canceller also cancels the inner chain,
+        // keeping the socket teardown the deadline law promises. (The marker
+        // must be set in the canceller, not in a downstream handler: react's
+        // cancellation can dead-end inside the settled-request prefix of the
+        // chain, and a marker set only on rejection would never arrive.)
+        /** @var \ArrayObject<string, bool> $settled */
+        $settled = new \ArrayObject();
+        $deadlineAt = microtime(true) + $this->deadlineSeconds;
+        /** @var PromiseInterface<\Psr\Http\Message\ResponseInterface> $chain */
+        $chain = $this->followRedirects($method, $url, $headers, $body, self::originOf($url), 0, $deadlineAt, $settled);
+        $resolver = static function (callable $resolve, callable $reject) use ($chain): void {
+            $chain->then(
+                static function (ResponseInterface $response) use ($resolve): void {
+                    $resolve($response);
+                },
+                static function (\Throwable $error) use ($reject): void {
+                    $reject($error);
+                },
+            );
+        };
+        $canceller = static function () use ($chain, $settled): void {
+            $settled['done'] = true;
+            $chain->cancel();
+        };
+        $guarded = new \React\Promise\Promise($resolver, $canceller);
+
+        /** @var PromiseInterface<\Psr\Http\Message\ResponseInterface> $timed */
+        $timed = \React\Promise\Timer\timeout($guarded, $this->deadlineSeconds);
+
+        return $timed->otherwise(static function (\Throwable $error): never {
             // [finding console-api-001] react/http rejects an over-cap body
             // with a raw \OverflowException. A body the client refuses to
             // materialise is a transport failure, not an HTTP answer: it is
@@ -252,6 +298,10 @@ final class BrowserTransport implements Transport
      * A 3xx without a Location is handed back raw (logoutAt tolerates it).
      *
      * @param array<string,string> $headers
+     * @param float                $deadlineAt Absolute wall-clock (microtime) at which the
+     *                                         aggregate deadline of this send() trips.
+     * @param \ArrayObject<string,bool> $settled Settled-state marker shared by every arm of
+     *                                         this chain: set once the caller has been answered.
      * @return PromiseInterface<\Psr\Http\Message\ResponseInterface>
      */
     private function followRedirects(
@@ -261,9 +311,11 @@ final class BrowserTransport implements Transport
         string $body,
         ?string $origin,
         int $hop,
+        float $deadlineAt,
+        \ArrayObject $settled,
     ): PromiseInterface {
-        return $this->dispatch($method, $url, $headers, $body)->then(
-            function ($response) use ($method, $url, $headers, $body, $origin, $hop) {
+        return $this->dispatch($method, $url, $headers, $body, $deadlineAt, $settled)->then(
+            function ($response) use ($method, $url, $headers, $body, $origin, $hop, $deadlineAt, $settled) {
                 $status = $response->getStatusCode();
                 $location = $response->getHeaderLine('Location');
                 if ($status < 300 || $status >= 400 || $location === '') {
@@ -293,7 +345,7 @@ final class BrowserTransport implements Transport
                     }
                 }
 
-                return $this->followRedirects($method, $next, $headers, $body, $origin, $hop + 1);
+                return $this->followRedirects($method, $next, $headers, $body, $origin, $hop + 1, $deadlineAt, $settled);
             },
         );
     }
@@ -447,25 +499,43 @@ final class BrowserTransport implements Transport
      * One hop, retrying idempotent methods once on transport failure.
      *
      * @param array<string,string> $headers
+     * @param float                $deadlineAt Absolute wall-clock (microtime) at which the
+     *                                         aggregate deadline of this send() trips.
+     * @param \ArrayObject<string,bool> $settled Settled-state marker: set once the caller has
+     *                                         been answered — every arm re-checks it.
      * @return PromiseInterface<\Psr\Http\Message\ResponseInterface>
      */
-    private function dispatch(string $method, string $url, array $headers, string $body): PromiseInterface
-    {
+    private function dispatch(
+        string $method,
+        string $url,
+        array $headers,
+        string $body,
+        float $deadlineAt,
+        \ArrayObject $settled,
+    ): PromiseInterface {
         if (!in_array($method, self::RETRYABLE_METHODS, true)) {
             return $this->browser->request($method, $url, $headers, $body);
         }
 
-        return $this->retryableRequest($method, $url, $headers, $body, 0);
+        return $this->retryableRequest($method, $url, $headers, $body, 0, $deadlineAt, $settled);
     }
 
     /**
      * Issue an HTTP request that retries once on a transport failure OR on a
      * 429 answer [finding console-api-008] — idempotent methods only (this
      * path is only reached via RETRYABLE_METHODS). A 429 honours the server's
-     * Retry-After hint; an exhausted budget returns the 429 verbatim so the
-     * caller's status mapping sees it — a rate limit is never success.
+     * Retry-After hint, clamped to {@see MAX_RETRY_AFTER_SECONDS} and to the
+     * remaining deadline budget [finding console-api-002]: a hint that no
+     * longer fits the budget surfaces the 429 immediately as the typed
+     * {@see RetryAfterError} rather than being laundered into a generic
+     * timeout, and an already-settled caller short-circuits at the top of
+     * both arms — no ghost retry ever fires after the deadline answered. An
+     * exhausted budget returns the 429 verbatim so the caller's status
+     * mapping sees it — a rate limit is never success.
      *
      * @param array<string,string> $headers
+     * @param float                $deadlineAt Absolute microtime at which the deadline trips.
+     * @param \ArrayObject<string,bool> $settled Settled-state marker shared by this chain.
      * @return PromiseInterface<\Psr\Http\Message\ResponseInterface>
      */
     private function retryableRequest(
@@ -473,27 +543,41 @@ final class BrowserTransport implements Transport
         string $url,
         array $headers,
         string $body,
-        int $attempt
+        int $attempt,
+        float $deadlineAt,
+        \ArrayObject $settled
     ): PromiseInterface {
         /** @var PromiseInterface<\Psr\Http\Message\ResponseInterface> $requestPromise */
         $requestPromise = $this->browser->request($method, $url, $headers, $body);
 
         return $requestPromise->then(
-            function (ResponseInterface $response) use ($method, $url, $headers, $body, $attempt) {
+            function (ResponseInterface $response) use ($method, $url, $headers, $body, $attempt, $deadlineAt, $settled) {
                 if ($response->getStatusCode() === self::RATE_LIMITED_STATUS && $attempt < self::MAX_RETRIES) {
-                    return $this->delayAndRetry(
-                        $method,
-                        $url,
-                        $headers,
-                        $body,
-                        $attempt,
-                        self::retryAfterSeconds($response) ?? self::RETRY_DELAY_SECONDS,
-                    );
+                    // [finding console-api-002] Settled-state check at the top
+                    // of the 429 arm: the deadline tripping or a caller cancel
+                    // already answered the request — the hint must not queue a
+                    // later attempt onto the loop.
+                    $hint = self::retryAfterSeconds($response);
+                    if (isset($settled['done']) || microtime(true) >= $deadlineAt) {
+                        return \React\Promise\reject(self::rateLimitedWithinBudget($hint));
+                    }
+                    // The hint decides the wait, clamped so a hostile
+                    // `Retry-After: 999999999` can pin the shared loop for
+                    // decades. A clamped wait that no longer fits the
+                    // remaining budget could never answer before the
+                    // deadline: surface the typed 429 now instead of losing
+                    // the signal to the timer race.
+                    $delay = min($hint ?? self::RETRY_DELAY_SECONDS, self::MAX_RETRY_AFTER_SECONDS);
+                    if ($delay > $deadlineAt - microtime(true)) {
+                        return \React\Promise\reject(self::rateLimitedWithinBudget($hint));
+                    }
+
+                    return $this->delayAndRetry($method, $url, $headers, $body, $attempt, $delay, $deadlineAt, $settled);
                 }
 
                 return $response;
             },
-            function (\Throwable $reason) use ($method, $url, $headers, $body, $attempt): PromiseInterface {
+            function (\Throwable $reason) use ($method, $url, $headers, $body, $attempt, $deadlineAt, $settled): PromiseInterface {
                 // [finding console-api-001] An over-cap body is a verdict on
                 // the payload, not a transient socket failure: a retry would
                 // re-download the same oversized answer to hit the same wall,
@@ -501,20 +585,60 @@ final class BrowserTransport implements Transport
                 if ($reason instanceof \OverflowException) {
                     return \React\Promise\reject($reason);
                 }
-                if ($attempt >= self::MAX_RETRIES) {
+                // [finding console-api-002] Same settled-state law on the
+                // transport-failure arm: a caller already answered at the
+                // deadline earns no ghost retry.
+                if (isset($settled['done']) || $attempt >= self::MAX_RETRIES) {
+                    return \React\Promise\reject($reason);
+                }
+                if ($deadlineAt - microtime(true) <= self::RETRY_DELAY_SECONDS) {
+                    // No budget left for even the flat default delay: the
+                    // retry could only ever be reaped by the deadline.
                     return \React\Promise\reject($reason);
                 }
 
-                return $this->delayAndRetry($method, $url, $headers, $body, $attempt, self::RETRY_DELAY_SECONDS);
+                return $this->delayAndRetry(
+                    $method,
+                    $url,
+                    $headers,
+                    $body,
+                    $attempt,
+                    self::RETRY_DELAY_SECONDS,
+                    $deadlineAt,
+                    $settled,
+                );
             },
         );
     }
 
     /**
+     * The typed 429 reason the ghost-retry guard answers with [finding
+     * console-api-002]: the status and the server hint (clamped to
+     * {@see MAX_RETRY_AFTER_SECONDS} — a caller scheduling its own backoff
+     * off this number must inherit the same ceiling the transport honours)
+     * ride the ApiError family the screens' error arms already classify, so
+     * a deadline-bounded rate limit never degrades into a generic timeout.
+     */
+    private static function rateLimitedWithinBudget(?float $hint): RetryAfterError
+    {
+        return new RetryAfterError(
+            Lang::t('api.request_failed_status', ['status' => self::RATE_LIMITED_STATUS]),
+            self::RATE_LIMITED_STATUS,
+            $hint === null ? null : ['retry_after_seconds' => min($hint, self::MAX_RETRY_AFTER_SECONDS)],
+        );
+    }
+
+    /**
      * Wait $delaySeconds on the injected scheduler, then call retryableRequest
-     * with attempt+1.
+     * with attempt+1 — unless the wait outlived the caller [finding
+     * console-api-002]: the settled-state check runs when the timer fires, so
+     * a deadline that tripped (or a cancel that landed) mid-sleep abandons
+     * the retry instead of feeding the request arm as a ghost.
      *
      * @param array<string,string> $headers
+     * @param float                $delaySeconds Seconds to wait on the scheduler before the retry.
+     * @param float                $deadlineAt Absolute microtime at which the deadline trips.
+     * @param \ArrayObject<string,bool> $settled Settled-state marker shared by this chain.
      * @return PromiseInterface<\Psr\Http\Message\ResponseInterface>
      */
     private function delayAndRetry(
@@ -523,11 +647,19 @@ final class BrowserTransport implements Transport
         array $headers,
         string $body,
         int $attempt,
-        float $delaySeconds
+        float $delaySeconds,
+        float $deadlineAt,
+        \ArrayObject $settled
     ): PromiseInterface {
         return \React\Promise\Timer\sleep($delaySeconds, $this->loop)->then(
-            function () use ($method, $url, $headers, $body, $attempt): PromiseInterface {
-                return $this->retryableRequest($method, $url, $headers, $body, $attempt + 1);
+            function () use ($method, $url, $headers, $body, $attempt, $deadlineAt, $settled): PromiseInterface {
+                if (isset($settled['done']) || microtime(true) >= $deadlineAt) {
+                    return \React\Promise\reject(
+                        new \RuntimeException('retry abandoned: aggregate deadline passed')
+                    );
+                }
+
+                return $this->retryableRequest($method, $url, $headers, $body, $attempt + 1, $deadlineAt, $settled);
             },
         );
     }

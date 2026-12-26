@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Tests\Api;
 
 use Phlix\Console\Api\BrowserTransport;
+use Phlix\Console\Api\RetryAfterError;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ServerRequestInterface;
 use React\EventLoop\Loop;
@@ -69,12 +70,106 @@ final class BrowserTransportDeadlineTest extends TestCase
         self::assertLessThan(5.0, $elapsed, 'aggregate budget counts from request start');
     }
 
+    /**
+     * [finding console-api-002] The loop-repro for the ghost-retry law: an
+     * always-429 server answers with a 3 s hint inside a 0.5 s budget. The
+     * caller settles immediately (typed 429 — the hint cannot fit the
+     * remaining budget, so no retry timer is armed at all), and driving the
+     * loop well past that settle must never produce a second request.
+     */
+    public function testCallerSettledAtDeadlineEmitsNoGhostRetry(): void
+    {
+        $hits = 0;
+        // The hint (1 s) lands OUTSIDE the 0.5 s budget but INSIDE the drive
+        // window below: before this fix the caller was rejected at 0.5 s and
+        // the queued retry still fired at 1 s.
+        $port = $this->serveRateLimited(1, $hits);
+
+        $transport = new BrowserTransport(null, 15.0, null, 0.5);
+        [$value, $error, $elapsed] = $this->awaitSettledThenDrive(
+            $transport->send('GET', "http://127.0.0.1:{$port}/limited", [], ''),
+            1.5
+        );
+
+        self::assertNull($value, 'a rate limit inside the budget is never success');
+        self::assertInstanceOf(RetryAfterError::class, $error, 'the typed 429 survives the deadline race');
+        self::assertSame(429, $error->statusCode);
+        self::assertLessThan(5.0, $elapsed, 'the caller is answered at once, not at the hint horizon');
+        self::assertSame(1, $hits, 'a hint that cannot fit the budget arms no retry, ever');
+    }
+
+    /**
+     * [finding console-api-002] The settled-state check inside the wait: a
+     * hint that DOES fit the budget arms the retry timer, and a caller that
+     * cancels mid-wait must see the abandoned retry settle without issuing
+     * the queued request.
+     */
+    public function testCancelDuringRetryWaitNeverFiresTheQueuedRetry(): void
+    {
+        $hits = 0;
+        $port = $this->serveRateLimited(1, $hits);
+
+        $transport = new BrowserTransport(null, 15.0, null, 10.0);
+        $promise = $transport->send('GET', "http://127.0.0.1:{$port}/limited", [], '');
+
+        $state = ['settled' => false];
+        $promise->then(
+            static function () use (&$state): void {
+                $state['settled'] = true;
+                Loop::stop();
+            },
+            static function () use (&$state): void {
+                $state['settled'] = true;
+                Loop::stop();
+            }
+        );
+
+        // Let the 429 land and the 1 s retry wait arm, then cancel as a
+        // tearing-down caller would.
+        $marker = Loop::addTimer(0.3, static function (): void {
+            Loop::stop();
+        });
+        Loop::run();
+        Loop::cancelTimer($marker);
+
+        self::assertFalse($state['settled'], 'the 1 s hint fits the 10 s budget: the wait is still pending');
+        self::assertSame(1, $hits, 'the initial 429 landed');
+
+        $promise->cancel();
+
+        // Drive past the hint horizon: the abandoned wait settles the chain
+        // without ever issuing the queued request.
+        $guard = Loop::addTimer(1.5, static function (): void {
+            Loop::stop();
+        });
+        Loop::run();
+        Loop::cancelTimer($guard);
+
+        self::assertSame(1, $hits, 'a cancelled send never fires its queued retry');
+        self::assertTrue($state['settled'], 'the abandoned wait settles the cancelled chain, leaving no timer behind');
+    }
+
     /** Serve 200 with a declared Content-Length whose body stream never emits. */
     private function serveStalledBody(): int
     {
         $server = new HttpServer(function (): Response {
             $stalled = new ThroughStream();
             return new Response(200, ['Content-Length' => '1024'], $stalled);
+        });
+
+        return $this->mount($server);
+    }
+
+    /**
+     * Always-429 server carrying a `Retry-After: $hintSeconds` delay-seconds
+     * hint; counts every request into $hits so a ghost retry is observable.
+     */
+    private function serveRateLimited(int $hintSeconds, int &$hits): int
+    {
+        $server = new HttpServer(static function () use ($hintSeconds, &$hits): Response {
+            $hits++;
+
+            return new Response(429, ['Retry-After' => (string) $hintSeconds], '{"error":"slow down"}');
         });
 
         return $this->mount($server);
@@ -144,5 +239,53 @@ final class BrowserTransportDeadlineTest extends TestCase
         self::assertTrue($done, 'deadline never settled the request and the harness guard tripped');
 
         return [$value, $error, microtime(true) - $start];
+    }
+
+    /**
+     * Like awaitSettled(), but after the promise settles the loop keeps
+     * running for another $extraSeconds. That is the ghost-retry probe: a
+     * retry armed after the caller was already answered fires inside this
+     * window, and the request counter the test holds proves whether it did.
+     *
+     * @return array{0: mixed, 1: ?\Throwable, 2: float}
+     */
+    private function awaitSettledThenDrive(PromiseInterface $promise, float $extraSeconds): array
+    {
+        $value = null;
+        $error = null;
+        $done = false;
+        $start = microtime(true);
+
+        $promise->then(
+            static function ($result) use (&$value, &$done): void {
+                $value = $result;
+                $done = true;
+                Loop::stop();
+            },
+            static function (\Throwable $reason) use (&$error, &$done): void {
+                $error = $reason;
+                $done = true;
+                Loop::stop();
+            }
+        );
+
+        $guard = Loop::addTimer(10.0, static function (): void {
+            Loop::stop();
+        });
+        Loop::run();
+        Loop::cancelTimer($guard);
+
+        self::assertTrue($done, 'deadline never settled the request and the harness guard tripped');
+        $elapsed = microtime(true) - $start;
+
+        // Settle observed; now keep the loop alive so any queued ghost retry
+        // gets its chance to run.
+        $ghost = Loop::addTimer($extraSeconds, static function (): void {
+            Loop::stop();
+        });
+        Loop::run();
+        Loop::cancelTimer($ghost);
+
+        return [$value, $error, $elapsed];
     }
 }

@@ -8,6 +8,7 @@ use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\ApiError;
 use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\BrowserTransport;
+use Phlix\Console\Api\RetryAfterError;
 use Phlix\Console\Config\TokenBundle;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
@@ -165,6 +166,33 @@ final class RetryAfterTest extends TestCase
         self::assertSame(429, $response->getStatusCode());
         self::assertSame(1, $hits, 'POST is non-idempotent: the GET-only retry law holds for 429 too');
         self::assertSame([], $fake->oneShotDelays, 'a POST 429 arms no retry timer at all');
+    }
+
+    public function testGiantRetryAfterHintClampsToRemainingBudgetAndSurfacesTyped429(): void
+    {
+        // [finding console-api-002] A hostile `Retry-After: 999999999` must
+        // never arm a ~31-year timer on the shared loop: the hint is clamped
+        // to MAX_RETRY_AFTER_SECONDS, the clamped wait no longer fits the
+        // 0.5 s budget, and the caller gets the TYPED 429/RetryAfter reason —
+        // not the generic deadline timeout, and never a retry request.
+        $hits = 0;
+        $this->startServer(static function (ServerRequestInterface $request) use (&$hits): Response {
+            $hits++;
+
+            return new Response(429, ['Retry-After' => '999999999'], (string) json_encode(['error' => 'slow down']));
+        });
+
+        $transport = new BrowserTransport(null, 15.0, null, 0.5);
+        $error = $this->awaitError($transport->send('GET', $this->url('/limited'), [], ''));
+
+        self::assertInstanceOf(RetryAfterError::class, $error, 'the 429 arm surfaces a typed reason, not a timeout');
+        self::assertSame(429, $error->statusCode);
+        self::assertSame(
+            BrowserTransport::MAX_RETRY_AFTER_SECONDS,
+            $error->body['retry_after_seconds'] ?? null,
+            'the hint rides clamped to the ceiling, never the raw 999999999'
+        );
+        self::assertSame(1, $hits, 'a clamped hint that cannot fit the budget earns no retry request');
     }
 
     // ---- client seam ------------------------------------------------------
