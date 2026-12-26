@@ -109,11 +109,13 @@ final class RetryAfterTest extends TestCase
 
         $this->driveUntilArmed($fake);
 
-        // The hint is honoured verbatim: 3.0 s, not the 0.25 s default.
-        self::assertSame([3.0], $fake->oneShotDelays, 'the Retry-After hint decides the retry delay');
+        // The hint is honoured verbatim: 3.0 s, not the 0.25 s default. The
+        // aggregate deadline now arms on the same injected loop [finding
+        // console-api-019], so it leads the arming history.
+        self::assertSame([15.0, 3.0], $fake->oneShotDelays, 'the Retry-After hint decides the retry delay');
         self::assertSame(1, $hits, 'the retry only starts when its timer fires');
 
-        $fake->fireNextOneShot();
+        $this->fireRetryTimer($fake);
 
         $response = $this->await($promise);
 
@@ -136,9 +138,9 @@ final class RetryAfterTest extends TestCase
 
         $this->driveUntilArmed($fake);
 
-        self::assertSame([0.25], $fake->oneShotDelays, 'a missing hint keeps the flat default retry delay');
+        self::assertSame([15.0, 0.25], $fake->oneShotDelays, 'a missing hint keeps the flat default retry delay');
 
-        $fake->fireNextOneShot();
+        $this->fireRetryTimer($fake);
 
         $response = $this->await($promise);
 
@@ -146,7 +148,7 @@ final class RetryAfterTest extends TestCase
         // back verbatim — rate limited is never reported as success.
         self::assertSame(429, $response->getStatusCode());
         self::assertSame(2, $hits);
-        self::assertSame([0.25], $fake->oneShotDelays, 'exactly one retry was scheduled');
+        self::assertSame([15.0, 0.25], $fake->oneShotDelays, 'one retry scheduled, beside the deadline timer');
     }
 
     public function testPost429IsNeverRetried(): void
@@ -165,7 +167,11 @@ final class RetryAfterTest extends TestCase
 
         self::assertSame(429, $response->getStatusCode());
         self::assertSame(1, $hits, 'POST is non-idempotent: the GET-only retry law holds for 429 too');
-        self::assertSame([], $fake->oneShotDelays, 'a POST 429 arms no retry timer at all');
+        self::assertSame(
+            [15.0],
+            $fake->oneShotDelays,
+            'a POST 429 arms the aggregate deadline and nothing else — no retry timer'
+        );
     }
 
     public function testGiantRetryAfterHintClampsToRemainingBudgetAndSurfacesTyped429(): void
@@ -247,12 +253,17 @@ final class RetryAfterTest extends TestCase
      * drives it) and observe the transport's retry timer landing on the fake
      * clock: the 429 round-trip completes on the wall clock, the delay wait
      * itself never does — the fake holds it for the test to fire.
+     *
+     * The aggregate deadline is now armed on the same injected loop [finding
+     * console-api-019] and is always the first pending one-shot; the helper
+     * waits for the retry wait to land BEHIND it, so the second timer is the
+     * one the test is actually waiting for.
      */
     private function driveUntilArmed(FakeClockLoop $fake): void
     {
         $deadline = hrtime(true) + (int) (self::WALL_CLOCK_SECONDS * 1_000_000_000);
         $check = static function () use ($fake, &$check, $deadline): void {
-            if ($fake->pendingOneShotCount() > 0 || hrtime(true) > $deadline) {
+            if ($fake->pendingOneShotCount() > 1 || hrtime(true) > $deadline) {
                 Loop::stop();
 
                 return;
@@ -263,7 +274,22 @@ final class RetryAfterTest extends TestCase
         Loop::addTimer(0.01, $check);
         Loop::run();
 
-        self::assertGreaterThan(0, $fake->pendingOneShotCount(), 'the 429 never armed a retry timer');
+        self::assertGreaterThan(1, $fake->pendingOneShotCount(), 'the 429 never armed a retry behind the deadline');
+    }
+
+    /**
+     * Fire the retry wait rather than the deadline: with the aggregate
+     * deadline armed on the injected loop too [finding console-api-019], the
+     * fake's earliest pending one-shot is the deadline — the retry is the
+     * timer that follows it.
+     */
+    private function fireRetryTimer(FakeClockLoop $fake): void
+    {
+        $retry = $fake->pendingOneShots[1] ?? null;
+        self::assertNotNull($retry, 'no retry timer armed behind the deadline timer');
+        array_splice($fake->pendingOneShots, 1, 1);
+
+        ($retry->getCallback())($retry);
     }
 
     /**

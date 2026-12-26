@@ -149,6 +149,60 @@ final class BrowserTransportDeadlineTest extends TestCase
         self::assertTrue($state['settled'], 'the abandoned wait settles the cancelled chain, leaving no timer behind');
     }
 
+    /**
+     * [finding console-api-019] Loop-equality pin: the aggregate deadline must
+     * arm on the SAME injected scheduler the retry sleeps already use. Before
+     * the fix, send() left the loop argument off Timer\timeout, so the deadline
+     * fell back to React's global loop — a caller driving its own loop (the
+     * constructor seam exists for exactly that) could never trip the deadline.
+     * Proved by settling the send purely by firing the injected loop's timer
+     * while the global loop is never run: a global-loop fallback would leave
+     * the recording loop with no timer armed at all (red at the parent).
+     */
+    public function testDeadlineArmsOnTheInjectedLoopNotTheGlobalOne(): void
+    {
+        $loop = new RecordingEventLoop();
+
+        // Headers timeout of 15 s, aggregate deadline of 0.5 s, scheduler seam set.
+        $transport = new BrowserTransport(null, 15.0, null, 0.5, $loop);
+
+        // A rail that can never answer without the global loop running: this
+        // request may only settle through the injected scheduler.
+        $promise = $transport->send('GET', 'http://127.0.0.1:1/stall', [], '');
+
+        self::assertSame(
+            [0.5],
+            $loop->oneShotIntervals,
+            'the aggregate deadline timer must arm on the injected loop, not the global one'
+        );
+
+        $value = null;
+        $error = null;
+        $settled = false;
+        $promise->then(
+            static function ($result) use (&$value, &$settled): void {
+                $value = $result;
+                $settled = true;
+            },
+            static function (\Throwable $reason) use (&$error, &$settled): void {
+                $error = $reason;
+                $settled = true;
+            }
+        );
+
+        self::assertFalse($settled, 'nothing settles before the deadline timer fires');
+
+        // Drive the injected scheduler exactly as its owner would: the send
+        // settles with the aggregate-deadline error without the global loop
+        // ever running a tick.
+        $loop->fireNextOneShot();
+
+        self::assertTrue($settled, 'firing the injected loop settles the send');
+        self::assertNull($value, 'a deadline trip is never a response');
+        self::assertInstanceOf(TimeoutException::class, $error);
+        self::assertStringContainsString('Timed out after 0.5', $error->getMessage());
+    }
+
     /** Serve 200 with a declared Content-Length whose body stream never emits. */
     private function serveStalledBody(): int
     {

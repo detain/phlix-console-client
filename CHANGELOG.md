@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Fixed — a request's deadline now fires on the loop its caller drives (phlix-console-client__api::S-api-016 [console-api-019]) — 2026-12-26
+
+Nothing changes for the client booted the normal way; what changed is that an aggregate request deadline can no longer go unheard. A caller that runs its own event loop — the seam the transport's constructor exists for — used to have its retry timers armed on that loop while the whole-request deadline sat on React's shared global loop instead, so a stalled request could wait past the deadline it was promised.
+
+- **Why:** [finding console-api-019] `BrowserTransport::send()` passed the injected `$this->loop` to `Timer\sleep()` for retry delays but called `Timer\timeout()` with only two arguments, so the deadline timer fell back to `Loop::get()`. The scheduler seam was therefore half-honoured: a caller driving only its own loop never ran the loop the deadline lived on, and the aggregate-deadline law the class header advertises bound nothing.
+- **What:** the one production change is that `Timer\timeout()` now receives `$this->loop` as its third argument, so the deadline arms on the same scheduler the retry sleeps already use. `null` keeps production behaviour identical — `promise-timer` resolves `null` to the shared React loop itself. The class docblock now says the deadline rides the injected loop too, instead of naming only the retry timer.
+- **Also:** `tests/Api/BrowserTransportDeadlineTest.php` gains the loop-equality pin the acceptance names: a send built with a `RecordingEventLoop` and a 0.5 s aggregate deadline asserts the 0.5 s timer was armed ON that loop (red at the parent, where the recording loop held no timer at all), then settles the promise by firing only that loop's timer — with the global loop never run — and requires the typed `TimeoutException`. `tests/Api/RetryAfterTest.php` is re-pinned for the honest consequence of the fix: the deadline now lands on the injected fake loop too, so its arming-history assertions lead with the 15 s deadline timer, `driveUntilArmed()` waits for the retry BEHIND it, and a `fireRetryTimer()` helper fires the retry rather than the deadline that now precedes it in the queue. Those files sit outside the seat's declared Files list, as does `CHANGELOG.md`, following this repo's landing practice.
+
 ### Fixed — the detail hero now embeds its poster on graphics terminals (phlix-console-client__msg::S-msg-002 [console-msg-002]) — 2026-12-26
 
 On a sixel/kitty/iTerm2 terminal the movie- and episode-detail hero poster now composites the real image placement instead of only keeping its release bookkeeping; half-block and text terminals render exactly as before.

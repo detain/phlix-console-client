@@ -67,9 +67,12 @@ use React\Socket\Connector;
  * outside this class ({@see \Phlix\Console\Download\DownloadService}, which
  * streams to disk instead of buffering).
  *
- * The retry timer is armed on the injected loop (constructor seam, default
- * null → the shared React loop), which lets tests observe the honoured hint
- * on a FakeClockLoop without waiting on the wall clock.
+ * The retry timer AND the aggregate deadline timer are armed on the
+ * injected loop (constructor seam, default null → the shared React loop)
+ * [finding console-api-019], which lets tests observe the honoured hint
+ * and the deadline trip on a fake loop without waiting on the wall clock
+ * — and without the deadline silently falling back to a loop the caller
+ * does not drive.
  */
 final class BrowserTransport implements Transport
 {
@@ -268,8 +271,13 @@ final class BrowserTransport implements Transport
         };
         $guarded = new \React\Promise\Promise($resolver, $canceller);
 
+        // [finding console-api-019] The deadline arms on the SAME injected
+        // scheduler the retry sleeps already use: leaving the loop argument
+        // out fell back to React's global loop, so a caller running its own
+        // loop (the constructor seam exists for exactly that) never saw the
+        // aggregate deadline fire. Null keeps production on the shared loop.
         /** @var PromiseInterface<\Psr\Http\Message\ResponseInterface> $timed */
-        $timed = \React\Promise\Timer\timeout($guarded, $this->deadlineSeconds);
+        $timed = \React\Promise\Timer\timeout($guarded, $this->deadlineSeconds, $this->loop);
 
         return $timed->otherwise(static function (\Throwable $error): never {
             // [finding console-api-001] react/http rejects an over-cap body
