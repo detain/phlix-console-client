@@ -53,6 +53,33 @@ final class ExceptionSentences
     private const REASON_MAX_CELLS = 160;
 
     /**
+     * Characters {@see self::terminate()} accepts as already ending a sentence.
+     *
+     * The Latin `.` `!` `?`, the ellipsis, and the CJK stop families: the
+     * ideographic full stop `。` (U+3002) — how all 364 terminated lines of the
+     * shipped ja catalog close — plus the full-width twins of the three ASCII
+     * marks (`．` U+FF0E, `！` U+FF01, `？` U+FF1F) and the half-width stop `｡`
+     * (U+FF61). The class was `/[.!?…]$/u`, Latin-only, so a correctly
+     * terminated CJK sentence was closed twice and the seam rendered on screen:
+     * `満員です。.` [review console-screens-009].
+     *
+     * Widening it is recognition only. What gets APPENDED to a line that chose
+     * no final mark stays the Latin `.`, because which stop glyph an
+     * unterminated sentence earns is a copy decision for the catalogs, not
+     * something this display boundary invents; the ja context clauses screens
+     * hand in (which end on a bare verb, `…削除できませんでした`) are the
+     * lines that rule still applies to.
+     *
+     * The set is measured, not guessed: `ExceptionSentencesTest` sweeps every
+     * shipped catalog for the characters its lines end on, classifies each one
+     * as sentence-final or as a label/bracket tail, and probes every
+     * sentence-final mark back through this class — so a stop this set misses
+     * cannot survive green, and a mark a catalog later grows is reported by
+     * codepoint rather than quietly sitting outside the law.
+     */
+    private const FINAL_MARKS = '.!?…。．｡！？';
+
+    /**
      * Server wire error codes (the @phlix/contracts registry, carried on the
      * REST/hub Error envelope's top-level `code` and read onto
      * {@see \Phlix\Console\Api\ApiError::$errorCode} by
@@ -219,7 +246,13 @@ final class ExceptionSentences
 
     private static function terminate(string $sentence): string
     {
-        return preg_match('/[.!?…]$/u', $sentence) === 1 ? $sentence : $sentence . '.';
+        // Build the recognition class from FINAL_MARKS so the sweep test and
+        // this gate can never drift apart on which marks count [review
+        // console-screens-009]: a string ending in any of them is already a
+        // sentence and stays byte-for-byte as it is.
+        $class = '/[' . preg_quote(self::FINAL_MARKS, '/') . ']$/u';
+
+        return preg_match($class, $sentence) === 1 ? $sentence : $sentence . '.';
     }
 
     /**

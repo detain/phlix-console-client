@@ -14,7 +14,9 @@ use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\NetworkError;
 use Phlix\Console\I18n\ExceptionSentences;
 use Phlix\Console\I18n\Lang;
+use Phlix\Console\I18n\Locale;
 use Phlix\Console\Ui\Chrome;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use SugarCraft\Core\I18n\T;
 
@@ -183,6 +185,174 @@ final class ExceptionSentencesTest extends TestCase
         self::assertStringNotContainsString("\n", $text);
         self::assertLessThanOrEqual(160, mb_strwidth($text, 'UTF-8'));
         self::assertStringEndsWith('…', $text);
+    }
+
+    // ---- terminate(): the final-punctuation class covers the CJK stops ----
+
+    /**
+     * Sentences that ALREADY closed themselves, one per final-mark family
+     * [review console-screens-009]. terminate()'s class used to be `[.!?…]`,
+     * Latin-only, so a Japanese or Chinese line — correctly ended by its own
+     * catalog — was closed a second time and the seam rendered on screen
+     * (`そのウォッチグループは満員です。.`). Both families the finding names
+     * are pinned: the ideographic full stop `。` (U+3002, how all 364
+     * terminated lines of the shipped ja catalog end) and the full-width/half-
+     * width stop forms `．`/`｡` (U+FF0E/U+FF61, the zh shapes), plus the
+     * full-width exclamation and question marks the ja catalog also carries.
+     *
+     * @return array<string, array{0: string}>
+     */
+    public static function terminatedSentences(): array
+    {
+        return [
+            'Latin full stop' => ['Group is full.'],
+            'Latin exclamation' => ['Watch group created!'],
+            'Latin question' => ['Record the whole series?'],
+            'ellipsis' => ['Loading recommendations…'],
+            'CJK ideographic full stop (ja family)' => ['そのウォッチグループは満員です。'],
+            'CJK full-width full stop (zh family)' => ['无法连接到服务器．'],
+            'CJK half-width full stop' => ['接続できませんでした｡'],
+            'CJK full-width exclamation' => ['エラーです！'],
+            'CJK full-width question' => ['シリーズ全体を録画しますか？'],
+        ];
+    }
+
+    #[DataProvider('terminatedSentences')]
+    public function testASentenceAlreadyClosedByItsOwnFinalMarkIsUntouched(string $sentence): void
+    {
+        self::assertSame(
+            $sentence,
+            ExceptionSentences::sentence(new ApiError($sentence, 500), 'detail'),
+            sprintf(
+                'a line ending in %s (U+%04X) must pass through byte-for-byte',
+                mb_substr($sentence, -1, null, 'UTF-8'),
+                mb_ord(mb_substr($sentence, -1, null, 'UTF-8'), 'UTF-8'),
+            ),
+        );
+    }
+
+    public function testAnUnterminatedSentenceStillEarnsTheLatinPeriodNotACjkStop(): void
+    {
+        // Widening RECOGNITION did not widen what is APPENDED. A line that
+        // chose no final mark still closes with `.`, in every locale — the ja
+        // context clauses screens hand in end on a bare verb
+        // (`…削除できませんでした`) and take the Latin dot. Which stop glyph a
+        // sentence earns is catalog copy, not something the display boundary
+        // invents; the CJK marks above are accepted, never produced.
+        self::assertSame(
+            'Could not start playback: プレイリストを削除できませんでした.',
+            ExceptionSentences::composed(
+                'Could not start playback',
+                new ApiError('プレイリストを削除できませんでした', 500),
+            ),
+        );
+        self::assertSame(
+            'プレイリストを削除できませんでした.',
+            ExceptionSentences::contextOnly('プレイリストを削除できませんでした', new \RuntimeException(self::HOSTILE)),
+        );
+    }
+
+    /**
+     * The acceptance's catalog sweep: every character any shipped catalog
+     * line ends on is measured against the class terminate() actually uses
+     * (read off `FINAL_MARKS`, so the sweep and the gate cannot drift). A
+     * mark that closes a sentence but sits outside the class is a failure
+     * naming its codepoint; the label, colon-prefix, bracket, quote and
+     * pictograph tails that are deliberately NOT sentence stops are allowed
+     * for by name, so the sweep reports drift instead of re-litigating
+     * typography.
+     */
+    public function testNoCatalogLineEndsOnASentenceMarkTheClassMisses(): void
+    {
+        $marks = self::finalMarks();
+        $missed = [];
+        $seen = [];
+
+        foreach (self::catalogLines() as $key => $line) {
+            $mark = mb_substr($line, -1, null, 'UTF-8');
+            if (preg_match('/[\p{L}\p{N}]/u', $mark) === 1) {
+                continue; // the line chose no final mark at all; terminate() closes it
+            }
+            $seen[$mark] = ($seen[$mark] ?? 0) + 1;
+            if (in_array($mark, $marks, true) || self::isNonSentenceTail($mark)) {
+                continue;
+            }
+            $missed[] = sprintf('%s ends %s (U+%04X)', $mark, $key, mb_ord($mark, 'UTF-8'));
+        }
+
+        $census = [];
+        foreach ($seen as $mark => $count) {
+            $census[] = sprintf('%s U+%04X x%d', $mark, mb_ord($mark, 'UTF-8'), $count);
+        }
+
+        self::assertSame(
+            [],
+            $missed,
+            'a catalog line ends on a sentence mark outside FINAL_MARKS: ' . implode(', ', $missed)
+                . ' — final marks found in the catalogs: ' . implode(', ', $census),
+        );
+        // Tripwire-theater cure: the sweep must actually see both families the
+        // dataset above pins, or it passes vacuously.
+        self::assertArrayHasKey('。', $seen, 'the ja catalog no longer ends any line in 。 — re-anchor the CJK pin');
+        self::assertArrayHasKey('.', $seen, 'no catalog line ends in a Latin full stop — the pin is vacuous');
+    }
+
+    /**
+     * The characters terminate() recognizes, read from the source constant it
+     * builds its class from — derive, never restate.
+     *
+     * @return list<string>
+     */
+    private static function finalMarks(): array
+    {
+        $constant = (new \ReflectionClass(ExceptionSentences::class))->getReflectionConstant('FINAL_MARKS');
+        self::assertNotFalse($constant, 'ExceptionSentences must keep a FINAL_MARKS constant for the sweep to measure');
+
+        /** @var string $value */
+        $value = $constant->getValue();
+
+        return array_values(array_unique(preg_split('//u', $value, -1, PREG_SPLIT_NO_EMPTY) ?: []));
+    }
+
+    /**
+     * Tails that are not sentence stops: the colon prefix templates (whose
+     * dynamic tail the composed toast supplies — the same law
+     * ToastSentencePunctuationTest ratifies), bracket/quote/placeholder
+     * closures, commas, and the glyph tails a hint row or a dash placeholder
+     * ends on.
+     */
+    private static function isNonSentenceTail(string $mark): bool
+    {
+        return in_array(
+            $mark,
+            [':', '：', ';', ')', '）', '(', '}', ']', '[', '"', '“', '”', '«', '»', ',', '，', '、', '-', '–', '—', '%', '*', '/', '✓', '⏰'],
+            true,
+        );
+    }
+
+    /**
+     * Every shipped catalog line, trimmed, keyed `locale.key`.
+     *
+     * @return array<string, string>
+     */
+    private static function catalogLines(): array
+    {
+        $lines = [];
+        foreach (Locale::SUPPORTED as $locale) {
+            /** @var array<string, mixed> $catalog */
+            $catalog = require dirname(__DIR__, 2) . '/resources/lang/' . $locale . '.php';
+            foreach ($catalog as $key => $value) {
+                if (!is_string($value)) {
+                    continue;
+                }
+                $trimmed = trim($value);
+                if ($trimmed !== '') {
+                    $lines[$locale . '.' . $key] = $trimmed;
+                }
+            }
+        }
+
+        return $lines;
     }
 
     // ---- code-first: a carried wire code outranks server prose -----------
