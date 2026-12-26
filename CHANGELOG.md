@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Changed — the music playhead's pause/resume arithmetic is pinned at the session itself, so a future re-base regression fails CI (phlix-console-client__playback::S-playback-025 [console-playback-031]) — 2026-12-25
+
+Nothing changes in the running client. What changes is that the two rules you feel when you pause a track and come back later — the pause gap never counts towards the position, and the resume re-marks the clock from the exact instant of the resume — are now asserted directly against `MusicSession` with a scripted clock, so a future edit that breaks either one reddens `composer test` instead of shipping a playhead that jumps.
+
+- **Why:** [console-playback-031] the real-time playhead (console__playback 070) already exposes the `positionClock` seam, but the only test that drove it lived in `AppTest` and exercised the tick chain end-to-end; nothing pinned the pause→resume arithmetic at the session itself, so the re-base in `withPaused()`/`reanchor()` could regress (a resume that inherits the pre-pause anchor, or that drops the anchor entirely) with no direct guard.
+- **What:** two tests in `tests/Audio/MusicSessionTest.php` drive a hand-set nanosecond clock. `testAPauseGapIsExcludedFromTheResumedPosition` parks a session at 0:30, pauses it, moves the clock ten minutes, and asserts the paused chain still advances by the +1 floor alone — then that a resume after those ten minutes ticks to 0:35, counting only the five seconds lived after the resume. `testTheResumeReBaseIsExactToTheInstantTheResumeHappenedAt` resumes at t=500 s and asserts the boundary arithmetic exactly: one nanosecond short of a full second stays on the floor, the exact second counts one, and 30 s later the position is 42+30 with no drift from the pre-pause anchor.
+- **Also:** mutation-proven, not just green — dropping the `reanchor()` call from `withPaused()` (the "deliberately broken re-base" the acceptance asks for) reddens both new tests and nothing else; the source change was reverted after the proof. `CHANGELOG.md` sits outside the seat's declared Files list, following this repo's landing practice.
+
 ### Changed — download refusals now speak in sizes and stop leaking raw transport prose (phlix-console-client__playback::S-playback-018 [console-playback-023, console-playback-024]) — 2026-12-25
 
 A download that was too big, or that ended off its promised length, used to tell you so in raw byte counts — "declared 3221225472 bytes, above the 2147483648 byte limit" — and a stream or request failure pasted the server's own English transport sentence ("reset by peer", "connection refused") straight into an otherwise localized toast. Now a size reads the way the rest of the client prints it ("3.0 GiB"), and a transport failure keeps its detail on the log while the screen shows the house sentence for that family.

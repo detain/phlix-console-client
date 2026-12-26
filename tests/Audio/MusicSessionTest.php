@@ -137,6 +137,80 @@ final class MusicSessionTest extends TestCase
         self::assertFalse($this->session($album, index: 0, position: 99_999)->endReached(), 'no duration → never ends');
     }
 
+    // ---- scripted clock: pause/resume arithmetic -----------------------
+
+    /**
+     * A monotonic nanosecond clock the test drives by hand: every read returns
+     * the instant last set through the returned setter, so a pause gap can be
+     * made exactly as long as the assertion needs [review console-playback-031].
+     *
+     * @return array{0: \Closure(): int, 1: \Closure(int): void} the clock seam and its setter
+     */
+    private static function scriptedClock(int $startNs = 0): array
+    {
+        $now = $startNs;
+        $clock = static function () use (&$now): int {
+            return $now;
+        };
+        $advanceTo = static function (int $ns) use (&$now): void {
+            $now = $ns;
+        };
+
+        return [$clock, $advanceTo];
+    }
+
+    public function testAPauseGapIsExcludedFromTheResumedPosition(): void
+    {
+        [$clock, $at] = self::scriptedClock();
+        $np = new MusicSession(new FakeAudioPlayer('u'), $this->album(), 0, false, 30, 1, $clock);
+
+        $at(10 * MusicSession::NS_PER_SECOND);
+        $paused = $np->withPaused(true);
+
+        $at(610 * MusicSession::NS_PER_SECOND); // ten minutes of wall time pass while paused
+        self::assertSame(
+            31,
+            $paused->ticked()->positionSecs(),
+            'a paused chain carries no anchor: the gap advances it by the +1 floor alone',
+        );
+
+        $resumed = $paused->withPaused(false);
+        self::assertSame(30, $resumed->positionSecs(), 'the resume itself moves nothing');
+
+        $at(615 * MusicSession::NS_PER_SECOND);
+        self::assertSame(
+            35,
+            $resumed->ticked()->positionSecs(),
+            'only the five seconds lived after the resume count — the 600 s pause gap is excluded',
+        );
+    }
+
+    public function testTheResumeReBaseIsExactToTheInstantTheResumeHappenedAt(): void
+    {
+        $second = MusicSession::NS_PER_SECOND;
+        [$clock, $at] = self::scriptedClock(500 * $second);
+        $np = new MusicSession(new FakeAudioPlayer('u'), $this->album(), 0, true, 42, 1, $clock);
+
+        $resumed = $np->withPaused(false); // the anchor is re-captured here, at t = 500 s
+
+        $at(501 * $second - 1);
+        self::assertSame(
+            43,
+            $resumed->ticked()->positionSecs(),
+            'one nanosecond short of a full second since the re-base is still the +1 floor',
+        );
+
+        $at(501 * $second);
+        self::assertSame(43, $resumed->ticked()->positionSecs(), 'the exact one-second boundary counts one second');
+
+        $at(530 * $second);
+        self::assertSame(
+            72,
+            $resumed->ticked()->positionSecs(),
+            'the position is 42 plus the time lived since the resume instant — no drift from the pre-pause anchor',
+        );
+    }
+
     // ---- clone-mutate --------------------------------------------------
 
     public function testWithPausedIsImmutable(): void
