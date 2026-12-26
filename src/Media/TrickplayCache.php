@@ -32,6 +32,19 @@ use function React\Promise\resolve;
  * touches mtime on every read, so mtime cannot age an entry). Both the memory
  * and disk hit paths resolve OUTSIDE the semaphore: a warm read never queues
  * behind in-flight fetches for other media.
+ *
+ * Repo-local primitives [S-playback-040, console-playback-048]: three pieces
+ * here mirror upstream machinery — the $inFlight coalescing (sugar-async
+ * AsyncCache's loader dedupe), the tv/ts envelope (versioned-disk TTL) and
+ * the 0700 dir-mode heal in {@see self::prepareDiskCacheDir()} (the estate
+ * cache-dir idiom). This is recorded as a DELIBERATE no-dep decision, not an
+ * oversight: AsyncCache models one live in-memory store aged by a running
+ * clock, while this cache ages a DISK tier whose mtime is unusable (the
+ * envelope above), must resolve warm reads outside the fetch semaphore, and
+ * must fold persisted blobs through the R-CONSOLE-09 host clamp on the way
+ * back up — none of which the upstream shape carries. The shared-TTL-helper
+ * dedupe stays open on the board (S-playback-061 extracts the sibling
+ * helper); the posture itself is settled here.
  */
 final class TrickplayCache
 {
@@ -215,15 +228,18 @@ final class TrickplayCache
     }
 
     /**
-     * Freshness gate for a candidate disk blob [S-playback-36].
+     * Freshness gate for a candidate disk blob [S-playback-36, S-playback-040].
      *
-     * Blobs this class writes carry tv (layout version) and ts (write clock).
-     * A blob WITHOUT those fields is accepted: it predates this fix (or came
-     * from a foreign writer) and the R-CONSOLE-09 host clamp on the serving
-     * path still applies — pin in TrickplayHostTrustTest forbids rejecting it.
+     * Blobs this class writes carry tv (layout version) and ts (write clock),
+     * and BOTH are required: a blob WITHOUT them predates the envelope (or
+     * came from a foreign writer), has no age to judge, and would otherwise
+     * serve forever outside the TTL [console-playback-060]. Key-absent is
+     * therefore stale — unlinked here and refetched below, the same rolling
+     * sweep an expired entry gets.
      *
-     * On rejection the entry is deleted so the refetch below rewrites a fresh
-     * one (self-heal: expired/stale rows never linger forever).
+     * On rejection the entry is deleted so the refetch rewrites a fresh one
+     * (self-heal: expired/stale/legacy rows never linger forever). The
+     * R-CONSOLE-09 host clamp still guards every blob that PASSES this gate.
      *
      * @param array<array-key, mixed> $data decoded blob
      */
@@ -237,20 +253,22 @@ final class TrickplayCache
             return false;
         };
 
-        if (array_key_exists('tv', $data)) {
-            $version = $data['tv'];
-            if (!is_int($version) || $version > self::DISK_FORMAT_VERSION) {
-                // A newer-layout blob (or garbage in the version slot) is
-                // beyond this reader's schema — never interpret it.
-                return $stale();
-            }
+        if (!array_key_exists('tv', $data) || !array_key_exists('ts', $data)) {
+            // Pre-envelope legacy (or foreign-writer) blob: un-TTL-governed,
+            // so treat absent as stale rather than trusting it forever.
+            return $stale();
         }
 
-        if (array_key_exists('ts', $data)) {
-            $writtenAt = $data['ts'];
-            if (!is_int($writtenAt) || time() - $writtenAt > self::DISK_TTL_SECONDS) {
-                return $stale();
-            }
+        $version = $data['tv'];
+        if (!is_int($version) || $version > self::DISK_FORMAT_VERSION) {
+            // A newer-layout blob (or garbage in the version slot) is
+            // beyond this reader's schema — never interpret it.
+            return $stale();
+        }
+
+        $writtenAt = $data['ts'];
+        if (!is_int($writtenAt) || time() - $writtenAt > self::DISK_TTL_SECONDS) {
+            return $stale();
         }
 
         return true;

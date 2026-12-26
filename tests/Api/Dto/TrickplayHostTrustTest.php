@@ -151,11 +151,18 @@ final class TrickplayHostTrustTest extends TestCase
         self::assertSame('https://cdn.srv.example/t.json', $tp->timelineUrl);
     }
 
+    /**
+     * A blob that PASSES the freshness gate (envelope present [S-playback-040]:
+     * tv/ts ride with the URLs) but carries a tampered sprite host still
+     * re-enters through the same clamp — the disk tier is untrusted input.
+     */
     public function testTamperedDiskBlobReentersThroughTheSameClamp(): void
     {
         $this->cacheDir = sys_get_temp_dir() . '/phlix_trickplay_hosttrust_' . bin2hex(random_bytes(4));
         $disk = new DiskCache($this->cacheDir);
         $disk->put('trickplay:m1', json_encode([
+            'tv' => 1,
+            'ts' => time(),
             'sprite_url' => 'https://evil.example/sprite.jpg',
             'timeline_url' => '/tl.json',
         ]) ?: '');

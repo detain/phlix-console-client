@@ -287,12 +287,12 @@ final class TrickplayCacheTest extends TestCase
     }
 
     /**
-     * [S-playback-36] compatibility pin: a blob WITHOUT tv/ts (pre-fix era or
-     * foreign writer) is still accepted — TrickplayHostTrustTest depends on
-     * this shape — and the R-CONSOLE-09 host clamp still folds its foreign
-     * sprite URL to null on the way in.
+     * [S-playback-040, console-playback-060]: a blob WITHOUT tv/ts (pre-envelope
+     * era or foreign writer) has no age to judge and would ride the TTL gate
+     * forever — key-absent is stale: the legacy file is unlinked and the load
+     * refetches, rewriting an enveloped entry.
      */
-    public function testLegacyTimestamplessBlobStillServesAndIsHostClamped(): void
+    public function testLegacyTimestamplessBlobIsUnlinkedAndRefetched(): void
     {
         $dir = $this->newScratchDir();
         try {
@@ -302,14 +302,19 @@ final class TrickplayCacheTest extends TestCase
                 'timeline_url' => '/tl.json',
             ]));
 
-            $transport = (new FakeTransport())->json(200, ['sprite_url' => '/sp.jpg', 'timeline_url' => '/tl.json']);
+            $transport = (new FakeTransport())->json(200, ['sprite_url' => '/new.jpg', 'timeline_url' => '/new.json']);
             $cache = new TrickplayCache($this->api($transport), $disk);
 
             $tp = $this->await($cache->load('m1'));
             self::assertInstanceOf(Trickplay::class, $tp);
-            self::assertNull($tp->spriteUrl, 'the clamp fires on persisted blobs even without version fields');
-            self::assertSame('/tl.json', $tp->timelineUrl);
-            self::assertSame(0, $transport->requestCount(), 'the legacy entry still serves from disk');
+            self::assertSame('/new.jpg', $tp->spriteUrl, 'the legacy entry must not serve from disk');
+            self::assertSame(1, $transport->requestCount(), 'the key-absent blob forces a refetch');
+
+            $data = json_decode((string) $disk->get('trickplay:m1'), true);
+            self::assertIsArray($data);
+            self::assertSame($this->diskFormatVersion(), $data['tv'], 'the refetch rewrote an enveloped entry');
+            self::assertIsInt($data['ts']);
+            self::assertSame('/new.jpg', $data['sprite_url']);
         } finally {
             $this->rmTree($dir);
         }
