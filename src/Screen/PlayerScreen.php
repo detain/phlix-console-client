@@ -3355,6 +3355,12 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
      * commanded position is HELD, so the pause arm seeks to the anchor and
      * pauses on top of it rather than pausing wherever I happened to be.
      *
+     * Frame-pump re-arm law [finding phlix-console-playback-002, S-playback-002]:
+     * the pump is self-sustaining only while the inner plays, so a command that
+     * RESUMES a dead pump (paused or ended) must arm the next tick — seekBy's
+     * ended→seek re-arm, applied to remote traffic. Without it the host's play
+     * flips the status line to "Synced" and the picture never moves again.
+     *
      * @return array{self, ?\Closure}
      */
     private function onSyncPlayPlaybackCommand(SyncPlayPlaybackCommand $command): array
@@ -3365,12 +3371,25 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
 
         $next = clone $this;
 
+        // seekBy's re-arm law (finding phlix-console-playback-002): the frame
+        // pump is self-sustaining ONLY while the inner plays — a pause or the
+        // end of stream leaves updateTick() with no follow-up Cmd, and a
+        // remote command never passes the inner's own Space-key resume arm.
+        // So the pump is dead exactly when the pre-command inner was paused
+        // or ended, and only a command that resumes play may arm a fresh tick
+        // (a still-playing inner already has one in flight — appending a
+        // second would double-pump the frame chain).
+        $wasPumpDead = $this->inner->paused || $this->inner->ended;
+        $wasEnded = $this->inner->ended;
+
         $targetMs = $command->position;
         if ($command->timestamp > 0) {
             $targetMs = $this->syncPlayService->getAdjustedPlaybackPosition($command->position, $command->timestamp);
         }
 
         $positionSeconds = max(0, $targetMs) / 1000.0;
+
+        $cmd = null;
 
         switch ($command->type) {
             case 'pause':
@@ -3381,15 +3400,21 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
             case 'play':
                 $next->inner = $this->inner->seekToSeconds($positionSeconds)->play();
                 $next->syncPlayStatus = Lang::t('syncplay.status_synced');
+                if ($wasPumpDead) {
+                    $cmd = $this->tickCmd($next->inner);
+                }
                 break;
 
             case 'seek':
                 $next->inner = $this->inner->seekToSeconds($positionSeconds);
                 $next->syncPlayStatus = Lang::t('syncplay.status_synced');
+                if ($wasEnded) {
+                    $cmd = $this->tickCmd($next->inner);
+                }
                 break;
         }
 
-        return [$next, null];
+        return [$next, $cmd];
     }
 
     /**

@@ -11,9 +11,11 @@ use Phlix\Console\Api\Dto\Rendition;
 use Phlix\Console\Api\Dto\StreamAudioTrack;
 use Phlix\Console\Api\Dto\StreamSubtitleTrack;
 use Phlix\Console\Api\Dto\SyncPlayGroup;
+use Phlix\Console\Api\Dto\SyncPlayPlaybackCommand;
 use Phlix\Console\Api\Dto\SyncPlayUser;
 use Phlix\Console\Api\SyncPlay\SyncPlayService;
 use Phlix\Console\I18n\Lang;
+use Phlix\Console\Msg\PlayerReadyMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Msg\SyncPlayDisconnectedMsg;
 use Phlix\Console\Msg\SyncPlayFailedMsg;
@@ -26,6 +28,7 @@ use Phlix\Console\Msg\SyncPlayMemberLeftMsg;
 use Phlix\Console\Msg\SyncPlayPlaybackCommandMsg;
 use Phlix\Console\Screen\PlayerScreen;
 use Phlix\Console\Tests\Api\FakeTransport;
+use Phlix\Console\Tests\Support\FakeDecoder;
 use Phlix\Console\Ui\AudioTrackList;
 use Phlix\Console\Ui\ChapterList;
 use Phlix\Console\Ui\QualityMenu;
@@ -37,8 +40,12 @@ use PHPUnit\Framework\TestCase;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
+use SugarCraft\Core\TickRequest;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Util\Ansi;
+use SugarCraft\Video\Decode\RgbFrame;
+use SugarCraft\Video\Msg\TickMsg as VideoTickMsg;
+use SugarCraft\Video\Player;
 
 /**
  * Tests that SyncPlay callbacks registered in PlayerScreen produce the expected messages.
@@ -975,5 +982,157 @@ final class PlayerScreenSyncPlayTest extends TestCase
         $this->assertStringContainsString($pickerNeedle, $view, 'sanity: the picker box renders');
         $this->assertStringNotContainsString('Movie Night', $view, 'solo frames carry no room identity');
         $this->assertStringNotContainsString('◉', $view, 'solo frames carry no overlay box');
+    }
+
+    // ---- Frame-pump re-arm on remote commands (S-playback-002 / console-playback-002) --
+
+    /** @return list<RgbFrame> content is irrelevant; the double just replays these. */
+    private function frames(int $count): array
+    {
+        $frames = [];
+        for ($i = 0; $i < $count; $i++) {
+            $frames[] = new RgbFrame(str_repeat("\x20\x30\x40", 64), 8, 8);
+        }
+
+        return $frames;
+    }
+
+    /** Seed the private inner through the real PlayerReadyMsg path. */
+    private function withInner(PlayerScreen $screen, Player $player): PlayerScreen
+    {
+        [$ready] = $screen->update(new PlayerReadyMsg($player));
+
+        return $ready;
+    }
+
+    /** A live (playing, not ended) inner: fromDecoder paused + onReady's auto-play Space. */
+    private function playingScreen(): PlayerScreen
+    {
+        $decoder = new FakeDecoder($this->frames(2401));
+        $player = Player::fromDecoder(
+            $decoder,
+            fps: 24.0,
+            totalFrames: 2400,
+            videoPath: '/fake',
+            paused: true,
+        );
+
+        return $this->withInner($this->createScreen(), $player);
+    }
+
+    /** A paused inner: the auto-play Space toggle lands on paused instead. */
+    private function pausedScreen(): PlayerScreen
+    {
+        $decoder = new FakeDecoder($this->frames(2401));
+        $player = Player::fromDecoder(
+            $decoder,
+            fps: 24.0,
+            totalFrames: 2400,
+            videoPath: '/fake',
+            paused: false,
+        );
+
+        return $this->withInner($this->createScreen(), $player);
+    }
+
+    /** An ended inner: an empty decoder runs out on the first tick (non-loop → ended). */
+    private function endedScreen(): PlayerScreen
+    {
+        $emptyInner = Player::fromDecoder(
+            new FakeDecoder([]),
+            fps: 24.0,
+            totalFrames: 0,
+            videoPath: '/fake',
+            paused: false,
+        );
+        [$ended] = $emptyInner->update(new VideoTickMsg());
+        $this->assertInstanceOf(Player::class, $ended);
+        $this->assertTrue($ended->ended, 'the empty decoder ends the player');
+
+        return $this->withInner($this->createScreen(), $ended);
+    }
+
+    /** Assert a returned Cmd is the frame-pump arm: a TickRequest producing a video tick. */
+    private function assertTickArm(?\Closure $cmd): void
+    {
+        $this->assertNotNull($cmd, 'a remote resume must re-arm the frame pump');
+        $request = $cmd();
+        $this->assertInstanceOf(TickRequest::class, $request);
+        $this->assertInstanceOf(VideoTickMsg::class, ($request->produce)());
+    }
+
+    /**
+     * The finding: a remote play while locally paused only flipped the status
+     * line — the pump had stopped at the pause (updateTick returns no
+     * follow-up Cmd when paused) and nothing re-armed it, so the picture
+     * never moved again. seekBy's re-arm law, applied to remote traffic.
+     */
+    public function testRemotePlayWhilePausedReArmsTheFramePump(): void
+    {
+        $screen = $this->pausedScreen();
+        $this->assertFalse($screen->isPlaying(), 'sanity: the inner is paused');
+
+        [, $cmd] = $screen->update(new SyncPlayPlaybackCommandMsg(
+            new SyncPlayPlaybackCommand('play', 10_000, 0),
+        ));
+
+        $this->assertTickArm($cmd);
+    }
+
+    /** Same law on the ended→play edge: the ended pump must restart. */
+    public function testRemotePlayWhileEndedReArmsTheFramePump(): void
+    {
+        $screen = $this->endedScreen();
+
+        [, $cmd] = $screen->update(new SyncPlayPlaybackCommandMsg(
+            new SyncPlayPlaybackCommand('play', 10_000, 0),
+        ));
+
+        $this->assertTickArm($cmd);
+    }
+
+    /** seekBy's exact case mirrored: a remote seek landing on an ended player re-arms. */
+    public function testRemoteSeekWhileEndedReArmsTheFramePump(): void
+    {
+        $screen = $this->endedScreen();
+
+        [, $cmd] = $screen->update(new SyncPlayPlaybackCommandMsg(
+            new SyncPlayPlaybackCommand('seek', 10_000, 0),
+        ));
+
+        $this->assertTickArm($cmd);
+    }
+
+    /** The pause arm must never arm a tick: pausing kills the pump, it does not restart it. */
+    public function testRemotePauseArmsNoTick(): void
+    {
+        $screen = $this->playingScreen();
+
+        [, $cmd] = $screen->update(new SyncPlayPlaybackCommandMsg(
+            new SyncPlayPlaybackCommand('pause', 10_000, 0),
+        ));
+
+        $this->assertNull($cmd, 'a remote pause must not emit a tick Cmd');
+    }
+
+    /**
+     * The no-double-pump half of the law: a normally-playing inner already has
+     * a tick in flight, so a redundant remote play (or a plain seek) must not
+     * append a second one.
+     */
+    public function testRemotePlayWhilePlayingArmsNoSecondTick(): void
+    {
+        $screen = $this->playingScreen();
+        $this->assertTrue($screen->isPlaying(), 'sanity: the inner is playing');
+
+        [, $play] = $screen->update(new SyncPlayPlaybackCommandMsg(
+            new SyncPlayPlaybackCommand('play', 10_000, 0),
+        ));
+        $this->assertNull($play, 'a still-playing inner has its tick in flight');
+
+        [, $seek] = $screen->update(new SyncPlayPlaybackCommandMsg(
+            new SyncPlayPlaybackCommand('seek', 20_000, 0),
+        ));
+        $this->assertNull($seek, 'a seek while playing needs no new tick (seekBy law)');
     }
 }
