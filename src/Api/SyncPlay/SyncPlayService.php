@@ -171,6 +171,26 @@ final class SyncPlayService
     private const ADVISORY_SERVER_TIME_MIN_SEC = 1_000_000_000;
     private const ADVISORY_SERVER_TIME_MAX_SEC = 4_000_000_000;
 
+    /**
+     * Hard ceiling on the roster this client holds from the wire (finding
+     * phlix-console-playback-018, step S-playback-014). It mirrors phlix-
+     * server `GroupState::MAX_MEMBERS` — the only honest producer of a
+     * GROUP_STATE member list — so a frame carrying more members than the
+     * server itself can ever hold is contract breach, and the excess is
+     * dropped instead of growing the member array without bound.
+     */
+    public const MAX_ROSTER_MEMBERS = 50;
+
+    /**
+     * Hard ceiling on the live typing set (finding phlix-console-playback-019,
+     * step S-playback-014). Typing entries are re-intersected with the roster
+     * on every GROUP_STATE, so an honest producer cannot reach this bound; it
+     * is the belt that keeps the map — and the single overlay line that
+     * implodes it — bounded between those frames. Same named bound as the
+     * roster.
+     */
+    public const MAX_TYPING_MEMBERS = 50;
+
     private ?SyncPlaySession $session = null;
     private ?SyncPlayGroup $currentRoom = null;
     private ?\Workerman\Connection\AsyncTcpConnection $wsConnection = null;
@@ -1807,6 +1827,17 @@ final class SyncPlayService
             $previousIds = array_map(static fn (SyncPlayUser $u): string => $u->sessionId, $this->members);
             $this->members = [];
             foreach ($membersData as $m) {
+                // Roster cap (finding phlix-console-playback-018, step
+                // S-playback-014): the members list is hostile-wire bytes,
+                // and an oversized frame used to be adopted entry-for-entry.
+                // The only honest producer caps its own roster at
+                // GroupState::MAX_MEMBERS (phlix-server :50), so every entry
+                // past {@see self::MAX_ROSTER_MEMBERS} is contract breach and
+                // is dropped — the roster this client renders can never
+                // outrun the server's own ceiling.
+                if (count($this->members) >= self::MAX_ROSTER_MEMBERS) {
+                    break;
+                }
                 $this->members[] = SyncPlayUser::fromArray(is_array($m) ? $m : []);
             }
             // Roster diff: any previously-known member absent from the new
@@ -1817,6 +1848,16 @@ final class SyncPlayService
                 ($this->onMemberLeft ?? fn () => null)($leftId);
             }
         }
+
+        // Typing/roster intersection law (finding phlix-console-playback-019,
+        // step S-playback-014): a typing indicator is only honest while its
+        // id lives on the CURRENT roster. The departure-diff above prunes
+        // known leavers, but CHAT_TYPING accepts any string member_id, so a
+        // replayed/hostile stream seeded entries no roster ever carried;
+        // every group_state now re-intersects the live set against the
+        // rebuilt roster, whatever path grew the entries.
+        $rosterIdSet = array_flip(array_map(static fn (SyncPlayUser $u): string => $u->sessionId, $this->members));
+        $this->typingMembers = array_intersect_key($this->typingMembers, $rosterIdSet);
 
         // Update host status
         $hostId = $group['host_id'] ?? null;
@@ -1893,6 +1934,15 @@ final class SyncPlayService
      * Handle CHAT_TYPING broadcast - maintain the live typing set. A
      * member vanishing from the roster prunes its indicator in
      * handleGroupState's diff, so a lost is_typing:false leg cannot strand.
+     * New entries are bounded by {@see self::MAX_TYPING_MEMBERS}: the
+     * roster intersection prunes stale legs at every group_state, but
+     * between those frames a hostile (or replayed) stream of unique
+     * member_ids used to grow the map without bound, and the overlay
+     * implodes every name it holds into one painted line
+     * [finding phlix-console-playback-019, step S-playback-014]. A known
+     * id re-asserts in place; a brand-new id at the bound is dropped —
+     * the indicator is decorative, and no honest producer can hold more
+     * simultaneous typists than the roster cap allows anyway.
      *
      * @param array<string, mixed> $message
      */
@@ -1904,7 +1954,9 @@ final class SyncPlayService
         }
 
         if (($message['is_typing'] ?? false) === true) {
-            $this->typingMembers[$memberId] = $this->displayNameFor($memberId);
+            if (isset($this->typingMembers[$memberId]) || count($this->typingMembers) < self::MAX_TYPING_MEMBERS) {
+                $this->typingMembers[$memberId] = $this->displayNameFor($memberId);
+            }
         } else {
             unset($this->typingMembers[$memberId]);
         }
@@ -2244,6 +2296,16 @@ final class SyncPlayService
     /**
      * Handle INFO message - member join notifications.
      *
+     * Roster-authority law (finding phlix-console-playback-018, step
+     * S-playback-014): the GROUP_STATE members list is the SOLE member-
+     * arrival source. INFO may only UPDATE an entry the roster already
+     * carries (rename, host flag preserved); an id the roster does not know
+     * is refused for state purposes — the old blind append let any stream
+     * of INFO frames (a replay, or a producer breach) grow the member array
+     * without bound. The join announcement still fires: the event is
+     * display context, the roster is state, and only the state was the
+     * unbounded leg.
+     *
      * The join DTO is built through {@see SyncPlayUser::fromArray()} — the
      * same Coerce parse boundary the GROUP_STATE member lists use — by
      * mapping the SPEC §4 INFO fields onto its canonical wire keys. WS
@@ -2260,18 +2322,14 @@ final class SyncPlayService
 
         if ($memberId !== null && $memberName !== null) {
             $user = SyncPlayUser::fromArray(['id' => $memberId, 'name' => $memberName]);
-            // Upsert by id: a re-sent INFO for a known member must not
-            // duplicate the roster entry.
-            $replaced = false;
+            // Upsert by id, KNOWN ids only (roster-authority law, see the
+            // method docblock): a re-sent INFO renames in place and must
+            // neither duplicate the roster entry nor create one.
             foreach ($this->members as $i => $existing) {
                 if ($existing->sessionId === $user->sessionId) {
                     $this->members[$i] = new SyncPlayUser($user->sessionId, $user->displayName, $existing->isHost);
-                    $replaced = true;
                     break;
                 }
-            }
-            if (!$replaced) {
-                $this->members[] = $user;
             }
             ($this->onMemberJoined ?? fn () => null)($user);
         }

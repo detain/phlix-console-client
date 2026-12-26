@@ -393,7 +393,34 @@ final class ServerTextControlInjectionTest extends TestCase
         $httpBuilt = SyncPlayUser::fromArray(['id' => self::HOSTILE, 'name' => self::HOSTILE]);
         self::assertSame($httpBuilt->sessionId, $joined->sessionId);
         self::assertSame($httpBuilt->displayName, $joined->displayName);
-        self::assertSame([$joined], $service->getMembers(), 'member list carries the neutralized DTO');
+
+        // [S-playback-014, finding phlix-console-playback-018] Roster-
+        // authority law: an INFO id the GROUP_STATE roster never carried is
+        // refused for state purposes — the event fires, the roster does not
+        // grow. The member list carries the neutralized DTO only once the
+        // roster itself knows the id: seed it through the real group_state
+        // path, re-send the INFO, and the stored entry is sanitized.
+        self::assertSame([], $service->getMembers(), 'an unknown INFO id never appends to the roster');
+
+        $handle->invoke($service, json_encode([
+            'type' => 'syncplay_group_state',
+            'protocol_version' => 1,
+            'group' => [
+                'host_id' => self::HOSTILE,
+                'members' => [['id' => self::HOSTILE, 'name' => self::HOSTILE]],
+            ],
+        ], JSON_THROW_ON_ERROR));
+        $handle->invoke($service, json_encode([
+            'type' => 'syncplay_info',
+            'protocol_version' => 1,
+            'member_id' => self::HOSTILE,
+            'member_name' => self::HOSTILE,
+        ], JSON_THROW_ON_ERROR));
+
+        $roster = $service->getMembers();
+        self::assertCount(1, $roster, 'the known id renames in place');
+        self::assertSame($joined->sessionId, $roster[0]->sessionId);
+        self::assertSame($joined->displayName, $roster[0]->displayName, 'member list carries the neutralized DTO');
     }
 
     // ---- Remaining WS group-state string fields → service state (M-CONSOLE-33) ----

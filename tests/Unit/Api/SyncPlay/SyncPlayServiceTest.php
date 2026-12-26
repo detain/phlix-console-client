@@ -642,7 +642,7 @@ final class SyncPlayServiceTest extends TestCase
         self::assertEquals($membersBefore, $harness['service']->getMembers(), 'a stale frame does not touch the roster');
     }
 
-    public function testInfoFrameUpsertsByIdWithoutDuplicatingAndKeepsTheHostFlag(): void
+    public function testInfoFrameRenamesKnownMembersAndRefusesUnknownOnes(): void
     {
         $harness = $this->createLadderHarness();
         $harness['join']();
@@ -669,10 +669,12 @@ final class SyncPlayServiceTest extends TestCase
         $before = count($harness['service']->getMembers());
         self::assertSame(1, $before, 'the host is on the roster');
 
-        // A brand-new member is appended once, however often INFO repeats.
+        // [S-playback-014, finding phlix-console-playback-018] An id the
+        // GROUP_STATE roster never carried is refused for state purposes:
+        // INFO may not append to the roster at all, however often it repeats.
         $onMessage($conn, $info('member_new', 'Newcomer'));
         $onMessage($conn, $info('member_new', 'Newcomer'));
-        self::assertCount($before + 1, $harness['service']->getMembers(), 'a duplicate id is not appended');
+        self::assertCount($before, $harness['service']->getMembers(), 'an unknown INFO id is neither appended nor duplicated');
 
         // A re-sent INFO for the HOST renames but preserves isHost (CON-S26).
         $onMessage($conn, $info('member_host', 'Host Renamed'));
@@ -680,7 +682,7 @@ final class SyncPlayServiceTest extends TestCase
         foreach ($harness['service']->getMembers() as $member) {
             $byId[$member->sessionId] = $member;
         }
-        self::assertCount($before + 1, $byId, 'the upsert replaced in place');
+        self::assertCount($before, $byId, 'the upsert replaced in place');
         self::assertSame('Host Renamed', $byId['member_host']->displayName);
         self::assertTrue($byId['member_host']->isHost, 'the host flag survives the upsert');
     }
