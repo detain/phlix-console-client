@@ -196,6 +196,7 @@ use Phlix\Console\Ui\NowPlayingBar;
 use Phlix\Console\Ui\PaletteAction;
 use Phlix\Console\Ui\Theme;
 use React\Promise\PromiseInterface;
+use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Core\Cmd;
 use SugarCraft\Core\I18n\T;
 use SugarCraft\Core\KeyType;
@@ -312,6 +313,18 @@ final class App implements Model
     private ?Program $exitSignalProgram = null;
 
     /**
+     * Where a drained exit report is delivered [review console__shell 004].
+     * Null on the real run, which routes through {@see $exitSignalProgram}
+     * itself — the Program whose loop the report's promise has to ride. The
+     * seam exists so a unit leg can RECORD that delivery instead of watching
+     * the intent vanish into a loop it never starts (the same "recording fake
+     * in tests" shape as {@see withAudioFactory()}).
+     *
+     * @var ?\Closure(AsyncCmd): void
+     */
+    private readonly ?\Closure $exitReportDispatcher;
+
+    /**
      * @param list<array{route: Route, screen: Model}> $stack top frame last; empty = the loading state
      * @param bool $toastTicking whether a prune tick is already in flight (so a burst of toasts doesn't stack ticks)
      * @param ?CommandPalette $palette the open command palette overlay, or null when closed
@@ -329,6 +342,7 @@ final class App implements Model
      * @param ?MusicArtistsStore $musicArtists the App-shared artists store; null builds one over $api [phlix-console-api-006]
      * @param ?FavoritesStore $favorites the App-shared favorites store; null builds one over $api — user-scoped, so {@see goBrowse()} drops its slot on every authenticated entry [phlix-console-api-006]
      * @param ?Program $exitSignalProgram the Program whose exit signals tear model-owned subprocesses down; set by {@see armSignalTeardown()} on the boot instance and forwarded through copies so the instance whose init() arms the handlers still holds it [review console__shell 024]
+     * @param ?(\Closure(AsyncCmd): void) $exitReportDispatcher override for where a drained exit report is delivered; null delivers through $exitSignalProgram, and a test injects a recording closure [review console__shell 004]
      */
     public function __construct(
         private readonly Config $config,
@@ -358,6 +372,7 @@ final class App implements Model
         ?MusicArtistsStore $musicArtists = null,
         ?FavoritesStore $favorites = null,
         ?Program $exitSignalProgram = null,
+        ?\Closure $exitReportDispatcher = null,
     ) {
         $this->toast = $toast ?? self::defaultToast();
         $this->theme = $theme ?? Theme::nocturne();
@@ -372,6 +387,7 @@ final class App implements Model
         // Mutable (not readonly): armSignalTeardown() re-assigns it once on the
         // boot instance after construction.
         $this->exitSignalProgram = $exitSignalProgram;
+        $this->exitReportDispatcher = $exitReportDispatcher;
     }
 
     private static function defaultToast(): Toast
@@ -391,6 +407,7 @@ final class App implements Model
         'nowPlaying', 'audioFactory', 'metricsVisible', 'shimmerPhase',
         'shimmerTicking', 'facets', 'music', 'books', 'audiobooks',
         'photos', 'musicArtists', 'favorites', 'exitSignalProgram',
+        'exitReportDispatcher',
     ];
 
     /**
@@ -429,7 +446,8 @@ final class App implements Model
      *     music?: MusicStore, books?: BooksStore,
      *     audiobooks?: AudiobooksStore, photos?: PhotosStore,
      *     musicArtists?: MusicArtistsStore, favorites?: FavoritesStore,
-     *     exitSignalProgram?: ?Program
+     *     exitSignalProgram?: ?Program,
+     *     exitReportDispatcher?: ?\Closure
      * } $overrides
      */
     private function copyWith(array $overrides = []): self
@@ -501,6 +519,9 @@ final class App implements Model
             // WindowSizeMsg before init(), so init never runs on the boot
             // frame itself).
             'exitSignalProgram' => $this->exitSignalProgram,
+            // [review console__shell 004] forwarded like the Program: the copy
+            // that answers a quit is never the instance the seam was set on.
+            'exitReportDispatcher' => $this->exitReportDispatcher,
         ];
     }
 
@@ -895,11 +916,24 @@ final class App implements Model
      * can still report is drained — a live {@see PlayerScreen} fires its exit
      * batch (final progress heartbeat + session end, positions read from the
      * player that is still running) — and an {@see AudiobookSession} still
-     * playing saves its position exactly like the pause arm does. Invoking a
-     * report Cmd synchronously issues its request immediately (the async handle
-     * is discarded with the loop about to stop, so delivery is best-effort);
-     * screens already torn down answer with no commands, so quit paths that
-     * already flushed through the Esc arm never double-report here.
+     * playing saves its position exactly like the pause arm does. Screens
+     * already torn down answer with no commands, so quit paths that already
+     * flushed through the Esc arm never double-report here.
+     *
+     * Invoking a report Cmd is only HALF the intent [review console__shell
+     * 004]: every exit report is a {@see Cmd::promise()} factory, so the
+     * invocation issues the request AND returns a fresh {@see AsyncCmd} — the
+     * handle the vendor's Program dispatch arms on the loop (settle →
+     * dispatch, reject → ExceptionMsg, timeout). Discarding that return
+     * [the shape this drainer shipped] threw away the second half: the
+     * teardown intent never reached the dispatcher, so on every quit path the
+     * report's arms (including its error surfacing) died unattached. Each
+     * factory result is now delivered through {@see deliverExitReport()} —
+     * enqueued on the Program before {@see Program::kill()} runs on the
+     * signal arm, or into the recording seam on a unit leg. Delivery stays
+     * best-effort — the loop is winding down — but "best-effort" now means
+     * "handed to the dispatcher and the loop decides", not "dropped on the
+     * floor".
      */
     private function drainExitReports(): void
     {
@@ -907,15 +941,45 @@ final class App implements Model
             $screen = $frame['screen'];
             if ($screen instanceof PlayerScreen) {
                 foreach ($screen->exitReportCmds() as $cmd) {
-                    $cmd();
+                    $this->deliverExitReport($cmd());
                 }
             }
         }
 
         $nowPlaying = $this->nowPlaying;
         if ($nowPlaying instanceof AudiobookSession) {
-            ($this->reportProgressCmd($nowPlaying))();
+            $this->deliverExitReport(($this->reportProgressCmd($nowPlaying))());
         }
+    }
+
+    /**
+     * Hand one drained exit report to the dispatcher instead of dropping it
+     * [review console__shell 004]. A report Cmd factory returns an
+     * {@see AsyncCmd} (the vendor's sentinel Msg); anything else — a Cmd the
+     * screens later compose differently — is already spent by its own
+     * invocation and is passed on untouched. The live run delivers through
+     * {@see Program::send()}, the vendor's public front door: its AsyncCmd
+     * arm attaches the promise on the loop (generation-guarded, so a
+     * settlement after releaseRuntime() is the vendor's own silent no-op)
+     * when the loop still runs, and buffers it as pending otherwise. The
+     * {@see $exitReportDispatcher} seam overrides that for a unit leg which
+     * must RECORD the delivery instead of watching it enter a loop the test
+     * never starts.
+     */
+    private function deliverExitReport(mixed $report): void
+    {
+        if (!$report instanceof AsyncCmd) {
+            return;
+        }
+
+        $dispatcher = $this->exitReportDispatcher;
+        if ($dispatcher !== null) {
+            $dispatcher($report);
+
+            return;
+        }
+
+        $this->exitSignalProgram?->send($report);
     }
 
     /**
@@ -4562,6 +4626,22 @@ final class App implements Model
     {
         return $this->copyWith([
             'audioFactory' => $audioFactory,
+        ]);
+    }
+
+    /**
+     * A copy whose drained exit reports are delivered to $dispatcher (a
+     * recording closure in tests) instead of to the Program [review
+     * console__shell 004]. Every other field is preserved — the seam is
+     * threaded through copyDefaults() like the runtime-only Program, so the
+     * copy that answers the quit is the copy that records.
+     *
+     * @param \Closure(AsyncCmd): void $dispatcher
+     */
+    public function withExitReportDispatcher(\Closure $dispatcher): self
+    {
+        return $this->copyWith([
+            'exitReportDispatcher' => $dispatcher,
         ]);
     }
 

@@ -1605,6 +1605,103 @@ final class AppTest extends TestCase
         self::assertSame(1, $this->lastAbPlayer?->stopCalls, 'the quit still stops the player');
     }
 
+    public function testExitDrainAttachesThePlayerReportCmdsToTheDispatcher(): void
+    {
+        // [review console__shell 004] Every exit report is a Cmd::promise
+        // factory: invoking it issues the request AND returns a fresh
+        // AsyncCmd — the handle the Program dispatch arms on the loop. The
+        // drainer used to drop that return value, so the teardown intent
+        // never reached a dispatcher. The recording seam proves delivery: a
+        // mutation that drops the attach (invoking the Cmd without handing
+        // the result on) reddens exactly the attached-count legs below.
+        $markers = [
+            'item_id' => 'm1',
+            'intro_marker' => ['start_seconds' => 5.0, 'end_seconds' => 30.0],
+            'outro_marker' => ['start_seconds' => 90.0, 'end_seconds' => 100.0],
+            'chapters' => [],
+            'skip_button_spec' => [
+                'skip_intro_start' => 5.0,
+                'skip_intro_end' => 30.0,
+                'skip_outro_start' => 90.0,
+                'skip_outro_end' => 100.0,
+            ],
+        ];
+        $playback = [
+            'playback_info' => [
+                'id' => 'm1',
+                'name' => 'The Matrix',
+                'type' => 'movie',
+                'media_sources' => [
+                    ['id' => 'default', 'container' => 'mkv', 'path' => '/media/m1.mkv', 'direct_play' => true],
+                ],
+                'markers' => [
+                    'skip_intro_start' => 5.0,
+                    'skip_intro_end' => 30.0,
+                    'skip_outro_start' => 90.0,
+                    'skip_outro_end' => 100.0,
+                ],
+                'audio_tracks' => [],
+                'subtitle_tracks' => [],
+            ],
+        ];
+        $transport = (new FakeTransport())
+            ->json(200, $markers)                  // 1: markers (init)
+            ->json(200, ['items' => []])           // 2: resume (init)
+            ->json(200, $playback)                  // 3: audio tracks (init)
+            ->json(201, ['session_id' => 'sess-9']) // 4: createSession
+            ->json(200, ['ok' => true])             // 5: exit drain — final progress POST
+            ->json(200, []);                        // 6: exit drain — session-end DELETE
+        $screen = $this->playerScreenWithLiveSession($transport);
+
+        /** @var list<AsyncCmd> $attached */
+        $attached = [];
+        $app = $this
+            ->appWithStack([['route' => Route::Player, 'screen' => $screen]])
+            ->withExitReportDispatcher(static function (AsyncCmd $report) use (&$attached): void {
+                $attached[] = $report;
+            });
+
+        $app->teardownForExit();
+
+        self::assertCount(2, $attached, 'both exit reports reach the dispatcher, not the floor');
+        self::assertSame(6, $transport->requestCount(), 'the attached reports issued their requests on the quit path');
+        $progress = $transport->requestAt(4);
+        self::assertSame('POST', $progress['method']);
+        self::assertStringContainsString('/api/v1/sessions/sess-9/progress', $progress['url']);
+        self::assertSame('DELETE', $transport->lastRequest()['method'], 'the session-end intent is drained too');
+        // The attached handles are the real thing: awaiting each settles the
+        // report's own promise chain (the vendor arms would ride this loop).
+        self::assertNull($this->await($attached[0]->promise), 'the progress report resolves with no Msg');
+        self::assertNull($this->await($attached[1]->promise), 'the session end resolves with no Msg');
+    }
+
+    public function testExitDrainAttachesTheAudiobookSaveCmdToTheDispatcher(): void
+    {
+        // The same law on the App's own exit report: the audiobook position
+        // save is a Cmd::promise factory too, and its AsyncCmd must reach the
+        // dispatcher before the loop dies — not be discarded at the invoke.
+        $transport = (new FakeTransport())->json(200, ['progress' => []]);
+        $playing = $this->startAudiobook($this->audiobookApp($transport));
+
+        $epoch = $this->abEpochOf($playing);
+        [$playing] = $playing->update(new AudiobookTickMsg($epoch));
+        [$playing] = $playing->update(new AudiobookTickMsg($epoch));
+        self::assertInstanceOf(App::class, $playing);
+
+        /** @var list<AsyncCmd> $attached */
+        $attached = [];
+        $playing
+            ->withExitReportDispatcher(static function (AsyncCmd $report) use (&$attached): void {
+                $attached[] = $report;
+            })
+            ->teardownForExit();
+
+        self::assertCount(1, $attached, 'the quit-path audiobook save reaches the dispatcher');
+        self::assertSame(1, $transport->requestCount(), 'the save issued its request');
+        self::assertStringContainsString('"position_ms":2000', $transport->lastRequest()['body']);
+        self::assertNull($this->await($attached[0]->promise), 'the save resolves with no Msg');
+    }
+
     public function testTheMusicPlayheadFollowsRealTimeNotTickCounts(): void
     {
         // [review console__playback 070] positionSecs advanced +1 per SYNTHETIC
