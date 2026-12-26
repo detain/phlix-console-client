@@ -823,20 +823,76 @@ final class BinPhlixTest extends TestCase
      * sit behind the headless `--selftest` short-circuit. Structural pin —
      * a real stdout-TTY-with-stdin-pipe vector needs a controlling
      * terminal the suite must not assume.
+     * [review console-once-020] the needles re-anchor from raw
+     * stream_isatty(STDIN/STDOUT) to phlixStreamIsTty(): the gates now
+     * consult the sugar-core Tty façade (mintty/WSL env probes BEFORE
+     * isatty), and the pin additionally proves the helper exists with
+     * that order — EnvDetect first, façade second.
      */
     public function testRunRefusesNonTtyStdoutAfterTheStdinGuard(): void
     {
         $src = file_get_contents('bin/phlix');
         $this->assertIsString($src);
 
-        $stdinAt = strpos($src, 'stream_isatty(STDIN)');
-        $stdoutAt = strpos($src, 'stream_isatty(STDOUT)');
+        $stdinAt = strpos($src, 'phlixStreamIsTty(STDIN)');
+        $stdoutAt = strpos($src, 'phlixStreamIsTty(STDOUT)');
         $selftestAt = strpos($src, "in_array('--selftest', \$argv, true)");
         $this->assertNotFalse($stdinAt);
-        $this->assertNotFalse($stdoutAt, 'the run case must gate stdout with stream_isatty(STDOUT) (m39)');
+        $this->assertNotFalse($stdoutAt, 'the run case must gate stdout with phlixStreamIsTty(STDOUT) (m39)');
         $this->assertLessThan($stdoutAt, $stdinAt, 'the stdin refusal must stay first (message-stable law)');
         $this->assertLessThan($stdinAt, $selftestAt, 'both guards sit behind the headless --selftest short-circuit');
         $this->assertStringContainsString('stdout is not a terminal', $src);
+
+        // [console-once-020] the helper's own order law: the vendor env
+        // probes gate BEFORE the façade's isatty-backed isTty().
+        $minttyAt = strpos($src, 'EnvDetect::isMintty() || EnvDetect::isCygwin()');
+        $facadeAt = strpos($src, '(new Tty($stream))->isTty()');
+        $this->assertNotFalse($minttyAt, 'phlixStreamIsTty must consult the vendor EnvDetect probes');
+        $this->assertNotFalse($facadeAt, 'phlixStreamIsTty must delegate the isatty leg to the sugar-core Tty façade');
+        $this->assertLessThan($facadeAt, $minttyAt, 'the mintty/Cygwin env probe must precede isatty (detection order law)');
+        $this->assertStringContainsString('use SugarCraft\Core\Util\Tty\EnvDetect;', $src);
+        $this->assertStringContainsString('use SugarCraft\Core\Util\Tty;', $src);
+    }
+
+    /**
+     * [review console-once-020] mintty-safe pre-flight: MSYS2/Git-Bash
+     * wraps a real PTY in a pipe, so raw stream_isatty(STDIN) answers
+     * false there and `phlix run` refused users who DO have a terminal.
+     * The STDIN/STDOUT gates now consult the sugar-core façade (EnvDetect
+     * mintty/Cygwin probes BEFORE isatty), so a child spawned on pipes
+     * with MSYSTEM set must get PAST both "needs a TTY" refusals. The
+     * app then boots against pipe stdio and is killed at the deadline —
+     * the assertion is about the gates, not the boot: no exit-2 TTY
+     * refusal may appear. The reverse control (same pipes, no MSYSTEM)
+     * is testRunOnNonTtyStdinRefusesWithExitTwoInsteadOfFreezing. The
+     * Windows live-box proof stays report-only [seat S-cononce-019].
+     */
+    public function testRunAcceptsMinttyEnvOnPipedStdio(): void
+    {
+        $fakeHome = sys_get_temp_dir() . '/phlix-cononce020-' . bin2hex(random_bytes(4));
+        mkdir($fakeHome, 0700);
+
+        try {
+            $result = $this->runPhlixWithDeadline(['run'], 10.0, $fakeHome, [
+                'MSYSTEM' => 'MINGW64',
+                'TERM' => 'xterm-256color',
+            ]);
+
+            $this->assertStringNotContainsString(
+                'needs a TTY',
+                $result['stderr'],
+                'MSYSTEM (mintty/MSYS2/Git-Bash) must satisfy the STDIN/STDOUT gates before isatty',
+            );
+            if (!$result['timedOut']) {
+                $this->assertNotSame(
+                    2,
+                    $result['exitCode'],
+                    'a mintty-env child must never reach the exit-2 TTY refusal',
+                );
+            }
+        } finally {
+            exec('rm -rf ' . escapeshellarg($fakeHome));
+        }
     }
 
     /**
@@ -1017,7 +1073,9 @@ final class BinPhlixTest extends TestCase
         $src = file_get_contents('bin/phlix');
         $this->assertIsString($src);
 
-        $stdoutAt = strpos($src, 'stream_isatty(STDOUT)');
+        // [console-once-020] needle re-anchored: the stdout guard now runs
+        // through the mintty-safe façade helper.
+        $stdoutAt = strpos($src, 'phlixStreamIsTty(STDOUT)');
         $termAt = strpos($src, 'Theme::basicTerminal()');
         $this->assertNotFalse($stdoutAt);
         $this->assertNotFalse($termAt, 'the run case must refuse via Theme::basicTerminal() (CON-16)');

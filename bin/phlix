@@ -136,6 +136,8 @@ use Phlix\Console\Ui\Theme;
 use SugarCraft\Core\I18n\T;
 use SugarCraft\Core\Program;
 use SugarCraft\Core\ProgramOptions;
+use SugarCraft\Core\Util\Tty;
+use SugarCraft\Core\Util\Tty\EnvDetect;
 use SugarCraft\Image\DiskCache;
 use SugarCraft\Style\Style;
 use Workerman\Events\Select;
@@ -153,6 +155,36 @@ foreach ([__DIR__ . '/../vendor/autoload.php', __DIR__ . '/../../../autoload.php
 if (!class_exists(Program::class)) {
     fwrite(STDERR, "Phlix: Composer autoloader not found — run `composer install`.\n");
     exit(1);
+}
+
+/**
+ * TTY acceptance for one std stream [review console-once-020].
+ *
+ * Raw stream_isatty() lies on mintty/MSYS2/Git-Bash and Cygwin: those
+ * runtimes wrap a real PTY in a pipe, so isatty() answers false even
+ * though a terminal is attached — and `phlix run` refused users who had
+ * one. The sugar-core façade documents the law (Tty's platform-detection
+ * order: the Mintty env probes run BEFORE stream_isatty, and WSL is
+ * checked before the native-Windows arm); this gate consults the vendor
+ * EnvDetect probes first, then hands the stream to the façade's own
+ * isTty() so backend selection stays the vendor's single truth. A
+ * genuine pipe on a plain POSIX host has no MSYSTEM/MINTTY_SHORTCUT/
+ * TERM_PROGRAM=mintty/OSTYPE=cygwin to find, so the exit-2 refusal
+ * doctrine holds wherever the env probes do not fire.
+ *
+ * (Defined below the use block on purpose: unqualified class names bind
+ * to the alias table as of their position in the file, not the whole
+ * file.)
+ *
+ * @param resource $stream
+ */
+function phlixStreamIsTty($stream): bool
+{
+    if (EnvDetect::isMintty() || EnvDetect::isCygwin()) {
+        return true;
+    }
+
+    return (new Tty($stream))->isTty();
 }
 
 /**
@@ -1072,7 +1104,10 @@ try {
             // class of problem (unknown command, bad watch flags). The help
             // text has always promised "needs a TTY"; now the code enforces
             // it. `run --selftest` above stays headless-safe by design.
-            if (!stream_isatty(STDIN)) {
+            // [review console-once-020] the probe is mintty-safe: the
+            // vendor EnvDetect/Tty façade answers before raw isatty, so
+            // a real MSYS2/Git-Bash terminal is no longer refused.
+            if (!phlixStreamIsTty(STDIN)) {
                 fwrite(STDERR, "Error: phlix run needs a TTY (stdin is not a terminal)\n");
                 fwrite(STDERR, "headless check? use: phlix run --selftest\n");
                 exit(2);
@@ -1082,7 +1117,8 @@ try {
             // escape-sequence stream — cursor/mode setup with no terminal to
             // interpret it, and no honest refusal. Refuse like stdin does;
             // `run --selftest` above stays the headless path.
-            if (!stream_isatty(STDOUT)) {
+            // [review console-once-020] mintty-safe like the STDIN gate.
+            if (!phlixStreamIsTty(STDOUT)) {
                 fwrite(STDERR, "Error: phlix run needs a TTY (stdout is not a terminal)\n");
                 fwrite(STDERR, "headless check? use: phlix run --selftest\n");
                 exit(2);
