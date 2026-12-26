@@ -572,7 +572,7 @@ final class ParentalControlsScreenTest extends TestCase
         $toast = $this->runCmd($cmd);
         self::assertInstanceOf(ShowToastMsg::class, $toast);
         self::assertSame(ToastType::Error, $toast->type);
-        self::assertSame('Name already in use', $toast->message);
+        self::assertSame('Name already in use.', $toast->message);
 
         // GET init + the failed POST only: no DELETE was ever dispatched.
         self::assertSame(2, $transport->requestCount());

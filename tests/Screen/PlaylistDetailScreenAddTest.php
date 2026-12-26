@@ -204,7 +204,7 @@ final class PlaylistDetailScreenAddTest extends TestCase
         self::assertInstanceOf(PlaylistDetailFailedMsg::class, $failed);
 
         [$final] = $after->update($failed);
-        self::assertSame('Add failed: Forbidden', $final->error());
+        self::assertSame('Add failed: Forbidden.', $final->error());
         self::assertStringContainsString(
             'r  retry',
             Ansi::strip($final->view()),

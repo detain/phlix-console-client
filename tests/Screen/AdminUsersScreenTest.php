@@ -670,7 +670,7 @@ final class AdminUsersScreenTest extends TestCase
         [$busy, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'y'));
         $failed = $this->runCmd($cmd);
         self::assertInstanceOf(AdminUserActionFailedMsg::class, $failed);
-        self::assertSame('Cannot disable the last admin', $failed->message);
+        self::assertSame('Cannot disable the last admin.', $failed->message);
 
         [$idle, $batch] = $busy->update($failed);
         self::assertFalse($idle->isBusy(), 'a failed action leaves the busy state');
@@ -1074,7 +1074,7 @@ final class AdminUsersScreenTest extends TestCase
         [$busy, $cmd] = $creating->update(new KeyMsg(KeyType::Enter));
         $failed = $this->runCmd($cmd);
         self::assertInstanceOf(AdminUserActionFailedMsg::class, $failed);
-        self::assertSame('Email already in use', $failed->message);
+        self::assertSame('Email already in use.', $failed->message);
 
         $toast = $this->firstToast($this->collectCmd($busy->update($failed)[1]));
         self::assertSame(ToastType::Error, $toast->type);

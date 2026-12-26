@@ -207,7 +207,7 @@ final class PlaylistsScreenTest extends TestCase
         $this->assertInstanceOf(PlaylistsFailedMsg::class, $msg);
 
         [$failed] = $inFlight->update($msg);
-        $this->assertSame('Could not delete the playlist: Server exploded', $failed->error());
+        $this->assertSame('Could not delete the playlist: Server exploded.', $failed->error());
         $this->assertFalse($failed->isLoading());
 
         // the retry arm takes the screen back through loading and re-fetches

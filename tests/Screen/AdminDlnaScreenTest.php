@@ -278,7 +278,7 @@ final class AdminDlnaScreenTest extends TestCase
         $msg = $this->runCmd($cmd);
 
         self::assertInstanceOf(AdminDlnaActionFailedMsg::class, $msg);
-        self::assertSame('DLNA server is already running', $msg->message);
+        self::assertSame('DLNA server is already running.', $msg->message);
 
         [$after, $toastCmd] = $busy->update($msg);
         self::assertFalse($after->isBusy());

@@ -7,6 +7,7 @@ namespace Phlix\Console\Tests\Screen;
 use Phlix\Console\Api\Admin\AdminPluginsClient;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Config\TokenBundle;
+use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\AdminPluginDetailFailedMsg;
 use Phlix\Console\Msg\AdminPluginDetailLoadedMsg;
 use Phlix\Console\Msg\AdminPluginSettingFailedMsg;
@@ -795,7 +796,14 @@ final class AdminPluginDetailScreenTest extends TestCase
         $toast = $this->runCmd($toastCmd);
         self::assertInstanceOf(ShowToastMsg::class, $toast);
         self::assertSame(ToastType::Error, $toast->type);
-        self::assertStringContainsString('Invalid setting', $toast->message);
+        // [review console-screens-007] the envelope carries the stable code
+        // `plugin.settings.invalid`, and this client has no catalog line for it
+        // yet — a code with no row in ExceptionSentences::CODE_KEYS must render
+        // the localized generic, never the server's English. The prose rides the
+        // log surface; the code+message pair is pinned in
+        // tests/I18n/ExceptionSentencesTest.php.
+        self::assertSame(Lang::t('errors.unexpected'), $toast->message);
+        self::assertStringNotContainsString('Invalid setting', $toast->message, 'a coded wire error must not render server English');
     }
 
     public function testPutAuthErrorSurfacesSessionExpired(): void

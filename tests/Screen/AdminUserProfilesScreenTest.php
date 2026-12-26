@@ -268,7 +268,7 @@ final class AdminUserProfilesScreenTest extends TestCase
         [$busy, $cmd] = $creating->update(new KeyMsg(KeyType::Enter));
         $failed = $this->runCmd($cmd);
         self::assertInstanceOf(AdminProfileActionFailedMsg::class, $failed);
-        self::assertSame('Maximum profiles reached', $failed->message);
+        self::assertSame('Maximum profiles reached.', $failed->message);
 
         $toast = $this->firstToast($this->collectCmd($busy->update($failed)[1]));
         self::assertSame(ToastType::Error, $toast->type);
@@ -588,7 +588,7 @@ final class AdminUserProfilesScreenTest extends TestCase
         [$busy, $cmd] = $pin->update(new KeyMsg(KeyType::Enter));
         $failed = $this->runCmd($cmd);
         self::assertInstanceOf(AdminProfileActionFailedMsg::class, $failed);
-        self::assertSame('Invalid PIN length', $failed->message);
+        self::assertSame('Invalid PIN length.', $failed->message);
 
         $toast = $this->firstToast($this->collectCmd($busy->update($failed)[1]));
         self::assertSame(ToastType::Error, $toast->type);

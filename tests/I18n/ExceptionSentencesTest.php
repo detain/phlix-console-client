@@ -13,8 +13,10 @@ use Phlix\Console\Api\ApiError;
 use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\NetworkError;
 use Phlix\Console\I18n\ExceptionSentences;
+use Phlix\Console\I18n\Lang;
 use Phlix\Console\Ui\Chrome;
 use PHPUnit\Framework\TestCase;
+use SugarCraft\Core\I18n\T;
 
 /**
  * Regression tests for review console__copywriter [M6]: raw exception/server
@@ -23,17 +25,35 @@ use PHPUnit\Framework\TestCase;
  * ("Could not add server: Could not reach the server: cURL error 7…").
  *
  * Doctrine under test (see the class docblock of {@see ExceptionSentences}):
- * server WIRE prose (ApiError, minted from the envelope in
- * ApiClient::decode() and boundary-sanitized there) is intentionally
- * user-facing and passes through; PHP/socket/cURL internals — SQLSTATE
- * text, filesystem paths, transport prose — reach the log surface only.
+ * the server's stable machine CODE selects the rendered line — the REST twin
+ * of {@see \Phlix\Console\I18n\SyncPlayErrors} [review console-screens-007];
+ * only a codeless wire reason (server prose with no code beside it) is
+ * displayable as text, and then flattened, sanitized, cell-capped and
+ * sentence-terminated [review console-screens-008]. PHP/socket/cURL internals
+ * — SQLSTATE text, filesystem paths, transport prose — reach the log surface
+ * only.
  *
  * Mutation teeth: reverting the `friendlyError()` delegation, the ApiClient
- * NetworkError source fix, or the ladder arms reddens the named tests below
- * (the AppTest headline pin covers the login integration path).
+ * NetworkError source fix, the CODE_KEYS table, the terminate() on the wire
+ * tail, or the ladder arms reddens the named tests below (the AppTest
+ * headline pin covers the login integration path).
  */
 final class ExceptionSentencesTest extends TestCase
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // Locale-pinned arms below must not inherit whichever locale the
+        // previous test in the process left active.
+        T::reset();
+    }
+
+    protected function tearDown(): void
+    {
+        T::reset();
+        parent::tearDown();
+    }
+
     /**
      * A transport/database-shaped payload carrying every internal-info class
      * named in the review: SQLSTATE, credentials-bearing host, home path,
@@ -111,18 +131,47 @@ final class ExceptionSentencesTest extends TestCase
         self::assertInternalsAbsent($text);
     }
 
-    // ---- ladder: wire prose is intentional --------------------------------
+    // ---- ladder: codeless wire prose is displayable, but shaped ----------
 
-    public function testWireProsePassesThroughByteIdentical(): void
+    public function testCodelessWireProseRendersAsATerminatedSentence(): void
     {
+        // [review console-screens-008] the wire arm used to return the server
+        // string verbatim, so a message minted without a final mark painted a
+        // toast ending mid-word while every localized arm guaranteed one. The
+        // tail now shares terminate() with them; an already-terminated server
+        // sentence is untouched byte-for-byte.
         self::assertSame(
-            'Invalid username or password',
+            'Invalid username or password.',
             ExceptionSentences::sentence(new AuthError('Invalid username or password', 401), 'login'),
         );
         self::assertSame(
             'Group is full.',
             ExceptionSentences::sentence(new ApiError('Group is full.', 409), 'syncplay'),
         );
+    }
+
+    public function testAnEmptyCodelessReasonRendersTheFallbackNotALonePeriod(): void
+    {
+        // Whitespace-only server prose clamps to '' — the ladder must treat it
+        // as "no reason" rather than terminate it into a one-dot toast.
+        self::assertSame(
+            'Could not start playback.',
+            ExceptionSentences::composed('Could not start playback', new ApiError("  \n ", 500)),
+        );
+    }
+
+    public function testTheCodelessWireTailIsSanitizedAtTheDisplayBoundary(): void
+    {
+        // ApiClient::decode() sanitizes the message at the transport boundary,
+        // but ExceptionSentences is the DISPLAY boundary and does not assume
+        // every ApiError was minted there: a control sequence must not reach a
+        // toast from a hand-thrown or future-constructed error either.
+        $text = ExceptionSentences::sentence(new ApiError("Payload\x1b[2J accepted\x00", 500), 'detail');
+
+        self::assertStringNotContainsString("\x1b", $text);
+        self::assertStringNotContainsString('[2J', $text);
+        self::assertStringNotContainsString("\x00", $text);
+        self::assertSame('Payload accepted.', $text);
     }
 
     public function testWireProseIsFlattenedAndCellCapped(): void
@@ -134,6 +183,145 @@ final class ExceptionSentencesTest extends TestCase
         self::assertStringNotContainsString("\n", $text);
         self::assertLessThanOrEqual(160, mb_strwidth($text, 'UTF-8'));
         self::assertStringEndsWith('…', $text);
+    }
+
+    // ---- code-first: a carried wire code outranks server prose -----------
+
+    public function testCodeCarryingApiErrorRendersTheTableEntryNotServerProse(): void
+    {
+        // [review console-screens-007] estate error-code doctrine (@phlix/
+        // contracts src/errors.ts): servers speak codes, clients speak
+        // languages. The SyncPlay websocket mapper has honoured it since
+        // S-playback-41; the REST ApiError path rendered the envelope's English
+        // `error` member verbatim, so a de user read one untranslated server
+        // sentence in the middle of their own language.
+        $error = new AuthError('Invalid username or password', 401, null, null, 'auth.invalid_credentials');
+
+        $text = ExceptionSentences::sentence($error, 'login');
+
+        self::assertSame('Could not sign in. Please try again.', $text);
+        self::assertStringNotContainsString(
+            'Invalid username or password',
+            $text,
+            'a code with a table row must render the row, never the server prose',
+        );
+    }
+
+    public function testComposedToastKeepsOneLocalizedVoiceForACodedError(): void
+    {
+        // The Detail/Collections/Playlists/Browse toast shape: the context
+        // clause and the reason clause are both catalog lines.
+        $error = new ApiError('Cannot join: group is full', 409, null, null, 'syncplay.group_full');
+
+        self::assertSame(
+            'Failed to join room: That watch group is full.',
+            ExceptionSentences::composed('Failed to join room', $error),
+        );
+    }
+
+    public function testACodedErrorSpeaksTheActiveLocale(): void
+    {
+        // The acceptance's "one consistent voice in non-en locales", pinned on
+        // the four catalogs carrying a translation of this line.
+        $lines = [
+            'en' => 'That watch group is full.',
+            'de' => 'Diese synchronisierte Gruppe ist voll.',
+            'es' => 'Ese grupo de visionado está lleno.',
+            'ja' => 'そのウォッチグループは満員です。',
+        ];
+
+        foreach ($lines as $locale => $line) {
+            T::setLocale($locale);
+
+            $text = ExceptionSentences::sentence(
+                new ApiError('Group is full.', 409, null, null, 'syncplay.group_full'),
+                'syncplay',
+            );
+
+            self::assertSame($line, $text, "locale {$locale} must render its own catalog line for the wire code");
+            self::assertStringNotContainsString(
+                'Group is full',
+                $text,
+                "server English leaked into the {$locale} toast",
+            );
+        }
+    }
+
+    public function testRegistryTwinsResolveToTheSameCatalogLine(): void
+    {
+        // stream.limit is the registry's bare twin of stream.limit_exceeded:
+        // two wire spellings of one refusal, one line — the SyncPlayErrors
+        // carrier/twin law applied to the REST table.
+        $rendered = [];
+        foreach (['stream.limit', 'stream.limit_exceeded'] as $code) {
+            $rendered[$code] = ExceptionSentences::sentence(
+                new ApiError('Concurrent stream cap reached for this profile', 429, null, null, $code),
+                'player',
+            );
+        }
+
+        self::assertSame(
+            $rendered['stream.limit'],
+            $rendered['stream.limit_exceeded'],
+            'twin codes must render byte-identically',
+        );
+        self::assertSame('Stream limit reached. Stop another stream to continue watching.', $rendered['stream.limit']);
+    }
+
+    public function testUnmappedCodeRendersTheCuratedFallbackNotServerEnglish(): void
+    {
+        // A code minted after this table — or one this client has no line for
+        // — must not reopen the leak the table closed. This is exactly the
+        // SyncPlayErrors::localize() unknown-code arm: log the pair, render a
+        // localized line.
+        $error = new ApiError('Some brand new server diagnostic', 400, null, null, 'metadata.no_match');
+
+        self::assertSame(
+            'Could not load the favorites.',
+            ExceptionSentences::sentence($error, 'favorites', Lang::t('errors.load_failed_favorites')),
+        );
+        self::assertSame(
+            'Something went wrong. Check the log for details.',
+            ExceptionSentences::sentence($error, 'favorites'),
+        );
+        self::assertSame(
+            'Could not remove the item.',
+            ExceptionSentences::composed('Could not remove the item', $error),
+        );
+    }
+
+    public function testTheWireCodeAndServerProseRideTheLogSurface(): void
+    {
+        // Nothing the display drops may be lost: the mapped arm renders its
+        // catalog line and logs the server's code+prose pair, and the unmapped
+        // arm's fallback leg names the code that selected nothing.
+        $logFile = (string) tempnam(sys_get_temp_dir(), 'phlix-console-wire-code-log-');
+        $previous = ini_get('error_log');
+        ini_set('error_log', $logFile);
+
+        try {
+            ExceptionSentences::sentence(
+                new ApiError('Group is full.', 409, null, null, 'syncplay.group_full'),
+                'watch group join',
+            );
+            ExceptionSentences::composed(
+                'Could not load rooms',
+                new ApiError('No such title', 404, null, null, 'metadata.no_match'),
+            );
+            $log = (string) file_get_contents($logFile);
+        } finally {
+            ini_set('error_log', $previous === false ? '' : (string) $previous);
+            unlink($logFile);
+        }
+
+        self::assertStringContainsString(
+            'watch group join failed: Phlix\Console\Api\ApiError: Group is full. [syncplay.group_full]',
+            $log,
+        );
+        self::assertStringContainsString(
+            'Could not load rooms failed: Phlix\Console\Api\ApiError: No such title [metadata.no_match]',
+            $log,
+        );
     }
 
     // ---- composition: never nest two sentence prefixes -------------------

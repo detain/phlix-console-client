@@ -1142,7 +1142,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
         // The expiry is recognised on the first poll, so there is no retry and no 'Request failed (HTTP 410)'.
         $expired = $this->runCmd($pollCmd);
         self::assertInstanceOf(HubPairingExpiredMsg::class, $expired);
-        self::assertSame('Claim expired at 13:00 UTC', $expired->reason);
+        self::assertSame('Claim expired at 13:00 UTC.', $expired->reason);
 
         [, $toastCmd] = $polling->update($expired);
         $toast = $this->runCmd($toastCmd);
@@ -1352,7 +1352,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
 
         $expired = $this->drivePoll($polling, $pollCmd);
         self::assertInstanceOf(HubPairingExpiredMsg::class, $expired);
-        self::assertSame('Hub down', $expired->reason);
+        self::assertSame('Hub down.', $expired->reason);
         self::assertSame(15, $transport->requestCount(), 'four statuses, the claim, then all ten polls');
 
         [$after, $toastCmd] = $polling->update($expired);
@@ -1506,7 +1506,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
 
         $expired = $this->runCmd($pollCmd);
         self::assertInstanceOf(HubPairingExpiredMsg::class, $expired);
-        self::assertSame('The claim lapsed', $expired->reason);
+        self::assertSame('The claim lapsed.', $expired->reason);
         self::assertSame(6, $transport->requestCount(), 'the expired verdict is terminal on the first poll');
 
         [, $toastCmd] = $polling->update($expired);

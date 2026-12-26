@@ -12,18 +12,27 @@ namespace Phlix\Console\I18n;
 use Phlix\Console\Api\ApiError;
 use Phlix\Console\Api\NetworkError;
 use Phlix\Console\Ui\Truncate;
+use SugarCraft\Core\Util\Sanitize;
 
 /**
  * Turns a {@see \Throwable} into a single end-user-safe sentence.
  *
  * Doctrine — the line between wire prose and internals (review
- * console__copywriter M11):
+ * console__copywriter M11, corrected code-first by review
+ * console-screens-007):
  *
- *  - `ApiError` / `AuthError` messages are minted by `ApiClient::decode()`
- *    from the server's own error envelope, already control-sequence
- *    sanitized at that boundary (`Sanitize::untrustedForDisplay`). The
- *    server addresses the user in those strings, so they pass through
- *    verbatim (flattened and cell-capped) — that is intentional wire prose.
+ *  - `ApiError` / `AuthError` carry TWO things: the server's stable machine
+ *    `errorCode` and its English `message`. The estate error-code doctrine
+ *    (@phlix/contracts src/errors.ts — servers speak codes, clients speak
+ *    languages) makes the CODE the renderable half: when it has a row in
+ *    {@see self::CODE_KEYS} below, that localized catalog line renders and the
+ *    server's prose never reaches the screen. {@see SyncPlayErrors} applies
+ *    the same doctrine to the websocket boundary.
+ *  - Wire PROSE is last resort, never a pass-through: an error with no code
+ *    (older servers, and the endpoints that still send none) or with one this
+ *    table has no row for yet arrives flattened, cell-capped, RE-sanitized at
+ *    this display boundary and sentence-terminated — a toast can neither paint
+ *    a control sequence nor end mid-word.
  *  - `NetworkError` is the transport family (DNS, refused, TLS, timeout).
  *    Raw cURL/socket prose is host and protocol detail: it rides the
  *    exception's `previous` chain to the log and never into the UI. The
@@ -42,6 +51,57 @@ final class ExceptionSentences
 {
     /** Longest reason clause allowed into a one-line toast (render cells). */
     private const REASON_MAX_CELLS = 160;
+
+    /**
+     * Server wire error codes (the @phlix/contracts registry, carried on the
+     * REST/hub Error envelope's top-level `code` and read onto
+     * {@see \Phlix\Console\Api\ApiError::$errorCode} by
+     * ApiClient::serverErrorCode()) mapped to catalog keys — the
+     * error-code-first half of the doctrine, the REST twin of
+     * {@see SyncPlayErrors::CODE_KEYS}.
+     *
+     * The table deliberately carries a row only for a code this client already
+     * has a localized line for: no new prose is minted here, so every entry
+     * resolves in all seven shipped catalogs. A code with no row yet is NOT a
+     * licence to render the server's English — it takes the caller's curated
+     * fallback (or the house generic), exactly the
+     * {@see SyncPlayErrors::localize()} fallback chain, so the display keeps
+     * one localized voice in every locale [review console-screens-007].
+     *
+     * `stream.limit` is the registry's bare twin of `stream.limit_exceeded`
+     * (same refusal, two wire spellings), so both resolve to one key, the way
+     * SyncPlayErrors maps a SCREAMING carrier and its dotted twin to one line.
+     *
+     * No auth-session-expiry rows: `auth.required` / `auth.unauthenticated` /
+     * `auth.invalid_token` all mean "sign in again", and that sentence already
+     * has exactly two owners — `TranslatesAuthErrors` (every screen escalates
+     * an `AuthError` through it BEFORE any sentence ladder is reached) and the
+     * ApiClient refresh raise-site. A third arm here would render the same
+     * line from a second place and break the single-source law
+     * `AppSessionTranslationTest` pins, so those codes keep falling to the
+     * caller's curated fallback (login passes `auth.signin_failed`).
+     *
+     * @var array<string, string>
+     */
+    private const CODE_KEYS = [
+        'auth.invalid_credentials' => 'auth.signin_failed',
+        'auth.missing_credentials' => 'auth.signin_failed',
+        'auth.user_not_found' => 'auth.signin_failed',
+        'auth.account_pending' => 'auth.register_pending',
+        'auth.signups_disabled' => 'auth.register_disabled',
+        'auth.account_disabled' => 'auth.register_disabled',
+        'access.scheduled' => 'player.access_schedule_denied',
+        'stream.limit_exceeded' => 'player.stream_limit_denied',
+        'stream.limit' => 'player.stream_limit_denied',
+        'syncplay.create_failed' => 'syncplay.create_failed',
+        'syncplay.join_failed' => 'syncplay.join_failed',
+        'syncplay.leave_failed' => 'syncplay.leave_failed',
+        'syncplay.group_limit_reached' => 'syncplay.group_limit_reached',
+        'syncplay.group_not_found' => 'syncplay.group_not_found',
+        'syncplay.invalid_password' => 'syncplay.invalid_password',
+        'syncplay.group_full' => 'syncplay.group_full',
+        'syncplay.queue_limit_exceeded' => 'syncplay.queue_limit_exceeded',
+    ];
 
     /** House sentence for the unreachable-server family (App.php proves the style). */
     public static function network(): string
@@ -63,9 +123,9 @@ final class ExceptionSentences
 
             return self::network();
         }
-        $wire = self::wireReason($e);
-        if ($wire !== '') {
-            return $wire;
+        $reason = self::reason($e, $logContext);
+        if ($reason !== null) {
+            return $reason;
         }
 
         self::log($logContext, $e);
@@ -86,9 +146,9 @@ final class ExceptionSentences
 
             return self::network();
         }
-        $wire = self::wireReason($e);
-        if ($wire !== '') {
-            return $context . ': ' . $wire;
+        $reason = self::reason($e, $label);
+        if ($reason !== null) {
+            return $context . ': ' . $reason;
         }
 
         self::log($label, $e);
@@ -109,14 +169,44 @@ final class ExceptionSentences
         return self::terminate($context);
     }
 
-    /** Wire prose (server-authored, boundary-sanitized) flattened and capped; '' otherwise. */
-    private static function wireReason(\Throwable $e): string
+    /**
+     * The displayable reason $e carries, or null when it carries nothing this
+     * ladder may put on screen (not an API error at all, or an API error whose
+     * code has no table row yet — the caller's curated fallback owns that).
+     *
+     * Three arms, in doctrine order:
+     *  1. a known wire code renders its localized catalog line and the
+     *     server's English prose goes to the log;
+     *  2. a code this table has no row for renders nothing and leaves the log
+     *     to the caller — never the untranslated server sentence;
+     *  3. a codeless wire reason (older servers, and the endpoints still
+     *     sending none) is flattened, re-sanitized at this display boundary,
+     *     cell-capped and sentence-terminated [reviews console-screens-007,
+     *     console-screens-008].
+     */
+    private static function reason(\Throwable $e, string $logContext): ?string
     {
         if ($e instanceof NetworkError || !$e instanceof ApiError) {
-            return '';
+            return null;
         }
 
-        return self::clamp($e->getMessage());
+        $code = $e->errorCode;
+        if ($code !== null) {
+            $key = self::CODE_KEYS[$code] ?? null;
+            if ($key === null) {
+                // No row yet: nothing displayable and nothing dropped — the
+                // caller logs the code+prose pair under its own context and
+                // renders its curated fallback.
+                return null;
+            }
+            self::log($logContext, $e);
+
+            return Lang::t($key);
+        }
+
+        $prose = self::clamp(Sanitize::untrustedForDisplay($e->getMessage()));
+
+        return $prose === '' ? null : self::terminate($prose);
     }
 
     /** Flatten multi-line transport noise and cap to one toast line of cells. */
@@ -142,6 +232,11 @@ final class ExceptionSentences
     private static function log(string $context, \Throwable $e): void
     {
         $line = $e::class . ': ' . $e->getMessage();
+        if ($e instanceof ApiError && $e->errorCode !== null) {
+            // The code is what selected (or failed to select) the rendered
+            // line, so it belongs on the diagnostic beside the prose.
+            $line .= ' [' . $e->errorCode . ']';
+        }
         $previous = $e->getPrevious();
         if ($previous !== null) {
             // The source fixes park raw transport/provenance detail in the

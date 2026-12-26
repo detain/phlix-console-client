@@ -712,7 +712,12 @@ final class AppTest extends TestCase
         $result = $this->runCmd($cmd);
 
         self::assertInstanceOf(LoginFailedMsg::class, $result);
-        self::assertSame('Invalid username or password', $result->reason);
+        // The envelope carries no `code`, so this is the codeless wire arm of
+        // ExceptionSentences: server prose, sentence-terminated at the display
+        // boundary [review console-screens-008]. With a code beside it the same
+        // 401 renders its catalog line instead — pinned in
+        // tests/I18n/ExceptionSentencesTest.php [review console-screens-007].
+        self::assertSame('Invalid username or password.', $result->reason);
     }
 
     public function testFailedLoginCarriesTheTypedUsernameBackToTheForm(): void

@@ -742,7 +742,7 @@ final class AdminLibrariesScreenTest extends TestCase
         $toast = $this->firstToast($this->collectCmd($cmd));
         self::assertNotNull($toast);
         self::assertSame(ToastType::Error, $toast->type);
-        self::assertSame('Library not found', $toast->message);
+        self::assertSame('Library not found.', $toast->message);
     }
 
     public function testActionAuthErrorSurfacesSessionExpiry(): void

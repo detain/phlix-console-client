@@ -232,7 +232,7 @@ final class AdminPluginsScreenTest extends TestCase
         [$busy, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'e'));
         $failed = $this->runCmd($cmd);
         self::assertInstanceOf(AdminPluginActionFailedMsg::class, $failed);
-        self::assertSame('Plugin failed to enable', $failed->message);
+        self::assertSame('Plugin failed to enable.', $failed->message);
 
         [$idle, $batch] = $busy->update($failed);
         self::assertFalse($idle->isBusy(), 'a failed action leaves the busy state');
@@ -369,7 +369,7 @@ final class AdminPluginsScreenTest extends TestCase
 
         $failed = $this->runCmd($cmd);
         self::assertInstanceOf(AdminPluginActionFailedMsg::class, $failed);
-        self::assertSame('Plugin archive could not be fetched', $failed->message);
+        self::assertSame('Plugin archive could not be fetched.', $failed->message);
 
         [$idle, $batch] = $busy->update($failed);
         self::assertFalse($idle->isBusy());

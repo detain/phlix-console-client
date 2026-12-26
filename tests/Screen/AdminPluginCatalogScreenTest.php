@@ -354,7 +354,7 @@ final class AdminPluginCatalogScreenTest extends TestCase
 
         $failed = $this->runCmd($cmd);
         self::assertInstanceOf(AdminPluginCatalogActionFailedMsg::class, $failed);
-        self::assertSame('Plugin signature invalid', $failed->message);
+        self::assertSame('Plugin signature invalid.', $failed->message);
 
         [$idle, $toastCmd] = $busy->update($failed);
         self::assertFalse($idle->isBusy());

@@ -357,7 +357,10 @@ final class AdminBackupScreenTest extends TestCase
 
         $failed = $this->runCmd($cmd);
         self::assertInstanceOf(AdminBackupActionFailedMsg::class, $failed);
-        self::assertSame('Backup creation failed', $failed->message);
+        // The server's codeless wire prose still survives into the toast; it is
+        // sentence-terminated at the display boundary now [review
+        // console-screens-008], so the pin carries the trailing mark.
+        self::assertSame('Backup creation failed.', $failed->message);
 
         [$idle, $batch] = $busy->update($failed);
         self::assertFalse($idle->isBusy());
@@ -578,7 +581,7 @@ final class AdminBackupScreenTest extends TestCase
         [$busy, $cmd] = $partial->update(new KeyMsg(KeyType::Char, 'e'));
         $failed = $this->runCmd($cmd);
         self::assertInstanceOf(AdminBackupActionFailedMsg::class, $failed);
-        self::assertSame('Checksum mismatch', $failed->message);
+        self::assertSame('Checksum mismatch.', $failed->message);
 
         [, $batch] = $busy->update($failed);
         self::assertSame(ToastType::Error, $this->firstToast($this->collectCmd($batch))->type);
@@ -801,7 +804,7 @@ final class AdminBackupScreenTest extends TestCase
 
         $failed = $this->runCmd($cmd);
         self::assertInstanceOf(AdminBackupActionFailedMsg::class, $failed);
-        self::assertSame('Invalid retention count', $failed->message);
+        self::assertSame('Invalid retention count.', $failed->message);
 
         [$idle, $batch] = $busy->update($failed);
         self::assertFalse($idle->isBusy());

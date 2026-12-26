@@ -658,7 +658,7 @@ final class AdminLiveTvScreenTest extends TestCase
         [$busy, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'g'));
         $failed = $this->runCmd($cmd);
         self::assertInstanceOf(AdminLiveTvActionFailedMsg::class, $failed);
-        self::assertSame('epg down', $failed->message);
+        self::assertSame('epg down.', $failed->message);
 
         [$idle, $toastCmd] = $busy->update($failed);
         self::assertFalse($idle->isBusy(), 'a failed action leaves busy');
@@ -1018,7 +1018,7 @@ final class AdminLiveTvScreenTest extends TestCase
         [$busy, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'y'));
         $failed = $this->runCmd($cmd);
         self::assertInstanceOf(AdminLiveTvActionFailedMsg::class, $failed);
-        self::assertSame('tuner busy', $failed->message);
+        self::assertSame('tuner busy.', $failed->message);
 
         [$idle, $toastCmd] = $busy->update($failed);
         self::assertFalse($idle->isBusy());
@@ -1277,7 +1277,7 @@ final class AdminLiveTvScreenTest extends TestCase
         [$busy, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 's'));
         $failed = $this->runCmd($cmd);
         self::assertInstanceOf(AdminLiveTvActionFailedMsg::class, $failed);
-        self::assertSame('tuner busy', $failed->message);
+        self::assertSame('tuner busy.', $failed->message);
 
         [$idle, $toastCmd] = $busy->update($failed);
         self::assertFalse($idle->isBusy());

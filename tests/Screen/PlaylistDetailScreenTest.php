@@ -162,7 +162,7 @@ final class PlaylistDetailScreenTest extends TestCase
         self::assertInstanceOf(PlaylistDetailFailedMsg::class, $failed);
 
         [$after] = $inFlight->update($failed);
-        self::assertSame('Remove failed: Forbidden', $after->error());
+        self::assertSame('Remove failed: Forbidden.', $after->error());
         self::assertCount(2, $after->items(), 'a refused removal leaves the last truth on screen');
         self::assertFalse($after->isLoading());
     }
