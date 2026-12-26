@@ -141,6 +141,26 @@ final class SyncPlayService
     private const EPOCH_MS_FLOOR = 1_000_000_000_000;
 
     /**
+     * Upper bound of the epoch-MILLISECOND band — the §4 mirror of the
+     * seconds ceiling below (4e9 s = 4e12 ms, the year-2096 LW-050
+     * frontier). A stamp at or above it has no honest epoch-ms producer
+     * (finding phlix-console-playback-016/017, step S-playback-013): it is
+     * the 1e18/2^62 shape that force-EOFs the playhead and poisons the
+     * clock, and it lands in the same untrusted lane as junk.
+     */
+    private const EPOCH_MS_CEIL = 4_000_000_000_000;
+
+    /**
+     * Headroom the group_state position band adds over a known
+     * `current_media_duration` (finding phlix-console-playback-017). The
+     * server projects its broadcast position ahead of the last sample by
+     * roughly one report cadence (5 s) inside a 2 s drift tolerance; 30 s
+     * swallows every honest overshoot with an order of magnitude to spare
+     * while still refusing the epoch-scale junk the band exists for.
+     */
+    private const GROUP_POSITION_SLACK_MS = 30_000;
+
+    /**
      * LW-050 consumer-bound trust window (§4 delivery policy): the :8097
      * `server_time` advisory leg arrives as UNIX SECONDS — §4's named unit
      * exception (the hub's same leg is ms, and the hub has no producer) —
@@ -1757,8 +1777,27 @@ final class SyncPlayService
         // raw server string is ever stored in service state.
         $currentMediaId = $group['current_media_id'] ?? '';
         $this->currentMediaId = is_string($currentMediaId) ? Sanitize::untrustedForDisplay($currentMediaId) : '';
+        // Position plausibility band (finding phlix-console-playback-017,
+        // step S-playback-013): an is_int leg alone admits 2^62, and the
+        // playhead consumer seeks the adopted anchor VERBATIM — the vendor
+        // clamps a past-EOF target to the end of content, so one poisoned
+        // frame force-ends the stream and every later member-sourced
+        // elapsed delta rides the absurd base. With a known
+        // `current_media_duration` the honest domain is [0, duration +
+        // slack) — the slack covers the server's in-flight projection
+        // (report cadence + drift tolerance), never epoch-scale junk; with
+        // duration unknown only the absolute epoch-ms ceiling applies (no
+        // honest playhead is measured in years). An out-of-band leg folds
+        // like junk: 0 — a rewind to the top of content, not a seek to its
+        // end.
         $playbackPosition = $group['playback_position'] ?? 0;
-        $this->playbackPosition = is_int($playbackPosition) ? $playbackPosition : 0;
+        $durationMs = is_int($group['current_media_duration'] ?? null) ? $group['current_media_duration'] : 0;
+        $positionCeiling = $durationMs > 0
+            ? min(self::EPOCH_MS_CEIL, $durationMs + self::GROUP_POSITION_SLACK_MS)
+            : self::EPOCH_MS_CEIL;
+        $this->playbackPosition = (is_int($playbackPosition) && $playbackPosition >= 0 && $playbackPosition < $positionCeiling)
+            ? $playbackPosition
+            : 0;
         $playbackState = $group['playback_state'] ?? 'stopped';
         $this->playbackState = is_string($playbackState) ? Sanitize::untrustedForDisplay($playbackState) : 'stopped';
 
@@ -1969,6 +2008,25 @@ final class SyncPlayService
 
         $serverTime = $message['server_time'] ?? null;
         if (!is_int($serverTime)) {
+            return;
+        }
+
+        // Epoch-window plausibility band (finding phlix-console-playback-016,
+        // step S-playback-013): the echo/RTT gates prove the ROUND was fast,
+        // never that the server's stamp was an instant — a buggy or hostile
+        // producer's 1e18 `server_time` rode straight into the estimator and
+        // drove the aggregate offset past the int range, where the
+        // strict-typed getSynchronizedTime(): int TypeErrors into every
+        // stamping caller (the throw path above the pump). A pong claiming a
+        // server clock more than TimeSync::MAX_OFFSET_MS (±10 years) away
+        // from this client's wall clock has no honest producer and is
+        // refused whole; the slot stays freed (reference ordering law — a
+        // matched pong releases it before this leg).
+        $localMs = $this->timeSync->nowMs();
+        if (
+            $serverTime < $localMs - TimeSync::MAX_OFFSET_MS
+            || $serverTime > $localMs + TimeSync::MAX_OFFSET_MS
+        ) {
             return;
         }
 
@@ -2363,11 +2421,13 @@ final class SyncPlayService
 
     /**
      * Normalize a raw wire stamp to milliseconds per the SPEC §4 delivery
-     * bands: a stamp at or above {@see self::EPOCH_MS_FLOOR} is an epoch-ms
+     * bands: a stamp inside [EPOCH_MS_FLOOR, EPOCH_MS_CEIL) is an epoch-ms
      * as-of instant (the hub's playback_sync shape) and is trusted verbatim;
      * a stamp inside [1e9, 4e9) seconds is the :8097 UNIX-seconds shape
      * (§4's named unit exception) and is converted x1000. Anything else —
-     * relative uptime, junk, a float leg the §4.2 int law rejects — yields
+     * relative uptime, junk, a float leg the §4.2 int law rejects, a
+     * 1e18-scale value no honest epoch-ms clock can reach (finding
+     * phlix-console-playback-016, S-playback-013 ceiling) — yields
      * 0, meaning "no trustworthy as-of instant arrived", and the consumer
      * folds the paired position verbatim instead of interpolating garbage.
      *
@@ -2381,7 +2441,7 @@ final class SyncPlayService
             return 0;
         }
 
-        if ($raw >= self::EPOCH_MS_FLOOR) {
+        if ($raw >= self::EPOCH_MS_FLOOR && $raw < self::EPOCH_MS_CEIL) {
             return $raw;
         }
 

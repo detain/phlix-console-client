@@ -388,14 +388,15 @@ final class SyncPlayPlaybackSyncReAnchorTest extends TestCase
         $this->connect();
         $this->seedSyncSample();
 
-        // Out-of-band (relative uptime), below both bands, non-int: none of
-        // these are as-of instants. Interpolating from them is the mis-seek
-        // the §4 band law exists to kill.
+        // Out-of-band (relative uptime), above the epoch-ms ceiling, below
+        // both bands, non-int: none of these are as-of instants.
+        // Interpolating from them is the mis-seek the §4 band law exists to
+        // kill.
         $this->dispatch($this->playbackSyncFrame(['position' => 610_000, 'is_playing' => true, 'server_time' => 999]));
         self::assertSame(610_000, $this->service->getPlaybackPosition(), 'a stamp under the epoch bands is junk — verbatim');
 
         $this->dispatch($this->playbackSyncFrame(['position' => 620_000, 'is_playing' => true, 'server_time' => 5_000_000_000_000_000]));
-        self::assertSame(620_000, $this->service->getPlaybackPosition(), 'a far-future magnitude passes the ms-band gate but its elapsed floors at 0 (SPEC §5 MUST) — the commanded position is held, decades of rewind never interpolate');
+        self::assertSame(620_000, $this->service->getPlaybackPosition(), 'a far-future magnitude has no honest epoch-ms producer — the S-playback-013 ceiling refuses it and the position folds verbatim');
 
         $this->dispatch($this->playbackSyncFrame(['position' => 630_000, 'is_playing' => true, 'server_time' => 'soon']));
         self::assertSame(630_000, $this->service->getPlaybackPosition(), 'a non-int stamp fails the §4.2 int law — verbatim');

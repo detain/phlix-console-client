@@ -18,21 +18,28 @@ final readonly class SyncPlayPlaybackCommand
 {
     /**
      * SPEC §4 delivery-policy epoch-magnitude bands (finding
-     * phlix-console-once-044, step S-console-once-36). A playhead frame's
-     * stamp is normalized to milliseconds AT PARSE: a value at or above
-     * EPOCH_MS_FLOOR is an epoch-millisecond stamp and is trusted verbatim;
+     * phlix-console-once-044, step S-console-once-36; ceiling leg added by
+     * finding phlix-console-playback-016, step S-playback-013). A playhead
+     * frame's stamp is normalized to milliseconds AT PARSE: a value inside
+     * [EPOCH_MS_FLOOR, EPOCH_MS_CEIL) is an epoch-millisecond stamp and is
+     * trusted verbatim;
      * a value inside the LW-050 epoch-SECONDS window [EPOCH_SEC_FLOOR,
      * EPOCH_SEC_CEIL) is a seconds-scale stamp (the :8097 server_time shape)
      * and is converted by x1000 at this boundary; any other finite stamp
-     * (relative uptimes, junk) is untrusted and lands in the same lane as
+     * (relative uptimes, junk, a 1e18/2^62 value no honest epoch-ms clock
+     * can reach) is untrusted and lands in the same lane as
      * absent — zero, meaning "no trustworthy as-of instant".
      *
      * Without the conversion a seconds stamp fed into TimeSync's
      * adjusted-position formula as if it were milliseconds reads as 1970 and
      * the adoption seek adds decades of phantom elapsed time (the ~55-year
-     * mis-seek this law exists to kill).
+     * mis-seek this law exists to kill). Without the CEILING the mirror
+     * failure runs the other way: a floor-only band TRUSTS an epoch-scale
+     * wild stamp verbatim, and the §5 elapsed interpolates against it as a
+     * legitimate as-of instant.
      */
     private const EPOCH_MS_FLOOR = 1_000_000_000_000;
+    private const EPOCH_MS_CEIL = 4_000_000_000_000;
     private const EPOCH_SEC_FLOOR = 1_000_000_000;
     private const EPOCH_SEC_CEIL = 4_000_000_000;
 
@@ -79,7 +86,7 @@ final readonly class SyncPlayPlaybackCommand
      */
     private static function normalizeTimestamp(int $raw): int
     {
-        if ($raw >= self::EPOCH_MS_FLOOR) {
+        if ($raw >= self::EPOCH_MS_FLOOR && $raw < self::EPOCH_MS_CEIL) {
             return $raw;
         }
 

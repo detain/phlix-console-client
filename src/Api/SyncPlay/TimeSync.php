@@ -101,6 +101,19 @@ final class TimeSync
     public const DRIFT_RATE_MAX = 1.01;
 
     /**
+     * Plausibility bound for the aggregate offset (ms) — 10 Julian years,
+     * the same window the TIME_PONG admission applies to a server stamp
+     * (finding phlix-console-playback-016, step S-playback-013). The §5 RTT
+     * gate proves only that the ROUND was fast, never that the stamp was an
+     * instant: a buggy or hostile producer that slips a wild offset into
+     * the window must still never drive {@see self::getSynchronizedTime()}
+     * out of the integer range, where the strict-typed `: int` return
+     * TypeErrors into every stamping caller — the throw path above the
+     * pump. The clamp in computeOffset is the estimator's last line.
+     */
+    public const MAX_OFFSET_MS = 315_576_000_000;
+
+    /**
      * Accepted quads as {offset (ms), rtt (ms), timestamp (SECONDS — the
      * now()/1000 display bridge, see addSample), monoMs (monotonic ms at
      * ingest — the interval clock drift reads)}.
@@ -553,7 +566,20 @@ final class TimeSync
         // positive infinity — PHP's round() breaks ties away from zero and
         // would misreport a negative .5 mean. Disclosed divergence from the
         // server's int cast.
-        return (int) floor($weightedSum / $weightSum + 0.5);
+        //
+        // Plausibility clamp BEFORE the int cast (finding
+        // phlix-console-playback-016): the RTT admission proves the ROUND
+        // was fast, never that the stamp was an instant, so a wild t2 that
+        // slips into the window through any lane must not leave this
+        // function's value outside the int range — (int) floor() on a
+        // float beyond PHP_INT_MAX is the UB truncation the finding names,
+        // and its output then TypeErrors through getSynchronizedTime():int
+        // into every stamping caller. Clamping here keeps the estimator a
+        // total function whatever the window holds.
+        $mean = $weightedSum / $weightSum;
+        $mean = min((float) self::MAX_OFFSET_MS, max((float) -self::MAX_OFFSET_MS, $mean));
+
+        return (int) floor($mean + 0.5);
     }
 
     /** Pure mean-latency computation over the recent window. */
