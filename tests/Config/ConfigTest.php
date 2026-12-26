@@ -789,7 +789,8 @@ final class ConfigTest extends TestCase
         // silent no-op that still returns true (measured on this host's temp
         // dirs); the creation leg above is mode-mask-based and always real,
         // so only the heal needs the capability gate. On any ordinary ext4
-        // (CI included) this runs for real.
+        // (CI included) this runs for real — root included, since chmod() is
+        // never a no-op for root.
         $probe = $this->dir . '/chmod-probe';
         $previousUmask = umask(0o000);
         @mkdir($probe, 0o777, true);
@@ -797,9 +798,45 @@ final class ConfigTest extends TestCase
         @chmod($probe, 0o700);
         clearstatcache();
         if ((@fileperms($probe) & 0o777) !== 0o700) {
+            // [S-shell-027] The old body skipped the whole test here, so on a
+            // setattr-intercepting box nothing at all was proved about the
+            // poster cache. The heal is the only arm that needs a real
+            // chmod(): the creation arm mints through the mode mask and is
+            // always honoured, so pin the mode on the path the class created
+            // and let the test close green on the half the venue can carry.
             @chmod($probe, 0o777);
             @rmdir($probe);
-            $this->markTestSkipped('venue chmod() is a silent no-op — the 0775-heal law cannot be exercised here');
+
+            $home = $this->dir . '/xdg';
+            @mkdir($home, 0o700, true);
+            $previous = getenv('XDG_CONFIG_HOME');
+            putenv('XDG_CONFIG_HOME=' . $home);
+            $dir = $home . '/phlix/posters';
+
+            try {
+                self::assertSame($dir, Config::preparePosterCacheDir());
+
+                clearstatcache();
+                self::assertDirectoryExists($dir);
+                self::assertSame(
+                    0o700,
+                    fileperms($dir) & 0o777,
+                    'a fresh poster cache must be 0700 from the mode mask alone [m45]',
+                );
+            } finally {
+                if ($previous === false) {
+                    putenv('XDG_CONFIG_HOME');
+                } else {
+                    putenv('XDG_CONFIG_HOME=' . $previous);
+                }
+                if (is_dir($dir)) {
+                    @rmdir($dir);
+                }
+                @rmdir($home . '/phlix');
+                @rmdir($home);
+            }
+
+            return;
         }
         @rmdir($probe);
 

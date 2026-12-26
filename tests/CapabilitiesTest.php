@@ -395,9 +395,18 @@ final class CapabilitiesTest extends TestCase
     /**
      * [shell-003] Guard against Capabilities re-growing a private inference
      * mirror: for every key the public table reads — present and empty — the
-     * snapshot must agree key-for-key with what {@see TermDb::matchChain()}
-     * concludes from the same single-key environment, derived here through
-     * the public API alone.
+     * snapshot must agree with what {@see TermDb::matchChain()} concludes from
+     * the same single-key environment, read through the public API alone.
+     *
+     * [S-shell-027] The agreement is stated as the SHAPE the snapshot must
+     * have, never as the ordering that produces it. The old body copied
+     * detectFromEnv()'s `!$kitty && …` masking chain into the test, so a
+     * reordering of the vendor precedence stayed green: a mirror of production
+     * cannot convict production of drifting. Which claim wins is pinned by
+     * calling production against a hand-written expectation instead —
+     * {@see testPrecedenceIsPinnedThroughTheProductionResolver()} — and the
+     * one ordering fact provable per key (the lead claim is never masked) is
+     * asserted on its own below.
      */
     #[DataProvider('controlledKeyAndValueProvider')]
     public function testSnapshotEqualsPublicChainDerivationPerKey(string $key, string $value): void
@@ -407,16 +416,96 @@ final class CapabilitiesTest extends TestCase
         $d = (new Capabilities())->detectFromEnv();
 
         $info = TermDb::matchChain([$key => $value]);
-        $kitty = $info->supports(TermInfo::PROTOCOL_KITTY);
-        $iterm2 = !$kitty && $info->supports(TermInfo::PROTOCOL_ITERM2);
-        $sixel = !$kitty && !$iterm2 && $info->supports(TermInfo::PROTOCOL_SIXEL);
 
-        self::assertSame($kitty ? 'kitty' : ($iterm2 ? 'iterm2' : ($sixel ? 'sixel' : 'halfblock')), $d['protocol']);
-        self::assertSame($kitty, $d['kitty']);
-        self::assertSame($iterm2, $d['iterm2']);
-        self::assertSame($sixel, $d['sixel']);
+        // What the table claims, as a SET. The vendor's protocol list is
+        // enumerated here and never indexed: taking $claims[0] would be the
+        // precedence mirror this body used to be.
+        $claims = array_values(array_filter(
+            TermInfo::PROTOCOLS,
+            static fn (string $protocol): bool => $info->supports($protocol),
+        ));
+
+        $flags = array_filter([
+            TermInfo::PROTOCOL_KITTY  => $d['kitty'],
+            TermInfo::PROTOCOL_ITERM2 => $d['iterm2'],
+            TermInfo::PROTOCOL_SIXEL  => $d['sixel'],
+        ]);
+
+        self::assertLessThanOrEqual(1, count($flags), 'the graphics flags stay mutually exclusive');
+        self::assertSame(
+            (string) (array_key_first($flags) ?? 'halfblock'),
+            $d['protocol'],
+            'the single protocol label must name the one flag the resolver set',
+        );
+        self::assertSame(
+            $claims === [],
+            $flags === [],
+            'a claim the table carries is never dropped to the fallback, and a fallback is never invented',
+        );
+        self::assertSame(
+            $info->supports(TermInfo::PROTOCOL_KITTY),
+            $d['kitty'],
+            'the lead claim is never masked — the only per-key guard on Kitty holding first place',
+        );
         self::assertSame($info->passthroughMode() === TermInfo::PASSTHROUGH_TMUX, $d['tmux']);
         self::assertSame($key === 'TERM' ? $value : '', $d['term']);
+    }
+
+    /**
+     * The environments whose chain carries MORE THAN ONE protocol claim — the
+     * only ones where an ordering can actually bite. Hand-derived from the
+     * vendor rows: mintty and rio carry [iTerm2, Sixel] on one TERM row, and a
+     * kitty TERM inside a tmux ≥ 3.4 pane merges the TERM row's [Kitty] with
+     * the MUX row's native [Sixel] (matchChain() unions claims across the
+     * chain, TermDb::mergeClaims()).
+     *
+     * Kitty against iTerm2 has no stageable environment — no row carries both
+     * claims and no MUX row claims Kitty — so that arm is held by the lead-
+     * claim leg above, and the seam is recorded here instead of being papered
+     * over with a derivation that would re-implement the order it watches.
+     *
+     * @return array<string, array{array<string,string>, string}>
+     */
+    public static function overlappingClaimEnvProvider(): array
+    {
+        return [
+            // tuples are (env, expected winner)
+            'mintty claims iterm2 + sixel' => [['TERM' => 'mintty'], 'iterm2'],
+            'rio claims iterm2 + sixel' => [['TERM_PROGRAM' => 'rio'], 'iterm2'],
+            'kitty inside tmux 3.4 claims kitty + sixel' => [[
+                'TERM' => 'xterm-kitty',
+                'TERM_PROGRAM' => 'tmux',
+                'TERM_PROGRAM_VERSION' => '3.4',
+                'TMUX' => '/tmp/tmux-1000/default,123,0',
+            ], 'kitty'],
+        ];
+    }
+
+    /**
+     * [S-shell-027] The precedence, pinned by calling the production resolver
+     * and comparing against a literal: swap two arms of the Kitty → iTerm2 →
+     * Sixel chain in Capabilities::detectFromEnv() and the row that stops
+     * winning goes red here, not silently in the doctor output.
+     *
+     * @param array<string,string> $env
+     */
+    #[DataProvider('overlappingClaimEnvProvider')]
+    public function testPrecedenceIsPinnedThroughTheProductionResolver(array $env, string $winner): void
+    {
+        foreach ($env as $name => $value) {
+            putenv($name . '=' . $value);
+        }
+
+        $info = TermDb::matchChain($env);
+        self::assertGreaterThan(
+            1,
+            count(array_filter(TermInfo::PROTOCOLS, static fn (string $protocol): bool => $info->supports($protocol))),
+            'the staged chain must carry more than one claim, or this row pins no ordering',
+        );
+
+        $d = (new Capabilities())->detectFromEnv();
+
+        self::assertSame($winner, $d['protocol'], 'the winner is production\'s to choose; this row is the pin');
     }
 
     /**

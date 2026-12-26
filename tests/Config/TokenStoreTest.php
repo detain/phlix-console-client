@@ -214,7 +214,32 @@ final class TokenStoreTest extends TestCase
     public function testUnreadableTokenFileCarriesALoadError(): void
     {
         if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
-            self::markTestSkipped('root reads a 0000 file; the unreadable arm cannot be staged');
+            // [S-shell-027] root reads a 0000 file, so the refusal cannot be
+            // staged on a root-capable box — and the old body skipped the test
+            // WHOLE there, which is exactly where CI tends to run. Run the arm
+            // root cannot dodge instead: chmod() is real for root, so a store
+            // that stopped minting owner-only bytes is convicted here, on the
+            // mode of the paths it created, not excused by the venue.
+            (new TokenStore($this->path))->save(new TokenBundle('a', 'r'));
+
+            clearstatcache();
+            self::assertSame(
+                0o600,
+                fileperms($this->path) & 0o777,
+                'the token document root writes must still be owner-only — the class, not the uid, sets the mode',
+            );
+            self::assertSame(
+                0o700,
+                fileperms($this->dir) & 0o777,
+                'the store directory the class creates must be owner-only too',
+            );
+            self::assertSame(
+                0o600,
+                fileperms($this->dir . '/.token.json.lock') & 0o777,
+                'the sidecar lock must not advertise more reach than the document it guards [#022]',
+            );
+
+            return;
         }
         @mkdir($this->dir, 0o700, true);
         file_put_contents($this->path, '{}');
@@ -436,7 +461,35 @@ final class TokenStoreTest extends TestCase
     public function testWritesAreRefusedWhenTheLockCannotBeTaken(): void
     {
         if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
-            self::markTestSkipped('root writes a 0500 directory; the refusal cannot be staged');
+            // [S-shell-027] Root walks straight through a 0500 directory, so
+            // the refusal cannot be staged there — but the old body skipped the
+            // WHOLE test on a root-capable box, which is precisely where CI
+            // runs, so the write-protocol leg went unexercised exactly where
+            // it matters. Root cannot dodge a mode the class itself mints:
+            // chmod()/umask() are real for root, so convict the class on the
+            // modes of the paths it created instead of excusing the venue.
+            (new TokenStore($this->path))->setForServer('s1', new TokenBundle('a', 'r'));
+
+            clearstatcache();
+            self::assertFileExists($this->path);
+            self::assertSame(
+                0o600,
+                fileperms($this->path) & 0o777,
+                'a token document written by root must still be owner-only — the class sets the mode, not the uid',
+            );
+            self::assertSame(
+                0o700,
+                fileperms($this->dir) & 0o777,
+                'the store directory the class creates must be owner-only too',
+            );
+            self::assertSame(
+                0o600,
+                fileperms($this->dir . '/.token.json.lock') & 0o777,
+                'the sidecar lock must not advertise more reach than the document it guards [#022]',
+            );
+            self::assertSame([], glob($this->dir . '/*.tmp') ?: [], 'a completed publish leaves no temp debris');
+
+            return;
         }
         @mkdir($this->dir, 0o700, true);
         chmod($this->dir, 0o500);
