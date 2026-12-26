@@ -181,11 +181,23 @@ final class CommandPalette
         return $this->actions[$item->number() - 1] ?? null;
     }
 
-    /** Composite the palette box centered over a sugar-overlay dimmed background. */
+    /**
+     * Composite the palette box centered over a sugar-overlay dimmed background.
+     *
+     * [phlix-console-once-017] the composed box is mapped through the fallback
+     * table before it is grafted: QuickPick draws its own header separator with
+     * the light horizontal (U+2500) and its own elision with the ellipsis, and
+     * those vendor literals are palette chrome the LANG/C acceptance sweep
+     * counts. Every substitute is one cell wide, so the box keeps the exact
+     * display width {@see self::dims()} budgeted — the map runs AFTER the
+     * vendor's width math, which is what makes it safe to apply to a composed
+     * frame (Chrome::frame() runs it BEFORE the fit only because an ASCII
+     * substitute can be WIDER than the glyph, as '↵' → 'Enter' is).
+     */
     public function render(string $background, bool $opaqueFrame = false): string
     {
         $blank = implode("\n", array_fill(0, $this->winHeight, str_repeat(' ', $this->winWidth)));
-        $box = $this->quickPick->View($blank);
+        $box = Theme::glyphText($this->quickPick->View($blank));
 
         if ($opaqueFrame) {
             // The background's first line is an opaque pixel-graphics blob — a line
@@ -221,11 +233,18 @@ final class CommandPalette
      */
     private static function buildQuickPick(array $actions, int $winWidth, int $winHeight): QuickPick
     {
+        // [phlix-console-once-017] the palette's own chrome glyphs — the '›'
+        // prompt and the '▶' selection cursor — route through the fallback
+        // table at construction, so an ASCII terminal sees '> ' for both.
+        // Every substitute is one cell wide, keeping the vendor's width math
+        // and the dims() fit law intact on either arm.
         return QuickPick::new(self::items($actions))
             ->withRanker(new SmithWatermanMatcher())
-            ->withPrompt('› ')
+            ->withPrompt(Theme::glyphText('› '))
             ->withMatchStyle("\e[1m") // bold the fuzzy-matched runes (ANSI-safe now)
-            ->withItemFormatter(static fn (string $value, bool $selected): string => ($selected ? '▶ ' : '  ') . $value)
+            ->withItemFormatter(
+                static fn (string $value, bool $selected): string => Theme::glyphText($selected ? '▶ ' : '  ') . $value
+            )
             ->withWindowWidth($winWidth)
             ->withWindowHeight($winHeight)
             ->withOffset(0, 0)

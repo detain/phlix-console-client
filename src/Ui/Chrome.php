@@ -139,9 +139,16 @@ final class Chrome
         // $title/$trail are app literals or server text already sanitized at
         // DTO parse (Coerce::str law) — Chrome renders the app's OWN intentional
         // escapes and is deliberately not a re-escaping boundary.
-        $headerText = $theme->brandStyle()->render(self::BRAND)
+        // [phlix-console-once-017] the whole header — brand, separator and
+        // the breadcrumb/title label (whose ' › ' joins and vendor '…' elision
+        // ride through headerLabel) — falls back through the table, so an
+        // ASCII terminal reads `Home > Movies > The Matrix`. Identity on a
+        // Unicode locale, so the golden headers are byte-untouched.
+        $headerText = Theme::glyphText(
+            $theme->brandStyle()->render(self::BRAND)
             . self::BRAND_SEP
-            . self::headerLabel($title, $trail, $cols);
+            . self::headerLabel($title, $trail, $cols)
+        );
         $header = $b->leaf($headerText)->withBorder(false)->withMinHeight(1);
         $content = $b->leaf($body)->withBorder(true)->withGrow();
         $status = $b->leaf(

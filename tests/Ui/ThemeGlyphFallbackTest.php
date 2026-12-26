@@ -10,6 +10,12 @@
  * gap). Screens keep their Unicode HINT constants byte-ident for the docs
  * census; only the composed hint falls back.
  *
+ * [phlix-console-once-017] extends the consumption pins from the hint sweep
+ * to the widget/box vocabulary the table keyed but never routed: the rating
+ * badge's star trio, the breadcrumb/palette prompt '›', and the box-drawing
+ * borders and scrubber bar — each surface proves its ASCII form under
+ * suppression and byte-identity when Unicode is available.
+ *
  * Like ThemeColorSuppressionTest, this file owns its environment: every
  * glyph-relevant variable is cleared in setUp and restored verbatim in
  * tearDown, Theme::resetGlyphs() drops the cached verdict whenever the map
@@ -24,11 +30,20 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\Ui;
 
+use Phlix\Console\Api\Dto\Chapter;
+use Phlix\Console\Msg\GoHomeMsg;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\CommandPalette;
 use Phlix\Console\Ui\Help;
+use Phlix\Console\Ui\MetricsOverlay;
+use Phlix\Console\Ui\PaletteAction;
+use Phlix\Console\Ui\RatingBadge;
+use Phlix\Console\Ui\Scrubber;
+use Phlix\Console\Ui\SyncPlayOverlay;
 use Phlix\Console\Ui\Theme;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use SugarCraft\Core\Util\Ansi;
 use SugarCraft\Core\Util\Width;
 
 final class ThemeGlyphFallbackTest extends TestCase
@@ -102,13 +117,23 @@ final class ThemeGlyphFallbackTest extends TestCase
             self::assertArrayHasKey($glyph, Theme::GLYPH_FALLBACKS, "fallback for {$glyph}");
         }
 
+        // [phlix-console-once-017] the widget/box vocabulary the hint sweep
+        // left unrouted: the rating badge's stars, the breadcrumb / palette
+        // prompt angle quote, the light box-drawing sextet and the scrubber's
+        // solid fill block.
+        foreach (['★', '☆', '½', '›', '┌', '┐', '└', '┘', '─', '│', '█', '▏'] as $glyph) {
+            self::assertArrayHasKey($glyph, Theme::GLYPH_FALLBACKS, "fallback for {$glyph}");
+        }
+
         // Absolute census of the table (measure-from-red law: rotate ONLY
         // from a measured change to this vocabulary, never silently).
         // 13 since phlix-console-screens-069 keyed both Enter marks: the
         // swept hint-bar glyph U+21B5 and the legacy U+23CE the catalogs
         // and widgets still carry. 14 since S-shell-036 keyed the size
-        // notice's U+00D7.
-        self::assertCount(14, Theme::GLYPH_FALLBACKS);
+        // notice's U+00D7. 26 since console-once-017 keyed the widget/box
+        // set: the star trio (★/☆/½), the angle quote ›, the box-drawing
+        // sextet (┌┐└┘─│), the fill block █ and the palette caret ▏.
+        self::assertCount(26, Theme::GLYPH_FALLBACKS);
     }
 
     public function testEverySubstituteIsPurePrintableAscii(): void
@@ -398,5 +423,207 @@ final class ThemeGlyphFallbackTest extends TestCase
         // it substitutes).
         self::assertSame('↵', Help::ENTER);
         self::assertSame('Enter', Theme::GLYPH_FALLBACKS[Help::ENTER]);
+    }
+
+    // ---- the widget/box consumption [phlix-console-once-017] -------------
+
+    /**
+     * The uniform-degradation law the step documents: every substitute the
+     * widget/box arm added is exactly one display cell wide, so routing a
+     * border, a star or a bar cell through the table can never re-flow the
+     * surface that drew it (unlike the hint arm's '↵' → 'Enter', which the
+     * map-before-fit law in frame() absorbs instead).
+     */
+    public function testTheWidgetSubstitutesAreOneCellWide(): void
+    {
+        foreach (['★', '☆', '½', '›', '┌', '┐', '└', '┘', '─', '│', '█', '▏'] as $glyph) {
+            $ascii = Theme::GLYPH_FALLBACKS[$glyph];
+            self::assertSame(
+                1,
+                Width::string($ascii),
+                "the ASCII form of {$glyph} keeps the drawing geometry"
+            );
+        }
+    }
+
+    public function testTheRatingBadgeFallsBackToAsciiStars(): void
+    {
+        $this->setEnv('PHX_GLYPHS', 'ascii');
+
+        $rendered = Ansi::strip((new RatingBadge(7.5))->render(Theme::nocturne()));
+
+        self::assertSame('***h-  7.5/10', $rendered, 'filled stars, half, and empty degrade cell-for-cell');
+        self::assertSame(0, preg_match('/[\x80-\xFF]/', $rendered));
+
+        $this->setEnv('PHX_GLYPHS', 'unicode');
+
+        self::assertSame(
+            '★★★½☆  7.5/10',
+            Ansi::strip((new RatingBadge(7.5))->render(Theme::nocturne())),
+            'the Unicode arm is byte-ident to the pre-step badge'
+        );
+    }
+
+    public function testTheBreadcrumbHeaderFallsBackThroughTheTable(): void
+    {
+        $this->setEnv('PHX_GLYPHS', 'ascii');
+
+        $frame = Chrome::frame('Movies', 'body', 'hint', 80, 20, ['Home', 'Movies', 'The Matrix']);
+
+        self::assertStringContainsString('Home > Movies > The Matrix', $frame, 'the crumbs join with an ASCII angle');
+        self::assertStringNotContainsString('›', $frame, 'no raw U+203A reaches an ASCII terminal');
+
+        $this->setEnv('PHX_GLYPHS', 'unicode');
+
+        $frame = Chrome::frame('Movies', 'body', 'hint', 80, 20, ['Home', 'Movies', 'The Matrix']);
+
+        self::assertStringContainsString('Home › Movies › The Matrix', $frame, 'the Unicode header is byte-ident');
+    }
+
+    public function testTheCollapsedBreadcrumbElisionFallsBackToo(): void
+    {
+        // A trail too wide for the header reaches the vendor's own '…'
+        // marker — same table, same choke point, so the joined header line
+        // carries no non-ASCII byte on the ASCII arm.
+        $this->setEnv('PHX_GLYPHS', 'ascii');
+
+        $frame = Chrome::frame(
+            'Movies',
+            'body',
+            'hint',
+            40,
+            20,
+            ['Home', 'Movies', 'The Matrix', 'Season 1', 'Episode 4'],
+        );
+
+        self::assertStringNotContainsString('…', $frame);
+        self::assertStringNotContainsString('›', $frame);
+    }
+
+    public function testThePalettePromptCursorAndSeparatorFallBack(): void
+    {
+        $this->setEnv('PHX_GLYPHS', 'ascii');
+
+        $palette = CommandPalette::open(
+            [new PaletteAction('Movies', new GoHomeMsg()), new PaletteAction('Music', new GoHomeMsg())],
+            80,
+            24,
+        );
+        $background = implode("\n", array_fill(0, 24, str_repeat('.', 80)));
+
+        $out = $palette->render($background);
+
+        self::assertStringContainsString('Movies', $out, 'the box content survives the map');
+        self::assertStringNotContainsString('›', $out, 'the prompt is ASCII here');
+        self::assertStringNotContainsString('▶', $out, 'the selection cursor is ASCII here');
+        self::assertStringNotContainsString('─', $out, "the vendor's header rule is table vocabulary too");
+        self::assertSame(0, preg_match('/[\x80-\xFF]/', $out), 'a full ASCII palette frame emits zero non-ASCII');
+
+        $this->setEnv('PHX_GLYPHS', 'unicode');
+
+        // A fresh palette: the prompt/cursor route at construction (the
+        // verdict is process-cached, so in production it cannot flip
+        // mid-palette — only this test seam moves it).
+        $out = $this->paletteOf(['Movies', 'Music'])->render($background);
+
+        self::assertStringContainsString('› ', $out, 'the Unicode prompt is byte-ident');
+        self::assertStringContainsString('▶ ', $out, 'the Unicode cursor is byte-ident');
+    }
+
+    /** @param list<string> $labels */
+    private function paletteOf(array $labels, int $cols = 80, int $rows = 24): CommandPalette
+    {
+        $actions = array_map(static fn (string $l): PaletteAction => new PaletteAction($l, new GoHomeMsg()), $labels);
+
+        return CommandPalette::open($actions, $cols, $rows);
+    }
+
+    public function testThePaletteBoxWidthIsUntouchedByTheMap(): void
+    {
+        // The dims() fit law (console-shell-019) budgets the box in cells;
+        // the map runs after the vendor composed it, and one-cell-for-one-cell
+        // substitutes keep every row inside the window on both arms.
+        $this->setEnv('PHX_GLYPHS', 'ascii');
+
+        $palette = CommandPalette::open([new PaletteAction('Movies', new GoHomeMsg())], 30, 10);
+        $out = $palette->render(implode("\n", array_fill(0, 10, str_repeat('.', 30))));
+
+        foreach (explode("\n", $out) as $line) {
+            self::assertLessThanOrEqual(30, Width::string($line), 'the ASCII box never overruns the frame');
+        }
+    }
+
+    public function testTheMetricsBoxDrawsInAsciiUnderSuppression(): void
+    {
+        $this->setEnv('PHX_GLYPHS', 'ascii');
+
+        $out = MetricsOverlay::render(
+            implode("\n", array_fill(0, 6, str_repeat('.', 40))),
+            ['Mem 3.2MB', 'Route Browse'],
+            40,
+            6,
+        );
+
+        self::assertStringContainsString('+--------------+', $out, 'corners degrade to plus, rule to dashes');
+        self::assertStringNotContainsString('│', $out);
+        self::assertSame(0, preg_match('/[\x80-\xFF]/', $out), 'an ASCII metrics box emits zero non-ASCII');
+
+        $this->setEnv('PHX_GLYPHS', 'unicode');
+
+        $out = MetricsOverlay::render(
+            implode("\n", array_fill(0, 6, str_repeat('.', 40))),
+            ['Mem 3.2MB', 'Route Browse'],
+            40,
+            6,
+        );
+
+        self::assertStringContainsString('┌──────────────┐', $out, 'the Unicode box is byte-ident');
+    }
+
+    public function testTheSyncPlayBoxDrawsInAsciiUnderSuppression(): void
+    {
+        $this->setEnv('PHX_GLYPHS', 'ascii');
+
+        $out = SyncPlayOverlay::render(
+            implode("\n", array_fill(0, 6, str_repeat('.', 40))),
+            'Night',
+            2,
+            'Synced',
+            40,
+            6,
+        );
+
+        self::assertStringContainsString('+--------------+', $out, 'the top rule + corners degrade cell-for-cell');
+        self::assertStringNotContainsString('│', $out);
+        self::assertStringNotContainsString('┌', $out);
+
+        $this->setEnv('PHX_GLYPHS', 'unicode');
+
+        $out = SyncPlayOverlay::render(
+            implode("\n", array_fill(0, 6, str_repeat('.', 40))),
+            'Night',
+            2,
+            'Synced',
+            40,
+            6,
+        );
+
+        self::assertStringContainsString('┌──────────────┐', $out, 'the Unicode box is byte-ident');
+    }
+
+    public function testTheScrubberBarDrawsInAsciiUnderSuppression(): void
+    {
+        $this->setEnv('PHX_GLYPHS', 'ascii');
+
+        $out = Ansi::strip(Scrubber::of(50.0, 100.0, 20, [new Chapter(50.0, 100.0, 'Two')])->render());
+
+        self::assertSame('0:50 [####|---] 1:40', $out, 'fill, tick and shade degrade cell-for-cell');
+        self::assertSame(0, preg_match('/[\x80-\xFF]/', $out));
+
+        $this->setEnv('PHX_GLYPHS', 'unicode');
+
+        $out = Ansi::strip(Scrubber::of(50.0, 100.0, 20, [new Chapter(50.0, 100.0, 'Two')])->render());
+
+        self::assertSame('0:50 [████│░░░] 1:40', $out, 'the Unicode bar is byte-ident');
     }
 }

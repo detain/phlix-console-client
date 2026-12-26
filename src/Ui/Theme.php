@@ -324,6 +324,21 @@ final readonly class Theme
      * keys longest-match-first per position, so single-codepoint entries
      * compose safely in any adjacency.
      *
+     * [phlix-console-once-017] extends the same table from the hint sweep to
+     * the widget/box vocabulary it left unrouted: the rating badge's star
+     * trio (U+2605 filled, U+2606 empty, U+00BD half), the single
+     * right-pointing angle quotation mark (U+203A) the header breadcrumb and
+     * the palette prompt spell, and the light box-drawing sextet
+     * (U+250C/2510/2514/2518 corners, U+2500 rule, U+2502 post) the metrics
+     * and SyncPlay overlays frame their boxes with and the scrubber ticks
+     * chapter boundaries with — the scrubber's solid fill (U+2588) rides the
+     * same bar string as its already-keyed U+2591 shade, and the palette's
+     * end-of-filter caret (U+258F) rides the composed QuickPick frame. Every
+     * one of these substitutes is exactly one cell wide, so the routed
+     * surfaces keep their width budgets on the ASCII arm too — the
+     * degradation is uniform, never a re-flow (the S-screens-20
+     * map-before-fit law in the widget form).
+     *
      * @var array<string, string>
      */
     public const GLYPH_FALLBACKS = [
@@ -341,6 +356,18 @@ final readonly class Theme
         "\u{2026}" => '...', // ellipsis (also Chrome's hint-elision gap)
         "\u{2013}" => '-', // en dash separator
         "\u{00D7}" => 'x', // multiplication sign (collapsed size notice) [console-shell-035]
+        "\u{2605}" => '*', // rating badge filled star [console-once-017]
+        "\u{2606}" => '-', // rating badge empty star [console-once-017]
+        "\u{00BD}" => 'h', // rating badge half star [console-once-017]
+        "\u{203A}" => '>', // angle quote (breadcrumb join, palette prompt) [console-once-017]
+        "\u{250C}" => '+', // box-drawing light down-and-right [console-once-017]
+        "\u{2510}" => '+', // box-drawing light down-and-left [console-once-017]
+        "\u{2514}" => '+', // box-drawing light up-and-right [console-once-017]
+        "\u{2518}" => '+', // box-drawing light up-and-left [console-once-017]
+        "\u{2500}" => '-', // box-drawing light horizontal [console-once-017]
+        "\u{2502}" => '|', // box-drawing light vertical (also the scrubber chapter tick) [console-once-017]
+        "\u{2588}" => '#', // full block (scrubber / bar filled cell) [console-once-017]
+        "\u{258F}" => '|', // left one-eighth block (palette end-of-filter caret) [console-once-017]
     ];
 
     /**

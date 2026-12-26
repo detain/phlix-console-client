@@ -50,6 +50,14 @@ final readonly class RatingBadge
     /**
      * Build the star string with proportional fill; the filled-star colour is
      * the theme's star token (M-CONSOLE-48), empties stay attribute-only dim.
+     *
+     * [phlix-console-once-017] the composed string falls back through
+     * {@see Theme::glyphText()}: the ★/☆/½ trio is table vocabulary like the
+     * hint glyphs, so a LANG/C terminal reads `*h---` where a Unicode one
+     * reads `★½☆☆☆`. The substitution runs on the RENDERED string (after the
+     * Style SGR wraps) — strtr touches only the mapped UTF-8 bytes and never
+     * an escape sequence, and every star substitute is one cell wide, so the
+     * badge keeps its shape on either arm.
      */
     private function buildStarString(float $score, Theme $theme): string
     {
@@ -69,6 +77,6 @@ final readonly class RatingBadge
 
         $result .= $dim->render(str_repeat(self::EMPTY_STAR, $emptyStars));
 
-        return $result;
+        return Theme::glyphText($result);
     }
 }

@@ -93,15 +93,21 @@ final class MetricsOverlay
         $accent = ($theme ?? Theme::nocturne())->brandStyle();
 
         // The box rows: top border, one row per metric line, bottom border.
+        // [phlix-console-once-017] every border glyph — corners, rules, posts
+        // — falls back through the table before the accent tint wraps it, so
+        // an ASCII terminal draws the box in +,-,|. Each substitute is one
+        // cell wide, so $inner/$boxWidth stay honest on both arms; the row
+        // count and the splice geometry never shift.
         $box = [];
-        $box[] = $accent->render(self::TOP_LEFT . str_repeat(self::HORIZONTAL, $inner + 2 * self::INNER_PAD) . self::TOP_RIGHT);
+        $rule = str_repeat(self::HORIZONTAL, $inner + 2 * self::INNER_PAD);
+        $box[] = $accent->render(Theme::glyphText(self::TOP_LEFT . $rule . self::TOP_RIGHT));
         foreach ($lines as $line) {
             $cell = Width::padRight(Width::truncateAnsi($line, $inner), $inner);
-            $left = $accent->render(self::VERTICAL) . str_repeat(' ', self::INNER_PAD);
-            $right = str_repeat(' ', self::INNER_PAD) . $accent->render(self::VERTICAL);
+            $left = $accent->render(Theme::glyphText(self::VERTICAL)) . str_repeat(' ', self::INNER_PAD);
+            $right = str_repeat(' ', self::INNER_PAD) . $accent->render(Theme::glyphText(self::VERTICAL));
             $box[] = $left . $cell . $right;
         }
-        $box[] = $accent->render(self::BOTTOM_LEFT . str_repeat(self::HORIZONTAL, $inner + 2 * self::INNER_PAD) . self::BOTTOM_RIGHT);
+        $box[] = $accent->render(Theme::glyphText(self::BOTTOM_LEFT . $rule . self::BOTTOM_RIGHT));
 
         // The exact display width every box row occupies (border + pad + inner).
         $boxWidth = $inner + 2 + 2 * self::INNER_PAD;

@@ -75,7 +75,15 @@ final class Scrubber
         return sprintf('%s [%s] %s', $pos, $this->renderBar($barWidth), $dur);
     }
 
-    /** The bar alone, filling exactly $cells (>= 1), with chapter ticks overlaid. */
+    /**
+     * The bar alone, filling exactly $cells (>= 1), with chapter ticks overlaid.
+     *
+     * [phlix-console-once-017] the bar's own fill glyphs (U+2588 block,
+     * U+2591 shade) and the U+2502 chapter tick fall back through the table
+     * before the bold wrap: an ASCII terminal reads `[########|--------]`.
+     * Every substitute is one cell wide, so the console-shell-028 width law
+     * (the line never exceeds the caller's width) holds on both arms.
+     */
     private function renderBar(int $cells): string
     {
         $fraction = $this->duration > 0.0 ? max(0.0, min(1.0, $this->position / $this->duration)) : 0.0;
@@ -92,7 +100,7 @@ final class Scrubber
             }
         }
 
-        return Style::new()->bold()->render(implode('', $bar));
+        return Style::new()->bold()->render(Theme::glyphText(implode('', $bar)));
     }
 
     /** The bar cell a chapter boundary maps to, or null if at/outside the ends. */

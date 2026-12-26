@@ -108,15 +108,20 @@ final class SyncPlayOverlay
         $inner = max(1, min($inner, $maxContent));
 
         // The box rows: top border, one row per content line, bottom border.
+        // [phlix-console-once-017] the border glyphs route through the
+        // fallback table (see MetricsOverlay for the law): '+','-','|' on an
+        // ASCII terminal, byte-identical Unicode box on a UTF-8 one, and
+        // every substitute is one cell wide so the splice geometry holds.
         $box = [];
-        $box[] = $accent->render(self::TOP_LEFT . str_repeat(self::HORIZONTAL, $inner + 2 * self::INNER_PAD) . self::TOP_RIGHT);
+        $rule = str_repeat(self::HORIZONTAL, $inner + 2 * self::INNER_PAD);
+        $box[] = $accent->render(Theme::glyphText(self::TOP_LEFT . $rule . self::TOP_RIGHT));
         foreach ($lines as $line) {
             $cell = self::fitCells($line, $inner);
-            $left = $accent->render(self::VERTICAL) . str_repeat(' ', self::INNER_PAD);
-            $right = str_repeat(' ', self::INNER_PAD) . $accent->render(self::VERTICAL);
+            $left = $accent->render(Theme::glyphText(self::VERTICAL)) . str_repeat(' ', self::INNER_PAD);
+            $right = str_repeat(' ', self::INNER_PAD) . $accent->render(Theme::glyphText(self::VERTICAL));
             $box[] = $left . $cell . $right;
         }
-        $box[] = $accent->render(self::BOTTOM_LEFT . str_repeat(self::HORIZONTAL, $inner + 2 * self::INNER_PAD) . self::BOTTOM_RIGHT);
+        $box[] = $accent->render(Theme::glyphText(self::BOTTOM_LEFT . $rule . self::BOTTOM_RIGHT));
 
         // Box width including borders and padding.
         $boxWidth = $inner + 2 + 2 * self::INNER_PAD;
