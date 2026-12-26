@@ -20,7 +20,6 @@ use Phlix\Console\Msg\PlaylistAddChoicesLoadedMsg;
 use Phlix\Console\Msg\PlaylistDetailFailedMsg;
 use Phlix\Console\Msg\PlaylistDetailLoadedMsg;
 use Phlix\Console\Msg\PlaylistItemAddedMsg;
-use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\Skeleton;
@@ -91,9 +90,7 @@ final class PlaylistDetailScreen implements Model, Teardownable, Breadcrumbed, T
             static function (array $items): PlaylistDetailLoadedMsg {
                 return new PlaylistDetailLoadedMsg($items);
             },
-            static function (\Throwable $e): PlaylistDetailFailedMsg|SessionExpiredMsg {
-                return self::isSessionExpired($e) ? self::sessionExpired() : new PlaylistDetailFailedMsg(Lang::t('playlist_detail.load_failed'));
-            },
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new PlaylistDetailFailedMsg(Lang::t('playlist_detail.load_failed'))),
         );
     }
 
@@ -336,9 +333,9 @@ final class PlaylistDetailScreen implements Model, Teardownable, Breadcrumbed, T
                     function () use ($reload): \React\Promise\PromiseInterface {
                         return $reload();
                     },
-                    static function (\Throwable $e): PlaylistDetailFailedMsg|SessionExpiredMsg {
-                        return self::isSessionExpired($e) ? self::sessionExpired() : new PlaylistDetailFailedMsg(ExceptionSentences::composed(Lang::t('playlist_detail.remove_failed'), $e, 'playlist'));
-                    },
+                    static fn (\Throwable $e): Msg => self::expiredOr($e, new PlaylistDetailFailedMsg(
+                        ExceptionSentences::composed(Lang::t('playlist_detail.remove_failed'), $e, 'playlist'),
+                    )),
                 );
             }),
         ];

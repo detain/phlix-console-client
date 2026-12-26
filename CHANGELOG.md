@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Changed — the Collections, Playlists, playlist-detail, Favorites and history screens now ask the session-expired question through the choke point like every other screen (phlix-console-client__screens::S-screens-023 [console-screens-025]) — 2026-12-26
+
+Nothing changes on screen: a 401 on these five screens still lands you back at the login prompt, and any other failure still shows its own toast. What changed is how the code decides — the fifteen hand-written "is this an expired session?" branches on these screens were folded into the one shared helper, so a future fix to session handling reaches them automatically.
+
+- **Why:** [console-screens-025] S-screens-021 made `TranslatesAuthErrors::expiredOr()` the screen layer's only spelling of the auth-reject arm, and 46 screens call it — but Collections, Playlists, PlaylistDetail, Favorites and WatchHistory still hand-wrote `self::isSessionExpired($e) ? self::sessionExpired() : new …FailedMsg(…)` in their reject closures. The shape was behaviorally identical, yet it re-exposed both halves the choke point exists to hide — the predicate and the escalation — so an arm edited there could forget one, and the census guards could only count call sites, not prove the bespoke form was gone.
+- **What:** all 15 inline ternaries (4 Playlists, 4 Collections, 2 PlaylistDetail, 3 WatchHistory, 2 Favorites) became `static fn (\Throwable $e): Msg => self::expiredOr($e, <same fallback>)`, matching the arms the sweep already converted verbatim, including the wrapped multi-argument form `BrowseScreen` uses for the long `ExceptionSentences::composed(...)` and two-argument `PlaylistCreateFailedMsg` fallbacks. The five files' now-unused `SessionExpiredMsg` imports went with them; the fallback messages, stages and sentences are byte-identical, so every existing per-screen 401 pin passes untouched.
+- **Also:** `tests/AppSessionTranslationTest.php` — a new census guard `testNoScreenHandRollsTheExpiredTernary()` counts the `self::isSessionExpired($e) ?` shape across all of `src/` and demands zero outside the choke point's own body, so the acceptance ("grep -c … == 0") is pinned rather than grepped once. `CHANGELOG.md` sits outside the seat's declared Files list, following this repo's landing practice.
+
 ### Changed — opening a large photo album no longer builds every card before the first frame (phlix-console-client__screens::S-screens-019 [console-screens-021]) — 2026-12-26
 
 Entering an album now paints at the same speed whether it holds 30 photos or 3,000. The thumbnails of the cells you can see arrive as before; the rest of the album's cards are constructed as you scroll into them instead of all up front.

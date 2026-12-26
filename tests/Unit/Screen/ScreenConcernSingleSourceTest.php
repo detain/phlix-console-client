@@ -313,6 +313,21 @@ use RuntimeException;
  * disappearance by deliberate divergence, not a partial peel: the flag's
  * removal is exactly what the step commands). Re-pinned from this tree's
  * measured walker red, never hand-edited.
+ *
+ * S-screens-023 expiredOr migration of the five list screens (measured
+ * rotation, this lane): the 15 hand-written `self::isSessionExpired($e) ? …`
+ * reject arms in Collections/Playlists/PlaylistDetail/Favorites/WatchHistory
+ * became self::expiredOr() calls, matching the S-screens-29 choke-point
+ * shape. The screens' load arms reference per-screen failure classes, so
+ * their host methods were never byte-identical twins and rotate silently;
+ * the one named-method pair the 29 note pinned is the Playlists/Collections
+ * create-flow quartet — both members' inline arms were edited identically,
+ * so each pair turned over as one family at its x2 pin: armCreate
+ * f128d393d79a -> 5e1e51740b61 and executeCreate d7a7572c7106 ->
+ * 92d4b812f77d, same two members each, byte-identity preserved. Re-pinned
+ * from this tree's measured walker red, never hand-edited; the named
+ * follow-up debt (the quartet begging a concern trait) is untouched and
+ * still owned by the next consolidation lane.
  */
 final class ScreenConcernSingleSourceTest extends TestCase
 {
@@ -353,7 +368,13 @@ final class ScreenConcernSingleSourceTest extends TestCase
         '__construct:b26a51baffce' => 2,
         'afterGridChange:21343209dc0a' => 2,
         'albumsByIndex:4243b72bcb43' => 2,
-        'armCreate:f128d393d79a' => 2,
+        // [S-screens-023]: f128d393d79a → 5e1e51740b61 — the expiredOr
+        // migration rewrote both members' inline create-arms identically, so
+        // the pair rotated as one family at its x2 pin (byte-identity kept;
+        // the S-screens-29 note above describes the same rotation one era
+        // back). Measured walker red, re-pinned; the quartet's concern-trait
+        // debt stays with the next consolidation lane.
+        'armCreate:5e1e51740b61' => 2,
         'cancelPending:d8b7acf66da9' => 2,
         'closeEdit:3d3de328ffc8' => 2,
         'closeForm:d34a890eb71f' => 3,
@@ -380,7 +401,9 @@ final class ScreenConcernSingleSourceTest extends TestCase
         'entries:3e32494a5a8d' => 2,
         // [S-console-once-18]: 15 → 16 — DeviceSessionsScreen's error() accessor joins.
         'error:3beed84b7ad0' => 16,
-        'executeCreate:d7a7572c7106' => 2,
+        // [S-screens-023]: d7a7572c7106 → 92d4b812f77d — same rotation as the
+        // armCreate pair above, measured walker red, re-pinned.
+        'executeCreate:92d4b812f77d' => 2,
         'fetchAhead:fee10b3c9dfb' => 4,
         'formError:dec963054647' => 2,
         'grid:fb0b34ba4cae' => 5,

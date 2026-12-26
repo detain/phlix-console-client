@@ -19,7 +19,6 @@ use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\OpenDetailMsg;
 use Phlix\Console\Msg\PlaylistCreateFailedMsg;
 use Phlix\Console\Msg\PlaylistCreatedMsg;
-use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\Help;
@@ -106,9 +105,7 @@ final class CollectionsScreen implements Model, Teardownable, Breadcrumbed, Them
 
                 return new CollectionsLoadedMsg($items);
             },
-            static function (\Throwable $e): CollectionsFailedMsg|SessionExpiredMsg {
-                return self::isSessionExpired($e) ? self::sessionExpired() : new CollectionsFailedMsg(Lang::t('collections.load_failed'));
-            },
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new CollectionsFailedMsg(Lang::t('collections.load_failed'))),
         );
     }
 
@@ -319,13 +316,9 @@ final class CollectionsScreen implements Model, Teardownable, Breadcrumbed, Them
                     function () use ($reload): \React\Promise\PromiseInterface {
                         return $reload();
                     },
-                    static function (\Throwable $e): CollectionsFailedMsg|SessionExpiredMsg {
-                        return self::isSessionExpired($e)
-                            ? self::sessionExpired()
-                            : new CollectionsFailedMsg(
-                                ExceptionSentences::composed(Lang::t('collections.delete_failed'), $e, 'collections')
-                            );
-                    },
+                    static fn (\Throwable $e): Msg => self::expiredOr($e, new CollectionsFailedMsg(
+                        ExceptionSentences::composed(Lang::t('collections.delete_failed'), $e, 'collections'),
+                    )),
                 );
             }),
         ];
@@ -371,9 +364,10 @@ final class CollectionsScreen implements Model, Teardownable, Breadcrumbed, Them
 
                     return new CreateLibrariesLoadedMsg($rows);
                 },
-                static function (\Throwable $e): PlaylistCreateFailedMsg|SessionExpiredMsg {
-                    return self::isSessionExpired($e) ? self::sessionExpired() : new PlaylistCreateFailedMsg(Lang::t('playlist.create_libraries_failed'), PlaylistCreateFailedMsg::STAGE_LIBRARIES);
-                },
+                static fn (\Throwable $e): Msg => self::expiredOr($e, new PlaylistCreateFailedMsg(
+                    Lang::t('playlist.create_libraries_failed'),
+                    PlaylistCreateFailedMsg::STAGE_LIBRARIES,
+                )),
             )),
         ];
     }
@@ -466,9 +460,10 @@ final class CollectionsScreen implements Model, Teardownable, Breadcrumbed, Them
             Cmd::promise(function () use ($name, $libraryId): \React\Promise\PromiseInterface {
                 return $this->api->createPlaylist($name, $libraryId)->then(
                     fn (): PlaylistCreatedMsg => new PlaylistCreatedMsg($name),
-                    static function (\Throwable $e): PlaylistCreateFailedMsg|SessionExpiredMsg {
-                        return self::isSessionExpired($e) ? self::sessionExpired() : new PlaylistCreateFailedMsg(Lang::t('playlist.create_failed'), PlaylistCreateFailedMsg::STAGE_CREATE);
-                    },
+                    static fn (\Throwable $e): Msg => self::expiredOr($e, new PlaylistCreateFailedMsg(
+                        Lang::t('playlist.create_failed'),
+                        PlaylistCreateFailedMsg::STAGE_CREATE,
+                    )),
                 );
             }),
         ];

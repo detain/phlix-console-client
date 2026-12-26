@@ -21,7 +21,6 @@ use Phlix\Console\Msg\OpenDetailMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Msg\WatchHistoryLoadedMsg;
 use Phlix\Console\Msg\WatchHistoryFailedMsg;
-use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Ui\CellBar;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\Skeleton;
@@ -84,9 +83,7 @@ final class WatchHistoryScreen implements Model, Teardownable, Breadcrumbed, The
             static function (array $items): WatchHistoryLoadedMsg {
                 return new WatchHistoryLoadedMsg($items);
             },
-            static function (\Throwable $e): WatchHistoryFailedMsg|SessionExpiredMsg {
-                return self::isSessionExpired($e) ? self::sessionExpired() : new WatchHistoryFailedMsg(Lang::t('history.load_failed'));
-            },
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new WatchHistoryFailedMsg(Lang::t('history.load_failed'))),
         );
     }
 
@@ -211,9 +208,7 @@ final class WatchHistoryScreen implements Model, Teardownable, Breadcrumbed, The
 
         return [$this, Cmd::promise(fn (): \React\Promise\PromiseInterface => $this->api->removeFromHistory($id)->then(
             fn (bool $_): HistoryRemoveDoneMsg => new HistoryRemoveDoneMsg($id),
-            static function (\Throwable $e): HistoryRemoveFailedMsg|SessionExpiredMsg {
-                return self::isSessionExpired($e) ? self::sessionExpired() : new HistoryRemoveFailedMsg(Lang::t('history.remove_failed'));
-            },
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new HistoryRemoveFailedMsg(Lang::t('history.remove_failed'))),
         ))];
     }
 
@@ -263,9 +258,7 @@ final class WatchHistoryScreen implements Model, Teardownable, Breadcrumbed, The
 
         return [$next, Cmd::promise(fn (): \React\Promise\PromiseInterface => $this->api->clearHistory()->then(
             static fn (bool $_): HistoryClearDoneMsg => new HistoryClearDoneMsg(),
-            static function (\Throwable $e): HistoryClearFailedMsg|SessionExpiredMsg {
-                return self::isSessionExpired($e) ? self::sessionExpired() : new HistoryClearFailedMsg(Lang::t('history.clear_failed'));
-            },
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new HistoryClearFailedMsg(Lang::t('history.clear_failed'))),
         ))];
     }
 

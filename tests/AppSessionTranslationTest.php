@@ -89,6 +89,38 @@ final class AppSessionTranslationTest extends TestCase
     }
 
     /**
+     * [phlix-console-screens-023] The reject arms read `self::expiredOr($e,
+     * <fallback>)`, never a hand-written `self::isSessionExpired($e) ? … : …`
+     * ternary: the ternary re-exposes the predicate and the escalation the
+     * choke point exists to hide, so a screen could drift back to a bespoke
+     * arm that forgets one of them. The 15 inline ternaries in Collections,
+     * Playlists, PlaylistDetail, Favorites and WatchHistory are folded into
+     * expiredOr(); this census keeps the whole of src/ at zero so none can
+     * come back. The choke point's own body (TranslatesAuthErrors) is the
+     * single place the shape legitimately appears — it IS expiredOr()'s
+     * definition — so it is the one excluded holder.
+     */
+    public function testNoScreenHandRollsTheExpiredTernary(): void
+    {
+        $shape = 'self::isSessionExpired($e) ?';
+        $offenders = [];
+        foreach (self::phpSources(dirname(__DIR__) . '/src') as $path => $body) {
+            if (basename($path) === 'TranslatesAuthErrors.php') {
+                continue;
+            }
+            $n = substr_count($body, $shape);
+            if ($n > 0) {
+                $offenders[basename($path)] = $n;
+            }
+        }
+        self::assertSame(
+            [],
+            $offenders,
+            'reject arms must call self::expiredOr(), not hand-write the isSessionExpired ternary'
+        );
+    }
+
+    /**
      * The 44 per-screen private const copies are gone and stay gone: the
      * identifier appears nowhere in src/ anymore (the key now lives only as
      * the return value of TranslatesAuthErrors::expiredKey() — PHP 8.3

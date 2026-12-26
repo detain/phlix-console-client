@@ -19,7 +19,6 @@ use Phlix\Console\Msg\PlaylistCreateFailedMsg;
 use Phlix\Console\Msg\PlaylistCreatedMsg;
 use Phlix\Console\Msg\PlaylistsFailedMsg;
 use Phlix\Console\Msg\PlaylistsLoadedMsg;
-use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\Help;
@@ -105,9 +104,7 @@ final class PlaylistsScreen implements Model, Teardownable, Breadcrumbed, Themed
 
                 return new PlaylistsLoadedMsg($items);
             },
-            static function (\Throwable $e): PlaylistsFailedMsg|SessionExpiredMsg {
-                return self::isSessionExpired($e) ? self::sessionExpired() : new PlaylistsFailedMsg(Lang::t('playlists.load_failed'));
-            },
+            static fn (\Throwable $e): Msg => self::expiredOr($e, new PlaylistsFailedMsg(Lang::t('playlists.load_failed'))),
         );
     }
 
@@ -315,9 +312,9 @@ final class PlaylistsScreen implements Model, Teardownable, Breadcrumbed, Themed
                     function () use ($reload): \React\Promise\PromiseInterface {
                         return $reload();
                     },
-                    static function (\Throwable $e): PlaylistsFailedMsg|SessionExpiredMsg {
-                        return self::isSessionExpired($e) ? self::sessionExpired() : new PlaylistsFailedMsg(ExceptionSentences::composed(Lang::t('playlists.delete_failed'), $e, 'playlists'));
-                    },
+                    static fn (\Throwable $e): Msg => self::expiredOr($e, new PlaylistsFailedMsg(
+                        ExceptionSentences::composed(Lang::t('playlists.delete_failed'), $e, 'playlists'),
+                    )),
                 );
             }),
         ];
@@ -363,9 +360,10 @@ final class PlaylistsScreen implements Model, Teardownable, Breadcrumbed, Themed
 
                     return new CreateLibrariesLoadedMsg($rows);
                 },
-                static function (\Throwable $e): PlaylistCreateFailedMsg|SessionExpiredMsg {
-                    return self::isSessionExpired($e) ? self::sessionExpired() : new PlaylistCreateFailedMsg(Lang::t('playlist.create_libraries_failed'), PlaylistCreateFailedMsg::STAGE_LIBRARIES);
-                },
+                static fn (\Throwable $e): Msg => self::expiredOr($e, new PlaylistCreateFailedMsg(
+                    Lang::t('playlist.create_libraries_failed'),
+                    PlaylistCreateFailedMsg::STAGE_LIBRARIES,
+                )),
             )),
         ];
     }
@@ -458,9 +456,10 @@ final class PlaylistsScreen implements Model, Teardownable, Breadcrumbed, Themed
             Cmd::promise(function () use ($name, $libraryId): \React\Promise\PromiseInterface {
                 return $this->api->createPlaylist($name, $libraryId)->then(
                     fn (): PlaylistCreatedMsg => new PlaylistCreatedMsg($name),
-                    static function (\Throwable $e): PlaylistCreateFailedMsg|SessionExpiredMsg {
-                        return self::isSessionExpired($e) ? self::sessionExpired() : new PlaylistCreateFailedMsg(Lang::t('playlist.create_failed'), PlaylistCreateFailedMsg::STAGE_CREATE);
-                    },
+                    static fn (\Throwable $e): Msg => self::expiredOr($e, new PlaylistCreateFailedMsg(
+                        Lang::t('playlist.create_failed'),
+                        PlaylistCreateFailedMsg::STAGE_CREATE,
+                    )),
                 );
             }),
         ];
