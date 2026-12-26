@@ -22,6 +22,7 @@ use Phlix\Console\Msg\PlaylistDetailLoadedMsg;
 use Phlix\Console\Msg\PlaylistItemAddedMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\ListWindow;
 use Phlix\Console\Ui\Skeleton;
 use Phlix\Console\Api\ApiClient;
 use SugarCraft\Core\Cmd;
@@ -60,6 +61,12 @@ final class PlaylistDetailScreen implements Model, Teardownable, Breadcrumbed, T
     use TranslatesAuthErrors;
 
     private const ADD_LOAD_FAILED_KEY = 'playlist.add_load_failed';
+    /**
+     * [S-screens-024] Body rows the open add picker spends before its list:
+     * the "\n\n" lead costs 2, the title + blank line cost 2. The candidate
+     * run windows into what the panel has left (ListWindow idiom).
+     */
+    private const PICKER_LEAD_ROWS = 4;
 
     /** @var list<MediaItem> */
     private array $items = [];
@@ -401,16 +408,24 @@ final class PlaylistDetailScreen implements Model, Teardownable, Breadcrumbed, T
      */
     private function addPickerBody(): string
     {
-        $lines = [Lang::t('playlist.add_picker_title'), ''];
-
         $choices = (array) $this->addChoices;
+
+        $lines = [Lang::t('playlist.add_picker_title'), ''];
         if ($choices === []) {
             $lines[] = Lang::t('playlist.add_empty_notice');
         }
 
-        foreach ($choices as $index => $choice) {
+        // [S-screens-024] The picker composes every row INSIDE the "  " body
+        // indent, so the old cols-6 budget (the bare-list law) still wrote
+        // cols-2 cells into the cols-4 content leaf and the cursor row
+        // word-wrapped. Bill the indent too: the label gets cols-8. The run
+        // windows around the picker cursor (ListWindow idiom) so a library
+        // page longer than the panel never walks into clipped rows.
+        $viewport = max(1, Chrome::bodyHeight($this->rows) - self::PICKER_LEAD_ROWS);
+        $offset = ListWindow::offset(count($choices), $this->addChoice, $viewport);
+        foreach (array_slice($choices, $offset, $viewport, true) as $index => $choice) {
             $prefix = $index === $this->addChoice ? '▶ ' : '  ';
-            $lines[] = $prefix . Width::truncate($choice->name ?: Lang::t('playlist_detail.unnamed'), $this->cols - 6);
+            $lines[] = $prefix . Width::truncate($choice->name ?: Lang::t('playlist_detail.unnamed'), max(1, $this->cols - 8));
         }
 
         return "\n\n  " . implode("\n  ", $lines);

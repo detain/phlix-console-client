@@ -126,6 +126,12 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
     /** Below this many columns the hero poster is dropped and the metadata column takes the full panel width. */
     private const NARROW_COLS = 55;
     private const PAGE_LIMIT = 50;
+    /**
+     * [S-screens-024] Body rows the open pickers spend before their list:
+     * the "\n\n" lead costs 2, the title + blank line cost 2. The candidate
+     * run windows into what the panel has left (ListWindow idiom).
+     */
+    private const PICKER_LEAD_ROWS = 4;
     /** [review console-screens-027] Display-cell cap on the avatar chip's initials: two graphemes can score four conservative cells (CJK/emoji clusters bill 2 apiece), and the chip box must stay bounded. */
     private const INITIALS_MAX_CELLS = 4;
     private const PLAY_NOTICE_KEY = 'detail.play_notice';
@@ -1083,10 +1089,21 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
 
     private function subtitlePickerFrame(): string
     {
+        $candidates = (array) $this->subtitleCandidates;
+        $viewport = max(1, Chrome::bodyHeight($this->rows) - self::PICKER_LEAD_ROWS);
+        $offset = ListWindow::offset(count($candidates), $this->subtitleCandidate, $viewport);
+
         $lines = [Lang::t('detail.subtitle_picker_title'), ''];
-        foreach ($this->subtitleCandidates ?? [] as $index => $candidate) {
+        foreach (array_slice($candidates, $offset, $viewport, true) as $index => $candidate) {
             $prefix = $index === $this->subtitleCandidate ? '▶ ' : '  ';
-            $lines[] = $prefix . Width::truncate($this->subtitleCandidateLabel($candidate), $this->cols - 4);
+            // [S-screens-024] The composed row pays the "  " body indent and
+            // the 2-cell cursor OUTSIDE this cut, so the label budget is
+            // cols-8 against the cols-4 content interior [S-screens-006 law];
+            // the old cols-4 budget composed cols-2 cells into the leaf,
+            // which word-wrapped the cursor row. The run windows around the
+            // cursor (ListWindow idiom) so a candidate list longer than the
+            // panel never walks into clipped rows.
+            $lines[] = $prefix . Width::truncate($this->subtitleCandidateLabel($candidate), max(1, $this->cols - 8));
         }
 
         return Chrome::frame(
@@ -1301,11 +1318,18 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
 
     private function playlistPickerFrame(): string
     {
+        $choices = (array) $this->playlistChoices;
+        $viewport = max(1, Chrome::bodyHeight($this->rows) - self::PICKER_LEAD_ROWS);
+        $offset = ListWindow::offset(count($choices), $this->playlistChoice, $viewport);
+
         $lines = [Lang::t('detail.playlist_picker_title'), ''];
-        foreach ($this->playlistChoices ?? [] as $index => $playlist) {
+        foreach (array_slice($choices, $offset, $viewport, true) as $index => $playlist) {
             $prefix = $index === $this->playlistChoice ? '▶ ' : '  ';
             $label = $playlist['name'] !== '' ? $playlist['name'] : $playlist['id'];
-            $lines[] = $prefix . Width::truncate($label, $this->cols - 4);
+            // [S-screens-024] cols-8: the "  " indent and the '▶ ' cursor are
+            // composed outside this cut against the cols-4 interior; the run
+            // windows around the cursor like the subtitle picker.
+            $lines[] = $prefix . Width::truncate($label, max(1, $this->cols - 8));
         }
 
         return Chrome::frame(
