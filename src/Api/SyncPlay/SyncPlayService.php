@@ -1821,31 +1821,61 @@ final class SyncPlayService
         $playbackState = $group['playback_state'] ?? 'stopped';
         $this->playbackState = is_string($playbackState) ? Sanitize::untrustedForDisplay($playbackState) : 'stopped';
 
-        // Update members
+        // Update members.
+        //
+        // Early-exit probe (finding phlix-console-playback-027, step
+        // S-playback-021): the server re-broadcasts GROUP_STATE on every
+        // position report (see POSITION_REPORT_INTERVAL_SECONDS), so the
+        // honest steady state is the SAME id list arriving frame after
+        // frame. The rebuild below can only change membership, and
+        // membership is the id list — so when the incoming list equals
+        // the retained one entry-for-entry, every fromArray() would
+        // reproduce a DTO the roster already holds, the departure diff
+        // is provably empty, and the mirrored group object would be
+        // reallocated with identical fields. The probe reads the id leg
+        // exactly as {@see SyncPlayUser::fromArray()} computes it
+        // ({@see self::rosterEntryId()}) under the same
+        // MAX_ROSTER_MEMBERS cap, so equality here is equality of what
+        // the rebuild would produce: the roster objects and the group
+        // are kept, not refreshed. Name-only wire drift is the accepted
+        // cost — renames ride INFO in place (roster-authority law,
+        // step S-playback-014) and the next membership change adopts
+        // every leg the frame carries.
         $membersData = $group['members'] ?? [];
+        $rosterUnchanged = false;
         if (is_array($membersData)) {
             $previousIds = array_map(static fn (SyncPlayUser $u): string => $u->sessionId, $this->members);
-            $this->members = [];
-            foreach ($membersData as $m) {
-                // Roster cap (finding phlix-console-playback-018, step
-                // S-playback-014): the members list is hostile-wire bytes,
-                // and an oversized frame used to be adopted entry-for-entry.
-                // The only honest producer caps its own roster at
-                // GroupState::MAX_MEMBERS (phlix-server :50), so every entry
-                // past {@see self::MAX_ROSTER_MEMBERS} is contract breach and
-                // is dropped — the roster this client renders can never
-                // outrun the server's own ceiling.
-                if (count($this->members) >= self::MAX_ROSTER_MEMBERS) {
-                    break;
+            $incomingIds = array_values(array_map(
+                static fn (mixed $m): string => self::rosterEntryId($m),
+                array_slice($membersData, 0, self::MAX_ROSTER_MEMBERS),
+            ));
+            if ($incomingIds === $previousIds) {
+                $rosterUnchanged = true;
+            } else {
+                $this->members = [];
+                foreach ($membersData as $m) {
+                    // Roster cap (finding phlix-console-playback-018, step
+                    // S-playback-014): the members list is hostile-wire bytes,
+                    // and an oversized frame used to be adopted entry-for-entry.
+                    // The only honest producer caps its own roster at
+                    // GroupState::MAX_MEMBERS (phlix-server :50), so every entry
+                    // past {@see self::MAX_ROSTER_MEMBERS} is contract breach and
+                    // is dropped — the roster this client renders can never
+                    // outrun the server's own ceiling.
+                    if (count($this->members) >= self::MAX_ROSTER_MEMBERS) {
+                        break;
+                    }
+                    $this->members[] = SyncPlayUser::fromArray(is_array($m) ? $m : []);
                 }
-                $this->members[] = SyncPlayUser::fromArray(is_array($m) ? $m : []);
-            }
-            // Roster diff: any previously-known member absent from the new
-            // roster has left (the wire has no explicit member-left frame).
-            $currentIds = array_map(static fn (SyncPlayUser $u): string => $u->sessionId, $this->members);
-            foreach (array_diff($previousIds, $currentIds) as $leftId) {
-                unset($this->typingMembers[$leftId]);
-                ($this->onMemberLeft ?? fn () => null)($leftId);
+                // Roster diff: any previously-known member absent from the new
+                // roster has left (the wire has no explicit member-left frame).
+                // On the equal-list arm above this diff is provably empty — no
+                // id left the roster — which is half of why that arm exists.
+                $currentIds = array_map(static fn (SyncPlayUser $u): string => $u->sessionId, $this->members);
+                foreach (array_diff($previousIds, $currentIds) as $leftId) {
+                    unset($this->typingMembers[$leftId]);
+                    ($this->onMemberLeft ?? fn () => null)($leftId);
+                }
             }
         }
 
@@ -1855,7 +1885,10 @@ final class SyncPlayService
         // known leavers, but CHAT_TYPING accepts any string member_id, so a
         // replayed/hostile stream seeded entries no roster ever carried;
         // every group_state now re-intersects the live set against the
-        // rebuilt roster, whatever path grew the entries.
+        // current roster, whatever path grew the entries — INCLUDING the
+        // S-playback-021 early-exit arm: the wash prunes ids, and ghost
+        // entries can arrive between two identical rosters, so this leg
+        // never short-circuits.
         $rosterIdSet = array_flip(array_map(static fn (SyncPlayUser $u): string => $u->sessionId, $this->members));
         $this->typingMembers = array_intersect_key($this->typingMembers, $rosterIdSet);
 
@@ -1863,8 +1896,18 @@ final class SyncPlayService
         $hostId = $group['host_id'] ?? null;
         $this->isHost = ($hostId === $this->memberId);
 
-        // Update member count
-        if ($this->currentRoom !== null) {
+        // Update member count.
+        //
+        // The mirrored group object carries only fields this client owns
+        // (id/name/isPublic from the join or create leg) plus this count,
+        // and an honest producer's member_count is the roster length — so
+        // on the equal-id-list arm the reallocated object would be
+        // field-for-field the one already held, and the churn it costs
+        // every re-broadcast is pure garbage. Non-membership legs that
+        // drift on an unchanged roster (a hostile count, a wire rename)
+        // are the accepted cost of the early exit, documented at the
+        // probe; renames ride INFO in place.
+        if (!$rosterUnchanged && $this->currentRoom !== null) {
             $memberCount = is_int($group['member_count'] ?? null) ? $group['member_count'] : count($this->members);
             $this->currentRoom = new SyncPlayGroup(
                 $this->currentRoom->id,
@@ -1875,6 +1918,26 @@ final class SyncPlayService
         }
 
         ($this->onGroupState ?? fn () => null)();
+    }
+
+    /**
+     * The id {@see SyncPlayUser::fromArray()} would mint for one wire
+     * roster entry, computed without building the rest of the DTO.
+     *
+     * The S-playback-021 equality probe needs only this leg, and it must
+     * be byte-identical to what the rebuild stores — the same key
+     * precedence and the same display sanitization Coerce::str applies —
+     * or the probe could declare a changed roster unchanged (stale
+     * member) or churn on an equal one. A non-array entry parses like
+     * the rebuild's belt: fromArray([]).
+     *
+     * @param mixed $entry
+     */
+    private static function rosterEntryId(mixed $entry): string
+    {
+        $data = is_array($entry) ? $entry : [];
+
+        return Coerce::str($data['id'] ?? $data['session_id'] ?? '');
     }
 
     /**
