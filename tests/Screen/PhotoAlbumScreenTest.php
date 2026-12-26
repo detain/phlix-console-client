@@ -10,6 +10,7 @@ use Phlix\Console\Msg\GridPosterLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\OpenPhotoMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
+use Phlix\Console\Screen\GridSweep;
 use Phlix\Console\Screen\PhotoAlbumScreen;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ServerRequestInterface;
@@ -362,6 +363,109 @@ final class PhotoAlbumScreenTest extends TestCase
         $album = $this->album(12, null);
 
         self::assertSame($album, $this->screen($album)->album());
+    }
+
+    // ---- lazy per-window card construction [phlix-console-screens-021] ----
+
+    /**
+     * [phlix-console-client__screens::S-screens-019] The constructor used to run
+     * the card factory over EVERY photo, so opening a large album paid a
+     * construction cost proportional to its length before the first frame — the
+     * grid's sparse map was defeated by the wholesale pre-splice. Cards are now
+     * built only for the initial window: every cell the first frame can see
+     * (the overscan window) is built, and the first index beyond it is still a
+     * skeleton the seam renders on its own.
+     */
+    public function testCtorBuildsCardsOnlyForTheInitialWindow(): void
+    {
+        $grid = $this->screen($this->album(300, null))->grid();
+
+        [$start, $end] = $grid->visibleRange(GridSweep::OVERSCAN);
+        self::assertSame(0, $start, 'the album opens at the top');
+        for ($i = $start; $i <= $end; $i++) {
+            self::assertNotNull($grid->item($i), "the initial window's cell {$i} is built");
+        }
+
+        self::assertSame(300, $grid->total(), 'the length is known without building it');
+        self::assertSame(
+            $end - $start + 1,
+            $grid->loadedCount(),
+            'exactly the initial window is built — not one card more',
+        );
+        self::assertNull($grid->item($end + 1), 'the first cell outside the window stays a skeleton');
+    }
+
+    /**
+     * The acceptance law stated directly: first paint is independent of album
+     * length. A ten-times-longer album constructs the same number of cards.
+     */
+    public function testFirstPaintIsIndependentOfAlbumLength(): void
+    {
+        $small = $this->screen($this->album(300, null))->grid();
+        $large = $this->screen($this->album(3000, null))->grid();
+
+        self::assertSame(
+            $small->loadedCount(),
+            $large->loadedCount(),
+            'a 10x longer album builds no extra cards before the first frame',
+        );
+        self::assertSame(3000, $large->total(), 'the larger album still reports its length');
+        self::assertIsString($this->screen($this->album(3000, null))->view(), 'the large album renders');
+    }
+
+    /**
+     * Scrolling builds more: a move inside the settled window re-builds nothing
+     * (the dedup rides the planner's requested range), while End jumps outside
+     * it and the covering window arrives — with the cursor's own cell built, so
+     * Enter can still open the photo.
+     */
+    public function testScrollingBuildsTheCardsItNeedsAndNoOthers(): void
+    {
+        $screen = $this->screen($this->album(300, null));
+        $built = $screen->grid()->loadedCount();
+
+        [$right] = $screen->update(new KeyMsg(KeyType::Right));
+        self::assertSame(
+            $built,
+            $right->grid()->loadedCount(),
+            'a cursor move inside the built window re-builds nothing',
+        );
+
+        [$jumped, $cmd] = $right->update(new KeyMsg(KeyType::End));
+        $grid = $jumped->grid();
+        [$start, $end] = $grid->visibleRange(GridSweep::OVERSCAN);
+
+        self::assertSame(299, $grid->cursorIndex());
+        self::assertGreaterThan($built, $grid->loadedCount(), 'a move outside the window builds more cards');
+        self::assertLessThan($grid->total(), $grid->loadedCount(), 'jumping to the end still does not build the album');
+        self::assertNotNull($grid->cursorCard(), 'the jumped-to cell is built, so Enter can open it');
+        for ($i = $start; $i <= $end; $i++) {
+            self::assertNotNull($grid->item($i), "the covering window's cell {$i} is built");
+        }
+        self::assertNull($cmd, 'the local build is not a fetch — nothing is dispatched but the fill');
+    }
+
+    /**
+     * The lazy build must not strand cells without art: the thumbnails of the
+     * cells that ARE built (and fillable) are queued on the first paint and on
+     * every move into a freshly built window.
+     */
+    public function testBuiltCellsQueueTheirThumbnailsOnPaintAndOnScroll(): void
+    {
+        $screen = $this->screen($this->album(300, 'https://srv/t.png'));
+
+        self::assertSame(
+            $screen->grid()->loadedCount(),
+            $this->scheduledPosterLoads($screen->init()),
+            'init queues exactly the built cells — a skeleton is never queued',
+        );
+
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::End));
+        self::assertGreaterThan(
+            0,
+            $this->scheduledPosterLoads($cmd),
+            'the cells built for the covering window are queued for their thumbnails',
+        );
     }
 
     // ---- async Cmd runners (mirror BooksScreenTest) --------------------

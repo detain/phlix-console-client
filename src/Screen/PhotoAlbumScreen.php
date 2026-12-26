@@ -24,6 +24,7 @@ use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Core\SubscriptionCapable;
+use SugarCraft\Gallery\PosterCard;
 use SugarCraft\Gallery\PosterGrid;
 
 /**
@@ -31,7 +32,12 @@ use SugarCraft\Gallery\PosterGrid;
  * album's photos. ↑↓←→ move, PgUp/PgDn page, Home/End jump, Esc returns.
  *
  * The album carries its photos in memory (each with a signed `thumbnail_url`),
- * so the grid is built FULLY in the constructor — there is NO data fetch at all.
+ * so there is NO data fetch at all — but the cards are still built LAZILY, one
+ * window at a time [phlix-console-screens-021]: the constructor constructs the
+ * factory exactly for the initial window and every move outside the built
+ * window builds the covering one, so first paint costs the same for a 500-photo
+ * album as for a 50-photo one and the grid's sparse map is honoured rather than
+ * defeated by a full pre-splice.
  * Each card's thumbnail is KNOWN UPFRONT (built in as `posterUrl`), so the grid
  * loads visible thumbnails DIRECTLY (no per-card detail fetch); a photo with no
  * thumbnail keeps its placeholder. Thumbnail loading is strictly best-effort:
@@ -74,16 +80,19 @@ final class PhotoAlbumScreen implements Breadcrumbed, Themed
         private int $cols = 80,
         private int $rows = 24,
     ) {
-        $cards = [];
-        foreach ($album->photos as $index => $photo) {
-            $cards[$index] = PhotoCardFactory::fromPhoto($photo);
-        }
-
-        $this->grid = GridSweep::newGrid()
+        $grid = GridSweep::newGrid()
             ->withViewport(GridSweep::fitCols($cols), GridSweep::fitRows($rows))
-            ->withReset(count($album->photos))
-            ->withItems($cards);
-        $this->sweep = GridSweep::start();
+            ->withReset(count($album->photos));
+
+        // [phlix-console-screens-021] Cards are built LAZILY per visible window,
+        // not wholesale: the constructor constructs the factory only for the
+        // first window (the same [0, windowEnd] the paged screens fetch by) and
+        // seeds the sweep's requested window to it. A 3,000-photo album pays the
+        // same construction cost as a 300-photo one; scrolling builds more
+        // (afterGridChange). The grid's sparse map renders the unbuilt indices
+        // as skeletons on its own.
+        $this->grid = $grid->withItems($this->buildCards(0, GridSweep::windowEnd($grid)));
+        $this->sweep = GridSweep::start()->withFreshWindow($grid);
     }
 
     public function init(): ?\Closure
@@ -174,14 +183,29 @@ final class PhotoAlbumScreen implements Breadcrumbed, Themed
     // ---- data ----------------------------------------------------------
 
     /**
-     * After the grid's cursor/viewport moved: load thumbnails for the cells now
-     * on screen. All photo data is already in memory, so there is NO fetch — only
-     * the lazy thumbnail render for newly-visible cells.
+     * After the grid's cursor/viewport moved: build the cards for a window the
+     * cursor has moved outside (the lazy half of [phlix-console-screens-021] —
+     * the ctor seeds only the first window), then load thumbnails for the cells
+     * now on screen. All photo data is already in memory, so there is NO fetch —
+     * only the local card construction and the lazy thumbnail render.
      *
      * @return array{self, ?\Closure}
      */
     private function afterGridChange(PosterGrid $grid): array
     {
+        // The build dedup rides the planner's window bookkeeping exactly like a
+        // remote page fetch would — needsFetch/withWindow are the shared law.
+        // It composes them locally rather than through sweepVisible() because
+        // the "fetch" here is a synchronous splice into the grid, not a command
+        // to batch: a move still inside the built window builds nothing, a move
+        // outside it builds the covering overscan window.
+        $sweep = $this->sweep;
+        if ($sweep->needsFetch($grid)) {
+            [$start, $end] = $grid->visibleRange(GridSweep::OVERSCAN);
+            $grid = $grid->withItems($this->buildCards($start, $end));
+            $sweep = $sweep->withWindow($start, $end);
+        }
+
         // Release image layer entries that are no longer in the visible window.
         // The keep-set is the loaded cards inside the overscan window (the seam's
         // visibleCards — skeleton cells hold no art and pin nothing); their
@@ -192,16 +216,37 @@ final class PhotoAlbumScreen implements Breadcrumbed, Themed
         // over an identical keep-set is a full unregister/re-place pass for zero
         // effect — the churn finding -053 measured. The memo lives beside the
         // sweep state so a cloned screen inherits it; $this is never mutated.
-        $keep = $this->sweep->keepSet($grid);
+        $keep = $sweep->keepSet($grid);
         if ($keep !== $this->lastKeepSet) {
             $this->posters->releaseAllExcept($keep);
         }
 
         $next = clone $this;
         $next->grid = $grid;
+        $next->sweep = $sweep;
         $next->lastKeepSet = $keep;
 
         return [$next, $next->loadVisibleCovers($grid)];
+    }
+
+    /**
+     * Run the card factory over the inclusive index window [start,end], clamped
+     * to the album's photos. This is the local stand-in for a paged screen's
+     * range fetch: the album already holds every Photo in memory, so "fetching"
+     * a window costs one PosterCard construction per index inside it and
+     * nothing outside.
+     *
+     * @return array<int, PosterCard> absolute index → built card
+     */
+    private function buildCards(int $start, int $end): array
+    {
+        $cards = [];
+        $last = min($end, count($this->album->photos) - 1);
+        for ($i = max(0, $start); $i <= $last; $i++) {
+            $cards[$i] = PhotoCardFactory::fromPhoto($this->album->photos[$i]);
+        }
+
+        return $cards;
     }
 
     private function onPoster(int $index, string $ansi, ?int $imageId = null, ?string $digest = null): self
