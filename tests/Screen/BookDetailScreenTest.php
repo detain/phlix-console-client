@@ -364,6 +364,42 @@ final class BookDetailScreenTest extends TestCase
         self::assertTrue($withHero->hasHero());
     }
 
+    public function testCoverCarrierIsStampedWithTheRequestedBookId(): void
+    {
+        // [review console-msg-001] the guard compares the id the fetch stamped.
+        $port = $this->startCoverServer();
+        $transport = (new FakeTransport())->json(200, $this->detailResponse(['cover_url' => "http://127.0.0.1:{$port}/cover.png"]));
+        $loader = new PosterLoader(Mosaic::halfBlock(), serverBaseUrl: static fn (): string => "http://127.0.0.1:{$port}");
+        $screen = $this->screenWith($transport, $loader);
+
+        [, $heroCmd] = $screen->update($this->runBatch($screen->init())[0]);
+
+        $posterMsg = $this->runCmd($heroCmd);
+        self::assertInstanceOf(BookDetailPosterLoadedMsg::class, $posterMsg);
+        self::assertSame('b1', $posterMsg->mediaId, 'the cover fetch stamps the book it asked for');
+    }
+
+    public function testCoverForADifferentBookIsDropped(): void
+    {
+        // A cover that resolved for another screen must leave this screen's
+        // hero unchanged [review console-msg-001] — the DetailLoadedMsg law.
+        $loaded = $this->loaded();
+
+        [$stray, $cmd] = $loaded->update(new BookDetailPosterLoadedMsg('b2', 'STRAY'));
+
+        self::assertSame($loaded, $stray, 'a mismatched cover resolves to the receiver itself');
+        self::assertNull($cmd);
+        self::assertFalse($stray->hasHero(), 'the placeholder survives a stray cover');
+
+        [$withHero] = $loaded->update(new BookDetailPosterLoadedMsg('b1', 'MINE'));
+        self::assertTrue($withHero->hasHero(), 'the matching cover still paints — the guard is not a blanket drop');
+
+        [$after] = $withHero->update(new BookDetailPosterLoadedMsg('b2', 'STRAY'));
+
+        self::assertSame($withHero, $after, 'a late cover for another book cannot repaint the hero');
+        self::assertSame($withHero->view(), $after->view());
+    }
+
     public function testBrokenCoverKeepsThePlaceholder(): void
     {
         // The detail carries a cover URL, but the image fetch fails → the hero

@@ -41,9 +41,11 @@ use ReflectionClass;
  *     rendered), with the one measured Bytes-formatting exception named;
  * (e) property words: failure text is `reason` (post S-msg-14 cohort,
  *     shrinking), admin failure text is uniformly `message`, nothing declares
- *     `error`, the poster family speaks `marker`/`imageId`, never `mediaId`,
- *     and no non-admin carrier speaks `mediaItemId` (S-msg-004 renamed the
- *     three drifting carriers onto `mediaId`).
+ *     `error`, the poster family speaks `marker`/`imageId`, never `mediaId`
+ *     (the two hero carriers are the adjudicated exception — they MUST stamp
+ *     `mediaId`, [review console-msg-001]), and no non-admin carrier speaks
+ *     `mediaItemId` (S-msg-004 renamed the three drifting carriers onto
+ *     `mediaId`).
  *
  * Allowlists are living documents with rot guards: every entry is asserted
  * STILL-true today (a newly paired stem, newly tested class, or newly
@@ -204,14 +206,26 @@ final class MsgCatalogCrossReferenceTest extends TestCase
         'DownloadCompleteMsg' => ['Phlix\\Console\\Ui\\Bytes'],
     ];
 
-    /** The poster-render family: their identity is marker/imageId, never mediaId. */
+    /**
+     * The cell/grid poster-render family: their identity is marker/imageId
+     * (Child carries its owning parentId), never mediaId.
+     */
     private const POSTER_LOADED_FAMILY = [
-        'BookDetailPosterLoadedMsg',
         'ChildPosterLoadedMsg',
-        'DetailPosterLoadedMsg',
         'GridPosterLoadedMsg',
         'PhotoImageLoadedMsg',
         'PosterLoadedMsg',
+    ];
+
+    /**
+     * The hero-poster carriers: the adjudicated mediaId exception
+     * [review console-msg-001] — a stacked detail screen drops a late hero
+     * by comparing the stamped requested id against its own, so the stamp
+     * is mandatory, pinned by testHeroCarriersStampMediaId.
+     */
+    private const HERO_POSTER_LOADED_FAMILY = [
+        'BookDetailPosterLoadedMsg',
+        'DetailPosterLoadedMsg',
     ];
 
     /**
@@ -459,9 +473,24 @@ final class MsgCatalogCrossReferenceTest extends TestCase
             }
         }
         // mediaId belongs to the action/detail surfaces (toggles, downloads,
-        // similar/trickplay); posters ride marker/imageId because a render
-        // target is identified by what it labels, not by a row id.
+        // similar/trickplay); cell posters ride marker/imageId because a
+        // render target is identified by what it labels, not by a row id.
+        // The hero carriers are the named exception below [console-msg-001].
         self::assertSame([], $offenders, 'poster-family mediaId drift');
+    }
+
+    public function testHeroCarriersStampMediaId(): void
+    {
+        // Rot guard for the S-msg-001 stamp law: the hero arms' stacked-screen
+        // guards compare this id, so a hero carrier that loses mediaId makes
+        // the guard toothless — the stamp is required, not optional.
+        $offenders = [];
+        foreach (self::HERO_POSTER_LOADED_FAMILY as $name) {
+            if (!in_array('mediaId', self::ctorParamNames($name), true)) {
+                $offenders[] = $name;
+            }
+        }
+        self::assertSame([], $offenders, 'hero-poster carrier missing its mediaId stamp');
     }
 
     public function testNoNonAdminCarrierSpeaksMediaItemId(): void

@@ -111,6 +111,13 @@ final class BookDetailScreen implements Breadcrumbed, Loadable, Shimmering, Them
             return $this->onLoaded($msg->book);
         }
         if ($msg instanceof BookDetailPosterLoadedMsg) {
+            // Drop a cover that resolved for a different screen: fetchHero
+            // stamps the requested book id onto the carrier
+            // [review console-msg-001], same law as DetailScreen's hero arm.
+            if ($msg->mediaId !== $this->id) {
+                return [$this, null];
+            }
+
             return [$this->withHero($msg->marker, $msg->digest), null];
         }
         if ($msg instanceof BookFailedMsg) {
@@ -173,8 +180,11 @@ final class BookDetailScreen implements Breadcrumbed, Loadable, Shimmering, Them
             return null;
         }
 
+        $id = $this->id;
+
         return Cmd::promise(fn () => $this->posters->load($fetchable, self::HERO_WIDTH, self::HERO_HEIGHT)->then(
-            static fn (PosterLoadResult $result): Msg => new BookDetailPosterLoadedMsg($result->marker, $result->imageId, $result->digest),
+            // Stamp the requested id at the request boundary [review console-msg-001].
+            static fn (PosterLoadResult $result): Msg => new BookDetailPosterLoadedMsg($id, $result->marker, $result->imageId, $result->digest),
             static fn (\Throwable $e): ?Msg => null, // a broken cover keeps the placeholder
         ));
     }

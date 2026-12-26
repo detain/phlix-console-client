@@ -826,6 +826,45 @@ final class DetailScreenTest extends TestCase
         self::assertTrue($withHero->hasHero());
     }
 
+    public function testHeroPosterCarrierIsStampedWithTheRequestedId(): void
+    {
+        // [review console-msg-001] the stacked-screen guard only has teeth if
+        // the producer stamps the id at the request boundary.
+        $port = $this->startPosterServer();
+        $transport = (new FakeTransport())->json(200, $this->detailResponse(['poster_url' => "http://127.0.0.1:{$port}/p.png"]));
+        $loader = new PosterLoader(Mosaic::halfBlock(), serverBaseUrl: static fn (): string => "http://127.0.0.1:{$port}");
+        $screen = $this->screenWith($transport, $loader);
+
+        [, $heroCmd] = $screen->update($this->runBatch($screen->init())[0]);
+
+        $posterMsg = $this->runCmd($heroCmd);
+        self::assertInstanceOf(DetailPosterLoadedMsg::class, $posterMsg);
+        self::assertSame('m1', $posterMsg->mediaId, 'the hero fetch stamps the item it asked for');
+    }
+
+    public function testHeroPosterForADifferentItemIsDropped(): void
+    {
+        // The App routes a resolved message to the TOP screen [review
+        // console-msg-001]: a hero that resolved for item A while the screen
+        // shows B must leave the hero exactly as it was — on the placeholder
+        // when none had painted, and on the screen's own art when one had.
+        $loaded = $this->loaded();
+
+        [$stray, $cmd] = $loaded->update(new DetailPosterLoadedMsg('m2', 'STRAY'));
+
+        self::assertSame($loaded, $stray, 'a mismatched hero resolves to the receiver itself');
+        self::assertNull($cmd);
+        self::assertFalse($stray->hasHero(), 'the placeholder survives a stray hero');
+
+        [$withHero] = $loaded->update(new DetailPosterLoadedMsg('m1', 'MINE'));
+        self::assertTrue($withHero->hasHero(), 'the matching hero still paints — the guard is not a blanket drop');
+
+        [$after] = $withHero->update(new DetailPosterLoadedMsg('m2', 'STRAY'));
+
+        self::assertSame($withHero, $after, 'a late hero for another item cannot repaint the hero');
+        self::assertSame($withHero->view(), $after->view());
+    }
+
     public function testRatingsLoadedMsgIsEmittedAndRendered(): void
     {
         $transport = (new FakeTransport())

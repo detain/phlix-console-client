@@ -283,6 +283,13 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
             return $this->onLoaded($msg->item);
         }
         if ($msg instanceof DetailPosterLoadedMsg) {
+            // Ignore a hero that resolved for a different stacked DetailScreen —
+            // the same guard the DetailLoadedMsg arm runs above: fetchHero stamps
+            // the requested id onto the carrier [review console-msg-001].
+            if ($msg->mediaId !== $this->id) {
+                return [$this, null];
+            }
+
             return [$this->withHero($msg->marker, $msg->digest), null];
         }
         if ($msg instanceof DetailFailedMsg) {
@@ -1729,10 +1736,13 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
             return null;
         }
 
+        $id = $this->id;
+
         return Cmd::promise(fn () => $this->posters->load($fetchable, self::HERO_WIDTH, self::HERO_HEIGHT)->then(
-            function (\Phlix\Console\Media\PosterLoadResult $result): Msg {
-                return new DetailPosterLoadedMsg($result->marker, $result->imageId, $result->digest);
-            },
+            // Stamp the requested id at the request boundary [review console-msg-001]:
+            // the App routes resolved messages to the TOP screen, so the hero arm's
+            // stacked-screen guard needs to know which item this fetch asked for.
+            static fn (\Phlix\Console\Media\PosterLoadResult $result): Msg => new DetailPosterLoadedMsg($id, $result->marker, $result->imageId, $result->digest),
             static fn (\Throwable $e): ?Msg => null, // a broken poster keeps the placeholder
         ));
     }
