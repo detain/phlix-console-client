@@ -33,7 +33,10 @@ use SugarCraft\Async\Timeouts;
  * construction; a silently ignored CA pin is a security trap. The same
  * context asserts a crypto floor [finding console-api-028]:
  * TLSv1.2|TLSv1.3 — legacy TLS 1.0/1.1 is never negotiated, and 1.3 still
- * wins whenever both ends speak it (a floor, not a cap).
+ * wins whenever both ends speak it (a floor, not a cap). The redirect chain
+ * obeys the same refusal: a hop that would take an https base down to
+ * cleartext http is rejected, never followed [finding console-api-027] — see
+ * {@see self::followRedirects()}.
  *
  * Each send() gets TWO timeouts: the per-request header timeout
  * ($timeoutSeconds, react/http `withTimeout` — restarts per hop) and an
@@ -338,7 +341,12 @@ final class BrowserTransport implements Transport
      * same-host https-to-http downgrade or a port change would still carry the
      * bearer. Here Authorization survives a hop only when scheme, host and port
      * all equal the ORIGINAL request's origin; once dropped it never returns.
-     * A 3xx without a Location is handed back raw (logoutAt tolerates it).
+     * A scheme DOWNGRADE is refused outright, before the hop is dialled
+     * [finding console-api-027]: an https request may never be redirected onto
+     * cleartext http (the bearer strip is not downgrade protection — a
+     * token-in-query and any body would still ride unencrypted); same-scheme
+     * hops and http-to-https upgrades are followed. A 3xx without a Location is
+     * handed back raw (logoutAt tolerates it).
      *
      * @param array<string,string> $headers
      * @param float                $deadlineAt Absolute wall-clock (microtime) at which the
@@ -370,6 +378,20 @@ final class BrowserTransport implements Transport
                 $next = self::resolveLocation($url, $location);
                 if ($next === null) {
                     throw new \RuntimeException('Refusing redirect to a non-http(s) location');
+                }
+                // [finding console-api-027] A scheme downgrade is refused
+                // outright, before any hop is dialled: a trusted-tier 302 from
+                // an https base to plain http would refetch the resource over
+                // cleartext, where a token-in-query and any request body ride
+                // unencrypted and observable. The per-hop bearer strip below
+                // only protects the Authorization header; it is not downgrade
+                // protection. Same-scheme hops and http-to-https upgrades still
+                // follow — only the https→http direction is refused.
+                if (
+                    strtolower((string) parse_url($url, PHP_URL_SCHEME)) === 'https'
+                    && strtolower((string) parse_url($next, PHP_URL_SCHEME)) === 'http'
+                ) {
+                    throw new \RuntimeException('Refusing an https-to-http scheme-downgrade redirect');
                 }
                 if (self::originOf($next) !== $origin) {
                     foreach (array_keys($headers) as $name) {

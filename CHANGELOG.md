@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Fixed — the client no longer follows a redirect that drops HTTPS down to cleartext HTTP (phlix-console-client__api::S-api-023 [console-api-027]) — 2026-12-26
+
+A server can answer an HTTPS request with a 302 pointing at an `http://` URL; the console used to obey and re-fetch the resource over cleartext. It now refuses that hop outright, so nothing is ever requested in the clear behind an encrypted base — a redirect to the same scheme, or up from HTTP to HTTPS, still works exactly as before.
+
+- **Why:** [finding console-api-027] `BrowserTransport::followRedirects()` strips the bearer per hop when the origin changes and `resolveLocation()` rejects non-http(s) targets, but nothing judged the SCHEME DIRECTION: an https→http 302 was followed. The bearer strip is not downgrade protection — a token-in-query, cookies the rail may attach and any replayed body still ride the cleartext hop unencrypted and observable.
+- **What:** after a `Location` resolves, a hop whose base URL is `https` and whose target is `http` throws `RuntimeException('Refusing an https-to-http scheme-downgrade redirect')` before the next request is dialled. Same-scheme hops, cross-origin same-scheme hops and http→https upgrades are untouched; the refusal compares `parse_url()` schemes case-insensitively. The class docblock records the refusal beside the TLS floor law.
+- **Also:** `tests/Api/BrowserTransportRedirectTest.php` gains the downgrade arm the acceptance names plus its two still-follow mirrors (https→https, http→https) on a scripted `React\Http\Browser` seam that records every requested URL — the downgrade test is red at the parent, where the cleartext hop was dialled and its 200 handed back. `CHANGELOG.md` sits outside the seat's declared Files list, following this repo's landing practice.
+
 ### Fixed — a request that runs out its deadline now says which operation timed out (phlix-console-client__api::S-api-039 [console-api-046]) — 2026-12-26
 
 Nothing new breaks when the server is slow: a stalled request still ends on the same aggregate deadline and the same network sentence on screen. What changed is that the timeout the client rejects with is now self-identifying — it carries the name of the operation it bounded as data, so a caller holding several wrapped waits can tell the browser request's deadline from any other without reading a stack trace.

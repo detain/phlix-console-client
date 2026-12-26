@@ -9,6 +9,7 @@ use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use React\EventLoop\Loop;
+use React\Http\Browser;
 use React\Http\HttpServer;
 use React\Http\Message\Response;
 use React\Promise\PromiseInterface;
@@ -233,5 +234,97 @@ final class BrowserTransportRedirectTest extends TestCase
         $this->await((new BrowserTransport())->send('GET', "http://127.0.0.1:{$port}/search?z=1", [], ''));
 
         self::assertSame(['/search?z=1', '/search?y=2'], $seen);
+    }
+
+    /**
+     * A scripted {@see Browser} seam: every requested URL is recorded, the
+     * first hop answers the configured redirect and any later hop answers 200.
+     * The transport clones it through its `with*` chain, so the recording
+     * target is an {@see \ArrayObject} (shared across the clone) and the
+     * scalar config is set BEFORE the transport is built.
+     *
+     * @param \ArrayObject<int,string> $seen
+     */
+    private function scripted(\ArrayObject $seen, string $fromUrl, string $redirectTo): Browser
+    {
+        $fake = new class () extends Browser {
+            /** @var \ArrayObject<int,string> */
+            public \ArrayObject $seen;
+            public string $fromUrl = '';
+            public string $redirectTo = '';
+
+            public function request($method, $url, array $headers = array(), $body = '')
+            {
+                $this->seen[] = $url;
+                if ($url === $this->fromUrl && $this->redirectTo !== '') {
+                    return \React\Promise\resolve(new Response(302, ['Location' => $this->redirectTo]));
+                }
+
+                return \React\Promise\resolve(new Response(200, [], 'ok'));
+            }
+        };
+        $fake->seen = $seen;
+        $fake->fromUrl = $fromUrl;
+        $fake->redirectTo = $redirectTo;
+
+        return $fake;
+    }
+
+    /**
+     * [finding console-api-027] A 302 from an https base onto cleartext http is
+     * refused before the hop is dialled: the per-hop bearer strip only protects
+     * the Authorization header, while a token-in-query and any body would still
+     * ride the cleartext hop unencrypted. Red at the parent, where the http hop
+     * was followed and its 200 handed back as if the downgrade were fine.
+     */
+    public function testHttpsToHttpDowngradeRedirectIsRefused(): void
+    {
+        $seen = new \ArrayObject();
+        $transport = new BrowserTransport(
+            $this->scripted($seen, 'https://secure.test/a', 'http://cleartext.test/a'),
+        );
+
+        $error = null;
+        try {
+            $this->await($transport->send('GET', 'https://secure.test/a', ['Authorization' => 'Bearer secret'], ''));
+        } catch (\Throwable $e) {
+            $error = $e;
+        }
+
+        self::assertInstanceOf(\RuntimeException::class, $error, 'the cleartext downgrade must reject');
+        self::assertStringContainsString('downgrade', $error->getMessage());
+        self::assertSame(
+            ['https://secure.test/a'],
+            $seen->getArrayCopy(),
+            'the cleartext hop must never be dialled',
+        );
+    }
+
+    /** An https→https hop is same-scheme and still follows. */
+    public function testHttpsToHttpsRedirectStillFollows(): void
+    {
+        $seen = new \ArrayObject();
+        $transport = new BrowserTransport(
+            $this->scripted($seen, 'https://secure.test/a', 'https://secure.test/b'),
+        );
+
+        $res = $this->await($transport->send('GET', 'https://secure.test/a', [], ''));
+
+        self::assertSame(200, $res->getStatusCode());
+        self::assertSame(['https://secure.test/a', 'https://secure.test/b'], $seen->getArrayCopy());
+    }
+
+    /** An http→https upgrade is not a downgrade and still follows. */
+    public function testHttpToHttpsUpgradeRedirectStillFollows(): void
+    {
+        $seen = new \ArrayObject();
+        $transport = new BrowserTransport(
+            $this->scripted($seen, 'http://plain.test/a', 'https://secure.test/a'),
+        );
+
+        $res = $this->await($transport->send('GET', 'http://plain.test/a', [], ''));
+
+        self::assertSame(200, $res->getStatusCode());
+        self::assertSame(['http://plain.test/a', 'https://secure.test/a'], $seen->getArrayCopy());
     }
 }
