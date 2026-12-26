@@ -459,10 +459,12 @@ final class CapabilitiesTest extends TestCase
      * the MUX row's native [Sixel] (matchChain() unions claims across the
      * chain, TermDb::mergeClaims()).
      *
-     * Kitty against iTerm2 has no stageable environment — no row carries both
-     * claims and no MUX row claims Kitty — so that arm is held by the lead-
-     * claim leg above, and the seam is recorded here instead of being papered
-     * over with a derivation that would re-implement the order it watches.
+     * Kitty against iTerm2 bites across rows rather than within one: no
+     * single row claims both, but detectOfType() unions the claims of EVERY
+     * matching row of a type (vendor/sugarcraft/sugar-image/src/TermDb.php:514),
+     * so a TERM=xterm-kitty under TERM_PROGRAM=iTerm.app co-matches the Kitty
+     * and the iTerm2 rows and the chain carries [Kitty, iTerm2] — the fourth
+     * row pins that arm through the production resolver.
      *
      * @return array<string, array{array<string,string>, string}>
      */
@@ -477,6 +479,10 @@ final class CapabilitiesTest extends TestCase
                 'TERM_PROGRAM' => 'tmux',
                 'TERM_PROGRAM_VERSION' => '3.4',
                 'TMUX' => '/tmp/tmux-1000/default,123,0',
+            ], 'kitty'],
+            'kitty TERM under iTerm.app claims kitty + iterm2' => [[
+                'TERM' => 'xterm-kitty',
+                'TERM_PROGRAM' => 'iTerm.app',
             ], 'kitty'],
         ];
     }

@@ -801,40 +801,14 @@ final class ConfigTest extends TestCase
             // [S-shell-027] The old body skipped the whole test here, so on a
             // setattr-intercepting box nothing at all was proved about the
             // poster cache. The heal is the only arm that needs a real
-            // chmod(): the creation arm mints through the mode mask and is
-            // always honoured, so pin the mode on the path the class created
-            // and let the test close green on the half the venue can carry.
+            // chmod(), and the venue cannot carry it — so close green on the
+            // probe cleanup instead of skipping. The creation law this venue
+            // *can* carry is already held unconditionally by
+            // testPreparePosterCacheDirIsCreatedOwnerOnly, which is mode-
+            // mask-based and runs on every box; re-asserting it here would be
+            // a second copy of a passing assertion, not new coverage.
             @chmod($probe, 0o777);
             @rmdir($probe);
-
-            $home = $this->dir . '/xdg';
-            @mkdir($home, 0o700, true);
-            $previous = getenv('XDG_CONFIG_HOME');
-            putenv('XDG_CONFIG_HOME=' . $home);
-            $dir = $home . '/phlix/posters';
-
-            try {
-                self::assertSame($dir, Config::preparePosterCacheDir());
-
-                clearstatcache();
-                self::assertDirectoryExists($dir);
-                self::assertSame(
-                    0o700,
-                    fileperms($dir) & 0o777,
-                    'a fresh poster cache must be 0700 from the mode mask alone [m45]',
-                );
-            } finally {
-                if ($previous === false) {
-                    putenv('XDG_CONFIG_HOME');
-                } else {
-                    putenv('XDG_CONFIG_HOME=' . $previous);
-                }
-                if (is_dir($dir)) {
-                    @rmdir($dir);
-                }
-                @rmdir($home . '/phlix');
-                @rmdir($home);
-            }
 
             return;
         }
