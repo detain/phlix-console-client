@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Added — the `?` key-help overlay now proves it draws the key table, and that every key it names is really bound (phlix-console-client__screens::S-screens-026 [console-screens-028]) — 2026-12-26
+
+Pressing `?` shows the same shortcut list as before; what changed is that a stale row can no longer ship. A shortcut the overlay advertises but no screen actually handles now reddens CI, instead of quietly teaching you a keypress that does nothing.
+
+- **Why:** [console-screens-028] `KeyHelpScreen` — the screen whose entire job is rendering the key reference — had zero direct tests: only an `AppTest` instanceof and `tests/Ui/KeyReferenceTest`, a data test of the table, not of the screen. Nothing proved the screen draws its table, and nothing proved the table matches the code — the hand-written rune gates the -064 finding catalogues could drop a binding while the overlay kept advertising it, and no gate would notice.
+- **What:** `tests/Screen/KeyHelpScreenTest.php` (new), four arms. **Golden:** the full-table render must carry every category section title in `KeyReference`'s order (a rename or reorder is a visible contract change and lands here on purpose), and every line of `KeyReference::lines()` must appear inside the framed body — the screen cannot stop drawing its own table. **Cross-check:** every key column the overlay PAINTS (parsed off the render, not re-read from the data source) is split into chords — `a / b`, `a or b`, arrow runs — and each must have binding evidence: a `KeyType::` gate or a `rune === 'x'` arm under `src/`, with the runtime-owned chords spelled out explicitly (Ctrl-C and Ctrl-K's ctrl arms in `App.php`, Ctrl-Z's SIGTSTP arm in sugar-core's `Program.php`, the A–Z rail's `ctype_alpha` jump, the 0–9 percent seek's `forwardToInner` hand-off to the inner player). A chord no rule can verify fails the run rather than passing unchecked. **Paging:** a 24-row window shows `Navigation` without `Device sessions`, reaches the last section by PageDown, and clamps there — no blank pane past the end.
+- **Also:** the evidence map IS the contract S-screens-062 re-points if the estate adopts the vendored `KeyBindings` registry (phase-4 ordering note, stated in the class docblock). `CHANGELOG.md` sits outside the seat's declared Files list, following this repo's landing practice.
+
 ### Fixed — the subtitle, playlist and add pickers no longer tear their own cursor row or hide long lists (phlix-console-client__screens::S-screens-024 [console-screens-026]) — 2026-12-26
 
 When you press `u` (subtitles), `a` (add to playlist) on the detail screen, or `a` (add title) on a playlist's page, a long name in the picker now stays on one line beside its ▶ cursor instead of spilling its tail onto a second row, and a list longer than the screen scrolls with the cursor so every choice is reachable.
