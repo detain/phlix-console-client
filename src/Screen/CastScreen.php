@@ -304,6 +304,71 @@ final class CastScreen implements Breadcrumbed, Themed
         return [$this, null];
     }
 
+    // ---- the shared sync-throw wrap --------------------------------------
+
+    /**
+     * THE cast-dispatch law [finding console-playback-053], lifted out of
+     * discoverCmd so one helper guards EVERY Cmd builder on this screen: the
+     * client call is dispatched INSIDE the command, and a transport layer that
+     * throws SYNCHRONOUSLY (a dead HTTP stack cannot even hand back a promise)
+     * is normalized into a rejected promise before any ->then() runs. Without
+     * the wrap a raw throw escapes the command machinery and bypasses every
+     * rejection arm here — the asymmetry was a loaded footgun, safe today only
+     * because ApiClient::send() never sync-throws. With it, every failure
+     * reaches $onReject and no rejection evaporates.
+     *
+     * An arm may return a promise (a chained leg, e.g. stop-then-cast); React
+     * flattens it, so the command still dispatches one settle Msg. Both arms
+     * are mandatory: a builder with nothing to map still says so with an
+     * identity arm, so no rejection can evaporate past a null handler.
+     *
+     * @template T of object|array|string|int|float|bool|null
+     * @param \Closure(): PromiseInterface<T>                        $call      the deferred client call
+     * @param \Closure(T): (Msg|PromiseInterface<Msg>|null)          $onResolve
+     * @param \Closure(\Throwable): (Msg|PromiseInterface<Msg>|null) $onReject
+     */
+    private function guardedCmd(\Closure $call, \Closure $onResolve, \Closure $onReject): \Closure
+    {
+        return Cmd::promise(function () use ($call, $onResolve, $onReject): PromiseInterface {
+            return $this->guardedCall($call)->then($onResolve, $onReject);
+        });
+    }
+
+    /**
+     * The promise-level half of the same law: a client call that explodes
+     * before it can hand back a promise is normalized into a rejected promise,
+     * so a rejection arm always exists to see it. Needed INSIDE the chained
+     * legs too (castPromise runs within stopThenCastCmd's handler, where a raw
+     * throw would reject the chain past every mapping arm).
+     *
+     * @template T of object|array|string|int|float|bool|null
+     * @param \Closure(): PromiseInterface<T> $call
+     * @return PromiseInterface<T>
+     */
+    private function guardedCall(\Closure $call): PromiseInterface
+    {
+        try {
+            return $call();
+        } catch (\Throwable $e) {
+            return reject($e);
+        }
+    }
+
+    /**
+     * The failure-reason channel [finding console-playback-080]: the exception
+     * CLASSES (never messages) {@see CastClient::discover()} collected from its
+     * failed legs, formatted for the error row — '' when the channel is empty,
+     * so a failure with no collected cause keeps its curated sentence alone.
+     * Classes are code identifiers, not wire prose: nothing here can leak a
+     * server message verbatim.
+     */
+    private function failureDetail(): string
+    {
+        $classes = $this->cast->lastDiscoveryFailureClasses();
+
+        return $classes === [] ? '' : ' (' . implode(', ', $classes) . ')';
+    }
+
     // ---- discovery -----------------------------------------------------
 
     private function discoverCmd(): \Closure
@@ -311,32 +376,24 @@ final class CastScreen implements Breadcrumbed, Themed
         // The fan-out is per-backend fault-tolerant: each leg swallows its own
         // failure into an empty slice, so partial outages still resolve to a
         // (possibly empty) list and land in the picker's "no devices / r to
-        // rescan" placeholder. TOTAL failure now lands in the honest error
-        // state instead of leaking past the screen: a fan-out that rejects (or
-        // explodes synchronously while its legs are being built — a dead
-        // transport layer throws before the fan-out exists, and a raw throw
-        // would escape the command without ever becoming a Msg) is normalized
-        // into a rejected promise and mapped to {@see CastDevicesFailedMsg},
-        // whose handler shows the error state with a live `r` retry.
-        return Cmd::promise(function (): PromiseInterface {
-            try {
-                $fanout = $this->cast->discover();
-            } catch (\Throwable $e) {
-                $fanout = reject($e);
-            }
-
-            return $fanout->then(
-                /** @param list<CastDevice> $devices */
-                static fn (array $devices): Msg => new CastDevicesLoadedMsg($devices),
-                static fn (\Throwable $e): Msg => new CastDevicesFailedMsg(
-                    ExceptionSentences::sentence(
-                        $e,
-                        'cast-screen',
-                        Lang::t('cast.discovery_failed'),
-                    ),
-                ),
-            );
-        });
+        // rescan" placeholder. TOTAL failure lands in the honest error state
+        // instead of leaking past the screen: the shared wrap normalizes a
+        // synchronous explosion while the legs are being built into a
+        // rejection, and the rejection arm maps every failure to
+        // {@see CastDevicesFailedMsg}, whose handler shows the error state
+        // with a live `r` retry.
+        return $this->guardedCmd(
+            fn () => $this->cast->discover(),
+            /** @param list<CastDevice> $devices */
+            static fn (array $devices): Msg => new CastDevicesLoadedMsg($devices),
+            fn (\Throwable $e): Msg => new CastDevicesFailedMsg(
+                ExceptionSentences::sentence(
+                    $e,
+                    'cast-screen',
+                    Lang::t('cast.discovery_failed'),
+                ) . $this->failureDetail(),
+            ),
+        );
     }
 
     /** @return array{self, ?\Closure} */
@@ -452,7 +509,10 @@ final class CastScreen implements Breadcrumbed, Themed
         $mime = CastClient::mimeForPath((string) ($this->item->path ?? ''))
             ?? CastClient::mimeForPath($this->item->streamUrl ?? '');
 
-        return $this->cast->castTo(
+        // The client call itself sits behind the wrap: this promise is built
+        // inside stopThenCastCmd's settle arm, where a sync throw would reject
+        // the chain past every Msg-mapping arm on this screen.
+        return $this->guardedCall(fn (): PromiseInterface => $this->cast->castTo(
             $device,
             $this->item->id,
             $mediaUrl,
@@ -460,7 +520,7 @@ final class CastScreen implements Breadcrumbed, Themed
             ($this->item->posterUrl !== null && $this->item->posterUrl !== '') ? $this->resolveUrl($this->item->posterUrl) : null,
             $this->item->runtime ?? $this->item->duration,
             $mime,
-        )->then(
+        ))->then(
             static fn (string $sessionId): Msg => new CastStartedMsg($device),
             static fn (\Throwable $e): Msg => self::expiredOr($e, new CastFailedMsg(ExceptionSentences::sentence($e, 'cast-screen'))),
         );
@@ -478,17 +538,19 @@ final class CastScreen implements Breadcrumbed, Themed
      */
     private function stopThenCastCmd(CastDevice $live, CastDevice $device, string $mediaUrl): \Closure
     {
-        return Cmd::promise(function () use ($live, $device, $mediaUrl): PromiseInterface {
-            // NB: the inner closure must name its captures — PHP captures
-            // nothing implicitly, and a bare $device here is an undefined
-            // variable, not the outer parameter.
-            /** @return PromiseInterface<Msg> */
-            $proceed = function () use ($device, $mediaUrl): PromiseInterface {
-                return $this->castPromise($device, $mediaUrl);
-            };
+        // NB: the inner closure must name its captures — PHP captures
+        // nothing implicitly, and a bare $device here is an undefined
+        // variable, not the outer parameter.
+        /** @return PromiseInterface<Msg> */
+        $proceed = function () use ($device, $mediaUrl): PromiseInterface {
+            return $this->castPromise($device, $mediaUrl);
+        };
 
-            return $this->cast->stop($live)->then($proceed, $proceed);
-        });
+        return $this->guardedCmd(
+            fn (): PromiseInterface => $this->cast->stop($live),
+            static fn (string $state): PromiseInterface => $proceed(),
+            static fn (\Throwable $e): PromiseInterface => $proceed(),
+        );
     }
 
     /**
@@ -504,9 +566,17 @@ final class CastScreen implements Breadcrumbed, Themed
             return Cmd::send(new CastFailedMsg((string) $refusal));
         }
 
-        $promise = $this->castPromise($device, $mediaUrl);
-
-        return Cmd::promise(static fn () => $promise);
+        // The promise is BUILT inside the command, so the wrap guards the cast
+        // call itself — the old eager build sync-threw before the command ran.
+        // castPromise maps both of its own settle arms to Msgs; the reject arm
+        // here only ever sees a SYNCHRONOUS throw from the transport layer
+        // (a dead HTTP stack that never handed back a promise), and maps it to
+        // the same failure sentence castPromise's async arm would have.
+        return $this->guardedCmd(
+            fn (): PromiseInterface => $this->castPromise($device, $mediaUrl),
+            static fn (Msg $msg): Msg => $msg,
+            fn (\Throwable $e): Msg => self::expiredOr($e, new CastFailedMsg(ExceptionSentences::sentence($e, 'cast-screen'))),
+        );
     }
 
     /** @return array{self, ?\Closure} */
@@ -562,9 +632,12 @@ final class CastScreen implements Breadcrumbed, Themed
         $next = clone $this;
         $next->paused = !$this->paused;
 
-        $promise = $resume ? $this->cast->resume($device) : $this->cast->pause($device);
-
-        return [$next, $this->actionCmd($promise)];
+        return [
+            $next,
+            $this->actionCmd(fn (): PromiseInterface => $resume
+                ? $this->cast->resume($device)
+                : $this->cast->pause($device)),
+        ];
     }
 
     /** @return array{self, ?\Closure} */
@@ -577,12 +650,10 @@ final class CastScreen implements Breadcrumbed, Themed
         // kept streaming. While the round-trip is unresolved Transport wears
         // the " · stopping…" badge; a failure keeps the device-live
         // affordance and stays put.
-        $promise = $this->cast->stop($device);
-
         $next = clone $this;
         $next->stopping = true;
 
-        return [$next, $this->stopCmd($promise)];
+        return [$next, $this->stopCmd(fn (): PromiseInterface => $this->cast->stop($device))];
     }
 
     /**
@@ -591,17 +662,18 @@ final class CastScreen implements Breadcrumbed, Themed
      * session expiry through {@see TranslatesAuthErrors}, the same posture as
      * every other reject arm on this screen.
      *
-     * @param PromiseInterface<string> $promise
+     * @param \Closure(): PromiseInterface<string> $promise
      */
-    private function stopCmd(PromiseInterface $promise): \Closure
+    private function stopCmd(\Closure $promise): \Closure
     {
-        return Cmd::promise(static fn () => $promise->then(
+        return $this->guardedCmd(
+            $promise,
             static fn (string $state): Msg => new CastStopDoneMsg(),
-            static fn (\Throwable $e): Msg => self::expiredOr(
+            fn (\Throwable $e): Msg => self::expiredOr(
                 $e,
                 new CastStopFailedMsg(ExceptionSentences::sentence($e, 'cast-screen')),
             ),
-        ));
+        );
     }
 
     /**
@@ -644,22 +716,22 @@ final class CastScreen implements Breadcrumbed, Themed
         $targetMs = max(0, Coerce::clampedAdd($positionMs, $deltaMs));
         $next = clone $this;
         $next->positionMs = $targetMs;
-        $promise = $this->cast->seek($device, $targetMs);
 
-        return [$next, $this->actionCmd($promise)];
+        return [$next, $this->actionCmd(fn (): PromiseInterface => $this->cast->seek($device, $targetMs))];
     }
 
     /**
-     * Map a transport-action promise to a done/failed Msg.
+     * Map a transport-action call to a done/failed Msg through the shared wrap.
      *
-     * @param PromiseInterface<string> $promise
+     * @param \Closure(): PromiseInterface<string> $promise
      */
-    private function actionCmd(PromiseInterface $promise): \Closure
+    private function actionCmd(\Closure $promise): \Closure
     {
-        return Cmd::promise(static fn () => $promise->then(
+        return $this->guardedCmd(
+            $promise,
             static fn (string $state): Msg => new CastActionDoneMsg($state),
-            static fn (\Throwable $e): Msg => self::expiredOr($e, new CastActionFailedMsg(ExceptionSentences::sentence($e, 'cast-screen'))),
-        ));
+            fn (\Throwable $e): Msg => self::expiredOr($e, new CastActionFailedMsg(ExceptionSentences::sentence($e, 'cast-screen'))),
+        );
     }
 
     /** @return array{self, ?\Closure} */
@@ -682,11 +754,12 @@ final class CastScreen implements Breadcrumbed, Themed
 
     private function statusFetchCmd(CastDevice $device, int $epoch): \Closure
     {
-        return Cmd::promise(fn (): PromiseInterface => $this->cast->status($device)->then(
+        return $this->guardedCmd(
+            fn (): PromiseInterface => $this->cast->status($device),
             static fn (CastStatus $status): Msg => new CastStatusLoadedMsg($epoch, $status),
             // A failed status poll is best-effort — keep the last-known line, never crash.
             static fn (\Throwable $e): ?Msg => self::expiredOrNull($e, null),
-        ));
+        );
     }
 
     // ---- clone-mutate copies -------------------------------------------

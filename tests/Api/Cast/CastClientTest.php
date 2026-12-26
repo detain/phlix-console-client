@@ -10,6 +10,7 @@ use Phlix\Console\Api\Cast\CastBackend;
 use Phlix\Console\Api\Cast\CastClient;
 use Phlix\Console\Api\Dto\Cast\CastDevice;
 use Phlix\Console\Api\Dto\Cast\CastStatus;
+use Phlix\Console\Api\NetworkError;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
@@ -128,6 +129,92 @@ final class CastClientTest extends TestCase
 
         self::assertCount(1, $devices);
         self::assertSame(CastBackend::Dlna, $devices[0]->backend);
+    }
+
+    // ---- the failure-reason channel [finding console-playback-080] ------
+
+    public function testTotalFailureCollectsEveryBackendClassNotItsProse(): void
+    {
+        // The device-list leg maps a rejection to an empty slice — the Throwable
+        // used to evaporate right there. Its CLASS now joins a detail channel
+        // the error row can cite; its MESSAGE never does. ApiClient::exchange()
+        // funnels every transport-level death into the NetworkError family and
+        // every bad status into ApiError, so the channel reads as the honest
+        // failure taxonomy of the outage — which families killed the network.
+        $transport = (new FakeTransport())
+            ->fail(new \RuntimeException('chromecast unreachable'))
+            ->fail(new \LogicException('roku config broken'))
+            ->json(404, ['error' => 'airplay not found'])
+            ->fail(new \DomainException('dlna socket poisoned'));
+
+        $client = $this->clientWith($transport);
+        $error = $this->awaitError($client->discover());
+
+        self::assertInstanceOf(\RuntimeException::class, $error);
+        self::assertSame(
+            [NetworkError::class, ApiError::class],
+            $client->lastDiscoveryFailureClasses(),
+            'the failure families in leg order — the reason a total outage was a total outage',
+        );
+        $flat = implode('|', $client->lastDiscoveryFailureClasses());
+        foreach (['chromecast unreachable', 'roku config broken', 'airplay not found', 'dlna socket poisoned'] as $prose) {
+            self::assertStringNotContainsString($prose, $flat, 'exception MESSAGES never enter the channel');
+        }
+    }
+
+    public function testTheChannelDeDuplicatesRepeatedClasses(): void
+    {
+        $transport = (new FakeTransport())
+            ->fail(new \RuntimeException('chromecast unreachable'))
+            ->fail(new \RuntimeException('roku unreachable'))
+            ->fail(new \RuntimeException('airplay unreachable'))
+            ->fail(new \RuntimeException('dlna unreachable'));
+
+        $client = $this->clientWith($transport);
+        $this->awaitError($client->discover());
+
+        self::assertSame([NetworkError::class], $client->lastDiscoveryFailureClasses(), 'one row per class');
+    }
+
+    public function testAPartialOutageStillLeavesItsTraceInTheChannel(): void
+    {
+        // The surviving-slice path resolves, but the dead leg's class is kept —
+        // an evaporated rejection is evaporating whether or not the whole call
+        // failed.
+        $transport = (new FakeTransport())
+            ->json(200, ['devices' => [['device_id' => 'cc-1', 'name' => 'Chromecast TV']]])
+            ->fail(new \UnexpectedValueException('roku answered garbage'))
+            ->json(200, ['devices' => [['device_id' => 'ap-1', 'name' => 'Apple TV']]])
+            ->json(200, ['renderers' => []]);
+
+        $client = $this->clientWith($transport);
+        $devices = $this->await($client->discover());
+
+        self::assertCount(2, $devices);
+        self::assertSame([NetworkError::class], $client->lastDiscoveryFailureClasses());
+    }
+
+    public function testEachDiscoverResetsTheChannel(): void
+    {
+        // The channel describes THIS fan-out, never a stale earlier one: four
+        // dead legs, then a healthy re-discovery on the SAME client.
+        $transport = (new FakeTransport())
+            ->fail(new \RuntimeException('chromecast unreachable'))
+            ->fail(new \RuntimeException('roku unreachable'))
+            ->fail(new \RuntimeException('airplay unreachable'))
+            ->fail(new \RuntimeException('dlna unreachable'))
+            ->json(200, ['devices' => [['device_id' => 'cc-1', 'name' => 'Chromecast TV']]])
+            ->json(200, ['devices' => [['device_id' => 'roku-1', 'name' => 'Roku']]])
+            ->json(200, ['devices' => [['device_id' => 'ap-1', 'name' => 'Apple TV']]])
+            ->json(200, ['renderers' => [['udn' => 'uuid:1', 'friendly_name' => 'Samsung TV']]]);
+
+        $client = $this->clientWith($transport);
+        $this->awaitError($client->discover());
+        self::assertNotSame([], $client->lastDiscoveryFailureClasses());
+
+        $devices = $this->await($client->discover());
+        self::assertCount(4, $devices);
+        self::assertSame([], $client->lastDiscoveryFailureClasses(), 'a healthy discovery leaves no residue');
     }
 
     public function testDiscoverYieldsAnEmptySliceForANonArrayList(): void

@@ -41,6 +41,44 @@ final class CastClient
     }
 
     /**
+     * The exception classes the legs of the MOST RECENT {@see discover()}
+     * rejected with, in leg order, de-duplicated [finding
+     * console-playback-080]. The device-list leg maps a rejection to an empty
+     * slice — the Throwable used to evaporate right there. The CLASS is all
+     * this channel keeps (never the message): wire prose must not reach the UI
+     * verbatim, but "which failure families killed the backends" is a code
+     * identifier, safe for the error row to cite. Read it through
+     * {@see lastDiscoveryFailureClasses()}; each new discovery resets it.
+     *
+     * @var list<class-string<\Throwable>>
+     */
+    private array $discoveryFailureClasses = [];
+
+    /**
+     * The per-backend failure classes collected by the last {@see discover()}
+     * — the sanitized detail channel an error row cites beside its curated
+     * sentence [finding console-playback-080].
+     *
+     * @return list<class-string<\Throwable>>
+     */
+    public function lastDiscoveryFailureClasses(): array
+    {
+        return $this->discoveryFailureClasses;
+    }
+
+    /**
+     * One failed leg: keep its class, drop its message. Called from every
+     * leg's rejection arm, so no rejection evaporates without a trace.
+     */
+    private function noteDiscoveryFailure(\Throwable $e): void
+    {
+        $class = $e::class;
+        if (!in_array($class, $this->discoveryFailureClasses, true)) {
+            $this->discoveryFailureClasses[] = $class;
+        }
+    }
+
+    /**
      * Discover every reachable cast target across all four backends concurrently.
      * Each leg reads its top-level list (`devices` for cast/roku/airplay,
      * `renderers` for DLNA), maps the rows into {@see CastDevice}s, and reports
@@ -53,6 +91,9 @@ final class CastClient
      */
     public function discover(): PromiseInterface
     {
+        // The channel describes THIS fan-out, never a stale earlier one.
+        $this->discoveryFailureClasses = [];
+
         $legs = [
             $this->discoverBackend(
                 CastBackend::Chromecast,
@@ -92,7 +133,9 @@ final class CastClient
 
             if ($failed === count($slices)) {
                 // Log-only text: ExceptionSentences turns this rejection into the
-                // user-facing line, never leaks it verbatim.
+                // user-facing line, never leaks it verbatim. What died per leg
+                // rides the class channel [finding console-playback-080], which
+                // the caller's error row cites beside this sentence.
                 throw new \RuntimeException('cast discovery failed on every backend');
             }
 
@@ -115,7 +158,15 @@ final class CastClient
         return $this->api->send('GET', $backend->devicesPath())
             ->then(
                 static fn (array $body): array => [self::mapList($body[$key] ?? null, $factory), false],
-                static fn (\Throwable $e): array => [[], true],
+                function (\Throwable $e): array {
+                    // The slice is empty and flagged, but the Throwable no
+                    // longer evaporates here [finding console-playback-080]:
+                    // its class joins the detail channel discover()'s
+                    // rejection is cited against.
+                    $this->noteDiscoveryFailure($e);
+
+                    return [[], true];
+                },
             );
     }
 

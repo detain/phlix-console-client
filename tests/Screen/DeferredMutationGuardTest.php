@@ -24,24 +24,21 @@ use PHPUnit\Framework\TestCase;
  * appearing directly inside the actionCmd( argument list — and fails loud with
  * file:line for each hit.
  *
- * Known debt (out of this step's scope, ratchet-pinned by exact count):
- * CastScreen and ParentalControlsScreen still carry started-promise sites and
- * promise-typed actionCmd definitions. Their counts are pinned, not waived —
- * adding a site reddens the guard, and curing one requires shrinking the pin
- * in the same commit (retire deliberately, not silently).
+ * Known debt (out of that step's scope, ratchet-pinned by exact count):
+ * ParentalControlsScreen still carries started-promise sites and a
+ * promise-typed actionCmd definition. Its count is pinned, not waived — adding
+ * a site reddens the guard, and curing one requires shrinking the pin in the
+ * same commit (retire deliberately, not silently). CastScreen's two sites were
+ * cured by [phlix-console-client__playback::S-playback-044 / finding
+ * console-playback-053], whose transport calls are deferred into the shared
+ * sync-throw wrap (guardedCmd()); its pin was removed in that commit.
  */
 final class DeferredMutationGuardTest extends TestCase
 {
     /**
      * Files whose remaining eager sites are known debt, pinned by exact count.
-     * CastScreen reads 2 (was 3): the explicit `x` stop site was cured
-     * deliberately by [phlix-console-client__playback::S-playback-034 /
-     * finding console-playback-054], whose settle-only stop dispatches through
-     * a deferred Cmd::promise arm (stopCmd()) instead of handing a
-     * started promise to actionCmd().
      */
     private const KNOWN_OUT_OF_SCOPE = [
-        'CastScreen.php' => 2,
         'ParentalControlsScreen.php' => 6,
     ];
 
@@ -131,7 +128,7 @@ final class DeferredMutationGuardTest extends TestCase
                 $expected,
                 $actual,
                 $file . ' carries ' . $actual . ' eager actionCmd() sites but the pin reads ' . $expected
-                    . ' — CastScreen/ParentalControlsScreen debt is retired deliberately in its own step [S-admin-08]'
+                    . ' — ParentalControlsScreen debt is retired deliberately in its own step [S-admin-08]'
             );
         }
     }

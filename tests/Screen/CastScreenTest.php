@@ -29,6 +29,7 @@ use Phlix\Console\Screen\CastScreen;
 use Phlix\Console\Tests\Api\FakeTransport;
 use Phlix\Console\Ui\Theme;
 use PHPUnit\Framework\TestCase;
+use React\Http\Message\Response;
 use React\Promise\PromiseInterface;
 use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Core\BatchMsg;
@@ -39,6 +40,8 @@ use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Core\TickRequest;
 use SugarCraft\Toast\ToastType;
 use Phlix\Console\Tests\Support\AwaitPromise;
+
+use function React\Promise\resolve;
 
 final class CastScreenTest extends TestCase
 {
@@ -261,7 +264,10 @@ final class CastScreenTest extends TestCase
         // A dead HTTP layer is an OUTAGE, not an empty network: the screen hands
         // ExceptionSentences a curated fallback [phlix-console-playback-033] so the
         // line says "discovery failed" instead of the generic unexpected-error text.
-        self::assertSame('Cast discovery failed — no cast backend answered.', $failed->error());
+        // The sync throw rides the auth ladder's handler and rejects with its raw
+        // class, so the legs' rejection arms collect it into the failure-reason
+        // channel [finding console-playback-080] and the row cites it.
+        self::assertSame('Cast discovery failed — no cast backend answered. (RuntimeException)', $failed->error());
         self::assertStringNotContainsString('No cast devices found', $failed->view());
         self::assertStringContainsString('rescan', $failed->view());
 
@@ -275,7 +281,10 @@ final class CastScreenTest extends TestCase
         // [phlix-console-playback-033] Four ASYNC rejections (every backend down)
         // used to resolve as an empty list, so the picker silently lied: "No cast
         // devices found on the network." The fan-out now rejects on total failure
-        // and the screen shows the curated outage line instead.
+        // and the screen shows the curated outage line instead — with the
+        // collected backend failure CLASSES cited beside it [finding
+        // console-playback-080], so the row says which failure families killed the
+        // network without ever quoting a message verbatim.
         $screen = $this->screenWith(
             (new FakeTransport())
                 ->fail(new \RuntimeException('chromecast unreachable'))
@@ -288,9 +297,162 @@ final class CastScreenTest extends TestCase
         self::assertInstanceOf(CastDevicesFailedMsg::class, $msg);
 
         [$failed] = $screen->update($msg);
-        self::assertSame('Cast discovery failed — no cast backend answered.', $failed->error());
+        // FakeTransport rejections ride the transport promise, so ApiClient::exchange()
+        // funnels them all into the NetworkError family — the channel's class list
+        // is that honest taxonomy, de-duplicated.
+        self::assertSame('Cast discovery failed — no cast backend answered. (Phlix\Console\Api\NetworkError)', $failed->error());
         self::assertStringNotContainsString('No cast devices found', $failed->view());
         self::assertStringContainsString('Press r to rescan.', $failed->view());
+        foreach (['chromecast unreachable', 'roku unreachable', 'airplay unreachable', 'dlna unreachable'] as $prose) {
+            self::assertStringNotContainsString($prose, $failed->error(), 'exception messages never reach the row');
+        }
+    }
+
+    public function testTheDiscoveryErrorRowCitesEachDistinctBackendClass(): void
+    {
+        // [finding console-playback-080] The row names the failure families, in
+        // leg order, de-duplicated — the detail the old code let evaporate in the
+        // device-list leg's `[[], true]` map.
+        $screen = $this->screenWith(
+            (new FakeTransport())
+                ->fail(new \RuntimeException('chromecast unreachable'))
+                ->fail(new \LogicException('roku config broken'))
+                ->json(404, ['error' => 'airplay manager not configured'])
+                ->fail(new \DomainException('dlna socket poisoned')),
+        );
+
+        $msg = $this->runCmd($screen->init());
+        self::assertInstanceOf(CastDevicesFailedMsg::class, $msg);
+
+        $error = $screen->update($msg)[0]->error();
+        // Transport deaths collapse to NetworkError (the two families are the
+        // de-duplicated row), the 404 stays ApiError — which failure families
+        // killed the network, with no message quoted from any of them.
+        self::assertStringContainsString(
+            '(Phlix\Console\Api\NetworkError, Phlix\Console\Api\ApiError)',
+            $error,
+        );
+        self::assertStringNotContainsString('airplay manager not configured', $error, 'wire prose stays out of the row');
+    }
+
+    // ---- the shared sync-throw wrap [finding console-playback-053] --------
+
+    /**
+     * A transport that answers the four discovery legs and then SYNC-THROWS on
+     * every later request — the dead-HTTP-stack shape the wrap must normalize
+     * into a rejection instead of letting escape the command. Safe today only
+     * because ApiClient::send() never sync-throws; the wrap is what keeps the
+     * next edit from being the one that does.
+     */
+    private function deadAfterDiscovery(): Transport
+    {
+        return new class implements Transport {
+            /** @var list<array{method:string,url:string,headers:array<string,string>,body:string}> */
+            public array $requests = [];
+
+            public function send(string $method, string $url, array $headers, string $body): PromiseInterface
+            {
+                $this->requests[] = ['method' => $method, 'url' => $url, 'headers' => $headers, 'body' => $body];
+                $leg = count($this->requests);
+                if ($leg <= 4) {
+                    $key = $leg === 4 ? 'renderers' : 'devices';
+                    $row = $leg === 4
+                        ? ['udn' => 'uuid:1', 'friendly_name' => 'Samsung TV']
+                        : ['device_id' => 'dev-' . $leg, 'name' => 'Device ' . $leg];
+
+                    return resolve(new Response(
+                        200,
+                        ['Content-Type' => 'application/json'],
+                        (string) json_encode([$key => [$row]]),
+                    ));
+                }
+
+                throw new \RuntimeException('the HTTP stack is dead');
+            }
+        };
+    }
+
+    public function testASyncThrowingCastSendLandsAsAFailedMsgNotARawThrow(): void
+    {
+        // discoverCmd's law, generalized [finding console-playback-053]: castCmd
+        // used to build its promise verbatim inside the closure, so a transport
+        // that throws before handing back a promise escaped the command without
+        // ever becoming a Msg.
+        $api = new ApiClient(self::BASE, $transport = $this->deadAfterDiscovery());
+        $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
+        $screen = $this->pickerOn(new CastScreen(new CastClient($api), $this->item(), self::BASE, cols: 120, rows: 40));
+
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Enter));
+        $msg = $this->runCmd($cmd);
+
+        self::assertInstanceOf(CastFailedMsg::class, $msg, 'a sync throw must land as the screen\'s own failure Msg');
+        self::assertNotSame('', $msg->reason, 'the rejection never evaporates into an empty reason');
+        self::assertStringNotContainsString('the HTTP stack is dead', $msg->reason, 'raw transport prose stays on the log');
+        self::assertCount(5, $transport->requests);
+    }
+
+    public function testASyncThrowingStopLandsAsAStopFailedMsg(): void
+    {
+        $api = new ApiClient(self::BASE, $this->deadAfterDiscovery());
+        $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
+        $screen = $this->pickerOn(new CastScreen(new CastClient($api), $this->item(), self::BASE, cols: 120, rows: 40));
+        [$tp] = $screen->update(new CastStartedMsg($this->device(CastBackend::Chromecast)));
+
+        [, $cmd] = $tp->update(new KeyMsg(KeyType::Char, 'x'));
+        $msg = $this->runCmd($cmd);
+
+        self::assertInstanceOf(CastStopFailedMsg::class, $msg, 'the stop arm is guarded by the same wrap');
+    }
+
+    public function testASyncThrowingTransportActionLandsAsAnActionFailedMsg(): void
+    {
+        $api = new ApiClient(self::BASE, $this->deadAfterDiscovery());
+        $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
+        $screen = $this->pickerOn(new CastScreen(new CastClient($api), $this->item(), self::BASE, cols: 120, rows: 40));
+        [$tp] = $screen->update(new CastStartedMsg($this->device(CastBackend::Chromecast)));
+
+        [, $cmd] = $tp->update(new KeyMsg(KeyType::Space));
+        $msg = $this->runCmd($cmd);
+
+        self::assertInstanceOf(CastActionFailedMsg::class, $msg, 'pause/resume/seek share the one wrap');
+    }
+
+    public function testASyncThrowingStatusPollStaysBestEffort(): void
+    {
+        // The poll's reject arm maps to null (keep the last-known line). The wrap
+        // is what lets that arm see a SYNC throw at all — before it, the throw
+        // escaped the command and the null arm never ran.
+        $api = new ApiClient(self::BASE, $this->deadAfterDiscovery());
+        $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
+        $screen = $this->pickerOn(new CastScreen(new CastClient($api), $this->item(), self::BASE, cols: 120, rows: 40));
+        [$tp] = $screen->update(new CastStartedMsg($this->device(CastBackend::Chromecast)));
+
+        [, $cmd] = $tp->update(new KeyMsg(KeyType::Char, 'r'));
+
+        self::assertNull($this->runCmd($cmd), 'a dead stack must not crash the poll');
+    }
+
+    public function testASyncThrowingReplacementStopStillCasts(): void
+    {
+        // stopThenCastCmd: the stop leg's sync throw is normalized into the
+        // rejection the chain's other arm already handles, so the replacement
+        // cast still goes out through the same command.
+        $api = new ApiClient(self::BASE, $transport = $this->deadAfterDiscovery());
+        $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
+        $screen = $this->pickerOn(new CastScreen(new CastClient($api), $this->item(), self::BASE, cols: 120, rows: 40));
+        $cc = new CastDevice(CastBackend::Chromecast, 'dev-1', 'Device 1', null, null, null);
+        [$tp] = $screen->update(new CastStartedMsg($cc));
+        [$back] = $tp->update(new KeyMsg(KeyType::Escape));
+        self::assertNotNull($back->liveDevice());
+
+        [$onNext] = $back->update(new KeyMsg(KeyType::Down));
+        self::assertSame('dev-2', $onNext->deviceList()[$onNext->selectedIndex()]->id);
+        [, $cmd] = $onNext->update(new KeyMsg(KeyType::Enter));
+        self::assertNotNull($cmd, 'Enter on a different device while one is live fires stop-then-cast');
+
+        $msg = $this->runCmd($cmd);
+        self::assertInstanceOf(CastFailedMsg::class, $msg, 'the chain settles as a Msg, never as a raw throw');
+        self::assertCount(6, $transport->requests, 'the stop and the replacement cast were both attempted');
     }
 
     public function testVideoIncapableDeviceIsBadgedAndRefusedWithoutAPost(): void
@@ -637,6 +799,11 @@ final class CastScreenTest extends TestCase
 
         [$onEnter, $cmd] = $screen->update(new KeyMsg(KeyType::Enter));
         self::assertNotNull($cmd, 'the first Enter must fire the cast');
+        // The cast call is built when the COMMAND runs, not when the key is
+        // handled [finding console-playback-053] — dispatching it is what hits
+        // the wire, so the deferred arm is invoked here rather than awaited
+        // (the transport hangs unresolved on purpose).
+        self::assertInstanceOf(AsyncCmd::class, $cmd());
         self::assertSame(5, $transport->requestCount(), 'the first Enter POSTs /cast once');
 
         [$blocked, $secondCmd] = $onEnter->update(new KeyMsg(KeyType::Enter));
@@ -725,6 +892,9 @@ final class CastScreenTest extends TestCase
 
         [$second, $secondCmd] = $afterFail->update(new KeyMsg(KeyType::Enter));
         self::assertNotNull($secondCmd, 'Enter works again once the round-trip resolved failed');
+        // Deferred dispatch [finding console-playback-053]: the retry POSTs only
+        // when its command runs, which is what the assertion below counts.
+        $this->runCmd($secondCmd);
         self::assertSame(6, $transport->requestCount(), 'the retry POSTs exactly one fresh cast');
     }
 
