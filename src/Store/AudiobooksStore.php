@@ -147,7 +147,7 @@ final class AudiobooksStore
      */
     public function ensureRange(?string $libraryId, int $total, int $start, int $end, int $limit = 100): PromiseInterface
     {
-        $limit = max(1, $limit);
+        $limit = RangeWindow::clampLimit($limit);
         $start = max(0, $start);
         // Clamp the window to the known total so an overscan past the last
         // audiobook never requests pages that cannot exist.
@@ -158,16 +158,12 @@ final class AudiobooksStore
             return resolve(new AudiobookRange([]));
         }
 
-        $firstOffset = intdiv($start, $limit) * $limit;
-        // $end is inclusive: the page containing index $end is the last page the
-        // window needs. ($end - 1 under-fetched whenever $end landed on a page
-        // start — end % limit === 0 — silently dropping the boundary item
-        // [S-api-07 / phlix-console-api-001].)
-        $lastOffset = intdiv($end, $limit) * $limit;
-
         /** @var array<int, PromiseInterface<AudiobookPage>> $promises */
         $promises = [];
-        for ($offset = $firstOffset; $offset <= $lastOffset; $offset += $limit) {
+        // The covering-page window math (inclusive $end, fan-out capped at
+        // MAX_RANGE_PAGES) is shared through RangeWindow
+        // [S-api-006 / phlix-console-api-007].
+        foreach (RangeWindow::offsets($start, $end, $limit) as $offset) {
             $promises[$offset] = $this->page($libraryId, $limit, $offset);
         }
 

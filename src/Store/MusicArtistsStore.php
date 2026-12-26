@@ -81,16 +81,14 @@ final class MusicArtistsStore
         }
 
         $start = max(0, $start);
-        $firstOffset = intdiv($start, $limit) * $limit;
-        // $end is inclusive: the page containing index $end is the last page the
-        // window needs. ($end - 1 under-fetched whenever $end landed on a page
-        // start — end % limit === 0 — silently dropping the boundary item
-        // [S-api-07 / phlix-console-api-001].)
-        $lastOffset = intdiv($end, $limit) * $limit;
+        // The limit clamp and the covering-page window math (inclusive $end,
+        // fan-out capped at MAX_RANGE_PAGES) are shared through RangeWindow
+        // [S-api-006 / phlix-console-api-007, phlix-console-api-024].
+        $limit = RangeWindow::clampLimit($limit);
 
         /** @var array<int, PromiseInterface<\Phlix\Console\Api\Dto\MusicArtistPage>> $promises */
         $promises = [];
-        for ($offset = $firstOffset; $offset <= $lastOffset; $offset += $limit) {
+        foreach (RangeWindow::offsets($start, $end, $limit) as $offset) {
             $promises[$offset] = $this->page($offset, $limit);
         }
 

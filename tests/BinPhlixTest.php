@@ -1590,7 +1590,19 @@ final class BinPhlixTest extends TestCase
         }
 
         $this->assertSame(1, $output['exitCode'], 'a zero-frame decode must not exit 0');
-        $this->assertStringContainsString('no frames decoded', $output['stderr']);
+        // The decoder can end this source two lawful ways, and which one wins
+        // is a reap race inside sugar-video: FfmpegDecoder::refuseAbnormalExit()
+        // throws the typed FfmpegDecodeFailure only if ffmpeg has already been
+        // reaped when next() first pulls; if it is still running, next()
+        // answers the pump contract's timeout-null and VideoSpike::frames()
+        // takes the zero-frame wrap instead [S-api-006 r1, flake]. Both arms
+        // exit 1 and both name ffmpeg's exit code — that shared contract is
+        // the CON-37 law this leg pins, so the verdict LINE accepts either arm.
+        $this->assertMatchesRegularExpression(
+            '/no frames decoded|before the stream ended/',
+            $output['stderr'],
+            'the refusal must name the dead decode: the zero-frame wrap or the typed decode failure',
+        );
         $this->assertStringContainsString('ffmpeg exited with code', $output['stderr']);
         $this->assertStringNotContainsString('--- frame', $output['stdout']);
         $this->assertStringNotContainsString('0x0', $output['stdout']);

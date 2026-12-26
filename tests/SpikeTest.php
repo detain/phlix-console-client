@@ -189,7 +189,18 @@ final class SpikeTest extends TestCase
             (new VideoSpike())->frames($this->mp4, 1, 20, 6, 'ascii');
             self::fail('a zero-frame decode of a non-empty request must throw');
         } catch (\RuntimeException $e) {
-            self::assertStringContainsString('no frames decoded', $e->getMessage());
+            // The decoder can end this source two lawful ways and which one
+            // wins is a reap race inside sugar-video (FfmpegDecoder::
+            // refuseAbnormalExit throws the typed FfmpegDecodeFailure only if
+            // ffmpeg was already reaped at the first pull; otherwise next()
+            // answers the pump timeout-null and frames() takes the zero-frame
+            // wrap) [S-api-006 r1 flake]. Both arms are RuntimeExceptions and
+            // both name ffmpeg's exit status — that is the CON-37 law; the
+            // verdict-line wording differs, so the pin accepts either arm.
+            self::assertMatchesRegularExpression(
+                '/no frames decoded|before the stream ended/',
+                $e->getMessage(),
+            );
             self::assertMatchesRegularExpression('/ffmpeg exited with code -?\d+/', $e->getMessage());
         }
     }

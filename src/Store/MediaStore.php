@@ -262,13 +262,10 @@ final class MediaStore
         }
 
         $start = max(0, $start);
-        $limit = max(1, $query->limit);
-        $firstOffset = intdiv($start, $limit) * $limit;
-        // $end is inclusive: the page containing index $end is the last page the
-        // window needs. Computing it from $end - 1 under-fetched whenever $end
-        // fell on the first index of a page (end % limit === 0), silently
-        // dropping the boundary item [S-api-07 / phlix-console-api-001].
-        $lastOffset = intdiv($end, $limit) * $limit;
+        // The limit clamp and the covering-page window math (inclusive $end,
+        // fan-out capped at MAX_RANGE_PAGES) are shared through RangeWindow
+        // [S-api-006 / phlix-console-api-007, phlix-console-api-024].
+        $limit = RangeWindow::clampLimit($query->limit);
 
         // [S-api-032 / finding console-api-036] The filter key is paging-
         // independent, so every page in this window shares ONE serialization:
@@ -279,7 +276,7 @@ final class MediaStore
 
         /** @var array<int, PromiseInterface<MediaPage>> $promises */
         $promises = [];
-        for ($offset = $firstOffset; $offset <= $lastOffset; $offset += $limit) {
+        foreach (RangeWindow::offsets($start, $end, $limit) as $offset) {
             $promises[$offset] = $this->page($query->withOffset($offset), false, $cacheKey);
         }
 
