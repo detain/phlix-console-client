@@ -97,7 +97,13 @@ final class SyncPlayOverlay
 
         $inner = 0;
         foreach ($lines as $line) {
-            $inner = max($inner, Width::string($line));
+            // CU-054 [finding console-playback-033]: this box is SPLICED into
+            // cols-exact frame rows (see {@see self::overlayTopRight()}), so the
+            // row is billed with the conservative cell scorer, not the vendor
+            // one — a ⏸/▶ the vendor scores 1 occupies 2 on an emoji-aware
+            // terminal, and the under-count pushed the spliced physical line a
+            // cell past $cols (a DECAWM wrap on the last row scrolls the screen).
+            $inner = max($inner, DisplayCells::string($line));
         }
         $inner = max(1, min($inner, $maxContent));
 
@@ -105,7 +111,7 @@ final class SyncPlayOverlay
         $box = [];
         $box[] = $accent->render(self::TOP_LEFT . str_repeat(self::HORIZONTAL, $inner + 2 * self::INNER_PAD) . self::TOP_RIGHT);
         foreach ($lines as $line) {
-            $cell = Width::padRight(Width::truncateAnsi($line, $inner), $inner);
+            $cell = self::fitCells($line, $inner);
             $left = $accent->render(self::VERTICAL) . str_repeat(' ', self::INNER_PAD);
             $right = str_repeat(' ', self::INNER_PAD) . $accent->render(self::VERTICAL);
             $box[] = $left . $cell . $right;
@@ -147,10 +153,51 @@ final class SyncPlayOverlay
             // Keep the underlying line's left content (everything before where the box starts),
             // using dropAnsi from the right to preserve ANSI state.
             $boxStartX = max(0, $cols - $boxWidth);
-            $leftContent = Width::takeAnsi($under, $boxStartX);
+            $leftContent = self::takeCells($under, $boxStartX);
             $lines[$i] = $leftContent . $box[$i];
         }
 
         return implode("\n", $lines);
+    }
+
+    /**
+     * $line cut to at most $cells conservative display cells and padded to
+     * exactly $cells [CU-054 / finding console-playback-033].
+     *
+     * {@see DisplayCells::truncate()} is the same law without ANSI
+     * pass-through; the room name and chat legs are server text, so the
+     * vendor ANSI-aware cut runs first and the emoji reservation is billed
+     * against what survived — each iteration strictly shortens the vendor
+     * width, so the loop terminates. Padding bills the CONSERVATIVE width:
+     * {@see Width::padRight()} would top a reserved-glyph cell up to
+     * $vendor + extra cells past the column.
+     */
+    private static function fitCells(string $line, int $cells): string
+    {
+        $cut = Width::truncateAnsi($line, $cells);
+        while (DisplayCells::string($cut) > $cells) {
+            $cut = Width::truncateAnsi($cut, $cells - DisplayCells::extra($cut));
+        }
+
+        return $cut . str_repeat(' ', max(0, $cells - DisplayCells::string($cut)));
+    }
+
+    /**
+     * The leading $cells conservative display cells of the underlying frame
+     * line, ANSI state preserved [CU-054 / finding console-playback-033].
+     *
+     * The box splices at $cols - $boxWidth, so the left leg must not occupy
+     * more than its share of cells on an emoji-aware terminal: the vendor
+     * take runs first and the budget shrinks by the surviving reserved-glyph
+     * count until the reservation is paid.
+     */
+    private static function takeCells(string $under, int $cells): string
+    {
+        $taken = Width::takeAnsi($under, $cells);
+        while (DisplayCells::string($taken) > $cells) {
+            $taken = Width::takeAnsi($taken, $cells - DisplayCells::extra($taken));
+        }
+
+        return $taken;
     }
 }

@@ -28,6 +28,7 @@ use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\Clock;
+use Phlix\Console\Ui\DisplayCells;
 use Phlix\Console\Ui\Table;
 use React\Promise\PromiseInterface;
 use SugarCraft\Core\Cmd;
@@ -766,7 +767,18 @@ final class CastScreen implements Breadcrumbed, Themed
             default => Lang::t('cast.state_unknown'),
         };
         $header = Lang::t('cast.casting_to', ['device' => $device->label()]);
-        $now = sprintf('  %s %s · %s', $glyph, $this->item->name, $state);
+        // CU-054 [finding console-playback-075]: both transport rows are fixed
+        // layout inside the content panel (cols - 4 cells), and the now-line
+        // leads with the ⏸/▶ reservation glyph while interpolating server
+        // text (item name) and catalog prose (the translated state word).
+        // The row is billed with the conservative cell scorer and the name
+        // slot is truncated to the remainder, so a 2-cell glyph can never
+        // push the physical line past the panel and shift its border.
+        $budget = max(1, $this->cols - 4);
+        $header = DisplayCells::truncate($header, $budget);
+        $fixed = 2 + DisplayCells::string($glyph) + 4 + DisplayCells::string($state);
+        $name = DisplayCells::truncate($this->item->name, max(1, $budget - $fixed));
+        $now = sprintf('  %s %s · %s', $glyph, $name, $state);
 
         return "\n" . $header . "\n\n" . $now . "\n  " . $this->clockLine();
     }
