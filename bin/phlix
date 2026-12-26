@@ -25,6 +25,35 @@ function phlixCommit(): string
     return str_starts_with(PHLIX_COMMIT, '@git_') ? 'dev' : PHLIX_COMMIT;
 }
 
+/**
+ * Name-suffixes a PATH probe must try for one tool [review console-once-019].
+ *
+ * Windows resolves a bare command through PATHEXT, and its is_executable()
+ * answers from the extension rather than the mode bits — so probing only
+ * `ffmpeg` reports "not found" beside a real ffmpeg.exe. POSIX keeps the bare
+ * name alone; Windows gets the bare name first (an extension-less binary
+ * still wins), then every PATHEXT suffix.
+ *
+ * @return list<string>
+ */
+function phlixPathProbeSuffixes(): array
+{
+    if (DIRECTORY_SEPARATOR !== '\\') {
+        return [''];
+    }
+
+    $suffixes = [''];
+    $pathExt = (string) (getenv('PATHEXT') ?: '.COM;.EXE;.BAT;.CMD');
+    foreach (explode(PATH_SEPARATOR, $pathExt) as $ext) {
+        $ext = trim($ext);
+        if ($ext !== '') {
+            $suffixes[] = $ext;
+        }
+    }
+
+    return array_values(array_unique($suffixes));
+}
+
 const HELP_TEXT = <<<TXT
 phlix — Phlix console client
 
@@ -929,13 +958,20 @@ try {
             }
             echo "External tools (PATH):\n";
             $pathDirs = array_filter(explode(PATH_SEPARATOR, (string) getenv('PATH')));
-            foreach (['ffmpeg', 'ffplay', 'mpv'] as $tool) {
+            // [review console-once-019] ffprobe is required by the frame/poster
+            // workflows yet was never probed, and on Windows a bare-name probe
+            // reports "not found" beside a real ffmpeg.exe — so each candidate
+            // is $tool plus the PATHEXT suffixes (a single '' on POSIX).
+            $probeSuffixes = phlixPathProbeSuffixes();
+            foreach (['ffmpeg', 'ffprobe', 'ffplay', 'mpv'] as $tool) {
                 $found = null;
                 foreach ($pathDirs as $pathDir) {
-                    $candidate = $pathDir . DIRECTORY_SEPARATOR . $tool;
-                    if (is_file($candidate) && is_executable($candidate)) {
-                        $found = $candidate;
-                        break;
+                    foreach ($probeSuffixes as $suffix) {
+                        $candidate = $pathDir . DIRECTORY_SEPARATOR . $tool . $suffix;
+                        if (is_file($candidate) && is_executable($candidate)) {
+                            $found = $candidate;
+                            break 2;
+                        }
                     }
                 }
                 echo sprintf("  %-9s: %s\n", $tool, $found ?? 'not found');

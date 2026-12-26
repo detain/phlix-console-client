@@ -63,7 +63,7 @@ final class BinPhlixTest extends TestCase
             );
         }
         $this->assertStringContainsString("External tools (PATH):\n", $out);
-        foreach (['ffmpeg', 'ffplay', 'mpv'] as $tool) {
+        foreach (['ffmpeg', 'ffprobe', 'ffplay', 'mpv'] as $tool) {
             $this->assertMatchesRegularExpression(
                 '/^  ' . preg_quote($tool, '/') . ' *: \S/m',
                 $out,
@@ -75,6 +75,72 @@ final class BinPhlixTest extends TestCase
         $this->assertMatchesRegularExpression('/^Poster cache entry limit: \d+$/m', $out);
         $this->assertMatchesRegularExpression('/^Poster cache current entries: \d+$/m', $out);
         $this->assertStringContainsString('Protocol source : environment (+terminfo database)', $out);
+    }
+
+    /**
+     * [review console-once-019] the found arm of the PATH probe: with PATH
+     * pinned to a stub directory holding an executable `ffprobe`, doctor must
+     * name that exact candidate — ffprobe is required by the frame/poster
+     * workflows and used to be missing from the probe list entirely. The
+     * other three tools sit outside the stub, so they stay "not found",
+     * which is what proves the probe reads PATH rather than the host.
+     */
+    public function testDoctorFindsAStubbedToolOnPath(): void
+    {
+        $stub = $this->scratchPathDir();
+        file_put_contents($stub . '/ffprobe', "#!/bin/sh\nexit 0\n");
+        chmod($stub . '/ffprobe', 0o755);
+
+        $result = $this->runPhlixWithDeadline(['doctor'], 15.0, $this->scratchHome(), ['PATH' => $stub]);
+
+        $this->assertSame(0, $result['exitCode'], 'doctor stderr: ' . $result['stderr']);
+        $this->assertMatchesRegularExpression(
+            '/^  ffprobe *: ' . preg_quote($stub, '/') . '\/ffprobe$/m',
+            $result['stdout'],
+            'doctor must report the stubbed ffprobe it found on PATH'
+        );
+        foreach (['ffmpeg', 'ffplay', 'mpv'] as $tool) {
+            $this->assertMatchesRegularExpression(
+                '/^  ' . preg_quote($tool, '/') . ' *: not found$/m',
+                $result['stdout'],
+                "doctor must say not found for the $tool absent from the stub PATH"
+            );
+        }
+    }
+
+    /**
+     * [review console-once-019] the not-found arm: an empty PATH directory
+     * means every probed tool reports "not found" — the probe never falls
+     * back to the host PATH (runPhlixWithDeadline replaces the environment
+     * wholesale, so this pins what the child actually sees).
+     */
+    public function testDoctorReportsNotFoundOnAnEmptyPathDir(): void
+    {
+        $stub = $this->scratchPathDir();
+
+        $result = $this->runPhlixWithDeadline(['doctor'], 15.0, $this->scratchHome(), ['PATH' => $stub]);
+
+        $this->assertSame(0, $result['exitCode'], 'doctor stderr: ' . $result['stderr']);
+        foreach (['ffmpeg', 'ffprobe', 'ffplay', 'mpv'] as $tool) {
+            $this->assertMatchesRegularExpression(
+                '/^  ' . preg_quote($tool, '/') . ' *: not found$/m',
+                $result['stdout'],
+                "doctor lost the not-found verdict for $tool on an empty PATH"
+            );
+        }
+    }
+
+    /**
+     * A fresh private directory to serve as a stub PATH for the doctor probe.
+     */
+    private function scratchPathDir(): string
+    {
+        $dir = sys_get_temp_dir() . '/opencode/fix-M-CONSOLE-35/phpunit-path-' . bin2hex(random_bytes(4));
+        if (!mkdir($dir, 0o700, true) && !is_dir($dir)) {
+            throw new \RuntimeException("stub PATH dir {$dir} could not be created");
+        }
+
+        return $dir;
     }
 
     /**
@@ -1725,11 +1791,15 @@ final class BinPhlixTest extends TestCase
     ): array {
         $env = null;
         if ($homeOverride !== null) {
-            $env = [
+            // array_merge, not `+`: the union operator keeps the LEFT-hand
+            // value on a key collision, so a caller's PATH/TERM_PROGRAM pin
+            // was silently discarded and the child inherited the host PATH.
+            // $extraEnv is the pinning surface — it must win.
+            $env = array_merge([
                 'HOME' => $homeOverride,
                 'XDG_CONFIG_HOME' => $homeOverride . '/.config',
                 'PATH' => (string) (getenv('PATH') ?: '/usr/bin:/bin'),
-            ] + $extraEnv;
+            ], $extraEnv);
         }
 
         $descriptors = [
