@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Added — the sleep-timer picker and the playback clock now have their own unit tests (phlix-console-client__shell::S-shell-018 [console-shell-018]) — 2026-12-26
+
+Nothing changes on screen: the sleep-timer picker (`Z` in the player) and the elapsed/remaining clock look exactly as before. What changed is that both are now covered by tests, so a future edit that breaks a preset, mis-formats a time past an hour, or unbinds the `Z` key reddens CI instead of shipping.
+
+- **Why:** [console-shell-018] `SleepTimerMenu` and `Clock` were the two public `src/Ui/` widgets with no direct test file — `Clock` is the single formatter behind seven call sites and `SleepTimerMenu` drives the player's sleep-timer picker; the `Z`-key route into it was only exercised indirectly.
+- **What:** `tests/Ui/ClockTest.php` (new) — seven caller-shape legs (each reproducing the call site's own rounding: round for the two float playheads, floor for chapter starts, intdiv for the two millisecond clocks, pass-through for the whole-second clocks) plus thirteen boundary legs including the `HH:MM:SS` overflow at 3600 and the negative clamp. `tests/Ui/SleepTimerMenuTest.php` (new) — the full preset table walked 0→6 with the Cancel edge, clamps at both ends, immutability of navigation, and render legs pinning the six duration labels in order, the single highlighted cursor row, and the resize refit. `tests/Screen/PlayerScreenTest.php` — the `Z`-arm dispatch pin: `z`/`Z` on a ready player opens the picker (no Cmd), and before ready it opens nothing.
+- **Also:** mutation re-proof: striking the `45 minutes` preset reddens exactly one leg (`testRenderDrawsTheSixPresetsInTableOrder`). The picker opens on the timer's current selection, which for a fresh timer is the `-1` "no preset yet" sentinel — pinned as observed, not smoothed over. `CHANGELOG.md` sits outside the seat's declared Files list, following this repo's landing practice.
+
 ### Fixed — the `?` overlay's binding cross-check can no longer be satisfied by a key that must NOT be Ctrl (phlix-console-client__screens::S-screens-026 r1 cure [console-screens-028]) — 2026-12-26
 
 Nothing changes on screen: pressing `?` shows the same shortcut list. What changed is what CI believes — delete the real Ctrl-C or Ctrl-K handler and the cross-check now reddens, where the first round's evidence rule let the drift through green.

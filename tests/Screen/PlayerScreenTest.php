@@ -1063,6 +1063,45 @@ final class PlayerScreenTest extends TestCase
     }
 
     /**
+     * [S-shell-018] Z-arm dispatch pin: the keypress itself opens the sleep
+     * timer picker — the route from KeyMsg to SleepTimerMenu::open is proven
+     * at dispatch level, not only through the widget's own unit legs. Both
+     * cases answer (the arm is unsplit, per the handleKey case law) and the
+     * menu opens on the timer's current selection (the -1 "no preset yet"
+     * sentinel on a fresh timer).
+     */
+    public function testZKeyOnReadyPlayerOpensTheSleepTimerMenu(): void
+    {
+        $ready = $this->ready($this->screen()[0]);
+        self::assertFalse($ready->isSleepTimerMenuOpen());
+
+        [$open, $cmd] = $ready->update(new KeyMsg(KeyType::Char, 'z'));
+
+        self::assertTrue($open->isSleepTimerMenuOpen(), 'z opens the picker on the keypress itself');
+        self::assertNull($cmd, 'opening the overlay dispatches no Cmd');
+        $menu = $open->sleepTimerMenu();
+        self::assertNotNull($menu);
+        self::assertSame(-1, $menu->cursor(), 'the picker opens on the timer\'s selection — a fresh timer has none (-1 sentinel)');
+
+        [$shifted] = $ready->update(new KeyMsg(KeyType::Char, 'Z'));
+        self::assertTrue($shifted->isSleepTimerMenuOpen(), 'the unsplit arm answers both cases');
+    }
+
+    /**
+     * Companion gate pin: the same key on a not-yet-ready screen is swallowed
+     * by the ready gate — the Z arm sits below it, so nothing opens.
+     */
+    public function testZKeyBeforeReadyOpensNothing(): void
+    {
+        $screen = $this->screen()[0];
+
+        [$next, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'z'));
+
+        self::assertNull($cmd);
+        self::assertFalse($next->isSleepTimerMenuOpen(), 'z opens nothing before the player is ready');
+    }
+
+    /**
      * [S-playback-026 / console-playback-032] Typing-state keymap pin: inside
      * the room-name field every modifier-free character is text, never a
      * command. Before the fix the quit arm ran ABOVE the append arm and the
