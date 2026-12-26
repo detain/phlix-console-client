@@ -119,21 +119,21 @@ final class LabelBudgetWideGlyphTest extends TestCase
 
     public function testCollectionsRowStaysOnTheVendorScorer(): void
     {
-        $screen = new CollectionsScreen(new ApiClient('https://srv', new FakeTransport()), 14, 24); // budget: cols-4
+        $screen = new CollectionsScreen(new ApiClient('https://srv', new FakeTransport()), 14, 24); // budget: cols-6 (interior minus the '▶ ' cursor)
         $item = MediaItem::fromArray(['id' => 'c1', 'name' => self::wideName(), 'type' => 'collection']);
         $row = $this->renderItem($screen, 'renderItem', $item);
 
-        self::assertSame(Width::truncate(self::wideName(), 10), $row, 'cols-4 billed in vendor columns, as the panel clips');
+        self::assertSame(Width::truncate(self::wideName(), 8), $row, 'cols-6 billed in vendor columns, as the panel clips');
         self::assertNotSame('', $row);
     }
 
     public function testPlaylistsRowStaysOnTheVendorScorer(): void
     {
-        $screen = new PlaylistsScreen(new ApiClient('https://srv', new FakeTransport()), 14, 24); // budget: cols-4
+        $screen = new PlaylistsScreen(new ApiClient('https://srv', new FakeTransport()), 14, 24); // budget: cols-6 (interior minus the '▶ ' cursor)
         $item = MediaItem::fromArray(['id' => 'p1', 'name' => self::wideName(), 'type' => 'playlist']);
         $row = $this->renderItem($screen, 'renderItem', $item);
 
-        self::assertSame(Width::truncate(self::wideName(), 10), $row, 'cols-4 billed in vendor columns, as the panel clips');
+        self::assertSame(Width::truncate(self::wideName(), 8), $row, 'cols-6 billed in vendor columns, as the panel clips');
         self::assertNotSame('', $row);
     }
 
@@ -215,7 +215,7 @@ final class LabelBudgetWideGlyphTest extends TestCase
             );
         }
 
-        $collections = new CollectionsScreen( // budget: cols-4 = 10
+        $collections = new CollectionsScreen( // budget: cols-6 = 8
             new ApiClient('https://srv', new FakeTransport()),
             14,
             24,
@@ -223,13 +223,13 @@ final class LabelBudgetWideGlyphTest extends TestCase
         foreach ([$ascii, $cjk] as $name) {
             $item = MediaItem::fromArray(['id' => 'c1', 'name' => $name, 'type' => 'collection']);
             $row = $this->renderItem($collections, 'renderItem', $item);
-            self::assertSame(Width::truncate($name, 10), $row, 'narrow names cut identically at the same budget');
+            self::assertSame(Width::truncate($name, 8), $row, 'narrow names cut identically at the same budget');
         }
 
         $unnamed = MediaItem::fromArray(['id' => 'c1', 'name' => '', 'type' => 'collection']);
         $fallback = $this->renderItem($collections, 'renderItem', $unnamed);
         self::assertSame(
-            Width::truncate(Lang::t('collections.unnamed'), 10),
+            Width::truncate(Lang::t('collections.unnamed'), 8),
             $fallback,
             'the unnamed fallback is billed the same way',
         );

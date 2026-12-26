@@ -564,7 +564,14 @@ final class PlaylistsScreen implements Model, Teardownable, Breadcrumbed, Themed
 
     private function renderItem(MediaItem $item): string
     {
-        $name = Width::truncate($item->name ?: Lang::t('playlists.unnamed'), $this->cols - 4);
+        // [S-screens-006] Every list row carries a 2-cell cursor prefix
+        // ('▶ '/'  ') composed OUTSIDE this cut, and the Chrome content panel
+        // interior is cols-4 [LoginScreen.php:59-60 docblock law]: a cols-4
+        // title composes a cols-2 row the bordered leaf word-wraps, stealing
+        // a body row exactly on the cursor row. Bill the prefix here — the
+        // title gets the interior minus 2. Panel rows stay on the vendor
+        // Width; the emoji reservation is full-width-line law [S-screens-058].
+        $name = Width::truncate($item->name ?: Lang::t('playlists.unnamed'), max(1, $this->cols - 6));
 
         return "{$name}";
     }

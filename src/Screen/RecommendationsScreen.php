@@ -248,7 +248,13 @@ final class RecommendationsScreen implements Model, Teardownable, CapturesSlash,
         [$visible, $offset] = $this->listWindow($this->items, rowsPerItem: 2);
 
         $cards = [];
-        $titleWidth = min(50, max(1, $this->cols - 4));
+        // [S-screens-006] The cursor row composes '▶ ' outside the card, and
+        // the card itself leads '★ ' — 4 prefix cells against the cols-4
+        // panel interior [LoginScreen.php:59-60 docblock law], so the title
+        // budget is cols-8. At cols-4 the composed row word-wraps on narrow
+        // terminals and steals a body row (probe: cols=40). Panel rows stay
+        // on the vendor Width [S-screens-058].
+        $titleWidth = min(50, max(1, $this->cols - 8));
         foreach ($visible as $relative => $item) {
             $prefix = $offset + $relative === $this->selectedIndex ? '▶ ' : '  ';
             $cards[] = $prefix . $item->render($this->theme(), $titleWidth);
