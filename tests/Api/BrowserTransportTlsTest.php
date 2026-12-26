@@ -7,10 +7,18 @@ namespace Phlix\Console\Tests\Api;
 use Phlix\Console\Api\BrowserTransport;
 use PHPUnit\Framework\TestCase;
 use React\EventLoop\Loop;
+use React\Http\Browser;
+use React\Http\Client\Client as HttpClient;
 use React\Http\HttpServer;
+use React\Http\Io\ClientConnectionManager;
+use React\Http\Io\Sender;
+use React\Http\Io\Transaction;
 use React\Http\Message\Response;
 use React\Promise\PromiseInterface;
+use React\Socket\Connector;
+use React\Socket\SecureConnector;
 use React\Socket\SocketServer;
+use React\Socket\TimeoutConnector;
 
 /**
  * S-api-04 / finding api-041: the transport used to ride PHP's implicit TLS
@@ -149,6 +157,64 @@ final class BrowserTransportTlsTest extends TestCase
         $this->expectExceptionMessage('not readable');
 
         new BrowserTransport();
+    }
+
+    /**
+     * S-api-024 / finding console-api-028: the transport must assert a crypto
+     * floor of TLSv1.2|TLSv1.3 — legacy TLS 1.0/1.1 is never offered. Pinned
+     * on the BUILT context, not the tlsContext() helper: the chain below
+     * walks the default transport's own Browser down to the ssl context array
+     * react/socket's SecureConnector copies onto every TLS stream, so a
+     * regression that drops the mask from the wiring (not just the helper)
+     * fails here rather than in the field. Strict equality is the exclusion
+     * proof: re-admitting TLSv1_0_CLIENT or TLSv1_1_CLIENT changes the mask.
+     */
+    public function testBuiltStreamContextAssertsTlsFloor(): void
+    {
+        $context = self::builtTlsContext(new BrowserTransport());
+
+        self::assertSame(
+            STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT | STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT,
+            $context['crypto_method'],
+            'the built context must offer exactly the TLS 1.2/1.3 floor',
+        );
+        // The floor RIDES the verification context — it must not replace it
+        // (the api-041 law above: verification ON, peer cert captured).
+        self::assertTrue($context['verify_peer']);
+        self::assertTrue($context['verify_peer_name']);
+        self::assertTrue($context['capture_peer_cert']);
+    }
+
+    /**
+     * Walk the default transport's Browser to the ssl context array the
+     * SecureConnector applies to each connection: Browser → Transaction →
+     * Sender → HttpClient → ClientConnectionManager → Connector → 'tls'
+     * (a TimeoutConnector wrapping the SecureConnector, per react/socket's
+     * own constructor) → context.
+     *
+     * @return array<string,mixed>
+     */
+    private static function builtTlsContext(BrowserTransport $transport): array
+    {
+        $browser = (new \ReflectionProperty(BrowserTransport::class, 'browser'))->getValue($transport);
+        self::assertInstanceOf(Browser::class, $browser);
+        $transaction = (new \ReflectionProperty(Browser::class, 'transaction'))->getValue($browser);
+        self::assertInstanceOf(Transaction::class, $transaction);
+        $sender = (new \ReflectionProperty(Transaction::class, 'sender'))->getValue($transaction);
+        self::assertInstanceOf(Sender::class, $sender);
+        $http = (new \ReflectionProperty(Sender::class, 'http'))->getValue($sender);
+        self::assertInstanceOf(HttpClient::class, $http);
+        $manager = (new \ReflectionProperty(HttpClient::class, 'connectionManager'))->getValue($http);
+        self::assertInstanceOf(ClientConnectionManager::class, $manager);
+        $connector = (new \ReflectionProperty(ClientConnectionManager::class, 'connector'))->getValue($manager);
+        self::assertInstanceOf(Connector::class, $connector);
+        $connectors = (new \ReflectionProperty(Connector::class, 'connectors'))->getValue($connector);
+        self::assertIsArray($connectors);
+        self::assertInstanceOf(TimeoutConnector::class, $connectors['tls'] ?? null);
+        $secure = (new \ReflectionProperty(TimeoutConnector::class, 'connector'))->getValue($connectors['tls']);
+        self::assertInstanceOf(SecureConnector::class, $secure);
+
+        return (new \ReflectionProperty(SecureConnector::class, 'context'))->getValue($secure);
     }
 
     /**

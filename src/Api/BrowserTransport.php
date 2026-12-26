@@ -29,7 +29,10 @@ use React\Socket\Connector;
  * verify_peer_name, capture_peer_cert) and honours a CA bundle override —
  * constructor argument or the PHLIX_TLS_CA_BUNDLE environment variable (env
  * beats parameter, house doctrine). An unreadable override fails loudly at
- * construction; a silently ignored CA pin is a security trap.
+ * construction; a silently ignored CA pin is a security trap. The same
+ * context asserts a crypto floor [finding console-api-028]:
+ * TLSv1.2|TLSv1.3 — legacy TLS 1.0/1.1 is never negotiated, and 1.3 still
+ * wins whenever both ends speak it (a floor, not a cap).
  *
  * Each send() gets TWO timeouts: the per-request header timeout
  * ($timeoutSeconds, react/http `withTimeout` — restarts per hop) and an
@@ -213,9 +216,10 @@ final class BrowserTransport implements Transport
     }
 
     /**
-     * Explicit client TLS context — verification ON, peer cert captured, optional pinned CA.
+     * Explicit client TLS context — verification ON, peer cert captured,
+     * a TLSv1.2|TLSv1.3 crypto floor, optional pinned CA.
      *
-     * @return array{verify_peer: bool, verify_peer_name: bool, capture_peer_cert: bool, cafile?: string}
+     * @return array{verify_peer: bool, verify_peer_name: bool, capture_peer_cert: bool, crypto_method: int, cafile?: string}
      */
     private static function tlsContext(?string $caFile): array
     {
@@ -223,6 +227,13 @@ final class BrowserTransport implements Transport
             'verify_peer' => true,
             'verify_peer_name' => true,
             'capture_peer_cert' => true,
+            // [finding console-api-028] Crypto floor: react/socket copies every
+            // key of this array onto the live stream as an ssl context option
+            // and reads ssl.crypto_method at the handshake, so this mask is the
+            // minimum protocol this client will ever agree to — a server
+            // insisting on legacy TLS 1.0/1.1 is refused before any application
+            // byte moves. TLS 1.3 rides the same mask: a floor, not a cap.
+            'crypto_method' => STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT | STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT,
         ];
         if ($caFile !== null) {
             $context['cafile'] = $caFile;

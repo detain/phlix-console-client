@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Fixed — the client now refuses to negotiate legacy TLS 1.0/1.1 (phlix-console-client__api::S-api-024 [console-api-028]) — 2026-12-26
+
+Every HTTPS request the console makes now insists on TLS 1.2 or newer: a server that will only speak TLS 1.0 or 1.1 fails at the handshake instead of the client silently downgrading to a deprecated protocol.
+
+- **Why:** [finding console-api-028] the pinned ssl context `BrowserTransport::tlsContext()` set the verification trio (and optional CA anchor) but left `crypto_method` unset, so react/socket's `StreamEncryption` fell back to PHP's `STREAM_CRYPTO_METHOD_TLS_CLIENT` default — on a modern OpenSSL that already excludes SSLv3 but still admits TLS 1.0/1.1, the versions RFC 8996 deprecated.
+- **What:** the context now carries `'crypto_method' => STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT | STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT`. react/socket's `Connector` hands the array to `SecureConnector`, which copies every key onto the live stream as an `ssl` context option, and `StreamEncryption` reads `ssl.crypto_method` at the handshake — so the mask is the floor this client will ever agree to, on the transport's own built context. TLS 1.3 still wins whenever both ends speak it: a floor, not a cap. The class docblock records the floor beside the verification law.
+- **Also:** `tests/Api/BrowserTransportTlsTest.php` gains the pin the acceptance names — `testBuiltStreamContextAssertsTlsFloor` walks the BUILT default transport by reflection (Browser → Transaction → Sender → HttpClient → ClientConnectionManager → Connector → TimeoutConnector → SecureConnector) and asserts the live context array carries exactly the 1.2|1.3 mask plus the verification trio; red at the parent, where the key was absent. Feed-forward noted for S-api-041's shared TLS builder. `CHANGELOG.md` sits outside the seat's declared Files list, following this repo's landing practice.
+
 ### Fixed — a request's deadline now fires on the loop its caller drives (phlix-console-client__api::S-api-016 [console-api-019]) — 2026-12-26
 
 Nothing changes for the client booted the normal way; what changed is that an aggregate request deadline can no longer go unheard. A caller that runs its own event loop — the seam the transport's constructor exists for — used to have its retry timers armed on that loop while the whole-request deadline sat on React's shared global loop instead, so a stalled request could wait past the deadline it was promised.
