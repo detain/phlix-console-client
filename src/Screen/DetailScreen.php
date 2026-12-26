@@ -544,7 +544,7 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
             // A tick from a dead generation, another stacked screen, or a
             // chain that already ended (terminal released the marker) is
             // dropped — and, crucially, not re-armed, so stale chains die.
-            if (!$this->downloadBusy || $msg->mediaId !== $this->id || $msg->epoch !== $this->downloadEpoch) {
+            if (!$this->downloadBusy || $msg->mediaId !== $this->id || $msg->generation !== $this->downloadEpoch) {
                 return [$this, null];
             }
 
@@ -2545,11 +2545,11 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
      * chain is busy and simply stops once a terminal (or a supersede) drops
      * the marker — no loop references escape the screen.
      */
-    private function downloadTickCmd(int $epoch): \Closure
+    private function downloadTickCmd(int $generation): \Closure
     {
         $mediaId = $this->id;
 
-        return Cmd::tick(self::DOWNLOAD_TICK_SECONDS, static fn (): Msg => new DownloadTickMsg($mediaId, $epoch));
+        return Cmd::tick(self::DOWNLOAD_TICK_SECONDS, static fn (): Msg => new DownloadTickMsg($mediaId, $generation));
     }
 
     /**

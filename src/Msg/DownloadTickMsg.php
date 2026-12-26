@@ -15,7 +15,7 @@ use SugarCraft\Core\Msg;
  * A render-loop sample tick for the {@see \Phlix\Console\Screen\DetailScreen}
  * download in flight. [step S-console-once-16]
  *
- * Carries the media id and the `$epoch` of the transfer it was armed under.
+ * Carries the media id and the `$generation` of the transfer it was armed under.
  * A tick whose stamps no longer match the screen's live download (a terminal
  * landed, the id changed, or a newer press re-took the chain) is dropped, so
  * a stale tick chain dies on its own. Deliberately not one of the deleted
@@ -27,7 +27,7 @@ final readonly class DownloadTickMsg implements Msg
 {
     public function __construct(
         public string $mediaId,
-        public int $epoch,
+        public int $generation,
     ) {
     }
 }

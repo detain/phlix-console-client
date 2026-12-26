@@ -45,7 +45,12 @@ use ReflectionClass;
  *     (the two hero carriers are the adjudicated exception — they MUST stamp
  *     `mediaId`, [review console-msg-001]), and no non-admin carrier speaks
  *     `mediaItemId` (S-msg-004 renamed the three drifting carriers onto
- *     `mediaId`).
+ *     `mediaId`). The supersession stamp — the counter whose whole job is
+ *     "apply only if still the latest request" — speaks `generation` and
+ *     nothing else: S-msg-006 swept the two non-admin carriers that had
+ *     drifted onto `seq`/`epoch` (SearchDebouncedMsg, DownloadTickMsg), and
+ *     the self-sustaining tick-chain `epoch` carriers are the adjudicated
+ *     distinct concept allowlisted below [review console-msg-006].
  *
  * Allowlists are living documents with rot guards: every entry is asserted
  * STILL-true today (a newly paired stem, newly tested class, or newly
@@ -226,6 +231,35 @@ final class MsgCatalogCrossReferenceTest extends TestCase
     private const HERO_POSTER_LOADED_FAMILY = [
         'BookDetailPosterLoadedMsg',
         'DetailPosterLoadedMsg',
+    ];
+
+    /**
+     * The self-sustaining tick-chain carriers whose `$epoch` is a re-arm token
+     * for a heartbeat (each tick re-arms the next), not a request supersession
+     * stamp — the adjudicated distinct concept [review console-msg-006]: the
+     * supersession-stamp word the family speaks is `generation`, and these
+     * five are the measured survivors under `epoch`. Admin* carriers keep
+     * their own `$seq`/`$epoch` attempt tokens (out of the sweep's scope, same
+     * exclusion as the reason/message arms). Seed from the measured catalog —
+     * shrinking only, rot-guarded, so a tick carrier standardised onto
+     * `generation` must be deleted from this list before the arm can pass.
+     */
+    private const TICK_CHAIN_EPOCH_ALLOWLIST = [
+        'AudiobookTickMsg',
+        'CastStatusLoadedMsg',
+        'CastStatusTickMsg',
+        'NowPlayingTickMsg',
+        'PhotoSlideTickMsg',
+    ];
+
+    /**
+     * The two non-admin carriers S-msg-006 swept onto the supersession-stamp
+     * word: `generation` is required on both, so a rename that drops the stamp
+     * entirely reddens the arm instead of quietly shrinking the census.
+     */
+    private const SUPERSESSION_STAMP_SWEPT = [
+        'DownloadTickMsg',
+        'SearchDebouncedMsg',
     ];
 
     /**
@@ -511,6 +545,45 @@ final class MsgCatalogCrossReferenceTest extends TestCase
         // reintroduces it. Admin* mirrors hub-side port names and stays out
         // of the sweep, same exclusion as the reason/message arms.
         self::assertSame([], $offenders, 'non-admin carrier speaking mediaItemId');
+    }
+
+    public function testSupersessionStampSpeaksGeneration(): void
+    {
+        // Arm (e), supersession-stamp leg [review console-msg-006]: the stamp
+        // whose job is "apply only if still the latest request" is one concept
+        // and one word. S-msg-006 swept the two drifters (SearchDebouncedMsg
+        // off `$seq`, DownloadTickMsg off `$epoch`); a new non-admin carrier
+        // reviving either spelling must land on `generation` or be argued
+        // into the tick-chain allowlist HERE with a finding token, never as a
+        // silent red.
+        $offenders = [];
+        foreach (self::catalog()['carriers'] as $name) {
+            if (str_starts_with($name, 'Admin')) {
+                continue;
+            }
+            if (in_array($name, self::TICK_CHAIN_EPOCH_ALLOWLIST, true)) {
+                continue;
+            }
+            $words = self::ctorParamNames($name);
+            if (in_array('seq', $words, true) || in_array('epoch', $words, true)) {
+                $offenders[] = $name;
+            }
+        }
+        self::assertSame([], $offenders, 'non-admin supersession stamp spelled seq/epoch');
+
+        // Rot guard: an allowlisted tick carrier that no longer speaks `epoch`
+        // has been standardised and must leave the list (lists only shrink).
+        $stale = array_values(array_filter(
+            self::TICK_CHAIN_EPOCH_ALLOWLIST,
+            static fn(string $n): bool => !in_array('epoch', self::ctorParamNames($n), true)
+        ));
+        self::assertSame([], $stale, 'allowlisted tick carriers no longer speaking epoch');
+
+        $missing = array_values(array_filter(
+            self::SUPERSESSION_STAMP_SWEPT,
+            static fn(string $n): bool => !in_array('generation', self::ctorParamNames($n), true)
+        ));
+        self::assertSame([], $missing, 'S-msg-006 swept carrier missing its generation stamp');
     }
 
     /**

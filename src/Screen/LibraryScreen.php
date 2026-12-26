@@ -133,7 +133,7 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
             return $this->handleKey($msg);
         }
         if ($msg instanceof SearchDebouncedMsg) {
-            return $msg->seq === $this->searchSeq ? $this->applyFilters($this->filterBar) : [$this, null];
+            return $msg->generation === $this->searchSeq ? $this->applyFilters($this->filterBar) : [$this, null];
         }
         if ($msg instanceof MediaRangeLoadedMsg) {
             return $this->onRange($msg->range, $msg->generation);
@@ -429,9 +429,9 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
             $next = clone $this;
             $next->filterBar = $bar;
             $next->searchSeq = $this->searchSeq + 1;
-            $seq = $next->searchSeq;
+            $generation = $next->searchSeq;
 
-            return [$next, Cmd::tick(self::SEARCH_DEBOUNCE, static fn (): Msg => new SearchDebouncedMsg($seq))];
+            return [$next, Cmd::tick(self::SEARCH_DEBOUNCE, static fn (): Msg => new SearchDebouncedMsg($generation))];
         }
 
         return $this->applyFilters($bar);

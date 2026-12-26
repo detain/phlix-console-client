@@ -13,13 +13,13 @@ use SugarCraft\Core\Msg;
 
 /**
  * A debounce timer fired for a search edit; the LibraryScreen applies the search
- * only when $seq is still the latest keystroke (older timers are no-ops), so a
- * burst of typing collapses into a single query.
+ * only when $generation is still the latest keystroke (older timers are no-ops),
+ * so a burst of typing collapses into a single query.
  */
 final readonly class SearchDebouncedMsg implements Msg
 {
     public function __construct(
-        public int $seq,
+        public int $generation,
     ) {
     }
 }

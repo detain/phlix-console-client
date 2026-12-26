@@ -14,6 +14,18 @@ one word across sibling classes:
 - Error-carrier text: `public string $reason` — never `$message`. Applies to
   the non-admin `src/Msg` classes (Cast*, Collections*, Federation*, Invite*,
   Playlist*, SharedWithMe*, Stats*, Transcoding*, Parental*).
+- Supersession stamp: `public int $generation` — never `$seq` or `$epoch`
+  [S-msg-006, finding console-msg-006]. The stamp whose whole job is "apply
+  only if still the latest request" is one concept across the non-admin
+  family; `SearchDebouncedMsg` (was `$seq`) and `DownloadTickMsg` (was
+  `$epoch`) are the swept drift. Adjudicated distinct concept: the
+  heartbeat/poll chain `$epoch` on the tick carriers (`NowPlayingTickMsg`,
+  `AudiobookTickMsg`, `PhotoSlideTickMsg`, `CastStatusTickMsg`,
+  `CastStatusLoadedMsg`) is a re-arm token for a self-sustaining tick chain,
+  not a request supersession stamp — allowlisted in the supersession-stamp
+  arm of the S-msg-18 harness, shrinking only. Admin* carriers keep their
+  own `$seq`/`$epoch` attempt tokens (out of this sweep's scope, same
+  exclusion as the reason/message arms).
 
 Adjudicated: success-carrier text [S-msg-020, finding console-msg-021]. `reason`
 is the ONE text word the non-admin family speaks, for error prose and for the

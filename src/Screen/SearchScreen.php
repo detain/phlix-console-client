@@ -162,7 +162,7 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
             return $this->handleKey($msg);
         }
         if ($msg instanceof SearchDebouncedMsg) {
-            return $msg->seq === $this->searchSeq ? $this->applySearch() : [$this, null];
+            return $msg->generation === $this->searchSeq ? $this->applySearch() : [$this, null];
         }
         if ($msg instanceof MediaRangeLoadedMsg) {
             return $this->onRange($msg->range, $msg->generation);
@@ -549,9 +549,9 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
             availableGenres: $this->bar->availableGenres,
             genreCursor: $this->bar->genreCursor,
         );
-        $seq = $next->searchSeq;
+        $generation = $next->searchSeq;
 
-        return [$next, Cmd::tick(self::SEARCH_DEBOUNCE, static fn (): Msg => new SearchDebouncedMsg($seq))];
+        return [$next, Cmd::tick(self::SEARCH_DEBOUNCE, static fn (): Msg => new SearchDebouncedMsg($generation))];
     }
 
     /**
