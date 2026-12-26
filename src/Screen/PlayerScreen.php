@@ -327,6 +327,20 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
      */
     private bool $decodeRemintUsed = false;
     /**
+     * The URL the live inner player was built from when it is NOT the item's
+     * own direct-play stream URL — recorded at every surviving build-dispatch
+     * site (the two transcode master builds and the quality switch). null
+     * means "the item's signed `streamUrl()`": the only build not routed
+     * through a clone is `init()`'s first prepare, and `retryPrepare()`
+     * returns the screen to that state by clearing this back to null. The
+     * decode-failure re-mint gates on it — `transcodeTried` alone cannot
+     * carry the gate, because {@see applyQualitySelection()} deliberately
+     * clears that latch [S-playback-029, finding console-playback-035] and a
+     * rung player would otherwise suspect-check (and cure through) the wrong
+     * URL [S-playback-053 r1 major].
+     */
+    private ?string $playedUrl = null;
+    /**
      * Clock seam for the signed-URL expiry suspect check: production reads
      * wall time, tests pin it (the {@see $transcodePollNow} seam idiom)
      * [finding console-playback-069, S-playback-053].
@@ -2129,7 +2143,10 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
 
         // Already playable (a reused/complete job) → build now; else start polling.
         if ($job->isPlayable()) {
-            return [$next, $this->buildPlayerCmd($this->resolveMediaUrl($job->masterUrl))];
+            $master = $this->resolveMediaUrl($job->masterUrl);
+            $next->playedUrl = $master;
+
+            return [$next, $this->buildPlayerCmd($master)];
         }
 
         // Arm the deadline ONCE, here: the poll chain it starts gives up at
@@ -2207,7 +2224,10 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         $next->rememberLadder($job);
 
         if ($job->isPlayable()) {
-            return [$next, $this->buildPlayerCmd($this->resolveMediaUrl($job->masterUrl))];
+            $master = $this->resolveMediaUrl($job->masterUrl);
+            $next->playedUrl = $master;
+
+            return [$next, $this->buildPlayerCmd($master)];
         }
 
         return [$next, $this->transcodePollCmd()];
@@ -2548,6 +2568,9 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         // ladder gets its one shot back [finding console-playback-069,
         // S-playback-053].
         $next->decodeRemintUsed = false;
+        // The retry re-prepares from the item's own streamUrl() (init()'s
+        // first build), so the direct-play gate reads as direct-play again.
+        $next->playedUrl = null;
 
         return [$next, $this->init()];
     }
@@ -2689,13 +2712,18 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
      * prepare-failure path — transcode fallback first, then the error frame —
      * so the viewer never sits on a silently dead frame.
      *
-     * The direct-play gate is `!$this->transcodeTried`, not a recorded URL:
-     * a rung switch or master play only ever happens AFTER the fallback has
-     * armed (the picker has no variants until rememberLadder populates them),
-     * so a not-yet-tried run is by construction reading the item's own signed
-     * `streamUrl()` — and unlike a field written inside buildPlayer()'s
-     * promise closure (which mutates the captured parent, not the clone the
-     * Elm loop keeps), `transcodeTried` is set on a surviving clone.
+     * The direct-play gate is `$this->playedUrl === null` — the URL the live
+     * inner was actually built from, recorded at every build-dispatch site
+     * that mutates a surviving clone — not `!$this->transcodeTried`: the
+     * viewer's manual quality switch deliberately clears that latch
+     * [S-playback-029, finding console-playback-035], so a rung player CAN
+     * sit under a not-yet-tried flag, and gating there would suspect-check
+     * (and cure through) the item's stale `streamUrl()` instead of the URL
+     * that actually failed [S-playback-053 r1 major]. A rung failure never
+     * arms the ladder at all: its cure is an ITEM re-resolve, and minting a
+     * fresh direct-play URL under a hand-picked rung would tear the pick
+     * down while `selectedQuality` stayed set — so the ladder stays the
+     * direct-play rescue it was scoped to be.
      *
      * @param Player $failed  the player as it was when the tick/key arrived
      *
@@ -2705,7 +2733,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     {
         $erroredUrl = $this->streamUrl();
         if (
-            $this->decodeRemintUsed || $this->transcodeTried
+            $this->decodeRemintUsed || $this->playedUrl !== null
             || $erroredUrl === '' || !$this->signedUrlLooksExpired($erroredUrl)
         ) {
             return null;
@@ -2880,6 +2908,10 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         // fresh player [S-playback-029, finding console-playback-077].
         $next->pendingSeek = ($position !== null && $position > 0.0
             && ($position > self::RESUME_FLOOR || $this->resumeApplied)) ? $position : null;
+
+        // The rung/master URL is what is now playing — the decode-failure
+        // re-mint gate reads this [S-playback-053 r1 major].
+        $next->playedUrl = $target;
 
         return [$next, $this->buildPlayerCmd($target)];
     }

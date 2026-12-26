@@ -79,6 +79,14 @@ final class PlayerScreenTest extends TestCase
     /** A freshly minted signature for the same stream (far-future exp). */
     private const FRESH_STREAM = 'https://srv/media/m1/stream?exp=99999999999&sig=fresh';
 
+    /**
+     * A minted signature that is ALREADY expired (exp=2, past against any
+     * clock): the re-mint leg answers with it when a test needs the SECOND
+     * failure's suspect check to PASS, so the spent decodeRemintUsed latch
+     * stands as the sole decliner [S-playback-053 r1 minor].
+     */
+    private const SPENT_STREAM = 'https://srv/media/m1/stream?exp=2&sig=spent';
+
     private function item(?string $streamUrl = self::STREAM): MediaItem
     {
         return MediaItem::fromArray([
@@ -5386,7 +5394,11 @@ final class PlayerScreenTest extends TestCase
 
     public function testASecondDecodeFailureOverTheMintedUrlReachesTheErrorFrameWithoutALoop(): void
     {
-        $transport = $this->remintInitTransport(self::FRESH_STREAM);
+        // The re-mint leg answers with SPENT_STREAM — an ALREADY-past exp —
+        // so the second failure's suspect check passes under either reading
+        // of "the errored URL" and the spent decodeRemintUsed latch stands
+        // as the SOLE decliner [S-playback-053 r1 minor].
+        $transport = $this->remintInitTransport(self::SPENT_STREAM);
         $captured = [];
         [$screen, $live, $minted] = $this->remintScreen(self::STREAM, $transport, $captured);
 
@@ -5396,6 +5408,7 @@ final class PlayerScreenTest extends TestCase
         [$crashed, $cmd] = $seeked->update(new VideoTickMsg());
         $msg = $this->firstOfType($this->runBatch($cmd), PlayerReadyMsg::class);
         self::assertInstanceOf(PlayerReadyMsg::class, $msg, 'the first failure re-mints');
+        self::assertSame(self::SPENT_STREAM, $captured[1] ?? null, 'the minted URL is itself expired-suspect');
         [$recovered] = $crashed->update($msg);
 
         // The fresh signature ALSO fails to decode (a genuinely broken stream).
@@ -5404,7 +5417,7 @@ final class PlayerScreenTest extends TestCase
 
         self::assertNull($secondCmd, 'the spent retry counter arms no second re-mint — it never loops');
         self::assertSame(1, $this->countRemintRequests($transport), 'the re-resolve stays single');
-        self::assertSame([self::STREAM, self::FRESH_STREAM], $captured, 'no third player is ever built');
+        self::assertSame([self::STREAM, self::SPENT_STREAM], $captured, 'no third player is ever built');
         self::assertStringContainsString('[error]', $failedAgain->view(), 'the second failure lands on the error row');
     }
 
@@ -5425,6 +5438,54 @@ final class PlayerScreenTest extends TestCase
         self::assertNull($cmd, 'a live-expiry decode failure arms no re-mint');
         self::assertSame(0, $this->countRemintRequests($transport), 'the item is never re-resolved');
         self::assertStringContainsString('[error]', $next->view(), 'the failure keeps the plain error row');
+    }
+
+    /**
+     * [S-playback-053 r1 major] The viewer's manual quality switch clears
+     * the auto-fallback latch (the S-playback-029 law), so `!transcodeTried`
+     * cannot carry the direct-play gate — a rung player CAN sit under a
+     * not-yet-tried flag. The gate must read what is actually playing: a
+     * decode failure on a hand-picked rung never fires the item re-mint,
+     * even though the item's own streamUrl is expired-suspect.
+     */
+    public function testADecodeFailureOnAHandPickedRungNeverFiresTheRemintLadder(): void
+    {
+        $transport = $this->remintInitTransport(self::SPENT_STREAM);
+        $captured = [];
+        [$screen, , $rung] = $this->remintScreen(self::STREAM, $transport, $captured);
+
+        $ready = $this->ready($screen);
+        [$current] = $ready->update(new KeyMsg(KeyType::Right)); // +10s — the playhead the rung re-seeks to
+
+        // Arm the ladder (variants + master) without running the plant spawn.
+        [$current, $plant] = $current->update(new TranscodeStatusMsg($this->completedLadderJob()));
+        self::assertNotNull($plant, 'the completed job plants a master build cmd');
+
+        // The viewer hand-picks the 720p rung (Down from Auto).
+        [$current] = $current->update(new KeyMsg(KeyType::Char, 'v'));
+        [$current] = $current->update(new KeyMsg(KeyType::Down));
+        [$switched, $command] = $current->update(new KeyMsg(KeyType::Enter));
+        $tried = (new \ReflectionProperty(PlayerScreen::class, 'transcodeTried'));
+        self::assertFalse($tried->getValue($switched), 'the switch re-arms the fallback latch [S-playback-029]');
+
+        $msg = $this->firstOfType($this->runBatch($command), PlayerReadyMsg::class);
+        self::assertInstanceOf(PlayerReadyMsg::class, $msg, 'the rung rebuild reaches ready');
+        [$playing] = $switched->update($msg);
+        self::assertSame(
+            'https://srv/hls/job-1/media_v720p.m3u8',
+            $captured[1] ?? null,
+            'the live player is on the rung URL, not the item stream',
+        );
+
+        // The rung dies mid-playback: the ladder must stay silent — the old
+        // `!transcodeTried` gate would have fired here (latch false, item URL
+        // expired) and silently torn down the viewer's hand-picked rung.
+        $rung->armed = true;
+        [$failed, $cmd] = $playing->update(new VideoTickMsg());
+
+        self::assertNull($cmd, 'a rung failure never fires the item re-mint');
+        self::assertSame(0, $this->countRemintRequests($transport), 'the item is never re-resolved');
+        self::assertStringContainsString('[error]', $failed->view(), 'the failure keeps the plain error row');
     }
 
     public function testTheExpirySuspectReadsTheClockSeamNotJustTheLiteralExp(): void
