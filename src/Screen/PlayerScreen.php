@@ -2246,7 +2246,18 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
 
     // ---- input ---------------------------------------------------------
 
-    /** @return array{self, ?\Closure} */
+    /**
+     * Key law [S-playback-056, finding console-playback-074]: a letter whose
+     * two cases drive different things is split — the shift rune opens the picker
+     * and the plain rune acts; every other letter answers both cases alike. The
+     * split letters are `S`/`s` (subtitle picker / skip intro-outro) and
+     * `C`/`c` (chapter picker / captions); every unsplit letter answers both
+     * its cases — `o` starts over typed either way. PlayerKeyDocsTest derives
+     * each arm's case-set from this law, so an arm that gains or loses a case
+     * outside it reddens the suite.
+     *
+     * @return array{self, ?\Closure}
+     */
     private function handleKey(KeyMsg $msg): array
     {
         // While the SyncPlay modal is open it captures every keystroke.
@@ -2363,7 +2374,8 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
 
         // s → skip the intro/outro segment under the playhead (if any).
         // Uppercase 'S' never reaches here: the subtitle picker arm above
-        // consumes it (docs law — shift-runes open pickers, plain-runes act).
+        // consumes it (case law, handleKey docblock — `S`/`s` is one of the
+        // two split letters: shift rune opens the picker, plain rune acts).
         if ($msg->type === KeyType::Char && ($msg->rune === 's')) {
             return $this->skipMarker();
         }
@@ -2375,7 +2387,8 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
 
         // c → toggle captions (lazily fetching the track on first enable).
         // Uppercase 'C' never reaches here: the chapter picker arm above
-        // consumes it (docs law — shift-runes open pickers, plain-runes act).
+        // consumes it (case law, handleKey docblock — `C`/`c` is one of the
+        // two split letters: shift rune opens the picker, plain rune acts).
         if ($msg->type === KeyType::Char && ($msg->rune === 'c')) {
             return $this->toggleCaptions();
         }

@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Changed — the player's key-case law is stated once, accurately, and every arm is pinned to it (phlix-console-client__playback::S-playback-056 [console-playback-074]) — 2026-12-26
+
+Nothing moves on screen and no key changes what it does. What changed is the guarantee: the sentence the player code used to quote ("shift-runes open pickers, plain-runes act") described only two of the sixteen handled letters, and the real law it was trying to describe is now stated in the handler and enforced by tests, so the docs and the code can no longer drift apart silently.
+
+- **Why:** [console-playback-074] the comment asserted 'shift-runes open pickers, plain-runes act', yet arms like `'o'||'O'` accepted both cases while `'s'` stayed plain-only and `'S'` was deliberately eaten by the subtitle picker — the quoted law was true only for the genuinely split letters `S`/`s` and `C`/`c`, and no test pinned any arm's shape, so drift could not redden.
+- **What:** the `handleKey` docblock now states the law the arms actually follow — a letter whose two cases drive different things is split (shift rune opens the picker, plain rune acts: `S`/`s`, `C`/`c`), every other letter answers both of its cases alike — and the two inline arm comments point at it instead of quoting the stale sentence.
+- **Also:** four arm-shape pins in `tests/Docs/PlayerKeyDocsTest.php`, derived from the token stream like the existing census: every unsplit letter must answer both cases in one arm (a plain-only or shift-only arm for any other letter reddens, naming the arm), each split letter must keep its picker-only and act-only arms with the picker arm FIRST (a both-case arm swallowing a split letter's shift rune, a vanished arm, or a flipped order all redden), and the docblock must keep stating the law. The chain walker behind the census was factored into `extractRuneChains()` so census and shape pins read the same parse. `CHANGELOG.md` sits outside the seat's declared Files list, following this repo's landing practice.
+
 ### Changed — the test suite can no longer bleed environment state or kill a sibling lane's player (phlix-console-client__playback::S-playback-051 [console-playback-064, console-playback-065, console-playback-066]) — 2026-12-26
 
 Nothing moves on screen. Three hygiene holes in the test suite itself are closed, so a green run means the same thing regardless of which order the tests executed in.

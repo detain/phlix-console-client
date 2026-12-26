@@ -22,6 +22,17 @@
  * `C` are uppercase pins: unshifted `s` skips intro/outro and `c` toggles
  * captions, and each picker consumes its shift rune before those arms.
  *
+ * Arm-shape law pins (S-playback-056, finding console-playback-074): the
+ * old prose law "shift-runes open pickers, plain-runes act" matched only
+ * the two genuinely split letters — `S`/`s` and `C`/`c` — while most picker
+ * arms (`v`, `a`, `w`, `y`, `z`) answer both of their cases. The handleKey
+ * docblock now states the real law (split letters: shift rune opens the
+ * picker, plain rune acts; every other letter answers both cases alike) and
+ * the arm-shape tests below derive each arm's case-set from the token
+ * stream and assert it against that law, so drift reddens in either
+ * direction — a new one-case arm for an unsplit letter as much as a
+ * both-case arm swallowing a split letter's shift rune.
+ *
  * Narrative pins (M-CONSOLE-16, review console__docmaint): the key lists
  * alone proved not enough — the README Status blockquote and the
  * docs/clients/console.md Overview feature list narrated Phases 0-8 and
@@ -82,6 +93,18 @@ final class PlayerKeyDocsTest extends TestCase
      */
     private const DOCUMENTED_KEYS = ['r', 'q', 'l', 'f', 'v', 'a', 'S', 'C', 's', 'o', 'c', 'n', 'p', 'w', 'y', 'z'];
 
+    /**
+     * The two letters whose cases drive different things [S-playback-056,
+     * finding console-playback-074]: the shift rune opens a picker, the
+     * plain rune acts. Every other handled letter must answer both of its
+     * cases alike — the arm-shape tests below enforce the law in both
+     * directions, so a new split letter must be registered here AND in the
+     * handleKey docblock in the same change.
+     *
+     * @var array<string, string> act rune => picker rune
+     */
+    private const SPLIT_LETTERS = ['s' => 'S', 'c' => 'C'];
+
     public function testTheExtractedPlayerKeyCensusMatchesThePinnedList(): void
     {
         self::assertSame(
@@ -90,6 +113,117 @@ final class PlayerKeyDocsTest extends TestCase
             self::PLAYER_SOURCE . ' key handling drifted from the census: add or remove the row in README.md '
             . 'AND docs/clients/console.md, then rotate DOCUMENTED_KEYS here, in the same change.'
         );
+    }
+
+    /**
+     * Every letter outside the split pair answers BOTH of its cases in one
+     * arm — the uniform half of the handleKey case law. A new plain-only or
+     * shift-only arm for any other letter reddens here (S-playback-056).
+     */
+    public function testEveryUnsplitLetterArmAnswersBothCases(): void
+    {
+        $offenders = [];
+        foreach (self::extractRuneChains() as $index => $chain) {
+            $letters = self::alphaLiterals($chain);
+            if ($letters === []) {
+                continue;
+            }
+
+            $letter = strtolower($letters[0]);
+            if (isset(self::SPLIT_LETTERS[$letter])) {
+                continue; // pinned by the split-arm test below
+            }
+
+            if (!in_array($letter, $letters, true) || !in_array(strtoupper($letter), $letters, true)) {
+                $offenders[] = "arm #{$index} ('" . implode("'/'", $letters) . "')";
+            }
+        }
+
+        self::assertSame(
+            [],
+            $offenders,
+            'Player key arms drifted from the case law stated in the handleKey docblock: every letter '
+            . 'outside the split pair must answer both of its cases in one arm. Offending arm(s): '
+            . implode(', ', $offenders) . ' — make the arm case-insensitive, or register the letter in '
+            . 'SPLIT_LETTERS here AND in the docblock law, in the same change (S-playback-056).'
+        );
+    }
+
+    /**
+     * The split letters answer their shift rune through the picker arm and
+     * their plain rune through the act arm, and the picker arm sits FIRST in
+     * handleKey so it consumes the shift rune before the act arm can see it
+     * (S-playback-056). A split letter gaining a both-case arm, losing an
+     * arm, or having its order flipped reddens here.
+     */
+    public function testSplitLettersAnswerShiftPickerBeforePlainAct(): void
+    {
+        $chains = self::extractRuneChains();
+
+        foreach (self::SPLIT_LETTERS as $act => $picker) {
+            $pickerAt = null;
+            $actAt = null;
+            $bothAt = null;
+            foreach ($chains as $index => $chain) {
+                $letters = self::alphaLiterals($chain);
+                $hasAct = in_array($act, $letters, true);
+                $hasPicker = in_array($picker, $letters, true);
+                if (!$hasAct && !$hasPicker) {
+                    continue;
+                }
+
+                if ($hasAct && $hasPicker) {
+                    $bothAt = $index;
+                } elseif ($hasPicker) {
+                    $pickerAt ??= $index;
+                } else {
+                    $actAt ??= $index;
+                }
+            }
+
+            self::assertNull(
+                $bothAt,
+                "An arm answers both '{$picker}' and '{$act}', but '{$act}' is a split letter under the "
+                . 'handleKey case law — the shift rune belongs to the picker arm alone (S-playback-056).'
+            );
+            self::assertNotNull(
+                $pickerAt,
+                "The '{$picker}' picker arm for split letter '{$act}' disappeared — both docs still "
+                . 'advertise shift-' . $picker . ' as the picker key (S-playback-056).'
+            );
+            self::assertNotNull(
+                $actAt,
+                "The '{$act}' act arm for split letter '{$picker}' disappeared — both docs still "
+                . 'advertise plain ' . $act . ' as the acting key (S-playback-056).'
+            );
+            self::assertLessThan(
+                $actAt,
+                $pickerAt,
+                "The '{$picker}' picker arm must precede the '{$act}' act arm in handleKey so the picker "
+                . 'consumes the shift rune first (handleKey case law, S-playback-056).'
+            );
+        }
+    }
+
+    /**
+     * The law the two arm-shape tests encode must stay stated in the code
+     * itself — the docblock sentence is what the finding said the docs
+     * contradicted, so deleting it while the shapes stay pinned would undo
+     * the cure (S-playback-056).
+     */
+    public function testTheCaseLawIsStatedAtTheHandler(): void
+    {
+        $source = self::readRepoFile(self::PLAYER_SOURCE);
+
+        foreach (['Key law', 'shift rune opens the picker', 'answers both cases alike'] as $phrase) {
+            self::assertStringContainsString(
+                $phrase,
+                $source,
+                'The handleKey docblock no longer states "' . $phrase . '" — the arm-shape tests above '
+                . 'encode the law that must stay stated in ' . self::PLAYER_SOURCE . ' (S-playback-056): '
+                . 'restore the sentence, or move the law and these assertions in the same change.'
+            );
+        }
     }
 
     public function testEveryHandledPlayerKeyIsListedInTheConsoleDocTable(): void
@@ -175,9 +309,32 @@ final class PlayerKeyDocsTest extends TestCase
      */
     private static function extractHandledKeys(): array
     {
+        $keys = [];
+        foreach (self::extractRuneChains() as $chain) {
+            $key = self::documentedForm($chain);
+            if ($key !== null && !in_array($key, $keys, true)) {
+                $keys[] = $key;
+            }
+        }
+
+        return $keys;
+    }
+
+    /**
+     * Every `` $x->rune === 'lit' `` comparison chain in the player source,
+     * in first-appearance order: one entry per arm, holding that arm's
+     * literals (`` $x->rune === 'a' || $x->rune === 'A' `` is one chain of
+     * two). The census maps these to documented keys; the case-law tests
+     * read the chains directly, so arm shapes are pinned from code and never
+     * restated from prose.
+     *
+     * @return list<list<string>>
+     */
+    private static function extractRuneChains(): array
+    {
         $tokens = token_get_all(self::readRepoFile(self::PLAYER_SOURCE));
         $total = count($tokens);
-        $keys = [];
+        $chains = [];
 
         for ($i = 0; $i < $total; $i++) {
             $token = $tokens[$i];
@@ -206,15 +363,27 @@ final class PlayerKeyDocsTest extends TestCase
                 $literalPos = $chainPos;
             }
 
-            $key = self::documentedForm($literals);
-            if ($key !== null && !in_array($key, $keys, true)) {
-                $keys[] = $key;
-            }
-
+            $chains[] = $literals;
             $i = $literalPos;
         }
 
-        return $keys;
+        return $chains;
+    }
+
+    /**
+     * The single alphabetic literals of one arm chain — the cases that arm
+     * answers.
+     *
+     * @param list<string> $chain
+     *
+     * @return list<string>
+     */
+    private static function alphaLiterals(array $chain): array
+    {
+        return array_values(array_filter(
+            $chain,
+            static fn (string $literal): bool => strlen($literal) === 1 && ctype_alpha($literal)
+        ));
     }
 
     /**
