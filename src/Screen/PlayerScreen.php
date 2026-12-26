@@ -3871,12 +3871,18 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         return Style::new()->bold()->render(DisplayCells::truncate($line, max(1, $this->cols)));
     }
 
-    /** "▶ Up next: S01E03 The Title · starting in 7…   n play now   Esc back". */
+    /** "▶ Up next: S01E03 The Title · starting in 7 seconds…   n play now   q/Esc back". */
     private function upNextLine(): string
     {
         $next = $this->nextItem();
         $title = $next !== null ? $this->episodeLabel($next) : '';
-        $line = Lang::t('player.up_next_banner', ['title' => $title, 'seconds' => (int) ($this->upNext ?? 0)]);
+        // The countdown names its unit and inflects through the house
+        // _one/_many scheme [S-playback-017, finding console-playback-022].
+        $seconds = (int) ($this->upNext ?? 0);
+        $line = Lang::t(
+            $seconds === 1 ? 'player.up_next_banner_one' : 'player.up_next_banner_many',
+            ['title' => $title, 'seconds' => $seconds],
+        );
 
         // CU-054: these lines ride the full frame width and lead with ▶/⏸, so
         // truncate by conservative cells — a ⏸ the scorer calls 1 cell is

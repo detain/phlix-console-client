@@ -188,7 +188,7 @@ final class TranslatorTest extends TestCase
                 '{count}',
                 Lang::t('invite_links.multi_server_hub', ['count' => 3]),
             );
-            $banner = Lang::t('player.up_next_banner', ['title' => 'T', 'seconds' => 7]);
+            $banner = Lang::t('player.up_next_banner_many', ['title' => 'T', 'seconds' => 7]);
             self::assertStringNotContainsString('{title}', $banner);
             self::assertStringNotContainsString('{seconds}', $banner);
             self::assertStringNotContainsString('{position}', Lang::t('player.resumed_from', ['position' => '1:02']));

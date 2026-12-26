@@ -3550,7 +3550,7 @@ final class PlayerScreenTest extends TestCase
             'the auto-advance Msg must ride the batch — not be called and discarded [finding 027]',
         );
         self::assertContains(
-            'Could not mark as watched.',
+            'Could not mark the title as watched.',
             $messages,
             'the toast must ride the batch alongside the advance [finding 027]',
         );

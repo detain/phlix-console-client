@@ -519,7 +519,13 @@ final class DownloadService
                             $remaining = $deadline - $nowFn();
                             if ($remaining <= 0.0) {
                                 $idleTimer = null;
-                                $fail(Lang::t('download.stalled', ['seconds' => $idleTimeout]));
+                                // {seconds} is countable: the row inflects via
+                                // the house _one/_many scheme [S-playback-017,
+                                // finding console-playback-057].
+                                $fail(Lang::t(
+                                    $idleTimeout === 1.0 ? 'download.stalled_one' : 'download.stalled_many',
+                                    ['seconds' => $idleTimeout],
+                                ));
                                 return;
                             }
                             $idleTimer = $loop->addTimer($remaining, $idleTick);

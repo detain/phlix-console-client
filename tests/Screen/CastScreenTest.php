@@ -267,7 +267,7 @@ final class CastScreenTest extends TestCase
         // The sync throw rides the auth ladder's handler and rejects with its raw
         // class, so the legs' rejection arms collect it into the failure-reason
         // channel [finding console-playback-080] and the row cites it.
-        self::assertSame('Cast discovery failed — no cast backend answered. (RuntimeException)', $failed->error());
+        self::assertSame('Cast discovery failed — no device on the network answered. (RuntimeException)', $failed->error());
         self::assertStringNotContainsString('No cast devices found', $failed->view());
         self::assertStringContainsString('rescan', $failed->view());
 
@@ -300,7 +300,7 @@ final class CastScreenTest extends TestCase
         // FakeTransport rejections ride the transport promise, so ApiClient::exchange()
         // funnels them all into the NetworkError family — the channel's class list
         // is that honest taxonomy, de-duplicated.
-        self::assertSame('Cast discovery failed — no cast backend answered. (Phlix\Console\Api\NetworkError)', $failed->error());
+        self::assertSame('Cast discovery failed — no device on the network answered. (Phlix\Console\Api\NetworkError)', $failed->error());
         self::assertStringNotContainsString('No cast devices found', $failed->view());
         self::assertStringContainsString('Press r to rescan.', $failed->view());
         foreach (['chromecast unreachable', 'roku unreachable', 'airplay unreachable', 'dlna unreachable'] as $prose) {

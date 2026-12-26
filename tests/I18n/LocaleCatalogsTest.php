@@ -896,6 +896,55 @@ final class LocaleCatalogsTest extends TestCase
     }
 
     /**
+     * Back-hint law [S-playback-017, finding console-playback-057]: one
+     * affordance, three spellings. PlayerScreen's status rail said '  q back',
+     * its plain/preparing/error frames said 'Esc  back', and cast and
+     * recommendations said 'q/Esc  back' — while all three screens bind Esc
+     * AND q/Q (PlayerScreen.php's back arm, CastScreen.php's,
+     * RecommendationsScreen.php's), so every lone-key row advertised less than
+     * the screen accepts. One wording per locale from now on: the 'q/Esc'
+     * chord plus that locale's own back word, and the word must be the SAME
+     * word in every row of the cluster.
+     */
+    public function testTheBackHintChordIsSpelledOneWayAcrossThePlaybackCluster(): void
+    {
+        $rows = [
+            'player.hint_back',
+            'player.esc_back',
+            'player.error_hint',
+            'player.up_next_banner_one',
+            'player.up_next_banner_many',
+            'cast.hint_back',
+            'cast.picker_hint',
+            'recommendations.hint',
+            'recommendations.error_hint',
+        ];
+
+        foreach ($this->hintLocales() as $locale) {
+            $words = [];
+
+            foreach ($rows as $key) {
+                $value = $this->catalog($locale)[$key];
+
+                self::assertSame(
+                    1,
+                    preg_match('/q\/Esc\s+(\S+)/u', $value, $m),
+                    "$locale: $key must advertise the shared 'q/Esc  <word>' back chord — the screen"
+                        . ' binds both keys, so a lone-key row under-publishes the affordance.',
+                );
+                $words[$key] = $m[1];
+            }
+
+            self::assertCount(
+                1,
+                array_unique($words),
+                "$locale: the back hint drifted into per-row spellings again: "
+                    . json_encode($words, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            );
+        }
+    }
+
+    /**
      * detail.actions_hint joined its two tokens with 2/3/4/8 spaces per locale;
      * every sibling multi-key hint line uses the house 6. Pin it.
      */

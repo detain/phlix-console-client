@@ -140,7 +140,10 @@ return [
     'player.hint_quality' => '  v quality',
     'player.hint_next' => '  n next',
     'player.hint_sleep' => '  z ⏰ ',
-    'player.hint_back' => '  q back',
+    // One back-hint affordance across the playback cluster: every one of these
+    // screens binds BOTH q and Esc, so no row may advertise a lone key
+    // [S-playback-017, finding console-playback-057].
+    'player.hint_back' => '  q/Esc  back',
     'player.audio_switching_unavailable' => 'Audio track switching is not available in this player.',
     'player.subtitle_external_unavailable' => 'This subtitle track is not available in this player.',
     'player.nothing_available' => 'Nothing available for this item.',
@@ -897,7 +900,7 @@ return [
     'syncplay.modal_error_title' => 'Error',
     'syncplay.modal_error_default' => 'Could not complete the action.',
     'syncplay.modal_press_key' => 'Press any key to continue',
-    'syncplay.status_not_in_group' => 'Not in watch group',
+    'syncplay.status_not_in_group' => 'Not in the watch group',
     'syncplay.status_connecting' => 'Connecting…',
     'syncplay.status_synced' => 'Synced',
     'syncplay.status_syncing' => 'Syncing…',
@@ -1165,7 +1168,9 @@ return [
     // ---- Cast screen (S-screens-23d, finding screens-003) -------------------------------------------------------------------
     'cast.picker_hint' => '↑↓  select      ↵  cast      r  rescan      q/Esc  back',
     'cast.title' => 'Cast',
-    'cast.discovery_failed' => 'Cast discovery failed — no cast backend answered.',
+    // 'backend' is transport jargon on a user-facing failure line
+    // [S-playback-017, finding console-playback-057].
+    'cast.discovery_failed' => 'Cast discovery failed — no device on the network answered.',
     'cast.device_no_video' => 'That device does not support video playback.',
     'cast.no_streamable_source' => 'This item has no streamable source to cast.',
     'cast.foreign_source' => 'The cast source points outside your configured server.',
@@ -1201,7 +1206,10 @@ return [
     'download.declared_too_large' => 'Download refused: it declared {declared}, above the {limit} limit.',
     'download.not_streamable' => 'The server response cannot be streamed.',
     'download.tmp_open_failed' => 'Cannot open temporary file: {file}',
-    'download.stalled' => 'Download stalled: no data arrived for {seconds} seconds.',
+    // {seconds} is a countable noun, so the row inflects rather than baking a
+    // fixed plural [S-playback-017, finding console-playback-057].
+    'download.stalled_one' => 'Download stalled: no data arrived for {seconds} second.',
+    'download.stalled_many' => 'Download stalled: no data arrived for {seconds} seconds.',
     'download.past_limit' => 'Download refused: it streamed past the {limit} limit.',
     'download.write_failed' => 'Download could not be written to disk (is the disk full?).',
     'download.incomplete' => 'Download incomplete: received {received} of {total}.',
@@ -1298,15 +1306,21 @@ return [
     'player.transcode_progress' => 'Preparing playback (transcoding… {percent}%)',
     'player.syncplay_error' => 'Watch group: {message}',
     'player.episode_locate_failed' => 'Could not locate this episode in its series.',
-    'player.esc_back' => 'Esc  back',
-    'player.error_hint' => 'r  retry      Esc  back',
+    'player.esc_back' => 'q/Esc  back',
+    'player.error_hint' => 'r  retry      q/Esc  back',
     'player.start_failed' => 'Could not start playback',
     'player.subtitles_load_failed' => 'Could not load the subtitles.',
     'player.access_schedule_denied' => 'Playback blocked by access schedule. Try again during allowed hours.',
     'player.stream_limit_denied' => 'Stream limit reached. Stop another stream to continue watching.',
-    'player.mark_watched_failed' => 'Could not mark as watched.',
-    'player.transcode_failed' => 'The transcode failed.',
-    'player.up_next_banner' => '▶ Up next: {title} · starting in {seconds}…   n play now   Esc back',
+    'player.mark_watched_failed' => 'Could not mark the title as watched.',
+    'player.transcode_failed' => 'The transcoding failed.',
+    // The up-next countdown is an auto-advance promise, so a bare '7…' was
+    // ambiguous: the unit is spelled and inflects through the house
+    // _one/_many scheme, and the row carries the q/Esc chord like its
+    // cast/recommendations siblings [S-playback-017, findings
+    // console-playback-022/057].
+    'player.up_next_banner_one' => '▶ Up next: {title} · starting in {seconds} second…   n play now   q/Esc back',
+    'player.up_next_banner_many' => '▶ Up next: {title} · starting in {seconds} seconds…   n play now   q/Esc back',
     'player.resumed_from' => '   ↺ Resumed from {position} · o start over',
     // ---- PlaylistDetail screen (S-screens-23d, finding screens-003) ---------------------------------------------------------
     'playlist_detail.hint' => 'q/Esc  back      ↑↓  navigate      ↵  open      a  add      r  remove',

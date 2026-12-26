@@ -101,9 +101,16 @@ final class ScreensPart4LocaleRenderTest extends TestCase
                 . ' Create one from the web portal instead.',
             Lang::t('invite_links.multi_server_hub', ['count' => 3]),
         );
+        // [S-playback-017] re-pinned: the countdown now spells its unit and
+        // inflects through the _one/_many scheme, and its back hint carries the
+        // q/Esc chord (disclosed golden move).
         self::assertSame(
-            '▶ Up next: Episode 4 · starting in 7…   n play now   Esc back',
-            Lang::t('player.up_next_banner', ['title' => 'Episode 4', 'seconds' => 7]),
+            '▶ Up next: Episode 4 · starting in 7 seconds…   n play now   q/Esc back',
+            Lang::t('player.up_next_banner_many', ['title' => 'Episode 4', 'seconds' => 7]),
+        );
+        self::assertSame(
+            '▶ Up next: Episode 4 · starting in 1 second…   n play now   q/Esc back',
+            Lang::t('player.up_next_banner_one', ['title' => 'Episode 4', 'seconds' => 1]),
         );
         self::assertSame('   ↺ Resumed from 1:02:30 · o start over', Lang::t('player.resumed_from', ['position' => '1:02:30']));
         self::assertSame('1 item', Lang::t('pending.item_one'));
