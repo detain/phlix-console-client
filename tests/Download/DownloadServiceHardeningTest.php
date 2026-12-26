@@ -236,7 +236,7 @@ final class DownloadServiceHardeningTest extends TestCase
         $reason = $this->rejectionReason($service->download('https://srv.example/media/m1/show.mp4', 'm1'));
 
         self::assertNotNull($reason);
-        self::assertStringContainsString('declared 4000 bytes', (string) $reason);
+        self::assertStringContainsString('declared 3.9 KiB', (string) $reason);
         self::assertStringContainsString('limit', (string) $reason);
         self::assertSame([], glob(self::SCRATCH_DIR . '/*') ?: [], 'the refusal opens no file');
     }
@@ -260,7 +260,7 @@ final class DownloadServiceHardeningTest extends TestCase
         self::assertNull($thrown, 'below the ceiling the download still lives');
         $body->write('89'); // crosses it
         self::assertInstanceOf(DownloadException::class, $thrown, 'the cap rejects the moment it is crossed');
-        self::assertStringContainsString('streamed past the 8 byte limit', (string) $thrown->getMessage());
+        self::assertStringContainsString('streamed past the 8 B limit', (string) $thrown->getMessage());
 
         $body->write('12345678'); // further chunks are discarded, one rejection stands
         $body->end();

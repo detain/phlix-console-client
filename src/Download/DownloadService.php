@@ -12,7 +12,9 @@ namespace Phlix\Console\Download;
 use Phlix\Console\Api\BrowserTransport;
 use Phlix\Console\Api\Dto\Coerce;
 use Phlix\Console\Api\ServerAuthority;
+use Phlix\Console\I18n\ExceptionSentences;
 use Phlix\Console\I18n\Lang;
+use Phlix\Console\Ui\Bytes;
 use React\EventLoop\Loop;
 use React\EventLoop\LoopInterface;
 use React\EventLoop\TimerInterface;
@@ -407,8 +409,10 @@ final class DownloadService
                         if (is_numeric($contentLength)) {
                             $coercedLength = Coerce::nint($contentLength);
                             if ($coercedLength === null) {
+                                // Out of int range: there is no int to format,
+                                // so the raw declaration is quoted verbatim.
                                 $deferred->reject(new DownloadException(
-                                    Lang::t('download.declared_too_large', ['declared' => $contentLength, 'limit' => $this->maxBytes]),
+                                    Lang::t('download.declared_too_large', ['declared' => $contentLength, 'limit' => Bytes::human($this->maxBytes)]),
                                     0,
                                 ));
                                 // Stop the refused body streaming in behind the reject.
@@ -422,9 +426,11 @@ final class DownloadService
                         // Declared-size guard [review console__secaudit m5, M-CONSOLE-54]:
                         // a server that announces more than the ceiling is refused
                         // before it opens a single file — no head start on the disk.
+                        // Sizes reach the user formatted, not as raw ints
+                        // [console-playback-023].
                         if ($totalBytes > $this->maxBytes) {
                             $deferred->reject(new DownloadException(
-                                Lang::t('download.declared_too_large', ['declared' => $totalBytes, 'limit' => $this->maxBytes]),
+                                Lang::t('download.declared_too_large', ['declared' => Bytes::human($totalBytes), 'limit' => Bytes::human($this->maxBytes)]),
                                 0,
                             ));
                             // Stop the refused body streaming in behind the reject.
@@ -542,7 +548,7 @@ final class DownloadService
                             // an unbounded body and the disk never holds a byte
                             // past the ceiling.
                             if ($receivedBytes + $length > $maxBytes) {
-                                $fail(Lang::t('download.past_limit', ['limit' => $maxBytes]));
+                                $fail(Lang::t('download.past_limit', ['limit' => Bytes::human($maxBytes)]));
                                 return;
                             }
                             // Write guard [CON-9]: a failed (false) or short write —
@@ -595,7 +601,7 @@ final class DownloadService
                             // Size law [CON-9]: a body that ends short of (or past)
                             // its declared Content-Length is truncated or corrupt.
                             if ($declared && $receivedBytes !== $totalBytes) {
-                                $fail(Lang::t('download.incomplete', ['received' => $receivedBytes, 'total' => $totalBytes]));
+                                $fail(Lang::t('download.incomplete', ['received' => Bytes::human($receivedBytes), 'total' => Bytes::human($totalBytes)]));
                                 return;
                             }
                             // Reserve the publish destination BEFORE moving: it must
@@ -640,7 +646,11 @@ final class DownloadService
                         });
 
                         $stream->on('error', static function (\Throwable $error) use ($fail): void {
-                            $fail(Lang::t('download.stream_error', ['message' => $error->getMessage()]), $error);
+                            // Raw transport prose never reaches the row
+                            // [console-playback-024]: ExceptionSentences routes
+                            // it to the log and shows at most sanitized wire
+                            // prose beside the localized context.
+                            $fail(ExceptionSentences::composed(Lang::t('download.stream_error'), $error, 'download-stream'), $error);
                         });
 
                         // Dead-stream settle [CON-9]: a stream that closes without
@@ -664,8 +674,24 @@ final class DownloadService
                     }
                 },
                 function (\Throwable $error) use ($deferred): void {
+                    if ($error instanceof DownloadException) {
+                        // A refusal this service minted upstream (the per-hop
+                        // redirect law) already carries curated localized
+                        // prose: it stands alone. Wrapping it in the
+                        // request-failed context would nest two sentence
+                        // prefixes — what the ExceptionSentences doctrine
+                        // forbids — and the composed() fallback would bury
+                        // the specific refusal under a generic line.
+                        $deferred->reject($error);
+
+                        return;
+                    }
+                    // Same doctrine as the stream-error leg
+                    // [console-playback-024]: the transport Throwable rides
+                    // through ExceptionSentences::composed(), not its raw
+                    // getMessage().
                     $deferred->reject(new DownloadException(
-                        Lang::t('download.request_failed', ['message' => $error->getMessage()]),
+                        ExceptionSentences::composed(Lang::t('download.request_failed'), $error, 'download-request'),
                         0,
                         $error,
                     ));

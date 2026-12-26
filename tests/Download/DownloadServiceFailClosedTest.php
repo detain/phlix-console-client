@@ -231,7 +231,7 @@ final class DownloadServiceFailClosedTest extends TestCase
         $body->end();
 
         self::assertCount(0, $resolved);
-        $this->assertSingleRejection($rejected, 'received 5 of 10 bytes');
+        $this->assertSingleRejection($rejected, 'received 5 B of 10 B');
         self::assertSame([], $this->scratchFiles(), 'the partial file is unlinked');
     }
 
@@ -245,7 +245,7 @@ final class DownloadServiceFailClosedTest extends TestCase
         $body->end();
 
         self::assertCount(0, $resolved);
-        $this->assertSingleRejection($rejected, 'received 5 of 3 bytes');
+        $this->assertSingleRejection($rejected, 'received 5 B of 3 B');
         self::assertSame([], $this->scratchFiles());
     }
 
@@ -305,7 +305,7 @@ final class DownloadServiceFailClosedTest extends TestCase
         $body->close();
 
         self::assertCount(0, $resolved);
-        $this->assertSingleRejection($rejected, 'Download stream error: reset by peer');
+        $this->assertSingleRejection($rejected, 'Download stream error.');
         self::assertSame([], $this->scratchFiles());
     }
 
@@ -376,7 +376,7 @@ final class DownloadServiceFailClosedTest extends TestCase
         [$resolved, $rejected] = $this->start($service);
 
         self::assertCount(0, $resolved);
-        $this->assertSingleRejection($rejected, 'Download request failed: connection refused');
+        $this->assertSingleRejection($rejected, 'Download request failed.');
         self::assertSame([], $this->scratchFiles(), 'no tmp file was ever minted');
     }
 
@@ -394,7 +394,7 @@ final class DownloadServiceFailClosedTest extends TestCase
         $body->write('1234567');
         $body->write('89');
 
-        $this->assertSingleRejection($rejected, 'streamed past the 8 byte limit');
+        $this->assertSingleRejection($rejected, 'streamed past the 8 B limit');
         self::assertSame(7, DiskFullStreamWrapper::$bytesWritten, 'the breaching chunk is never written');
         self::assertSame([], DiskFullStreamWrapper::$files);
         self::assertFalse($body->isReadable(), 'the body is closed at the breach');
@@ -412,7 +412,7 @@ final class DownloadServiceFailClosedTest extends TestCase
         );
         [, $rejected] = $this->start($service);
 
-        $this->assertSingleRejection($rejected, 'declared 9999 bytes');
+        $this->assertSingleRejection($rejected, 'declared 9.8 KiB');
         self::assertFalse($body->isReadable(), 'the refused body is closed, not left streaming');
     }
 
@@ -447,7 +447,7 @@ final class DownloadServiceFailClosedTest extends TestCase
         ]);
         [$resolved, $rejected] = $this->start($service);
 
-        $this->assertSingleRejection($rejected, 'declared ' . $contentLength . ' bytes');
+        $this->assertSingleRejection($rejected, 'declared ' . $contentLength);
         self::assertCount(0, $resolved, 'an out-of-range declaration never resolves');
         self::assertFalse($body->isReadable(), 'the refused body is closed, not left streaming');
         self::assertSame([], $this->scratchFiles(), 'the refusal mints no file — the cap never went negative');
