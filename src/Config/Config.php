@@ -63,12 +63,17 @@ use Phlix\Console\Ui\Theme;
  * are merged over local defaults at boot so the device-local roster is
  * preserved even when the server has never been contacted.
  *
- * Writes go through {@see AtomicJsonPublisher}: a lock-serialized, whole-
- * document atomic publish — the Config document IS the unit, so there is no
- * key merge (merging would resurrect the legacy server_url fossil that
- * load()'s migration consumes and immediately writes back under a stable
- * derived id — its "runs once" law is carried by that write-back itself
- * [review console__shell #008]).
+ * Writes go through {@see AtomicJsonPublisher}: a lock-serialized
+ * reload-merge-mutate publish [review console-shell-008]. save() re-reads
+ * the on-disk document INSIDE locked() and merges per section against the
+ * document this instance loaded: a section this instance changed wins, an
+ * untouched section takes the disk value — so a field another process wrote
+ * after this instance loaded survives instead of being clobbered by a stale
+ * whole-document publish. The merge only ever copies keys in
+ * {@see self::SECTIONS}, the pinned document() key set, so the legacy
+ * server_url fossil that load()'s migration consumes can never be
+ * resurrected from disk — its "runs once" law stays carried by the
+ * write-back inside load() itself [review console__shell #008].
  * The same discipline the token store follows protects this file: the temp is
  * born 0600 and its exclusive 'x' open failing is a hard error, never a
  * fall-through to a non-exclusive write [review console__shell #002]; the
@@ -87,6 +92,25 @@ final class Config
     private const SLIDESHOW_DEFAULT = 4;
 
     /**
+     * The pinned document() key set [review console-shell-008]: the merge
+     * law iterates exactly these sections, in exactly this order, and save()
+     * refuses to publish a document whose keys have drifted from the list.
+     * A new section that joins document() without joining SECTIONS fails
+     * loud at the write — it can never be silently dropped from the file,
+     * and keys the disk carries OUTSIDE the list (the legacy server_url
+     * fossil above all) are never copied forward by the merge.
+     */
+    public const SECTIONS = [
+        'servers',
+        'active_server_id',
+        'theme',
+        'slideshow_interval',
+        'syncplay_ws_scheme',
+        'no_motion',
+        'pending_revocations',
+    ];
+
+    /**
      * Days a pending-revocation row may sit in the boot retry queue before
      * the drain gives up on it [review console-shell-010]: a server that is
      * permanently gone must not strand its bearer's row forever. The window
@@ -95,6 +119,21 @@ final class Config
     public const REVOCATION_MAX_AGE_DAYS = 30;
 
     private readonly AtomicJsonPublisher $publisher;
+
+    /**
+     * The raw decoded on-disk document this instance loaded [review
+     * console-shell-008], or null for an instance that never read a file
+     * (fresh defaults, a directly constructed copy). save() compares each
+     * section of its outgoing document against this baseline: a section
+     * that still matches what we loaded takes the CURRENT disk value —
+     * possibly written by another process after our load — while a section
+     * we actually changed wins. with* copies forward the baseline so the
+     * signal survives the mutation path; a copy of a fresh instance keeps
+     * null and publishes whole-document, exactly the pre-merge law.
+     *
+     * @var array<array-key, mixed>|null
+     */
+    private ?array $loadedBaseline = null;
 
     /**
      * @param array<int, ServerEntry>|list<ServerEntry> $servers
@@ -532,6 +571,10 @@ final class Config
             pendingRevocations: $pendingRevocations,
             loadError: $ignoredFailure,
         );
+        // [review console-shell-008] The merge baseline is the RAW document
+        // this load honoured — every later save() merges against it, so a
+        // section another process rewrote after this load survives.
+        $config->loadedBaseline = $data;
 
         // Persist the migration on the spot [review console__shell #008]: the
         // fossil's survival on disk used to hinge on a later login reaching
@@ -549,7 +592,7 @@ final class Config
         try {
             $config->save($path);
         } catch (\Throwable $e) {
-            return new self(
+            $failed = new self(
                 servers: $config->servers,
                 activeServerId: $config->activeServerId,
                 theme: $config->theme,
@@ -562,6 +605,9 @@ final class Config
                     ['path' => $path, 'reason' => $e->getMessage()],
                 ),
             );
+            $failed->loadedBaseline = $data;
+
+            return $failed;
         }
 
         return $config;
@@ -573,13 +619,21 @@ final class Config
      * per-user profile ACL, not a mode number [review console__shell #022]),
      * creating the directory if needed.
      *
-     * The write is a lock-serialized whole-document publish through
-     * {@see AtomicJsonPublisher}: concurrent instances serialize on the
-     * sidecar lock instead of interleaving temp publishes, and the document
-     * itself is the unit — Config does NOT key-merge (a merge would resurrect
-     * the legacy server_url fossil load()'s migration consumes, whose "runs
-     * once" law the immediate write-back inside load() now carries through
-     * this very method [review console__shell #008]). Temp is born 0600 under
+     * The write is a lock-serialized reload-merge-mutate publish through
+     * {@see AtomicJsonPublisher} [review console-shell-008]: concurrent
+     * instances serialize on the sidecar lock, and INSIDE that section the
+     * current on-disk document is re-read and merged per section — a
+     * section this instance changed since load() wins, a section it did not
+     * touch takes the disk value, so a field another process wrote after
+     * this instance loaded survives instead of being lost under a stale
+     * whole-document publish. The merge copies only the keys pinned in
+     * {@see self::SECTIONS} — document() drift from that set is a loud
+     * refusal at the write, never a silently dropped section — and a key
+     * the disk carries OUTSIDE the set (the legacy server_url fossil above
+     * all) is never copied forward, so the fossil's "runs once" law is
+     * untouched [review console__shell #008]. An instance that never read a
+     * file (no baseline) publishes its whole document, the pre-merge law.
+     * Temp is born 0600 under
      * a hard 'x' open, the
      * payload must encode fully and write its full length (fsync of payload
      * and directory before the rename) [review console__shell #002, #009, #010].
@@ -596,9 +650,90 @@ final class Config
         }
 
         $document = $this->document();
-        AtomicJsonPublisher::locked($path, function () use ($path, $document): void {
-            $this->publisher->publishJson($path, $document, 'config');
+        if (array_keys($document) !== self::SECTIONS) {
+            // [review console-shell-008] The pin: the merge iterates
+            // SECTIONS, so a document() that grew (or reordered) without
+            // the list must refuse LOUD at the write rather than publish a
+            // merge that silently drops the new section.
+            throw new \RuntimeException(
+                'Config::document() drifted from the pinned SECTIONS key set — refusing a merge that could drop a section',
+            );
+        }
+
+        $baseline = $this->loadedBaseline;
+        AtomicJsonPublisher::locked($path, function () use ($path, $document, $baseline): void {
+            $this->publisher->publishJson($path, self::mergeOntoDisk($path, $document, $baseline), 'config');
         });
+    }
+
+    /**
+     * Reload-merge-mutate [review console-shell-008]: fold $document onto
+     * the CURRENT on-disk document, one section at a time. The caller
+     * holds the lock — the re-read must be inside the same locked()
+     * section as the publish, or a write landing between the read and the
+     * rename is lost exactly as before.
+     *
+     * A section counts as "changed by this instance" when it differs from
+     * the baseline this instance loaded (or when the baseline never held
+     * it — the fossil migration and every fresh-defaults instance take
+     * this arm); a section that still matches the baseline takes the disk
+     * value, which is how another writer's field survives. An absent or
+     * undecodable disk document merges against nothing — the whole
+     * outgoing document lands, the old overwrite behaviour for a file that
+     * cannot be honoured.
+     *
+     * @param array<string, mixed> $document
+     * @param array<array-key, mixed>|null $baseline
+     * @return array<string, mixed>
+     */
+    private static function mergeOntoDisk(string $path, array $document, ?array $baseline): array
+    {
+        $disk = self::readDocument($path);
+
+        $merged = [];
+        foreach (self::SECTIONS as $section) {
+            $changed = $baseline === null
+                || !array_key_exists($section, $baseline)
+                || $baseline[$section] !== $document[$section];
+            $merged[$section] = $changed || !array_key_exists($section, $disk)
+                ? $document[$section]
+                : $disk[$section];
+        }
+
+        return $merged;
+    }
+
+    /**
+     * Decode the current on-disk document for the merge; anything that is
+     * not a JSON object (absent, unreadable, corrupt) reads as no fields
+     * on disk — the outgoing document wins per section, never a silent
+     * partial merge against garbage.
+     *
+     * @return array<array-key, mixed>
+     */
+    private static function readDocument(string $path): array
+    {
+        $raw = @file_get_contents($path);
+        if (!is_string($raw)) {
+            return [];
+        }
+
+        $data = json_decode($raw, true);
+
+        return is_array($data) ? $data : [];
+    }
+
+    /**
+     * Forward the merge baseline onto a with* copy [review
+     * console-shell-008]: the copy is the mutation path, and a baseline
+     * dropped at the copy would make every section look unchanged and hand
+     * the user's own edit back to the disk.
+     */
+    private function carried(self $copy): self
+    {
+        $copy->loadedBaseline = $this->loadedBaseline;
+
+        return $copy;
     }
 
     /** @return array<string, mixed> */
@@ -678,7 +813,7 @@ final class Config
             $interval = self::clampInterval((int) $serverSettings['slideshow_interval']);
         }
 
-        return new self(
+        return $this->carried(new self(
             servers: $this->servers,
             activeServerId: $this->activeServerId,
             theme: $theme,
@@ -689,13 +824,13 @@ final class Config
             noMotion: $this->noMotion,
             pendingRevocations: $this->pendingRevocations,
             loadError: $this->loadError,
-        );
+        ));
     }
 
     /** Return a copy with a different active server id, preserving everything else. */
     public function withActiveServerId(string $id): self
     {
-        return new self(
+        return $this->carried(new self(
             servers: $this->servers,
             activeServerId: $id,
             theme: $this->theme,
@@ -704,7 +839,7 @@ final class Config
             noMotion: $this->noMotion,
             pendingRevocations: $this->pendingRevocations,
             loadError: $this->loadError,
-        );
+        ));
     }
 
     /**
@@ -714,7 +849,7 @@ final class Config
      */
     public function withServers(array $servers): self
     {
-        return new self(
+        return $this->carried(new self(
             servers: $servers,
             activeServerId: $this->activeServerId,
             theme: $this->theme,
@@ -723,7 +858,7 @@ final class Config
             noMotion: $this->noMotion,
             pendingRevocations: $this->pendingRevocations,
             loadError: $this->loadError,
-        );
+        ));
     }
 
     /** Return a copy with the given (normalised) server URL added as a new entry. */
@@ -737,7 +872,7 @@ final class Config
             url: self::normalizeUrl($url),
         );
 
-        return new self(
+        return $this->carried(new self(
             servers: $newServers,
             activeServerId: $id,
             theme: $this->theme,
@@ -746,7 +881,7 @@ final class Config
             noMotion: $this->noMotion,
             pendingRevocations: $this->pendingRevocations,
             loadError: $this->loadError,
-        );
+        ));
     }
 
     /**
@@ -757,7 +892,7 @@ final class Config
      */
     public function withTheme(string $themeId): self
     {
-        return new self(
+        return $this->carried(new self(
             servers: $this->servers,
             activeServerId: $this->activeServerId,
             theme: $themeId,
@@ -766,7 +901,7 @@ final class Config
             noMotion: $this->noMotion,
             pendingRevocations: $this->pendingRevocations,
             loadError: $this->loadError,
-        );
+        ));
     }
 
     /**
@@ -775,7 +910,7 @@ final class Config
      */
     public function withSlideshowInterval(int $seconds): self
     {
-        return new self(
+        return $this->carried(new self(
             servers: $this->servers,
             activeServerId: $this->activeServerId,
             theme: $this->theme,
@@ -784,7 +919,7 @@ final class Config
             noMotion: $this->noMotion,
             pendingRevocations: $this->pendingRevocations,
             loadError: $this->loadError,
-        );
+        ));
     }
 
     /**
@@ -797,7 +932,7 @@ final class Config
      */
     public function withPendingRevocations(array $revocations): self
     {
-        return new self(
+        return $this->carried(new self(
             servers: $this->servers,
             activeServerId: $this->activeServerId,
             theme: $this->theme,
@@ -806,7 +941,7 @@ final class Config
             noMotion: $this->noMotion,
             pendingRevocations: $revocations,
             loadError: $this->loadError,
-        );
+        ));
     }
 
     /**
