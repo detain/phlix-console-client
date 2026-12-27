@@ -43,6 +43,14 @@ use function React\Promise\reject;
  * survives; Windows rename()-onto-existing never fires), and a body that was
  * interrupted before its rename can be reclaimed at the next boot by
  * {@see sweepInterruptedTemporaries()} [phlix-console-playback-025].
+ *
+ * The promise {@see download()} returns is a cancel handle
+ * [console-playback-009]: cancel() while the transfer is in flight rejects it
+ * through the same fail-closed funnel every transport failure uses — the
+ * response stream is destroyed and the '.tmp.<hex>' unlinked — and is inert
+ * once the download has settled. The App's exit path cancels everything still
+ * in flight through {@see cancelInFlightDownloads()} before teardown, so a
+ * quit mid-transfer never dies with the fragment open.
  */
 final class DownloadService
 {
@@ -177,6 +185,18 @@ final class DownloadService
     private readonly ?string $serverBase;
 
     /**
+     * Live download handles [console-playback-009]: one entry per
+     * {@see download()} whose promise has not settled, keyed by the object id
+     * of the Deferred's source promise. Callers chain onto the promise and
+     * discard it, so this registry is what survives to be cancelled at quit;
+     * the settle observer removes the entry, keeping the map bounded by the
+     * downloads actually in flight.
+     *
+     * @var array<int, PromiseInterface<DownloadResult>>
+     */
+    private static array $inFlight = [];
+
+    /**
      * @param Browser|null    $browser     injected HTTP client (tests)
      * @param string|null     $serverBase  host authority media URLs may come from
      * @param int             $maxBytes    per-download ceiling, see {@see MAX_DOWNLOAD_BYTES}
@@ -267,7 +287,11 @@ final class DownloadService
      *        [step S-console-once-16]. An observer that throws is ignored: the
      *        transfer's outcome never depends on a UI callback. Unwatched runs
      *        keep their fire-and-forget durability [step S-playback-37].
-     * @return PromiseInterface<DownloadResult> Resolves with download result on success
+     * @return PromiseInterface<DownloadResult> Resolves with download result on
+     *        success. The promise doubles as a cancel handle
+     *        [console-playback-009]: cancel() mid-flight rejects through the
+     *        fail-closed funnel (stream destroyed, '.tmp.<hex>' unlinked);
+     *        after settlement it is inert.
      */
     /**
      * @return PromiseInterface<DownloadResult>
@@ -313,13 +337,43 @@ final class DownloadService
         $filename = $this->extractFilename($signedUrl, $mediaId);
         $filepath = $this->downloadDir . '/' . $filename;
 
+        // Cancel custody [console-playback-009]: the Deferred's canceller
+        // turns the returned promise into a handle. Once the response handler
+        // below has armed the fail-closed funnel ($arm['fail']), a cancel()
+        // drives the exact leg every transport failure drives — idle timer
+        // off, file handle closed, '.tmp.<hex>' unlinked, caller rejected
+        // once, body destroyed. A cancel before the response lands settles
+        // the caller here and leaves $arm['settled'] as the marker that
+        // blinds the late handler: the response is closed unread and no byte
+        // ever touches disk.
+        /** @var \ArrayObject<string, mixed> $arm */
+        $arm = new \ArrayObject();
         /** @var Deferred<DownloadResult> $deferred */
-        $deferred = new Deferred();
+        $deferred = new Deferred(static function (callable $resolve, callable $reject) use ($arm): void {
+            $failFn = $arm['fail'] ?? null;
+            if ($failFn instanceof \Closure) {
+                $failFn(Lang::t('download.cancelled'));
+
+                return;
+            }
+            $arm['settled'] = true;
+            $reject(new DownloadException(Lang::t('download.cancelled'), 0));
+        });
 
         // Use ReactPHP browser to make the streaming request
         $this->fetch($signedUrl, 0)
             ->then(
-                function ($response) use ($filepath, $deferred, $onProgress): void {
+                function ($response) use ($filepath, $deferred, $onProgress, $arm): void {
+                    if (isset($arm['settled'])) {
+                        // Cancelled before this response landed
+                        // [console-playback-009]: the caller was already
+                        // rejected — destroy the stream, mint no temp file,
+                        // write nothing.
+                        $response->getBody()->close();
+
+                        return;
+                    }
+
                     // Derived-promise custody [console-playback-010]: the result
                     // of this then() is discarded on purpose — the caller holds
                     // the Deferred's promise — so a synchronous throw anywhere
@@ -389,6 +443,12 @@ final class DownloadService
                             $body->close();
                         }
                     };
+
+                    // Arm the cancel handle [console-playback-009]: from this
+                    // moment a cancel() on the caller's promise drives the
+                    // funnel above — the same fail-closed leg a stalled or
+                    // broken stream takes.
+                    $arm['fail'] = $fail;
 
                     try {
                         // Get content length if available. A declared length is a
@@ -704,7 +764,40 @@ final class DownloadService
                 },
             );
 
-        return $deferred->promise();
+        // In-flight custody for the exit path [console-playback-009]: the
+        // finally observer is both the handle handed to the caller (react
+        // propagates a cancel() on it up to the canceller above) and the
+        // forget-rule — the registry never grows past the downloads actually
+        // in flight, so a settled one, published file and all, is already out
+        // of the exit sweep's reach.
+        $source = $deferred->promise();
+        $handle = $source->finally(static function () use ($source): void {
+            unset(self::$inFlight[spl_object_id($source)]);
+        });
+        self::$inFlight[spl_object_id($source)] = $handle;
+
+        return $handle;
+    }
+
+    /**
+     * Cancel every download still in flight [console-playback-009].
+     *
+     * The App's exit path calls this before any teardown: a quit mid-transfer
+     * must not strand a live response stream and an open '.tmp.<hex>' on the
+     * way out. Each registered handle's cancel() reaches the Deferred's
+     * canceller — mid-stream that is the full fail-closed funnel (timer off,
+     * file closed, tmp unlinked, caller rejected once, body destroyed);
+     * before the response lands it settles the caller and blinds the late
+     * handler. Settled downloads are no longer registered, so completed
+     * files are never disturbed here.
+     */
+    public static function cancelInFlightDownloads(): void
+    {
+        $handles = self::$inFlight;
+        self::$inFlight = [];
+        foreach ($handles as $handle) {
+            $handle->cancel();
+        }
     }
 
     /**

@@ -1197,6 +1197,7 @@ return [
     'download.interrupted' => 'Téléchargement interrompu : la connexion s\'est fermée avant la fin du fichier.',
     'download.request_failed' => 'Échec de la requête de téléchargement',
     'download.aborted' => 'Téléchargement interrompu : {message}',
+    'download.cancelled' => 'Téléchargement annulé.',
     // ---- Album screen (S-screens-23d, finding screens-003) ------------------------------------------------------------------
     'album.hint' => '↑↓  sélectionner      ↵  lire      espace  pause · n/p  suivant/précédent      q/Esc  retour',
     'album.col_title' => 'Titre',

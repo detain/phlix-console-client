@@ -1229,6 +1229,7 @@ return [
     'download.interrupted' => 'Download interrupted: the connection closed before the file finished.',
     'download.request_failed' => 'Download request failed',
     'download.aborted' => 'Download aborted: {message}',
+    'download.cancelled' => 'Download cancelled.',
     // ---- Album screen (S-screens-23d, finding screens-003) ------------------------------------------------------------------
     'album.hint' => '↑↓  select      ↵  play      space  pause · n/p  next/prev      q/Esc  back',
     'album.col_title' => 'Title',

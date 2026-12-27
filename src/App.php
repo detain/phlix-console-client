@@ -877,7 +877,11 @@ final class App implements Model
     }
 
     /**
-     * The model-side teardown every quit path shares. First the exit reports
+     * The model-side teardown every quit path shares. First every in-flight
+     * download is cancelled [console-playback-009] — the response stream is
+     * destroyed and its '.tmp.<hex>' unlinked through the service's own
+     * fail-closed funnel, so a quit mid-transfer never strands a live socket
+     * or a half-written fragment on the way out. Then the exit reports
      * drain (see {@see drainExitReports()}); then EVERY {@see Teardownable}
      * frame on the stack (a player's ffmpeg/ffplay subprocesses) and the
      * App-owned now-playing audio (ffplay/mpv) stop before the process leaves.
@@ -898,6 +902,18 @@ final class App implements Model
     public function teardownForExit(): void
     {
         $failures = [];
+
+        // Cancel in-flight downloads BEFORE anything else [console-playback-009]:
+        // each handle's cancel() drives the service's own fail-closed funnel
+        // (idle timer off, file handle closed, '.tmp.<hex>' unlinked, response
+        // stream destroyed), and settled downloads are already out of the
+        // registry, so a completed file is never disturbed here. No try/catch
+        // leg: the sweep is total by construction — every arm it runs is
+        // @-guarded or lands inside react's own canceller try/catch, which
+        // swallows into an already-settled promise — so it cannot skip the
+        // legs behind it the way a throwing screen frame could.
+        DownloadService::cancelInFlightDownloads();
+
         try {
             $this->drainExitReports();
         } catch (\Throwable $e) {
