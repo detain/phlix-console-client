@@ -43,6 +43,8 @@ use Phlix\Console\Msg\AudiobookTickMsg;
 use Phlix\Console\Msg\AudioSkipMsg;
 use Phlix\Console\Msg\BootResolvedMsg;
 use Phlix\Console\Msg\DetailEntityKind;
+use Phlix\Console\Msg\DownloadCompleteMsg;
+use Phlix\Console\Msg\DownloadFailedMsg;
 use Phlix\Console\Msg\GoHomeMsg;
 use Phlix\Console\Msg\LibraryKind;
 use Phlix\Console\Msg\LoginFailedMsg;
@@ -1256,6 +1258,21 @@ final class App implements Model
         $handler = self::msgHandlers()[$msg::class] ?? null;
         if ($handler !== null) {
             return $handler($this, $msg);
+        }
+
+        // [review console-screens-012] A terminal download Msg belongs to the
+        // DetailScreen that OWNS the media id, not to whatever frame happens to
+        // be on top: press 'd', cover the screen, and the completion that lands
+        // while covered must still release the buried frame's busy marker — the
+        // top-screen-only routing dropped it, so 'd' stayed dead-keyed on
+        // re-entry and the stale progress row kept rendering. Route by id
+        // through the stack; a terminal no frame owns (the owner was popped for
+        // good) keeps the fallback, where no arm consumes it.
+        if ($msg instanceof DownloadCompleteMsg || $msg instanceof DownloadFailedMsg) {
+            $routed = $this->routeDownloadTerminal($msg);
+            if ($routed !== null) {
+                return $routed;
+            }
         }
 
         // Anything else (keys, focus, async results) → the active (top) screen.
@@ -4663,6 +4680,36 @@ final class App implements Model
         ]);
     }
 
+    /**
+     * Deliver a terminal download Msg to the stacked DetailScreen whose media
+     * id it names [review console-screens-012]. The scan runs top-down so an
+     * owner that IS the top frame keeps the exact delivery shape the fallback
+     * used to hand it; a buried owner is the case the fallback stranded.
+     * Returns null when no frame owns the id, leaving the top-screen fallback
+     * to swallow the terminal as before.
+     *
+     * @param DownloadCompleteMsg|DownloadFailedMsg $msg
+     *
+     * @return null|array{App, ?\Closure}
+     */
+    private function routeDownloadTerminal(Msg $msg): ?array
+    {
+        $stack = $this->stack;
+        for ($i = count($stack) - 1; $i >= 0; $i--) {
+            $screen = $stack[$i]['screen'];
+            if (!$screen instanceof DetailScreen || $screen->mediaId() !== $msg->mediaId) {
+                continue;
+            }
+
+            [$next, $cmd] = $screen->update($msg);
+            $stack[$i] = ['route' => $stack[$i]['route'], 'screen' => $next];
+
+            return [$this->withStack($stack), $cmd];
+        }
+
+        return null;
+    }
+
     /** Push a frame on top (drill-in). */
     private function push(Route $route, Model $screen): self
     {
@@ -4685,6 +4732,18 @@ final class App implements Model
         // its resources (idempotent — a PlayerScreen also self-tears-down on Esc).
         if ($popped['screen'] instanceof Teardownable) {
             $popped['screen']->teardown();
+        }
+
+        // [review console-screens-012] Re-show release: a covered DetailScreen
+        // lost its tick chain the moment its heartbeat's mounted screen stopped
+        // being the top, so a still-busy frame comes back with 'd' dead-keyed
+        // and a frozen progress row. Clear that state on reveal; idempotent —
+        // a frame whose terminal already landed (routed here by id) returns
+        // itself untouched.
+        $top = count($stack) - 1;
+        $revealed = $stack[$top]['screen'];
+        if ($revealed instanceof DetailScreen) {
+            $stack[$top] = ['route' => $stack[$top]['route'], 'screen' => $revealed->releasedAfterCover()];
         }
 
         return $this->withStack($stack);

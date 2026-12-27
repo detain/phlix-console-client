@@ -2665,6 +2665,17 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
         return $this->item;
     }
 
+    /**
+     * The media id this frame is the detail of. App routes a terminal download
+     * Msg by it [review console-screens-012], so the owning frame is
+     * addressable without reaching into the private field. The word is the
+     * family's, not a bare id [law .claude/rules/msg-property-names.md].
+     */
+    public function mediaId(): string
+    {
+        return $this->id;
+    }
+
 
     public function hasHero(): bool
     {
@@ -2686,6 +2697,36 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
     public function isDownloadBusy(): bool
     {
         return $this->downloadBusy;
+    }
+
+    /**
+     * [review console-screens-012] Re-show release, called by App when a pop
+     * reveals this frame again. While it was covered its DownloadTickMsg went
+     * to the covering screen, so the heartbeat stopped re-arming and the busy
+     * marker plus the last sampled reading froze on a chain nobody can observe
+     * any more. Drop both: 'd' is live on re-entry and the actions line is the
+     * hint, not a stranded "Download in progress". The terminal pair is now
+     * delivered by media id and clears this state itself, so this is the belt
+     * for a chain whose terminal never landed at all; the generation goes to 0
+     * so a late tick from the dead chain stays inert, exactly as the tick arm
+     * requires.
+     */
+    public function releasedAfterCover(): self
+    {
+        if (!$this->downloadBusy) {
+            return $this;
+        }
+
+        $this->downloadProgress->reset();
+
+        $next = clone $this;
+        $next->downloadBusy = false;
+        $next->downloadBytes = 0;
+        $next->downloadTotalBytes = null;
+        $next->downloadEpoch = 0;
+        $next->rowsVersion++; // [S-screens-017] the actions line returns to the hint
+
+        return $next;
     }
 
     /**

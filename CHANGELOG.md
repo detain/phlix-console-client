@@ -11,6 +11,15 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Fixed — a download you started then navigated away from no longer dead-keys 'd' on return (phlix-console-client__screens::S-screens-011 [console-screens-012]) — 2026-12-27
+
+Press `d` on a title to download it, then move to another screen before it finishes: when you come back, `d` works again and the stale "Download in progress" line is gone, instead of the item looking stuck forever.
+
+- **Why:** [finding console-screens-012] `App::dispatch()` offered every message to the TOP screen only, so a `DownloadCompleteMsg`/`DownloadFailedMsg` that landed while the owning `DetailScreen` was covered went to the covering frame, whose media-id guard ignored it. The owner's `downloadBusy` marker never released — `d` stayed dead-keyed and the progress row rendered frozen bytes. The old `DetailScreenTest` delivery leg fed the terminal straight to the covered screen, a false premise the real router never honoured, which masked the bug.
+- **What:** `App::dispatch()` now routes the terminal download pair by media id through the stack (`routeDownloadTerminal()`), delivering it to the `DetailScreen` that owns that id — releasing the marker and firing its toast even while buried — and falls through to the top screen unchanged when no frame owns it. `popScreen()` additionally hands a revealed `DetailScreen` its `releasedAfterCover()` (new) so a chain whose terminal never landed at all is still cleared on re-entry, retiring the generation so a late tick stays inert; `DetailScreen::mediaId()` (new) makes the owner addressable without exposing the private field. `DetailScreenTest` replaces the direct-feed pin with legs driven through `App::update` (they redden at the parent): a covered owner's terminal is delivered by id and `d` is live on re-entry, the no-terminal-yet re-show release, and an unowned id still falls through.
+- **Also:** the fire-and-forget contract is unchanged — leaving still issues no cancel and the transfer runs to its terminal; only the delivery and the re-show release are new. No new catalog keys, no dependency change. `CHANGELOG.md` sits outside the seat's declared Files list, following this repo's landing practice.
+
+
 ### Fixed — the first-run server wizard re-fits its input when you resize the window (phlix-console-client__screens::S-screens-039 [console-screens-041]) — 2026-12-27
 
 Someone who starts the client in a narrow window, then drags it wider (or the other way round), gets a server-URL field that follows the frame: the typed URL and the caret stay visible inside the border instead of spilling across it.

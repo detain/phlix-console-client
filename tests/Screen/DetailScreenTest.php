@@ -11,7 +11,11 @@ use Phlix\Console\Api\Dto\MediaRatings;
 use Phlix\Console\Api\Dto\Rating;
 use Phlix\Console\Api\Dto\ShuffleResult;
 use Phlix\Console\Api\MediaQuery;
+use Phlix\Console\App;
+use Phlix\Console\Config\Config;
+use Phlix\Console\Config\ServerEntry;
 use Phlix\Console\Config\TokenBundle;
+use Phlix\Console\Config\TokenStore;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Media\PosterLoader;
 use Phlix\Console\Msg\ChildPosterLoadedMsg;
@@ -43,9 +47,12 @@ use Phlix\Console\Msg\ShufflePlayMode;
 use Phlix\Console\Msg\SimilarFailedMsg;
 use Phlix\Console\Msg\SimilarLoadedMsg;
 use Phlix\Console\Msg\WatchedToggleDoneMsg;
+use Phlix\Console\Route;
 use Phlix\Console\Screen\DetailScreen;
 use Phlix\Console\Screen\Shimmering;
+use Phlix\Console\Store\AuthStore;
 use Phlix\Console\Store\FavoritesStore;
+use Phlix\Console\Store\LibrariesStore;
 use Phlix\Console\Store\MediaRange;
 use Phlix\Console\Store\MediaStore;
 use Phlix\Console\Tests\Api\FakeTransport;
@@ -76,12 +83,31 @@ final class DetailScreenTest extends TestCase
 
     private ?SocketServer $socket = null;
     private ?FakeTransport $transport = null;
+    private string $xdgDir;
+    private string|false $prevXdg;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // The App harness in the S-screens-011 legs constructs
+        // TokenStore::default() (the AppDispatchMapTest precedent); keep any
+        // config side effect out of the real home.
+        $this->xdgDir = sys_get_temp_dir() . '/phlix-detailscreen-' . bin2hex(random_bytes(6));
+        $this->prevXdg = getenv('XDG_CONFIG_HOME');
+        putenv('XDG_CONFIG_HOME=' . $this->xdgDir);
+    }
 
     protected function tearDown(): void
     {
         $this->socket?->close();
         $this->socket = null;
         $this->transport = null;
+        $this->prevXdg === false ? putenv('XDG_CONFIG_HOME') : putenv('XDG_CONFIG_HOME=' . $this->prevXdg);
+        foreach (glob($this->xdgDir . '/phlix/*') ?: [] as $f) {
+            @unlink($f);
+        }
+        @rmdir($this->xdgDir . '/phlix');
+        @rmdir($this->xdgDir);
         parent::tearDown();
     }
 
@@ -402,10 +428,15 @@ final class DetailScreenTest extends TestCase
      * [step S-playback-37] The documented choice is fire-and-forget: leaving the
      * screen mid-transfer dispatches no cancel and does not strand the chain.
      * Escape emits navigation only; the chain runs to its terminal despite the
-     * caller's absence; delivering that terminal after leaving still releases
-     * the busy marker and toasts. (The byte-completes-without-any-observer half
-     * of the contract is pinned at the service level in
+     * caller's absence. (The byte-completes-without-any-observer half of the
+     * contract is pinned at the service level in
      * {@see \Phlix\Console\Tests\Download\DownloadServiceHardeningTest}.)
+     *
+     * The delivery half of this pin used to feed the terminal Msg straight to
+     * the escaped frame — a false premise the real router never honours, and
+     * the mask over [review console-screens-012]. That leg now lives in
+     * {@see testTerminalDownloadMsgReachesItsCoveredOwnerThroughAppUpdate()},
+     * which drives it through App::update.
      */
     public function testNavigatingAwayMidDownloadCancelsNothingAndTheChainStillReachesTerminal(): void
     {
@@ -431,6 +462,7 @@ final class DetailScreenTest extends TestCase
             $navCmd->__invoke(),
             'Escape dispatches navigate-back only — the transfer is untouched [S-playback-37]'
         );
+        self::assertTrue($left->isDownloadBusy(), 'walking away cancels nothing: the marker is still held');
 
         // The chain reaches its terminal with no screen watching. The URL is
         // outside the configured server, so the service's authority gate ends
@@ -439,10 +471,150 @@ final class DetailScreenTest extends TestCase
         $msg = $this->runCmd($chainCmd);
         self::assertInstanceOf(DownloadFailedMsg::class, $msg, 'the chain completes after the caller left');
         self::assertSame('m1', $msg->mediaId);
+    }
 
-        [$after, $toast] = $left->update($msg);
-        self::assertFalse($after->isDownloadBusy(), 'the terminal still releases the marker after navigating away');
-        self::assertInstanceOf(\Closure::class, $toast, 'the terminal toast still fires');
+    /**
+     * [S-screens-011, review console-screens-012] The delivery leg, driven the
+     * way the app actually routes: press 'd', COVER the owning screen with
+     * another frame, let the terminal land. App resolves it by media id to the
+     * buried owner — releasing the marker and firing the toast while covered —
+     * so on re-entry 'd' is live again and the stale progress row is gone.
+     *
+     * Red at the parent: dispatch() offered the terminal to the TOP screen
+     * only, the covering frame's own id arm ignored it, and the owner's marker
+     * stranded forever.
+     */
+    public function testTerminalDownloadMsgReachesItsCoveredOwnerThroughAppUpdate(): void
+    {
+        [$busy, $chainCmd] = $this->loaded()->update(new KeyMsg(KeyType::Char, 'd'));
+        self::assertInstanceOf(\Closure::class, $chainCmd, 'the press dispatches the chain');
+        self::assertTrue($busy->isDownloadBusy());
+
+        $app = $this->appOverCoveredDetail($busy);
+        self::assertSame(2, $app->stackDepth(), 'the owner is covered by a second frame');
+
+        [$routed, $toast] = $app->update(new DownloadCompleteMsg('m1', '/tmp/m1.mkv', 'm1.mkv', 2048));
+        self::assertInstanceOf(\Closure::class, $toast, 'the buried owner consumed the terminal and toasted');
+        self::assertInstanceOf(ShowToastMsg::class, $this->runBatch($toast)[0]);
+
+        [$afterPop] = $routed->update(new NavigateBackMsg());
+        $reentered = $afterPop->screen();
+        self::assertInstanceOf(DetailScreen::class, $reentered, 'the pop reveals the owning frame');
+        self::assertSame('m1', $reentered->mediaId(), 'the revealed frame is the owner the terminal named');
+        self::assertFalse($reentered->isDownloadBusy(), 'the id-routed terminal released the marker while covered');
+        self::assertStringNotContainsString('Download in progress', $reentered->view(), 'no stale progress row survives the re-entry');
+
+        [, $press] = $reentered->update(new KeyMsg(KeyType::Char, 'd'));
+        self::assertInstanceOf(\Closure::class, $press, 'the press dispatches a fresh chain — d is live on re-entry');
+    }
+
+    /**
+     * [S-screens-011, review console-screens-012] A terminal naming an id no
+     * stacked frame owns (its owner was popped for good) still falls through to
+     * the top screen exactly as before — the id route must not swallow it.
+     */
+    public function testATerminalForAnUnownedIdFallsThroughToTheTopScreen(): void
+    {
+        [$busy] = $this->loaded()->update(new KeyMsg(KeyType::Char, 'd'));
+
+        $api = new ApiClient('https://srv', new FakeTransport());
+        $cover = new DetailScreen(
+            'm2',
+            'Cover Item',
+            new MediaStore($api),
+            new FavoritesStore($api),
+            new PosterLoader(Mosaic::halfBlock()),
+            $api->baseUrl(),
+            cols: 120,
+            rows: 40,
+        );
+        $app = new App(
+            new Config(servers: [new ServerEntry(id: 's1', label: 'Server', url: 'https://srv')], activeServerId: 's1'),
+            new AuthStore($api, TokenStore::default()),
+            $api,
+            new LibrariesStore($api),
+            new MediaStore($api),
+            new PosterLoader(Mosaic::halfBlock()),
+            [
+                ['route' => Route::Detail, 'screen' => $busy],
+                ['route' => Route::Detail, 'screen' => $cover],
+            ],
+        );
+
+        // m9 is owned by nobody on this stack: the route-by-id scan finds no
+        // owner, so the msg falls through to the top frame exactly as it always
+        // did — and the top frame's own id guard ignores it. The buried owner's
+        // chain is untouched (no mis-delivery), and nothing toasted.
+        [$same, $cmd] = $app->update(new DownloadFailedMsg('m9', 'gone'));
+        self::assertSame(2, $same->stackDepth());
+        self::assertSame($cover, $same->screen(), 'the fallback handed it to the top frame, which ignored it');
+        foreach ($this->runBatch($cmd) as $landed) {
+            self::assertNotInstanceOf(ShowToastMsg::class, $landed, 'no owner consumed a terminal for another id');
+        }
+    }
+
+    /**
+     * [S-screens-011, review console-screens-012] The re-show leg: the terminal
+     * has NOT landed by the time the user pops back. The covered frame's
+     * heartbeat died when it lost the top (a tick re-arms only while its own
+     * arm sees the chain alive), so without the release the marker strands —
+     * 'd' dead-keyed and the progress row frozen on the last sampled reading.
+     * popScreen now hands the revealed DetailScreen its release; the
+     * fire-and-forget transfer itself is untouched and its late terminal
+     * simply no-ops (epoch retired, marker already clear).
+     */
+    public function testPoppingBackReleasesAStrandedBusyMarkerEvenWithNoTerminalLanded(): void
+    {
+        [$busy, $chainCmd] = $this->loaded()->update(new KeyMsg(KeyType::Char, 'd'));
+        self::assertTrue($busy->isDownloadBusy());
+        self::assertNotNull($chainCmd, 'the chain is in flight — deliberately never executed');
+
+        $app = $this->appOverCoveredDetail($busy);
+        [$afterPop] = $app->update(new NavigateBackMsg());
+
+        $reentered = $afterPop->screen();
+        self::assertInstanceOf(DetailScreen::class, $reentered);
+        self::assertFalse($reentered->isDownloadBusy(), 'the re-show release drops the stranded marker');
+        self::assertSame(0, $reentered->downloadEpoch(), 'the dead generation is retired so a late tick stays inert');
+        self::assertStringNotContainsString('Download in progress', $reentered->view(), 'the actions line returns to the hint');
+
+        [, $press] = $reentered->update(new KeyMsg(KeyType::Char, 'd'));
+        self::assertInstanceOf(\Closure::class, $press, 'the press dispatches a fresh chain — d is live on re-entry');
+    }
+
+    /**
+     * [S-screens-011] An App over a two-frame stack: the owning DetailScreen
+     * beneath a covering frame. The cover is itself a DetailScreen for a
+     * DIFFERENT item, so the id-routing leg proves the terminal travels by
+     * media id, not merely by screen class. Built the AppDispatchMapTest way —
+     * direct construction, no boot() side effects.
+     */
+    private function appOverCoveredDetail(DetailScreen $owner): App
+    {
+        $api = new ApiClient('https://srv', new FakeTransport());
+        $cover = new DetailScreen(
+            'm2',
+            'Cover Item',
+            new MediaStore($api),
+            new FavoritesStore($api),
+            new PosterLoader(Mosaic::halfBlock()),
+            $api->baseUrl(),
+            cols: 120,
+            rows: 40,
+        );
+
+        return new App(
+            new Config(servers: [new ServerEntry(id: 's1', label: 'Server', url: 'https://srv')], activeServerId: 's1'),
+            new AuthStore($api, TokenStore::default()),
+            $api,
+            new LibrariesStore($api),
+            new MediaStore($api),
+            new PosterLoader(Mosaic::halfBlock()),
+            [
+                ['route' => Route::Detail, 'screen' => $owner],
+                ['route' => Route::Detail, 'screen' => $cover],
+            ],
+        );
     }
 
     /**
