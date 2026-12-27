@@ -101,7 +101,17 @@ $shaped = static function (): array {
                 ['name' => 'ldap', 'enabled' => false, 'supports_authentication' => false],
             ],
         ],
-        'GET /api/v1/admin/services/trakt/status' => ['connected' => true, 'username' => 'joe'],
+        'GET /api/v1/admin/fs/browse' => [
+            'success' => true,
+            'data' => [
+                'path' => '/srv/media',
+                'parent' => '/srv',
+                'entries' => [
+                    ['name' => 'movies', 'path' => '/srv/media/movies'],
+                    ['name' => 'movie.mkv', 'path' => '/srv/media/movie.mkv', 'type' => 'file', 'size' => 1234567, 'modified' => '2026-12-01T00:00:00Z'],
+                ],
+            ],
+        ],
         'POST /api/v1/admin/remote/hub/pair' => [
             'success' => true, 'claimCode' => '492-117', 'claimId' => 'cl-1', 'expiresIn' => 300,
         ],

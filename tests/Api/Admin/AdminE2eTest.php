@@ -218,13 +218,19 @@ final class AdminE2eTest extends TestCase
         self::assertFalse($providers[1]->enabled);
     }
 
-    public function testServicesRailRoundTripsTheFlatStatusPayload(): void
+    public function testServerControlRailRoundTripsTheFilesystemBrowse(): void
     {
-        $status = $this->settle((new AdminClient($this->api('admin-token')))->traktStatus());
+        // [S-cononce-022] the services status rails this leg used to drive
+        // (traktStatus) were pruned with zero non-test callers; the root
+        // client's surviving rail is the filesystem browse.
+        $rows = $this->settle((new AdminClient($this->api('admin-token')))->browseFilesystem('/srv/media'));
 
-        self::assertIsArray($status);
-        self::assertTrue($status['connected']);
-        self::assertSame('joe', $status['username']);
+        self::assertIsArray($rows);
+        self::assertCount(2, $rows);
+        self::assertSame('movies', $rows[0]['name']);
+        self::assertSame('dir', $rows[0]['type'], 'a dir-only wire row keeps the dir posture');
+        self::assertSame('file', $rows[1]['type'], 'the server type rides through');
+        self::assertSame(1234567, $rows[1]['size']);
     }
 
     public function testDashboardRailRoundTripsAllFiveFanOutLegs(): void

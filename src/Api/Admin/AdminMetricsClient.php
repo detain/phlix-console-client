@@ -224,78 +224,6 @@ final class AdminMetricsClient
     }
 
     /**
-     * Get top users by total watch time.
-     *
-     * `GET /api/v1/admin/stats/top-users?limit=10&since=...` →
-     * `{data: [{user_id, total_watch_time, play_count}, ...]}`
-     *
-     * Bare `{data: [...]}` reply (no success key): decode() passes it through.
-     *
-     * @param int         $limit Max users to return (default 10)
-     * @param string|null $since Start date (YYYY-MM-DD or relative like "-30 days")
-     *
-     * @return PromiseInterface<list<array{user_id:string, total_watch_time:int, play_count:int}>>
-     */
-    public function statsTopUsers(int $limit = 10, ?string $since = null): PromiseInterface
-    {
-        $query = ['limit' => (string) $limit];
-        if ($since !== null) {
-            $query['since'] = $since;
-        }
-
-        return $this->api->send('GET', self::STATS . '/top-users', $query)
-            ->then(static function (array $payload): array {
-                /** @var list<array{user_id:string, total_watch_time:int, play_count:int}> $data */
-                $data = self::mapList(
-                    $payload['data'] ?? null,
-                    static fn (array $row): array => [
-                        'user_id' => Coerce::str($row['user_id'] ?? ''),
-                        'total_watch_time' => Coerce::int($row['total_watch_time'] ?? 0),
-                        'play_count' => Coerce::int($row['play_count'] ?? 0),
-                    ],
-                );
-
-                return $data;
-            });
-    }
-
-    /**
-     * Get top media items by play count.
-     *
-     * `GET /api/v1/admin/stats/top-media?limit=10&since=...` →
-     * `{data: [{media_item_id, play_count, total_duration}, ...]}`
-     *
-     * Bare `{data: [...]}` reply (no success key): decode() passes it through.
-     *
-     * @param int         $limit Max items to return (default 10)
-     * @param string|null $since Start date (YYYY-MM-DD or relative like "-30 days")
-     *
-     * @return PromiseInterface<list<array{media_item_id:string, play_count:int, total_duration:int}>>
-     */
-    public function statsTopMedia(int $limit = 10, ?string $since = null): PromiseInterface
-    {
-        $query = ['limit' => (string) $limit];
-        if ($since !== null) {
-            $query['since'] = $since;
-        }
-
-        return $this->api->send('GET', self::STATS . '/top-media', $query)
-            ->then(static function (array $payload): array {
-                /** @var list<array{media_item_id:string, play_count:int, total_duration:int}> $data */
-                $data = self::mapList(
-                    $payload['data'] ?? null,
-                    static fn (array $row): array => [
-                        'media_item_id' => Coerce::str($row['media_item_id'] ?? ''),
-                        'play_count' => Coerce::int($row['play_count'] ?? 0),
-                        'total_duration' => Coerce::int($row['total_duration'] ?? 0),
-                    ],
-                );
-
-                return $data;
-            });
-    }
-
-    /**
      * Get storage usage snapshots.
      *
      * `GET /api/v1/admin/stats/storage` →
@@ -330,9 +258,19 @@ final class AdminMetricsClient
     }
 
     /**
-     * Get an overview of all stats combined.
+     * Get an overview of the stats the Stats screen renders.
      *
-     * Combines playback, storage, top_media, and top_users stats into a single call.
+     * [finding console-once-023 / S-cononce-022] this fan-out used to carry
+     * four legs — playback, storage, top_media and top_users — while
+     * {@see \Phlix\Console\Screen\StatsScreen::body()} sums only the first
+     * two, so the top-* answers were bytes no frame ever painted. Those two
+     * drill-down rails (statsTopUsers/statsTopMedia) are deleted with their
+     * tests; the server routes stay vendored in
+     * tests/fixtures/server-route-manifest.json, and the Dashboard's own
+     * top-users / top-media panels ({@see AdminDashboardClient::dashboard()})
+     * remain the console's only renderers of that data. Should a stats
+     * drill-down ever be funded, the rails belong back here as siblings —
+     * never as ad-hoc calls from a screen.
      *
      * @return PromiseInterface<array<string, mixed>>
      */
@@ -341,15 +279,11 @@ final class AdminMetricsClient
         return all([
             'playback' => $this->statsPlayback(),
             'storage' => $this->statsStorage(),
-            'top_media' => $this->statsTopMedia(),
-            'top_users' => $this->statsTopUsers(),
         ])->then(static function (array $stats): array {
             /** @var array<string, mixed> $result */
             $result = [
                 'playback' => $stats['playback'] ?? null,
                 'storage' => $stats['storage'] ?? null,
-                'top_media' => $stats['top_media'] ?? null,
-                'top_users' => $stats['top_users'] ?? null,
             ];
 
             return $result;

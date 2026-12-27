@@ -143,35 +143,6 @@ final class AdminMetricsClientTest extends TestCase
         self::assertStringContainsString('from=-7+days', $transport->requestAt(0)['url']);
     }
 
-    public function testStatsTopUsersResolvesFromTheControllersBareDataShape(): void
-    {
-        $transport = (new FakeTransport())->json(200, [
-            'data' => [
-                ['user_id' => 'u-1', 'total_watch_time' => 4000, 'play_count' => 10],
-            ],
-        ]);
-
-        $rows = $this->hResolve($this->clientWith($transport)->statsTopUsers(10, '-30 days'));
-
-        self::assertCount(1, $rows);
-        self::assertSame('u-1', $rows[0]['user_id']);
-        self::assertSame(4000, $rows[0]['total_watch_time']);
-    }
-
-    public function testStatsTopMediaResolvesFromTheControllersBareDataShape(): void
-    {
-        $transport = (new FakeTransport())->json(200, [
-            'data' => [
-                ['media_item_id' => 'm-2', 'play_count' => 7, 'total_duration' => 300],
-            ],
-        ]);
-
-        $rows = $this->hResolve($this->clientWith($transport)->statsTopMedia());
-
-        self::assertCount(1, $rows);
-        self::assertSame('m-2', $rows[0]['media_item_id']);
-    }
-
     public function testStatsStorageResolvesRowsAndTheCurrentStubShape(): void
     {
         // Routed note: StatsController::storage (:151) is a hardcoded {data:[]}

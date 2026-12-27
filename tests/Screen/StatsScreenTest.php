@@ -74,9 +74,7 @@ final class StatsScreenTest extends TestCase
     {
         $transport = (new FakeTransport())
             ->json(200, ['data' => [['date' => '2026-01-01', 'play_count' => 5, 'total_duration' => 100, 'completed_count' => 2]]])
-            ->json(200, ['data' => [['id' => '1', 'recorded_at' => '2026-01-01', 'library_id' => 'lib1', 'media_type' => 'video', 'item_count' => 10, 'total_bytes' => 1024, 'transcode_cache_bytes' => 256]]])
-            ->json(200, ['data' => []])
-            ->json(200, ['data' => []]);
+            ->json(200, ['data' => [['id' => '1', 'recorded_at' => '2026-01-01', 'library_id' => 'lib1', 'media_type' => 'video', 'item_count' => 10, 'total_bytes' => 1024, 'transcode_cache_bytes' => 256]]]);
         $screen = $this->screenWith($transport);
 
         $msg = $this->runCmd($screen->init());
@@ -99,9 +97,7 @@ final class StatsScreenTest extends TestCase
     {
         $transport = (new FakeTransport())
             ->json(200, ['data' => [['play_count' => 3, 'completed_count' => 1]]])
-            ->json(200, ['data' => [['item_count' => 5, 'total_bytes' => 500]]])
-            ->json(200, ['data' => []])
-            ->json(200, ['data' => []]);
+            ->json(200, ['data' => [['item_count' => 5, 'total_bytes' => 500]]]);
         $screen = $this->screenWith($transport);
 
         $msg = $this->runCmd($screen->init());
@@ -155,9 +151,7 @@ final class StatsScreenTest extends TestCase
     {
         $transport = (new FakeTransport())
             ->json(200, ['data' => [['date' => '2026-01-01', 'play_count' => 1, 'total_duration' => 10, 'completed_count' => 0]]])
-            ->json(200, ['data' => [['id' => '1', 'recorded_at' => '2026-01-01', 'library_id' => 'lib1', 'media_type' => 'video', 'item_count' => 1, 'total_bytes' => 100, 'transcode_cache_bytes' => 0]]])
-            ->json(200, ['data' => []])
-            ->json(200, ['data' => []]);
+            ->json(200, ['data' => [['id' => '1', 'recorded_at' => '2026-01-01', 'library_id' => 'lib1', 'media_type' => 'video', 'item_count' => 1, 'total_bytes' => 100, 'transcode_cache_bytes' => 0]]]);
         $screen = $this->screenWith($transport);
 
         $msg = $this->runCmd($screen->init());
@@ -173,9 +167,7 @@ final class StatsScreenTest extends TestCase
     {
         $transport = (new FakeTransport())
             ->json(200, ['data' => [['date' => '2026-01-01', 'play_count' => 1, 'total_duration' => 10, 'completed_count' => 0]]])
-            ->json(200, ['data' => [['id' => '1', 'recorded_at' => '2026-01-01', 'library_id' => 'lib1', 'media_type' => 'video', 'item_count' => 1, 'total_bytes' => 100, 'transcode_cache_bytes' => 0]]])
-            ->json(200, ['data' => []])
-            ->json(200, ['data' => []]);
+            ->json(200, ['data' => [['id' => '1', 'recorded_at' => '2026-01-01', 'library_id' => 'lib1', 'media_type' => 'video', 'item_count' => 1, 'total_bytes' => 100, 'transcode_cache_bytes' => 0]]]);
         $screen = $this->screenWith($transport);
 
         $msg = $this->runCmd($screen->init());
@@ -188,11 +180,7 @@ final class StatsScreenTest extends TestCase
 
     public function testEmptyDataHandlesGracefully(): void
     {
-        $transport = (new FakeTransport())
-            ->json(200, ['data' => []])
-            ->json(200, ['data' => []])
-            ->json(200, ['data' => []])
-            ->json(200, ['data' => []]);
+        $transport = $this->emptyStatsTransport();
         $screen = $this->screenWith($transport);
 
         $msg = $this->runCmd($screen->init());
@@ -210,9 +198,7 @@ final class StatsScreenTest extends TestCase
     {
         $transport = (new FakeTransport())
             ->json(200, ['data' => [['date' => '2026-01-01', 'play_count' => 1, 'total_duration' => 10, 'completed_count' => 0]]])
-            ->json(200, ['data' => [['id' => '1', 'recorded_at' => '2026-01-01', 'library_id' => 'lib1', 'media_type' => 'video', 'item_count' => 1, 'total_bytes' => 100, 'transcode_cache_bytes' => 0]]])
-            ->json(200, ['data' => []])
-            ->json(200, ['data' => []]);
+            ->json(200, ['data' => [['id' => '1', 'recorded_at' => '2026-01-01', 'library_id' => 'lib1', 'media_type' => 'video', 'item_count' => 1, 'total_bytes' => 100, 'transcode_cache_bytes' => 0]]]);
         $screen = $this->screenWith($transport);
 
         $msg = $this->runCmd($screen->init());
@@ -223,12 +209,10 @@ final class StatsScreenTest extends TestCase
         self::assertNull($cmd);
     }
 
-    /** A transport scripted with four empty success responses (all stats legs). */
+    /** A transport scripted with two empty success responses (all stats legs). */
     private function emptyStatsTransport(): FakeTransport
     {
         return (new FakeTransport())
-            ->json(200, ['data' => []])
-            ->json(200, ['data' => []])
             ->json(200, ['data' => []])
             ->json(200, ['data' => []]);
     }
@@ -242,9 +226,7 @@ final class StatsScreenTest extends TestCase
     {
         $transport = (new FakeTransport())
             ->json(200, ['data' => [['play_count' => 3, 'completed_count' => 1]]])
-            ->json(200, ['data' => [['item_count' => 5, 'total_bytes' => 500]]])
-            ->json(200, ['data' => []])
-            ->json(200, ['data' => []]);
+            ->json(200, ['data' => [['item_count' => 5, 'total_bytes' => 500]]]);
         $screen = $this->screenWith($transport);
 
         $msg = $this->runCmd($screen->init());
@@ -275,9 +257,7 @@ final class StatsScreenTest extends TestCase
                 'item_count' => 7,
                 'total_bytes' => 12345678901,
                 'transcode_cache_bytes' => 1048576,
-            ]]])
-            ->json(200, ['data' => []])
-            ->json(200, ['data' => []]);
+            ]]]);
         $screen = $this->screenWith($transport);
 
         $msg = $this->runCmd($screen->init());
@@ -337,18 +317,14 @@ final class StatsScreenTest extends TestCase
      */
     public function testSuccessfulRetryClearsTheError(): void
     {
-        // Each overview fan-out fires 4 legs (playback, storage, top_media,
-        // top_users): the failed init consumes the fail + 3 answers, and the
-        // retry needs its own 4 scripted legs — they used to ride the
-        // silent-200 default [review console-admin-007].
+        // Each overview fan-out fires 2 legs (playback, storage): the failed
+        // init consumes the fail + 1 answer, and the retry needs its own 2
+        // scripted legs — they used to ride the silent-200 default [review
+        // console-admin-007].
         $transport = (new FakeTransport())
             ->fail(new \RuntimeException('connection refused'))
             ->json(200, ['data' => []])
-            ->json(200, ['data' => []])
-            ->json(200, ['data' => []])
             ->json(200, ['data' => [['play_count' => 1]]])
-            ->json(200, ['data' => []])
-            ->json(200, ['data' => []])
             ->json(200, ['data' => []]);
         $screen = $this->screenWith($transport);
 
@@ -416,10 +392,10 @@ final class StatsScreenTest extends TestCase
         };
         $screen = new StatsScreen(new AdminMetricsClient(new ApiClient('https://srv', $transport)));
 
-        // Generation 1: the slow fetch — four legs stay outstanding.
+        // Generation 1: the slow fetch — two legs stay outstanding.
         $slow = ($screen->init())();
         self::assertInstanceOf(AsyncCmd::class, $slow);
-        self::assertCount(4, $transport->deferreds);
+        self::assertCount(2, $transport->deferreds);
         self::assertNull(
             $screen->update(new KeyMsg(KeyType::Char, 'r'))[1],
             "'r' stays gated while the stale fetch is in flight",
@@ -429,14 +405,12 @@ final class StatsScreenTest extends TestCase
         // fetches in flight — the gate blocks the stacking path by design).
         $fresh = ($screen->init())();
         self::assertInstanceOf(AsyncCmd::class, $fresh);
-        self::assertCount(8, $transport->deferreds);
+        self::assertCount(4, $transport->deferreds);
 
         // The FRESH fetch answers first and owns the frame.
-        $this->answerLegs(array_slice($transport->deferreds, 4, 4), [
+        $this->answerLegs(array_slice($transport->deferreds, 2, 2), [
             ['data' => [['play_count' => 7, 'completed_count' => 1]]],
             ['data' => [['item_count' => 5, 'total_bytes' => 500]]],
-            ['data' => []],
-            ['data' => []],
         ]);
         $msg = $this->hAwait($fresh->promise);
         if ($msg instanceof \Throwable) {
@@ -447,11 +421,9 @@ final class StatsScreenTest extends TestCase
         self::assertStringContainsString('Plays: 7', $screen->view());
 
         // The slow generation-1 response lands LATE — dropped by attribution.
-        $this->answerLegs(array_slice($transport->deferreds, 0, 4), [
+        $this->answerLegs(array_slice($transport->deferreds, 0, 2), [
             ['data' => [['play_count' => 3, 'completed_count' => 1]]],
             ['data' => [['item_count' => 9, 'total_bytes' => 900]]],
-            ['data' => []],
-            ['data' => []],
         ]);
         $late = $this->hAwait($slow->promise);
         self::assertNull($late, 'a superseded generation resolves to nothing dispatchable');
@@ -462,8 +434,8 @@ final class StatsScreenTest extends TestCase
     }
 
     /**
-     * Resolve outstanding fetch legs (FIFO order as sent: playback, storage,
-     * top_media, top_users) with canned JSON envelopes.
+     * Resolve outstanding fetch legs (FIFO order as sent: playback, storage)
+     * with canned JSON envelopes.
      *
      * @param list<Deferred>                $legs
      * @param list<array<string, mixed>>    $bodies

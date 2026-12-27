@@ -17,8 +17,8 @@ use React\Promise\PromiseInterface;
  * The root typed client for the server's admin surfaces, layered over
  * {@see ApiClient::send()} (the public authed-JSON seam). After the
  * S-admin-21 split it carries the server-control rails (restart, filesystem
- * browse) and the services read surface (Trakt / Last.fm status); every
- * other admin rail family lives in its own per-domain sub-client below.
+ * browse); every other admin rail family lives in its own per-domain
+ * sub-client below.
  *
  * DUAL AUTHORITY. The routes here hang off the `/api/v1/admin/...` group,
  * which the server guards with AdminMiddleware. The profile parental
@@ -45,8 +45,9 @@ use React\Promise\PromiseInterface;
  * base-path consts and the https-source gate traveling with them). The never
  * wired media-match and poster rails and the one-way Trakt/Last.fm
  * disconnect rails were deleted (zero callers estate-wide); the two GET
- * service-status rails stay as the render-before-mutate read surface
- * (S-console-once-51). Manifest pins re-derived from the measured red.
+ * service-status rails that survived that cut were deleted themselves by
+ * S-cononce-022 once the zero-non-test-caller census found no screen ever
+ * rendered them. Manifest pins re-derived from the measured red.
  *
  * S-admin-21 PART 3 (split, continued): the user-management, profile-by-id,
  * library (scan/CRUD/clears/delete-all) and duplicate/merge rails and the
@@ -64,8 +65,9 @@ use React\Promise\PromiseInterface;
  * const-duplication precedent as part 3), the transcoding rails to
  * {@see AdminTranscodingClient} and the user-scoped parental schedules/
  * tags/stream-limits twins to {@see AdminParentalClient}. The root client
- * is now the server-control rails plus the services read surface. Manifest
- * pins re-derived from the measured red.
+ * is now the server-control rails plus the services read surface — which
+ * S-cononce-022 pruned (zero non-test callers), leaving the server-control
+ * rails alone. Manifest pins re-derived from the measured red.
  *
  * MAINTENANCE IS WEB-PORTAL SURFACE. The server exposes eight one-off admin
  * maintenance routes under `/api/v1/admin/maintenance/` — the GETs `tasks`,
@@ -85,9 +87,6 @@ final class AdminClient
 
     /** The base path the restart + filesystem-browse rails hang off. */
     private const ADMIN = '/api/v1/admin';
-
-    /** The base path every services endpoint hangs off. */
-    private const SERVICES = '/api/v1/admin/services';
 
     public function __construct(
         private readonly ApiClient $api,
@@ -177,61 +176,18 @@ final class AdminClient
         );
     }
 
-    // ---- services (Trakt / Last.fm) -------------------------------------
-
-    /**
-     * Read the Trakt link state. [S-admin-21 part 2 disposition: the one-way
-     * disconnect rail this read used to preface was deleted as an unwired
-     * survivor (zero callers estate-wide); the render-before-mutate read
-     * surface survives, and the link-cutting mutation remains web-portal
-     * only.] The server route `GET /api/v1/admin/services/trakt/status`
-     * (wired at phlix-server/src/Server/Core/Application.php:1137 to
-     * TraktOAuthController::status) replies with a FLAT
-     * `{connected: bool, username: string|null}` payload — no `{success,data}`
-     * envelope. Finding phlix-console-once-064: the console only ever POSTed
-     * the irreversible disconnects, leaving admins cutting links sight-unseen;
-     * this rail is the render-before-mutate read surface. Rejects with the
-     * server `error` on non-2xx (AuthError on an expired session).
-     *
-     * @return PromiseInterface<array{connected: bool, username: ?string}>
-     */
-    public function traktStatus(): PromiseInterface
-    {
-        return $this->api->send('GET', self::SERVICES . '/trakt/status')
-            ->then(static fn (array $body): array => self::serviceStatus($body));
-    }
-
-    /**
-     * Read the Last.fm link state (server route
-     * phlix-server/src/Server/Core/Application.php:1142 ->
-     * LastfmController::status). Same flat `{connected, username}` shape as
-     * traktStatus(); render it first — the one-way disconnect rail this read
-     * used to preface was deleted as an unwired survivor in the S-admin-21
-     * part-2 disposition, so the read surface stands on its own
-     * (S-console-once-51).
-     *
-     * @return PromiseInterface<array{connected: bool, username: ?string}>
-     */
-    public function lastfmStatus(): PromiseInterface
-    {
-        return $this->api->send('GET', self::SERVICES . '/lastfm/status')
-            ->then(static fn (array $body): array => self::serviceStatus($body));
-    }
-
-    /**
-     * Fold a service-status body into `{connected, username}`. Only the flat
-     * top-level payload is a status: a missing `connected` reads as
-     * not-connected, and a stray `{data}` wrapper (never sent by these
-     * routes) folds to not-connected rather than trusting envelope bytes.
-     *
-     * @param array<string,mixed> $body
-     * @return array{connected: bool, username: ?string}
-     */
-    private static function serviceStatus(array $body): array
-    {
-        return [
-            'connected' => isset($body['connected']) ? Coerce::bool($body['connected']) : false,
-            'username' => Coerce::nstr($body['username'] ?? null),
-        ];
-    }
+    // ---- services (Trakt / Last.fm): pruned ------------------------------
+    //
+    // [finding console-once-024 / S-cononce-022] the two GET status rails
+    // this section used to carry — traktStatus() and lastfmStatus() — had
+    // zero non-test callers estate-wide: no screen in the client renders
+    // service link state, and the S-admin-21 part-2 disposition had already
+    // deleted the one-way disconnects they prefaced, so the
+    // render-before-mutate pair had nothing left to render before. They are
+    // deleted with their tests (the wire truth for
+    // `/api/v1/admin/services/{trakt,lastfm}/status` stays vendored in
+    // tests/fixtures/server-route-manifest.json, which the route-manifest
+    // gate and the stub's 403 sweep still cover). If a services screen is
+    // ever funded, the rails belong back here — never as ad-hoc calls from
+    // a screen.
 }

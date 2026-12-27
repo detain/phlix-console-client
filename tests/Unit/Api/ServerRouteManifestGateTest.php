@@ -124,13 +124,20 @@ final class ServerRouteManifestGateTest extends TestCase
         // duplication precedent). The root client keeps the server-control
         // and service-status sections. No endpoint entered or left the
         // estate. Measured red, rotated.
-        'src/Api/Admin/AdminClient.php' => 4,
+        // [S-cononce-022]: 4 → 2 — the two GET service-status rails (trakt,
+        // lastfm) left the estate with the prune of the unwired read surface;
+        // the root client keeps only the restart + fs/browse server-control
+        // anchors. Measured red, rotated.
+        'src/Api/Admin/AdminClient.php' => 2,
         'src/Api/Admin/AdminDashboardClient.php' => 8,
         'src/Api/Admin/AdminDlnaClient.php' => 2,
         'src/Api/Admin/AdminHubClient.php' => 3,
         'src/Api/Admin/AdminLibrariesClient.php' => 10,
         'src/Api/Admin/AdminLiveTvClient.php' => 18,
-        'src/Api/Admin/AdminMetricsClient.php' => 8,
+        // [S-cononce-022]: 8 → 6 — statsTopUsers() and statsTopMedia() left
+        // the estate with the unwired stats drill-down prune; both rails hung
+        // off the surviving STATS const. Measured red, rotated.
+        'src/Api/Admin/AdminMetricsClient.php' => 6,
         'src/Api/Admin/AdminParentalClient.php' => 8,
         'src/Api/Admin/AdminPluginsClient.php' => 16,
         'src/Api/Admin/AdminRemoteAccessClient.php' => 6,
@@ -259,7 +266,10 @@ final class ServerRouteManifestGateTest extends TestCase
         // Family total 12 → 13 — the one added occurrence is the deliberate
         // REMOTE duplicate, no endpoint entered or left the estate.
         // Measured red, rotated.
-        'src/Api/Admin/AdminClient.php' => 2,
+        // [S-cononce-022]: 2 → 1 — the SERVICES const literal left the estate
+        // with the pruned trakt/lastfm status rails; only ADMIN survives.
+        // Measured red, rotated.
+        'src/Api/Admin/AdminClient.php' => 1,
         'src/Api/Admin/AdminDashboardClient.php' => 2,
         'src/Api/Admin/AdminDlnaClient.php' => 1,
         'src/Api/Admin/AdminHubClient.php' => 1,
@@ -337,7 +347,11 @@ final class ServerRouteManifestGateTest extends TestCase
     // rails left the compared set (console-admin-011; the settings form the
     // screen docblock claimed was never built, so the rails had zero src
     // callers). Measured red, rotated.
-    private const TOTAL_COMPARED = 216;
+    // [S-cononce-022]: 216 → 212 — four unwired rails left the compared set
+    // with the drill-down prune: the two GET service-status rails (trakt,
+    // lastfm) and the two stats drill-down rails (top-users, top-media).
+    // Measured red, rotated.
+    private const TOTAL_COMPARED = 212;
 
     // ── manifest integrity ─────────────────────────────────────────────
 
