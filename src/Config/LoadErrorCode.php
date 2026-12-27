@@ -39,6 +39,13 @@ enum LoadErrorCode: string
     /** Legacy migration held in memory; the write-back failed. Params: path, reason. */
     case ConfigMigrationWriteFailed = 'config.load.migration_write_failed';
 
+    /**
+     * Config file carries a `schema` marker higher than this client knows
+     * [review console-shell-036]: the document is a newer client's shape and
+     * is refused loud, never silently down-migrated. Params: path, found, known.
+     */
+    case ConfigSchemaTooNew = 'config.load.schema_too_new';
+
     /** Token file present but unreadable. Params: path. */
     case TokenUnreadable = 'token.load.unreadable';
 

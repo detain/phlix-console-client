@@ -1008,6 +1008,7 @@ return [
     'config.load.empty' => 'Die Konfigurationsdatei unter {path} ist leer; Standardwerte werden verwendet (die Datei wurde nicht verändert — sie könnte der Rest eines abgeschnittenen Schreibvorgangs sein).',
     'config.load.invalid_json' => 'Die Konfigurationsdatei unter {path} ist kein gültiges JSON ({reason}); Standardwerte werden verwendet (die Datei wurde nicht verändert).',
     'config.load.ignored_keys' => 'Die Konfigurationsdatei unter {path} enthält Werte, die dieser Client nicht lesen kann: {keys} — für diese Schlüssel werden Standardwerte verwendet (die Datei wurde nicht verändert).',
+    'config.load.schema_too_new' => 'Die Konfigurationsdatei unter {path} wurde von einem neueren Client geschrieben (Schema {found}; dieser Client versteht höchstens {known}) — es werden Standardwerte verwendet (die Datei wurde nicht verändert — aktualisiere diese Konsole, um sie zu lesen).',
     'config.load.migration_write_failed' => 'Die Konfigurationsdatei unter {path} wurde im Speicher migriert, konnte aber nicht neu geschrieben werden ({reason}) — das Fossil wird bei jedem Laden auf dieselbe stabile id zurückmigriert.',
     'token.load.unreadable' => 'Die Token-Datei unter {path} ist vorhanden, konnte aber nicht gelesen werden; abgemeldet (die Datei wurde nicht verändert).',
     'token.load.empty' => 'Die Token-Datei unter {path} ist leer; abgemeldet (die Datei wurde nicht verändert — sie könnte der Rest eines abgeschnittenen Schreibvorgangs sein).',

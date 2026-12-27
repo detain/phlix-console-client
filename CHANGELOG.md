@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Added — the config file now carries a schema/version marker (phlix-console-client__shell::S-shell-037 [console-shell-036]) — 2026-12-26
+
+Every saved `config.json` now leads with a `schema` version number, so the file says which shape it is; a config written by a NEWER console is refused with a clear boot/doctor warning instead of being read as if it were this client's format, and it is never rewritten down.
+
+- **Why:** [finding console-shell-036] the config document carried no version, so a future format change would have no marker to branch on and an older client would silently read (and then re-save) a newer document as its own — a silent down-migration of the user's settings.
+- **What:** `Config::SCHEMA_VERSION = 1` is stamped as the leading `schema` key of `document()` and joins the pinned `SECTIONS` set (so the shell-008 merge law carries it and key-drift still refuses at the write). `load()` reads an absent or JSON-null marker as the pre-marker v1 shape and stays silent; a marker higher than `SCHEMA_VERSION` returns defaults plus a new `config.load.schema_too_new` `LoadFailure` (params path/found/known) and returns before any migration write-back, so the newer file is left untouched. A marker that is not a positive int is named on the existing `$ignored` loud-key list — a junk value is not a version claim, so the rest of the document still loads.
+- **Also:** the machine sentence ships in all 7 catalogs (de/es/it informal, fr formal, per the CON-S20 register law); the manual's `config.json` row and the dev guide disclose the marker and the no-down-migration rule; `ConfigVocabularyDocsTest::PERSISTED_KEYS` grows `schema`. New legs in `ConfigTest`: the saved document stamps `schema = 1`, `document()` publishes exactly the pinned key set with the marker leading, a golden v1 fixture round-trips through save/load byte-stably with the key present, an absent marker loads as v1 silently and is stamped on the next write, a JSON-null marker is the explicit default, a higher-than-known marker fails loud with the sibling disclosure and leaves the file untouched, and a junk marker is an ignored key rather than a version claim. Full battery green before and after: 7092 tests, 121406 assertions, 0 failures (baseline 7085/121323). `CHANGELOG.md` sits outside the seat's declared Files list, following this repo's landing practice.
+
 ### Fixed — the retry queue no longer keeps a live sign-in token in the config file (phlix-console-client__shell::S-shell-011 [console-shell-011]) — 2026-12-26
 
 A pending server-token revocation no longer writes the bearer itself into `config.json` — the file backups and shares are made of — so a signed-in session's credential cannot leak through a config copy; the queue row names its bearer by a one-way fingerprint and the secret stays in the owner-only token vault.

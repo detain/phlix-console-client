@@ -1008,6 +1008,7 @@ return [
     'config.load.empty' => 'Le fichier de configuration {path} est vide ; les valeurs par défaut sont utilisées (le fichier est resté intact — il s’agit peut-être de la fin d’une écriture tronquée).',
     'config.load.invalid_json' => 'Le fichier de configuration {path} n’est pas un JSON valide ({reason}) ; les valeurs par défaut sont utilisées (le fichier est resté intact).',
     'config.load.ignored_keys' => 'Le fichier de configuration {path} contient des valeurs que ce client ne peut pas lire : {keys} — les valeurs par défaut sont utilisées pour ces clés (le fichier est resté intact).',
+    'config.load.schema_too_new' => 'Le fichier de configuration {path} a été écrit par un client plus récent (schéma {found} ; ce client comprend au maximum {known}) — les valeurs par défaut sont utilisées (le fichier est resté intact — mettez à jour cette console pour le lire).',
     'config.load.migration_write_failed' => 'Le fichier de configuration {path} a été migré en mémoire mais n’a pas pu être réécrit ({reason}) — le fossile est remigré vers le même id stable à chaque chargement.',
     'token.load.unreadable' => 'Le fichier de tokens {path} existe mais n’a pas pu être lu ; déconnexion (le fichier est resté intact).',
     'token.load.empty' => 'Le fichier de tokens {path} est vide ; déconnexion (le fichier est resté intact — il s’agit peut-être de la fin d’une écriture tronquée).',

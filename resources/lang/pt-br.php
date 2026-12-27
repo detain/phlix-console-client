@@ -1013,6 +1013,7 @@ return [
     'config.load.empty' => 'O arquivo de configuração em {path} está vazio; os valores padrão estão sendo usados (o arquivo ficou intacto — pode ser o resto de uma escrita truncada).',
     'config.load.invalid_json' => 'O arquivo de configuração em {path} não é um JSON válido ({reason}); os valores padrão estão sendo usados (o arquivo ficou intacto).',
     'config.load.ignored_keys' => 'O arquivo de configuração em {path} contém valores que este cliente não pode ler: {keys} — os valores padrão serão usados para essas chaves (o arquivo ficou intacto).',
+    'config.load.schema_too_new' => 'O arquivo de configuração em {path} foi escrito por um cliente mais recente (esquema {found}; este cliente entende no máximo {known}) — os valores padrão serão usados (o arquivo ficou intacto — atualize este console para lê-lo).',
     'config.load.migration_write_failed' => 'O arquivo de configuração em {path} foi migrado na memória, mas não pôde ser reescrito ({reason}) — o fóssil é remigrado para o mesmo id estável a cada carregamento.',
     'token.load.unreadable' => 'O arquivo de tokens em {path} existe, mas não pode ser lido; você saiu da sessão (o arquivo ficou intacto).',
     'token.load.empty' => 'O arquivo de tokens em {path} está vazio; você saiu da sessão (o arquivo ficou intacto — pode ser o resto de uma escrita truncada).',

@@ -207,6 +207,12 @@ pre-truncate.
 App configuration, persisted to `config.json` under `Config::dir()`
 (`$XDG_CONFIG_HOME/phlix`, else `~/.config/phlix`).
 
+Every saved document leads with a `schema` version marker
+(`Config::SCHEMA_VERSION`, currently `1`): files written before the marker
+existed load as v1, and a marker higher than the client understands is
+refused loud — defaults plus a `config.load.schema_too_new` disclosure, the
+file left untouched. There is no silent down-migration in either direction.
+
 **Key fields (readonly promoted properties):**
 
 - `servers` — list of `ServerEntry` (multi-server; the legacy single-server

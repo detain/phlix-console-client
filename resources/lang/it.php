@@ -1008,6 +1008,7 @@ return [
     'config.load.empty' => 'Il file di configurazione in {path} è vuoto; vengono usati i valori predefiniti (il file è rimasto intatto — potrebbe essere la fine di una scrittura interrotta).',
     'config.load.invalid_json' => 'Il file di configurazione in {path} non è un JSON valido ({reason}); vengono usati i valori predefiniti (il file è rimasto intatto).',
     'config.load.ignored_keys' => 'Il file di configurazione in {path} contiene valori che questo client non può leggere: {keys} — vengono usati i valori predefiniti per quelle chiavi (il file è rimasto intatto).',
+    'config.load.schema_too_new' => 'Il file di configurazione in {path} è stato scritto da un client più recente (schema {found}; questo client comprende al massimo {known}) — vengono usati i valori predefiniti (il file è rimasto intatto — aggiorna questa console per leggerlo).',
     'config.load.migration_write_failed' => 'Il file di configurazione in {path} è stato migrato in memoria ma non è stato possibile riscriverlo ({reason}) — il fossile viene rimigrato allo stesso id stabile a ogni caricamento.',
     'token.load.unreadable' => 'Il file dei token in {path} esiste ma non è stato possibile leggerlo; connessione interrotta (il file è rimasto intatto).',
     'token.load.empty' => 'Il file dei token in {path} è vuoto; connessione interrotta (il file è rimasto intatto — potrebbe essere la fine di una scrittura interrotta).',

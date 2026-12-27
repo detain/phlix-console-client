@@ -1378,4 +1378,175 @@ final class ConfigTest extends TestCase
         self::assertSame('https://asdf', $config->activeServer()?->url, 'the last add is active');
         self::assertNotSame('asdf', $config->servers[1]->url, 'the raw typed token is never stored');
     }
+
+    // ---- schema/version marker [review console-shell-036 / S-shell-037] ----
+
+    /**
+     * The golden config fixture: every key the loader parses, in the shape a
+     * v1 document carries. It round-trips through save()/load() with the
+     * `schema` key present and every value intact.
+     */
+    private const SCHEMA_GOLDEN = [
+        'schema' => 1,
+        'servers' => [[
+            'id' => 'abc123',
+            'label' => 'Golden',
+            'url' => 'https://golden.example',
+            'hub_id' => 'hub-9',
+            'ws_port' => 8097,
+        ]],
+        'active_server_id' => 'abc123',
+        'theme' => 'midnight',
+        'slideshow_interval' => 9,
+        'syncplay_ws_scheme' => 'ws',
+        'no_motion' => true,
+        'pending_revocations' => [[
+            'server_url' => 'https://golden.example',
+            'token_ref' => self::REF_A,
+            'added_at' => 1700000000,
+        ]],
+    ];
+
+    public function testSavedDocumentCarriesTheSchemaMarker(): void
+    {
+        $path = $this->dir . '/config.json';
+        (new Config(servers: [new ServerEntry(id: 's1', label: 'Server', url: 'https://srv')], activeServerId: 's1'))->save($path);
+
+        $raw = json_decode((string) file_get_contents($path), true);
+        self::assertIsArray($raw);
+        self::assertSame(1, $raw['schema'] ?? null, 'the saved document stamps schema = 1 (int)');
+        self::assertSame(Config::SCHEMA_VERSION, $raw['schema'] ?? null, 'the stamp IS the pinned version');
+    }
+
+    /**
+     * The key set document() publishes, pinned: exactly Config::SECTIONS in
+     * that order, with the version marker leading. A fresh instance has no
+     * load baseline, so save() publishes document() whole — this is the
+     * document's own shape, not a merge of anything.
+     */
+    public function testDocumentKeySetIsPinnedWithTheSchemaMarkerLeading(): void
+    {
+        $path = $this->dir . '/config.json';
+        (new Config())->save($path);
+
+        $raw = json_decode((string) file_get_contents($path), true);
+        self::assertIsArray($raw);
+        self::assertSame(Config::SECTIONS, array_keys($raw), 'document() publishes exactly the pinned key set, in order');
+        self::assertSame('schema', array_keys($raw)[0], 'the version marker leads the document');
+    }
+
+    public function testGoldenFixtureRoundTripsWithTheSchemaKey(): void
+    {
+        @mkdir($this->dir, 0o700, true);
+        $path = $this->dir . '/config.json';
+        file_put_contents($path, (string) json_encode(self::SCHEMA_GOLDEN));
+
+        $loaded = Config::load($path);
+        self::assertNull($loaded->loadError, 'the golden v1 document is honoured in full');
+        self::assertSame('https://golden.example', $loaded->activeServer()?->url ?? null);
+        self::assertSame('midnight', $loaded->theme);
+        self::assertSame(9, $loaded->slideshowInterval);
+        self::assertSame('ws', $loaded->syncPlayWsScheme);
+        self::assertTrue($loaded->noMotion);
+        self::assertSame(self::SCHEMA_GOLDEN['pending_revocations'], $loaded->pendingRevocations);
+
+        $loaded->save($path);
+        self::assertSame(
+            array_keys(self::SCHEMA_GOLDEN),
+            array_keys(json_decode((string) file_get_contents($path), true) ?? []),
+            'the round-trip republishes the same key set, marker leading',
+        );
+
+        // The fixture rides the load() baseline unchanged, so a re-save
+        // against it is byte-stable: a second cycle cannot drift the shape.
+        $afterFirst = (string) file_get_contents($path);
+        Config::load($path)->save($path);
+        self::assertSame($afterFirst, (string) file_get_contents($path), 'a clean golden cycle is byte-stable');
+    }
+
+    /**
+     * [review console-shell-036] The pre-marker law: every config file ever
+     * written before this key existed carries no marker at all, and it must
+     * load exactly as the v1 document it is — no disclosure, and the next
+     * write stamps it.
+     */
+    public function testAbsentSchemaMarkerLoadsAsV1Silently(): void
+    {
+        @mkdir($this->dir, 0o700, true);
+        $path = $this->dir . '/config.json';
+        $preMarker = self::SCHEMA_GOLDEN;
+        unset($preMarker['schema']);
+        file_put_contents($path, (string) json_encode($preMarker));
+
+        $loaded = Config::load($path);
+
+        self::assertNull($loaded->loadError, 'absence is the v1 shape, never a warning');
+        self::assertSame('https://golden.example', $loaded->activeServer()?->url ?? null, 'the whole document still loads');
+
+        $loaded->save($path);
+        $raw = json_decode((string) file_get_contents($path), true);
+        self::assertSame(Config::SCHEMA_VERSION, $raw['schema'] ?? null, 'the first write by this client stamps the marker');
+    }
+
+    public function testJsonNullSchemaMarkerIsTheExplicitV1Default(): void
+    {
+        @mkdir($this->dir, 0o700, true);
+        $path = $this->dir . '/config.json';
+        file_put_contents($path, (string) json_encode(['schema' => null, 'theme' => 'midnight']));
+
+        $loaded = Config::load($path);
+
+        self::assertNull($loaded->loadError, 'a JSON null marker is explicit default, not garbage');
+        self::assertSame('midnight', $loaded->theme);
+    }
+
+    /**
+     * [review console-shell-036] Higher-than-known fails loud: the document
+     * is a newer client's shape. Defaults plus the machine-coded
+     * disclosure — the sibling of the ConfigIgnoredKeys channel — and the
+     * file is left untouched, never down-migrated on load.
+     */
+    public function testSchemaHigherThanKnownFailsLoudAndLeavesTheFileUntouched(): void
+    {
+        @mkdir($this->dir, 0o700, true);
+        $path = $this->dir . '/config.json';
+        $document = json_encode(self::SCHEMA_GOLDEN, JSON_PRETTY_PRINT);
+        $future = str_replace('"schema": 1', '"schema": 2', (string) $document);
+        file_put_contents($path, $future);
+
+        $loaded = Config::load($path);
+
+        self::assertNotNull($loaded->loadError, 'a newer document is refused, never silently honoured');
+        self::assertSame(LoadErrorCode::ConfigSchemaTooNew, $loaded->loadError->code);
+        self::assertSame('config.load.schema_too_new', $loaded->loadError->machineCode(), 'the doctor-facing code is the catalog key');
+        self::assertSame($path, $loaded->loadError->params['path']);
+        self::assertSame(2, $loaded->loadError->params['found'], 'the refused version rides as a param');
+        self::assertSame(Config::SCHEMA_VERSION, $loaded->loadError->params['known'], 'what this client understands, too');
+        self::assertStringContainsString('newer client', $loaded->loadError->message(), 'the sentence renders at the display seam');
+
+        self::assertSame([], $loaded->servers, 'the newer roster is not parsed into defaults');
+        self::assertNull($loaded->theme);
+        self::assertSame(4, $loaded->slideshowInterval, 'defaults, not the newer document\'s values');
+
+        self::assertSame($future, (string) file_get_contents($path), 'the refusal never rewrites the newer file');
+    }
+
+    /**
+     * A marker that is not a positive int is type-garbage named on the
+     * $ignored loud list — a junk value is not a version claim, so the rest
+     * of the document still loads under the existing loud-key law.
+     */
+    public function testJunkSchemaMarkerIsAnIgnoredKeyNotAVersionClaim(): void
+    {
+        @mkdir($this->dir, 0o700, true);
+        $path = $this->dir . '/config.json';
+        file_put_contents($path, (string) json_encode(['schema' => 'one', 'theme' => 'midnight']));
+
+        $loaded = Config::load($path);
+
+        self::assertNotNull($loaded->loadError);
+        self::assertSame(LoadErrorCode::ConfigIgnoredKeys, $loaded->loadError->code);
+        self::assertStringContainsString('schema', $loaded->loadError->params['keys']);
+        self::assertSame('midnight', $loaded->theme, 'the junk marker alone is dropped; the document still loads');
+    }
 }

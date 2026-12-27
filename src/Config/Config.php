@@ -70,6 +70,14 @@ use Phlix\Console\Ui\Theme;
  * are merged over local defaults at boot so the device-local roster is
  * preserved even when the server has never been contacted.
  *
+ * Every saved document is stamped with {@see self::SCHEMA_VERSION} [review
+ * console-shell-036]: the marker rides the pinned key set, so the file says
+ * which shape it is. load() reads an absent marker as the pre-marker v1
+ * shape and refuses a version higher than its own LOUD — defaults plus a
+ * machine-coded disclosure, the newer file left untouched. The refusal
+ * returns before any migration write-back: an older client never reads a
+ * newer document as its own and never down-migrates it on load.
+ *
  * Writes go through {@see AtomicJsonPublisher}: a lock-serialized
  * reload-merge-mutate publish [review console-shell-008]. save() re-reads
  * the on-disk document INSIDE locked() and merges per section against the
@@ -99,6 +107,16 @@ final class Config
     private const SLIDESHOW_DEFAULT = 4;
 
     /**
+     * The document schema this client writes [review console-shell-036]:
+     * stamped as the leading `schema` key of every saved document. Files
+     * written before the marker existed are the v1 shape and load as v1; a
+     * marker HIGHER than this is a newer client's document and load()
+     * refuses it loud rather than down-migrating the user's file. Bump this
+     * only together with a load() arm that honours the new shape.
+     */
+    public const SCHEMA_VERSION = 1;
+
+    /**
      * The pinned document() key set [review console-shell-008]: the merge
      * law iterates exactly these sections, in exactly this order, and save()
      * refuses to publish a document whose keys have drifted from the list.
@@ -108,6 +126,7 @@ final class Config
      * fossil above all) are never copied forward by the merge.
      */
     public const SECTIONS = [
+        'schema',
         'servers',
         'active_server_id',
         'theme',
@@ -466,6 +485,29 @@ final class Config
         // coercion), blank text, a hostless string normalizeUrl refuses — and
         // a row that is not even an object.
         $ignored = [];
+
+        // [review console-shell-036] The schema/version marker: an absent (or
+        // JSON null) marker is the pre-marker v1 shape every file written
+        // before this key existed carries, so it loads silently. A marker
+        // HIGHER than SCHEMA_VERSION is a newer client's document: refuse it
+        // LOUD — defaults plus the machine-coded disclosure, the file left
+        // untouched: this return sits ABOVE the migration write-back below,
+        // so a load of a newer document can never rewrite it down. A marker
+        // that is not a positive int is type-garbage named on the $ignored
+        // loud list — a junk value is not a version claim, so the rest of
+        // the document still loads under the existing loud-key law.
+        $rawSchema = $data['schema'] ?? null;
+        if ($rawSchema !== null) {
+            if (!is_int($rawSchema) || $rawSchema < 1) {
+                $ignored[] = 'schema';
+            } elseif ($rawSchema > self::SCHEMA_VERSION) {
+                return new self(loadError: new LoadFailure(
+                    LoadErrorCode::ConfigSchemaTooNew,
+                    ['path' => $path, 'found' => $rawSchema, 'known' => self::SCHEMA_VERSION],
+                ));
+            }
+        }
+
         $servers = [];
         foreach (self::array($data['servers'] ?? null) as $rowIndex => $row) {
             $rowUrl = is_array($row) ? self::normalizeUrl(self::string($row['url'] ?? null)) : '';
@@ -820,6 +862,9 @@ final class Config
     private function document(): array
     {
         return [
+            // [review console-shell-036] The version marker leads the pinned
+            // key set: the file always says which shape it is.
+            'schema' => self::SCHEMA_VERSION,
             'servers' => array_map(
                 static fn (ServerEntry $s): array => [
                     'id' => $s->id,

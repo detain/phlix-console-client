@@ -1036,6 +1036,7 @@ return [
     'config.load.empty' => 'Config file at {path} is empty; using defaults (the file was left untouched — it may be the tail of a truncated write).',
     'config.load.invalid_json' => 'Config file at {path} is not valid JSON ({reason}); using defaults (the file was left untouched).',
     'config.load.ignored_keys' => 'Config file at {path} carries values this client cannot read: {keys} — defaults used for those keys (the file was left untouched).',
+    'config.load.schema_too_new' => 'Config file at {path} was written by a newer client (schema {found}; this client understands up to {known}); using defaults (the file was left untouched — update this console to read it).',
     'config.load.migration_write_failed' => 'Config file at {path} was migrated in memory but could not be rewritten ({reason}) — the fossil is re-migrated to the same stable id on every load.',
     'token.load.unreadable' => 'Token file at {path} exists but could not be read; signed out (the file was left untouched).',
     'token.load.empty' => 'Token file at {path} is empty; signed out (the file was left untouched — it may be the tail of a truncated write).',
