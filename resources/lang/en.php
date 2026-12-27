@@ -223,7 +223,7 @@ return [
     'library.items_one' => '{count} item',
     'library.items_many' => '{count} items',
     'library.letter_needs_name_ascending' => 'A–Z jumps need the library sorted by name, A to Z — press / then Tab to the sort field and set it with ←→.',
-    'library.load_more_failed' => 'Could not load more items.',
+    'library.load_more_failed' => 'Could not load more titles.',
     'library.shuffled' => 'Shuffled {count} items',
 
     // ---- Grid row play/watched pair [review console-once-025] ----------
@@ -1105,11 +1105,11 @@ return [
     'photo_album.count_line_many' => '{count} photos   ·   {position}/{count}',
     // ---- ParentalControlsScreen (S-screens-23, finding screens-003) ------------
     'parental.load_failed' => 'Could not load the parental controls.',
-    'parental.hint' => '←→/Tab  section      ↑↓  select      c  create      E  edit      x  delete      u  update-limits      r  refresh      q/Esc  back',
+    'parental.hint' => '←→/Tab  section      ↑↓  select      c  create      E  edit      x  delete      u  update limits      r  refresh      q/Esc  back',
     'parental.form_hint' => '↵  save      Esc  cancel',
     'parental.hint_schedules' => 'c  create      E  edit      x  delete',
     'parental.hint_tags' => 'c  create      x  delete',
-    'parental.hint_stream_limits' => 'u  update-limits',
+    'parental.hint_stream_limits' => 'u  update limits',
     'parental.section_schedules' => 'Schedules',
     'parental.section_tags' => 'Tags',
     'parental.section_stream_limits' => 'Stream Limits',
