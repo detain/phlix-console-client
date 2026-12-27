@@ -32,7 +32,7 @@ terminal via Unicode/ANSI cell rendering.
 - Item downloads to disk from the media detail screen (`d`); book detail
   offers a copyable download URL to open in a browser or e-reader
 - Full admin panel access (when signed in as admin)
-- Command palette (Ctrl-K or `:`) for quick actions
+- Command palette for quick actions
 - Global search (`/`)
 - Chromecast / DLNA / AirPlay / Roku casting
 
@@ -70,10 +70,11 @@ Step 0 before either route below: **You need PHP 8.3+ with `ext-gd`,
 `ext-curl` for the `doctor` / `run --selftest` reachability probes and
 `watch`'s hub relay-token mint; the enforced set with reasons is in the
 README's [Requirements](../../README.md#requirements)). The published PHAR
-ships no extension preflight (the baked box check is disabled in
-`box.json`; composer's PHP-version `platform_check.php` still ships inside it
-and enforces the 8.3 floor), so a missing extension surfaces as a runtime failure of the
-feature that needs it rather than a refusal to start — see
+ships no extension preflight: the baked box check is disabled in
+`box.json`, though composer's PHP-version `platform_check.php` still ships
+inside it and enforces the 8.3 floor. A missing extension therefore surfaces
+as a runtime failure of the feature that needs it rather than a refusal to
+start — see
 [The PHAR exits immediately about missing requirements](#the-phar-exits-immediately-about-missing-requirements)
 below.
 
@@ -126,9 +127,10 @@ phlix run
 ```
 
 Verification is ordered, not optional: `sha256sum -c SHA256SUMS` checks the files
-named in `SHA256SUMS` **in the current directory**, so running it after `chmod`
-/ `sudo mv` verifies a file that is no longer where it was downloaded (it fails
-with "No such file") while the unverified PHAR is already installed.
+named in `SHA256SUMS` **in the current directory**. Running it after `chmod` /
+`sudo mv` therefore verifies a file that is no longer where it was downloaded
+(it fails with "No such file") — by then the unverified PHAR is already
+installed.
 
 **PHAR requirements:**
 
@@ -193,11 +195,11 @@ refuses to fall back to the shared system temp directory: `Config::dir()`
 throws a `RuntimeException` ("No config home: none of XDG_CONFIG_HOME, HOME or
 USERPROFILE resolves, and the console refuses to fall back to the shared temp
 dir — bearer credentials do not belong there"). There is deliberately no
-temp fallback — the old `sys_get_temp_dir()` leg minted the whole credential
+temp fallback. The old `sys_get_temp_dir()` leg minted the whole credential
 vault (config, tokens, device id) inside world-reachable `/tmp` under
-env-stripped invocations (cron, some systemd units, container shells), so the
-absence of a home anchor is a loud refusal naming the three settable anchors,
-not a silent downgrade.
+env-stripped invocations (cron, some systemd units, container shells). The
+absence of a home anchor is now a loud refusal naming the three settable
+anchors, not a silent downgrade.
 
 Within that directory:
 
@@ -465,7 +467,7 @@ mode-switched rather than locale-switched — `--mode=ascii` renders the
 **poster ramp** in pure ASCII — and the rating stars (`★☆½`), the
 breadcrumb and command-palette separator `›` and the box-drawing overlay
 borders (`┌ ─ │ └`), which still follow the terminal's character set.
-Residual coverage of those glyphs is the [S-cononce-017] note.
+Residual coverage of those glyphs is a tracked follow-up.[^glyph-residual]
 
 ```sh
 # List what your terminal supports
@@ -517,8 +519,8 @@ visual-only by nature: `halfblock` shading and the sixel/kitty/iTerm2
 protocols paint posters as block glyphs or inline-image escapes that carry no
 readable text at all. A basic `TERM` is different: a line-mode
 terminal cannot interpret the full-window renderer's cursor-positioning and
-alternate-screen stream, so dropping colour alone would still leave escape
-garbage on screen — which is why `phlix run` refuses the terminal names that
+alternate-screen stream. Dropping colour alone would still leave escape
+garbage on screen, which is why `phlix run` refuses the terminal names that
 cannot address a screen outright rather than painting a degraded screen. The
 refusal covers exactly two: `TERM=dumb` (line-mode terminals — Emacs
 `M-x shell`, `ed`-style linters, some `screen` sessions) and `TERM=unknown`
@@ -592,7 +594,7 @@ and will never press Enter for you.
 | Key | Action |
 | --- | --- |
 | `↑↓←→` | Move focus / scroll |
-| `j` / `k` | Next / previous row on the **list** screens — the vim aliases of `↑`/`↓` (favorites, playlists and playlist membership, collections, recommendations, watch history, device sessions, shared with me, invite links, federation shares, the help overlay, and several admin lists). Poster grids take the two letters for something else, and that split is deliberate, not an oversight: on a library grid `j` and `k` are letters, so they jump the A–Z rail like every other letter, and on the search screen every letter types into the query — move those grids with `↑`/`↓`. On a detail screen `j` is thumbs-down (Watching & ratings below). Where any screen differs from this row, its own hint line and its entry in Screen-specific keys below are authoritative [review console-once-047] |
+| `j` / `k` | Next / previous row on the **list** screens — the vim aliases of `↑`/`↓` (favorites, playlists and playlist membership, collections, recommendations, watch history, device sessions, shared with me, invite links, federation shares, the help overlay, and several admin lists). Poster grids take the two letters for something else, and that split is deliberate, not an oversight: on a library grid `j` and `k` are letters, so they jump the A–Z rail like every other letter, and on the search screen every letter types into the query — move those grids with `↑`/`↓`. On a detail screen `j` is thumbs-down (Watching & ratings below). Where any screen differs from this row, its own hint line and its entry in Screen-specific keys below are authoritative.[^keybinding-authority] |
 | `PgUp` / `PgDn` | Page up / down a poster grid (library, search, photos, albums, books, detail rails, admin logs) |
 | `Home` / `End` | Jump to the first / last item in a grid |
 | `Enter` | Open selected item |
@@ -602,8 +604,8 @@ and will never press Enter for you.
 | `A–Z` | Jump to a letter in a grid (A–Z rail — live only while the grid is sorted by name in ascending order; if another sort or a descending order is active, a press answers with a notice explaining why) |
 | `R` | Refresh — re-fetch the home rails (on the home screen only `R` works; a library grid answers `r` too) |
 | `s` | Shuffle-play the focused card (home rails, library grids, media detail) |
-| `p` | Play the focused card directly (library grids, and the season/episode grid on a series or season detail) — the row is resolved to its signed stream and handed to the player without opening its detail first; a row with no playable source (a series or season card) answers with the no-source notice instead of vanishing. The letter spends its A–Z bucket, like `s` and `c` do [review console-once-025] |
-| `w` | Toggle watched on the focused card (library grids, and the child grid on a series or season detail) — writes `POST /api/v1/media/{id}/watched` or `/unwatched` and patches the cached pages, so the grid's next read agrees with the server. The letter spends its W bucket, like `s` does [review console-once-025] |
+| `p` | Play the focused card directly (library grids, and the season/episode grid on a series or season detail) — the row is resolved to its signed stream and handed to the player without opening its detail first; a row with no playable source (a series or season card) answers with the no-source notice instead of vanishing. The letter spends its A–Z bucket, like `s` and `c` do.[^grid-letter-keys] |
+| `w` | Toggle watched on the focused card (library grids, and the child grid on a series or season detail) — writes `POST /api/v1/media/{id}/watched` or `/unwatched` and patches the cached pages, so the grid's next read agrees with the server. The letter spends its W bucket, like `s` does.[^grid-letter-keys] |
 | `c` | Clear the grid filter when one is set; otherwise jump to the letter C (like any letter key) (library grids) |
 | `u` / `n` | Jump to the Up Next rail (home; both letter cases accepted) |
 | `[` / `]` | Page the Most Watched rail (home, while it is focused) |
@@ -615,7 +617,7 @@ and will never press Enter for you.
 | --- | --- |
 | `/` | Global search (or filter within a grid) — once you're signed in; on the sign-in and server-pick forms it types as characters |
 | Filter bar keys | While the library filter bar is open: `Tab` cycles to the next field (shift-`Tab` back), `←`/`→` change the focused field's value, `c` clears all filters, `Esc` closes the bar (applied filters stay) |
-| `Ctrl-K` or `:` | Open command palette — same sign-in gate as `/` |
+| `Ctrl-K` or `:` | Open command palette — same sign-in gate as `/`; pressing `Ctrl-K` again closes it |
 | `PgUp` / `PgDn` / `Home` / `End` (in the palette) | While the command palette is open: scroll the action list one page per keypress, or jump to the first / last action |
 | `?` | In-app key reference (scrollable; `Esc`/`q`/`?` close it) — same sign-in gate as `/`; also the palette's **Keyboard shortcuts** action. It renders every table in this chapter up to Administration keys, and tests/Ui/KeyReferenceTest cross-checks the two in both directions, so they cannot drift; the admin surface stays out of the overlay — each admin screen advertises its own keys in its hint line and the Administration keys table below is its reference |
 
@@ -725,7 +727,7 @@ keys each individual screen adds, consolidated from the handlers (the
 
 #### Administration keys
 
-Admin screens hang off the **Admin** entry in the command palette (`Ctrl-K`),
+Admin screens hang off the **Admin** entry in the command palette,
 which opens the section menu. Each row is the keys the screen itself advertises in
 its footer hint, consolidated from the handlers; `r` (refresh) and `Esc` (back)
 are the floor under every one of them and are listed anyway because some
@@ -779,12 +781,12 @@ server's web portal.
 
 On the media detail screen, `d` downloads the focused item to disk: the client
 requests a signed URL from the server and saves the file into the download
-directory. The download is fire-and-forget by documented choice: while bytes
-are in flight the footer shows a live byte-count heartbeat — an in-progress
-marker until the first sample lands, then the downloaded bytes against the
-declared total with a percentage, refreshed roughly four times a second (an
-open-ended byte count when the server declares no total) — and further
-presses are ignored. Exactly one toast reports the terminal result
+directory. The download is fire-and-forget by documented choice: further presses
+are ignored. While bytes are in flight the footer shows a live byte-count
+heartbeat — an in-progress marker until the first sample lands, then the
+downloaded bytes against the declared total with a percentage, refreshed
+roughly four times a second. When the server declares no total, the count
+stays open-ended. Exactly one toast reports the terminal result
 (completion or failure). There is no cancel key: navigating away does not
 stop the transfer, which finishes into the download directory as if you had
 stayed; the progress observer keeps counting after you leave, only the
@@ -842,7 +844,7 @@ without moving it, and a screen's own keys are consolidated under
 | **Player** | In-terminal video player with scrubber and controls |
 | **Cast** | Casting target list — Chromecast/DLNA/AirPlay/Roku — opened with `C` on a detail screen (works on streamable items) |
 | **Search** | Global debounced search over virtualized results grid |
-| **Command palette** | (its Keyboard shortcuts action, like the `?` key, opens the scrollable in-app key reference) Fuzzy-ranked actions: Search, Home, Settings, Keyboard shortcuts, Watch History, Favorites, Photos, Books, Audiobooks, Music Artists, Music Albums, Recommendations, Playlists, Collections, Servers, Shared With Me, Invite Links, Federation Shares, Device Sessions, Show metrics / Hide metrics, Sign out, Quit — plus a `Go to <library>` jump per library, Stats and Admin when signed in as an admin, and Resume playback / Pause playback and Stop playback while a music or audiobook session is live, Next track / Previous track while a music session is live. `↑`/`↓` move one action, `PgUp`/`PgDn` scroll a page, `Home`/`End` jump to the ends, typing fuzzy-filters, `Enter` runs the highlighted action, `Esc`/`Ctrl-K` close |
+| **Command palette** | (its Keyboard shortcuts action, like the `?` key, opens the scrollable in-app key reference) Fuzzy-ranked actions: Search, Home, Settings, Keyboard shortcuts, Watch History, Favorites, Photos, Books, Audiobooks, Music Artists, Music Albums, Recommendations, Playlists, Collections, Servers, Shared With Me, Invite Links, Federation Shares, Device Sessions, Show metrics / Hide metrics, Sign out, Quit — plus a `Go to <library>` jump per library, Stats and Admin when signed in as an admin, and Resume playback / Pause playback and Stop playback while a music or audiobook session is live, Next track / Previous track while a music session is live. `↑`/`↓` move one action, `PgUp`/`PgDn` scroll a page, `Home`/`End` jump to the ends, typing fuzzy-filters, `Enter` runs the highlighted action, `Esc` closes |
 | **Admin** | Admin menu over the server: dashboard, users, auth providers, backups, plugins (install / catalog / edit / updates), logs, metrics, server settings, transcoding, libraries, filesystem, DLNA, port-forward candidates, server restart, live TV, parental profiles and controls, watch history, webhooks, duplicates |
 | **Settings** | Theme selection, photo slideshow interval; `s` opens **Servers**, `d` opens **Device Sessions**, `l` signs out |
 | **Stats** | Read-only server statistics screen — admin accounts only: the palette gates it behind the same `is_admin` check as **Admin**, since the data comes from the server's admin stats API. Playback totals and storage snapshot sums render in the shared chrome with humanized byte counts; a failed fetch shows its reason in the frame with `r` to retry. The live metrics HUD is separate, toggled by the palette's Show/Hide metrics actions |
@@ -876,7 +878,8 @@ platform, confirm with `php -v`, then re-run the install step.
 The published PHAR has **no boot-time requirements check** — humbug/box's
 baked platform checker is disabled in `box.json` so the runtime
 `function_exists()` guards stay reachable, and the exclusion of `ext-pcntl`
-(once the open S-console-once-42) is moot with the whole check off. So a
+(once a tracked open item[^pcntl-exclusion]) is moot with the whole check off.
+So a
 missing extension produces no tidy refusal message at startup; it fails where
 the extension is used: without `ext-ffi` the client dies at boot (sugar-pty
 drives the terminal through it), absent `ext-gd` kills poster/graphics
@@ -937,7 +940,7 @@ bin/phlix run --mode=halfblock
 
 ### Posters not showing in graphics mode
 
-1. Check `bin/phlix doctor` — if it doesn't list sixel/kitty/iterm2 as
+1. Check `bin/phlix doctor` — if it doesn't list sixel/kitty/iTerm2 as
    supported, your terminal doesn't support those protocols.
 2. Use `--mode=halfblock` as a fallback.
 3. Ensure the `posters/` cache directory is writable.
@@ -988,3 +991,8 @@ Or persist the limit in your `php.ini`: `memory_limit = 512M`.
 
 - **Issues:** https://github.com/detain/phlix-console-client/issues
 - **Discussions:** https://github.com/detain/phlix-console-client/discussions
+
+[^glyph-residual]: Tracked as internal review step S-cononce-017.
+[^keybinding-authority]: Review record console-once-047.
+[^grid-letter-keys]: Review record console-once-025.
+[^pcntl-exclusion]: Formerly tracked as internal review step S-console-once-42.

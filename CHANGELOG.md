@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Changed — the console manual reads as prose, not as inline review notes (phlix-console-client__once::S-cononce-041 [console-once-056]) — 2026-12-27
+
+The user manual's caution passages now say one thing per sentence, and the bracketed review-step ids that leaked into its prose live in footnotes at the page bottom instead.
+
+- **Why:** [finding console-once-056] whole-file prose pass: long run-on caution sentences (the PHAR preflight parenthetical, the checksum-ordering warning, the no-temp-fallback history, the basic-TERM refusal, the download heartbeat), casing drift (`iterm2` for the protocol name where every other site writes `iTerm2`), the command-palette key stated three times (`Ctrl-K or :` in the feature bullet, the palette row and the Admin intro) while its close chord was named once and inconsistently, and ticket-reference bleed (`[review console-once-047]`, `[review console-once-025]` ×2, `[S-cononce-017]`, `the open S-console-once-42`) into user-facing prose.
+- **What:** docs/clients/console.md — the five run-on caution passages split into sentences (every pinned string kept verbatim: `the PHAR ships no extension preflight` survives as `ships no extension preflight:` inside the Step 0 paragraph, and the `Open command palette — same sign-in gate as /` pin grows a truthful close clause naming `Ctrl-K` as the toggle); the palette key stated once, in the Keybindings row, with the feature bullet and the Admin intro now pointing at the palette itself; `iterm2` normalized to `iTerm2` in the doctor troubleshooting step; the four inline review markers moved to four footnotes at the end of the page, ids preserved for the audit trail.
+- **Also:** links/anchors re-verified by hand and by `ManualLinkingDocsTest` (every relative link and heading slug still resolves; the in-page anchors the pass touched are unchanged). No code, no key semantics, no claim changed — prose shape only. `CHANGELOG.md` sits outside the seat's declared Files list, following this repo's landing practice.
+
 ### Changed — the README reads as prose, not as one run-on inventory (phlix-console-client__once::S-cononce-040 [console-once-055]) — 2026-12-27
 
 Every sentence in the front-door README now says one thing: the palette tour is grouped by what it reaches, the feature descriptions that appeared twice appear once, and the dependency table's commit counts carry the sign the command actually produces.
