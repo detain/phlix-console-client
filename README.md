@@ -500,8 +500,8 @@ screen through every `--mode`; the stills below compare them side by side.
 >   filter-by-user.
 > - **Duplicates** — duplicate groups per library, with an armed merge.
 > - **Webhooks** — subscriptions with their URL, events, and enabled status.
-> - **Auth Providers** — OIDC / LDAP / GitHub providers with enable / disable and a
->   per-provider settings form.
+> - **Auth Providers** — OIDC / LDAP / GitHub providers with enable / disable; a
+>   disable arms an inline `y`/`n` confirm first.
 > - **Server Restart** — a graceful worker reload, confirmed by the server's own
 >   ack (no polling).
 > - **Filesystem** — a navigable listing of the server's configured browse roots

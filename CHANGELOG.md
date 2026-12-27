@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Changed — the README's Auth Providers bullet stops promising a settings form that doesn't exist (phlix-console-client__once::S-cononce-008 [console-once-008]) — 2026-12-27
+
+Someone reading the admin-section list in the console's README is no longer told the Auth Providers screen has a per-provider settings form: the bullet now says what the screen actually does — enable / disable, with a confirm before a disable.
+
+- **Why:** [finding console-once-008] the seat's claim was the `s`-opens-settings-form story: wire the form, or retract and prune. The prune arm had already run in S-cadmin-022 (e56b94a) — the screen docblock is corrected, the seven zero-caller config rails and their tests are deleted, and the route-gate pins rotated — but the README bullet that sold the same phantom form survived that commit untouched, the last false claim site the finding named. `docs/clients/console.md` was already accurate (`e` toggle, `r` refresh) and needed no change.
+- **What:** the README bullet's tail `and a per-provider settings form` is replaced with the truth of the shipped screen: a disable arms an inline `y`/`n` confirm first — the behavior `AdminAuthProvidersScreen::toggleSelected()` actually implements.
+- **Also:** docs-only landing: no src, test or catalog change, and every other claim site the finding listed (docblock, client, console.md) was verified already-true on disk before this line was written. `CHANGELOG.md` sits outside the seat's declared Files list, following this repo's landing practice.
+
 ### Changed — hint-bar words, the sleep presets, the rating hint and the server fallback now follow the locale (phlix-console-client__shell::S-shell-014 [console-shell-014]) — 2026-12-27
 
 Someone running the console in German, Spanish, French, Italian, Portuguese or Japanese no longer reads stranded English words — `back`, `cancel`, `revoke`, `refresh`, `Off`, `15 minutes`, `Server` — in the help bars, the subtitle track list, the rating picker, the sleep-timer menu or the unnamed-server label: the words now render from the translation catalogs. English users see the same bytes as before, character for character.
