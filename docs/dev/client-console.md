@@ -1,5 +1,11 @@
 # Console Client Developer Guide
 
+Estate jargon ("law", "SSOT", "posture", "rail", "PHAR-slot") is load-bearing
+in this guide and in the guard-test docblocks; it is defined once in
+[GLOSSARY.md](GLOSSARY.md). Review-step and finding ids are kept out of
+explanatory prose here — they live on the CHANGELOG entries and the ledger
+lines that cite them.
+
 ## Architecture Overview
 
 The console client is a terminal TUI application built in PHP 8.3+. It uses the
@@ -10,40 +16,40 @@ video playback.
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│                        bin/phlix                                 │
-│ CLI entrypoint: doctor, poster, frame, watch, run, version, help │
+│                       bin/phlix                                 │
+│ CLI entrypoint: doctor, poster, frame, watch, run, version, help│
 └──────────────────┬──────────────────────────────────────────────┘
                    │ builds object graph
                    ▼
 ┌─────────────────────────────────────────────────────────────────┐
-│                          App.php                                 │
-│     Root command handler / message bus / screen stack manager    │
-│     - Bootstraps the entry screen from persisted config          │
-│     - Routes each Msg in a private dispatch(); what it does not  │
-│       claim itself goes to the top screen's update()             │
-│     - Manages screen navigation (push/replace/pop)               │
+│                          App.php                                │
+│     Root command handler / message bus / screen stack manager   │
+│     - Bootstraps the entry screen from persisted config         │
+│     - Routes each Msg in a private dispatch(); what it does not │
+│       claim itself goes to the top screen's update()            │
+│     - Manages screen navigation (push/replace/pop)              │
 └───────┬────────────────┬──────────────────────┬─────────────────┘
         │                │                      │
         ▼                ▼                      ▼
-┌───────────────┐ ┌──────────────┐ ┌──────────────────────────────┐
-│  AuthStore    │ │MediaStore    │ │LibrariesStore                │
-│  (tokens)     │ │(media items) │ │(library list + metadata)    │
-└───────┬───────┘ └──────┬───────┘ └──────────────┬───────────────┘
-        │                │                      │
-        ▼                ▼                      ▼
+┌───────────────┐ ┌───────────────┐ ┌─────────────────────────────┐
+│  AuthStore    │ │ MediaStore    │ │ LibrariesStore              │
+│ (tokens)      │ │ (media items) │ │ (library list + metadata)   │
+└───────┬───────┘ └───────┬───────┘ └──────────────┬──────────────┘
+        │                 │                        │
+        ▼                 ▼                        ▼
 ┌─────────────────────────────────────────────────────────────────┐
-│                       ApiClient                                  │
-│    Async, typed REST client for Phlix server                     │
-│    - Bearer token auth with auto-refresh                         │
-│    - Promise-based (React\Promise)                               │
+│                       ApiClient                                 │
+│    Async, typed REST client for Phlix server                    │
+│    - Bearer token auth with auto-refresh                        │
+│    - Promise-based (React\Promise)                              │
 │    - Typed DTOs for all responses                               │
-└───────┬────────────────┬──────────────────────────────────────┘
+└───────┬────────────────┬────────────────────────────────────────┘
         │                │
         ▼                ▼
-┌───────────────┐ ┌──────────────┐  ┌─────────────────────────────┐
-│ AdminClient   │ │ CastClient   │  │ HubClient                   │
-│ (admin API)   │ │ (cast/devices)│  │ (multi-server hub)         │
-└───────────────┘ └──────────────┘  └─────────────────────────────┘
+┌───────────────┐ ┌───────────────┐ ┌─────────────────────────────┐
+│ AdminClient   │ │ CastClient    │ │ HubClient                   │
+│ (admin API)   │ │ (cast/devices)│ │ (multi-server hub)          │
+└───────────────┘ └───────────────┘ └─────────────────────────────┘
 ```
 
 The app follows the Elm architecture that SugarCraft's `Program` runtime
@@ -67,9 +73,9 @@ src/
 │   ├── ApiError.php        # Non-2xx API error
 │   ├── AuthResult.php      # Login/register result (user + tokens)
 │   ├── BrowserTransport.php # Default React-based HTTP transport
-│   ├── Transport.php      # HTTP transport interface
-│   ├── MediaQuery.php     # Media list query builder
-│   ├── NetworkError.php   # Transport-level failure (no HTTP response)
+│   ├── Transport.php       # HTTP transport interface
+│   ├── MediaQuery.php      # Media list query builder
+│   ├── NetworkError.php    # Transport-level failure (no HTTP response)
 │   ├── Admin/              # Admin API sub-client
 │   ├── Cast/               # Cast (Chromecast/DLNA/AirPlay/Roku) client
 │   ├── Hub/                # Multi-server hub relay client
@@ -83,7 +89,7 @@ src/
 │   ├── Shimmering.php      # Interface: App may hand the shimmer phase over
 │   ├── ShimmeringScreen.php # Trait: implements Shimmering (clone-mutate)
 │   ├── HostsConfirmGate.php # Trait: screens holding an armed Ui/ConfirmGate
-│   ├── GateBusyStates.php   # Trait: busy/error rotations for gate hosts
+│   ├── GateBusyStates.php  # Trait: busy/error rotations for gate hosts
 │   ├── Breadcrumbed.php    # Interface: screen joins the header crumb trail
 │   ├── Teardownable.php    # Interface: screen releases external resources
 │   ├── CapturesSlash.php   # Marker: screen keeps its own `/` key
@@ -607,7 +613,7 @@ map of which estate clients these vectors could later guard.
   `src/`, `phpcs-tests.xml` for `tests/`)
 - **PHPStan level 9** (strict types, no mixed, no nullable returns unless documented)
 - All user-facing strings routed through `Lang::t()` / `Lang::_()` for i18n
-- **Diagnostic-surface exemption [S-shell-21]:** two opt-in maintainer
+- **Diagnostic-surface exemption:** two opt-in maintainer
   surfaces stay English and are deliberately **not** routed through `Lang`:
   the metrics HUD (`App::metricsLines()` — labels `Mem`, `Term`, `Route`,
   `Depth`, `Theme`, `Audio`, with the `idle`/`music`/`audiobook` `(paused)`
@@ -619,8 +625,8 @@ map of which estate clients these vectors could later guard.
   would put a locale between the reporter and the reader. If such a line
   ever grows prose a member reads by default, it has left the diagnostic
   surface and the routing rule applies again — the doctor report's two
-  closing sentences are exactly that case and left the exemption
-  [S-shell-015, 2026-12-24]: `doctor.survey_only` and `doctor.probe_hint`
+  closing sentences are exactly that case and left the exemption:
+  `doctor.survey_only` and `doctor.probe_hint`
   ride the catalog in all seven locales, routed whole-sentence through
   `Lang::t()` and re-wrapped by `Capabilities::report()` to the column
   the hand-set English held (en renders byte-identically), and
@@ -631,7 +637,7 @@ map of which estate clients these vectors could later guard.
   (`parental.label_*`, `kind_*`), placeholders, shortcut legends and
   dropdown option labels stay lower-case unless the language demands
   otherwise (`keys.row.seek_cast_fast` was the post-rotation outlier,
-  cured in all six Latin catalogs [phlix-console-shell-051]).
+  cured in all six Latin catalogs).
 - User-facing account vocabulary is **sign in / sign out** everywhere: the
   catalogs (`auth.*`), the command-palette labels in `App::staticActions()`,
   and the docs all spell it the same way — do not mix in "log out"/"log in"
@@ -679,8 +685,7 @@ and `PHLIX_RELAY_TOKEN`. `NO_MOTION` or `PHLIX_NO_ANIMATION` set to any non-empt
 other than `0`/`false`/`no`/`off` (trimmed, case-insensitive) freezes the loading-skeleton
 shimmer into a static placeholder (`Ui\Motion`); `NO_MOTION=false` still animates. The
 pair has a persisted twin: `"no_motion": true` in `config.json` (`Config::$noMotion`,
-honoured by the App's shimmer gate and outranking the env pair [finding
-phlix-console-shell-029]). Inside
+honoured by the App's shimmer gate and outranking the env pair). Inside
 `src/`, `PHLIX_POSTER_CONCURRENCY` caps
 concurrent poster fetches (`PosterLoader::concurrencyLimit()`, default 6)
 and `PHLIX_DOWNLOAD_DIR` sets the download target directory
@@ -688,16 +693,16 @@ and `PHLIX_DOWNLOAD_DIR` sets the download target directory
 `PHLIX_SYNCPLAY_WS_SCHEME` (`ws` or `wss`) forces the SyncPlay WebSocket dial
 scheme, overriding the https/http inference — the escape hatch for a
 plaintext-only :8097 worker; it takes precedence over the `syncplay_ws_scheme`
-config knob (`SyncPlayService`, S-playback-11). `PHLIX_TLS_CA_BUNDLE` pins a CA
+config knob (`SyncPlayService`). `PHLIX_TLS_CA_BUNDLE` pins a CA
 bundle file for TLS verification (`BrowserTransport::ENV_TLS_CA_BUNDLE`; the env
 value beats the constructor parameter — the explicit-TLS-pin leg of f66d58d).
 `PHLIX_ADMIN_DEADLINE_SECONDS` sets the per-request deadline (seconds) the admin
-rails are built with (`AdminClientFactory::ENV_DEADLINE_SECONDS`, default 30 —
-finding console-admin-042; a stalled admin request now rejects with a typed
+rails are built with (`AdminClientFactory::ENV_DEADLINE_SECONDS`, default 30;
+a stalled admin request now rejects with a typed
 timeout before the loop watchdog ends the spinner, and `0` removes the
 client-side bound). `PHLIX_ERROR_LOG_MAX_BYTES` caps the size of the boot
-redirect's error log (`App::redirectErrorLogOffTty()`, default 1048576 —
-finding console-shell-021); a log past the cap is truncated on boot to its
+redirect's error log (`App::redirectErrorLogOffTty()`, default 1048576);
+a log past the cap is truncated on boot to its
 newest complete lines under a rotation banner. To see
 API traffic, log temporarily in `BrowserTransport.php`.
 

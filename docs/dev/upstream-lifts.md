@@ -17,7 +17,7 @@ Three laws govern every lift in this list:
    vendor bump can never strand the app mid-migration.
 3. **Estate precedent.** Shared widget packages already exist (`candy-*`) and
    sugar-core already hosts this layer — the same argument as the `AtomicJsonFile`
-   lift proposal (review console-shell-001). Duplicated primitives drift; the
+   lift proposal. Duplicated primitives drift; the
    estate has already fought width-drift and windowing-drift laws in sibling
    codebases.
 
@@ -56,10 +56,10 @@ the shared gate.
 
 ### L-4 `ListWindow` — viewport offset math
 
-`src/Ui/ListWindow.php` is the window law behind every scrolling list (CU-047):
+`src/Ui/ListWindow.php` is the window law behind every scrolling list:
 first-visible-row index keeping the selection on screen, centring on overflow,
-never scrolling past the last page — the formula `Table::scrollY()` has used
-since M-CONSOLE-75, single-sourced here so plain lists and tables cannot drift
+never scrolling past the last page — the formula `Table::scrollY()` already
+uses, single-sourced here so plain lists and tables cannot drift
 apart. It is pure integer math with zero console types. This is the strongest
 candidate: the estate's list widgets (sugar-table, sugar-navstack, panels)
 each re-implement some version of the same clamp today, and drifting windowing

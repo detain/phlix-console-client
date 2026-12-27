@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Changed — the dev docs now open with a plain-English glossary of estate jargon, and review ids left the explanatory prose (phlix-console-client__once::S-cononce-042 [console-once-057]) — 2026-12-26
+
+A newcomer reading the developer guide no longer has to guess what a "law" convicts, what an "SSOT" owns, or which download slot a "PHAR-slot" is: the terms are defined in one place, and the guide points there.
+
+- **Why:** [finding console-once-057] the dev docs used estate jargon ("law", "SSOT", "posture", "rail", "PHAR-slot") as load-bearing prose for readers who had never seen the estate, scattered bracketed review-step ids through explanatory sentences, and let the architecture ASCII diagram drift out of column alignment.
+- **What:** new `docs/dev/GLOSSARY.md` defines the five named terms (plus pin, ledger, ratchet, estate, hand port) with each definition carried by shipped code or an existing doc; `docs/dev/client-console.md` links it up top, drops its inline `[S-shell-21]` / `[S-shell-015]` / `[phlix-console-shell-051]` / `[finding phlix-console-shell-029]` / `S-playback-11` / `finding console-admin-042` / `finding console-shell-021` citations from the Coding Standards and Debugging prose (the ids stay on the CHANGELOG ledger lines that already carry them), and rebuilds the architecture diagram with every box row exactly 67 columns and the connector notches aligned to the boxes below; `docs/dev/upstream-lifts.md` sheds its inline `(CU-047)` / `since M-CONSOLE-75` / `(review console-shell-001)` ids (the section headings' review attributions stay as ledger lines) and the directory-tree comment column is normalized to a single gutter.
+- **Also:** docs-only — no `src/` or `tests/` file moved, so the `tests/Docs/` pins (boot signature, `--mode` lists, env census, diagram watch/run row and column alignment) all re-derive green against the rebuilt text. Full battery green before and after: 7262 tests / 126382 assertions, 0 failures. `phpstan`, `cs` and `i18n:check` green. `CHANGELOG.md` sits outside the seat's declared Files list, following this repo's landing practice.
+
 ### Added — library and detail cards now show how far into a title you already are (phlix-console-client__once::S-cononce-036 [console-once-049]) — 2026-12-26
 
 Open your library or drill into a series and a title you started watching earlier carries a small progress bar under its poster, so "where did I leave off?" reads off the grid instead of needing the player.
