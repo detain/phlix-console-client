@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Tests\Unit\Api\SyncPlay;
 
 use Phlix\Console\Api\ApiClient;
+use Phlix\Console\Api\Dto\SyncPlaySession;
 use Phlix\Shared\Relay\SyncPlayDialect;
 use Phlix\Console\Api\SyncPlay\SyncPlayService;
 use Phlix\Console\Msg\SyncPlayRoomContextMsg;
@@ -40,7 +41,20 @@ final class SyncPlayQueueChatDispatchTest extends TestCase
 
     private function service(): SyncPlayService
     {
-        return new SyncPlayService(new ApiClient('https://srv', new FakeTransport()));
+        $service = new SyncPlayService(new ApiClient('https://srv', new FakeTransport()));
+
+        // LW-044 grouped-delivery law (S-cononce-011): PLAYBACK_QUEUE is one
+        // of the five room-scoped fan-outs a session-less client refuses
+        // whole. Every test in this file opens with a group_state roster —
+        // they are room scenarios by construction — so the service under
+        // test carries the room the frames belong to. Without this the queue
+        // legs would die at the dispatch guard and pass vacuously.
+        (new \ReflectionProperty(SyncPlayService::class, 'session'))->setValue(
+            $service,
+            new SyncPlaySession('room-1', 'https://srv'),
+        );
+
+        return $service;
     }
 
     /**

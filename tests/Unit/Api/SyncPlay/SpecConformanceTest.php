@@ -49,6 +49,7 @@ namespace Phlix\Console\Tests\Unit\Api\SyncPlay;
 
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\SyncPlayPlaybackCommand;
+use Phlix\Console\Api\Dto\SyncPlaySession;
 use Phlix\Shared\Relay\SyncPlayDialect;
 use Phlix\Console\Api\SyncPlay\SyncPlayControlResult;
 use Phlix\Console\Api\SyncPlay\SyncPlayService;
@@ -242,6 +243,16 @@ final class SpecConformanceTest extends TestCase
     public function testSpec91EchoSuppressionCoversCommandFramesOnly(string $type, array $payload): void
     {
         $service = $this->service();
+
+        // LW-044 grouped-delivery law (S-cononce-011): the command trio is
+        // room-scoped and a session-less client refuses it at the dispatch
+        // guard, so this §9.1 pin runs inside a room — otherwise the obey
+        // legs would pass vacuously on an empty $applied.
+        (new \ReflectionProperty(SyncPlayService::class, 'session'))->setValue(
+            $service,
+            new SyncPlaySession('room-1', 'https://srv'),
+        );
+
         $adopted = 'u-42';
         $frame = $this->groupState($adopted);
         $frame['your_id'] = $adopted;
@@ -270,6 +281,15 @@ final class SpecConformanceTest extends TestCase
     public function testSpec91HostConsumesItsOwnEchoedStateReport(): void
     {
         $service = $this->service();
+
+        // LW-044 grouped-delivery law (S-cononce-011): playback_sync is one
+        // of the five room-scoped fan-outs refused by a session-less client,
+        // so this S294 pin runs inside a room.
+        (new \ReflectionProperty(SyncPlayService::class, 'session'))->setValue(
+            $service,
+            new SyncPlaySession('room-1', 'https://srv'),
+        );
+
         $adopted = 'u-42';
         $frame = $this->groupState($adopted);
         $frame['your_id'] = $adopted;

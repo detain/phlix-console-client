@@ -200,6 +200,29 @@ final class SyncPlayService
     private const STATE_WATERMARK_TOLERANCE_MS = 2000;
 
     /**
+     * The five room-scoped playback fan-outs LW-044 refuses outside a group
+     * (phlix-syncplay SPEC §4 "Grouped-delivery law", finding
+     * phlix-console-once-011, step S-cononce-011). Their frames carry no
+     * group the receiver must not already have — membership is implicit in
+     * the broadcast — so a client holding no room cannot attribute them:
+     * applying one (or defaulting its identity to empty) mints player and
+     * overlay state for a room this client is not in. The lane is reachable
+     * ungrouped because an onError drop leaves the onMessage closure wired
+     * until the detachSocket ladder, so post-leave in-flight frames still
+     * land here. The LW-044 NAMED exceptions with honest ungrouped
+     * producers — error, time_sync/time_pong, group_list, chat, typing,
+     * host_elect and INFO message-frames — are deliberately NOT in this
+     * list and keep processing outside a room.
+     */
+    private const GROUPED_PLAYBACK_TYPES = [
+        SyncPlayDialect::TYPE_PLAYBACK_PLAY,
+        SyncPlayDialect::TYPE_PLAYBACK_PAUSE,
+        SyncPlayDialect::TYPE_PLAYBACK_SEEK,
+        SyncPlayDialect::TYPE_PLAYBACK_SYNC,
+        SyncPlayDialect::TYPE_PLAYBACK_QUEUE,
+    ];
+
+    /**
      * Hard ceiling on the roster this client holds from the wire (finding
      * phlix-console-playback-018, step S-playback-014). It mirrors phlix-
      * server `GroupState::MAX_MEMBERS` — the only honest producer of a
@@ -1761,6 +1784,32 @@ final class SyncPlayService
         }
 
         $type = $message['type'] ?? '';
+
+        // SPEC §4 grouped-delivery law (LW-044, finding phlix-console-once-011,
+        // step S-cononce-011): the five room-scoped playback fan-outs are
+        // refused WHOLE by a client holding no group — membership is implicit
+        // in the broadcast, so a post-leave in-flight (or forged) frame is
+        // unattributable, and applying it mints player and overlay state for
+        // a room this client is not in. The lane is genuinely reachable
+        // ungrouped: an onError drop leaves this onMessage closure wired
+        // until the detachSocket ladder, while leaveRoom()/the terminal door
+        // have already cleared the session. The LW-044 named exceptions with
+        // honest ungrouped producers (error, time_sync/time_pong, group_list,
+        // chat, typing, host_elect, INFO message-frames) are deliberately not
+        // in the roster and keep their arms below. The refusal is never dark
+        // (S-playback-02): the type is untrusted wire text, so it rides the
+        // sink sanitized and 96-char bounded (console-playback-084 shape),
+        // and the is_string leg mirrors the default arm's narrowing belt —
+        // the envelope gate already pins it, this arm still never casts blind
+        // mixed.
+        if ($this->session === null && is_string($type) && in_array($type, self::GROUPED_PLAYBACK_TYPES, true)) {
+            error_log(
+                'SyncPlay playback frame refused without a current room: '
+                . substr(Sanitize::untrustedForDisplay($type), 0, 96)
+            );
+
+            return;
+        }
 
         switch ($type) {
             case SyncPlayDialect::TYPE_GROUP_STATE:

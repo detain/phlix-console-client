@@ -11,6 +11,7 @@ namespace Phlix\Console\Tests\Unit\Api\SyncPlay;
 
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\SyncPlayPlaybackCommand;
+use Phlix\Console\Api\Dto\SyncPlaySession;
 use Phlix\Shared\Relay\SyncPlayDialect;
 use Phlix\Console\Api\SyncPlay\SyncPlayService;
 use Phlix\Console\Tests\Api\FakeTransport;
@@ -100,6 +101,16 @@ final class SyncPlayPlaybackCommandDefaultArmTest extends TestCase
     public function testTheKnownTrioStillMapToTheirOwnActions(): void
     {
         $service = $this->service();
+
+        // LW-044 grouped-delivery law (S-cononce-011): the trio is room-scoped
+        // and a session-less client refuses it at the dispatch guard, so this
+        // end-to-end mapping pin runs inside a room — otherwise it would pass
+        // vacuously on an empty $received. The two direct-invoke legs below
+        // bypass the dispatcher on purpose and need no room.
+        (new \ReflectionProperty(SyncPlayService::class, 'session'))->setValue(
+            $service,
+            new SyncPlaySession('room-1', 'https://srv'),
+        );
 
         $received = [];
         $this->collect($service, $received);

@@ -6,6 +6,7 @@ namespace Phlix\Console\Tests\Unit\Api\SyncPlay;
 
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\SyncPlayPlaybackCommand;
+use Phlix\Console\Api\Dto\SyncPlaySession;
 use Phlix\Shared\Relay\SyncPlayDialect;
 use Phlix\Console\Api\SyncPlay\SyncPlayService;
 use Phlix\Console\Tests\Api\FakeTransport;
@@ -44,7 +45,19 @@ final class SyncPlayPlaybackCommandSelfEchoTest extends TestCase
 
     private function service(): SyncPlayService
     {
-        return new SyncPlayService(new ApiClient('https://srv', new FakeTransport()));
+        $service = new SyncPlayService(new ApiClient('https://srv', new FakeTransport()));
+
+        // LW-044 grouped-delivery law (S-cononce-011): the command trio is
+        // room-scoped — a session-less client refuses these frames at the
+        // dispatch guard before §9.1 is ever reached. Every pin here is a
+        // in-room echo scenario, so the service carries a room; without it
+        // the "not applied" legs would pass vacuously at the guard.
+        (new \ReflectionProperty(SyncPlayService::class, 'session'))->setValue(
+            $service,
+            new SyncPlaySession('room-1', 'https://srv'),
+        );
+
+        return $service;
     }
 
     /**

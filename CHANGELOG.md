@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Fixed — a playback command from a room you already left can no longer drive your player (phlix-console-client__once::S-cononce-011 [console-once-011]) — 2026-12-27
+
+Play/pause/seek/sync/queue frames arriving while the client holds no group are now refused whole and logged, instead of being applied to a player that is not in any watch party.
+
+- **Why:** [finding console-once-011] the `PLAYBACK_PLAY/PAUSE/SEEK/SYNC/QUEUE` dispatch arms carried no session/currentRoom check, while phlix-syncplay SPEC §4's grouped-delivery law (LW-044) requires a client with no group to refuse the five room-scoped fan-outs whole — a post-leave in-flight frame is unattributable, and applying it mints player and overlay state for a room the client is not in. The lane is reachable because an onError drop leaves the onMessage closure wired until the detachSocket ladder.
+- **What:** one shared guard at the dispatch entry, before the arms: with no session (the same membership `isInRoom()` answers on) a frame whose type is in the new `GROUPED_PLAYBACK_TYPES` roster is dropped with one `error_log` line naming the sanitized, 96-char-bounded type (the console-playback-084 sink shape, never dark per S-playback-02). The LW-044 named exceptions with honest ungrouped producers — error, time_sync/time_pong, group_list, chat, typing, host_elect, INFO message-frames — are deliberately absent from the roster and keep processing outside a room; the in-room playback lane is byte-unchanged.
+- **Also:** `tests/Unit/Api/SyncPlay/SyncPlayUngroupedPlaybackRefusalTest.php` pins the law two-sided (7 tests): the three command types refused + logged ungrouped (red-first — both refusal legs convicted the pre-fix dispatch), sync/queue refused WHOLE (no position/state/rate fold, no nudge event, no queue depth, no repaint), the in-room complements still flowing (command delivery, echo fold, nudge unicast, queue depth), and every named-exception arm processing without a room (error/info/host_elect callbacks, chat/typing/group_list overlay legs, pong-fed and advisory-fed clock lanes). Full battery green before and after: 7431 tests / 127865 assertions → 7438 / 127905 (+7, the new cases), 0 failures; `phpstan`, `cs` and `i18n:check` green. `CHANGELOG.md` sits outside the seat's declared Files list, following this repo's landing practice.
+
 ### Fixed — a watch-party room no longer rewinds when an old group_state arrives late or is replayed (phlix-console-client__once::S-cononce-010 [console-once-010]) — 2026-12-27
 
 Rejoining a room across a reconnect can leave a stale group_state in flight; before this the client folded whatever arrived last, so a replayed old state could jump the room's playhead backwards. Late and replayed states are now skipped (and logged), and a state naming a different room is ignored entirely.
