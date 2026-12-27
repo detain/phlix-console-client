@@ -121,6 +121,11 @@ return [
     'detail.no_subtitles_notice' => 'このタイトルに利用可能な字幕候補は見つかりませんでした。',
     'detail.subtitle_downloaded' => '字幕をダウンロードしました — プレイヤーで利用できます',
     'detail.subtitle_download_failed' => '字幕をダウンロードできませんでした。',
+    'detail.shuffled' => '{count} 曲をシャッフルしました',
+    'detail.download_complete' => 'ダウンロード完了: {filename} ({size}) を {path} に保存しました',
+    'detail.download_failed' => 'ダウンロードに失敗しました: {reason}',
+    'detail.subtitle_search_failed' => '字幕の検索に失敗しました: {reason}',
+    'detail.cast_role' => ' {role} 役',
 
     // ---- Playlist creation ------------------------------------------------
     // The `n` flow on the Playlists/Collections list screens [S-console-once-14b].
@@ -210,6 +215,8 @@ return [
     'library.items_one' => '{count} 個のアイテム',
     'library.items_many' => '{count} 個のアイテム',
     'library.letter_needs_name_ascending' => 'A–Z ジャンプは名前順（A から Z）のときだけ使えます — / を押してから Tab で並び替えに移動し、←→で設定してください。',
+    'library.load_more_failed' => 'これ以上読み込めませんでした。',
+    'library.shuffled' => '{count} 件をシャッフルしました',
     'grid_row.load_failed' => 'この項目を読み込めませんでした。',
     'grid_row.watch_failed' => '視聴済み状態を更新できませんでした。',
     'grid_row.marked_watched' => '視聴済みとしてマークしました。',
@@ -1254,6 +1261,11 @@ return [
     'pending.playlist_generic' => "プレイリスト「{name}」への操作を確認しますか？",
     'pending.collection_delete' => "コレクション「{name}」を削除しますか？この操作は元に戻せません。",
     'pending.collection_generic' => "コレクション「{name}」への操作を確認しますか？",
+    'pending.server_remove' => 'サーバー「{name}」を削除しますか？この操作は元に戻せません。',
+    'pending.device_session_revoke' => '「{name}」のセッションを取り消しますか？',
+    'pending.federation_share_revoke' => '送信共有「{name}」を取り消しますか？',
+    'pending.invite_link_revoke' => '招待リンク「{name}」を取り消しますか？',
+    'pending.cannot_undo' => 'この操作は元に戻せません。',
     // ---- Favorites screen (S-screens-23d, finding screens-003) --------------------------------------------------------------
     // ---- FederationShares screen (S-screens-23d, finding screens-003) -------------------------------------------------------
     'federation_shares.error_hint' => 'r  再試行      q/Esc  戻る',
@@ -1261,6 +1273,9 @@ return [
     'federation_shares.empty_notice' => '  あなたが作成した送信共有はここに表示され、取り消しできます。',
     'federation_shares.revoked' => '共有を取り消しました',
     'federation_shares.done' => '完了',
+    'federation_shares.loading' => '送信共有を読み込み中…',
+    'federation_shares.empty' => '他のハブと共有したライブラリはまだありません。',
+    'federation_shares.shared_to' => '共有先: {peer}',
     // ---- InviteLinks screen (S-screens-23d, finding screens-003) ------------------------------------------------------------
     'invite_links.revoke_cancelled' => '取り消しをやめました。',
     'invite_links.created' => '招待リンクを作成しました',
@@ -1269,6 +1284,9 @@ return [
     'invite_links.multi_server_hub' => 'このハブには {count} 台のサーバーがあります。コンソールは単一サーバーのハブのみ招待を作成できます。代わりに Web ポータルから作成してください。',
     'invite_links.no_server_id' => 'このハブはサーバーIDを割り当てていません — 招待を作成できません。',
     'invite_links.empty_notice' => '  c キーで作成できます。URL を持つ誰でも共有ライブラリに参加できます。',
+    'invite_links.loading' => '招待リンクを読み込み中…',
+    'invite_links.empty' => '招待リンクはまだありません。',
+    'invite_links.uses_count' => '{uses}/{max_uses} 回使用済み',
     // ---- DeviceSessions screen (S-console-once-18, finding console-once-025) ---------------------------------------------------------
     'device_sessions.empty_notice' => '  セッションを取り消すと、そのデバイスからサインアウトします。',
     'device_sessions.revoked' => 'デバイスのセッションを取り消しました',
@@ -1276,6 +1294,8 @@ return [
     'device_sessions.current_mark' => 'このデバイス',
     'device_sessions.last_used' => '最終使用 {at}',
     'device_sessions.signed_in' => 'サインイン {at}',
+    'device_sessions.loading' => 'サインイン中のデバイスを読み込み中…',
+    'device_sessions.empty' => '有効なサインインセッションはありません。',
     // ---- Library screen (S-screens-23d, finding screens-003) ----------------------------------------------------------------
     'library.filtered_suffix' => '   (絞り込み済み)',
     // ---- LiveTV helpers (S-screens-23d, finding screens-003) ----------------------------------------------------------------
@@ -1358,6 +1378,8 @@ return [
     'shared_with_me.accepted' => '共有を承認しました',
     'shared_with_me.rejected' => '共有を拒否しました',
     'shared_with_me.done' => '完了',
+    'shared_with_me.loading' => '共有ライブラリを読み込み中…',
+    'shared_with_me.shared_from' => '共有者: {owner}',
     // ---- Stats screen (S-screens-23d, finding screens-003) ------------------------------------------------------------------
     'stats.hint' => 'Esc  戻る      r  更新',
     'stats.title' => 'サーバー統計',
@@ -1426,6 +1448,8 @@ return [
     // like confirm.yn_suffix [review console-screens-050].
     'confirm.word.delete' => 'delete',
     'confirm.word.clear' => 'clear',
+    'confirm.word.revoke' => 'revoke',
+    'confirm.word.remove' => 'remove',
 
     // ---- Doctor report closing sentences [S-shell-015 / console-shell-015] --
     'doctor.survey_only' => 'これは能力調査のみです — `phlix run`/`phlix poster` は --mode を指定しない限り、普遍的なハーフブロックのセルモードで描画されます。',

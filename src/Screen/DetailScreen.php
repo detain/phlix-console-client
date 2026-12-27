@@ -556,7 +556,7 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
 
             $count = count($msg->result->shuffledIds);
 
-            return [$this, Cmd::send(ShowToastMsg::success("Shuffled {$count} tracks"))];
+            return [$this, Cmd::send(ShowToastMsg::success(Lang::t('detail.shuffled', ['count' => $count])))];
         }
         if ($msg instanceof ShufflePlayFailedMsg) {
             // Ignore a shuffle failure for a different stacked DetailScreen [review console__screens-001].
@@ -614,7 +614,7 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
             $next->rowsVersion++; // [S-screens-017] the actions line returns to the hint
 
             // Show download completed successfully.
-            return [$next, Cmd::send(ShowToastMsg::success("Download complete: {$msg->filename} ({$msg->sizeFormatted()}) saved to {$msg->filepath}"))];
+            return [$next, Cmd::send(ShowToastMsg::success(Lang::t('detail.download_complete', ['filename' => $msg->filename, 'size' => $msg->sizeFormatted(), 'path' => $msg->filepath])))];
         }
         if ($msg instanceof DownloadFailedMsg) {
             // Ignore a download failure for a different stacked DetailScreen [review console__screens-001].
@@ -636,7 +636,7 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
             $next->downloadEpoch = 0;
             $next->rowsVersion++; // [S-screens-017] the actions line returns to the hint
 
-            return [$next, Cmd::send(ShowToastMsg::error("Download failed: {$msg->reason}"))];
+            return [$next, Cmd::send(ShowToastMsg::error(Lang::t('detail.download_failed', ['reason' => $msg->reason])))];
         }
         return null;
     }
@@ -679,7 +679,7 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
                 return [$this, null];
             }
 
-            return [$this, Cmd::send(ShowToastMsg::error("Subtitle search failed: {$msg->reason}"))];
+            return [$this, Cmd::send(ShowToastMsg::error(Lang::t('detail.subtitle_search_failed', ['reason' => $msg->reason])))];
         }
         return null;
     }
@@ -2331,7 +2331,7 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
         for ($i = 0; $i < $maxShow; $i++) {
             $member = $cast[$i];
             $avatar = $this->avatarForCastMember($member);
-            $role = $member->role !== null ? " as {$member->role}" : '';
+            $role = $member->role !== null ? Lang::t('detail.cast_role', ['role' => $member->role]) : '';
             // [review console-screens-027] The chip is 2 + cells(initials) wide —
             // its pad spaces ride inside it — so a fixed $width - 3 budget
             // assumed a 2-cell chip and let the composed row land two cells

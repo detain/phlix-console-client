@@ -126,6 +126,11 @@ return [
     'detail.no_subtitles_notice' => 'Nenhum candidato de legenda foi encontrado para este título.',
     'detail.subtitle_downloaded' => 'Legenda baixada — ela estará disponível no player',
     'detail.subtitle_download_failed' => 'Não foi possível baixar a legenda.',
+    'detail.shuffled' => '{count} faixas embaralhadas',
+    'detail.download_complete' => 'Download concluído: {filename} ({size}) salvo em {path}',
+    'detail.download_failed' => 'Falha no download: {reason}',
+    'detail.subtitle_search_failed' => 'Falha na busca de legendas: {reason}',
+    'detail.cast_role' => ' como {role}',
 
     // ---- Playlist creation ------------------------------------------------
     // The `n` flow on the Playlists/Collections list screens [S-console-once-14b].
@@ -215,6 +220,8 @@ return [
     'library.items_one' => '{count} item',
     'library.items_many' => '{count} itens',
     'library.letter_needs_name_ascending' => 'Os saltos A–Z exigem a biblioteca ordenada por nome, de A a Z — pressione / e use Tab até o campo de ordenação e ajuste com ←→.',
+    'library.load_more_failed' => 'Não foi possível carregar mais itens.',
+    'library.shuffled' => '{count} itens embaralhados',
     'grid_row.load_failed' => 'Não foi possível carregar este item.',
     'grid_row.watch_failed' => 'Não foi possível atualizar o estado de assistido.',
     'grid_row.marked_watched' => 'Marcado como assistido.',
@@ -1259,6 +1266,11 @@ return [
     'pending.playlist_generic' => "Confirmar a ação na playlist '{name}'?",
     'pending.collection_delete' => "EXCLUIR a coleção '{name}'? Esta ação não pode ser desfeita.",
     'pending.collection_generic' => "Confirmar a ação na coleção '{name}'?",
+    'pending.server_remove' => "REMOVER o servidor '{name}'? Esta ação não pode ser desfeita.",
+    'pending.device_session_revoke' => "Revogar a sessão de '{name}'?",
+    'pending.federation_share_revoke' => "Revogar o compartilhamento de saída '{name}'?",
+    'pending.invite_link_revoke' => "Revogar o link de convite '{name}'?",
+    'pending.cannot_undo' => 'Esta ação não pode ser desfeita.',
     // ---- Favorites screen (S-screens-23d, finding screens-003) --------------------------------------------------------------
     // ---- FederationShares screen (S-screens-23d, finding screens-003) -------------------------------------------------------
     'federation_shares.error_hint' => 'r  tentar de novo      q/Esc  voltar',
@@ -1266,6 +1278,9 @@ return [
     'federation_shares.empty_notice' => '  Os compartilhamentos de saída criados por você aparecem aqui para que você possa revogá-los.',
     'federation_shares.revoked' => 'Compartilhamento revogado',
     'federation_shares.done' => 'Concluído',
+    'federation_shares.loading' => 'Carregando compartilhamentos de saída…',
+    'federation_shares.empty' => 'Você ainda não compartilhou nenhuma biblioteca com outro hub.',
+    'federation_shares.shared_to' => 'para {peer}',
     // ---- InviteLinks screen (S-screens-23d, finding screens-003) ------------------------------------------------------------
     'invite_links.revoke_cancelled' => 'Revogação cancelada.',
     'invite_links.created' => 'Link de convite criado',
@@ -1274,6 +1289,9 @@ return [
     'invite_links.multi_server_hub' => 'Este hub hospeda {count} servidores; o console cria convites apenas para hubs de servidor único — crie-o pelo portal web.',
     'invite_links.no_server_id' => 'Este hub não atribuiu um id de servidor — não é possível criar o convite.',
     'invite_links.empty_notice' => '  Pressione c para criar um: qualquer pessoa com a URL pode entrar na biblioteca compartilhada.',
+    'invite_links.loading' => 'Carregando links de convite…',
+    'invite_links.empty' => 'Nenhum link de convite ainda.',
+    'invite_links.uses_count' => '{uses}/{max_uses} usados',
     // ---- DeviceSessions screen (S-console-once-18, finding console-once-025) ---------------------------------------------------------
     'device_sessions.empty_notice' => '  Revogar uma sessão desconecta o dispositivo da sua conta.',
     'device_sessions.revoked' => 'Sessão do dispositivo revogada',
@@ -1281,6 +1299,8 @@ return [
     'device_sessions.current_mark' => 'este dispositivo',
     'device_sessions.last_used' => 'último uso {at}',
     'device_sessions.signed_in' => 'conectado em {at}',
+    'device_sessions.loading' => 'Carregando dispositivos conectados…',
+    'device_sessions.empty' => 'Nenhuma sessão de dispositivo ativa.',
     // ---- Library screen (S-screens-23d, finding screens-003) ----------------------------------------------------------------
     'library.filtered_suffix' => '   (filtrado)',
     // ---- LiveTV helpers (S-screens-23d, finding screens-003) ----------------------------------------------------------------
@@ -1363,6 +1383,8 @@ return [
     'shared_with_me.accepted' => 'Compartilhamento aceito',
     'shared_with_me.rejected' => 'Compartilhamento rejeitado',
     'shared_with_me.done' => 'Concluído',
+    'shared_with_me.loading' => 'Carregando bibliotecas compartilhadas…',
+    'shared_with_me.shared_from' => 'de {owner}',
     // ---- Stats screen (S-screens-23d, finding screens-003) ------------------------------------------------------------------
     'stats.hint' => 'Esc  voltar      r  atualizar',
     'stats.title' => 'Estatísticas do servidor',
@@ -1431,6 +1453,8 @@ return [
     // mirrored byte-for-byte like confirm.yn_suffix [review console-screens-050].
     'confirm.word.delete' => 'delete',
     'confirm.word.clear' => 'clear',
+    'confirm.word.revoke' => 'revoke',
+    'confirm.word.remove' => 'remove',
 
     // ---- Doctor report closing sentences [S-shell-015 / console-shell-015] --
     'doctor.survey_only' => 'Somente um levantamento de capacidades — `phlix run`/`phlix poster` renderizam com o modo de célula de semibloco universal, a menos que você passe --mode.',

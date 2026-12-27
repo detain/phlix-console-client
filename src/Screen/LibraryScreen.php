@@ -74,7 +74,6 @@ final class LibraryScreen implements Teardownable, Breadcrumbed, CapturesSlash, 
 
     private const PAGE_LIMIT = 50;
     private const SEARCH_DEBOUNCE = 0.3;
-    private const LOAD_MORE_FAILED = "Could not load more items.";
     private const LETTER_JUMP_NEEDS_ASCENDING_KEY = 'library.letter_needs_name_ascending';
     private const HINT = '↑↓←→  move      A–Z  jump      /  filter      c  clear      p  play      w  watched      s  shuffle      R  refresh      Esc  back';
 
@@ -183,7 +182,7 @@ final class LibraryScreen implements Teardownable, Breadcrumbed, CapturesSlash, 
             // transient scroll-time error keeps the populated grid and surfaces a
             // toast (it was previously swallowed in silence).
             return $this->loaded
-                ? [$this, Cmd::send(ShowToastMsg::error(self::LOAD_MORE_FAILED))]
+                ? [$this, Cmd::send(ShowToastMsg::error(Lang::t('library.load_more_failed')))]
                 : [$this->withError($msg->reason), null];
         }
         if ($msg instanceof FacetsLoadedMsg) {
@@ -198,7 +197,7 @@ final class LibraryScreen implements Teardownable, Breadcrumbed, CapturesSlash, 
         if ($msg instanceof ShufflePlayDoneMsg) {
             $count = count($msg->result->shuffledIds);
 
-            return [$this, Cmd::send(ShowToastMsg::success("Shuffled {$count} items"))];
+            return [$this, Cmd::send(ShowToastMsg::success(Lang::t('library.shuffled', ['count' => $count])))];
         }
         if ($msg instanceof ShufflePlayFailedMsg) {
             return [$this, Cmd::send(ShowToastMsg::error($msg->reason))];

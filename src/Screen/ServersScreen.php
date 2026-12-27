@@ -95,10 +95,16 @@ final class ServersScreen implements Model, Themed, CapturesSlash
     }
 
     /**
-     * [phlix-console-screens-006] Confirm word for the remove gate — exactly 6
-     * characters, the donor {@see PlaylistPendingAction} typing cap.
+     * [phlix-console-screens-006] Confirm word for the remove gate — resolved
+     * from the catalog so the instruction the user reads and the bytes the
+     * gate accepts cannot drift apart [review console-screens-050]; the word is
+     * Latin key text typed on any locale, so every catalog mirrors the same
+     * token. Donor {@see PlaylistPendingAction} typing cap.
      */
-    private const REMOVE_CONFIRM_WORD = 'remove';
+    private static function removeWord(): string
+    {
+        return Lang::t('confirm.word.remove');
+    }
 
     /**
      * @param array<ServerEntry> $servers
@@ -388,11 +394,12 @@ final class ServersScreen implements Model, Themed, CapturesSlash
         }
 
         $typed = $pending['typed'] . $msg->rune;
-        if (mb_strlen($typed, 'UTF-8') > mb_strlen(self::REMOVE_CONFIRM_WORD, 'UTF-8')) {
+        $word = self::removeWord();
+        if (mb_strlen($typed, 'UTF-8') > mb_strlen($word, 'UTF-8')) {
             $typed = $pending['typed'];
         }
 
-        if ($typed !== self::REMOVE_CONFIRM_WORD) {
+        if ($typed !== $word) {
             return [$this->withPendingRemove(['id' => $pending['id'], 'label' => $pending['label'], 'typed' => $typed]), null];
         }
 
@@ -622,8 +629,8 @@ final class ServersScreen implements Model, Themed, CapturesSlash
         // appended under the list; the armed key rides the composed bar (the
         // house cancel form), never a colon footer [S-screens-21b].
         if ($this->pendingRemove !== null) {
-            $body .= "\n\n  ⚠ REMOVE server '{$this->pendingRemove['label']}'? This action cannot be undone.\n"
-                . "  Type 'remove' to confirm: {$this->pendingRemove['typed']}";
+            $body .= "\n\n  ⚠ " . Lang::t('pending.server_remove', ['name' => $this->pendingRemove['label']]) . "\n"
+                . "  " . Lang::t('confirm.type', ['word' => "'" . self::removeWord() . "'"]) . ": {$this->pendingRemove['typed']}";
         }
 
         return Chrome::frame(

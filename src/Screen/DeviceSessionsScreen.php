@@ -73,9 +73,15 @@ final class DeviceSessionsScreen implements Model, Breadcrumbed, Themed, Loadabl
 
     /**
      * Confirm word for the irreversible revoke gate — the donor
-     * {@see InviteLinksScreen} typed cap (6 characters).
+     * {@see InviteLinksScreen} typed cap, resolved from the catalog so the
+     * instruction the user reads and the bytes the gate accepts cannot drift
+     * apart [review console-screens-050]; the word is Latin key text typed on
+     * any locale, so every catalog mirrors the same token.
      */
-    private const REVOKE_CONFIRM_WORD = 'revoke';
+    private static function revokeWord(): string
+    {
+        return Lang::t('confirm.word.revoke');
+    }
 
     /** @var list<array<string, mixed>> */
     private array $items = [];
@@ -345,11 +351,12 @@ final class DeviceSessionsScreen implements Model, Breadcrumbed, Themed, Loadabl
         }
 
         $next = $this->pendingRevokeTyped . $msg->rune;
-        if (mb_strlen($next, 'UTF-8') > mb_strlen(self::REVOKE_CONFIRM_WORD, 'UTF-8')) {
+        $word = self::revokeWord();
+        if (mb_strlen($next, 'UTF-8') > mb_strlen($word, 'UTF-8')) {
             $next = $this->pendingRevokeTyped;
         }
 
-        if ($next !== self::REVOKE_CONFIRM_WORD) {
+        if ($next !== $word) {
             return [$this->withPendingRevoke($this->pendingRevoke, $next), null];
         }
 
@@ -402,7 +409,7 @@ final class DeviceSessionsScreen implements Model, Breadcrumbed, Themed, Loadabl
     private function body(): string
     {
         if ($this->loading) {
-            return "\n\n  Loading sign-in devices…\n\n" . Skeleton::bars($this->cols - 4, Chrome::skeletonHeight($this->rows), $this->shimmerPhase(), $this->theme());
+            return "\n\n  " . Lang::t('device_sessions.loading') . "\n\n" . Skeleton::bars($this->cols - 4, Chrome::skeletonHeight($this->rows), $this->shimmerPhase(), $this->theme());
         }
 
         if ($this->error !== null) {
@@ -410,7 +417,7 @@ final class DeviceSessionsScreen implements Model, Breadcrumbed, Themed, Loadabl
         }
 
         if ($this->items === []) {
-            return "\n\n  No active sign-in devices.\n"
+            return "\n\n  " . Lang::t('device_sessions.empty') . "\n"
                 . Lang::t('device_sessions.empty_notice');
         }
 
@@ -421,9 +428,9 @@ final class DeviceSessionsScreen implements Model, Breadcrumbed, Themed, Loadabl
         // form), not an in-body footer [S-screens-21b]. The gate owns five
         // real body lines and the window pays for them [S-screens-34].
         if ($this->pendingRevoke !== null) {
-            $prompt = "\n\n  ⚠ REVOKE sign-in device '{$this->pendingRevoke['label']}'?\n"
-                . "  This action cannot be undone.\n"
-                . "  Type 'revoke' to confirm: {$this->pendingRevokeTyped}\n";
+            $prompt = "\n\n  ⚠ " . Lang::t('pending.device_session_revoke', ['name' => $this->pendingRevoke['label']]) . "\n"
+                . "  " . Lang::t('pending.cannot_undo') . "\n"
+                . "  " . Lang::t('confirm.type', ['word' => "'" . self::revokeWord() . "'"]) . ": {$this->pendingRevokeTyped}\n";
 
             return $prompt . implode("\n", $lines);
         }

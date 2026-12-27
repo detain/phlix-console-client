@@ -597,34 +597,25 @@ $ratchetKeeps = [
         'd  delete' => 'trait hint segment (ComposesHintBars) — reflection-bound composed hint bars',
         'n  new' => 'trait hint segment (ComposesHintBars) — reflection-bound composed hint bars',
     ],
-    'DetailScreen.php' => [
-        'Shuffled ' => 'composed half of interpolated display sentence (download/subtitle/shuffle notifications, built around variables)',
-        ' tracks' => 'composed half of interpolated display sentence (download/subtitle/shuffle notifications, built around variables)',
-        'Download complete: ' => 'composed half of interpolated display sentence (download/subtitle/shuffle notifications, built around variables)',
-        ') saved to ' => 'composed half of interpolated display sentence (download/subtitle/shuffle notifications, built around variables)',
-        'Download failed: ' => 'composed half of interpolated display sentence (download/subtitle/shuffle notifications, built around variables)',
-        'Subtitle search failed: ' => 'composed half of interpolated display sentence (download/subtitle/shuffle notifications, built around variables)',
-        ' as ' => 'composed half of interpolated display sentence (download/subtitle/shuffle notifications, built around variables)',
-    ],
+    // [S-screens-036] DetailScreen's seven composed-half keeps retired: the
+    // shuffle-count, download complete/failed, subtitle-search-failure and
+    // cast-role lines now compose from catalog keys with {param} slots, so
+    // nothing here flags anymore.
     'DeviceSessionsScreen.php' => [
         '↑↓  navigate' => 'reflection-pinned navigate hint segment (same donor idiom as FederationShares/InviteLinks)',
-        "\n\n  Loading sign-in devices…\n\n" => 'state scaffold: loading frame — catalog conversion is a follow-on wave [screens-032]',
-        "\n\n  No active sign-in devices.\n" => 'state scaffold: empty frame — catalog conversion is a follow-on wave [screens-032]',
-        "\n\n  ⚠ REVOKE sign-in device '" => 'type-to-confirm prompt scaffold — multi-line confirm frames, catalog conversion is a follow-on wave [screens-032]',
-        "  This action cannot be undone.\n" => 'type-to-confirm prompt scaffold — multi-line confirm frames, catalog conversion is a follow-on wave [screens-032]',
-        '  Type \'revoke\' to confirm: ' => 'type-to-confirm prompt scaffold — multi-line confirm frames, catalog conversion is a follow-on wave [screens-032]',
+        // [S-screens-036] the loading/empty frames and the three typed-confirm
+        // prompt lines retired — they ride `device_sessions.*`, `pending.*`
+        // and the shared `confirm.type` catalog keys now.
     ],
     'DownloadService.php' => [
         'Downloads' => 'default download directory name — filesystem path segment, not display prose [S-playback-43]',
     ],
     'FederationSharesScreen.php' => [
         '↑↓  navigate' => 'reflection-pinned navigate hint segment',
-        "\n\n  Loading outgoing shares…\n\n" => 'state scaffold: loading/empty frame — catalog conversion is a follow-on wave [screens-032]',
-        "\n\n  You have not shared any library with another hub.\n" => 'state scaffold: loading/empty frame — catalog conversion is a follow-on wave [screens-032]',
-        "\n\n  ⚠ REVOKE outgoing share '" => 'type-to-confirm prompt scaffold — multi-line confirm frames, catalog conversion is a follow-on wave [screens-032]',
-        "  This action cannot be undone.\n" => 'type-to-confirm prompt scaffold — multi-line confirm frames, catalog conversion is a follow-on wave [screens-032]',
-        '  Type \'revoke\' to confirm: ' => 'type-to-confirm prompt scaffold — multi-line confirm frames, catalog conversion is a follow-on wave [screens-032]',
-        'to ' => 'composed half of the share-target attribution line',
+        // [S-screens-036] the loading/empty frames, the three typed-confirm
+        // prompt lines and the 'to ' attribution half retired — they ride
+        // `federation_shares.*`, `pending.*`, `confirm.type` and
+        // `federation_shares.shared_to` now.
     ],
     'Framing.php' => [
         'Message must be a JSON object' => 'internal invariant message (JsonException throw arm) — developer-facing, never rendered display prose [S-playback-43]',
@@ -639,18 +630,16 @@ $ratchetKeeps = [
     'InviteLinksScreen.php' => [
         '↑↓  navigate' => 'help/error constants composed into the header bar by design',
         'c  create' => 'help/error constants composed into the header bar by design',
-        "\n\n  Loading invite links…\n\n" => 'state scaffold: loading/empty frame — catalog conversion is a follow-on wave [screens-032]',
-        "\n\n  No invite links yet.\n" => 'state scaffold: loading/empty frame — catalog conversion is a follow-on wave [screens-032]',
-        "\n\n  ⚠ REVOKE invite link '" => 'type-to-confirm prompt scaffold — multi-line confirm frames, catalog conversion is a follow-on wave [screens-032]',
-        "  This action cannot be undone.\n" => 'type-to-confirm prompt scaffold — multi-line confirm frames, catalog conversion is a follow-on wave [screens-032]',
-        '  Type \'revoke\' to confirm: ' => 'type-to-confirm prompt scaffold — multi-line confirm frames, catalog conversion is a follow-on wave [screens-032]',
-        ' used' => 'composed half of the usage-count line',
+        // [S-screens-036] the loading/empty frames, the three typed-confirm
+        // prompt lines and the ' used' counter half retired — they ride
+        // `invite_links.*`, `pending.*`, `confirm.type` and
+        // `invite_links.uses_count` now.
     ],
     'LibraryScreen.php' => [
-        'Could not load more items.' => 'load-more failure toast — screen-local by design [S-screens-24 era]',
         '↑↓←→  move      A–Z  jump      /  filter      c  clear      p  play      w  watched      s  shuffle      R  refresh      Esc  back' => 'docs-parsing law: HINT constant parsed from source by GridKeysDocsTest',
-        'Shuffled ' => 'composed half of the interpolated shuffle-count toast',
-        ' items' => 'composed half of the interpolated shuffle-count toast',
+        // [S-screens-036] the load-more toast raw and both shuffle-count
+        // halves retired — they ride `library.load_more_failed` and
+        // `library.shuffled` now.
     ],
     'MusicArtistsScreen.php' => [
         'Could not load more artists.' => 'load-more failure toast — screen-local by design [S-screens-24 era]',
@@ -691,17 +680,15 @@ $ratchetKeeps = [
     ],
     'ServersScreen.php' => [
         'Cannot remove the active server.' => 'single-source law: ServersScreen::CANNOT_REMOVE_ACTIVE pinned against Lang keys by TranslatorTest',
-        "\n\n  ⚠ REMOVE server '" => 'type-to-confirm prompt scaffold — multi-line confirm frames, catalog conversion is a follow-on wave [screens-032]',
-        "'? This action cannot be undone.\n" => 'type-to-confirm prompt scaffold — multi-line confirm frames, catalog conversion is a follow-on wave [screens-032]',
-        '  Type \'remove\' to confirm: ' => 'type-to-confirm prompt scaffold — multi-line confirm frames, catalog conversion is a follow-on wave [screens-032]',
+        // [S-screens-036] the three remove-gate prompt lines retired — they
+        // ride `pending.server_remove` and the shared `confirm.type` key now.
         'a  add' => 'composed list-bar hint segments (ServersScreen, both bars)',
         'h  refresh' => 'composed list-bar hint segments (ServersScreen, both bars)',
         'r  remove' => 'composed list-bar hint segments (ServersScreen, both bars)',
     ],
-    'SharedWithMeScreen.php' => [
-        "\n\n  Loading shared libraries…\n\n" => 'state scaffold: loading/empty frame — catalog conversion is a follow-on wave [screens-032]',
-        'from ' => 'composed half of the shared-from attribution line',
-    ],
+    // [S-screens-036] SharedWithMeScreen's two keeps retired: the loading
+    // frame rides `shared_with_me.loading` and the 'from ' attribution half
+    // rides `shared_with_me.shared_from`, so nothing here flags anymore.
     'StatsScreen.php' => [
         'stats overview' => 'error_log context noun (log-only surface)',
     ],

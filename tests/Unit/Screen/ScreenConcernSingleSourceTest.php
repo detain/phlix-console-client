@@ -482,6 +482,16 @@ final class ScreenConcernSingleSourceTest extends TestCase
         'resizedForm:7abcfadcefff' => 2,
         'retryWindow:0c7b90132252' => 2,
         'retryWindow:4911b3b97fa0' => 2,
+        // [S-screens-036]: 0 → 3 — the catalog-resolved revoke confirm-word
+        // accessor is the one-line `return Lang::t('confirm.word.revoke');`
+        // on DeviceSessions/FederationShares/InviteLinks once their typed
+        // prompts moved onto the shared `confirm.type` key (the word the
+        // prompt names and the bytes the gate compares cannot drift apart,
+        // [review console-screens-050]). Identical by design, same class as
+        // the `word:22c80e3c9847` delete-VO pair. Measured red, re-pinned.
+        // Named follow-up debt: one typed-confirm concern owning the
+        // word/isConfirmed cap across the revoke family.
+        'revokeWord:c0b4b01d478c' => 3,
         'selectedAlbum:33302c7a0a82' => 2,
         'selectedIndex:47e270ff73c1' => 18,
         'selectedIndex:fa97ddbb435c' => 14,

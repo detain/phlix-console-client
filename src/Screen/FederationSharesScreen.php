@@ -79,10 +79,16 @@ final class FederationSharesScreen implements Model, Breadcrumbed, Themed, Loada
     private const HINT = Help::BACK_DUAL . Help::ENTRY_GAP . '↑↓  navigate' . Help::ENTRY_GAP . Help::REVOKE;
 
     /**
-     * [phlix-console-screens-006] Confirm word for the revoke gate — exactly
-     * 6 characters, the donor {@see PlaylistPendingAction} typing cap.
+     * [phlix-console-screens-006] Confirm word for the revoke gate — resolved
+     * from the catalog so the instruction the user reads and the bytes the
+     * gate accepts cannot drift apart [review console-screens-050]; the word is
+     * Latin key text typed on any locale, so every catalog mirrors the same
+     * token. Donor {@see PlaylistPendingAction} typing cap.
      */
-    private const REVOKE_CONFIRM_WORD = 'revoke';
+    private static function revokeWord(): string
+    {
+        return Lang::t('confirm.word.revoke');
+    }
 
     /** @var list<array<string, mixed>> */
     private array $items = [];
@@ -349,11 +355,12 @@ final class FederationSharesScreen implements Model, Breadcrumbed, Themed, Loada
         }
 
         $next = $this->pendingRevokeTyped . $msg->rune;
-        if (mb_strlen($next, 'UTF-8') > mb_strlen(self::REVOKE_CONFIRM_WORD, 'UTF-8')) {
+        $word = self::revokeWord();
+        if (mb_strlen($next, 'UTF-8') > mb_strlen($word, 'UTF-8')) {
             $next = $this->pendingRevokeTyped;
         }
 
-        if ($next !== self::REVOKE_CONFIRM_WORD) {
+        if ($next !== $word) {
             return [$this->withPendingRevoke($this->pendingRevoke, $next), null];
         }
 
@@ -402,7 +409,7 @@ final class FederationSharesScreen implements Model, Breadcrumbed, Themed, Loada
     private function body(): string
     {
         if ($this->loading) {
-            return "\n\n  Loading outgoing shares…\n\n" . Skeleton::bars($this->cols - 4, Chrome::skeletonHeight($this->rows), $this->shimmerPhase(), $this->theme());
+            return "\n\n  " . Lang::t('federation_shares.loading') . "\n\n" . Skeleton::bars($this->cols - 4, Chrome::skeletonHeight($this->rows), $this->shimmerPhase(), $this->theme());
         }
 
         if ($this->error !== null) {
@@ -410,7 +417,7 @@ final class FederationSharesScreen implements Model, Breadcrumbed, Themed, Loada
         }
 
         if ($this->items === []) {
-            return "\n\n  You have not shared any library with another hub.\n"
+            return "\n\n  " . Lang::t('federation_shares.empty') . "\n"
                 . Lang::t('federation_shares.empty_notice');
         }
 
@@ -424,9 +431,9 @@ final class FederationSharesScreen implements Model, Breadcrumbed, Themed, Loada
         // welded onto the confirm line and overflowed the content width; the
         // gate now owns five real body lines and the window pays for them.
         if ($this->pendingRevoke !== null) {
-            $prompt = "\n\n  ⚠ REVOKE outgoing share '{$this->pendingRevoke['label']}'?\n"
-                . "  This action cannot be undone.\n"
-                . "  Type 'revoke' to confirm: {$this->pendingRevokeTyped}\n";
+            $prompt = "\n\n  ⚠ " . Lang::t('pending.federation_share_revoke', ['name' => $this->pendingRevoke['label']]) . "\n"
+                . "  " . Lang::t('pending.cannot_undo') . "\n"
+                . "  " . Lang::t('confirm.type', ['word' => "'" . self::revokeWord() . "'"]) . ": {$this->pendingRevokeTyped}\n";
 
             return $prompt . implode("\n", $lines);
         }
@@ -444,7 +451,7 @@ final class FederationSharesScreen implements Model, Breadcrumbed, Themed, Loada
 
         $detail = [];
         if ($peer !== '') {
-            $detail[] = "to {$peer}";
+            $detail[] = Lang::t('federation_shares.shared_to', ['peer' => $peer]);
         }
         if ($permission !== '') {
             $detail[] = $permission;

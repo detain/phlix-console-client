@@ -109,6 +109,10 @@ final class LocaleCatalogsTest extends TestCase
             // app confirm tokens a user TYPES are Latin key text on any locale;
             // every catalog mirrors en byte-for-byte (confirm.yn_suffix law).
             'confirm.word.delete', 'confirm.word.clear',
+            // [S-screens-036] confirm.word.revoke / confirm.word.remove — the
+            // revoke/remove gate tokens, same law: Latin key text typed on
+            // any locale, mirrored byte-for-byte.
+            'confirm.word.revoke', 'confirm.word.remove',
         ],
         'fr' => [
             'adminmenu.dlna', 'adminmenu.webhooks',
@@ -173,6 +177,10 @@ final class LocaleCatalogsTest extends TestCase
             'admin.duplicates.col_type', 'admin.plugin_catalog.col_type', 'admin.plugin_detail.col_type', 'admin.plugin_detail.crumb', 'admin.plugin_detail.title', 'admin.plugins.col_type', 'admin.plugins.col_version', 'admin.plugins.count_many', 'admin.plugins.count_one', 'admin.plugins.title', 'admin.settings.col_type', 'admin.webhooks.placeholder_events', 'admin.webhooks.title',
             // [S-screens-048] the typed confirm tokens mirror en (see es).
             'confirm.word.delete', 'confirm.word.clear',
+            // [S-screens-036] confirm.word.revoke / confirm.word.remove — the
+            // revoke/remove gate tokens, same law: Latin key text typed on
+            // any locale, mirrored byte-for-byte.
+            'confirm.word.revoke', 'confirm.word.remove',
         ],
         'de' => [
             'adminmenu.dashboard', 'adminmenu.plugins', 'adminmenu.dlna', 'adminmenu.webhooks',
@@ -236,6 +244,10 @@ final class LocaleCatalogsTest extends TestCase
             'admin.plugin_detail.crumb', 'admin.plugin_detail.title', 'admin.plugins.col_name', 'admin.plugins.col_version', 'admin.plugins.title', 'admin.transcoding.col_panel', 'admin.transcoding.label_ffmpeg', 'admin.watch_history.col_status', 'admin.webhooks.placeholder_events', 'admin.webhooks.title',
             // [S-screens-048] the typed confirm tokens mirror en (see es).
             'confirm.word.delete', 'confirm.word.clear',
+            // [S-screens-036] confirm.word.revoke / confirm.word.remove — the
+            // revoke/remove gate tokens, same law: Latin key text typed on
+            // any locale, mirrored byte-for-byte.
+            'confirm.word.revoke', 'confirm.word.remove',
         ],
         'it' => [
             'adminmenu.dashboard', 'adminmenu.backup', 'adminmenu.dlna',
@@ -286,6 +298,10 @@ final class LocaleCatalogsTest extends TestCase
             'admin.plugin_detail.crumb', 'admin.plugin_detail.title', 'admin.plugins.count_one', 'admin.transcoding.label_ffmpeg', 'admin.watch_history.col_media', 'admin.webhooks.placeholder_events',
             // [S-screens-048] the typed confirm tokens mirror en (see es).
             'confirm.word.delete', 'confirm.word.clear',
+            // [S-screens-036] confirm.word.revoke / confirm.word.remove — the
+            // revoke/remove gate tokens, same law: Latin key text typed on
+            // any locale, mirrored byte-for-byte.
+            'confirm.word.revoke', 'confirm.word.remove',
         ],
         'pt-br' => [
             'adminmenu.plugins', 'adminmenu.logs', 'adminmenu.backup', 'adminmenu.dlna', 'adminmenu.webhooks',
@@ -326,6 +342,10 @@ final class LocaleCatalogsTest extends TestCase
             'admin.duplicates.items_one', 'admin.logs.title', 'admin.plugin_detail.crumb', 'admin.plugin_detail.title', 'admin.plugins.count_many', 'admin.plugins.count_one', 'admin.plugins.title', 'admin.transcoding.label_ffmpeg', 'admin.watch_history.col_status', 'admin.webhooks.placeholder_events', 'admin.webhooks.title',
             // [S-screens-048] the typed confirm tokens mirror en (see es).
             'confirm.word.delete', 'confirm.word.clear',
+            // [S-screens-036] confirm.word.revoke / confirm.word.remove — the
+            // revoke/remove gate tokens, same law: Latin key text typed on
+            // any locale, mirrored byte-for-byte.
+            'confirm.word.revoke', 'confirm.word.remove',
             // 'login' — the established Brazilian Portuguese software loanword
             // (o login), spelled identically to English; the auth flow label
             // mirrors en byte-for-byte (same class as 'adminmenu.logs' and
@@ -357,6 +377,10 @@ final class LocaleCatalogsTest extends TestCase
             // ' (y/n)': the word is Latin key text the user types, mirrored
             // byte-for-byte into ja.
             'confirm.word.delete', 'confirm.word.clear',
+            // [S-screens-036] confirm.word.revoke / confirm.word.remove — the
+            // revoke/remove gate tokens, same law: Latin key text typed on
+            // any locale, mirrored byte-for-byte.
+            'confirm.word.revoke', 'confirm.word.remove',
         ],
     ];
 
@@ -593,6 +617,9 @@ final class LocaleCatalogsTest extends TestCase
         // [S-screens-048] the typed confirm tokens ('delete' / 'clear') are
         // Latin key text typed on any locale — same class as confirm.yn_suffix.
         'confirm.word.delete', 'confirm.word.clear',
+        // [S-screens-036] the revoke/remove gate tokens — Latin key text
+        // typed on any locale, mirrored byte-for-byte (same law).
+        'confirm.word.revoke', 'confirm.word.remove',
     ];
 
     public function testJapaneseCatalogContainsJapanese(): void

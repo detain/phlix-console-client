@@ -121,6 +121,11 @@ return [
     'detail.no_subtitles_notice' => 'Für diesen Titel wurden keine Untertitel-Kandidaten gefunden.',
     'detail.subtitle_downloaded' => 'Untertitel heruntergeladen — er ist im Player verfügbar',
     'detail.subtitle_download_failed' => 'Der Untertitel konnte nicht heruntergeladen werden.',
+    'detail.shuffled' => 'Gemischte {count} Titel',
+    'detail.download_complete' => 'Download abgeschlossen: {filename} ({size}) gespeichert unter {path}',
+    'detail.download_failed' => 'Download fehlgeschlagen: {reason}',
+    'detail.subtitle_search_failed' => 'Untertitelsuche fehlgeschlagen: {reason}',
+    'detail.cast_role' => ' als {role}',
 
     // ---- Playlist creation ------------------------------------------------
     // The `n` flow on the Playlists/Collections list screens [S-console-once-14b].
@@ -210,6 +215,8 @@ return [
     'library.items_one' => '{count} Eintrag',
     'library.items_many' => '{count} Einträge',
     'library.letter_needs_name_ascending' => 'Für A–Z-Sprünge muss die Bibliothek nach Name sortiert sein (A bis Z) — drücke / und wechsle mit Tab zum Sortierfeld; ändern mit ←→.',
+    'library.load_more_failed' => 'Weitere Einträge konnten nicht geladen werden.',
+    'library.shuffled' => 'Gemischte {count} Einträge',
     'grid_row.load_failed' => 'Dieser Eintrag konnte nicht geladen werden.',
     'grid_row.watch_failed' => 'Der Gesehen-Status konnte nicht aktualisiert werden.',
     'grid_row.marked_watched' => 'Als gesehen markiert.',
@@ -1254,6 +1261,11 @@ return [
     'pending.playlist_generic' => "Aktion für Playlist '{name}' bestätigen?",
     'pending.collection_delete' => "Sammlung '{name}' wirklich löschen? Das lässt sich nicht rückgängig machen.",
     'pending.collection_generic' => "Aktion für Sammlung '{name}' bestätigen?",
+    'pending.server_remove' => "Server '{name}' wirklich entfernen? Das lässt sich nicht rückgängig machen.",
+    'pending.device_session_revoke' => "Anmeldesitzung von '{name}' wirklich widerrufen?",
+    'pending.federation_share_revoke' => "Ausgehende Freigabe '{name}' wirklich widerrufen?",
+    'pending.invite_link_revoke' => "Einladungslink '{name}' wirklich widerrufen?",
+    'pending.cannot_undo' => 'Das lässt sich nicht rückgängig machen.',
     // ---- Favorites screen (S-screens-23d, finding screens-003) --------------------------------------------------------------
     // ---- FederationShares screen (S-screens-23d, finding screens-003) -------------------------------------------------------
     'federation_shares.error_hint' => 'r  erneut versuchen      q/Esc  zurück',
@@ -1261,6 +1273,9 @@ return [
     'federation_shares.empty_notice' => '  Von dir erstellte ausgehende Freigaben erscheinen hier, damit du sie widerrufen kannst.',
     'federation_shares.revoked' => 'Freigabe widerrufen',
     'federation_shares.done' => 'Fertig',
+    'federation_shares.loading' => 'Ausgehende Freigaben werden geladen…',
+    'federation_shares.empty' => 'Du hast noch keine Bibliothek mit einem anderen Hub geteilt.',
+    'federation_shares.shared_to' => 'an {peer}',
     // ---- InviteLinks screen (S-screens-23d, finding screens-003) ------------------------------------------------------------
     'invite_links.revoke_cancelled' => 'Widerruf abgebrochen.',
     'invite_links.created' => 'Einladungslink erstellt',
@@ -1269,6 +1284,9 @@ return [
     'invite_links.multi_server_hub' => 'Dieser Hub beherbergt {count} Server; die Konsole erstellt Einladungen nur für einen Hub mit einem Server — nutze stattdessen das Webportal.',
     'invite_links.no_server_id' => 'Dieser Hub hat keinem Server eine ID zugewiesen — die Einladung kann nicht erstellt werden.',
     'invite_links.empty_notice' => '  Drücke c, um eine zu erstellen — jeder mit ihrer URL kann die geteilte Bibliothek betreten.',
+    'invite_links.loading' => 'Einladungslinks werden geladen…',
+    'invite_links.empty' => 'Noch keine Einladungslinks.',
+    'invite_links.uses_count' => '{uses}/{max_uses} genutzt',
     // ---- DeviceSessions screen (S-console-once-18, finding console-once-025) ---------------------------------------------------------
     'device_sessions.empty_notice' => '  Durch das Widerrufen meldet sich das Gerät von deinem Konto ab.',
     'device_sessions.revoked' => 'Gerätesitzung widerrufen',
@@ -1276,6 +1294,8 @@ return [
     'device_sessions.current_mark' => 'dieses Gerät',
     'device_sessions.last_used' => 'zuletzt verwendet {at}',
     'device_sessions.signed_in' => 'angemeldet {at}',
+    'device_sessions.loading' => 'Angemeldete Geräte werden geladen…',
+    'device_sessions.empty' => 'Keine aktiven Anmeldesitzungen.',
     // ---- Library screen (S-screens-23d, finding screens-003) ----------------------------------------------------------------
     'library.filtered_suffix' => '   (gefiltert)',
     // ---- LiveTV helpers (S-screens-23d, finding screens-003) ----------------------------------------------------------------
@@ -1358,6 +1378,8 @@ return [
     'shared_with_me.accepted' => 'Freigabe angenommen',
     'shared_with_me.rejected' => 'Freigabe abgelehnt',
     'shared_with_me.done' => 'Fertig',
+    'shared_with_me.loading' => 'Geteilte Bibliotheken werden geladen…',
+    'shared_with_me.shared_from' => 'von {owner}',
     // ---- Stats screen (S-screens-23d, finding screens-003) ------------------------------------------------------------------
     'stats.hint' => 'Esc  zurück      r  aktualisieren',
     'stats.title' => 'Serverstatistiken',
@@ -1426,6 +1448,8 @@ return [
     // mirrored byte-for-byte like confirm.yn_suffix [review console-screens-050].
     'confirm.word.delete' => 'delete',
     'confirm.word.clear' => 'clear',
+    'confirm.word.revoke' => 'revoke',
+    'confirm.word.remove' => 'remove',
 
     // ---- Doctor report closing sentences [S-shell-015 / console-shell-015] --
     'doctor.survey_only' => 'Nur eine Fähigkeitserfassung — `phlix run`/`phlix poster` rendern im universellen Halbblock-Zellenmodus, sofern du nicht --mode übergibst.',

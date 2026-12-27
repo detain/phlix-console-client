@@ -273,7 +273,7 @@ final class SharedWithMeScreen implements Model, Breadcrumbed, Themed, Loadable,
     private function body(): string
     {
         if ($this->loading) {
-            return "\n\n  Loading shared libraries…\n\n" . Skeleton::bars($this->cols - 4, Chrome::skeletonHeight($this->rows), $this->shimmerPhase(), $this->theme());
+            return "\n\n  " . Lang::t('shared_with_me.loading') . "\n\n" . Skeleton::bars($this->cols - 4, Chrome::skeletonHeight($this->rows), $this->shimmerPhase(), $this->theme());
         }
 
         if ($this->error !== null) {
@@ -303,7 +303,7 @@ final class SharedWithMeScreen implements Model, Breadcrumbed, Themed, Loadable,
 
         $detail = [];
         if ($owner !== '') {
-            $detail[] = "from {$owner}";
+            $detail[] = Lang::t('shared_with_me.shared_from', ['owner' => $owner]);
         }
         if ($permission !== '') {
             $detail[] = $permission;

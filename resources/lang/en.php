@@ -119,6 +119,11 @@ return [
     'detail.no_subtitles_notice' => 'No subtitle candidates were found for this title.',
     'detail.subtitle_downloaded' => 'Subtitle downloaded — it will be available in the player',
     'detail.subtitle_download_failed' => 'Could not download the subtitle.',
+    'detail.shuffled' => 'Shuffled {count} tracks',
+    'detail.download_complete' => 'Download complete: {filename} ({size}) saved to {path}',
+    'detail.download_failed' => 'Download failed: {reason}',
+    'detail.subtitle_search_failed' => 'Subtitle search failed: {reason}',
+    'detail.cast_role' => ' as {role}',
 
     // ---- Playlist creation ------------------------------------------------
     // The `n` flow on the Playlists/Collections list screens [S-console-once-14b].
@@ -218,6 +223,8 @@ return [
     'library.items_one' => '{count} item',
     'library.items_many' => '{count} items',
     'library.letter_needs_name_ascending' => 'A–Z jumps need the library sorted by name, A to Z — press / then Tab to the sort field and set it with ←→.',
+    'library.load_more_failed' => 'Could not load more items.',
+    'library.shuffled' => 'Shuffled {count} items',
 
     // ---- Grid row play/watched pair [review console-once-025] ----------
     // Shared by the library grid and the detail screen's child grid: the two
@@ -1296,6 +1303,11 @@ return [
     'pending.playlist_generic' => "Confirm action on playlist '{name}'?",
     'pending.collection_delete' => "DELETE collection '{name}'? This action cannot be undone.",
     'pending.collection_generic' => "Confirm action on collection '{name}'?",
+    'pending.server_remove' => "REMOVE server '{name}'? This action cannot be undone.",
+    'pending.device_session_revoke' => "REVOKE sign-in device '{name}'?",
+    'pending.federation_share_revoke' => "REVOKE outgoing share '{name}'?",
+    'pending.invite_link_revoke' => "REVOKE invite link '{name}'?",
+    'pending.cannot_undo' => 'This action cannot be undone.',
     // ---- Favorites screen (S-screens-23d, finding screens-003) --------------------------------------------------------------
     // ---- FederationShares screen (S-screens-23d, finding screens-003) -------------------------------------------------------
     'federation_shares.error_hint' => 'r  retry      q/Esc  back',
@@ -1303,6 +1315,9 @@ return [
     'federation_shares.empty_notice' => '  Outgoing shares you create appear here so you can revoke them.',
     'federation_shares.revoked' => 'Share revoked',
     'federation_shares.done' => 'Done',
+    'federation_shares.loading' => 'Loading outgoing shares…',
+    'federation_shares.empty' => 'You have not shared any library with another hub.',
+    'federation_shares.shared_to' => 'to {peer}',
     // ---- InviteLinks screen (S-screens-23d, finding screens-003) ------------------------------------------------------------
     'invite_links.revoke_cancelled' => 'Revoke cancelled.',
     'invite_links.created' => 'Invite link created',
@@ -1311,6 +1326,9 @@ return [
     'invite_links.multi_server_hub' => 'This hub hosts {count} servers — the console creates invites only for a single-server hub. Create one from the web portal instead.',
     'invite_links.no_server_id' => 'This hub has not assigned a server id — cannot create an invite.',
     'invite_links.empty_notice' => '  Press c to create one — anyone with its URL can join the shared library.',
+    'invite_links.loading' => 'Loading invite links…',
+    'invite_links.empty' => 'No invite links yet.',
+    'invite_links.uses_count' => '{uses}/{max_uses} used',
     // ---- DeviceSessions screen (S-console-once-18, finding console-once-025) ---------------------------------------------------------
     'device_sessions.empty_notice' => '  Revoking a session signs that device out of your account.',
     'device_sessions.revoked' => 'Device session revoked',
@@ -1318,6 +1336,8 @@ return [
     'device_sessions.current_mark' => 'this device',
     'device_sessions.last_used' => 'last used {at}',
     'device_sessions.signed_in' => 'signed in {at}',
+    'device_sessions.loading' => 'Loading sign-in devices…',
+    'device_sessions.empty' => 'No active sign-in devices.',
     // ---- Library screen (S-screens-23d, finding screens-003) ----------------------------------------------------------------
     'library.filtered_suffix' => '   (filtered)',
     // ---- LiveTV helpers (S-screens-23d, finding screens-003) ----------------------------------------------------------------
@@ -1405,6 +1425,8 @@ return [
     'shared_with_me.accepted' => 'Share accepted',
     'shared_with_me.rejected' => 'Share rejected',
     'shared_with_me.done' => 'Done',
+    'shared_with_me.loading' => 'Loading shared libraries…',
+    'shared_with_me.shared_from' => 'from {owner}',
     // ---- Stats screen (S-screens-23d, finding screens-003) ------------------------------------------------------------------
     'stats.hint' => 'Esc  back      r  refresh',
     'stats.title' => 'Server Statistics',
@@ -1479,6 +1501,8 @@ return [
     // the same law as confirm.yn_suffix.
     'confirm.word.delete' => 'delete',
     'confirm.word.clear' => 'clear',
+    'confirm.word.revoke' => 'revoke',
+    'confirm.word.remove' => 'remove',
 
     // ---- Doctor report closing sentences [S-shell-015 / console-shell-015] --
     // The two prose lines under the capability table are read by default, so
