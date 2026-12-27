@@ -24,9 +24,9 @@ use Phlix\Console\Msg\DownloadCompleteMsg;
 use Phlix\Console\Msg\DownloadFailedMsg;
 use Phlix\Console\Msg\DownloadTickMsg;
 use Phlix\Console\Msg\FavoriteToggleFailedMsg;
-use Phlix\Console\Msg\FavoriteToggledMsg;
+use Phlix\Console\Msg\FavoriteToggleDoneMsg;
 use Phlix\Console\Msg\LikeToggleFailedMsg;
-use Phlix\Console\Msg\LikeToggledMsg;
+use Phlix\Console\Msg\LikeToggleDoneMsg;
 use Phlix\Console\Msg\RatingSetFailedMsg;
 use Phlix\Console\Msg\WatchedToggleFailedMsg;
 use Phlix\Console\Msg\MissingEpisodesFailedMsg;
@@ -42,7 +42,7 @@ use Phlix\Console\Msg\ShufflePlayDoneMsg;
 use Phlix\Console\Msg\ShufflePlayMode;
 use Phlix\Console\Msg\SimilarFailedMsg;
 use Phlix\Console\Msg\SimilarLoadedMsg;
-use Phlix\Console\Msg\WatchedToggledMsg;
+use Phlix\Console\Msg\WatchedToggleDoneMsg;
 use Phlix\Console\Screen\DetailScreen;
 use Phlix\Console\Screen\Shimmering;
 use Phlix\Console\Store\FavoritesStore;
@@ -2126,7 +2126,7 @@ final class DetailScreenTest extends TestCase
         self::assertTrue(self::privatePropOf($toggled, 'isWatched'), 'the optimistic flip applied');
 
         $msg = $this->runBatch($cmd)[0];
-        self::assertInstanceOf(WatchedToggledMsg::class, $msg);
+        self::assertInstanceOf(WatchedToggleDoneMsg::class, $msg);
         self::assertSame(4, $transport->requestCount(), 'the markWatched POST is the only new request');
 
         [$confirmed] = $toggled->update($msg);
@@ -2221,7 +2221,7 @@ final class DetailScreenTest extends TestCase
         self::assertSame($requestsAfterFirst, $transport->requestCount(), 'no second request fired');
 
         $msg = $this->runBatch($cmd)[0];
-        self::assertInstanceOf(FavoriteToggledMsg::class, $msg);
+        self::assertInstanceOf(FavoriteToggleDoneMsg::class, $msg);
         [$confirmed] = $toggled->update($msg);
         self::assertTrue(self::privatePropOf($confirmed, 'isFavorited'), 'the single in-flight flip still confirms');
         self::assertNull(self::privatePropOf($confirmed, 'favoriteRevert'), 'the confirmation releases the pending slot');
@@ -2248,7 +2248,7 @@ final class DetailScreenTest extends TestCase
         self::assertTrue(self::privatePropOf($afterFail, 'isWatched'), 'the watched flip survived the favorite revert');
         self::assertNotNull(self::privatePropOf($afterFail, 'watchedRevert'), 'the watched slot stays armed');
 
-        [$afterConfirm] = $afterFail->update(new WatchedToggledMsg('m1', true));
+        [$afterConfirm] = $afterFail->update(new WatchedToggleDoneMsg('m1', true));
         self::assertNull(self::privatePropOf($afterConfirm, 'watchedRevert'), 'the watched echo releases only its own slot');
         self::assertTrue(self::privatePropOf($afterConfirm, 'isWatched'));
 
@@ -2268,7 +2268,7 @@ final class DetailScreenTest extends TestCase
         [$toggled] = $screen->update(new KeyMsg(KeyType::Char, 'f'));
         self::assertTrue(self::privatePropOf($toggled, 'isFavorited'), 'the optimistic flip applied');
 
-        [$confirmed] = $toggled->update(new FavoriteToggledMsg('m1', false));
+        [$confirmed] = $toggled->update(new FavoriteToggleDoneMsg('m1', false));
         self::assertFalse(self::privatePropOf($confirmed, 'isFavorited'), 'the server truth overrules the optimistic flip');
         self::assertNull(self::privatePropOf($confirmed, 'favoriteRevert'), 'the pending slot releases');
     }
@@ -2290,7 +2290,7 @@ final class DetailScreenTest extends TestCase
         [$liked] = $screen->update(new KeyMsg(KeyType::Char, 'l'));
         self::assertStringContainsString('👍…', $liked->view(), 'a pending like trails the marker');
 
-        [$likeConfirmed] = $liked->update(new LikeToggledMsg('m1', 2));
+        [$likeConfirmed] = $liked->update(new LikeToggleDoneMsg('m1', 2));
         self::assertStringNotContainsString('👍…', $likeConfirmed->view(), 'the echo strips the marker');
         self::assertStringContainsString('👍', $likeConfirmed->view(), 'while the confirmed glyph stays');
 
@@ -2641,7 +2641,7 @@ final class DetailScreenTest extends TestCase
         self::assertSame($requestsAfterFirst, $transport->requestCount(), 'no second request fired');
 
         $msg = $this->runBatch($cmd)[0];
-        self::assertInstanceOf(LikeToggledMsg::class, $msg, 'the single in-flight press still confirms');
+        self::assertInstanceOf(LikeToggleDoneMsg::class, $msg, 'the single in-flight press still confirms');
     }
 
     /**

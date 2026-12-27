@@ -36,9 +36,9 @@ use Phlix\Console\Msg\DownloadCompleteMsg;
 use Phlix\Console\Msg\DownloadFailedMsg;
 use Phlix\Console\Msg\DownloadTickMsg;
 use Phlix\Console\Msg\FavoriteToggleFailedMsg;
-use Phlix\Console\Msg\FavoriteToggledMsg;
+use Phlix\Console\Msg\FavoriteToggleDoneMsg;
 use Phlix\Console\Msg\LikeToggleFailedMsg;
-use Phlix\Console\Msg\LikeToggledMsg;
+use Phlix\Console\Msg\LikeToggleDoneMsg;
 use Phlix\Console\Msg\MissingEpisodesFailedMsg;
 use Phlix\Console\Msg\MissingEpisodesLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
@@ -59,7 +59,7 @@ use Phlix\Console\Msg\SubtitleDownloadedMsg;
 use Phlix\Console\Msg\SubtitleSearchFailedMsg;
 use Phlix\Console\Msg\SubtitleSearchLoadedMsg;
 use Phlix\Console\Msg\WatchedToggleFailedMsg;
-use Phlix\Console\Msg\WatchedToggledMsg;
+use Phlix\Console\Msg\WatchedToggleDoneMsg;
 use Phlix\Console\Store\FavoritesStore;
 use Phlix\Console\Store\MediaRange;
 use Phlix\Console\Store\MediaStore;
@@ -383,7 +383,7 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
      */
     private function handleToggleMsg(Msg $msg): ?array
     {
-        if ($msg instanceof FavoriteToggledMsg) {
+        if ($msg instanceof FavoriteToggleDoneMsg) {
             // Ignore a toggle result for a different stacked DetailScreen [review console__screens-001].
             if ($msg->mediaId !== $this->id) {
                 return [$this, null];
@@ -421,7 +421,7 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
 
             return [$next, Cmd::send(ShowToastMsg::error($msg->reason))];
         }
-        if ($msg instanceof WatchedToggledMsg) {
+        if ($msg instanceof WatchedToggleDoneMsg) {
             // Ignore a toggle result for a different stacked DetailScreen [review console__screens-001].
             if ($msg->mediaId !== $this->id) {
                 return [$this, null];
@@ -461,7 +461,7 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
 
             return [$next, Cmd::send(ShowToastMsg::error($msg->reason))];
         }
-        if ($msg instanceof LikeToggledMsg) {
+        if ($msg instanceof LikeToggleDoneMsg) {
             // Ignore a toggle result for a different stacked DetailScreen [review console__screens-001].
             if ($msg->mediaId !== $this->id) {
                 return [$this, null];
@@ -1527,7 +1527,7 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         return [
             $next,
             Cmd::promise(fn () => $apiPromise->then(
-                static fn (bool $_): Msg => new FavoriteToggledMsg($id, !$wasFavorited),
+                static fn (bool $_): Msg => new FavoriteToggleDoneMsg($id, !$wasFavorited),
                 static fn (\Throwable $e): Msg => self::expiredOr(
                     $e,
                     new FavoriteToggleFailedMsg($id, ExceptionSentences::sentence($e, 'detail-screen'))
@@ -1568,7 +1568,7 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         return [
             $next,
             Cmd::promise(fn () => $apiPromise->then(
-                static fn (bool $_): Msg => new WatchedToggledMsg($id, !$wasWatched),
+                static fn (bool $_): Msg => new WatchedToggleDoneMsg($id, !$wasWatched),
                 static fn (\Throwable $e): Msg => self::expiredOr(
                     $e,
                     new WatchedToggleFailedMsg($id, ExceptionSentences::sentence($e, 'detail-screen'))
@@ -1616,7 +1616,7 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         return [
             $next,
             Cmd::promise(fn () => $apiPromise->then(
-                static fn (bool $_): Msg => new LikeToggledMsg($id, $newLevel),
+                static fn (bool $_): Msg => new LikeToggleDoneMsg($id, $newLevel),
                 static fn (\Throwable $e): Msg => self::expiredOr(
                     $e,
                     new LikeToggleFailedMsg($id, ExceptionSentences::sentence($e, 'detail-screen'))

@@ -12,13 +12,13 @@ namespace Phlix\Console\Msg;
 use SugarCraft\Core\Msg;
 
 /**
- * The like toggle API call succeeded; confirms the optimistic update.
+ * The favorite toggle API call succeeded; confirms the optimistic update.
  */
-final readonly class LikeToggledMsg implements Msg
+final readonly class FavoriteToggleDoneMsg implements Msg
 {
     public function __construct(
         public string $mediaId,
-        public int $likeLevel,
+        public bool $isFavorite,
     ) {
     }
 }

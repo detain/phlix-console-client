@@ -32,7 +32,7 @@ use Phlix\Console\Media\PosterLoader;
 use Phlix\Console\Msg\AudioSkipMsg;
 use Phlix\Console\Msg\BootResolvedMsg;
 use Phlix\Console\Msg\DetailLoadedMsg;
-use Phlix\Console\Msg\FavoriteToggledMsg;
+use Phlix\Console\Msg\FavoriteToggleDoneMsg;
 use Phlix\Console\Msg\GoHomeMsg;
 use Phlix\Console\Msg\LibraryKind;
 use Phlix\Console\Msg\LoginFailedMsg;
@@ -951,8 +951,8 @@ final class AppTest extends TestCase
         // [S-api-09 r1] Favorites is App-held now, so a favorite write from the
         // detail screen must bust the shared cache: re-opening Favorites right
         // after the toggle refetches instead of serving the pre-toggle list
-        // until the 60s TTL lapses. The FavoriteToggledMsg arm mirrors the
-        // WatchedToggledMsg arm's invalidation (the failed arm keeps the cache:
+        // until the 60s TTL lapses. The FavoriteToggleDoneMsg arm mirrors the
+        // WatchedToggleDoneMsg arm's invalidation (the failed arm keeps the cache:
         // the server state did not change).
         $transport = (new FakeTransport())
             ->json(200, [
@@ -999,11 +999,11 @@ final class AppTest extends TestCase
         [$toggled, $cmd] = $detail->update(new KeyMsg(KeyType::Char, 'f'));
         $result = null;
         foreach ($this->runCmdMsgs($cmd) as $msg) {
-            if ($msg instanceof FavoriteToggledMsg) {
+            if ($msg instanceof FavoriteToggleDoneMsg) {
                 $result = $msg;
             }
         }
-        self::assertInstanceOf(FavoriteToggledMsg::class, $result, 'precondition: the toggle POST resolved');
+        self::assertInstanceOf(FavoriteToggleDoneMsg::class, $result, 'precondition: the toggle POST resolved');
         [$settled] = $toggled->update($result);
 
         // Re-open Favorites inside the TTL: the toggle busted the cache, so the

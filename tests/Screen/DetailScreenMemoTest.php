@@ -17,11 +17,11 @@ use Phlix\Console\I18n\Lang;
 use Phlix\Console\Media\PosterLoader;
 use Phlix\Console\Msg\DetailLoadedMsg;
 use Phlix\Console\Msg\DownloadTickMsg;
-use Phlix\Console\Msg\FavoriteToggledMsg;
-use Phlix\Console\Msg\LikeToggledMsg;
+use Phlix\Console\Msg\FavoriteToggleDoneMsg;
+use Phlix\Console\Msg\LikeToggleDoneMsg;
 use Phlix\Console\Msg\RatingsLoadedMsg;
 use Phlix\Console\Msg\SimilarLoadedMsg;
-use Phlix\Console\Msg\WatchedToggledMsg;
+use Phlix\Console\Msg\WatchedToggleDoneMsg;
 use Phlix\Console\Screen\DetailScreen;
 use Phlix\Console\Store\FavoritesStore;
 use Phlix\Console\Store\MediaStore;
@@ -142,7 +142,7 @@ final class DetailScreenMemoTest extends TestCase
         self::assertStringContainsString('✓', $pendingView, 'the watched marker renders');
 
         // The server echo changes it again (settled ✓, no pending trail).
-        [$settled] = $pending->update(new WatchedToggledMsg('m1', true));
+        [$settled] = $pending->update(new WatchedToggleDoneMsg('m1', true));
         $settledView = $settled->view();
         self::assertSame(
             $pending->rowBuildCount() + 1,
@@ -169,7 +169,7 @@ final class DetailScreenMemoTest extends TestCase
         self::assertSame($before + 1, $pending->rowBuildCount(), 'the optimistic like recomposes once');
         self::assertStringContainsString('👍', $pending->view());
 
-        [$settled] = $pending->update(new LikeToggledMsg('m1', 2));
+        [$settled] = $pending->update(new LikeToggleDoneMsg('m1', 2));
         $settled->view();
         self::assertSame($pending->rowBuildCount() + 1, $settled->rowBuildCount(), 'the like echo recomposes once');
     }
@@ -203,7 +203,7 @@ final class DetailScreenMemoTest extends TestCase
         self::assertSame($before + 1, $pending->rowBuildCount(), 'the optimistic favorite recomposes once');
         self::assertStringContainsString('♥', $pending->view());
 
-        [$settled] = $pending->update(new FavoriteToggledMsg('m1', true));
+        [$settled] = $pending->update(new FavoriteToggleDoneMsg('m1', true));
         $settled->view();
         self::assertSame($pending->rowBuildCount() + 1, $settled->rowBuildCount(), 'the favorite echo recomposes once');
     }

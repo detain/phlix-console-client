@@ -18,7 +18,7 @@ use SugarCraft\Core\Msg;
  * references, no update policy. The filter-and-clamp policy is applied
  * screen-side by RecommendationsScreen::withDismissed().
  */
-final readonly class RecommendationDismissedMsg implements Msg
+final readonly class RecommendationDismissDoneMsg implements Msg
 {
     public function __construct(
         public string $mediaId,

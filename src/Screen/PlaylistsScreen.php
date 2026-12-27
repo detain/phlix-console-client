@@ -17,7 +17,7 @@ use Phlix\Console\Msg\DetailEntityKind;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\OpenDetailMsg;
 use Phlix\Console\Msg\PlaylistCreateFailedMsg;
-use Phlix\Console\Msg\PlaylistCreatedMsg;
+use Phlix\Console\Msg\PlaylistCreateDoneMsg;
 use Phlix\Console\Msg\PlaylistsFailedMsg;
 use Phlix\Console\Msg\PlaylistsLoadedMsg;
 use Phlix\Console\Msg\ShowToastMsg;
@@ -143,7 +143,7 @@ final class PlaylistsScreen implements Model, Teardownable, Breadcrumbed, Themed
             return [$this, null];
         }
 
-        if ($msg instanceof PlaylistCreatedMsg) {
+        if ($msg instanceof PlaylistCreateDoneMsg) {
             $next = clone $this;
             $next->loading = true;
             $next->error = null;
@@ -456,7 +456,7 @@ final class PlaylistsScreen implements Model, Teardownable, Breadcrumbed, Themed
             $next,
             Cmd::promise(function () use ($name, $libraryId): \React\Promise\PromiseInterface {
                 return $this->api->createPlaylist($name, $libraryId)->then(
-                    fn (): PlaylistCreatedMsg => new PlaylistCreatedMsg($name),
+                    fn (): PlaylistCreateDoneMsg => new PlaylistCreateDoneMsg($name),
                     static fn (\Throwable $e): Msg => self::expiredOr($e, new PlaylistCreateFailedMsg(
                         Lang::t('playlist.create_failed'),
                         PlaylistCreateFailedMsg::STAGE_CREATE,

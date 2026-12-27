@@ -403,7 +403,14 @@ final class ScreenConcernSingleSourceTest extends TestCase
         'error:3beed84b7ad0' => 16,
         // [S-screens-023]: d7a7572c7106 → 92d4b812f77d — same rotation as the
         // armCreate pair above, measured walker red, re-pinned.
-        'executeCreate:92d4b812f77d' => 2,
+        // [phlix-console-client__msg::S-msg-005]: 92d4b812f77d →
+        // cf9eb97c8127 — the PlaylistCreatedMsg → PlaylistCreateDoneMsg
+        // rename edited both members of the Playlists/Collections pair
+        // identically (the ctor call lives in executeCreate), so the family
+        // turned over as one at its x2 pin, same two members, byte-identity
+        // preserved. Measured walker red, re-pinned; the named follow-up debt
+        // (the quartet begging a concern trait) is untouched.
+        'executeCreate:cf9eb97c8127' => 2,
         'fetchAhead:fee10b3c9dfb' => 4,
         'formError:dec963054647' => 2,
         'grid:fb0b34ba4cae' => 5,

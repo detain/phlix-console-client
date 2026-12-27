@@ -16,7 +16,7 @@ use Phlix\Console\Api\Dto\MediaItem;
 use Phlix\Console\Msg\CollectionsLoadedMsg;
 use Phlix\Console\Msg\CreateLibrariesLoadedMsg;
 use Phlix\Console\Msg\PlaylistCreateFailedMsg;
-use Phlix\Console\Msg\PlaylistCreatedMsg;
+use Phlix\Console\Msg\PlaylistCreateDoneMsg;
 use Phlix\Console\Msg\PlaylistsLoadedMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShowToastMsg;
@@ -110,7 +110,7 @@ final class PlaylistsScreenCreateTest extends TestCase
         self::assertStringContainsString('Road Trip', Ansi::strip($submitting->view()), 'the submit phase shows what is being created');
 
         $created = $this->runBatch($cmd)[0] ?? null;
-        self::assertInstanceOf(PlaylistCreatedMsg::class, $created);
+        self::assertInstanceOf(PlaylistCreateDoneMsg::class, $created);
         self::assertSame('POST', $this->transport->requestAt(1)['method']);
         self::assertStringContainsString('/api/v1/playlists', $this->transport->requestAt(1)['url']);
         $body = json_decode((string) $this->transport->requestAt(1)['body'], true);
@@ -319,7 +319,7 @@ final class PlaylistsScreenCreateTest extends TestCase
 
         [$submitting, $cmd] = $naming->update(new KeyMsg(KeyType::Enter));
         $created = $this->runBatch($cmd)[0] ?? null;
-        self::assertInstanceOf(PlaylistCreatedMsg::class, $created);
+        self::assertInstanceOf(PlaylistCreateDoneMsg::class, $created);
         $body = json_decode((string) $this->transport->requestAt(1)['body'], true);
         self::assertSame('Mix', $body['name']);
         self::assertSame('L1', $body['library_id']);

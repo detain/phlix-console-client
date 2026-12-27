@@ -39,7 +39,13 @@ use ReflectionMethod;
  * (c) grammar: fetches pair `<Domain>LoadedMsg` with `<Domain>FailedMsg` and
  *     actions end `<Verb>DoneMsg` — the nine S-msg-13b exceptions are
  *     allowlisted HERE (notably RegisterSucceededMsg, deliberately kept
- *     Succeeded by 13b and retired-pinned by the suffix census below);
+ *     Succeeded by 13b and retired-pinned by the suffix census below).
+ *     The Done law was folklore until [review console-msg-005]: five success
+ *     carriers hid under past participles the pairing arm could not see,
+ *     pinning their Failed siblings into UNPAIRED_FAILED_STEMS forever; the
+ *     five were renamed onto the Done suffix, their stems deleted from the
+ *     allowlist, and the Done-concept census arm below makes the law
+ *     CI-visible so a participle can never again impersonate a Done carrier;
  * (d) isolation: src/Msg files never import a Screen or Ui class (the
  *     S-msg-07 envelope-purity invariant — a Msg must not know where it is
  *     rendered), with the one measured Bytes-formatting exception named;
@@ -172,18 +178,13 @@ final class MsgCatalogCrossReferenceTest extends TestCase
         'Books',
         'Cast',
         'Download',
-        'FavoriteToggle',
         'FederationShares',
         'Library',
-        'LikeToggle',
         'MusicArtists',
         'Music',
         'Photos',
-        'PlaylistCreate',
         'RatingSet',
-        'RecommendationDismiss',
         'SyncPlay',
-        'WatchedToggle',
     ];
 
     /**
@@ -287,7 +288,7 @@ final class MsgCatalogCrossReferenceTest extends TestCase
         'ParentalSchedulesLoadedMsg' => '[review console-msg-010]',
         'PlaybackPrefsLoadedMsg' => '[review console-msg-010]',
         'PlaylistCreateFailedMsg' => '[review console-msg-010]',
-        'PlaylistCreatedMsg' => '[review console-msg-010]',
+        'PlaylistCreateDoneMsg' => '[review console-msg-010]',
         'PlaylistDetailFailedMsg' => '[review console-msg-010]',
         'PlaylistItemAddedMsg' => '[review console-msg-010]',
         'PlaylistsFailedMsg' => '[review console-msg-010]',
@@ -598,6 +599,63 @@ final class MsgCatalogCrossReferenceTest extends TestCase
         }
         self::assertSame([], $staleLoaded, 'paired stems still in UNPAIRED_LOADED_STEMS');
         self::assertSame([], $staleFailed, 'paired stems still in UNPAIRED_FAILED_STEMS');
+    }
+
+    public function testDoneConceptCarriersNeverLandUnderForeignParticiples(): void
+    {
+        // Suffix census [review console-msg-005]: the pairing arm sees a
+        // Done-concept success carrier only as `<Stem>LoadedMsg` or
+        // `<Stem>DoneMsg`, so a same-concept participle sibling
+        // (`PlaylistCreatedMsg` next to `PlaylistCreateFailedMsg`) used to
+        // hide from it entirely — the five carriers S-msg-005 renamed were
+        // permanently pinned in UNPAIRED_FAILED_STEMS exactly that way.
+        // This arm convicts the shape: for any non-admin `<Stem>FailedMsg`
+        // whose stem ends in a mapped verb, a carrier named
+        // `<Stem-minus-verb><Participle>Msg` is a Done-concept success
+        // carrier under a foreign suffix and must be named `<Stem>DoneMsg`.
+        // Lifecycle announcements (`*StartedMsg`, `SyncPlayJoinedMsg` — no
+        // Start/Join Failed sibling) are not action confirmations and stay
+        // outside the verb map; a verb whose -ed form is itself (`Set`) is
+        // indistinguishable from a bare stem — `RatingSetMsg` speaks no
+        // suffix at all, and the census convicts suffixes, so `Set` is out of
+        // the map. Admin* carriers mirror hub-side action names and keep the
+        // same exclusion as the reason/message arms. Mutation tooth (proved
+        // at landing): restoring the pre-rename src/Msg/PlaylistCreatedMsg.php
+        // beside PlaylistCreateFailedMsg reddens this arm naming the pair —
+        // the pairing arm can be kept silent with an allowlist entry, but a
+        // participle impersonating a Done carrier cannot survive here.
+        $carriers = array_flip(self::catalog()['carriers']);
+        $participles = [
+            'Create' => 'Created',
+            'Toggle' => 'Toggled',
+            'Dismiss' => 'Dismissed',
+            'Update' => 'Updated',
+            'Save' => 'Saved',
+            'Add' => 'Added',
+            'Remove' => 'Removed',
+            'Delete' => 'Deleted',
+            'Clear' => 'Cleared',
+            'Join' => 'Joined',
+            'Leave' => 'Left',
+            'Fire' => 'Fired',
+        ];
+        $offenders = [];
+        foreach (self::catalog()['carriers'] as $name) {
+            if (!str_ends_with($name, 'FailedMsg') || str_starts_with($name, 'Admin')) {
+                continue;
+            }
+            $stem = substr($name, 0, -strlen('FailedMsg'));
+            foreach ($participles as $verb => $participle) {
+                if (!str_ends_with($stem, $verb)) {
+                    continue;
+                }
+                $foreign = substr($stem, 0, -strlen($verb)) . $participle . 'Msg';
+                if (isset($carriers[$foreign])) {
+                    $offenders[] = $name . ' pairs with ' . $foreign . ' — rename it ' . $stem . 'DoneMsg';
+                }
+            }
+        }
+        self::assertSame([], $offenders, 'Done-concept carriers speaking a foreign past participle');
     }
 
     public function testGrammarExceptionsStillExist(): void

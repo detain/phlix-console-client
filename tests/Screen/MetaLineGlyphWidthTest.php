@@ -13,9 +13,9 @@ use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\MediaItem;
 use Phlix\Console\Media\PosterLoader;
 use Phlix\Console\Msg\DetailLoadedMsg;
-use Phlix\Console\Msg\FavoriteToggledMsg;
-use Phlix\Console\Msg\LikeToggledMsg;
-use Phlix\Console\Msg\WatchedToggledMsg;
+use Phlix\Console\Msg\FavoriteToggleDoneMsg;
+use Phlix\Console\Msg\LikeToggleDoneMsg;
+use Phlix\Console\Msg\WatchedToggleDoneMsg;
 use Phlix\Console\Screen\DetailScreen;
 use Phlix\Console\Store\FavoritesStore;
 use Phlix\Console\Store\MediaStore;
@@ -67,9 +67,9 @@ final class MetaLineGlyphWidthTest extends TestCase
             rows: 24,
         ))->update(new DetailLoadedMsg($item));
 
-        [$screen] = $screen->update(new FavoriteToggledMsg('m1', true));
-        [$screen] = $screen->update(new WatchedToggledMsg('m1', true));
-        [$screen] = $screen->update(new LikeToggledMsg('m1', 2));
+        [$screen] = $screen->update(new FavoriteToggleDoneMsg('m1', true));
+        [$screen] = $screen->update(new WatchedToggleDoneMsg('m1', true));
+        [$screen] = $screen->update(new LikeToggleDoneMsg('m1', 2));
 
         return $screen;
     }

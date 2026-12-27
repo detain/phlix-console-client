@@ -7,7 +7,7 @@ namespace Phlix\Console\Tests\Unit\Screen;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\OpenDetailMsg;
-use Phlix\Console\Msg\RecommendationDismissedMsg;
+use Phlix\Console\Msg\RecommendationDismissDoneMsg;
 use Phlix\Console\Msg\RecommendationsLoadedMsg;
 use Phlix\Console\Screen\RecommendationsScreen;
 use Phlix\Console\Tests\Api\FakeTransport;
@@ -285,7 +285,7 @@ final class RecommendationsScreenTest extends TestCase
         $cmd(); // trigger API
 
         // After dismissal, items should contain only rec-1, and selection should be clamped to 0.
-        $updated = $afterDown->update(new RecommendationDismissedMsg('rec-2'));
+        $updated = $afterDown->update(new RecommendationDismissDoneMsg('rec-2'));
         self::assertCount(1, $updated[0]->items());
         self::assertSame(0, $updated[0]->selectedIndex());
     }
@@ -303,7 +303,7 @@ final class RecommendationsScreenTest extends TestCase
         ]));
 
         // Apply the dismiss message directly to verify view update.
-        [$afterDismiss] = $loaded->update(new RecommendationDismissedMsg('rec-1'));
+        [$afterDismiss] = $loaded->update(new RecommendationDismissDoneMsg('rec-1'));
 
         $view = $afterDismiss->view();
         self::assertStringNotContainsString('Movie One', $view);

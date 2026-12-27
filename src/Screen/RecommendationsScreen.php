@@ -14,7 +14,7 @@ use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\OpenDetailMsg;
 use Phlix\Console\Msg\RecommendationDismissFailedMsg;
-use Phlix\Console\Msg\RecommendationDismissedMsg;
+use Phlix\Console\Msg\RecommendationDismissDoneMsg;
 use Phlix\Console\Msg\RecommendationsFailedMsg;
 use Phlix\Console\Msg\RecommendationsLoadedMsg;
 use Phlix\Console\Ui\Chrome;
@@ -88,7 +88,7 @@ final class RecommendationsScreen implements Model, Teardownable, CapturesSlash,
         if ($msg instanceof RecommendationsFailedMsg) {
             return [$this->withError($msg->reason), null];
         }
-        if ($msg instanceof RecommendationDismissedMsg) {
+        if ($msg instanceof RecommendationDismissDoneMsg) {
             return [$this->withDismissed($msg), null];
         }
         if ($msg instanceof RecommendationDismissFailedMsg) {
@@ -178,8 +178,8 @@ final class RecommendationsScreen implements Model, Teardownable, CapturesSlash,
 
         return [$this, Cmd::promise(function () use ($item): \React\Promise\PromiseInterface {
             return $this->api->dismissRecommendation($item->id())->then(
-                static function (bool $_) use ($item): RecommendationDismissedMsg {
-                    return new RecommendationDismissedMsg($item->id());
+                static function (bool $_) use ($item): RecommendationDismissDoneMsg {
+                    return new RecommendationDismissDoneMsg($item->id());
                 },
                 static function (\Throwable $e): RecommendationDismissFailedMsg {
                     return new RecommendationDismissFailedMsg(
@@ -210,7 +210,7 @@ final class RecommendationsScreen implements Model, Teardownable, CapturesSlash,
      * Applies an optimistic dismissal: filter the item out, then clamp the
      * selection into the surviving range.
      */
-    private function withDismissed(RecommendationDismissedMsg $msg): self
+    private function withDismissed(RecommendationDismissDoneMsg $msg): self
     {
         $filtered = [];
         foreach ($this->items as $item) {
