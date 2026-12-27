@@ -103,6 +103,8 @@ $files = [
     'src/Screen/RailStack.php',
     'src/Screen/RecommendationsScreen.php',
     'src/Screen/RegisterScreen.php',
+    'src/Screen/ReleasesGridArt.php',
+    'src/Screen/ReleasesSweepArt.php',
     'src/Screen/ResizesTo.php',
     'src/Screen/ResolvesUrls.php',
     'src/Screen/RetriesFailedLoad.php',

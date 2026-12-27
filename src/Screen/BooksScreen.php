@@ -54,9 +54,10 @@ use function React\Promise\resolve;
  * clone-mutate (the established screen idiom). Unlike LibraryScreen there is no
  * A–Z rail (books have no letter index) and no filter bar.
  */
-final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
+final class BooksScreen implements Teardownable, Breadcrumbed, Loadable, Shimmering, Themed
 {
     use PosterAccept;
+    use ReleasesSweepArt;
     use SubscriptionCapable;
     use ThemedScreen;
     use LoadState;
@@ -99,6 +100,13 @@ final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
     /** @return array{self, ?\Closure} */
     public function update(Msg $msg): array
     {
+        // [phlix-console-client__screens::S-screens-041] A torn-down frame
+        // drops every late message: a shelf page in flight when teardown() ran
+        // would re-splice its posters into the digest map the teardown just
+        // cleared (the PlayerScreen console-playback-029 idiom).
+        if ($this->artTornDown()) {
+            return [$this, null];
+        }
         if ($msg instanceof WindowSizeMsg) {
             return $this->onResize($msg->cols, $msg->rows);
         }

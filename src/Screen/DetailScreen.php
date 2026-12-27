@@ -109,9 +109,10 @@ use SugarCraft\Style\Style;
  * above. Stable collaborators are readonly; mutable view state is private and
  * copied via clone-mutate (the established screen idiom).
  */
-final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
+final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimmering, Themed
 {
     use PosterAccept;
+    use ReleasesGridArt;
     use SubscriptionCapable;
     use ThemedScreen;
     use LoadState;
@@ -259,6 +260,21 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
     /** @return array{self, ?\Closure} */
     public function update(Msg $msg): array
     {
+        // [phlix-console-client__screens::S-screens-041] A torn-down frame
+        // drops every late message: an item/child/poster fetch in flight when
+        // teardown() ran would re-record digests the teardown just released
+        // (the PlayerScreen console-playback-029 idiom). The download terminal
+        // pair is exempt — fire-and-forget is the documented choice [step
+        // S-playback-37]: the transfer completes with its durability
+        // unchanged and its terminal still releases the busy marker on
+        // delivery, exactly as it did before this gate existed.
+        if (
+            $this->artTornDown()
+            && !$msg instanceof DownloadCompleteMsg
+            && !$msg instanceof DownloadFailedMsg
+        ) {
+            return [$this, null];
+        }
         if ($msg instanceof WindowSizeMsg) {
             return $this->onResize($msg->cols, $msg->rows);
         }
@@ -778,9 +794,12 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
      */
     private function handleEscapeKey(): array
     {
-        // Leaving tears down the art this screen tracked: the hero plus the
-        // child-grid posters (targeted releases — other screens' placements
-        // are untouched; cached card bytes re-place on the parent's next draw).
+        // Leaving tears down the art this screen tracked (hero + child-grid
+        // posters) through the shared Teardownable arm [phlix-console-client__
+        // screens::S-screens-041]: the same idempotent release the App's pop,
+        // quit and stack-replace paths drive, so the Esc door and those doors
+        // cannot drift apart. The latch also drops any late fetch result the
+        // dying frame might still be sent before the App drains the Cmd.
         //
         // An in-flight download is NOT cancelled here: fire-and-forget is the
         // documented choice [step S-playback-37] — the transfer completes
@@ -790,12 +809,7 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         // heartbeat while this screen is mounted; navigating away stops
         // neither the transfer nor the byte counting — it only unmounts
         // the footer that renders them.
-        if ($this->heroDigest !== null) {
-            $this->posters->release($this->heroDigest);
-        }
-        foreach ($this->childSweep->allDigests() as $digest) {
-            $this->posters->release($digest);
-        }
+        $this->teardown();
 
         return [$this, Cmd::send(new NavigateBackMsg())];
     }
@@ -2741,5 +2755,27 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
     public function childGrid(): ?PosterGrid
     {
         return $this->childGrid;
+    }
+
+    /**
+     * [phlix-console-client__screens::S-screens-041] The detail's art, released:
+     * the hero sits outside the child sweep (its digest is a lone field, not a
+     * sweep entry), so this screen overrides the concern's default body — the
+     * targeted releases the Esc arm used to hand-roll, now driven by the one
+     * teardown the App's pop/quit/replace walk shares. Both maps clear with
+     * their placements: a surviving digest would pin dead art into the next
+     * keep-set [phlix-console-screens-026 law, applied to the exit path].
+     */
+    protected function releaseGridArt(): void
+    {
+        if ($this->heroDigest !== null) {
+            $this->posters->release($this->heroDigest);
+            $this->heroDigest = null;
+        }
+        foreach ($this->childSweep->allDigests() as $digest) {
+            $this->posters->release($digest);
+        }
+
+        $this->childSweep = $this->childSweep->withoutAllDigests();
     }
 }

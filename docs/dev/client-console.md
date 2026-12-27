@@ -82,7 +82,7 @@ src/
 │   ├── Dto/                # Typed Data Transfer Objects
 │   │   ├── MediaItem.php, Library.php, Album.php, Book.php, Coerce.php, etc.
 │   └── SyncPlay/           # SyncPlay (group watch) client
-├── Screen/                 # All TUI screens (97 files) + their contracts
+├── Screen/                 # All TUI screens (99 files) + their contracts
 │   ├── Loadable.php        # Interface: screen is loading its first data
 │   ├── Themed.php          # Interface: App may hand the theme to the screen
 │   ├── ThemedScreen.php    # Trait: implements Themed (clone-mutate)
@@ -92,6 +92,8 @@ src/
 │   ├── GateBusyStates.php  # Trait: busy/error rotations for gate hosts
 │   ├── Breadcrumbed.php    # Interface: screen joins the header crumb trail
 │   ├── Teardownable.php    # Interface: screen releases external resources
+│   ├── ReleasesGridArt.php # Trait: the one poster-session teardown latch + gate
+│   ├── ReleasesSweepArt.php # Trait: its grid-sweep release body (5 grid screens)
 │   ├── CapturesSlash.php   # Marker: screen keeps its own `/` key
 │   ├── BrowseScreen.php    # Home: poster rails + sidebar (Tab / Shift-Tab focus)
 │   ├── RailStack.php       # Browse rails viewport: cursor/scroll + fit math
@@ -194,7 +196,7 @@ established idiom for mutable view state is clone-mutate: `private` fields,
 | `Shimmering` | interface | Extends `Model`; `withShimmerPhase(int): static` — the App drives the loading-skeleton phase |
 | `ShimmeringScreen` | trait | Implements `Shimmering` (phase field + clone-mutate) |
 | `Breadcrumbed` | interface | Extends `Model`; `crumbLabel()` + `withCrumbs(list<string>)` — joins the header trail (Home › Movies › …); auth screens skip it |
-| `Teardownable` | interface | `teardown(): void`, idempotent — releases external resources (the player's ffmpeg/ffplay); the App calls it on pop/quit |
+| `Teardownable` | interface | `teardown(): void`, idempotent — releases external resources (the player's ffmpeg/ffplay subprocesses, a grid screen's poster-session image-layer placements via `ReleasesGridArt`); the App calls it on pop/quit |
 | `CapturesSlash` | marker | Screen keeps its own `/` key; the App does not hijack it into global search |
 
 Every screen renders through a `view()` method returning the frame (an ANSI

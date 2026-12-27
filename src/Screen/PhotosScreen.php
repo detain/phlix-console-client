@@ -48,9 +48,10 @@ use SugarCraft\Gallery\PosterGrid;
  * Stable collaborators are readonly; mutable view state is private and copied via
  * clone-mutate (the established screen idiom).
  */
-final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
+final class PhotosScreen implements Teardownable, Breadcrumbed, Loadable, Shimmering, Themed
 {
     use PosterAccept;
+    use ReleasesSweepArt;
     use SubscriptionCapable;
     use ThemedScreen;
     use LoadState;
@@ -100,6 +101,13 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
     /** @return array{self, ?\Closure} */
     public function update(Msg $msg): array
     {
+        // [phlix-console-client__screens::S-screens-041] A torn-down frame
+        // drops every late message: an album page in flight when teardown()
+        // ran would re-splice its posters into the digest map the teardown
+        // just cleared (the PlayerScreen console-playback-029 idiom).
+        if ($this->artTornDown()) {
+            return [$this, null];
+        }
         if ($msg instanceof WindowSizeMsg) {
             return $this->onResize($msg->cols, $msg->rows);
         }

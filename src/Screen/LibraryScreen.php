@@ -59,9 +59,10 @@ use SugarCraft\Gallery\PosterGrid;
  * (the sugar-core / sugar-gallery pattern) so the screen stays immutable without
  * a giant positional constructor.
  */
-final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimmering, Themed, TakesModifierChords
+final class LibraryScreen implements Teardownable, Breadcrumbed, CapturesSlash, Loadable, Shimmering, Themed, TakesModifierChords
 {
     use PosterAccept;
+    use ReleasesSweepArt;
     use SubscriptionCapable;
     use ThemedScreen;
     use LoadState;
@@ -126,6 +127,13 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
     /** @return array{self, ?\Closure} */
     public function update(Msg $msg): array
     {
+        // [phlix-console-client__screens::S-screens-041] A torn-down frame
+        // drops every late message: a window fetch in flight when teardown()
+        // ran would re-splice its posters into the digest map the teardown
+        // just cleared (the PlayerScreen console-playback-029 idiom).
+        if ($this->artTornDown()) {
+            return [$this, null];
+        }
         if ($msg instanceof WindowSizeMsg) {
             return $this->onResize($msg->cols, $msg->rows);
         }

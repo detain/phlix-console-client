@@ -75,10 +75,11 @@ use SugarCraft\Style\Layout;
  *
  * @phpstan-type RailMap array<string, Rail>
  */
-final class BrowseScreen implements Breadcrumbed, Themed
+final class BrowseScreen implements Teardownable, Breadcrumbed, Themed
 {
     use PosterAccept;
     use PosterFetchPolicy;
+    use ReleasesGridArt;
     use SubscriptionCapable;
     use ThemedScreen;
     use LoadState;
@@ -192,6 +193,13 @@ final class BrowseScreen implements Breadcrumbed, Themed
     /** @return array{self, ?\Closure} */
     public function update(Msg $msg): array
     {
+        // [phlix-console-client__screens::S-screens-041] A torn-down frame
+        // drops every late message: a rail or poster fetch in flight when
+        // teardown() ran would re-record digests the teardown just released
+        // (the PlayerScreen console-playback-029 idiom).
+        if ($this->artTornDown()) {
+            return [$this, null];
+        }
         if ($msg instanceof WindowSizeMsg) {
             // [S-screens-016] The resize can slide the rail window over a
             // deferred rail, so the re-anchor answers with a Cmd: the drain of
@@ -1736,6 +1744,24 @@ final class BrowseScreen implements Breadcrumbed, Themed
     public function deferredRailIds(): array
     {
         return array_keys($this->railsDeferred);
+    }
+
+    /**
+     * [phlix-console-client__screens::S-screens-041] The rails' art, released:
+     * the digest map is the rail family ('railId:cardId' keys in $digests, not
+     * a grid $sweep), so this screen overrides the concern's default body. The
+     * buffered poster arrivals and the deferred-fill/fetched-window pins keyed
+     * by rail die with the map — a late flush after teardown has nothing to
+     * apply to, and update() refuses it anyway.
+     */
+    protected function releaseGridArt(): void
+    {
+        foreach ($this->digests->allDigests() as $digest) {
+            $this->posters->release($digest);
+        }
+
+        $this->digests = $this->digests->withoutAllDigests();
+        $this->posterQueue = [];
     }
 
     public function sidebar(): Sidebar
