@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Api\SyncPlay;
 
 use JsonException;
+use Phlix\Console\Store\ExpiringKeySet;
 use SugarCraft\Async\Backoff;
 use SugarCraft\Core\Util\Sanitize;
 use Throwable;
@@ -119,7 +120,7 @@ final class HubRelayConsumer
      * {@see STALE_COMMAND_HORIZON_SECONDS}: it governs the duplicate burst,
      * not a replay of intent — the hub's dispatcher stamps `issued_at =
      * time()` per request, so a genuinely repeated request is a NEW triple
-     * and always answers. The map is per-instance (one consumer, one
+     * and always answers. The set is per-instance (one consumer, one
      * socket), which is exactly the double-answer surface this guards.
      */
     public const DUPLICATE_COMMAND_WINDOW_SECONDS = 10;
@@ -150,16 +151,16 @@ final class HubRelayConsumer
     private \Closure $tokenProvider;
 
     /**
-     * Command triples answered inside the current dedupe window: NUL-joined
-     * `serverId.mediaId.issuedAt => unix second of the answer`. The parser
-     * sanitizes both id fields through `Sanitize::untrustedForDisplay()`,
-     * which strips every NUL (C0 0x00-0x08), so the separator can never
-     * occur inside an id and the join is unambiguous. Pruned by
-     * {@see wasAnsweredWithinDedupeWindow()} on every check.
-     *
-     * @var array<string,int>
+     * Command triples answered inside the current dedupe window — the shared
+     * {@see ExpiringKeySet} (finding console-playback-086, step
+     * S-playback-061), armed with {@see DUPLICATE_COMMAND_WINDOW_SECONDS} and
+     * this consumer's clock seam. Keys are NUL-joined
+     * `serverId\0mediaId\0issuedAt` triples. The parser sanitizes both id
+     * fields through `Sanitize::untrustedForDisplay()`, which strips every
+     * NUL (C0 0x00-0x08), so the separator can never occur inside an id and
+     * the join is unambiguous. The set prunes itself on every check.
      */
-    private array $answeredCommands = [];
+    private readonly ExpiringKeySet $answeredCommands;
 
     /** @var \Closure(PendingPlayMediaCommand): void */
     private \Closure $onPendingCommand;
@@ -290,6 +291,7 @@ final class HubRelayConsumer
         $this->connectionFactory = $connectionFactory
             ?? static fn (string $url): AsyncTcpConnection => WebSocketDialer::dial($url);
         $this->clock = $clock ?? static fn (): int => time();
+        $this->answeredCommands = new ExpiringKeySet(self::DUPLICATE_COMMAND_WINDOW_SECONDS, $this->clock);
         $this->scheduler = $scheduler ?? static function (float $delay, \Closure $rung): \Closure {
             $timerId = Timer::add($delay, $rung, [], false);
 
@@ -766,36 +768,20 @@ final class HubRelayConsumer
      * Whether this command's idempotence triple was already answered inside
      * {@see DUPLICATE_COMMAND_WINDOW_SECONDS}.
      *
-     * The first frame of a triple answers and stamps the window; an
-     * identical triple arriving before the stamp ages out is a duplicate
-     * fan-out delivery and is suppressed. The stamp marks ADMISSION, not
-     * handler success: a handler failure is error_log'd loudly
-     * (phlix-console-playback-021), so the suppressed echo hides nothing
-     * that was not already surfaced.
-     *
-     * Expired entries are swept on every check. `pending_command` frames are
-     * user-intent events — voice commands, far below any volume where one
-     * pass over a ten-second window costs anything — and the sweep is what
-     * bounds the map.
+     * The law lives in the shared {@see ExpiringKeySet} (finding
+     * console-playback-086, step S-playback-061): the first frame of a
+     * triple answers and stamps the window; an identical triple arriving
+     * before the stamp ages out is a duplicate fan-out delivery and is
+     * suppressed. The stamp marks ADMISSION, not handler success: a handler
+     * failure is error_log'd loudly (phlix-console-playback-021), so the
+     * suppressed echo hides nothing that was not already surfaced. This
+     * method keeps only what is the consumer's own — the triple's key shape
+     * and the window constant handed to the helper.
      */
     private function wasAnsweredWithinDedupeWindow(PendingPlayMediaCommand $command): bool
     {
-        $now = ($this->clock)();
-
-        foreach ($this->answeredCommands as $answeredKey => $answeredAt) {
-            if ($now - $answeredAt >= self::DUPLICATE_COMMAND_WINDOW_SECONDS) {
-                unset($this->answeredCommands[$answeredKey]);
-            }
-        }
-
         $key = $command->serverId . "\0" . $command->mediaId . "\0" . $command->issuedAt;
 
-        if (isset($this->answeredCommands[$key])) {
-            return true;
-        }
-
-        $this->answeredCommands[$key] = $now;
-
-        return false;
+        return $this->answeredCommands->containsOrAdmit($key);
     }
 }

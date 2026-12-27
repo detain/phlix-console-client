@@ -648,8 +648,8 @@ final class HubRelayConsumerTest extends TestCase
 
         $map = new ReflectionProperty($consumer, 'answeredCommands');
         self::assertSame(
-            [],
-            $map->getValue($consumer),
+            0,
+            $map->getValue($consumer)->size(),
             'a frame refused by the future ceiling must not stamp the dedupe window',
         );
 

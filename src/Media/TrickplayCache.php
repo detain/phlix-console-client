@@ -43,8 +43,14 @@ use function React\Promise\resolve;
  * envelope above), must resolve warm reads outside the fetch semaphore, and
  * must fold persisted blobs through the R-CONSOLE-09 host clamp on the way
  * back up — none of which the upstream shape carries. The shared-TTL-helper
- * dedupe stays open on the board (S-playback-061 extracts the sibling
- * helper); the posture itself is settled here.
+ * dedupe landed as {@see \Phlix\Console\Store\ExpiringKeySet} (S-playback-061
+ * extracts the sibling helper) and this site deliberately does NOT adopt it:
+ * the $inFlight ledger here is settle-keyed, not window-aged — an entry
+ * lives exactly as long as its fetch is in flight and is dropped on settle
+ * in every arm (success, rejection, synchronous throw), so it carries no
+ * horizon to hand the helper and its eviction is event-driven, never a
+ * sweep. {@see \Phlix\Console\Download\DownloadService::$inFlight} is the
+ * same shape for the same reason. The posture itself is settled here.
  */
 final class TrickplayCache
 {
