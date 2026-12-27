@@ -3898,6 +3898,55 @@ final class PlayerScreenTest extends TestCase
     }
 
     /**
+     * [finding console-playback-043, step S-playback-031] the exhausted
+     * session-create budget used to fall back to local-only playback in total
+     * silence — the viewer kept watching while nothing persisted. The one-shot
+     * warning toast now rides that arm, and playback itself still continues.
+     */
+    public function testSessionCreateExhaustionWarnsProgressWillNotBeSaved(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->markersResponse())
+            ->json(200, $this->continueWatching())
+            ->json(200, $this->playbackResponse())
+            ->fail(new \RuntimeException('boom'))
+            ->fail(new \RuntimeException('boom'))
+            ->fail(new \RuntimeException('boom'));
+        [$screen] = $this->screen(transport: $transport);
+
+        $msgs = $this->driveSession($transport, $screen);
+        $toast = $this->firstOfType($msgs, ShowToastMsg::class);
+        self::assertInstanceOf(ShowToastMsg::class, $toast, 'the silent local-only fallback must speak');
+        self::assertSame(ToastType::Warning, $toast->type);
+        self::assertSame('Progress will not be saved for this playback.', $toast->message);
+        self::assertCount(
+            1,
+            array_filter($msgs, static fn (Msg $m): bool => $m instanceof ShowToastMsg),
+            'the notice is one-shot across the whole ladder',
+        );
+    }
+
+    /**
+     * The recovery leg of the same law: a transient blip that lands a session
+     * on rung two earns NO notice — the toast belongs to the exhausted budget
+     * only, never to an intermediate failure.
+     */
+    public function testSessionCreateRecoveryOnRetryEarnsNoNotice(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->markersResponse())
+            ->json(200, $this->continueWatching())
+            ->json(200, $this->playbackResponse())
+            ->fail(new \RuntimeException('transient blip'))
+            ->json(201, ['session_id' => 'sess-2']);
+        [$screen] = $this->screen(transport: $transport);
+
+        $msgs = $this->driveSession($transport, $screen);
+
+        self::assertNull($this->firstOfType($msgs, ShowToastMsg::class), 'a recovered ladder stays silent');
+    }
+
+    /**
      * [finding phlix-console-playback-052, step S-playback-039] The retry
      * ladder waits on the vendor sugar-async Backoff ceiling schedule
      * instead of re-POSTing back-to-back: 1.0s after the first failure, 2.0s

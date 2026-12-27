@@ -167,6 +167,8 @@ return [
     'player.audio_switching_unavailable' => 'A troca de faixa de áudio não está disponível neste player.',
     'player.subtitle_external_unavailable' => 'Esta faixa de legenda não está disponível neste player.',
     'player.nothing_available' => 'Nada disponível para este item.',
+    'player.sleep_timer_expired' => 'O temporizador de sono expirou — reprodução pausada.',
+    'player.progress_not_saved' => 'O progresso não será salvo nesta reprodução.',
     'audio.no_backend' => 'Nenhum mecanismo de áudio encontrado - instale ffplay ou mpv para ouvir a reprodução.',
     'audio.died' => 'A reprodução de áudio parou inesperadamente.',
 
@@ -239,6 +241,7 @@ return [
     'syncplay.queue_limit_exceeded' => 'A fila de reprodução desse grupo de exibição está cheia.',
     'syncplay.send_failed' => 'Seu comando não chegou ao grupo de exibição.',
     'syncplay.reconnect_exhausted' => 'A reconexão com o grupo de exibição foi interrompida após várias tentativas.',
+    'syncplay.group_lost' => 'Grupo de exibição perdido — a reprodução continua sem o grupo.',
     'syncplay.unknown_error' => 'Ocorreu um erro de sincronização.',
 
     // ---- SyncPlay modal (group noun = this catalog's glossary term) --

@@ -170,6 +170,8 @@ return [
     'player.audio_switching_unavailable' => 'Audio track switching is not available in this player.',
     'player.subtitle_external_unavailable' => 'This subtitle track is not available in this player.',
     'player.nothing_available' => 'Nothing available for this item.',
+    'player.sleep_timer_expired' => 'Sleep timer expired — playback paused.',
+    'player.progress_not_saved' => 'Progress will not be saved for this playback.',
     'audio.no_backend' => 'No audio backend found - install ffplay or mpv to hear playback.',
     'audio.died' => 'Audio playback stopped unexpectedly.',
 
@@ -246,6 +248,7 @@ return [
     'syncplay.queue_limit_exceeded' => 'The playback queue for that watch group is full.',
     'syncplay.send_failed' => 'Your command did not reach the watch group.',
     'syncplay.reconnect_exhausted' => 'Reconnecting to the watch group stopped after repeated failures.',
+    'syncplay.group_lost' => 'Watch group lost — playback continues without the group.',
     'syncplay.unknown_error' => 'A sync error occurred.',
 
     // ---- SyncPlay modal (group noun = this catalog's glossary term) --

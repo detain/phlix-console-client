@@ -162,6 +162,8 @@ return [
     'player.audio_switching_unavailable' => '音声トラックの切り替えはこのプレイヤーでは利用できません。',
     'player.subtitle_external_unavailable' => 'この字幕トラックはこのプレイヤーでは利用できません。',
     'player.nothing_available' => 'この項目では利用可能なものはありません。',
+    'player.sleep_timer_expired' => 'スリープタイマーが切れました。再生を一時停止しました。',
+    'player.progress_not_saved' => 'この再生の進捗は保存されません。',
     'audio.no_backend' => 'オーディオバックエンドが見つかりません。再生するには ffplay か mpv をインストールしてください。',
     'audio.died' => 'オーディオ再生が予期せず停止しました。',
 
@@ -234,6 +236,7 @@ return [
     'syncplay.queue_limit_exceeded' => 'そのウォッチグループの再生キューが満杯です。',
     'syncplay.send_failed' => 'コマンドをウォッチグループに送信できませんでした。',
     'syncplay.reconnect_exhausted' => '繰り返しの失敗により、ウォッチグループへの再接続を停止しました。',
+    'syncplay.group_lost' => 'ウォッチグループとの接続が切れました。グループなしで再生を続けます。',
     'syncplay.unknown_error' => '同期エラーが発生しました。',
 
     // ---- SyncPlay modal (group noun = this catalog's glossary term) --

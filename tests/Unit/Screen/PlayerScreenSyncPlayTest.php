@@ -12,11 +12,13 @@ use Phlix\Console\Api\Dto\StreamAudioTrack;
 use Phlix\Console\Api\Dto\StreamSubtitleTrack;
 use Phlix\Console\Api\Dto\SyncPlayGroup;
 use Phlix\Console\Api\Dto\SyncPlayPlaybackCommand;
+use Phlix\Console\Api\Dto\SyncPlaySession;
 use Phlix\Console\Api\Dto\SyncPlayUser;
 use Phlix\Console\Api\SyncPlay\SyncPlayService;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Msg\PlayerReadyMsg;
 use Phlix\Console\Msg\ShowToastMsg;
+use Phlix\Console\Msg\SleepTimerFireMsg;
 use Phlix\Console\Msg\SyncPlayDisconnectedMsg;
 use Phlix\Console\Msg\SyncPlayFailedMsg;
 use Phlix\Console\Msg\SyncPlayGroupStateMsg;
@@ -47,6 +49,7 @@ use SugarCraft\Core\Util\Ansi;
 use SugarCraft\Video\Decode\RgbFrame;
 use SugarCraft\Video\Msg\TickMsg as VideoTickMsg;
 use SugarCraft\Video\Player;
+use SugarCraft\Toast\ToastType;
 use Workerman\Connection\AsyncTcpConnection;
 
 /**
@@ -1141,5 +1144,92 @@ final class PlayerScreenSyncPlayTest extends TestCase
             new SyncPlayPlaybackCommand('seek', 20_000, 0),
         ));
         $this->assertNull($seek, 'a seek while playing needs no new tick (seekBy law)');
+    }
+
+    // ---- Silent terminal states (S-playback-031 / console-playback-037, -038) --
+
+    /**
+     * console-playback-038: the terminal verdict (the ladder died and the room
+     * came down BEFORE the echo, so isInRoom() is already false) used to rewrite
+     * the overlay string only — invisible under `f`. It now arms the degraded
+     * flag AND fires exactly one warning toast.
+     */
+    public function testTerminalGroupLossFiresOneShotWarningToast(): void
+    {
+        $screen = $this->createScreen();
+
+        [, $cmd] = $screen->update(new SyncPlayDisconnectedMsg(true));
+        $this->assertInstanceOf(\Closure::class, $cmd, 'the terminal verdict must speak');
+        $toast = $cmd();
+        $this->assertInstanceOf(ShowToastMsg::class, $toast);
+        $this->assertSame(ToastType::Warning, $toast->type, 'a loss is a warning, not an error');
+        $this->assertSame('Watch group lost — playback continues without the group.', $toast->message);
+
+        // Throttle pin: the episode's second terminal echo stays silent.
+        [, $again] = $screen->update(new SyncPlayDisconnectedMsg(true));
+        $this->assertNull($again, 'one notice per episode — the latch is shared across clones');
+    }
+
+    /**
+     * The recoverable rung (a dropped socket with the session still live) keeps
+     * the old quiet overlay line: the toast belongs to the FINAL verdict only.
+     */
+    public function testRecoverableRungEchoStaysQuiet(): void
+    {
+        $screen = $this->createScreen();
+
+        [, $cmd] = $screen->update(new SyncPlayDisconnectedMsg(false));
+        $this->assertNull($cmd, 'a live ladder still has hope — no warning for a rung');
+
+        // A terminal echo while the service still holds its room is a rung by
+        // the same law (attemptReconnect clears state BEFORE echoing true).
+        $service = (new \ReflectionClass($screen))->getProperty('syncPlayService')->getValue($screen);
+        (new \ReflectionClass($service))->getProperty('session')
+            ->setValue($service, new SyncPlaySession('room-1', 'https://srv'));
+        [, $held] = $screen->update(new SyncPlayDisconnectedMsg(true));
+        $this->assertNull($held, 'wasIntentional=true with a live session is not the terminal verdict');
+    }
+
+    /**
+     * The degraded glyph: while chrome is hidden (`f`) the ⚠ row is the one
+     * surface naming the loss; with the group healthy the hidden frame stays
+     * pixel-identical to before the cure.
+     */
+    public function testDegradedGlyphSurvivesHiddenChrome(): void
+    {
+        $ref = new \ReflectionClass(PlayerScreen::class);
+
+        $degraded = $this->playingScreen();
+        $ref->getProperty('chromeHidden')->setValue($degraded, true);
+        $ref->getProperty('syncPlayDegraded')->setValue($degraded, true);
+        $view = Ansi::strip($degraded->view());
+        $this->assertStringContainsString('⚠', $view, 'the degraded line rides the chrome-hidden frame');
+        $this->assertStringContainsString('Reconnect failed', $view, 'and it names the loss');
+
+        $healthy = $this->playingScreen();
+        $ref->getProperty('chromeHidden')->setValue($healthy, true);
+        $this->assertStringNotContainsString('⚠', Ansi::strip($healthy->view()), 'no phantom degradation on a healthy frame');
+    }
+
+    /**
+     * console-playback-037: the timer expiry paused the video with no
+     * explanation. Now a one-shot info notice rides the pause, and the freeze
+     * itself still happens.
+     */
+    public function testSleepTimerFirePausesAndNoticesOnce(): void
+    {
+        $screen = $this->playingScreen();
+
+        [$after, $cmd] = $screen->update(new SleepTimerFireMsg());
+        $this->assertFalse($after->isPlaying(), 'the pause is still the core behaviour');
+        $this->assertInstanceOf(\Closure::class, $cmd);
+        $toast = $cmd();
+        $this->assertInstanceOf(ShowToastMsg::class, $toast);
+        $this->assertSame(ToastType::Info, $toast->type);
+        $this->assertSame('Sleep timer expired — playback paused.', $toast->message);
+
+        // Throttle pin: a re-dispatched fire (clone rebuild, tick race) stays silent.
+        [, $again] = $after->update(new SleepTimerFireMsg());
+        $this->assertNull($again, 'one notice per episode');
     }
 }

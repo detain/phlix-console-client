@@ -240,6 +240,17 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
      */
     private \ArrayObject $watchState;
     /**
+     * One-shot notice latches SHARED by reference across every clone of this
+     * screen (the {@see $watchState} \ArrayObject idiom): the session-create
+     * exhaustion arm of {@see createSessionAttempt()} runs inside a promise
+     * rejection closure that captured the construction-time instance, so a
+     * plain model property could not throttle its notice episode-wide
+     * [finding console-playback-043, S-playback-031].
+     *
+     * @var \ArrayObject<string, bool>
+     */
+    private \ArrayObject $noticeLatches;
+    /**
      * Set the moment {@see createSessionCmd} is FIRST issued (synchronously, in
      * the same `onReady` that returns the Cmd) — NOT once `sessionId` itself
      * arrives. `sessionId` only lands asynchronously once the `createSession`
@@ -472,6 +483,14 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     /** The latest room chat line for the SyncPlay overlay, null when none. */
     private ?string $syncPlayOverlayChat = null;
     /**
+     * True while the watch group is terminally degraded — the reconnect ladder
+     * gave up and the membership is gone for good until the viewer re-joins.
+     * Drives the degraded glyph that survives `f` (chrome hidden), where the
+     * overlay status line is off screen entirely [finding console-playback-038,
+     * S-playback-031]. Cleared by the next join.
+     */
+    private bool $syncPlayDegraded = false;
+    /**
      * The last applied SyncPlay nudge rate ([S-console-once-32], finding
      * phlix-console-once-039). The SPEC's correction policy is a rate-limited
      * nudge — never a seek (GroupState.php:39) — but the vendored sugar-video
@@ -597,6 +616,13 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         /** @var \ArrayObject<string, ?string> $watchState */
         $watchState = new \ArrayObject(['sessionId' => null]);
         $this->watchState = $watchState;
+        /** @var \ArrayObject<string, bool> $noticeLatches */
+        $noticeLatches = new \ArrayObject([
+            'sessionExhausted' => false,
+            'sleepTimerExpired' => false,
+            'groupLost' => false,
+        ]);
+        $this->noticeLatches = $noticeLatches;
         $this->sleepTimer = new SleepTimer();
         $this->transcodePollNow = static fn (): float => microtime(true);
         $this->signedUrlNow = static fn (): float => microtime(true);
@@ -1194,6 +1220,21 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
 
         $frame = $this->inner->view();
         if ($this->chromeHidden) {
+            // [finding console-playback-038, S-playback-031] the one surface
+            // that survives `f` while the watch group is terminally degraded:
+            // a persistent ⚠ line naming the loss. Text modes append the row
+            // (the frame is line-addressable); graphics modes must not gain a
+            // newline over the pixel blob, so the row rides an absolute cursor
+            // move onto the bottom row — the inner was built CHROME_ROWS short
+            // of the frame, so that row is never image payload.
+            if ($this->syncPlayDegraded) {
+                $notice = Style::new()->bold()->render('⚠ ' . Lang::t('syncplay.status_reconnect_failed'));
+
+                return $this->graphicsActive()
+                    ? $frame . Ansi::cursorTo(max(3, $this->rows), 1) . Ansi::eraseLine() . $notice
+                    : $frame . "\n" . $notice;
+            }
+
             return $frame;
         }
 
@@ -1993,7 +2034,9 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     /**
      * One attempt at the watch-session create [finding phlix-console-playback-029]:
      * generic failures recurse until the bounded budget is exhausted, then exactly
-     * one error_log line names the failure class. Classified server denials return
+     * one error_log line names the failure class and exactly one one-shot
+     * ShowToastMsg warns that progress will not persist [finding
+     * console-playback-043, S-playback-031]. Classified server denials return
      * before the retry branch and are never re-earned. The recursion waits
      * {@see self::$sessionCreateBackoff} seconds (1s, 2s, …) so a failing
      * server is not hammered with back-to-back POSTs [finding
@@ -2042,7 +2085,19 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
 
                 error_log('phlix-player: could not open a playback session after ' . $attempt . ' attempts: ' . $e::class);
 
-                return null; // session failures do not interrupt playback
+                // [finding console-playback-043, S-playback-031] the fall-back to
+                // local-only playback must not be silent: the viewer keeps
+                // watching while nothing persists. One-shot — the latch rides
+                // the shared handle because this closure captured the
+                // construction-time instance; errors travel out-of-band as
+                // ShowToastMsg (the fetchCaptionsCmd idiom), never as a screen
+                // mutation. Playback itself still continues.
+                if ($this->noticeLatches['sessionExhausted'] === true) {
+                    return null; // already noticed this episode
+                }
+                $this->noticeLatches['sessionExhausted'] = true;
+
+                return ShowToastMsg::warning(Lang::t('player.progress_not_saved'));
             },
         );
     }
@@ -3262,7 +3317,11 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     }
 
     /**
-     * Handle sleep timer fire — pause playback.
+     * Handle sleep timer fire — pause playback and tell the viewer why the
+     * frame froze [finding console-playback-037, S-playback-031]. The notice is
+     * one-shot per episode: the latch rides the shared handle, so a re-dispatch
+     * of the fire (or a clone rebuild) cannot toast twice, while the next
+     * playback run gets a fresh screen and a fresh notice.
      *
      * @return array{self, ?\Closure}
      */
@@ -3276,7 +3335,12 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         $next = clone $this;
         $next->inner = $inner->pause();
 
-        return [$next, null];
+        if ($this->noticeLatches['sleepTimerExpired'] === true) {
+            return [$next, null]; // already noticed this episode
+        }
+        $this->noticeLatches['sleepTimerExpired'] = true;
+
+        return [$next, Cmd::send(ShowToastMsg::info(Lang::t('player.sleep_timer_expired')))];
     }
 
     // ---- subtitle track picker -----------------------------------------
@@ -3686,6 +3750,9 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         // Previous room's queue/chat/typing legs must not paint the new overlay.
         $next->syncPlayOverlayInfo = null;
         $next->syncPlayOverlayChat = null;
+        // A live join ends any terminal degradation of the previous room
+        // [finding console-playback-038, S-playback-031].
+        $next->syncPlayDegraded = false;
 
         // The socket join is async and its rejection used to be discarded —
         // every failed join vanished silently. Route it through the Cmd
@@ -4097,6 +4164,15 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     /**
      * Handle disconnected - update overlay.
      *
+     * The `wasIntentional` echo arriving while the service no longer holds a
+     * room is the TERMINAL verdict: the reconnect ladder ran out and
+     * {@see SyncPlayService::attemptReconnect()} walked the membership down
+     * BEFORE echoing (the S-console-once-35 state-clean-first doctrine), while
+     * a rung's socket close echoes `true` with the session still live. A dead
+     * group used to surface only as the small overlay line — invisible under
+     * `f` — so the terminal arm now also arms the degraded glyph and, once per
+     * episode, a warning toast [finding console-playback-038, S-playback-031].
+     *
      * @return array{self, ?\Closure}
      */
     private function onSyncPlayDisconnected(bool $wasIntentional): array
@@ -4111,7 +4187,17 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         // nudges start from honest 1.0 ([S-console-once-32]).
         $next->syncPlayRate = 1.0;
 
-        return [$next, null];
+        if (!$wasIntentional || $this->syncPlayService->isInRoom()) {
+            return [$next, null]; // recoverable rung: overlay line is the whole story
+        }
+
+        $next->syncPlayDegraded = true;
+        if ($this->noticeLatches['groupLost'] === true) {
+            return [$next, null]; // already noticed this episode
+        }
+        $this->noticeLatches['groupLost'] = true;
+
+        return [$next, Cmd::send(ShowToastMsg::warning(Lang::t('syncplay.group_lost')))];
     }
 
     /** @return array{self, ?\Closure} */

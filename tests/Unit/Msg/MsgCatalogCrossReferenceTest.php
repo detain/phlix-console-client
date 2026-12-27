@@ -295,13 +295,11 @@ final class MsgCatalogCrossReferenceTest extends TestCase
         'RecommendationDismissFailedMsg' => '[review console-msg-010]',
         'SessionStartedMsg' => '[review console-msg-010]',
         'ShufflePlayFailedMsg' => '[review console-msg-010]',
-        'SleepTimerFireMsg' => '[review console-msg-010]',
         'SleepTimerTickMsg' => '[review console-msg-010]',
         'StatsFailedMsg' => '[review console-msg-010]',
         'StatsLoadedMsg' => '[review console-msg-010]',
         'SubtitleSearchFailedMsg' => '[review console-msg-010]',
         'SubtitleVttLoadedMsg' => '[review console-msg-010]',
-        'SyncPlayDisconnectedMsg' => '[review console-msg-010]',
         'SyncPlayGroupStateMsg' => '[review console-msg-010]',
         'SyncPlayHostChangedMsg' => '[review console-msg-010]',
     ];

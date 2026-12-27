@@ -162,6 +162,8 @@ return [
     'player.audio_switching_unavailable' => 'Das Umschalten der Audiospur ist in diesem Player nicht verfügbar.',
     'player.subtitle_external_unavailable' => 'Diese Untertitelspur ist in diesem Player nicht verfügbar.',
     'player.nothing_available' => 'Für diesen Titel ist nichts verfügbar.',
+    'player.sleep_timer_expired' => 'Sleep-Timer abgelaufen — Wiedergabe pausiert.',
+    'player.progress_not_saved' => 'Der Fortschritt wird bei dieser Wiedergabe nicht gespeichert.',
     'audio.no_backend' => 'Kein Audio-Backend gefunden - installiere ffplay oder mpv für die Wiedergabe.',
     'audio.died' => 'Die Audio-Wiedergabe wurde unerwartet beendet.',
 
@@ -234,6 +236,7 @@ return [
     'syncplay.queue_limit_exceeded' => 'Die Wiedergabeliste dieser synchronisierten Gruppe ist voll.',
     'syncplay.send_failed' => 'Dein Befehl hat die synchronisierte Gruppe nicht erreicht.',
     'syncplay.reconnect_exhausted' => 'Neuverbindung zur synchronisierten Gruppe nach Fehlversuchen gestoppt.',
+    'syncplay.group_lost' => 'Synchronisierte Gruppe verloren — die Wiedergabe läuft ohne die Gruppe weiter.',
     'syncplay.unknown_error' => 'Ein Synchronisierungsfehler ist aufgetreten.',
 
     // ---- SyncPlay modal (group noun = this catalog's glossary term) --
