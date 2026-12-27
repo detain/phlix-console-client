@@ -6,7 +6,6 @@ namespace Phlix\Console\Tests\Api;
 
 use Phlix\Console\Api\BrowserTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
 use React\Http\Browser;
 use React\Http\Client\Client as HttpClient;
 use React\Http\HttpServer;
@@ -14,11 +13,11 @@ use React\Http\Io\ClientConnectionManager;
 use React\Http\Io\Sender;
 use React\Http\Io\Transaction;
 use React\Http\Message\Response;
-use React\Promise\PromiseInterface;
 use React\Socket\Connector;
 use React\Socket\SecureConnector;
 use React\Socket\SocketServer;
 use React\Socket\TimeoutConnector;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * S-api-04 / finding api-041: the transport used to ride PHP's implicit TLS
@@ -35,6 +34,8 @@ use React\Socket\TimeoutConnector;
  */
 final class BrowserTransportTlsTest extends TestCase
 {
+    use PromiseHarness;
+
     /** @var list<SocketServer> */
     private array $sockets = [];
 
@@ -73,7 +74,7 @@ final class BrowserTransportTlsTest extends TestCase
     {
         [$port] = $this->serveTls('127.0.0.1', 'IP:127.0.0.1');
 
-        [$value, $error] = $this->awaitSettled(
+        [, $value, $error] = $this->hOutcome(
             (new BrowserTransport())->send('GET', "https://127.0.0.1:{$port}/secure", [], '')
         );
 
@@ -87,7 +88,7 @@ final class BrowserTransportTlsTest extends TestCase
     {
         [$port, $cert] = $this->serveTls('127.0.0.1', 'IP:127.0.0.1');
 
-        $res = $this->awaitValue(
+        $res = $this->hResolve(
             (new BrowserTransport(null, 15.0, $cert))->send('GET', "https://127.0.0.1:{$port}/secure", [], '')
         );
 
@@ -100,7 +101,7 @@ final class BrowserTransportTlsTest extends TestCase
     {
         [$port, $cert] = $this->serveTls('not-the-server.invalid', 'DNS:wrong.invalid');
 
-        [$value, $error] = $this->awaitSettled(
+        [, $value, $error] = $this->hOutcome(
             (new BrowserTransport(null, 15.0, $cert))->send('GET', "https://127.0.0.1:{$port}/secure", [], '')
         );
 
@@ -115,7 +116,7 @@ final class BrowserTransportTlsTest extends TestCase
         [$port] = $this->serveTls('127.0.0.1', 'IP:127.0.0.1');
         [$otherCert] = $this->makeCert('other-ca.invalid', 'DNS:other-ca.invalid');
 
-        [$value, $error] = $this->awaitSettled(
+        [, $value, $error] = $this->hOutcome(
             (new BrowserTransport(null, 15.0, $otherCert))->send('GET', "https://127.0.0.1:{$port}/secure", [], '')
         );
 
@@ -132,7 +133,7 @@ final class BrowserTransportTlsTest extends TestCase
 
         putenv(BrowserTransport::ENV_TLS_CA_BUNDLE . '=' . $goodCert);
 
-        $res = $this->awaitValue(
+        $res = $this->hResolve(
             (new BrowserTransport(null, 15.0, $decoyCert))->send('GET', "https://127.0.0.1:{$port}/secure", [], '')
         );
 
@@ -293,48 +294,6 @@ final class BrowserTransportTlsTest extends TestCase
         file_put_contents($keyPath, $keyPem);
 
         return [$certPath, $keyPath];
-    }
-
-    /**
-     * @return array{0: mixed, 1: ?\Throwable}
-     */
-    private function awaitSettled(PromiseInterface $promise): array
-    {
-        $value = null;
-        $error = null;
-        $settled = false;
-
-        $promise->then(
-            static function ($result) use (&$value, &$settled): void {
-                $value = $result;
-                $settled = true;
-                Loop::stop();
-            },
-            static function (?\Throwable $reason) use (&$error, &$settled): void {
-                $error = $reason;
-                $settled = true;
-                Loop::stop();
-            }
-        );
-
-        $guard = Loop::addTimer(10.0, static function () use (&$settled): void {
-            $settled = true;
-            Loop::stop();
-        });
-        Loop::run();
-        Loop::cancelTimer($guard);
-
-        self::assertTrue($settled, 'promise never settled inside the harness window');
-
-        return [$value, $error];
-    }
-
-    private function awaitValue(PromiseInterface $promise): mixed
-    {
-        [$value, $error] = $this->awaitSettled($promise);
-        self::assertNull($error, 'expected resolution, got: ' . ($error?->getMessage() ?? '?'));
-
-        return $value;
     }
 
     /** react/socket wraps cause chains; match against the full flattened text. */

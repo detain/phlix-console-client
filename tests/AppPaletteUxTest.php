@@ -28,7 +28,6 @@ use Phlix\Console\Store\LibrariesStore;
 use Phlix\Console\Store\MediaStore;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Model;
 use SugarCraft\Core\Msg;
@@ -38,6 +37,7 @@ use SugarCraft\Image\Mosaic;
 use SugarCraft\Toast\Position;
 use SugarCraft\Toast\Toast;
 use SugarCraft\Toast\ToastType;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * The S-shell-029 UX polish bundle, App-level legs:
@@ -54,6 +54,8 @@ use SugarCraft\Toast\ToastType;
  */
 final class AppPaletteUxTest extends TestCase
 {
+    use PromiseHarness;
+
     private string $dir;
     private string|false $prevXdg;
 
@@ -62,6 +64,12 @@ final class AppPaletteUxTest extends TestCase
         parent::setUp();
         \SugarCraft\Core\I18n\T::reset();
         $this->dir = sys_get_temp_dir() . '/phlix-shell029-' . bin2hex(random_bytes(6));
+        // The dir is created here, not as a side effect of the login's token
+        // persist: the shared harness skips the loop when a promise settles
+        // synchronously (the AuthStore flush-pending law), so the persist's
+        // futureTick never runs during these legs — and the palette-rejection
+        // leg's error_log target must exist regardless.
+        @mkdir($this->dir, 0777, true);
         // Redirect config + token persistence into a temp dir (the logged-in
         // helper performs a real AuthStore::login, which writes a token file).
         $this->prevXdg = getenv('XDG_CONFIG_HOME');
@@ -95,7 +103,7 @@ final class AppPaletteUxTest extends TestCase
         ]);
         $api = new ApiClient('https://srv', $transport);
         $auth = new AuthStore($api, TokenStore::default());
-        $this->await($auth->login('root', 'secret'));
+        $this->hResolve($auth->login('root', 'secret'));
 
         return new App(
             new Config(
@@ -131,39 +139,12 @@ final class AppPaletteUxTest extends TestCase
             return $msgs;
         }
         if ($result instanceof \SugarCraft\Core\AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hResolve($result->promise);
 
             return $msg instanceof Msg ? [$msg] : [];
         }
 
         return $result instanceof Msg ? [$result] : [];
-    }
-
-    private function await(\React\Promise\PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($v) use (&$state): void {
-                $state['value'] = $v;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($e) use (&$state): void {
-                $state['error'] = $e;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-        Loop::addTimer($timeout, static fn () => Loop::stop());
-        Loop::run();
-        if (!$state['done']) {
-            throw new \RuntimeException('await timed out');
-        }
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
     }
 
     private function ctrlK(): KeyMsg

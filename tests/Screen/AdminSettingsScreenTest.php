@@ -26,11 +26,11 @@ use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Toast\ToastType;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 final class AdminSettingsScreenTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     /** The enveloped `GET .../settings` shape — maps under `data`. */
     private function settingsEnvelope(): array
@@ -897,7 +897,7 @@ final class AdminSettingsScreenTest extends TestCase
             return null;
         }
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }
@@ -926,7 +926,7 @@ final class AdminSettingsScreenTest extends TestCase
             return $out;
         }
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }

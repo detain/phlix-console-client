@@ -36,11 +36,13 @@ use Phlix\Console\I18n\ExceptionSentences;
 use Phlix\Console\I18n\Lang;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
 use React\Promise\PromiseInterface;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 final class ApiClientTest extends TestCase
 {
+    use PromiseHarness;
+
     private const BASE = 'https://srv.example';
 
     /** Login/refresh response fixture. */
@@ -62,7 +64,7 @@ final class ApiClientTest extends TestCase
         $t = (new FakeTransport())->json(200, $this->authResponse());
         $client = new ApiClient(self::BASE, $t);
 
-        $result = $this->await($client->login('joe', 'secret'));
+        $result = $this->hResolve($client->login('joe', 'secret'));
 
         self::assertInstanceOf(AuthResult::class, $result);
         self::assertSame('joe', $result->user->username);
@@ -81,7 +83,7 @@ final class ApiClientTest extends TestCase
         $t = (new FakeTransport())->json(200, $this->authResponse());
         $client = new ApiClient(self::BASE, $t);
 
-        $this->await($client->login('joe@x.tld', 'pw'));
+        $this->hResolve($client->login('joe@x.tld', 'pw'));
 
         $body = json_decode($t->requestAt(0)['body'], true);
         self::assertSame('joe@x.tld', $body['username']);
@@ -97,7 +99,7 @@ final class ApiClientTest extends TestCase
             $saved = $b;
         });
 
-        $this->await($client->login('joe', 'pw'));
+        $this->hResolve($client->login('joe', 'pw'));
 
         self::assertSame('access-1', $saved?->accessToken);
     }
@@ -107,7 +109,7 @@ final class ApiClientTest extends TestCase
         $t = (new FakeTransport())->json(401, ['error' => 'Invalid username or password']);
         $client = new ApiClient(self::BASE, $t);
 
-        $error = $this->awaitError($client->login('joe', 'bad'));
+        $error = $this->hReject($client->login('joe', 'bad'));
 
         self::assertInstanceOf(AuthError::class, $error);
         self::assertSame('Invalid username or password', $error->getMessage());
@@ -119,7 +121,7 @@ final class ApiClientTest extends TestCase
         $t = (new FakeTransport())->json(403, ['error' => 'Account is pending approval', 'code' => 'account_pending']);
         $client = new ApiClient(self::BASE, $t);
 
-        $error = $this->awaitError($client->login('joe', 'pw'));
+        $error = $this->hReject($client->login('joe', 'pw'));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertNotInstanceOf(AuthError::class, $error, '403 must not be treated as a refreshable 401');
@@ -134,7 +136,7 @@ final class ApiClientTest extends TestCase
         $t = (new FakeTransport())->json(200, $this->authResponse());
         $client = new ApiClient(self::BASE, $t);
 
-        $result = $this->await($client->register('newuser', 'new@example.com', 'secretpassword'));
+        $result = $this->hResolve($client->register('newuser', 'new@example.com', 'secretpassword'));
 
         self::assertInstanceOf(AuthResult::class, $result);
         self::assertSame('joe', $result->user->username);
@@ -157,7 +159,7 @@ final class ApiClientTest extends TestCase
         $t = (new FakeTransport())->json(400, ['error' => 'Username already taken']);
         $client = new ApiClient(self::BASE, $t);
 
-        $error = $this->awaitError($client->register('existing', 'new@example.com', 'pw'));
+        $error = $this->hReject($client->register('existing', 'new@example.com', 'pw'));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame(400, $error->statusCode);
@@ -170,7 +172,7 @@ final class ApiClientTest extends TestCase
         $t = (new FakeTransport())->json(400, ['error' => 'Email already registered']);
         $client = new ApiClient(self::BASE, $t);
 
-        $error = $this->awaitError($client->register('newuser', 'existing@example.com', 'pw'));
+        $error = $this->hReject($client->register('newuser', 'existing@example.com', 'pw'));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame(400, $error->statusCode);
@@ -182,7 +184,7 @@ final class ApiClientTest extends TestCase
         $t = (new FakeTransport())->json(400, ['error' => 'Password is too weak: must be at least 8 characters']);
         $client = new ApiClient(self::BASE, $t);
 
-        $error = $this->awaitError($client->register('newuser', 'new@example.com', 'weak'));
+        $error = $this->hReject($client->register('newuser', 'new@example.com', 'weak'));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame(400, $error->statusCode);
@@ -196,7 +198,7 @@ final class ApiClientTest extends TestCase
         $t = (new FakeTransport())->json(403, ['error' => 'Signups are currently disabled.', 'code' => 'auth.signups_disabled']);
         $client = new ApiClient(self::BASE, $t);
 
-        $error = $this->awaitError($client->register('newuser', 'new@example.com', 'password123'));
+        $error = $this->hReject($client->register('newuser', 'new@example.com', 'password123'));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame(403, $error->statusCode);
@@ -212,7 +214,7 @@ final class ApiClientTest extends TestCase
         $t = (new FakeTransport())->json(202, ['status' => 'pending', 'message' => 'Your account is pending approval.', 'user' => null]);
         $client = new ApiClient(self::BASE, $t);
 
-        $error = $this->awaitError($client->register('newuser', 'new@example.com', 'password123'));
+        $error = $this->hReject($client->register('newuser', 'new@example.com', 'password123'));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame(202, $error->statusCode);
@@ -243,7 +245,7 @@ final class ApiClientTest extends TestCase
             $t = (new FakeTransport())->json($statusCode, $body);
             $client = new ApiClient(self::BASE, $t);
 
-            $error = $this->awaitError($client->register('testuser', 'test@example.com', $secretPassword));
+            $error = $this->hReject($client->register('testuser', 'test@example.com', $secretPassword));
 
             self::assertInstanceOf(ApiError::class, $error);
             self::assertStringNotContainsString($secretPassword, $error->getMessage(), 'Password must not appear in error message');
@@ -259,7 +261,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('tok-abc', 'ref', 'Bearer', null));
 
-        $user = $this->await($client->me());
+        $user = $this->hResolve($client->me());
 
         self::assertInstanceOf(AuthUser::class, $user);
         self::assertTrue($user->isAdmin);
@@ -280,7 +282,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('tok-abc', 'ref', 'Bearer', null));
 
-        $servers = $this->await($client->myServers());
+        $servers = $this->hResolve($client->myServers());
 
         self::assertCount(2, $servers);
         self::assertSame('h1', $servers[0]['serverId']);
@@ -311,7 +313,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('tok-abc', 'ref', 'Bearer', null));
 
-        $body = $this->await($client->getUserSettings());
+        $body = $this->hResolve($client->getUserSettings());
 
         self::assertIsArray($body);
         $settings = $body['settings'];
@@ -332,7 +334,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('tok-abc', 'ref', 'Bearer', null));
 
-        $body = $this->await($client->getUserSettings());
+        $body = $this->hResolve($client->getUserSettings());
 
         self::assertSame('junk', $body['theme']);
     }
@@ -345,7 +347,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('tok-abc', 'ref', 'Bearer', null));
 
-        $body = $this->await($client->getUserSettings());
+        $body = $this->hResolve($client->getUserSettings());
 
         self::assertNull($body['settings']['theme']);
     }
@@ -358,7 +360,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('tok-abc', 'ref', 'Bearer', null));
 
-        $body = $this->await($client->send('GET', '/api/v1/admin/dashboard/storage'));
+        $body = $this->hResolve($client->send('GET', '/api/v1/admin/dashboard/storage'));
 
         self::assertSame(['x' => 1], $body);
         $req = $t->requestAt(0);
@@ -373,7 +375,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $this->await($client->send('POST', '/api/v1/admin/thing', ['limit' => 10], ['name' => 'x']));
+        $this->hResolve($client->send('POST', '/api/v1/admin/thing', ['limit' => 10], ['name' => 'x']));
 
         $req = $t->requestAt(0);
         self::assertSame('POST', $req['method']);
@@ -391,7 +393,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('stale', 'ref', 'Bearer', null));
 
-        $body = $this->await($client->send('GET', '/api/v1/admin/dashboard/now-playing'));
+        $body = $this->hResolve($client->send('GET', '/api/v1/admin/dashboard/now-playing'));
 
         self::assertSame(['ok' => true], $body);
         self::assertSame(3, $t->requestCount(), '401 → refresh → retry');
@@ -500,7 +502,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $libs = $this->await($client->libraries());
+        $libs = $this->hResolve($client->libraries());
 
         self::assertContainsOnlyInstancesOf(Library::class, $libs);
         self::assertCount(2, $libs);
@@ -513,7 +515,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $this->await($client->facets('lib-movies'));
+        $this->hResolve($client->facets('lib-movies'));
 
         $req = $t->requestAt(0);
         self::assertSame('GET', $req['method']);
@@ -526,7 +528,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $facets = $this->await($client->facets('lib-movies'));
+        $facets = $this->hResolve($client->facets('lib-movies'));
 
         self::assertSame(['genres' => ['Action', 'Comedy', 'Drama']], $facets);
     }
@@ -542,7 +544,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $page = $this->await($client->media(MediaQuery::forLibrary('lib-7', limit: 18)));
+        $page = $this->hResolve($client->media(MediaQuery::forLibrary('lib-7', limit: 18)));
 
         self::assertInstanceOf(MediaPage::class, $page);
         self::assertSame(42, $page->total);
@@ -584,7 +586,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $page = $this->await($client->media(MediaQuery::forLibrary('lib-7')));
+        $page = $this->hResolve($client->media(MediaQuery::forLibrary('lib-7')));
 
         $item = $page->items[0];
         self::assertTrue($item->watched);
@@ -605,7 +607,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $index = $this->await($client->letterIndex(MediaQuery::forLibrary('lib-7')));
+        $index = $this->hResolve($client->letterIndex(MediaQuery::forLibrary('lib-7')));
 
         self::assertSame(7, $index->total);
         self::assertSame(2, $index->offsetFor('A'));
@@ -621,7 +623,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $item = $this->await($client->mediaItem('m1'));
+        $item = $this->hResolve($client->mediaItem('m1'));
 
         self::assertInstanceOf(MediaItem::class, $item);
         self::assertSame('https://s/x?sig=1', $item->streamUrl);
@@ -657,7 +659,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $page = $this->await($client->musicAlbums());
+        $page = $this->hResolve($client->musicAlbums());
 
         self::assertContainsOnlyInstancesOf(Album::class, $page->albums);
         self::assertCount(2, $page->albums, 'non-array rows are skipped');
@@ -687,7 +689,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $page = $this->await($client->books('lib-1', 24, 0));
+        $page = $this->hResolve($client->books('lib-1', 24, 0));
 
         self::assertInstanceOf(BookPage::class, $page);
         self::assertCount(1, $page->books, 'non-array rows are skipped');
@@ -710,7 +712,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $this->await($client->books(null));
+        $this->hResolve($client->books(null));
 
         $url = $t->requestAt(0)['url'];
         self::assertStringContainsString('/api/v1/books?', $url);
@@ -734,7 +736,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $book = $this->await($client->book('b1'));
+        $book = $this->hResolve($client->book('b1'));
 
         self::assertInstanceOf(Book::class, $book);
         self::assertSame('Dune', $book->title);
@@ -773,7 +775,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $page = $this->await($client->photoAlbums('lib-1'));
+        $page = $this->hResolve($client->photoAlbums('lib-1'));
 
         self::assertContainsOnlyInstancesOf(PhotoAlbum::class, $page->albums);
         self::assertCount(1, $page->albums, 'non-array rows are skipped');
@@ -814,7 +816,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $photo = $this->await($client->photo('p1'));
+        $photo = $this->hResolve($client->photo('p1'));
 
         self::assertInstanceOf(Photo::class, $photo);
         self::assertSame('p1', $photo->id);
@@ -846,7 +848,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $page = $this->await($client->audiobooks('lib-1', 100, 0));
+        $page = $this->hResolve($client->audiobooks('lib-1', 100, 0));
 
         self::assertInstanceOf(AudiobookPage::class, $page);
         self::assertCount(1, $page->audiobooks, 'non-array rows are skipped');
@@ -869,7 +871,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $this->await($client->audiobooks(null));
+        $this->hResolve($client->audiobooks(null));
 
         $url = $t->requestAt(0)['url'];
         self::assertStringContainsString('/api/v1/audiobooks?', $url);
@@ -893,7 +895,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $audiobook = $this->await($client->audiobook('a1'));
+        $audiobook = $this->hResolve($client->audiobook('a1'));
 
         self::assertInstanceOf(Audiobook::class, $audiobook);
         self::assertSame('Dune', $audiobook->title);
@@ -914,7 +916,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $chapters = $this->await($client->audiobookChapters('a1'));
+        $chapters = $this->hResolve($client->audiobookChapters('a1'));
 
         self::assertContainsOnlyInstancesOf(AudiobookChapter::class, $chapters);
         self::assertCount(2, $chapters, 'the non-array row is skipped');
@@ -940,7 +942,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $progress = $this->await($client->audiobookProgress('a1'));
+        $progress = $this->hResolve($client->audiobookProgress('a1'));
 
         self::assertInstanceOf(AudiobookProgress::class, $progress);
         self::assertSame('a1', $progress->audiobookId);
@@ -969,7 +971,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $progress = $this->await($client->saveAudiobookProgress('a1', 12345, 2, [0, 1], 25.0));
+        $progress = $this->hResolve($client->saveAudiobookProgress('a1', 12345, 2, [0, 1], 25.0));
 
         self::assertInstanceOf(AudiobookProgress::class, $progress);
         self::assertSame(12345, $progress->positionMs);
@@ -997,7 +999,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $entries = $this->await($client->continueWatching());
+        $entries = $this->hResolve($client->continueWatching());
 
         self::assertContainsOnlyInstancesOf(ContinueWatchingItem::class, $entries);
         self::assertSame('m1', $entries[0]->item->id);
@@ -1011,7 +1013,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $info = $this->await($client->playbackInfo('m1'));
+        $info = $this->hResolve($client->playbackInfo('m1'));
 
         self::assertInstanceOf(PlaybackInfo::class, $info);
         self::assertStringEndsWith('/api/v1/media/m1/playback', $t->requestAt(0)['url']);
@@ -1028,7 +1030,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $markers = $this->await($client->playbackMarkers('m1'));
+        $markers = $this->hResolve($client->playbackMarkers('m1'));
 
         self::assertInstanceOf(PlaybackMarkers::class, $markers);
         self::assertSame(5.0, $markers->intro?->start);
@@ -1046,7 +1048,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $tp = $this->await($client->trickplay('m1'));
+        $tp = $this->hResolve($client->trickplay('m1'));
 
         self::assertInstanceOf(Trickplay::class, $tp);
         self::assertSame('/trickplay/m1/sprite.jpg', $tp->spriteUrl);
@@ -1065,7 +1067,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $tp = $this->await($client->trickplay('m1'));
+        $tp = $this->hResolve($client->trickplay('m1'));
 
         self::assertInstanceOf(Trickplay::class, $tp);
         self::assertNull($tp->spriteUrl);
@@ -1081,7 +1083,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $items = $this->await($client->mostWatched());
+        $items = $this->hResolve($client->mostWatched());
 
         self::assertCount(2, $items);
         self::assertSame('m1', $items[0]->id);
@@ -1099,7 +1101,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $this->await($client->mostWatched(limit: 10, offset: 5));
+        $this->hResolve($client->mostWatched(limit: 10, offset: 5));
 
         $req = $t->requestAt(0);
         self::assertStringContainsString('limit=10', $req['url']);
@@ -1113,7 +1115,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $items = $this->await($client->mostWatched());
+        $items = $this->hResolve($client->mostWatched());
 
         self::assertSame([], $items);
     }
@@ -1127,7 +1129,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $items = $this->await($client->nextUp());
+        $items = $this->hResolve($client->nextUp());
 
         self::assertCount(2, $items);
         self::assertSame('ep1', $items[0]->id);
@@ -1146,7 +1148,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $result = $this->await($client->shufflePlay('album-42'));
+        $result = $this->hResolve($client->shufflePlay('album-42'));
 
         self::assertInstanceOf(ShuffleResult::class, $result);
         self::assertSame(['track-1', 'track-3', 'track-2'], $result->shuffledIds);
@@ -1166,7 +1168,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $result = $this->await($client->shufflePlay('movie-99'));
+        $result = $this->hResolve($client->shufflePlay('movie-99'));
 
         self::assertInstanceOf(ShuffleResult::class, $result);
         self::assertSame(['movie-99'], $result->shuffledIds);
@@ -1186,7 +1188,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $result = $this->await($client->shufflePlay('album-42'));
+        $result = $this->hResolve($client->shufflePlay('album-42'));
 
         self::assertInstanceOf(ShuffleResult::class, $result);
         self::assertSame([], $result->shuffledIds);
@@ -1205,7 +1207,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $result = $this->await($client->shufflePlay('album-42'));
+        $result = $this->hResolve($client->shufflePlay('album-42'));
 
         self::assertSame([], $result->shuffledIds);
         self::assertSame('shuffle', $result->mode);
@@ -1217,7 +1219,7 @@ final class ApiClientTest extends TestCase
         $client2 = new ApiClient(self::BASE, $t2);
         $client2->setToken(new TokenBundle('t', 'r'));
 
-        $result2 = $this->await($client2->shufflePlay('album-43'));
+        $result2 = $this->hResolve($client2->shufflePlay('album-43'));
 
         self::assertSame(['ok-1', 'ok-2'], $result2->shuffledIds);
         self::assertSame('single', $result2->mode);
@@ -1236,7 +1238,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $report = $this->await($client->missingEpisodes('series-42'));
+        $report = $this->hResolve($client->missingEpisodes('series-42'));
 
         self::assertSame(10, $report['total_expected']);
         self::assertSame(8, $report['total_existing']);
@@ -1259,7 +1261,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $report = $this->await($client->missingEpisodes('series-99'));
+        $report = $this->hResolve($client->missingEpisodes('series-99'));
 
         self::assertArrayNotHasKey('total_expected', $report);
         self::assertArrayNotHasKey('total_existing', $report);
@@ -1284,7 +1286,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $report = $this->await($client->missingEpisodes('series-42'));
+        $report = $this->hResolve($client->missingEpisodes('series-42'));
 
         self::assertArrayNotHasKey('total_expected', $report, "nint refuses the overflow input; it must not reach the screen as 0");
         self::assertSame(8, $report['total_existing'], 'the in-range sibling total still lands');
@@ -1298,7 +1300,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $report = $this->await($client->missingEpisodes('series-42'));
+        $report = $this->hResolve($client->missingEpisodes('series-42'));
 
         self::assertSame([], $report['missing_episodes']);
     }
@@ -1309,7 +1311,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $id = $this->await($client->createSession('dev-1', 'Phlix Console', 'console'));
+        $id = $this->hResolve($client->createSession('dev-1', 'Phlix Console', 'console'));
 
         self::assertSame('sess-9', $id);
         $req = $t->requestAt(0);
@@ -1324,7 +1326,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $ok = $this->await($client->reportProgress('sess-9', 'm1', 100000000, 360000000, true));
+        $ok = $this->hResolve($client->reportProgress('sess-9', 'm1', 100000000, 360000000, true));
 
         self::assertTrue($ok);
         $req = $t->requestAt(0);
@@ -1339,7 +1341,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $ok = $this->await($client->endSession('sess-9'));
+        $ok = $this->hResolve($client->endSession('sess-9'));
 
         self::assertTrue($ok);
         $req = $t->requestAt(0);
@@ -1353,7 +1355,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $ok = $this->await($client->completeSession('sess-9'));
+        $ok = $this->hResolve($client->completeSession('sess-9'));
 
         self::assertTrue($ok);
         $req = $t->requestAt(0);
@@ -1367,7 +1369,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $job = $this->await($client->startTranscode('m1'));
+        $job = $this->hResolve($client->startTranscode('m1'));
 
         self::assertInstanceOf(TranscodeJob::class, $job);
         self::assertSame('j1', $job->jobId);
@@ -1384,7 +1386,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $this->await($client->startTranscode('m1', '720p'));
+        $this->hResolve($client->startTranscode('m1', '720p'));
 
         self::assertStringContainsString('profile=720p', $t->requestAt(0)['url'], 'the caller-supplied profile is sent, not the hardcoded web');
     }
@@ -1403,7 +1405,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $job = $this->await($client->startTranscode('m1'));
+        $job = $this->hResolve($client->startTranscode('m1'));
 
         self::assertCount(2, $job->variants);
         self::assertSame('1080p', $job->variants[0]->id);
@@ -1417,7 +1419,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $job = $this->await($client->transcodeStatus('j1'));
+        $job = $this->hResolve($client->transcodeStatus('j1'));
 
         self::assertTrue($job->playlistReady);
         self::assertSame(42.0, $job->progress);
@@ -1434,7 +1436,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $tracks = $this->await($client->subtitleTracks('m1'));
+        $tracks = $this->hResolve($client->subtitleTracks('m1'));
 
         self::assertCount(2, $tracks);
         self::assertInstanceOf(SubtitleTrack::class, $tracks[0]);
@@ -1451,7 +1453,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $body = $this->await($client->subtitleVtt('m1', 2));
+        $body = $this->hResolve($client->subtitleVtt('m1', 2));
 
         self::assertSame($vtt, $body);
         self::assertStringEndsWith('/api/v1/media/m1/subtitles/2', $t->requestAt(0)['url']);
@@ -1472,7 +1474,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $error = $this->awaitError($client->subtitleVtt('m1', 0));
+        $error = $this->hReject($client->subtitleVtt('m1', 0));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertNotInstanceOf(NetworkError::class, $error);
@@ -1488,7 +1490,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $body = $this->await($client->subtitleVtt('m1', 1));
+        $body = $this->hResolve($client->subtitleVtt('m1', 1));
 
         self::assertSame($vtt, $body, 'the body passes through unchanged, BOM included');
     }
@@ -1508,7 +1510,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $error = $this->awaitError($client->subtitleVtt('m1', 0));
+        $error = $this->hReject($client->subtitleVtt('m1', 0));
 
         self::assertInstanceOf(NetworkError::class, $error);
         self::assertSame(0, $error->statusCode);
@@ -1527,7 +1529,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $body = $this->await($client->subtitleVtt('m1', 0));
+        $body = $this->hResolve($client->subtitleVtt('m1', 0));
 
         self::assertSame($vtt, $body);
     }
@@ -1539,7 +1541,7 @@ final class ApiClientTest extends TestCase
         $client->setToken(new TokenBundle('t', 'r'));
 
         $this->expectException(ApiError::class);
-        $this->await($client->subtitleVtt('m1', 0));
+        $this->hResolve($client->subtitleVtt('m1', 0));
     }
 
     public function testSubtitleVttRefreshesAndRetriesOnceOn401(): void
@@ -1556,7 +1558,7 @@ final class ApiClientTest extends TestCase
             $refreshed = $b;
         });
 
-        $body = $this->await($client->subtitleVtt('m1', 2));
+        $body = $this->hResolve($client->subtitleVtt('m1', 2));
 
         self::assertSame($vtt, $body);
         self::assertSame(3, $t->requestCount(), 'subtitleVtt → refresh → subtitleVtt');
@@ -1591,7 +1593,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $candidates = $this->await($client->searchSubtitles('m1', 'en'));
+        $candidates = $this->hResolve($client->searchSubtitles('m1', 'en'));
 
         self::assertCount(2, $candidates);
         self::assertInstanceOf(SubtitleSearchCandidate::class, $candidates[0]);
@@ -1614,7 +1616,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $this->await($client->searchSubtitles('m1'));
+        $this->hResolve($client->searchSubtitles('m1'));
 
         $req = $t->requestAt(0);
         self::assertSame('GET', $req['method']);
@@ -1630,7 +1632,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $result = $this->await($client->addFavorite('m1'));
+        $result = $this->hResolve($client->addFavorite('m1'));
 
         self::assertTrue($result);
         $req = $t->requestAt(0);
@@ -1644,7 +1646,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $result = $this->await($client->removeFavorite('m1'));
+        $result = $this->hResolve($client->removeFavorite('m1'));
 
         self::assertTrue($result);
         $req = $t->requestAt(0);
@@ -1663,7 +1665,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $page = $this->await($client->favorites(20, 10));
+        $page = $this->hResolve($client->favorites(20, 10));
 
         self::assertInstanceOf(MediaPage::class, $page);
         self::assertSame(42, $page->total);
@@ -1687,7 +1689,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $this->await($client->getPlaylists());
+        $this->hResolve($client->getPlaylists());
 
         $req = $t->requestAt(0);
         self::assertSame('GET', $req['method']);
@@ -1705,7 +1707,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $rows = $this->await($client->getPlaylists());
+        $rows = $this->hResolve($client->getPlaylists());
 
         // [review console-api-027] every row is the typed triple screens
         // dereference; junk and id-less rows never reach the list.
@@ -1721,7 +1723,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $id = $this->await($client->createPlaylist('Test Playlist', 'lib-123'));
+        $id = $this->hResolve($client->createPlaylist('Test Playlist', 'lib-123'));
 
         self::assertSame('new-playlist-id', $id);
         $req = $t->requestAt(0);
@@ -1738,7 +1740,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $result = $this->await($client->addPlaylistItem('playlist-42', 'media-99'));
+        $result = $this->hResolve($client->addPlaylistItem('playlist-42', 'media-99'));
 
         self::assertTrue($result);
         $req = $t->requestAt(0);
@@ -1752,7 +1754,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $result = $this->await($client->removePlaylistItem('playlist-42', 'media-99'));
+        $result = $this->hResolve($client->removePlaylistItem('playlist-42', 'media-99'));
 
         self::assertTrue($result);
         $req = $t->requestAt(0);
@@ -1766,7 +1768,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $result = $this->await($client->deletePlaylist('playlist-42'));
+        $result = $this->hResolve($client->deletePlaylist('playlist-42'));
 
         self::assertTrue($result);
         $req = $t->requestAt(0);
@@ -1782,7 +1784,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $result = $this->await($client->markWatched('m1'));
+        $result = $this->hResolve($client->markWatched('m1'));
 
         self::assertTrue($result);
         $req = $t->requestAt(0);
@@ -1796,7 +1798,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $result = $this->await($client->markUnwatched('m1'));
+        $result = $this->hResolve($client->markUnwatched('m1'));
 
         self::assertTrue($result);
         $req = $t->requestAt(0);
@@ -1812,7 +1814,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $result = $this->await($client->setLike('m1', 2));
+        $result = $this->hResolve($client->setLike('m1', 2));
 
         self::assertTrue($result);
         $req = $t->requestAt(0);
@@ -1837,7 +1839,7 @@ final class ApiClientTest extends TestCase
         $client->setToken(new TokenBundle('t', 'r'));
 
         foreach ([-2, -1, 0, 1, 2] as $value) {
-            $this->await($client->setLike('m1', $value));
+            $this->hResolve($client->setLike('m1', $value));
             $req = $t->requestAt($t->requestCount() - 1);
             $body = json_decode($req['body'], true);
             self::assertSame($value, $body['level'], "Value {$value} should be accepted");
@@ -1855,7 +1857,7 @@ final class ApiClientTest extends TestCase
         $this->expectException(\InvalidArgumentException::class);
         $this->expectExceptionMessage('Like level must be between -2 and 2, got -3.');
 
-        $this->await($client->setLike('m1', -3));
+        $this->hResolve($client->setLike('m1', -3));
     }
 
     public function testSetLikeRejectsValuesAboveTwo(): void
@@ -1867,7 +1869,7 @@ final class ApiClientTest extends TestCase
         $this->expectException(\InvalidArgumentException::class);
         $this->expectExceptionMessage('Like level must be between -2 and 2, got 3.');
 
-        $this->await($client->setLike('m1', 3));
+        $this->hResolve($client->setLike('m1', 3));
     }
 
     public function testSetLikeRejectsAsynchronouslyWithoutThrowingSynchronously(): void
@@ -1881,7 +1883,7 @@ final class ApiClientTest extends TestCase
         $promise = $client->setLike('m1', -3);
         self::assertInstanceOf(PromiseInterface::class, $promise);
 
-        $error = $this->awaitError($promise);
+        $error = $this->hReject($promise);
         self::assertInstanceOf(\InvalidArgumentException::class, $error);
         self::assertSame('Like level must be between -2 and 2, got -3.', $error->getMessage());
         self::assertSame(0, $t->requestCount(), 'a rejected like must not touch the network');
@@ -1902,7 +1904,7 @@ final class ApiClientTest extends TestCase
             $refreshed = $b;
         });
 
-        $user = $this->await($client->me());
+        $user = $this->hResolve($client->me());
 
         self::assertSame('joe', $user->username);
         self::assertSame(3, $t->requestCount(), 'me → refresh → me');
@@ -1920,7 +1922,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('stale', 'refresh-1', 'Bearer', null));
 
-        $error = $this->awaitError($client->me());
+        $error = $this->hReject($client->me());
 
         self::assertInstanceOf(AuthError::class, $error);
         self::assertSame('Your session expired. Please sign in again.', $error->getMessage());
@@ -1933,7 +1935,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('stale', '', 'Bearer', null)); // no refresh token
 
-        $error = $this->awaitError($client->me());
+        $error = $this->hReject($client->me());
 
         self::assertInstanceOf(AuthError::class, $error);
         self::assertSame(1, $t->requestCount(), 'nothing to refresh with → single attempt');
@@ -1949,7 +1951,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('stale', 'refresh-1', 'Bearer', time() + 10)); // inside the 30s skew
 
-        $user = $this->await($client->me());
+        $user = $this->hResolve($client->me());
 
         self::assertSame('joe', $user->username);
         self::assertSame(2, $t->requestCount(), 'refresh → me: the request never earns a 401 round-trip');
@@ -1965,7 +1967,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('fresh', 'refresh-1', 'Bearer', time() + 3600));
 
-        $user = $this->await($client->me());
+        $user = $this->hResolve($client->me());
 
         self::assertSame('joe', $user->username);
         self::assertSame(1, $t->requestCount(), 'a bearer comfortably inside its expiry is not pre-refreshed');
@@ -1984,7 +1986,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('stale', 'refresh-1', 'Bearer', null));
 
-        $user = $this->await($client->me());
+        $user = $this->hResolve($client->me());
 
         self::assertSame('joe', $user->username);
         self::assertSame(3, $t->requestCount(), 'no expiry known → the classic 401 ladder, unchanged');
@@ -2000,7 +2002,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('stale', 'refresh-1', 'Bearer', time() - 5)); // already expired
 
-        $error = $this->awaitError($client->me());
+        $error = $this->hReject($client->me());
 
         self::assertInstanceOf(AuthError::class, $error);
         self::assertSame('Your session expired. Please sign in again.', $error->getMessage());
@@ -2016,7 +2018,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('stale', 'refresh-1', 'Bearer', time() + 10));
 
-        $body = $this->await($client->subtitleVtt('m1', 2));
+        $body = $this->hResolve($client->subtitleVtt('m1', 2));
 
         self::assertSame($vtt, $body);
         self::assertSame(2, $t->requestCount(), 'the gate sits on the shared kernel, not on one caller');
@@ -2041,7 +2043,7 @@ final class ApiClientTest extends TestCase
     {
         $client = new ApiClient(self::BASE, new FakeTransport());
 
-        $error = $this->awaitError($client->refresh());
+        $error = $this->hReject($client->refresh());
 
         self::assertInstanceOf(AuthError::class, $error);
     }
@@ -2054,7 +2056,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $error = $this->awaitError($client->libraries());
+        $error = $this->hReject($client->libraries());
 
         self::assertInstanceOf(NetworkError::class, $error);
         self::assertStringContainsString('Could not reach the server', $error->getMessage());
@@ -2083,7 +2085,7 @@ final class ApiClientTest extends TestCase
      * CON-6: a 2xx whose non-empty body is not JSON must fail closed — it is
      * NOT an empty success payload. Mutation teeth: reverting decode() to the
      * old `is_array($decoded) ? $decoded : []` coercion resolves [] here and
-     * awaitError() fails.
+     * hReject() fails.
      */
     #[DataProvider('unparseableSuccessBodies')]
     public function testUnparseableSuccessBodyFailsClosedAsNetworkError(string $body): void
@@ -2092,7 +2094,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $error = $this->awaitError($client->send('GET', '/api/v1/libraries'));
+        $error = $this->hReject($client->send('GET', '/api/v1/libraries'));
 
         self::assertInstanceOf(NetworkError::class, $error);
         // ExceptionSentences idiom: the minted message is the curated sentence
@@ -2115,7 +2117,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $error = $this->awaitError($client->libraries());
+        $error = $this->hReject($client->libraries());
 
         self::assertInstanceOf(NetworkError::class, $error);
         self::assertSame(ExceptionSentences::network(), $error->getMessage());
@@ -2140,7 +2142,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        self::assertSame([], $this->await($client->send('POST', '/api/v1/noop')));
+        self::assertSame([], $this->hResolve($client->send('POST', '/api/v1/noop')));
     }
 
     public function testUnparseableErrorBodyStaysApiErrorWithItsStatus(): void
@@ -2151,7 +2153,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $error = $this->awaitError($client->send('GET', '/api/v1/libraries'));
+        $error = $this->hReject($client->send('GET', '/api/v1/libraries'));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertNotInstanceOf(NetworkError::class, $error);
@@ -2185,7 +2187,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $error = $this->awaitError($client->send('GET', '/api/v1/libraries'));
+        $error = $this->hReject($client->send('GET', '/api/v1/libraries'));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertNotInstanceOf(NetworkError::class, $error);
@@ -2221,7 +2223,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $error = $this->awaitError($client->send('GET', '/api/v1/libraries'));
+        $error = $this->hReject($client->send('GET', '/api/v1/libraries'));
 
         self::assertInstanceOf(NetworkError::class, $error);
         self::assertSame(ExceptionSentences::network(), $error->getMessage());
@@ -2242,7 +2244,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $error = $this->awaitError($client->send('GET', '/api/v1/libraries'));
+        $error = $this->hReject($client->send('GET', '/api/v1/libraries'));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertNotInstanceOf(NetworkError::class, $error);
@@ -2263,7 +2265,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $error = $this->awaitError($client->send('GET', '/api/v1/libraries'));
+        $error = $this->hReject($client->send('GET', '/api/v1/libraries'));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertDisplayInert($error->getMessage(), 'failed');
@@ -2282,7 +2284,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', '', 'Bearer', null)); // no refresh: 401 surfaces directly
 
-        $error = $this->awaitError($client->send('GET', '/api/v1/libraries'));
+        $error = $this->hReject($client->send('GET', '/api/v1/libraries'));
 
         self::assertInstanceOf(AuthError::class, $error);
         self::assertDisplayInert($error->getMessage(), 'bad token');
@@ -2309,7 +2311,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $result = $this->await($client->send('GET', '/api/v1/libraries'));
+        $result = $this->hResolve($client->send('GET', '/api/v1/libraries'));
 
         self::assertSame(['items' => $items], $result);
     }
@@ -2332,7 +2334,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $error = $this->awaitError($client->libraries());
+        $error = $this->hReject($client->libraries());
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame(500, $error->statusCode);
@@ -2365,7 +2367,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $error = $this->awaitError($client->send('POST', '/api/v1/media/m1/ratings', [], [
+        $error = $this->hReject($client->send('POST', '/api/v1/media/m1/ratings', [], [
             'score' => 8.5,
             'comment' => "kept \xFF\xFE invalid utf-8",
         ]));
@@ -2393,7 +2395,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $error = $this->awaitError($client->setMediaRating('m1', NAN));
+        $error = $this->hReject($client->setMediaRating('m1', NAN));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame('Request failed', $error->getMessage());
@@ -2411,7 +2413,7 @@ final class ApiClientTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $this->await($client->setMediaRating('m1', 8.5));
+        $this->hResolve($client->setMediaRating('m1', 8.5));
 
         self::assertSame(1, $t->requestCount());
         $req = $t->requestAt(0);
@@ -2523,7 +2525,7 @@ final class ApiClientTest extends TestCase
             $persisted[] = $b;
         });
 
-        $error = $this->awaitError($client->login('joe', 'secret'));
+        $error = $this->hReject($client->login('joe', 'secret'));
 
         self::assertInstanceOf(AuthError::class, $error);
         self::assertStringContainsString(Lang::t('api.invalid_token_bundle_during', ['operation' => Lang::t('api.operation_login')]), $error->getMessage());
@@ -2541,7 +2543,7 @@ final class ApiClientTest extends TestCase
             $persisted[] = $b;
         });
 
-        $error = $this->awaitError($client->register('joe', 'joe@x.tld', 'secret'));
+        $error = $this->hReject($client->register('joe', 'joe@x.tld', 'secret'));
 
         self::assertInstanceOf(AuthError::class, $error);
         self::assertStringContainsString(Lang::t('api.invalid_token_bundle_during', ['operation' => Lang::t('api.operation_registration')]), $error->getMessage());
@@ -2559,7 +2561,7 @@ final class ApiClientTest extends TestCase
             $persisted[] = $b;
         });
 
-        $error = $this->awaitError($client->refresh());
+        $error = $this->hReject($client->refresh());
 
         self::assertInstanceOf(AuthError::class, $error);
         self::assertStringContainsString(Lang::t('api.invalid_token_bundle_during', ['operation' => Lang::t('api.operation_token_refresh')]), $error->getMessage());
@@ -2584,7 +2586,7 @@ final class ApiClientTest extends TestCase
         });
 
         try {
-            $error = $this->awaitError($client->refresh());
+            $error = $this->hReject($client->refresh());
         } finally {
             restore_error_handler();
         }
@@ -2594,47 +2596,5 @@ final class ApiClientTest extends TestCase
         foreach ($warnings as $warning) {
             self::assertStringNotContainsString('refreshToken', $warning);
         }
-    }
-
-    // ---- helpers -------------------------------------------------------
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($value) use (&$state): void {
-                $state['value'] = $value;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($error) use (&$state): void {
-                $state['error'] = $error;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
-    }
-
-    private function awaitError(PromiseInterface $promise): \Throwable
-    {
-        try {
-            $this->await($promise);
-        } catch (\Throwable $e) {
-            return $e;
-        }
-
-        self::fail('Expected the promise to reject, but it resolved.');
     }
 }

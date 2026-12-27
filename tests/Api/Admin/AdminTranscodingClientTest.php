@@ -14,8 +14,7 @@ use Phlix\Console\Api\Dto\Admin\TranscodingAccelerators;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * The mirror suite for the admin transcoding rail [console-admin-019] — the
@@ -34,6 +33,8 @@ use React\Promise\PromiseInterface;
  */
 final class AdminTranscodingClientTest extends TestCase
 {
+    use PromiseHarness;
+
     private const BASE = 'https://srv.example';
 
     private const ACCELERATORS = '/api/v1/admin/transcoding/accelerators';
@@ -54,7 +55,7 @@ final class AdminTranscodingClientTest extends TestCase
             'preferred_accelerator' => 'vaapi',
         ]);
 
-        $accelerators = $this->await($this->clientWith($transport)->transcodingAccelerators());
+        $accelerators = $this->hResolve($this->clientWith($transport)->transcodingAccelerators());
 
         self::assertInstanceOf(TranscodingAccelerators::class, $accelerators);
         self::assertSame('8.0.1', $accelerators->ffmpegVersion);
@@ -82,7 +83,7 @@ final class AdminTranscodingClientTest extends TestCase
             'ffmpeg_version' => '7.1',
         ]);
 
-        $accelerators = $this->await($this->clientWith($transport)->transcodingAccelerators());
+        $accelerators = $this->hResolve($this->clientWith($transport)->transcodingAccelerators());
 
         self::assertTrue($accelerators->accelerators[0]->isHardware);
         self::assertNull($accelerators->preferredAccelerator, 'an absent preference stays null, not the empty string');
@@ -94,7 +95,7 @@ final class AdminTranscodingClientTest extends TestCase
         // still paints.
         $transport = (new FakeTransport())->json(200, []);
 
-        $accelerators = $this->await($this->clientWith($transport)->transcodingAccelerators());
+        $accelerators = $this->hResolve($this->clientWith($transport)->transcodingAccelerators());
 
         self::assertSame([], $accelerators->accelerators);
         self::assertSame('unknown', $accelerators->ffmpegVersion);
@@ -106,7 +107,7 @@ final class AdminTranscodingClientTest extends TestCase
         // The docblock's promised 500 arm: the reason is the server's prose.
         $transport = (new FakeTransport())->json(500, ['error' => 'FFprobe could not be run']);
 
-        $error = $this->awaitError($this->clientWith($transport)->transcodingAccelerators());
+        $error = $this->hReject($this->clientWith($transport)->transcodingAccelerators());
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame('FFprobe could not be run', $error->getMessage());
@@ -122,7 +123,7 @@ final class AdminTranscodingClientTest extends TestCase
             'prefer_hdr_output' => true,
         ]);
 
-        $settings = $this->await($this->clientWith($transport)->transcodingToneMapping());
+        $settings = $this->hResolve($this->clientWith($transport)->transcodingToneMapping());
 
         self::assertInstanceOf(ToneMappingSettings::class, $settings);
         self::assertSame('libplacebo', $settings->toneMappingMode);
@@ -135,7 +136,7 @@ final class AdminTranscodingClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, []);
 
-        $settings = $this->await($this->clientWith($transport)->transcodingToneMapping());
+        $settings = $this->hResolve($this->clientWith($transport)->transcodingToneMapping());
 
         self::assertSame(
             'zscale',
@@ -154,7 +155,7 @@ final class AdminTranscodingClientTest extends TestCase
             'prefer_hdr_output' => false,
         ]);
 
-        $settings = $this->await($this->clientWith($transport)->updateToneMapping('none', false));
+        $settings = $this->hResolve($this->clientWith($transport)->updateToneMapping('none', false));
 
         self::assertSame('none', $settings->toneMappingMode);
         self::assertFalse($settings->preferHdrOutput);
@@ -174,7 +175,7 @@ final class AdminTranscodingClientTest extends TestCase
             'prefer_hdr_output' => true,
         ]);
 
-        $this->await($this->clientWith($transport)->updateToneMapping('zscale', true));
+        $this->hResolve($this->clientWith($transport)->updateToneMapping('zscale', true));
 
         /** @var array<string,mixed> $body */
         $body = json_decode($transport->requestAt(0)['body'], true);
@@ -186,7 +187,7 @@ final class AdminTranscodingClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(400, ['error' => 'The selected tone mapping mode is invalid.']);
 
-        $error = $this->awaitError($this->clientWith($transport)->updateToneMapping('bogus', false));
+        $error = $this->hReject($this->clientWith($transport)->updateToneMapping('bogus', false));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame('The selected tone mapping mode is invalid.', $error->getMessage());
@@ -201,7 +202,7 @@ final class AdminTranscodingClientTest extends TestCase
         // the login round-trip rather than a toast.
         $transport = (new FakeTransport())->json(401, ['error' => 'Unauthorized']);
 
-        $error = $this->awaitError($this->sessionExpiredClientWith($transport)->transcodingToneMapping());
+        $error = $this->hReject($this->sessionExpiredClientWith($transport)->transcodingToneMapping());
 
         self::assertInstanceOf(AuthError::class, $error);
     }
@@ -210,7 +211,7 @@ final class AdminTranscodingClientTest extends TestCase
     {
         $transport = (new FakeTransport())->fail(new \RuntimeException('socket died'));
 
-        $error = $this->awaitError($this->clientWith($transport)->transcodingAccelerators());
+        $error = $this->hReject($this->clientWith($transport)->transcodingAccelerators());
 
         self::assertInstanceOf(\Phlix\Console\Api\NetworkError::class, $error);
     }
@@ -236,45 +237,5 @@ final class AdminTranscodingClientTest extends TestCase
         $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
 
         return new AdminTranscodingClient($api);
-    }
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($value) use (&$state): void {
-                $state['value'] = $value;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($error) use (&$state): void {
-                $state['error'] = $error;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
-    }
-
-    private function awaitError(PromiseInterface $promise): \Throwable
-    {
-        try {
-            $this->await($promise);
-        } catch (\Throwable $e) {
-            return $e;
-        }
-
-        self::fail('expected the promise to reject');
     }
 }

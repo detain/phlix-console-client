@@ -13,11 +13,12 @@ use Phlix\Console\Api\Dto\Admin\AdminDashboard;
 use Phlix\Console\Api\Dto\Admin\LogFile;
 use Phlix\Console\Api\Dto\Admin\LogTail;
 use Phlix\Console\Tests\Api\FakeTransport;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 final class AdminDashboardClientTest extends TestCase
 {
+    use PromiseHarness;
+
     private const BASE = 'https://srv.example';
 
     /** Wrap a `data` payload in the server's `{success, data, count}` envelope. */
@@ -59,7 +60,7 @@ final class AdminDashboardClientTest extends TestCase
     {
         $transport = $this->dashboardTransport();
 
-        $dashboard = $this->await($this->clientWith($transport)->dashboard());
+        $dashboard = $this->hResolve($this->clientWith($transport)->dashboard());
 
         self::assertInstanceOf(AdminDashboard::class, $dashboard);
         self::assertSame(5, $transport->requestCount(), 'all five panels are fetched');
@@ -78,7 +79,7 @@ final class AdminDashboardClientTest extends TestCase
 
     public function testDashboardExtractsAndMapsEachPanelsData(): void
     {
-        $dashboard = $this->await($this->clientWith($this->dashboardTransport())->dashboard());
+        $dashboard = $this->hResolve($this->clientWith($this->dashboardTransport())->dashboard());
 
         self::assertInstanceOf(AdminDashboard::class, $dashboard);
         self::assertCount(1, $dashboard->nowPlaying);
@@ -98,7 +99,7 @@ final class AdminDashboardClientTest extends TestCase
     {
         $transport = $this->dashboardTransport();
 
-        $this->await($this->clientWith($transport)->dashboard());
+        $this->hResolve($this->clientWith($transport)->dashboard());
 
         self::assertSame('Bearer access-1', $transport->requestAt(0)['headers']['Authorization'] ?? null);
     }
@@ -112,7 +113,7 @@ final class AdminDashboardClientTest extends TestCase
             ->json(200, $this->envelope([]))
             ->json(200, $this->envelope([]));
 
-        $dashboard = $this->await($this->clientWith($transport)->dashboard());
+        $dashboard = $this->hResolve($this->clientWith($transport)->dashboard());
 
         self::assertInstanceOf(AdminDashboard::class, $dashboard);
         self::assertSame([], $dashboard->nowPlaying);
@@ -133,7 +134,7 @@ final class AdminDashboardClientTest extends TestCase
             ->json(500, ['error' => 'boom'])
             ->json(200, $this->envelope([]));
 
-        $dashboard = $this->await($this->clientWith($transport)->dashboard());
+        $dashboard = $this->hResolve($this->clientWith($transport)->dashboard());
 
         self::assertInstanceOf(AdminDashboard::class, $dashboard);
         self::assertSame(['storage'], $dashboard->unavailable);
@@ -151,7 +152,7 @@ final class AdminDashboardClientTest extends TestCase
             ->json(500, ['error' => 'boom'])
             ->json(500, ['error' => 'boom']);
 
-        $error = $this->awaitError($this->clientWith($transport)->dashboard());
+        $error = $this->hReject($this->clientWith($transport)->dashboard());
 
         self::assertInstanceOf(ApiError::class, $error);
     }
@@ -170,7 +171,7 @@ final class AdminDashboardClientTest extends TestCase
             ->json(200, $this->envelope(['movie_bytes' => 1000]))
             ->json(200, $this->envelope([]));
 
-        $dashboard = $this->await($this->clientWith($transport)->dashboard());
+        $dashboard = $this->hResolve($this->clientWith($transport)->dashboard());
 
         self::assertSame(['nowPlaying'], $dashboard->unavailable);
         self::assertSame([], $dashboard->nowPlaying, 'the failed panel maps to its empty default');
@@ -190,7 +191,7 @@ final class AdminDashboardClientTest extends TestCase
             ->json(200, $this->envelope([]))
             ->json(200, $this->envelope([]));
 
-        $dashboard = $this->await($this->clientWith($transport)->dashboard());
+        $dashboard = $this->hResolve($this->clientWith($transport)->dashboard());
 
         self::assertSame(['topUsers'], $dashboard->unavailable);
         self::assertCount(1, $dashboard->nowPlaying, 'the surviving leg still maps');
@@ -206,7 +207,7 @@ final class AdminDashboardClientTest extends TestCase
             ->json(200, $this->envelope([]))
             ->json(200, $this->envelope([]));
 
-        $dashboard = $this->await($this->clientWith($transport)->dashboard());
+        $dashboard = $this->hResolve($this->clientWith($transport)->dashboard());
 
         self::assertSame(['topMedia'], $dashboard->unavailable);
         self::assertSame([], $dashboard->topMedia);
@@ -222,7 +223,7 @@ final class AdminDashboardClientTest extends TestCase
             ->json(200, $this->envelope([]))
             ->json(500, ['error' => 'boom']);
 
-        $dashboard = $this->await($this->clientWith($transport)->dashboard());
+        $dashboard = $this->hResolve($this->clientWith($transport)->dashboard());
 
         self::assertSame(['activity'], $dashboard->unavailable);
         self::assertSame([], $dashboard->activity);
@@ -247,7 +248,7 @@ final class AdminDashboardClientTest extends TestCase
         $api = new ApiClient(self::BASE, $transport);
         $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
 
-        $error = $this->awaitError((new AdminDashboardClient($api))->dashboard());
+        $error = $this->hReject((new AdminDashboardClient($api))->dashboard());
 
         self::assertInstanceOf(\Phlix\Console\Api\AuthError::class, $error);
         self::assertSame(5, $transport->requestCount(), 'no sibling leg is abandoned mid-flight');
@@ -264,7 +265,7 @@ final class AdminDashboardClientTest extends TestCase
             ],
         ]);
 
-        $files = $this->await($this->clientWith($transport)->logFiles());
+        $files = $this->hResolve($this->clientWith($transport)->logFiles());
 
         self::assertContainsOnlyInstancesOf(LogFile::class, $files);
         self::assertCount(2, $files);
@@ -277,7 +278,7 @@ final class AdminDashboardClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, []);
 
-        $files = $this->await($this->clientWith($transport)->logFiles());
+        $files = $this->hResolve($this->clientWith($transport)->logFiles());
 
         self::assertSame([], $files);
     }
@@ -288,7 +289,7 @@ final class AdminDashboardClientTest extends TestCase
             'files' => [['name' => 'app.log'], 'not-an-array', 99],
         ]);
 
-        $files = $this->await($this->clientWith($transport)->logFiles());
+        $files = $this->hResolve($this->clientWith($transport)->logFiles());
 
         self::assertCount(1, $files);
         self::assertSame('app.log', $files[0]->name);
@@ -302,7 +303,7 @@ final class AdminDashboardClientTest extends TestCase
             'data' => ['files' => [['name' => 'ghost.log']]],
         ]);
 
-        $files = $this->await($this->clientWith($transport)->logFiles());
+        $files = $this->hResolve($this->clientWith($transport)->logFiles());
 
         self::assertSame([], $files, 'log files are read top-level, not from data');
     }
@@ -315,7 +316,7 @@ final class AdminDashboardClientTest extends TestCase
             'truncated' => true,
         ]);
 
-        $tail = $this->await($this->clientWith($transport)->tailLog('app.log', 200));
+        $tail = $this->hResolve($this->clientWith($transport)->tailLog('app.log', 200));
 
         self::assertInstanceOf(LogTail::class, $tail);
         self::assertSame('app.log', $tail->file);
@@ -336,7 +337,7 @@ final class AdminDashboardClientTest extends TestCase
             'truncated' => false,
         ]);
 
-        $tail = $this->await($this->clientWith($transport)->tailAllLogs(50));
+        $tail = $this->hResolve($this->clientWith($transport)->tailAllLogs(50));
 
         self::assertInstanceOf(LogTail::class, $tail);
         self::assertNull($tail->file);
@@ -354,7 +355,7 @@ final class AdminDashboardClientTest extends TestCase
             'file' => 'app.log', 'lines' => [], 'truncated' => false,
         ]);
 
-        $this->await($this->clientWith($transport)->tailLog('app.log', 200));
+        $this->hResolve($this->clientWith($transport)->tailLog('app.log', 200));
 
         self::assertSame('Bearer access-1', $transport->requestAt(0)['headers']['Authorization'] ?? null);
     }
@@ -363,50 +364,8 @@ final class AdminDashboardClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(404, ['error' => 'Log file not found']);
 
-        $error = $this->awaitError($this->clientWith($transport)->tailLog('missing.log', 200));
+        $error = $this->hReject($this->clientWith($transport)->tailLog('missing.log', 200));
 
         self::assertInstanceOf(ApiError::class, $error);
-    }
-
-    // ---- helpers -------------------------------------------------------
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($value) use (&$state): void {
-                $state['value'] = $value;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($error) use (&$state): void {
-                $state['error'] = $error;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
-    }
-
-    private function awaitError(PromiseInterface $promise): \Throwable
-    {
-        try {
-            $this->await($promise);
-        } catch (\Throwable $e) {
-            return $e;
-        }
-
-        self::fail('expected the promise to reject');
     }
 }

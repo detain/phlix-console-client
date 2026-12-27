@@ -12,11 +12,12 @@ use Phlix\Console\Api\Dto\Admin\RemoteAccessStatus;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 final class AdminRemoteAccessClientTest extends TestCase
 {
+    use PromiseHarness;
+
     private const BASE = 'https://srv.example';
 
     /** Wrap a `data` payload in the server's `{success, data, count}` envelope. */
@@ -78,7 +79,7 @@ final class AdminRemoteAccessClientTest extends TestCase
     {
         $transport = $this->remoteTransport();
 
-        $status = $this->await($this->clientWith($transport)->remoteStatus());
+        $status = $this->hResolve($this->clientWith($transport)->remoteStatus());
 
         self::assertInstanceOf(RemoteAccessStatus::class, $status);
         self::assertSame(4, $transport->requestCount(), 'all four sub-areas are fetched');
@@ -108,7 +109,7 @@ final class AdminRemoteAccessClientTest extends TestCase
             ->json(200, ['connected' => false, 'active' => false])
             ->json(200, ['enabled' => false]);
 
-        $status = $this->await($this->clientWith($transport)->remoteStatus());
+        $status = $this->hResolve($this->clientWith($transport)->remoteStatus());
 
         self::assertFalse($status->hub->paired);
         self::assertFalse($status->subdomain->claimed);
@@ -126,7 +127,7 @@ final class AdminRemoteAccessClientTest extends TestCase
             ->json(200, $this->envelope(['connected' => true, 'active' => true]))
             ->json(200, $this->envelope(['enabled' => true]));
 
-        $status = $this->await($this->clientWith($transport)->remoteStatus());
+        $status = $this->hResolve($this->clientWith($transport)->remoteStatus());
 
         self::assertTrue($status->hub->paired, 'an enveloped {data} wrapper must be read');
         self::assertTrue($status->subdomain->claimed);
@@ -138,7 +139,7 @@ final class AdminRemoteAccessClientTest extends TestCase
     {
         $transport = $this->remoteTransport();
 
-        $this->await($this->clientWith($transport)->remoteStatus());
+        $this->hResolve($this->clientWith($transport)->remoteStatus());
 
         self::assertSame('Bearer access-1', $transport->requestAt(0)['headers']['Authorization'] ?? null);
     }
@@ -154,7 +155,7 @@ final class AdminRemoteAccessClientTest extends TestCase
             ->json(500, ['success' => false, 'message' => 'Failed to load relay status.'])
             ->json(200, ['enabled' => false]);
 
-        $status = $this->await($this->clientWith($transport)->remoteStatus());
+        $status = $this->hResolve($this->clientWith($transport)->remoteStatus());
 
         self::assertInstanceOf(RemoteAccessStatus::class, $status);
         self::assertTrue($status->hub->paired, 'the surviving hub leg still renders');
@@ -174,7 +175,7 @@ final class AdminRemoteAccessClientTest extends TestCase
             ->json(500, ['success' => false, 'message' => 'nope'])
             ->json(500, ['success' => false, 'message' => 'nope']);
 
-        $error = $this->awaitError($this->clientWith($transport)->remoteStatus());
+        $error = $this->hReject($this->clientWith($transport)->remoteStatus());
 
         self::assertInstanceOf(ApiError::class, $error);
     }
@@ -190,7 +191,7 @@ final class AdminRemoteAccessClientTest extends TestCase
             ->json(200, ['connected' => true, 'active' => true])
             ->json(200, ['enabled' => true, 'externalPort' => 32400]);
 
-        $status = $this->await($this->clientWith($transport)->remoteStatus());
+        $status = $this->hResolve($this->clientWith($transport)->remoteStatus());
 
         self::assertFalse($status->hub->paired, 'the failed hub leg falls back to its unpaired default');
         self::assertTrue($status->subdomain->claimed, 'the surviving subdomain leg still renders');
@@ -210,7 +211,7 @@ final class AdminRemoteAccessClientTest extends TestCase
             ->json(200, ['connected' => true, 'active' => true])
             ->json(200, ['enabled' => true]);
 
-        $status = $this->await($this->clientWith($transport)->remoteStatus());
+        $status = $this->hResolve($this->clientWith($transport)->remoteStatus());
 
         self::assertTrue($status->hub->paired);
         self::assertFalse($status->subdomain->claimed, 'the failed subdomain leg falls back to its unclaimed default');
@@ -230,7 +231,7 @@ final class AdminRemoteAccessClientTest extends TestCase
             ->json(200, ['connected' => true, 'active' => true])
             ->json(500, ['success' => false, 'message' => 'nope']);
 
-        $status = $this->await($this->clientWith($transport)->remoteStatus());
+        $status = $this->hResolve($this->clientWith($transport)->remoteStatus());
 
         self::assertTrue($status->hub->paired);
         self::assertTrue($status->subdomain->claimed);
@@ -258,7 +259,7 @@ final class AdminRemoteAccessClientTest extends TestCase
         $api = new ApiClient(self::BASE, $transport);
         $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
 
-        $error = $this->awaitError((new AdminRemoteAccessClient($api))->remoteStatus());
+        $error = $this->hReject((new AdminRemoteAccessClient($api))->remoteStatus());
 
         self::assertInstanceOf(\Phlix\Console\Api\AuthError::class, $error);
         self::assertSame(4, $transport->requestCount(), 'no sibling leg is abandoned mid-flight');
@@ -268,7 +269,7 @@ final class AdminRemoteAccessClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['success' => true]);
 
-        $message = $this->await($this->clientWith($transport)->relayEnable());
+        $message = $this->hResolve($this->clientWith($transport)->relayEnable());
 
         self::assertSame('Relay enabled', $message);
         self::assertSame('POST', $transport->requestAt(0)['method']);
@@ -279,7 +280,7 @@ final class AdminRemoteAccessClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['success' => true]);
 
-        $message = $this->await($this->clientWith($transport)->relayDisable());
+        $message = $this->hResolve($this->clientWith($transport)->relayDisable());
 
         self::assertSame('Relay disabled', $message);
         self::assertStringContainsString('/api/v1/admin/remote/relay/disable', $transport->requestAt(0)['url']);
@@ -289,7 +290,7 @@ final class AdminRemoteAccessClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['success' => true, 'latencyMs' => 42]);
 
-        $message = $this->await($this->clientWith($transport)->relayPing());
+        $message = $this->hResolve($this->clientWith($transport)->relayPing());
 
         self::assertSame('Relay ping: 42ms', $message);
         self::assertStringContainsString('/api/v1/admin/remote/relay/ping', $transport->requestAt(0)['url']);
@@ -299,7 +300,7 @@ final class AdminRemoteAccessClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['success' => true]);
 
-        $message = $this->await($this->clientWith($transport)->relayPing());
+        $message = $this->hResolve($this->clientWith($transport)->relayPing());
 
         self::assertSame('Relay ping: 0ms', $message);
     }
@@ -311,7 +312,7 @@ final class AdminRemoteAccessClientTest extends TestCase
         // must re-surface the friendly `body['message']`.
         $transport = (new FakeTransport())->json(409, ['success' => false, 'message' => 'Relay not connected.']);
 
-        $error = $this->awaitError($this->clientWith($transport)->relayPing());
+        $error = $this->hReject($this->clientWith($transport)->relayPing());
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame('Relay not connected.', $error->getMessage());
@@ -323,7 +324,7 @@ final class AdminRemoteAccessClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['success' => true]);
 
-        $message = $this->await($this->clientWith($transport)->portForwardEnable());
+        $message = $this->hResolve($this->clientWith($transport)->portForwardEnable());
 
         self::assertSame('Port forwarding enabled', $message);
         self::assertStringContainsString('/api/v1/admin/remote/portforward/enable', $transport->requestAt(0)['url']);
@@ -333,7 +334,7 @@ final class AdminRemoteAccessClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(500, ['success' => false, 'message' => 'Failed to enable port forwarding: upnp']);
 
-        $error = $this->awaitError($this->clientWith($transport)->portForwardEnable());
+        $error = $this->hReject($this->clientWith($transport)->portForwardEnable());
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame('Failed to enable port forwarding: upnp', $error->getMessage());
@@ -344,7 +345,7 @@ final class AdminRemoteAccessClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['success' => true]);
 
-        $message = $this->await($this->clientWith($transport)->portForwardDisable());
+        $message = $this->hResolve($this->clientWith($transport)->portForwardDisable());
 
         self::assertSame('Port forwarding disabled', $message);
         self::assertStringContainsString('/api/v1/admin/remote/portforward/disable', $transport->requestAt(0)['url']);
@@ -354,7 +355,7 @@ final class AdminRemoteAccessClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['success' => true, 'subdomain' => 'myserver', 'fqdn' => 'myserver.phlix.tv']);
 
-        $message = $this->await($this->clientWith($transport)->subdomainClaim());
+        $message = $this->hResolve($this->clientWith($transport)->subdomainClaim());
 
         self::assertSame('Claimed myserver.phlix.tv', $message);
         self::assertSame('POST', $transport->requestAt(0)['method']);
@@ -363,10 +364,10 @@ final class AdminRemoteAccessClientTest extends TestCase
 
     public function testSubdomainClaimFallsBackToSubdomainThenGenericConfirmation(): void
     {
-        $sub = $this->await($this->clientWith((new FakeTransport())->json(200, ['success' => true, 'subdomain' => 'myserver']))->subdomainClaim());
+        $sub = $this->hResolve($this->clientWith((new FakeTransport())->json(200, ['success' => true, 'subdomain' => 'myserver']))->subdomainClaim());
         self::assertSame('Claimed myserver', $sub);
 
-        $bare = $this->await($this->clientWith((new FakeTransport())->json(200, ['success' => true]))->subdomainClaim());
+        $bare = $this->hResolve($this->clientWith((new FakeTransport())->json(200, ['success' => true]))->subdomainClaim());
         self::assertSame('Subdomain claimed', $bare);
     }
 
@@ -374,7 +375,7 @@ final class AdminRemoteAccessClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(409, ['success' => false, 'message' => 'Subdomain already claimed.']);
 
-        $error = $this->awaitError($this->clientWith($transport)->subdomainClaim());
+        $error = $this->hReject($this->clientWith($transport)->subdomainClaim());
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame('Subdomain already claimed.', $error->getMessage());
@@ -385,7 +386,7 @@ final class AdminRemoteAccessClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['success' => true]);
 
-        $message = $this->await($this->clientWith($transport)->subdomainRelease());
+        $message = $this->hResolve($this->clientWith($transport)->subdomainRelease());
 
         self::assertSame('Subdomain released', $message);
         self::assertStringContainsString('/api/v1/admin/remote/subdomain/release', $transport->requestAt(0)['url']);
@@ -395,7 +396,7 @@ final class AdminRemoteAccessClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(409, ['success' => false, 'message' => 'Subdomain not claimed.']);
 
-        $error = $this->awaitError($this->clientWith($transport)->subdomainRelease());
+        $error = $this->hReject($this->clientWith($transport)->subdomainRelease());
 
         self::assertSame('Subdomain not claimed.', $error->getMessage());
     }
@@ -404,7 +405,7 @@ final class AdminRemoteAccessClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(500, ['success' => false]);
 
-        $error = $this->awaitError($this->clientWith($transport)->relayEnable());
+        $error = $this->hReject($this->clientWith($transport)->relayEnable());
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame('Request failed (HTTP 500)', $error->getMessage());
@@ -416,7 +417,7 @@ final class AdminRemoteAccessClientTest extends TestCase
         $api = new ApiClient(self::BASE, $transport);
         $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
 
-        $error = $this->awaitError((new AdminRemoteAccessClient($api))->relayEnable());
+        $error = $this->hReject((new AdminRemoteAccessClient($api))->relayEnable());
 
         self::assertInstanceOf(\Phlix\Console\Api\AuthError::class, $error);
     }
@@ -432,7 +433,7 @@ final class AdminRemoteAccessClientTest extends TestCase
             ],
         ]);
 
-        $candidates = $this->await($this->clientWith($transport)->portForwardCandidates());
+        $candidates = $this->hResolve($this->clientWith($transport)->portForwardCandidates());
 
         self::assertCount(2, $candidates);
         self::assertInstanceOf(PortForwardCandidate::class, $candidates[0]);
@@ -453,7 +454,7 @@ final class AdminRemoteAccessClientTest extends TestCase
             'candidates' => [['hostname' => 'http://ghost:1', 'externalIp' => 'x', 'port' => 1]],
         ]));
 
-        $candidates = $this->await($this->clientWith($transport)->portForwardCandidates());
+        $candidates = $this->hResolve($this->clientWith($transport)->portForwardCandidates());
 
         self::assertCount(1, $candidates, 'candidates are read from unwrapped data');
         self::assertSame('http://ghost:1', $candidates[0]->hostname);
@@ -461,13 +462,13 @@ final class AdminRemoteAccessClientTest extends TestCase
 
     public function testPortForwardCandidatesToleratesAMissingKeyAndSkipsNonArrayRows(): void
     {
-        $empty = $this->await($this->clientWith((new FakeTransport())->json(200, ['success' => true]))->portForwardCandidates());
+        $empty = $this->hResolve($this->clientWith((new FakeTransport())->json(200, ['success' => true]))->portForwardCandidates());
         self::assertSame([], $empty);
 
         $transport = (new FakeTransport())->json(200, [
             'candidates' => [['hostname' => 'http://host:9', 'externalIp' => 'ip', 'port' => 9], 'nope', 7],
         ]);
-        $candidates = $this->await($this->clientWith($transport)->portForwardCandidates());
+        $candidates = $this->hResolve($this->clientWith($transport)->portForwardCandidates());
         self::assertCount(1, $candidates);
     }
 
@@ -475,7 +476,7 @@ final class AdminRemoteAccessClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['candidates' => []]);
 
-        $this->await($this->clientWith($transport)->portForwardCandidates());
+        $this->hResolve($this->clientWith($transport)->portForwardCandidates());
 
         self::assertSame('Bearer access-1', $transport->requestAt(0)['headers']['Authorization'] ?? null);
     }
@@ -487,7 +488,7 @@ final class AdminRemoteAccessClientTest extends TestCase
         // must re-surface the friendly `body['message']`.
         $transport = (new FakeTransport())->json(500, ['success' => false, 'message' => 'Failed to discover candidates.']);
 
-        $error = $this->awaitError($this->clientWith($transport)->portForwardCandidates());
+        $error = $this->hReject($this->clientWith($transport)->portForwardCandidates());
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame('Failed to discover candidates.', $error->getMessage());
@@ -501,7 +502,7 @@ final class AdminRemoteAccessClientTest extends TestCase
         $api = new ApiClient(self::BASE, $transport);
         $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
 
-        $error = $this->awaitError((new AdminRemoteAccessClient($api))->portForwardCandidates());
+        $error = $this->hReject((new AdminRemoteAccessClient($api))->portForwardCandidates());
 
         self::assertInstanceOf(\Phlix\Console\Api\AuthError::class, $error);
     }
@@ -513,60 +514,19 @@ final class AdminRemoteAccessClientTest extends TestCase
         // [review phlix-console-admin-034] this site used to discard the server
         // prose entirely; the derivation ('Claimed {fqdn}' / 'Subdomain claimed')
         // stays only as the on-silence fallback.
-        $spoken = $this->await($this->clientWith(
+        $spoken = $this->hResolve($this->clientWith(
             (new FakeTransport())->json(200, ['message' => 'Your subdomain is live', 'fqdn' => 'my.phlix.is']),
         )->subdomainClaim());
         self::assertSame('Your subdomain is live', $spoken);
 
-        $derived = $this->await($this->clientWith(
+        $derived = $this->hResolve($this->clientWith(
             (new FakeTransport())->json(200, ['fqdn' => 'my.phlix.is']),
         )->subdomainClaim());
         self::assertSame('Claimed my.phlix.is', $derived);
 
-        $bare = $this->await($this->clientWith(
+        $bare = $this->hResolve($this->clientWith(
             (new FakeTransport())->json(200, []),
         )->subdomainClaim());
         self::assertSame('Subdomain claimed', $bare);
-    }
-
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($value) use (&$state): void {
-                $state['value'] = $value;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($error) use (&$state): void {
-                $state['error'] = $error;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
-    }
-
-    private function awaitError(PromiseInterface $promise): \Throwable
-    {
-        try {
-            $this->await($promise);
-        } catch (\Throwable $e) {
-            return $e;
-        }
-
-        self::fail('expected the promise to reject');
     }
 }

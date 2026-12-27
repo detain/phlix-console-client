@@ -23,7 +23,7 @@ use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Util\Ansi;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * The add half of the membership screen's add/remove pair [S-console-once-14c].
@@ -37,7 +37,7 @@ use Phlix\Console\Tests\Support\AwaitPromise;
  */
 final class PlaylistDetailScreenAddTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     public function testAArmsThePickerFromThePlaylistLibrary(): void
     {
@@ -55,7 +55,7 @@ final class PlaylistDetailScreenAddTest extends TestCase
         [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'a'));
         self::assertNotNull($cmd, 'a arms the add fetch');
 
-        $loaded = $this->await($cmd()->promise);
+        $loaded = $this->hAwait($cmd()->promise);
         self::assertInstanceOf(PlaylistAddChoicesLoadedMsg::class, $loaded);
 
         [$open] = $screen->update($loaded);
@@ -86,12 +86,12 @@ final class PlaylistDetailScreenAddTest extends TestCase
             ]]);
 
         $screen = $this->loadedMembership($transport);
-        [$open] = $screen->update($this->await($screen->update(new KeyMsg(KeyType::Char, 'a'))[1]()->promise));
+        [$open] = $screen->update($this->hAwait($screen->update(new KeyMsg(KeyType::Char, 'a'))[1]()->promise));
 
         [$armed, $cmd] = $open->update(new KeyMsg(KeyType::Enter));
         self::assertNotNull($cmd, 'Enter on a highlighted title dispatches the real add');
 
-        $added = $this->await($cmd()->promise);
+        $added = $this->hAwait($cmd()->promise);
         self::assertInstanceOf(PlaylistItemAddedMsg::class, $added);
         self::assertSame('POST', $transport->requestAt(3)['method']);
         self::assertStringContainsString('/api/v1/collections/p1/items/m9', $transport->requestAt(3)['url']);
@@ -117,7 +117,7 @@ final class PlaylistDetailScreenAddTest extends TestCase
             ->json(200, ['items' => [['id' => 'm1', 'name' => 'Alpha', 'type' => 'movie']]]);
         $screen = $this->loadedMembership($transport);
 
-        [$open] = $screen->update($this->await($screen->update(new KeyMsg(KeyType::Char, 'a'))[1]()->promise));
+        [$open] = $screen->update($this->hAwait($screen->update(new KeyMsg(KeyType::Char, 'a'))[1]()->promise));
         [$closed, $cmd] = $open->update(new KeyMsg(KeyType::Escape));
 
         self::assertNull($cmd, 'dismiss is silent — like the detail-screen picker it mirrors');
@@ -132,7 +132,7 @@ final class PlaylistDetailScreenAddTest extends TestCase
         $before = $transport->requestCount();
         [, $removeCmd] = $closed->update(new KeyMsg(KeyType::Char, 'r'));
         self::assertNotNull($removeCmd);
-        self::await($removeCmd()->promise);
+        self::hAwait($removeCmd()->promise);
         self::assertSame('DELETE', $transport->requestAt($before)['method']);
         self::assertSame(5, $transport->requestCount(), 'GET members, GET list, GET media, DELETE item, re-read — no add POST');
     }
@@ -142,7 +142,7 @@ final class PlaylistDetailScreenAddTest extends TestCase
         $transport = $this->pickerTransport();
         $screen = $this->loadedMembership($transport);
 
-        [$open] = $screen->update($this->await($screen->update(new KeyMsg(KeyType::Char, 'a'))[1]()->promise));
+        [$open] = $screen->update($this->hAwait($screen->update(new KeyMsg(KeyType::Char, 'a'))[1]()->promise));
 
         [$after, $cmd] = $open->update(new KeyMsg(KeyType::Char, 'q'));
         self::assertNull($cmd, 'q cannot navigate back out from under the open picker');
@@ -157,7 +157,7 @@ final class PlaylistDetailScreenAddTest extends TestCase
         $screen = $this->loadedMembership($transport);
         [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'a'));
 
-        $toast = $this->await($cmd()->promise);
+        $toast = $this->hAwait($cmd()->promise);
         self::assertInstanceOf(ShowToastMsg::class, $toast);
         self::assertSame('Could not load the titles to add.', (string) $toast->message);
         self::assertSame(2, $transport->requestCount(), 'the media fetch is never armed with no library to scope it to');
@@ -170,7 +170,7 @@ final class PlaylistDetailScreenAddTest extends TestCase
             ->fail(new ApiError('Server exploded', 500));
 
         $screen = $this->loadedMembership($transport);
-        $toast = $this->await($screen->update(new KeyMsg(KeyType::Char, 'a'))[1]()->promise);
+        $toast = $this->hAwait($screen->update(new KeyMsg(KeyType::Char, 'a'))[1]()->promise);
 
         self::assertInstanceOf(ShowToastMsg::class, $toast);
         self::assertSame('Could not load the titles to add.', (string) $toast->message);
@@ -183,7 +183,7 @@ final class PlaylistDetailScreenAddTest extends TestCase
             ->fail(new AuthError('token expired'));
 
         $screen = $this->loadedMembership($transport);
-        $msg = $this->await($screen->update(new KeyMsg(KeyType::Char, 'a'))[1]()->promise);
+        $msg = $this->hAwait($screen->update(new KeyMsg(KeyType::Char, 'a'))[1]()->promise);
         if ($msg instanceof \Throwable) {
             throw $msg;
         }
@@ -197,10 +197,10 @@ final class PlaylistDetailScreenAddTest extends TestCase
             ->fail(new ApiError('Forbidden', 403));
 
         $screen = $this->loadedMembership($transport);
-        [$open] = $screen->update($this->await($screen->update(new KeyMsg(KeyType::Char, 'a'))[1]()->promise));
+        [$open] = $screen->update($this->hAwait($screen->update(new KeyMsg(KeyType::Char, 'a'))[1]()->promise));
 
         [$after, $cmd] = $open->update(new KeyMsg(KeyType::Enter));
-        $failed = $this->await($cmd()->promise);
+        $failed = $this->hAwait($cmd()->promise);
         self::assertInstanceOf(PlaylistDetailFailedMsg::class, $failed);
 
         [$final] = $after->update($failed);
@@ -231,7 +231,7 @@ final class PlaylistDetailScreenAddTest extends TestCase
             ->json(200, ['items' => [], 'total' => 0]);
 
         $screen = $this->loadedMembership($transport);
-        [$open] = $screen->update($this->await($screen->update(new KeyMsg(KeyType::Char, 'a'))[1]()->promise));
+        [$open] = $screen->update($this->hAwait($screen->update(new KeyMsg(KeyType::Char, 'a'))[1]()->promise));
 
         $view = Ansi::strip($open->view());
         self::assertStringContainsString('No titles found in this playlist library.', $view);
@@ -260,7 +260,7 @@ final class PlaylistDetailScreenAddTest extends TestCase
     private function loadedMembership(FakeTransport $transport): PlaylistDetailScreen
     {
         $screen = new PlaylistDetailScreen(new ApiClient('https://srv', $transport), 'p1', 'Road Trip', 80, 24);
-        [$loaded] = $screen->update($this->await($screen->init()()->promise));
+        [$loaded] = $screen->update($this->hAwait($screen->init()()->promise));
 
         self::assertFalse($loaded->isLoading());
 
@@ -281,7 +281,7 @@ final class PlaylistDetailScreenAddTest extends TestCase
             foreach ($result->cmds as $child) {
                 $inner = $child();
                 if ($inner instanceof AsyncCmd) {
-                    $msg = $this->await($inner->promise);
+                    $msg = $this->hAwait($inner->promise);
                     if ($msg instanceof \Throwable) {
                         throw $msg;
                     }

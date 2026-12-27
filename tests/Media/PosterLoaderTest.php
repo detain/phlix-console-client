@@ -7,13 +7,12 @@ namespace Phlix\Console\Tests\Media;
 use Phlix\Console\Media\PosterLoader;
 use Phlix\Console\Media\PosterLoadResult;
 use Psr\Http\Message\ServerRequestInterface;
-use React\EventLoop\Loop;
 use React\Http\HttpServer;
 use React\Http\Message\Response;
-use React\Promise\PromiseInterface;
 use React\Socket\SocketServer;
 use SugarCraft\Image\DiskCache;
 use SugarCraft\Image\Mosaic;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * End-to-end poster pipeline against an ephemeral 127.0.0.1 server serving a
@@ -21,6 +20,8 @@ use SugarCraft\Image\Mosaic;
  */
 final class PosterLoaderTest extends \PHPUnit\Framework\TestCase
 {
+    use PromiseHarness;
+
     private ?SocketServer $socket = null;
     private int $port = 0;
     private int $served = 0;
@@ -50,7 +51,7 @@ final class PosterLoaderTest extends \PHPUnit\Framework\TestCase
         $loader = new PosterLoader(Mosaic::halfBlock(), $cache, serverBaseUrl: fn (): string => "http://127.0.0.1:{$this->port}");
         $url = "http://127.0.0.1:{$this->port}/poster.png";
 
-        $result = $this->await($loader->load($url, 8, 12));
+        $result = $this->hResolve($loader->load($url, 8, 12));
 
         self::assertInstanceOf(PosterLoadResult::class, $result);
         self::assertIsString($result->marker);
@@ -67,8 +68,8 @@ final class PosterLoaderTest extends \PHPUnit\Framework\TestCase
         $loader = new PosterLoader(Mosaic::halfBlock(), $cache, serverBaseUrl: fn (): string => "http://127.0.0.1:{$this->port}");
         $url = "http://127.0.0.1:{$this->port}/poster.png";
 
-        $first = $this->await($loader->load($url, 8, 12));
-        $second = $this->await($loader->load($url, 8, 12));
+        $first = $this->hResolve($loader->load($url, 8, 12));
+        $second = $this->hResolve($loader->load($url, 8, 12));
 
         self::assertSame($first->marker, $second->marker);
         self::assertSame(1, $this->served, 'cache hit avoided a second HTTP fetch');
@@ -79,7 +80,7 @@ final class PosterLoaderTest extends \PHPUnit\Framework\TestCase
         $this->startServer();
         $loader = new PosterLoader(Mosaic::halfBlock(), serverBaseUrl: fn (): string => "http://127.0.0.1:{$this->port}");
 
-        $ansi = $this->await($loader->load("http://127.0.0.1:{$this->port}/poster.png", 6, 9));
+        $ansi = $this->hResolve($loader->load("http://127.0.0.1:{$this->port}/poster.png", 6, 9));
 
         self::assertNotSame('', $ansi);
     }
@@ -89,7 +90,7 @@ final class PosterLoaderTest extends \PHPUnit\Framework\TestCase
         $this->startServer();
         $loader = new PosterLoader(Mosaic::halfBlock(), null, serverBaseUrl: fn (): string => "http://127.0.0.1:{$this->port}");
 
-        $this->await($loader->load("http://127.0.0.1:{$this->port}/poster.png", 6, 9));
+        $this->hResolve($loader->load("http://127.0.0.1:{$this->port}/poster.png", 6, 9));
 
         self::assertSame([], $loader->imageLayer(), 'cell renderers stay inline');
     }
@@ -99,7 +100,7 @@ final class PosterLoaderTest extends \PHPUnit\Framework\TestCase
         $this->startServer();
         $loader = new PosterLoader(Mosaic::sixel(), null, serverBaseUrl: fn (): string => "http://127.0.0.1:{$this->port}");
 
-        $result = $this->await($loader->load("http://127.0.0.1:{$this->port}/poster.png", 6, 9));
+        $result = $this->hResolve($loader->load("http://127.0.0.1:{$this->port}/poster.png", 6, 9));
 
         self::assertInstanceOf(PosterLoadResult::class, $result);
         self::assertIsString($result->marker);
@@ -122,8 +123,8 @@ final class PosterLoaderTest extends \PHPUnit\Framework\TestCase
         $loader = new PosterLoader(Mosaic::sixel(), null, serverBaseUrl: fn (): string => "http://127.0.0.1:{$this->port}");
         $url = "http://127.0.0.1:{$this->port}/poster.png";
 
-        $a = $this->await($loader->load($url, 6, 9));
-        $b = $this->await($loader->load($url, 6, 9));
+        $a = $this->hResolve($loader->load($url, 6, 9));
+        $b = $this->hResolve($loader->load($url, 6, 9));
 
         self::assertSame($a->imageId, $b->imageId, 'same poster → same marker id → same block');
         self::assertCount(1, $loader->imageLayer(), 'one registered image, not two');
@@ -137,7 +138,7 @@ final class PosterLoaderTest extends \PHPUnit\Framework\TestCase
         // (error handler catches it and returns null - no message created)
         $this->expectException(\InvalidArgumentException::class);
         $this->expectExceptionMessage('Invalid or missing URL scheme');
-        $this->await($loader->load('', 8, 12));
+        $this->hResolve($loader->load('', 8, 12));
     }
 
     public function testInvalidUrlRejectsPromiseWithoutSyncThrow(): void
@@ -160,7 +161,7 @@ final class PosterLoaderTest extends \PHPUnit\Framework\TestCase
 
         $this->expectException(\InvalidArgumentException::class);
         $this->expectExceptionMessage('Invalid or missing URL scheme');
-        $this->await($loader->load('/images/poster.jpg', 8, 12));
+        $this->hResolve($loader->load('/images/poster.jpg', 8, 12));
     }
 
     public function testLoadRejectsFileSchemeUrls(): void
@@ -169,7 +170,7 @@ final class PosterLoaderTest extends \PHPUnit\Framework\TestCase
 
         $this->expectException(\InvalidArgumentException::class);
         $this->expectExceptionMessage('Invalid or missing URL scheme');
-        $this->await($loader->load('file:///images/poster.jpg', 8, 12));
+        $this->hResolve($loader->load('file:///images/poster.jpg', 8, 12));
     }
 
     public function testReleaseRemovesPlacementFromImageLayerAndDigestIndex(): void
@@ -178,7 +179,7 @@ final class PosterLoaderTest extends \PHPUnit\Framework\TestCase
         $loader = new PosterLoader(Mosaic::sixel(), null, serverBaseUrl: fn (): string => "http://127.0.0.1:{$this->port}");
         $url = "http://127.0.0.1:{$this->port}/poster.png";
 
-        $result = $this->await($loader->load($url, 6, 9));
+        $result = $this->hResolve($loader->load($url, 6, 9));
         self::assertNotNull($result->imageId);
         self::assertNotNull($result->digest);
         self::assertCount(1, $loader->imageLayer(), 'placement was added');
@@ -197,9 +198,9 @@ final class PosterLoaderTest extends \PHPUnit\Framework\TestCase
         // Load three different posters (using different URLs would require more server setup,
         // but we can simulate by loading the same URL at different sizes which produces
         // different rendered bytes and thus different digests)
-        $a = $this->await($loader->load($url, 6, 9));
-        $b = $this->await($loader->load($url, 8, 12));
-        $c = $this->await($loader->load($url, 10, 15));
+        $a = $this->hResolve($loader->load($url, 6, 9));
+        $b = $this->hResolve($loader->load($url, 8, 12));
+        $c = $this->hResolve($loader->load($url, 10, 15));
 
         self::assertNotNull($a->digest);
         self::assertNotNull($b->digest);
@@ -221,8 +222,8 @@ final class PosterLoaderTest extends \PHPUnit\Framework\TestCase
         $loader = new PosterLoader(Mosaic::sixel(), null, serverBaseUrl: fn (): string => "http://127.0.0.1:{$this->port}");
         $url = "http://127.0.0.1:{$this->port}/poster.png";
 
-        $a = $this->await($loader->load($url, 6, 9));
-        $b = $this->await($loader->load($url, 8, 12));
+        $a = $this->hResolve($loader->load($url, 6, 9));
+        $b = $this->hResolve($loader->load($url, 8, 12));
 
         self::assertNotNull($a->digest);
         self::assertNotNull($b->digest);
@@ -252,33 +253,5 @@ final class PosterLoaderTest extends \PHPUnit\Framework\TestCase
         imagedestroy($img);
 
         return $bytes;
-    }
-
-    private function await(PromiseInterface $promise, float $timeout = 5.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($v) use (&$state): void {
-                $state['value'] = $v;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($e) use (&$state): void {
-                $state['error'] = $e;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-        $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-        Loop::run();
-        Loop::cancelTimer($timer);
-        if (!$state['done']) {
-            throw new \RuntimeException('poster load did not settle in time');
-        }
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
     }
 }

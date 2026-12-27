@@ -10,8 +10,7 @@ use Phlix\Console\Api\Hub\HubClient;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * Wire-shape pins for the hub surface at the CLIENT seam — the request body
@@ -25,6 +24,8 @@ use React\Promise\PromiseInterface;
  */
 final class HubClientTest extends TestCase
 {
+    use PromiseHarness;
+
     private function hubWith(FakeTransport $transport): HubClient
     {
         $api = new ApiClient('https://hub', $transport);
@@ -55,7 +56,7 @@ final class HubClientTest extends TestCase
             'library_id' => null,
         ]);
 
-        $row = $this->await($this->hubWith($transport)->createInvite('srv-1'));
+        $row = $this->hResolve($this->hubWith($transport)->createInvite('srv-1'));
 
         self::assertSame('inv-1', $row['id']);
         $this->assertJsonBody(
@@ -71,7 +72,7 @@ final class HubClientTest extends TestCase
         // pin keeps the key NAME on the wire, not just its presence.
         $transport = (new FakeTransport())->json(201, ['id' => 'inv-2']);
 
-        $this->await($this->hubWith($transport)->createInvite('srv-1', 3600));
+        $this->hResolve($this->hubWith($transport)->createInvite('srv-1', 3600));
 
         $this->assertJsonBody(
             $transport->lastRequest()['body'],
@@ -101,7 +102,7 @@ final class HubClientTest extends TestCase
         ]];
         $transport = (new FakeTransport())->json(200, ['outgoing_shares' => $rows]);
 
-        $parsed = $this->await($this->hubWith($transport)->federationSharesOutgoing());
+        $parsed = $this->hResolve($this->hubWith($transport)->federationSharesOutgoing());
 
         self::assertSame('GET', $transport->lastRequest()['method']);
         self::assertStringContainsString('/api/v1/me/federation/library-shares/outgoing', $transport->lastRequest()['url']);
@@ -125,7 +126,7 @@ final class HubClientTest extends TestCase
         ]];
         $transport = (new FakeTransport())->json(200, ['incoming_offers' => $rows]);
 
-        $parsed = $this->await($this->hubWith($transport)->federationSharesIncoming());
+        $parsed = $this->hResolve($this->hubWith($transport)->federationSharesIncoming());
 
         self::assertSame('GET', $transport->lastRequest()['method']);
         self::assertStringContainsString('/api/v1/me/federation/library-shares/incoming', $transport->lastRequest()['url']);
@@ -140,7 +141,7 @@ final class HubClientTest extends TestCase
         // '' rather than read fiction off the wire.
         $transport = (new FakeTransport())->raw(204, '');
 
-        $message = $this->await($this->hubWith($transport)->removeShare('os/1'));
+        $message = $this->hResolve($this->hubWith($transport)->removeShare('os/1'));
 
         self::assertSame('DELETE', $transport->lastRequest()['method']);
         self::assertStringContainsString('/api/v1/me/federation/library-shares/outgoing/os%2F1', $transport->lastRequest()['url']);
@@ -156,7 +157,7 @@ final class HubClientTest extends TestCase
             ['serverId' => 'srv-1', 'serverName' => 'Main', 'status' => 'active'],
         ]]);
 
-        $rows = $this->await($this->hubWith($transport)->servers());
+        $rows = $this->hResolve($this->hubWith($transport)->servers());
 
         self::assertSame('GET', $transport->lastRequest()['method']);
         self::assertStringContainsString('/api/v1/me/servers', $transport->lastRequest()['url']);
@@ -176,7 +177,7 @@ final class HubClientTest extends TestCase
             'incoming_offers' => ['ok', 42, null, ['host' => 'x']],
         ]);
 
-        $parsed = $this->await($this->hubWith($transport)->federationSharesIncoming());
+        $parsed = $this->hResolve($this->hubWith($transport)->federationSharesIncoming());
 
         self::assertSame([['host' => 'x']], $parsed, 'non-array rows are skipped, the array row survives');
     }
@@ -187,10 +188,10 @@ final class HubClientTest extends TestCase
             ->json(200, ['invite_links' => ['ok', 42, null, ['id' => 'inv-3']]])
             ->json(200, ['invite_links' => 'garbage']);
 
-        $rows = $this->await($this->hubWith($transport)->inviteLinks());
+        $rows = $this->hResolve($this->hubWith($transport)->inviteLinks());
         self::assertSame([['id' => 'inv-3']], $rows);
 
-        $junk = $this->await($this->hubWith($transport)->inviteLinks());
+        $junk = $this->hResolve($this->hubWith($transport)->inviteLinks());
         self::assertSame([], $junk, 'a non-list payload stays the documented empty list');
     }
 
@@ -206,8 +207,8 @@ final class HubClientTest extends TestCase
             ->json(200, ['incoming_offers' => $rows]);
 
         $hub = $this->hubWith($transport);
-        $viaShared = $this->await($hub->sharedWithMe());
-        $viaFederation = $this->await($hub->federationSharesIncoming());
+        $viaShared = $this->hResolve($hub->sharedWithMe());
+        $viaFederation = $this->hResolve($hub->federationSharesIncoming());
 
         self::assertSame($viaShared, $viaFederation, 'the aliases resolve identically — parse logic lives in one kernel');
         self::assertSame(
@@ -230,7 +231,7 @@ final class HubClientTest extends TestCase
             ]],
         ]);
 
-        $parsed = $this->await($this->hubWith($transport)->federationSharesOutgoing());
+        $parsed = $this->hResolve($this->hubWith($transport)->federationSharesOutgoing());
 
         self::assertSame('evilhost', $parsed[0]['host']);
         self::assertSame('TV', $parsed[0]['library_name']);
@@ -245,7 +246,7 @@ final class HubClientTest extends TestCase
         // settle is the signal.
         $transport = (new FakeTransport())->json(200, ['id' => 'in-1', 'status' => 'accepted']);
 
-        $message = $this->await($this->hubWith($transport)->acceptShare('in-1'));
+        $message = $this->hResolve($this->hubWith($transport)->acceptShare('in-1'));
 
         self::assertSame('POST', $transport->lastRequest()['method']);
         self::assertStringContainsString('/api/v1/me/federation/library-shares/incoming/in-1/accept', $transport->lastRequest()['url']);
@@ -265,7 +266,7 @@ final class HubClientTest extends TestCase
             'accepted_by' => null,
         ]);
 
-        $message = $this->await($this->hubWith($transport)->rejectShare('in/1'));
+        $message = $this->hResolve($this->hubWith($transport)->rejectShare('in/1'));
 
         self::assertSame('POST', $transport->lastRequest()['method']);
         self::assertStringContainsString('/api/v1/me/federation/library-shares/incoming/in%2F1/reject', $transport->lastRequest()['url']);
@@ -280,7 +281,7 @@ final class HubClientTest extends TestCase
         // re-reads the server-owned list.
         $transport = (new FakeTransport())->raw(204, '');
 
-        $message = $this->await($this->hubWith($transport)->revokeInvite('inv/1'));
+        $message = $this->hResolve($this->hubWith($transport)->revokeInvite('inv/1'));
 
         self::assertSame('DELETE', $transport->lastRequest()['method']);
         self::assertStringContainsString('/api/v1/me/invite-links/inv%2F1', $transport->lastRequest()['url']);
@@ -300,7 +301,7 @@ final class HubClientTest extends TestCase
             'incoming_offers' => ['ok', 42, null, ['id' => 'in-7', 'library_name' => 'TV']],
         ]);
 
-        $parsed = $this->await($this->hubWith($transport)->sharedWithMe());
+        $parsed = $this->hResolve($this->hubWith($transport)->sharedWithMe());
 
         self::assertSame([['id' => 'in-7', 'library_name' => 'TV']], $parsed);
     }
@@ -315,7 +316,7 @@ final class HubClientTest extends TestCase
         $transport = (new FakeTransport())->json(409, ['error' => 'offer_already_responded']);
 
         try {
-            $this->await($this->hubWith($transport)->acceptShare('in-1'));
+            $this->hResolve($this->hubWith($transport)->acceptShare('in-1'));
             self::fail('the 409 must reject with the hub error text');
         } catch (ApiError $error) {
             self::assertSame('offer_already_responded', $error->getMessage());
@@ -332,7 +333,7 @@ final class HubClientTest extends TestCase
         $transport = (new FakeTransport())->json(404, ['error' => 'offer_not_found']);
 
         try {
-            $this->await($this->hubWith($transport)->rejectShare('nope'));
+            $this->hResolve($this->hubWith($transport)->rejectShare('nope'));
             self::fail('the 404 must reject with the hub error text');
         } catch (ApiError $error) {
             self::assertSame('offer_not_found', $error->getMessage());
@@ -348,42 +349,11 @@ final class HubClientTest extends TestCase
         $transport = (new FakeTransport())->json(404, ['error' => 'invite_link_not_found']);
 
         try {
-            $this->await($this->hubWith($transport)->revokeInvite('gone'));
+            $this->hResolve($this->hubWith($transport)->revokeInvite('gone'));
             self::fail('the 404 must reject with the hub error text');
         } catch (ApiError $error) {
             self::assertSame('invite_link_not_found', $error->getMessage());
             self::assertSame(404, $error->statusCode);
         }
-    }
-
-    // ---- helpers -------------------------------------------------------
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($value) use (&$state): void {
-                $state['value'] = $value;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($error) use (&$state): void {
-                $state['error'] = $error;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
     }
 }

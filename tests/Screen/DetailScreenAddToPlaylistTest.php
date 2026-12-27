@@ -25,7 +25,7 @@ use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Image\Mosaic;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * The media detail screen's 'a' add-to-playlist picker [S-console-once-14].
@@ -36,7 +36,7 @@ use Phlix\Console\Tests\Support\AwaitPromise;
  */
 final class DetailScreenAddToPlaylistTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     private FakeTransport $transport;
 
@@ -185,7 +185,7 @@ final class DetailScreenAddToPlaylistTest extends TestCase
         }
 
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }
@@ -210,7 +210,7 @@ final class DetailScreenAddToPlaylistTest extends TestCase
             return null;
         }
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }

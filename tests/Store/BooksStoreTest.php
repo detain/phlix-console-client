@@ -10,11 +10,12 @@ use Phlix\Console\Api\Dto\BookPage;
 use Phlix\Console\Store\BooksStore;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 final class BooksStoreTest extends TestCase
 {
+    use PromiseHarness;
+
     /** A `/books` envelope: `{books:[…], limit, offset}`. */
     private function booksResponse(string $title = 'Dune', int $offset = 0): array
     {
@@ -71,7 +72,7 @@ final class BooksStoreTest extends TestCase
         $transport = (new FakeTransport())->json(200, $this->booksResponse());
         $store = new BooksStore(new ApiClient('https://srv', $transport), 60.0, $clock);
 
-        $page = $this->await($store->page('lib-1', 24, 0));
+        $page = $this->hResolve($store->page('lib-1', 24, 0));
         self::assertInstanceOf(BookPage::class, $page);
         self::assertCount(1, $page->books);
         self::assertSame('Dune', $page->books[0]->title);
@@ -81,7 +82,7 @@ final class BooksStoreTest extends TestCase
 
         // Within TTL → cached, no second request.
         $now = 1030.0;
-        $cached = $this->await($store->page('lib-1', 24, 0));
+        $cached = $this->hResolve($store->page('lib-1', 24, 0));
         self::assertCount(1, $cached->books);
         self::assertSame('Dune', $cached->books[0]->title);
         self::assertSame(1, $transport->requestCount(), 'cached within TTL');
@@ -98,13 +99,13 @@ final class BooksStoreTest extends TestCase
             ->json(200, $this->booksResponse('Second'));
         $store = new BooksStore(new ApiClient('https://srv', $transport), 60.0, $clock);
 
-        $first = $this->await($store->page('lib-1', 24, 0));
+        $first = $this->hResolve($store->page('lib-1', 24, 0));
         self::assertSame('First', $first->books[0]->title);
         self::assertSame(1, $transport->requestCount());
 
         // Past the TTL → refetch.
         $now = 1070.0;
-        $second = $this->await($store->page('lib-1', 24, 0));
+        $second = $this->hResolve($store->page('lib-1', 24, 0));
         self::assertSame('Second', $second->books[0]->title);
         self::assertSame(2, $transport->requestCount(), 'refetched after TTL expiry');
     }
@@ -116,8 +117,8 @@ final class BooksStoreTest extends TestCase
             ->json(200, $this->booksResponse('Second'));
         $store = new BooksStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
 
-        $this->await($store->page('lib-1', 24, 0));
-        $forced = $this->await($store->page('lib-1', 24, 0, force: true));
+        $this->hResolve($store->page('lib-1', 24, 0));
+        $forced = $this->hResolve($store->page('lib-1', 24, 0, force: true));
 
         self::assertSame('Second', $forced->books[0]->title);
         self::assertSame(2, $transport->requestCount(), 'force refetches even within TTL');
@@ -130,8 +131,8 @@ final class BooksStoreTest extends TestCase
             ->json(200, $this->booksResponse('Second', 24));
         $store = new BooksStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
 
-        $first = $this->await($store->page('lib-1', 24, 0));
-        $second = $this->await($store->page('lib-1', 24, 24));
+        $first = $this->hResolve($store->page('lib-1', 24, 0));
+        $second = $this->hResolve($store->page('lib-1', 24, 24));
 
         self::assertSame('First', $first->books[0]->title);
         self::assertSame('Second', $second->books[0]->title);
@@ -160,13 +161,13 @@ final class BooksStoreTest extends TestCase
 
         $error = null;
         try {
-            $this->await($store->page('lib-1', 24, 0));
+            $this->hResolve($store->page('lib-1', 24, 0));
         } catch (\Throwable $e) {
             $error = $e;
         }
         self::assertNotNull($error, 'first fetch rejects');
 
-        $page = $this->await($store->page('lib-1', 24, 0));
+        $page = $this->hResolve($store->page('lib-1', 24, 0));
         self::assertInstanceOf(BookPage::class, $page, 'retry succeeds because in-flight was cleared');
         self::assertSame(2, $transport->requestCount());
     }
@@ -180,7 +181,7 @@ final class BooksStoreTest extends TestCase
         $transport = (new FakeTransport())->json(200, $this->booksPage(0, 50, 50));
         $store = new BooksStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
 
-        $books = $this->await($store->ensureRange('lib-1', 200, 2, 5, 50));
+        $books = $this->hResolve($store->ensureRange('lib-1', 200, 2, 5, 50));
 
         self::assertSame([2, 3, 4, 5], array_keys($books));
         self::assertSame('Book 2', $books[2]->title);
@@ -198,7 +199,7 @@ final class BooksStoreTest extends TestCase
             ->json(200, $this->booksPage(50, 50, 50));
         $store = new BooksStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
 
-        $books = $this->await($store->ensureRange('lib-1', 200, 48, 52, 50));
+        $books = $this->hResolve($store->ensureRange('lib-1', 200, 48, 52, 50));
 
         self::assertSame([48, 49, 50, 51, 52], array_keys($books));
         self::assertSame('Book 48', $books[48]->title);
@@ -216,7 +217,7 @@ final class BooksStoreTest extends TestCase
         $transport = (new FakeTransport())->json(200, $this->booksPage(0, 5, 50));
         $store = new BooksStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
 
-        $books = $this->await($store->ensureRange('lib-1', 5, 0, 30, 50));
+        $books = $this->hResolve($store->ensureRange('lib-1', 5, 0, 30, 50));
 
         self::assertSame([0, 1, 2, 3, 4], array_keys($books), 'clamped to the total — no phantom indices');
         self::assertSame(1, $transport->requestCount(), 'the clamp keeps the fetch to the one real page');
@@ -231,7 +232,7 @@ final class BooksStoreTest extends TestCase
         $transport = (new FakeTransport())->json(200, $this->booksPage(50, 10, 50));
         $store = new BooksStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
 
-        $books = $this->await($store->ensureRange('lib-1', 80, 55, 70, 50));
+        $books = $this->hResolve($store->ensureRange('lib-1', 80, 55, 70, 50));
 
         // Only 55..59 exist on the partial page; 60..70 are absent.
         self::assertSame([55, 56, 57, 58, 59], array_keys($books));
@@ -244,7 +245,7 @@ final class BooksStoreTest extends TestCase
         $transport = (new FakeTransport());
         $store = new BooksStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
 
-        $books = $this->await($store->ensureRange('lib-1', 200, 5, 2, 50));
+        $books = $this->hResolve($store->ensureRange('lib-1', 200, 5, 2, 50));
 
         self::assertSame([], $books, 'start > end resolves empty without a request');
         self::assertSame(0, $transport->requestCount());
@@ -256,8 +257,8 @@ final class BooksStoreTest extends TestCase
         $transport = (new FakeTransport())->json(200, $this->booksPage(0, 50, 50));
         $store = new BooksStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
 
-        $this->await($store->ensureRange('lib-1', 200, 0, 5, 50));
-        $second = $this->await($store->ensureRange('lib-1', 200, 3, 8, 50));
+        $this->hResolve($store->ensureRange('lib-1', 200, 0, 5, 50));
+        $second = $this->hResolve($store->ensureRange('lib-1', 200, 3, 8, 50));
 
         self::assertSame([3, 4, 5, 6, 7, 8], array_keys($second));
         self::assertSame(1, $transport->requestCount(), 'the second window reuses the cached page');
@@ -274,7 +275,7 @@ final class BooksStoreTest extends TestCase
         $transport = (new FakeTransport())->json(200, $this->bookResponse());
         $store = new BooksStore(new ApiClient('https://srv', $transport), 60.0, $clock);
 
-        $book = $this->await($store->book('b1'));
+        $book = $this->hResolve($store->book('b1'));
         self::assertInstanceOf(Book::class, $book);
         self::assertSame('Dune', $book->title);
         self::assertSame('/api/v1/books/b1/cover?sig=abc', $book->coverUrl);
@@ -283,7 +284,7 @@ final class BooksStoreTest extends TestCase
 
         // Within TTL → cached, no second request.
         $now = 1030.0;
-        $cached = $this->await($store->book('b1'));
+        $cached = $this->hResolve($store->book('b1'));
         self::assertSame('Dune', $cached->title);
         self::assertSame(1, $transport->requestCount(), 'cached within TTL');
     }
@@ -295,8 +296,8 @@ final class BooksStoreTest extends TestCase
             ->json(200, $this->bookResponse('Second'));
         $store = new BooksStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
 
-        $this->await($store->book('b1'));
-        $forced = $this->await($store->book('b1', force: true));
+        $this->hResolve($store->book('b1'));
+        $forced = $this->hResolve($store->book('b1', force: true));
 
         self::assertSame('Second', $forced->title);
         self::assertSame(2, $transport->requestCount(), 'force refetches even within TTL');
@@ -323,13 +324,13 @@ final class BooksStoreTest extends TestCase
 
         $error = null;
         try {
-            $this->await($store->book('b1'));
+            $this->hResolve($store->book('b1'));
         } catch (\Throwable $e) {
             $error = $e;
         }
         self::assertNotNull($error, 'first fetch rejects');
 
-        $book = $this->await($store->book('b1'));
+        $book = $this->hResolve($store->book('b1'));
         self::assertInstanceOf(Book::class, $book, 'retry succeeds because in-flight was cleared');
         self::assertSame(2, $transport->requestCount());
     }
@@ -345,40 +346,13 @@ final class BooksStoreTest extends TestCase
             ->json(200, $this->bookResponse('Second'));
         $store = new BooksStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
 
-        self::assertSame('First', $this->await($store->page('lib-1', 24, 0))->books[0]->title);
-        self::assertSame('First', $this->await($store->book('b1'))->title);
+        self::assertSame('First', $this->hResolve($store->page('lib-1', 24, 0))->books[0]->title);
+        self::assertSame('First', $this->hResolve($store->book('b1'))->title);
 
         $store->invalidate();
 
-        self::assertSame('Second', $this->await($store->page('lib-1', 24, 0))->books[0]->title);
-        self::assertSame('Second', $this->await($store->book('b1'))->title);
+        self::assertSame('Second', $this->hResolve($store->page('lib-1', 24, 0))->books[0]->title);
+        self::assertSame('Second', $this->hResolve($store->book('b1'))->title);
         self::assertSame(4, $transport->requestCount(), 'invalidate clears both the page and book caches');
-    }
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($v) use (&$state): void {
-                $state['value'] = $v;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($e) use (&$state): void {
-                $state['error'] = $e;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
     }
 }

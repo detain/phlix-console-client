@@ -27,11 +27,11 @@ use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Image\Mosaic;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 final class BookDetailScreenTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     private ?SocketServer $socket = null;
 
@@ -463,7 +463,7 @@ final class BookDetailScreenTest extends TestCase
         }
 
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }
@@ -478,7 +478,7 @@ final class BookDetailScreenTest extends TestCase
     {
         $result = $cmd();
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }

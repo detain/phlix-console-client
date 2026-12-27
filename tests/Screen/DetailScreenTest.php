@@ -68,11 +68,11 @@ use SugarCraft\Core\SequenceMsg;
 use SugarCraft\Core\TickRequest;
 use SugarCraft\Image\Mosaic;
 use SugarCraft\Toast\ToastType;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 final class DetailScreenTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     private ?SocketServer $socket = null;
     private ?FakeTransport $transport = null;
@@ -879,7 +879,7 @@ final class DetailScreenTest extends TestCase
         $screen = $this->screenWith((new FakeTransport())->json(200, $this->detailResponse()), $loader);
         [$loaded] = $screen->update($this->runBatch($screen->init())[0]);
 
-        $result = $this->await($loader->load("http://127.0.0.1:{$port}/p.png", 26, 16));
+        $result = $this->hAwait($loader->load("http://127.0.0.1:{$port}/p.png", 26, 16));
         self::assertNotNull($result->imageId, 'an overlay load hands back a placement id');
 
         [$withHero] = $loaded->update(new DetailPosterLoadedMsg('m1', 'RAW-MARKER-FALLBACK', $result->imageId, $result->digest));
@@ -940,7 +940,7 @@ final class DetailScreenTest extends TestCase
             $loader,
         );
 
-        $result = $this->await($loader->load("http://127.0.0.1:{$port}/p.png", 26, 16));
+        $result = $this->hAwait($loader->load("http://127.0.0.1:{$port}/p.png", 26, 16));
         [$withHero] = $container->update(new DetailPosterLoadedMsg('m1', $result->marker, $result->imageId, $result->digest));
         self::assertArrayHasKey($result->imageId, $loader->imageLayer(), 'the hero placement is live');
 
@@ -1877,7 +1877,7 @@ final class DetailScreenTest extends TestCase
         }
 
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }
@@ -1902,7 +1902,7 @@ final class DetailScreenTest extends TestCase
             return null;
         }
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }
@@ -2118,8 +2118,8 @@ final class DetailScreenTest extends TestCase
         [$loaded] = $screen->update($loadMsg);
 
         $query = MediaQuery::forLibrary('lib-1', limit: 18);
-        $this->await($mediaStore->page($query));
-        $this->await($favoritesStore->page());
+        $this->hAwait($mediaStore->page($query));
+        $this->hAwait($favoritesStore->page());
         self::assertSame(3, $transport->requestCount());
 
         [$toggled, $cmd] = $loaded->update(new KeyMsg(KeyType::Char, 'w'));
@@ -2132,13 +2132,13 @@ final class DetailScreenTest extends TestCase
         [$confirmed] = $toggled->update($msg);
         self::assertNull(self::privatePropOf($confirmed, 'watchedRevert'), 'the revert snapshot clears');
 
-        $page = $this->await($mediaStore->page($query));
+        $page = $this->hAwait($mediaStore->page($query));
         self::assertInstanceOf(MediaPage::class, $page);
         self::assertSame(4, $transport->requestCount(), 'the cached media page survived the toggle');
         self::assertTrue($page->items[0]->watched, 'the toggled item carries the new flag in cache');
         self::assertFalse($page->items[1]->watched, 'its page sibling is untouched');
 
-        $favoritesPage = $this->await($favoritesStore->page());
+        $favoritesPage = $this->hAwait($favoritesStore->page());
         self::assertSame(4, $transport->requestCount(), 'the cached favorites page survived the toggle');
         self::assertTrue($favoritesPage->items[0]->watched);
     }

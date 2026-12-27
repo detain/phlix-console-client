@@ -26,7 +26,7 @@ use Phlix\Console\Screen\DetailScreen;
 use Phlix\Console\Store\FavoritesStore;
 use Phlix\Console\Store\MediaStore;
 use Phlix\Console\Tests\Api\FakeTransport;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 use Phlix\Console\Ui\Theme;
 use PHPUnit\Framework\TestCase;
 use SugarCraft\Core\AsyncCmd;
@@ -47,7 +47,7 @@ use SugarCraft\Image\Mosaic;
  */
 final class DetailScreenMemoTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     private ?FakeTransport $transport = null;
 
@@ -100,7 +100,7 @@ final class DetailScreenMemoTest extends TestCase
     {
         $result = $cmd();
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }

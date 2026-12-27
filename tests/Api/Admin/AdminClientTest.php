@@ -11,11 +11,12 @@ use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Msg\AdminFilesystemLoadedMsg;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 final class AdminClientTest extends TestCase
 {
+    use PromiseHarness;
+
     private const BASE = 'https://srv.example';
 
     /** Wrap a `data` payload in the server's `{success, data, count}` envelope. */
@@ -55,7 +56,7 @@ final class AdminClientTest extends TestCase
         // through, so the ack `message` becomes the promise value.
         $transport = (new FakeTransport())->json(200, ['success' => true, 'message' => 'Restart signal sent']);
 
-        $message = $this->await($this->clientWith($transport)->restartServer());
+        $message = $this->hResolve($this->clientWith($transport)->restartServer());
 
         self::assertSame('Restart signal sent', $message);
         self::assertSame('POST', $transport->requestAt(0)['method']);
@@ -73,7 +74,7 @@ final class AdminClientTest extends TestCase
             'message' => 'PID file not found',
         ]);
 
-        $error = $this->awaitError($this->clientWith($transport)->restartServer());
+        $error = $this->hReject($this->clientWith($transport)->restartServer());
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame('Restart failed', $error->getMessage());
@@ -94,7 +95,7 @@ final class AdminClientTest extends TestCase
             ],
         ]);
 
-        $rows = $this->await($this->clientWith($transport)->browseFilesystem('/srv/media'));
+        $rows = $this->hResolve($this->clientWith($transport)->browseFilesystem('/srv/media'));
 
         self::assertSame([
             ['name' => 'movies', 'path' => '/srv/media/movies', 'type' => 'dir', 'size' => 0, 'modified' => ''],
@@ -124,7 +125,7 @@ final class AdminClientTest extends TestCase
             ],
         ]);
 
-        $rows = $this->await($this->clientWith($transport)->browseFilesystem('/srv/media'));
+        $rows = $this->hResolve($this->clientWith($transport)->browseFilesystem('/srv/media'));
 
         self::assertSame([
             ['name' => 'movies', 'path' => '/srv/media/movies', 'type' => 'dir', 'size' => 0, 'modified' => ''],
@@ -144,7 +145,7 @@ final class AdminClientTest extends TestCase
             ],
         ]);
 
-        $rows = $this->await($this->clientWith($transport)->browseFilesystem());
+        $rows = $this->hResolve($this->clientWith($transport)->browseFilesystem());
 
         self::assertCount(1, $rows);
         self::assertSame(['name' => 'media', 'path' => '/srv/media', 'type' => 'dir', 'size' => 0, 'modified' => ''], $rows[0]);
@@ -160,7 +161,7 @@ final class AdminClientTest extends TestCase
             'data' => ['path' => '/srv'],
         ]);
 
-        $rows = $this->await($this->clientWith($transport)->browseFilesystem('/srv'));
+        $rows = $this->hResolve($this->clientWith($transport)->browseFilesystem('/srv'));
 
         self::assertSame([], $rows, 'a missing entries key is an empty listing, never a crash');
     }
@@ -172,7 +173,7 @@ final class AdminClientTest extends TestCase
             'error' => 'Path is outside the allowed roots',
         ]);
 
-        $error = $this->awaitError($this->clientWith($transport)->browseFilesystem('/etc'));
+        $error = $this->hReject($this->clientWith($transport)->browseFilesystem('/etc'));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame('Path is outside the allowed roots', $error->getMessage());
@@ -182,7 +183,7 @@ final class AdminClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(401, ['error' => 'Unauthorized']);
 
-        $error = $this->awaitError($this->sessionExpiredClientWith($transport)->restartServer());
+        $error = $this->hReject($this->sessionExpiredClientWith($transport)->restartServer());
 
         self::assertInstanceOf(\Phlix\Console\Api\AuthError::class, $error);
     }
@@ -191,52 +192,9 @@ final class AdminClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(403, ['error' => 'Admin access required']);
 
-        $error = $this->awaitError($this->clientWith($transport)->restartServer());
+        $error = $this->hReject($this->clientWith($transport)->restartServer());
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame('Admin access required', $error->getMessage());
-    }
-
-    // ---- helpers -------------------------------------------------------
-
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($value) use (&$state): void {
-                $state['value'] = $value;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($error) use (&$state): void {
-                $state['error'] = $error;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
-    }
-
-    private function awaitError(PromiseInterface $promise): \Throwable
-    {
-        try {
-            $this->await($promise);
-        } catch (\Throwable $e) {
-            return $e;
-        }
-
-        self::fail('expected the promise to reject');
     }
 }

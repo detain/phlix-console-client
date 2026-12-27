@@ -15,19 +15,20 @@ use Phlix\Console\Screen\CollectionPendingAction;
 use Phlix\Console\Screen\CollectionsScreen;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
 use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Util\Ansi;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * Tests for CollectionsScreen.
  */
 final class CollectionsScreenTest extends TestCase
 {
+    use PromiseHarness;
+
     private function createScreenWithItems(array $items): CollectionsScreen
     {
         $api = new ApiClient('https://srv', new FakeTransport());
@@ -254,7 +255,7 @@ final class CollectionsScreenTest extends TestCase
 
         $command = $cmd();
         $this->assertInstanceOf(AsyncCmd::class, $command, 'the delete continuation must be a legal command message (dispatch under strict_types, S-admin-01 class)');
-        $msg = $this->await($command->promise);
+        $msg = $this->hAwait($command->promise);
         $this->assertInstanceOf(CollectionsLoadedMsg::class, $msg, 'a successful delete resolves to the RELOADed list, not an empty one');
 
         [$final] = $inFlight->update($msg);
@@ -339,7 +340,7 @@ final class CollectionsScreenTest extends TestCase
 
         $command = $cmd();
         $this->assertInstanceOf(AsyncCmd::class, $command);
-        $msg = $this->await($command->promise);
+        $msg = $this->hAwait($command->promise);
         $this->assertInstanceOf(CollectionsFailedMsg::class, $msg);
 
         [$final] = $inFlight->update($msg);
@@ -368,7 +369,7 @@ final class CollectionsScreenTest extends TestCase
 
         $command = $cmd();
         $this->assertInstanceOf(AsyncCmd::class, $command);
-        $msg = $this->await($command->promise);
+        $msg = $this->hAwait($command->promise);
         $this->assertInstanceOf(CollectionsFailedMsg::class, $msg);
 
         [$final] = $inFlight->update($msg);
@@ -403,41 +404,5 @@ final class CollectionsScreenTest extends TestCase
         [$screen] = $screen->update(new CollectionsLoadedMsg($items));
 
         return $screen;
-    }
-
-    private function await(PromiseInterface $promise, float $timeout = 5.0): mixed
-    {
-        $state = ['done' => false, 'value' => null];
-        $timer = null;
-        $settle = static function () use (&$timer): void {
-            if ($timer !== null) {
-                Loop::cancelTimer($timer);
-                $timer = null;
-            }
-            Loop::stop();
-        };
-        $promise->then(
-            static function ($v) use (&$state, $settle): void {
-                $state['value'] = $v;
-                $state['done'] = true;
-                $settle();
-            },
-            static function (\Throwable $e) use (&$state, $settle): void {
-                $state['done'] = true;
-                $settle();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            if ($timer !== null) {
-                Loop::cancelTimer($timer);
-            }
-        }
-
-        $this->assertTrue($state['done'], 'the promise settled within the timeout');
-
-        return $state['value'];
     }
 }

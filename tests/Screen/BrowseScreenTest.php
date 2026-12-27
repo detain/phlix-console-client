@@ -50,11 +50,11 @@ use Phlix\Console\Msg\RequestQuitMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Image\Mosaic;
 use SugarCraft\Toast\ToastType;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 final class BrowseScreenTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     private ?SocketServer $socket = null;
 
@@ -523,7 +523,7 @@ final class BrowseScreenTest extends TestCase
             [$screen] = $screen->update($msg);
         }
 
-        $old = $this->await($loader->load("http://127.0.0.1:{$port}/poster.png", 14, 9));
+        $old = $this->hAwait($loader->load("http://127.0.0.1:{$port}/poster.png", 14, 9));
         [$screen] = $screen->update(new PosterLoadedMsg('lib-a', 'm1', $old->marker, $old->imageId, $old->digest));
         // [S-screens-016] The digest only enters the keep-set when the flush
         // applies the arrival; flush so the pin tests the digest-clear law.
@@ -1969,7 +1969,7 @@ final class BrowseScreenTest extends TestCase
         }
 
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }
@@ -1984,7 +1984,7 @@ final class BrowseScreenTest extends TestCase
     {
         $result = $cmd();
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }

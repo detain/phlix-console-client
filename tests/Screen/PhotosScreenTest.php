@@ -30,11 +30,11 @@ use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Image\Mosaic;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 final class PhotosScreenTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     private ?SocketServer $socket = null;
 
@@ -815,8 +815,8 @@ final class PhotosScreenTest extends TestCase
         // bytes), giving two independently releasable placements. The far card is
         // the last materialized slot (20) — indices past the loaded window are
         // skeletons with no card to attach.
-        $near = $this->await($loader->load("http://127.0.0.1:{$port}/poster.png", 14, 9));
-        $far = $this->await($loader->load("http://127.0.0.1:{$port}/poster.png", 16, 10));
+        $near = $this->hAwait($loader->load("http://127.0.0.1:{$port}/poster.png", 14, 9));
+        $far = $this->hAwait($loader->load("http://127.0.0.1:{$port}/poster.png", 16, 10));
         self::assertNotNull($near->imageId);
         self::assertNotNull($far->imageId);
 
@@ -864,7 +864,7 @@ final class PhotosScreenTest extends TestCase
         }
 
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }
@@ -879,7 +879,7 @@ final class PhotosScreenTest extends TestCase
     {
         $result = $cmd();
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }

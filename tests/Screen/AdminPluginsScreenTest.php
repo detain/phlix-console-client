@@ -29,11 +29,11 @@ use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Toast\ToastType;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 final class AdminPluginsScreenTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     /**
      * The real `GET /api/v1/admin/plugins` shape: the list at the TOP LEVEL, with
@@ -639,7 +639,7 @@ final class AdminPluginsScreenTest extends TestCase
             return null;
         }
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }
@@ -673,7 +673,7 @@ final class AdminPluginsScreenTest extends TestCase
             return $out;
         }
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }

@@ -38,7 +38,7 @@ use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Util\Width;
 use SugarCraft\Image\Mosaic;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * M-CONSOLE-70 + M-CONSOLE-71 [review console__uxdesign]: body strings built
@@ -54,7 +54,7 @@ use Phlix\Console\Tests\Support\AwaitPromise;
  */
 final class WidthManagedBodyTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     /** 34 cells per repetition — ten of them are 340 cells, any panel's match. */
     private const LONG_REASON = 'extremely-long-unbounded-server-text-';
@@ -334,7 +334,7 @@ final class WidthManagedBodyTest extends TestCase
             return null;
         }
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }

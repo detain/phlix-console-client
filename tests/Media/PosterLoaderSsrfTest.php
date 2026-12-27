@@ -12,13 +12,12 @@ namespace Phlix\Console\Tests\Media;
 use Phlix\Console\Media\PosterLoadResult;
 use Phlix\Console\Media\PosterLoader;
 use Psr\Http\Message\ServerRequestInterface;
-use React\EventLoop\Loop;
 use React\Http\HttpServer;
 use React\Http\Message\Response;
-use React\Promise\PromiseInterface;
 use React\Socket\SocketServer;
 use SugarCraft\Image\ImageSource;
 use SugarCraft\Image\Mosaic;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * CU-055 [review console__secaudit m3]: the poster fetch must honour sugar-image's
@@ -44,6 +43,8 @@ use SugarCraft\Image\Mosaic;
  */
 final class PosterLoaderSsrfTest extends \PHPUnit\Framework\TestCase
 {
+    use PromiseHarness;
+
     private ?SocketServer $socket = null;
     private int $port = 0;
 
@@ -92,7 +93,7 @@ final class PosterLoaderSsrfTest extends \PHPUnit\Framework\TestCase
 
         $this->expectException(\InvalidArgumentException::class);
         $this->expectExceptionMessageMatches('#blocked private/reserved address \(169\.254\.169\.254\)#');
-        $this->await($loader->load('http://evil.example/poster.png', 8, 12));
+        $this->hResolve($loader->load('http://evil.example/poster.png', 8, 12));
     }
 
     public function testWireNamedHostResolvingToRfc1918IsRefused(): void
@@ -102,7 +103,7 @@ final class PosterLoaderSsrfTest extends \PHPUnit\Framework\TestCase
 
         $this->expectException(\InvalidArgumentException::class);
         $this->expectExceptionMessageMatches('#blocked private/reserved address \(10\.0\.0\.5\)#');
-        $this->await($loader->load('http://intranet.example/poster.png', 8, 12));
+        $this->hResolve($loader->load('http://intranet.example/poster.png', 8, 12));
     }
 
     public function testServerAuthorityBypassDoesNotTravelWithRedirect(): void
@@ -111,14 +112,14 @@ final class PosterLoaderSsrfTest extends \PHPUnit\Framework\TestCase
 
         $this->expectException(\InvalidArgumentException::class);
         $this->expectExceptionMessageMatches('#blocked private/reserved address \(169\.254\.169\.254\)#');
-        $this->await($loader->load("{$this->serverUrl()}/redirect-to-metadata", 8, 12));
+        $this->hResolve($loader->load("{$this->serverUrl()}/redirect-to-metadata", 8, 12));
     }
 
     public function testServerHostedPosterStillRenders(): void
     {
         $loader = $this->loader($this->serverUrl());
 
-        $result = $this->await($loader->load("{$this->serverUrl()}/poster.png", 8, 12));
+        $result = $this->hResolve($loader->load("{$this->serverUrl()}/poster.png", 8, 12));
 
         self::assertInstanceOf(PosterLoadResult::class, $result);
         self::assertNotSame('', $result->marker, 'the server authority grant keeps self-hosted loopback/LAN art working');
@@ -130,7 +131,7 @@ final class PosterLoaderSsrfTest extends \PHPUnit\Framework\TestCase
 
         $this->expectException(\InvalidArgumentException::class);
         $this->expectExceptionMessageMatches('#blocked private/reserved address#');
-        $this->await($loader->load("{$this->serverUrl()}/poster.png", 8, 12));
+        $this->hResolve($loader->load("{$this->serverUrl()}/poster.png", 8, 12));
     }
 
     private function serverUrl(): string
@@ -157,33 +158,5 @@ final class PosterLoaderSsrfTest extends \PHPUnit\Framework\TestCase
         imagedestroy($img);
 
         return $bytes;
-    }
-
-    private function await(PromiseInterface $promise, float $timeout = 5.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($v) use (&$state): void {
-                $state['value'] = $v;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($e) use (&$state): void {
-                $state['error'] = $e;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-        $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-        Loop::run();
-        Loop::cancelTimer($timer);
-        if (!$state['done']) {
-            throw new \RuntimeException('poster load did not settle in time');
-        }
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
     }
 }

@@ -25,7 +25,7 @@ use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Util\Ansi;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * [S-console-once-21] Screen-level pins for the favorites list's unfavorite
@@ -37,7 +37,7 @@ use Phlix\Console\Tests\Support\AwaitPromise;
  */
 final class FavoritesScreenUnfavoriteTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     /** @param list<string> $ids */
     private function rows(array $ids): array
@@ -80,7 +80,7 @@ final class FavoritesScreenUnfavoriteTest extends TestCase
 
         $command = $cmd();
         self::assertInstanceOf(AsyncCmd::class, $command, 'a legal dispatchable command (S-admin-01 class)');
-        $msg = $this->await($command->promise);
+        $msg = $this->hAwait($command->promise);
         if ($msg instanceof \Throwable) {
             throw $msg;
         }
@@ -101,14 +101,14 @@ final class FavoritesScreenUnfavoriteTest extends TestCase
             ->json(200, ['message' => 'Favorite removed.'])
             ->json(200, ['items' => [['id' => 'fav-2', 'name' => 'B', 'type' => 'movie']]]);
         $store = $this->store($transport);
-        $this->await($store->page()->then(static fn ($page): string => 'settled'));
+        $this->hAwait($store->page()->then(static fn ($page): string => 'settled'));
         self::assertSame(1, $transport->requestCount(), 'the store page is cached');
 
         [$screen] = (new FavoritesScreen($store, 80, 24))->update(new FavoritesLoadedMsg($this->rows(['fav-1', 'fav-2'])));
         self::assertInstanceOf(FavoritesScreen::class, $screen);
 
         [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'f'));
-        $msg = $this->await($cmd()->promise);
+        $msg = $this->hAwait($cmd()->promise);
         if ($msg instanceof \Throwable) {
             throw $msg;
         }
@@ -118,9 +118,9 @@ final class FavoritesScreenUnfavoriteTest extends TestCase
 
         // The cached page was dropped: the next read re-issues a GET instead
         // of replaying the stale cache. Without invalidate() this stays at 2.
-        $this->await($store->page()->then(static fn ($page): string => 'settled'));
+        $this->hAwait($store->page()->then(static fn ($page): string => 'settled'));
         self::assertSame(3, $transport->requestCount(), 'invalidate forced a fresh fetch - other surfaces will not see the removed row from cache');
-        $this->await($store->page()->then(static fn ($page): string => 'settled'));
+        $this->hAwait($store->page()->then(static fn ($page): string => 'settled'));
         self::assertSame(3, $transport->requestCount(), 'and the re-read result is itself cached (one GET per generation)');
     }
 
@@ -130,7 +130,7 @@ final class FavoritesScreenUnfavoriteTest extends TestCase
         $screen = $this->loaded($transport, ['fav-9']);
 
         [$same, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'f'));
-        $msg = $this->await($cmd()->promise);
+        $msg = $this->hAwait($cmd()->promise);
         if ($msg instanceof \Throwable) {
             throw $msg;
         }
@@ -158,7 +158,7 @@ final class FavoritesScreenUnfavoriteTest extends TestCase
 
         [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'F'));
         self::assertNotNull($cmd, 'both cases are accepted (the rail already honors l/L and a/A)');
-        $this->await($cmd()->promise);
+        $this->hAwait($cmd()->promise);
         self::assertSame(1, $transport->requestCount());
     }
 
@@ -168,7 +168,7 @@ final class FavoritesScreenUnfavoriteTest extends TestCase
         $screen = $this->loaded($transport)->withSelectedIndex(2);
 
         [$same, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'f'));
-        $msg = $this->await($cmd()->promise);
+        $msg = $this->hAwait($cmd()->promise);
         if ($msg instanceof \Throwable) {
             throw $msg;
         }
@@ -186,7 +186,7 @@ final class FavoritesScreenUnfavoriteTest extends TestCase
         $screen = $this->loaded($transport);
 
         [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'f'));
-        $msg = $this->await($cmd()->promise);
+        $msg = $this->hAwait($cmd()->promise);
         if ($msg instanceof \Throwable) {
             throw $msg;
         }

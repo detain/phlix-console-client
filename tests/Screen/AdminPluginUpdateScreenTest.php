@@ -25,7 +25,7 @@ use SugarCraft\Core\BatchMsg;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * [review phlix-console-admin-007] A failed load or apply no longer hides the
@@ -38,7 +38,7 @@ use Phlix\Console\Tests\Support\AwaitPromise;
  */
 final class AdminPluginUpdateScreenTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     /** @return list<array{name:string,current_version:string,latest_version:string}> */
     private static function updateRow(): array
@@ -308,7 +308,7 @@ final class AdminPluginUpdateScreenTest extends TestCase
             return $out;
         }
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }
@@ -409,7 +409,7 @@ final class AdminPluginUpdateScreenTest extends TestCase
     {
         $result = $cmd();
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }

@@ -30,11 +30,11 @@ use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Core\Util\Ansi;
 use SugarCraft\Toast\ToastType;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 final class AdminBackupScreenTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     /** The enveloped `GET .../list` shape — list under `data`. */
     private function backupsEnvelope(): array
@@ -1076,7 +1076,7 @@ final class AdminBackupScreenTest extends TestCase
             return null;
         }
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }
@@ -1110,7 +1110,7 @@ final class AdminBackupScreenTest extends TestCase
             return $out;
         }
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }

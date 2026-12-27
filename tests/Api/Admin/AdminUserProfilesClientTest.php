@@ -11,11 +11,12 @@ use Phlix\Console\Api\Dto\Admin\Profile;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 final class AdminUserProfilesClientTest extends TestCase
 {
+    use PromiseHarness;
+
     private const BASE = 'https://srv.example';
 
     /** Wrap a `data` payload in the server's `{success, data, count}` envelope. */
@@ -48,7 +49,7 @@ final class AdminUserProfilesClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, $this->profilesPayload());
 
-        $profiles = $this->await($this->clientWith($transport)->userProfiles('u-1'));
+        $profiles = $this->hResolve($this->clientWith($transport)->userProfiles('u-1'));
 
         self::assertContainsOnlyInstancesOf(Profile::class, $profiles);
         self::assertCount(2, $profiles);
@@ -67,17 +68,17 @@ final class AdminUserProfilesClientTest extends TestCase
             'data' => ['profiles' => [['id' => 'p-9', 'name' => 'ghost']]],
         ]);
 
-        $profiles = $this->await($this->clientWith($transport)->userProfiles('u-1'));
+        $profiles = $this->hResolve($this->clientWith($transport)->userProfiles('u-1'));
 
         self::assertSame([], $profiles, 'the list is read top-level, not from data');
     }
 
     public function testUserProfilesToleratesAMissingProfilesKeyAndSkipsNonArrayRows(): void
     {
-        $missing = $this->await($this->clientWith((new FakeTransport())->json(200, []))->userProfiles('u-1'));
+        $missing = $this->hResolve($this->clientWith((new FakeTransport())->json(200, []))->userProfiles('u-1'));
         self::assertSame([], $missing);
 
-        $mixed = $this->await($this->clientWith(
+        $mixed = $this->hResolve($this->clientWith(
             (new FakeTransport())->json(200, ['profiles' => [['id' => 'p-1', 'name' => 'ok'], 'nope', 7]]),
         )->userProfiles('u-1'));
         self::assertCount(1, $mixed);
@@ -88,7 +89,7 @@ final class AdminUserProfilesClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(404, ['error' => 'User not found']);
 
-        $error = $this->awaitError($this->clientWith($transport)->userProfiles('missing'));
+        $error = $this->hReject($this->clientWith($transport)->userProfiles('missing'));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame('User not found', $error->getMessage());
@@ -98,7 +99,7 @@ final class AdminUserProfilesClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(201, ['profile_id' => 9, 'message' => 'Profile created']);
 
-        $message = $this->await($this->clientWith($transport)->createProfile('u-1', 'Kids', 1));
+        $message = $this->hResolve($this->clientWith($transport)->createProfile('u-1', 'Kids', 1));
 
         self::assertSame('Profile created', $message);
         self::assertSame('POST', $transport->requestAt(0)['method']);
@@ -113,7 +114,7 @@ final class AdminUserProfilesClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(201, ['profile_id' => 9, 'message' => 'Profile created']);
 
-        $this->await($this->clientWith($transport)->createProfile('u-1', 'Kids', null));
+        $this->hResolve($this->clientWith($transport)->createProfile('u-1', 'Kids', null));
 
         /** @var array<string,mixed> $body */
         $body = json_decode($transport->requestAt(0)['body'], true);
@@ -125,7 +126,7 @@ final class AdminUserProfilesClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(400, ['error' => 'Maximum profiles reached']);
 
-        $error = $this->awaitError($this->clientWith($transport)->createProfile('u-1', 'Extra', 3));
+        $error = $this->hReject($this->clientWith($transport)->createProfile('u-1', 'Extra', 3));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame('Maximum profiles reached', $error->getMessage());
@@ -136,7 +137,7 @@ final class AdminUserProfilesClientTest extends TestCase
         $transport = (new FakeTransport())->json(200, ['message' => 'Profile updated']);
 
         // Only the rating changes; name is null and omitted.
-        $message = $this->await($this->clientWith($transport)->updateProfile('p-1', null, 4));
+        $message = $this->hResolve($this->clientWith($transport)->updateProfile('p-1', null, 4));
 
         self::assertSame('Profile updated', $message);
         self::assertSame('PUT', $transport->requestAt(0)['method']);
@@ -151,7 +152,7 @@ final class AdminUserProfilesClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['message' => 'Profile updated']);
 
-        $this->await($this->clientWith($transport)->updateProfile('p-1', 'Renamed', 0));
+        $this->hResolve($this->clientWith($transport)->updateProfile('p-1', 'Renamed', 0));
 
         /** @var array<string,mixed> $body */
         $body = json_decode($transport->requestAt(0)['body'], true);
@@ -163,7 +164,7 @@ final class AdminUserProfilesClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['message' => 'Profile updated']);
 
-        $this->await($this->clientWith($transport)->updateProfile('p-1', null, null));
+        $this->hResolve($this->clientWith($transport)->updateProfile('p-1', null, null));
 
         self::assertSame('', $transport->requestAt(0)['body'], 'a no-op update sends no JSON body');
     }
@@ -172,7 +173,7 @@ final class AdminUserProfilesClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['message' => 'Profile deleted']);
 
-        $message = $this->await($this->clientWith($transport)->deleteProfile('p-1'));
+        $message = $this->hResolve($this->clientWith($transport)->deleteProfile('p-1'));
 
         self::assertSame('Profile deleted', $message);
         self::assertSame('DELETE', $transport->requestAt(0)['method']);
@@ -183,7 +184,7 @@ final class AdminUserProfilesClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['message' => 'PIN updated']);
 
-        $message = $this->await($this->clientWith($transport)->setProfilePin('p-1', '1234'));
+        $message = $this->hResolve($this->clientWith($transport)->setProfilePin('p-1', '1234'));
 
         self::assertSame('PIN updated', $message);
         self::assertSame('POST', $transport->requestAt(0)['method']);
@@ -197,7 +198,7 @@ final class AdminUserProfilesClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['message' => 'PIN cleared']);
 
-        $message = $this->await($this->clientWith($transport)->clearProfilePin('p-1'));
+        $message = $this->hResolve($this->clientWith($transport)->clearProfilePin('p-1'));
 
         self::assertSame('PIN cleared', $message);
         self::assertSame('DELETE', $transport->requestAt(0)['method']);
@@ -208,51 +209,9 @@ final class AdminUserProfilesClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(400, ['error' => 'Invalid PIN length']);
 
-        $error = $this->awaitError($this->clientWith($transport)->setProfilePin('p-1', '12345'));
+        $error = $this->hReject($this->clientWith($transport)->setProfilePin('p-1', '12345'));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame('Invalid PIN length', $error->getMessage());
-    }
-
-    // ---- helpers -------------------------------------------------------
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($value) use (&$state): void {
-                $state['value'] = $value;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($error) use (&$state): void {
-                $state['error'] = $error;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
-    }
-
-    private function awaitError(PromiseInterface $promise): \Throwable
-    {
-        try {
-            $this->await($promise);
-        } catch (\Throwable $e) {
-            return $e;
-        }
-
-        self::fail('expected the promise to reject');
     }
 }

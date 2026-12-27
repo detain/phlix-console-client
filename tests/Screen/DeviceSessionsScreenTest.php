@@ -38,7 +38,7 @@ use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Core\Util\Ansi;
 use SugarCraft\Core\Util\Width;
 use SugarCraft\Image\Mosaic;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * [phlix-console-once-025, S-console-once-18] contract tests for the sign-in
@@ -61,7 +61,7 @@ use Phlix\Console\Tests\Support\AwaitPromise;
  */
 final class DeviceSessionsScreenTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     private string $dir;
     private string|false $prevXdg;
@@ -168,7 +168,7 @@ final class DeviceSessionsScreenTest extends TestCase
 
         self::assertInstanceOf(AsyncCmd::class, $outcome, 'init must yield an AsyncCmd, not a drained value');
 
-        $msg = $this->await($outcome->promise);
+        $msg = $this->hAwait($outcome->promise);
         if ($msg instanceof \Throwable) {
             throw $msg;
         }
@@ -670,21 +670,7 @@ final class DeviceSessionsScreenTest extends TestCase
         $result = $cmd();
         self::assertIsNotArray($result, 'a cmd closure returned a drained array — nested event-loop drain');
 
-        return $result instanceof Msg ? $this->awaitMsg($result) : null;
-    }
-
-    private function awaitMsg(mixed $result): ?Msg
-    {
-        if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
-            if ($msg instanceof \Throwable) {
-                throw $msg;
-            }
-
-            return $msg instanceof Msg ? $msg : null;
-        }
-
-        return $result instanceof Msg ? $result : null;
+        return $result instanceof Msg ? $this->hMsg($result) : null;
     }
 
     // ---- [S-screens-34] memoised rows + windowed/clipped body -----------------

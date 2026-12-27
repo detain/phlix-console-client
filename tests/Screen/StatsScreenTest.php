@@ -24,7 +24,7 @@ use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * Tests for the new StatsScreen which uses AdminMetricsClient::statsOverview()
@@ -32,7 +32,7 @@ use Phlix\Console\Tests\Support\AwaitPromise;
  */
 final class StatsScreenTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     private function screenWith(FakeTransport $transport): StatsScreen
     {
@@ -59,7 +59,7 @@ final class StatsScreenTest extends TestCase
             return null;
         }
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }
@@ -438,7 +438,7 @@ final class StatsScreenTest extends TestCase
             ['data' => []],
             ['data' => []],
         ]);
-        $msg = $this->await($fresh->promise);
+        $msg = $this->hAwait($fresh->promise);
         if ($msg instanceof \Throwable) {
             throw $msg;
         }
@@ -453,7 +453,7 @@ final class StatsScreenTest extends TestCase
             ['data' => []],
             ['data' => []],
         ]);
-        $late = $this->await($slow->promise);
+        $late = $this->hAwait($slow->promise);
         self::assertNull($late, 'a superseded generation resolves to nothing dispatchable');
 
         $view = $screen->view();

@@ -22,7 +22,7 @@ use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * [review phlix-console-screens-010] Behaviour tests for the Artists → Albums
@@ -34,7 +34,7 @@ use Phlix\Console\Tests\Support\AwaitPromise;
  */
 final class ArtistAlbumsScreenTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     private const ARTIST = 'Metallica';
     /** Chrome height is 8, so rows=40 → body 32 → viewport 30 rows. */
@@ -489,7 +489,7 @@ final class ArtistAlbumsScreenTest extends TestCase
             return null;
         }
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }

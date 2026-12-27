@@ -23,7 +23,7 @@ use Phlix\Console\Screen\PlaylistDetailScreen;
 use Phlix\Console\Store\FavoritesStore;
 use Phlix\Console\Store\MediaStore;
 use Phlix\Console\Tests\Api\FakeTransport;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\ListWindow;
 use PHPUnit\Framework\TestCase;
@@ -62,7 +62,7 @@ use SugarCraft\Image\Mosaic;
  */
 final class PickerFrameBudgetTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     /** Candidates per long-list probe: comfortably past the 12-row panel viewport at rows=24. */
     private const LIST_COUNT = 40;
@@ -387,7 +387,7 @@ final class PickerFrameBudgetTest extends TestCase
         }
 
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }
@@ -412,7 +412,7 @@ final class PickerFrameBudgetTest extends TestCase
             return null;
         }
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }

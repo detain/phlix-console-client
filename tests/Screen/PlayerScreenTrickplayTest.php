@@ -28,7 +28,7 @@ use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Video\Decode\RgbFrame;
 use SugarCraft\Video\Player;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * Red-path and emission coverage for the trickplay scrub-preview carriers
@@ -42,7 +42,7 @@ use Phlix\Console\Tests\Support\AwaitPromise;
  */
 final class PlayerScreenTrickplayTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     public function testTheFirstScrubFiresTheTrickplayFetchAndResolvesThePair(): void
     {
@@ -340,7 +340,7 @@ final class PlayerScreenTrickplayTest extends TestCase
     {
         $result = $cmd();
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }

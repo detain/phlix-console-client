@@ -16,7 +16,7 @@ use Phlix\Console\Config\Config;
 use Phlix\Console\Config\ServerEntry;
 use Phlix\Console\Config\TokenStore;
 use Phlix\Console\Msg\ShowToastMsg;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 use Phlix\Console\I18n\Lang;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
@@ -47,7 +47,7 @@ use SugarCraft\Core\AsyncCmd;
  */
 final class AppBootRevocationDrainTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     private string $dir;
     private string|false $prevXdg;
@@ -199,7 +199,7 @@ final class AppBootRevocationDrainTest extends TestCase
         $result = $cmd();
         self::assertInstanceOf(AsyncCmd::class, $result);
 
-        return $this->await($result->promise);
+        return $this->hAwait($result->promise);
     }
 
     public function testBootDrainGathersRowsInParallelBehindTheDisclosedCap(): void

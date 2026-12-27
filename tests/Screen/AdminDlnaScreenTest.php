@@ -26,11 +26,11 @@ use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Toast\ToastType;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 final class AdminDlnaScreenTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     /** A configured + running DLNA status payload (TOP-LEVEL, unenveloped). */
     private function runningPayload(): array
@@ -498,7 +498,7 @@ final class AdminDlnaScreenTest extends TestCase
             return null;
         }
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }
@@ -532,7 +532,7 @@ final class AdminDlnaScreenTest extends TestCase
             return $out;
         }
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }

@@ -24,11 +24,11 @@ use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Toast\ToastType;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 final class ParentalControlsScreenTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     private const PROFILE_ID = 'p-4f3a9c21-7777-4bbb-9ddd-console';
     private const PROFILE_NAME = 'Kids';
@@ -58,7 +58,7 @@ final class ParentalControlsScreenTest extends TestCase
             return null;
         }
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }
@@ -846,7 +846,7 @@ final class ParentalControlsScreenTest extends TestCase
             return $msgs;
         }
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }

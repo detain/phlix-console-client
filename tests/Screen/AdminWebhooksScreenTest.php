@@ -23,7 +23,7 @@ use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Toast\ToastType;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * S-admin-22b pins for AdminWebhooksScreen after the DTO swap: rows cross the
@@ -36,7 +36,7 @@ use Phlix\Console\Tests\Support\AwaitPromise;
  */
 final class AdminWebhooksScreenTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     /** The controller's verbatim envelope after the central success/data strip. */
     private function envelope(array $subscriptions, int $total): array
@@ -97,7 +97,7 @@ final class AdminWebhooksScreenTest extends TestCase
             return null;
         }
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }

@@ -50,7 +50,7 @@ use Phlix\Console\Api\Dto\Admin\WatchHistoryEntry;
 use Phlix\Console\Api\Dto\Admin\WebhookSubscription;
 use Phlix\Console\Api\Dto\Library;
 use Phlix\Console\Config\TokenBundle;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use React\Promise\PromiseInterface;
@@ -91,7 +91,7 @@ use React\Promise\PromiseInterface;
  */
 final class AdminE2eTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     /** @var resource|null */
     private static $serverProcess = null;
@@ -391,7 +391,7 @@ final class AdminE2eTest extends TestCase
         // are mutating). An authorization refusal must surface as a plain
         // ApiError(403) — never an AuthError, which would drag the session
         // through the 401 expiry/refresh ladder for a permission answer.
-        $error = $this->await($this->api('user-token')->send($method, self::concretise($template)), 10.0);
+        $error = $this->hAwait($this->api('user-token')->send($method, self::concretise($template)), 10.0);
 
         self::assertInstanceOf(ApiError::class, $error, "{$method} {$template} must refuse the non-admin bearer");
         self::assertNotInstanceOf(AuthError::class, $error, 'a 403 is not a session-expiry signal');
@@ -400,7 +400,7 @@ final class AdminE2eTest extends TestCase
 
     public function testAdminRoutesRefuseTheBearerlessRequest(): void
     {
-        $error = $this->await($this->api(null)->send('GET', '/api/v1/admin/users'), 10.0);
+        $error = $this->hAwait($this->api(null)->send('GET', '/api/v1/admin/users'), 10.0);
 
         self::assertInstanceOf(AuthError::class, $error, 'no bearer is an authentication failure, not an authorization one');
         self::assertSame(401, $error->statusCode);
@@ -410,7 +410,7 @@ final class AdminE2eTest extends TestCase
     {
         // /users/{id} must never absorb a deeper path — the stub's 404 arm
         // keeps a prefix-matching router from masquerading as the server.
-        $error = $this->await($this->api('admin-token')->send('GET', '/api/v1/admin/users/e2e-1/extra'), 10.0);
+        $error = $this->hAwait($this->api('admin-token')->send('GET', '/api/v1/admin/users/e2e-1/extra'), 10.0);
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame(404, $error->statusCode);
@@ -450,7 +450,7 @@ final class AdminE2eTest extends TestCase
     /** Await a rail leg, rethrowing any rejection so the leg fails loudly. */
     private function settle(PromiseInterface $promise): mixed
     {
-        $result = $this->await($promise, 10.0);
+        $result = $this->hAwait($promise, 10.0);
         if ($result instanceof \Throwable) {
             throw $result;
         }

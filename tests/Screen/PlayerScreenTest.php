@@ -46,7 +46,7 @@ use Phlix\Console\Tests\Api\FakeClockLoop;
 use Phlix\Console\Tests\Api\FakeTransport;
 use Phlix\Console\Tests\Api\RecordingConnection;
 use Phlix\Console\Tests\Support\ArmingFailDecoder;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 use Phlix\Console\Tests\Support\FakeDecoder;
 use Phlix\Console\Ui\DisplayCells;
 use Phlix\Console\Ui\SyncPlayModal;
@@ -72,7 +72,7 @@ use function React\Promise\resolve;
 
 final class PlayerScreenTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     private const STREAM = 'https://srv/media/m1/stream?exp=1&sig=abc';
 
@@ -359,7 +359,7 @@ final class PlayerScreenTest extends TestCase
         $transport ??= (new FakeTransport())->json(200, $this->markersResponse());
         // The session-create ladder arms a real loop timer in production
         // (React\Promise\Timer\sleep on the process loop). Every test in this
-        // file drives the promise chain synchronously through await(), so the
+        // file drives the promise chain synchronously through hAwait(), so the
         // default here is an immediate-settle sleeper: no suite spends wall
         // clock on a retry rung. The rung VALUES are pinned by the
         // recording-seam tests below (S-playback-039).
@@ -1035,7 +1035,7 @@ final class PlayerScreenTest extends TestCase
         self::assertNotNull($cmd, 'y arms the room-list fetch');
         $async = $cmd();
         self::assertInstanceOf(AsyncCmd::class, $async);
-        $msg = $this->await($async->promise);
+        $msg = $this->hAwait($async->promise);
         if ($msg instanceof \Throwable) {
             throw $msg;
         }
@@ -2715,7 +2715,8 @@ final class PlayerScreenTest extends TestCase
      * [finding console-playback-055] A rejected sibling hunt must leave exactly
      * ONE error_log line naming the failure class: the old shape was then($ok)
      * only, so the rejection was abandoned silently. Mutation: strip the
-     * rejection arm and the harness await() rethrows it, reddening this test.
+     * rejection arm and the harness hands runCmd the rejection Throwable,
+     * which runCmd rethrows, reddening this test.
      */
     public function testARejectedSiblingHuntLogsExactlyOneLineAndNeverInterrupts(): void
     {
@@ -2851,7 +2852,7 @@ final class PlayerScreenTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['items' => [$row], 'total' => 1, 'limit' => 50, 'offset' => 0]);
         $api = new ApiClient('https://srv', $transport);
-        $page = $this->await($api->media(new MediaQuery(libraryId: 'lib1')));
+        $page = $this->hAwait($api->media(new MediaQuery(libraryId: 'lib1')));
         self::assertInstanceOf(MediaPage::class, $page);
 
         return $page->items[0];
@@ -2867,7 +2868,7 @@ final class PlayerScreenTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['item' => $row]);
         $api = new ApiClient('https://srv', $transport);
-        $item = $this->await($api->mediaItem('m1'));
+        $item = $this->hAwait($api->mediaItem('m1'));
         self::assertInstanceOf(MediaItem::class, $item);
 
         return $item;
@@ -3438,7 +3439,7 @@ final class PlayerScreenTest extends TestCase
      * never runs the threshold check) and then feed one VideoTickMsg, which IS
      * what forwardToInner's threshold arm watches. Returns the updated screen and
      * the msgs the trigger tick produced (runBatch expands the complete/end chain
-     * synchronously via await()).
+     * synchronously via hAwait()).
      *
      * @return array{PlayerScreen, list<Msg>}
      */
@@ -3777,8 +3778,9 @@ final class PlayerScreenTest extends TestCase
      * [finding console-playback-081] The progress-report reject arm swallowed
      * with no log line at all, violating the group's never-silent posture.
      * Playback must continue (the swallow stays) but leave exactly one
-     * error_log line naming the class. Mutation: strip the arm and await()
-     * rethrows the rejection, reddening this test.
+     * error_log line naming the class. Mutation: strip the arm and the
+     * harness hands the rejection to runCmd, which rethrows it, reddening
+     * this test.
      */
     public function testARejectedProgressReportLogsOneLineAndNeverInterrupts(): void
     {
@@ -4050,7 +4052,7 @@ final class PlayerScreenTest extends TestCase
             return $msgs;
         }
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }
@@ -4068,7 +4070,7 @@ final class PlayerScreenTest extends TestCase
         }
         $result = $cmd();
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }

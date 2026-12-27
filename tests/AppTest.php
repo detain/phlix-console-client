@@ -145,9 +145,7 @@ use Phlix\Console\Tests\Support\FakeDecoder;
 use Phlix\Console\Tests\Video\FakeAudioPlayer;
 use Phlix\Console\Ui\Theme;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
 use React\EventLoop\StreamSelectLoop;
-use React\Promise\PromiseInterface;
 use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Core\BatchMsg;
 use SugarCraft\Image\Mosaic;
@@ -166,9 +164,12 @@ use SugarCraft\Video\Decode\RgbFrame;
 use SugarCraft\Video\Player;
 use Workerman\Timer;
 use Workerman\Worker;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 final class AppTest extends TestCase
 {
+    use PromiseHarness;
+
     private string $dir;
     private string|false $prevXdg;
 
@@ -275,7 +276,7 @@ final class AppTest extends TestCase
             'user' => ['id' => 'u1', 'username' => 'root', 'is_admin' => 0, 'status' => 'active'],
         ]);
         $auth = new AuthStore(new ApiClient('https://srv', $transport), TokenStore::default());
-        $this->await($auth->login('root', 'secret'));
+        $this->hResolve($auth->login('root', 'secret'));
 
         return $auth;
     }
@@ -854,7 +855,7 @@ final class AppTest extends TestCase
             'user' => ['id' => 'u1', 'username' => 'joe', 'is_admin' => 0, 'status' => 'active'],
         ]);
         [$app, $auth] = $this->makeApp('https://srv', $transport);
-        $this->await($auth->login('joe', 'secret'));
+        $this->hResolve($auth->login('joe', 'secret'));
         [$browse] = $app->update(new LoginDoneMsg($auth->currentUser() ?? AuthUser::fromArray([])));
 
         return $browse;
@@ -903,7 +904,7 @@ final class AppTest extends TestCase
                 'total' => 1, 'limit' => 100, 'offset' => 0,
             ]);
         [$app, $auth] = $this->makeApp('https://srv', $transport);
-        $this->await($auth->login('joe', 'secret'));
+        $this->hResolve($auth->login('joe', 'secret'));
         [$browse] = $app->update(new LoginDoneMsg($auth->currentUser() ?? AuthUser::fromArray([])));
 
         [$music, $cmd] = $browse->update(new OpenLibraryMsg('lib-music', 'Tunes', LibraryKind::Music));
@@ -930,7 +931,7 @@ final class AppTest extends TestCase
             ])
             ->json(200, ['items' => [['id' => 'm1', 'name' => 'Movie One', 'type' => 'movie']], 'total' => 1, 'limit' => 100, 'offset' => 0]);
         [$app, $auth] = $this->makeApp('https://srv', $transport);
-        $this->await($auth->login('joe', 'secret'));
+        $this->hResolve($auth->login('joe', 'secret'));
         [$browse] = $app->update(new LoginDoneMsg($auth->currentUser() ?? AuthUser::fromArray([])));
 
         [$favorites, $cmd] = $browse->update(new OpenFavoritesMsg());
@@ -966,7 +967,7 @@ final class AppTest extends TestCase
                 'total' => 1, 'limit' => 100, 'offset' => 0,
             ]);
         [$app, $auth] = $this->makeApp('https://srv', $transport);
-        $this->await($auth->login('joe', 'secret'));
+        $this->hResolve($auth->login('joe', 'secret'));
         [$browse] = $app->update(new LoginDoneMsg($auth->currentUser() ?? AuthUser::fromArray([])));
 
         // Only /favorites requests are counted, so the detail item fetch and the
@@ -1671,8 +1672,8 @@ final class AppTest extends TestCase
         self::assertSame('DELETE', $transport->lastRequest()['method'], 'the session-end intent is drained too');
         // The attached handles are the real thing: awaiting each settles the
         // report's own promise chain (the vendor arms would ride this loop).
-        self::assertNull($this->await($attached[0]->promise), 'the progress report resolves with no Msg');
-        self::assertNull($this->await($attached[1]->promise), 'the session end resolves with no Msg');
+        self::assertNull($this->hResolve($attached[0]->promise), 'the progress report resolves with no Msg');
+        self::assertNull($this->hResolve($attached[1]->promise), 'the session end resolves with no Msg');
     }
 
     public function testExitDrainAttachesTheAudiobookSaveCmdToTheDispatcher(): void
@@ -1699,7 +1700,7 @@ final class AppTest extends TestCase
         self::assertCount(1, $attached, 'the quit-path audiobook save reaches the dispatcher');
         self::assertSame(1, $transport->requestCount(), 'the save issued its request');
         self::assertStringContainsString('"position_ms":2000', $transport->lastRequest()['body']);
-        self::assertNull($this->await($attached[0]->promise), 'the save resolves with no Msg');
+        self::assertNull($this->hResolve($attached[0]->promise), 'the save resolves with no Msg');
     }
 
     public function testTheMusicPlayheadFollowsRealTimeNotTickCounts(): void
@@ -2632,7 +2633,7 @@ final class AppTest extends TestCase
 
         $result = $cmd();
         if ($result instanceof AsyncCmd) {
-            return $this->await($result->promise);
+            return $this->hResolve($result->promise);
         }
 
         return $result instanceof Msg ? $result : null;
@@ -2664,49 +2665,12 @@ final class AppTest extends TestCase
         }
 
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hResolve($result->promise);
 
             return $msg instanceof Msg ? [$msg] : [];
         }
 
         return $result instanceof Msg ? [$result] : [];
-    }
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($v) use (&$state): void {
-                $state['value'] = $v;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($e) use (&$state): void {
-                $state['error'] = $e;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-
-        if ($state['done']) {
-            // The promise settled synchronously (a store wraps the sync
-            // FakeTransport in a Deferred). React may still have enqueued the
-            // Deferred's handler on the loop's futureTick queue — flush it with a
-            // single immediate tick so no residual work leaks into a later test's
-            // Loop::run(); a futureTick stop returns at once (no blocking wait).
-            Loop::futureTick(static fn () => Loop::stop());
-            Loop::run();
-        } else {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
     }
 
     // ---- theme -----------------------------------------------------------
@@ -2842,7 +2806,7 @@ final class AppTest extends TestCase
                 ])
                 ->json(200, ['settings' => (object) []]);
             [$app, $auth] = $this->makeApp('https://srv', $transport);
-            $this->await($auth->login('joe', 'secret'));
+            $this->hResolve($auth->login('joe', 'secret'));
             [$browse] = $app->update(new LoginDoneMsg($auth->currentUser() ?? AuthUser::fromArray([])));
             [$settings] = $browse->update(new OpenSettingsMsg());
 
@@ -2852,7 +2816,7 @@ final class AppTest extends TestCase
             // Run the background-sync Cmd: it yields an AsyncCmd wrapping the PUT.
             $async = $cmd();
             self::assertInstanceOf(\SugarCraft\Core\AsyncCmd::class, $async);
-            $this->await($async->promise);
+            $this->hResolve($async->promise);
 
             self::assertCount(2, $transport->requests, "{$theme->id}: exactly login + settings PUT");
             $put = $transport->requests[1];
@@ -2886,7 +2850,7 @@ final class AppTest extends TestCase
             ])
             ->json(200, ['settings' => (object) []]);
         [$app, $auth] = $this->makeApp('https://srv', $transport);
-        $this->await($auth->login('joe', 'secret'));
+        $this->hResolve($auth->login('joe', 'secret'));
         [$browse] = $app->update(new LoginDoneMsg($auth->currentUser() ?? AuthUser::fromArray([])));
         [$settings] = $browse->update(new OpenSettingsMsg());
 
@@ -3027,14 +2991,14 @@ final class AppTest extends TestCase
             ])
             ->json(200, ['settings' => (object) []]);
         [$app, $auth] = $this->makeApp('https://srv', $transport);
-        $this->await($auth->login('joe', 'secret'));
+        $this->hResolve($auth->login('joe', 'secret'));
         [$browse] = $app->update(new LoginDoneMsg($auth->currentUser() ?? AuthUser::fromArray([])));
         [$settings] = $browse->update(new OpenSettingsMsg());
         [, $cmd] = $settings->update(new SettingsSavedMsg('midnight', 12));
 
         $async = $cmd();
         self::assertInstanceOf(\SugarCraft\Core\AsyncCmd::class, $async);
-        $this->await($async->promise);
+        $this->hResolve($async->promise);
 
         $put = $transport->requests[1];
         self::assertSame('PUT', $put['method']);
@@ -3061,7 +3025,7 @@ final class AppTest extends TestCase
             ])
             ->fail(new \RuntimeException('boom'));
         [$app, $auth] = $this->makeApp('https://srv', $transport);
-        $this->await($auth->login('joe', 'secret'));
+        $this->hResolve($auth->login('joe', 'secret'));
         [$browse] = $app->update(new LoginDoneMsg($auth->currentUser() ?? AuthUser::fromArray([])));
         [$settings] = $browse->update(new OpenSettingsMsg());
         [, $cmd] = $settings->update(new SettingsSavedMsg('midnight', 10));
@@ -3069,7 +3033,7 @@ final class AppTest extends TestCase
         $async = $cmd();
         self::assertNotInstanceOf(\Generator::class, $async);
         self::assertInstanceOf(\SugarCraft\Core\AsyncCmd::class, $async);
-        $msg = $this->await($async->promise);
+        $msg = $this->hResolve($async->promise);
         self::assertInstanceOf(\Phlix\Console\Msg\ShowToastMsg::class, $msg);
     }
 
@@ -3087,7 +3051,7 @@ final class AppTest extends TestCase
             ]);
             $failPut ? $transport->fail(new \RuntimeException('boom')) : $transport->json(200, ['settings' => (object) []]);
             [$app, $auth] = $this->makeApp('https://srv', $transport);
-            $this->await($auth->login('joe', 'secret'));
+            $this->hResolve($auth->login('joe', 'secret'));
             [$browse] = $app->update(new LoginDoneMsg($auth->currentUser() ?? AuthUser::fromArray([])));
             [$settings] = $browse->update(new OpenSettingsMsg());
 
@@ -3242,7 +3206,7 @@ final class AppTest extends TestCase
         [$app, $auth, $api] = $this->makeApp('https://srv', $transport);
 
         // Populate AuthStore::currentUser() via the real login path.
-        $this->await($auth->login('root', 'secret'));
+        $this->hResolve($auth->login('root', 'secret'));
 
         // Move onto Browse so the palette opens over an authed screen.
         [$browse] = $app->update(new LoginDoneMsg($auth->currentUser() ?? AuthUser::fromArray([])));
@@ -5219,7 +5183,7 @@ final class AppTest extends TestCase
             return $msgs;
         }
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hResolve($result->promise);
 
             return $msg instanceof Msg ? [$msg] : [];
         }

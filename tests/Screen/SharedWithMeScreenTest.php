@@ -25,7 +25,7 @@ use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Util\Width;
 use SugarCraft\Core\Msg\WindowSizeMsg;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * M-CONSOLE-36 contract for SharedWithMeScreen: hub work rides the OUTER
@@ -44,7 +44,7 @@ use Phlix\Console\Tests\Support\AwaitPromise;
  */
 final class SharedWithMeScreenTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     /** @return list<array<string, mixed>> federation incoming-offer rows (hub FederationController::getIncomingOffers shape) */
     private function sharesPayload(): array
@@ -90,7 +90,7 @@ final class SharedWithMeScreenTest extends TestCase
 
         self::assertInstanceOf(AsyncCmd::class, $outcome, 'init must yield an AsyncCmd, not a drained value');
 
-        $msg = $this->await($outcome->promise);
+        $msg = $this->hAwait($outcome->promise);
         if ($msg instanceof \Throwable) {
             throw $msg;
         }
@@ -225,7 +225,7 @@ final class SharedWithMeScreenTest extends TestCase
         $outcome = $cmd();
         self::assertInstanceOf(AsyncCmd::class, $outcome);
 
-        $msg = $this->await($outcome->promise);
+        $msg = $this->hAwait($outcome->promise);
         if ($msg instanceof \Throwable) {
             throw $msg;
         }
@@ -349,23 +349,8 @@ final class SharedWithMeScreenTest extends TestCase
         $result = $cmd();
         self::assertIsNotArray($result, 'a cmd closure returned a drained array — nested event-loop drain');
 
-        return $result instanceof Msg ? $this->awaitMsg($result) : null;
+        return $result instanceof Msg ? $this->hMsg($result) : null;
     }
-
-    private function awaitMsg(mixed $result): ?Msg
-    {
-        if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
-            if ($msg instanceof \Throwable) {
-                throw $msg;
-            }
-
-            return $msg instanceof Msg ? $msg : null;
-        }
-
-        return $result instanceof Msg ? $result : null;
-    }
-
 
     // ---- [S-screens-34] memoised rows + windowed/clipped body -------------
 
@@ -449,7 +434,6 @@ final class SharedWithMeScreenTest extends TestCase
             );
         }
     }
-
 
     // ---- [S-screens-34 fix1 / MAJOR-1] re-read invalidation is load-bearing ----
 

@@ -20,11 +20,11 @@ use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 final class AudiobooksScreenTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     private function screenWith(
         FakeTransport $transport,
@@ -422,7 +422,7 @@ final class AudiobooksScreenTest extends TestCase
             return null;
         }
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }
@@ -432,7 +432,6 @@ final class AudiobooksScreenTest extends TestCase
 
         return $result instanceof Msg ? $result : null;
     }
-
 
     // ---- [S-screens-34] row-view memoization ------------------------------
 

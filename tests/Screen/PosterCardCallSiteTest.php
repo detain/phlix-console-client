@@ -54,7 +54,7 @@ use Phlix\Console\Msg\LibraryMediaLoadedMsg;
 use Phlix\Console\Msg\PosterLoadedMsg;
 use Phlix\Console\Store\FavoritesStore;
 use Phlix\Console\Store\LibrariesStore;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * Regression tests ensuring that {@see \SugarCraft\Gallery\PosterCard::withImage()}
@@ -65,7 +65,7 @@ use Phlix\Console\Tests\Support\AwaitPromise;
  */
 final class PosterCardCallSiteTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     /**
      * Seeds the given PosterLoader's internal image layer with a single
@@ -798,7 +798,7 @@ final class PosterCardCallSiteTest extends TestCase
         }
 
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }
@@ -813,7 +813,7 @@ final class PosterCardCallSiteTest extends TestCase
     {
         $result = $cmd();
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }

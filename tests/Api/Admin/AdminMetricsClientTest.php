@@ -13,11 +13,12 @@ use Phlix\Console\Api\Dto\Admin\MetricsSnapshot;
 use Phlix\Console\Api\Dto\Admin\RouteStat;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Tests\Api\FakeTransport;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 final class AdminMetricsClientTest extends TestCase
 {
+    use PromiseHarness;
+
     private const BASE = 'https://srv.example';
 
     /** Wrap a `data` payload in the server's `{success, data, count}` envelope. */
@@ -47,7 +48,7 @@ final class AdminMetricsClientTest extends TestCase
             ],
         ]);
 
-        $snapshot = $this->await($this->clientWith($transport)->metricsSnapshot(60));
+        $snapshot = $this->hResolve($this->clientWith($transport)->metricsSnapshot(60));
 
         self::assertInstanceOf(MetricsSnapshot::class, $snapshot, 'the rail resolves across the DTO boundary');
         self::assertSame(1234.5, $snapshot->bytesInPerSec);
@@ -60,7 +61,7 @@ final class AdminMetricsClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['success' => true, 'data' => []]);
 
-        $snapshot = $this->await($this->clientWith($transport)->metricsSnapshot());
+        $snapshot = $this->hResolve($this->clientWith($transport)->metricsSnapshot());
 
         self::assertEquals(MetricsSnapshot::zero(), $snapshot, 'an empty snapshot decodes to the typed zeros, not an empty map');
     }
@@ -76,7 +77,7 @@ final class AdminMetricsClientTest extends TestCase
             ],
         ]);
 
-        $history = $this->await($this->clientWith($transport)->metricsHistory(60, 60));
+        $history = $this->hResolve($this->clientWith($transport)->metricsHistory(60, 60));
 
         self::assertCount(2, $history, 'the stripped list must arrive, not an empty list');
         self::assertContainsOnlyInstancesOf(MetricBucket::class, $history);
@@ -97,7 +98,7 @@ final class AdminMetricsClientTest extends TestCase
             ],
         ]);
 
-        $connections = $this->await($this->clientWith($transport)->metricsConnections(15));
+        $connections = $this->hResolve($this->clientWith($transport)->metricsConnections(15));
 
         self::assertCount(1, $connections, 'the stripped list must arrive, not an empty list');
         self::assertContainsOnlyInstancesOf(ConnectionStat::class, $connections);
@@ -117,7 +118,7 @@ final class AdminMetricsClientTest extends TestCase
             ],
         ]);
 
-        $routes = $this->await($this->clientWith($transport)->metricsRoutes(15, 20));
+        $routes = $this->hResolve($this->clientWith($transport)->metricsRoutes(15, 20));
 
         self::assertCount(1, $routes, 'the stripped list must arrive, not an empty list');
         self::assertContainsOnlyInstancesOf(RouteStat::class, $routes);
@@ -133,7 +134,7 @@ final class AdminMetricsClientTest extends TestCase
             ],
         ]);
 
-        $rows = $this->await($this->clientWith($transport)->statsPlayback('-7 days', 'now'));
+        $rows = $this->hResolve($this->clientWith($transport)->statsPlayback('-7 days', 'now'));
 
         self::assertCount(1, $rows);
         self::assertSame('2026-12-01', $rows[0]['date']);
@@ -150,7 +151,7 @@ final class AdminMetricsClientTest extends TestCase
             ],
         ]);
 
-        $rows = $this->await($this->clientWith($transport)->statsTopUsers(10, '-30 days'));
+        $rows = $this->hResolve($this->clientWith($transport)->statsTopUsers(10, '-30 days'));
 
         self::assertCount(1, $rows);
         self::assertSame('u-1', $rows[0]['user_id']);
@@ -165,7 +166,7 @@ final class AdminMetricsClientTest extends TestCase
             ],
         ]);
 
-        $rows = $this->await($this->clientWith($transport)->statsTopMedia());
+        $rows = $this->hResolve($this->clientWith($transport)->statsTopMedia());
 
         self::assertCount(1, $rows);
         self::assertSame('m-2', $rows[0]['media_item_id']);
@@ -176,10 +177,10 @@ final class AdminMetricsClientTest extends TestCase
         // Routed note: StatsController::storage (:151) is a hardcoded {data:[]}
         // stub SERVER-side (owning step stays in phlix-server); the client rail
         // must keep reading the documented bare shape and resolve empty on the stub.
-        $stub = $this->await($this->clientWith((new FakeTransport())->json(200, ['data' => []]))->statsStorage());
+        $stub = $this->hResolve($this->clientWith((new FakeTransport())->json(200, ['data' => []]))->statsStorage());
         self::assertSame([], $stub);
 
-        $rows = $this->await($this->clientWith((new FakeTransport())->json(200, [
+        $rows = $this->hResolve($this->clientWith((new FakeTransport())->json(200, [
             'data' => [
                 [
                     'id' => 's-1',
@@ -196,47 +197,5 @@ final class AdminMetricsClientTest extends TestCase
         self::assertCount(1, $rows);
         self::assertSame(42, $rows[0]['item_count']);
         self::assertSame(1 << 30, $rows[0]['total_bytes']);
-    }
-
-    // ---- helpers -------------------------------------------------------
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($value) use (&$state): void {
-                $state['value'] = $value;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($error) use (&$state): void {
-                $state['error'] = $error;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
-    }
-
-    private function awaitError(PromiseInterface $promise): \Throwable
-    {
-        try {
-            $this->await($promise);
-        } catch (\Throwable $e) {
-            return $e;
-        }
-
-        self::fail('expected the promise to reject');
     }
 }

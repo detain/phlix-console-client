@@ -20,7 +20,7 @@ use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * [review console__a11y, CU-008] The advertised `c  set channel` on the admin
@@ -33,7 +33,7 @@ use Phlix\Console\Tests\Support\AwaitPromise;
  */
 final class AdminPluginUpdateChannelTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     private const CHANNEL_URL = '/api/v1/admin/plugins/catalog/channel';
 
@@ -156,7 +156,7 @@ final class AdminPluginUpdateChannelTest extends TestCase
 
         $result = $cmd();
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }

@@ -23,7 +23,7 @@ use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Util\Ansi;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * The playlist membership screen and the Enter-routing that reaches it.
@@ -37,7 +37,7 @@ use Phlix\Console\Tests\Support\AwaitPromise;
  */
 final class PlaylistDetailScreenTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     public function testEnterOnAPlaylistRowCarriesThePlaylistKind(): void
     {
@@ -112,7 +112,7 @@ final class PlaylistDetailScreenTest extends TestCase
         $command = $cmd();
         self::assertInstanceOf(AsyncCmd::class, $command, 'a legal dispatchable command message, never a raw promise [S-admin-01]');
 
-        $reload = $this->await($command->promise);
+        $reload = $this->hAwait($command->promise);
         self::assertInstanceOf(PlaylistDetailLoadedMsg::class, $reload);
 
         [$final] = $inFlight->update($reload);
@@ -143,7 +143,7 @@ final class PlaylistDetailScreenTest extends TestCase
         [$retrying, $retry] = $screen->update(new KeyMsg(KeyType::Char, 'r'));
         self::assertTrue($retrying->isLoading());
         self::assertNull($retrying->error());
-        self::assertInstanceOf(PlaylistDetailLoadedMsg::class, $this->await($retry()->promise));
+        self::assertInstanceOf(PlaylistDetailLoadedMsg::class, $this->hAwait($retry()->promise));
         self::assertSame(2, $transport->requestCount());
     }
 
@@ -160,7 +160,7 @@ final class PlaylistDetailScreenTest extends TestCase
         [$screen] = $screen->update($this->runBatch($screen->init())[0]);
 
         [$inFlight, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'r'));
-        $failed = $this->await($cmd()->promise);
+        $failed = $this->hAwait($cmd()->promise);
         self::assertInstanceOf(PlaylistDetailFailedMsg::class, $failed);
 
         [$after] = $inFlight->update($failed);
@@ -208,7 +208,7 @@ final class PlaylistDetailScreenTest extends TestCase
         $result = $cmd();
         self::assertInstanceOf(AsyncCmd::class, $result, 'the mount is a legal dispatchable command message');
 
-        $msg = $this->await($result->promise);
+        $msg = $this->hAwait($result->promise);
         if ($msg instanceof \Throwable) {
             throw $msg;
         }

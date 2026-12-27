@@ -32,11 +32,12 @@ use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Hub\HubClient;
 use Phlix\Console\Config\TokenBundle;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 final class HubWireSanitizeBoundaryTest extends TestCase
 {
+    use PromiseHarness;
+
     /**
      * The family's hostile payload: SGR colour, an OSC window-title steal, a
      * full-screen erase, DEL and NUL — plus the visible words that MUST
@@ -125,7 +126,7 @@ final class HubWireSanitizeBoundaryTest extends TestCase
 
         $transport = (new FakeTransport())->json(201, $reply);
 
-        $row = $this->await($this->hubWith($transport)->createInvite('srv-1'));
+        $row = $this->hResolve($this->hubWith($transport)->createInvite('srv-1'));
 
         self::assertRowTerminalInert($row, 'createInvite row');
 
@@ -176,7 +177,7 @@ final class HubWireSanitizeBoundaryTest extends TestCase
 
         $transport = (new FakeTransport())->json(200, $reply);
 
-        $servers = $this->await($this->apiWith($transport)->myServers());
+        $servers = $this->hResolve($this->apiWith($transport)->myServers());
 
         self::assertCount(1, $servers);
         $row = $servers[0];
@@ -227,36 +228,5 @@ final class HubWireSanitizeBoundaryTest extends TestCase
             substr_count($src, 'Coerce::sanitizedMap(Coerce::map('),
             'mapList() and createInvite() are the two sanitizedMap call sites in this file',
         );
-    }
-
-    // ---- helpers --------------------------------------------------------
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($value) use (&$state): void {
-                $state['value'] = $value;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($error) use (&$state): void {
-                $state['error'] = $error;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
     }
 }

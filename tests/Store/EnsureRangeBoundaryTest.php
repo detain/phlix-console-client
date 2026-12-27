@@ -29,8 +29,8 @@ use Phlix\Console\Tests\Api\FakeTransport;
 use Phlix\Console\Tests\Support\DeferredTransport;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
 use React\Promise\PromiseInterface;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * Shared boundary regression for the sparse absolute-index window fetchers
@@ -46,6 +46,8 @@ use React\Promise\PromiseInterface;
  */
 final class EnsureRangeBoundaryTest extends TestCase
 {
+    use PromiseHarness;
+
     private const LIMIT = 10;
 
     /**
@@ -75,7 +77,7 @@ final class EnsureRangeBoundaryTest extends TestCase
             ->json(200, $this->pageEnvelope($kind, $limit, $limit));
         $fetch = $this->fetcher($kind, $transport);
 
-        $items = $this->await($fetch($limit - 1, $limit));
+        $items = $this->hResolve($fetch($limit - 1, $limit));
 
         self::assertSame(
             [$limit - 1, $limit],
@@ -107,7 +109,7 @@ final class EnsureRangeBoundaryTest extends TestCase
             ->json(200, $this->pageEnvelope($kind, $end, $limit));
         $fetch = $this->fetcher($kind, $transport);
 
-        $items = $this->await($fetch(3, $end));
+        $items = $this->hResolve($fetch(3, $end));
 
         self::assertSame(range(3, $end), array_keys($items), "{$kind}: contiguous window incl. boundary item");
         self::assertSame((string) $end, $items[$end], "{$kind}: boundary item present");
@@ -126,7 +128,7 @@ final class EnsureRangeBoundaryTest extends TestCase
             ->json(200, $this->pageEnvelope($kind, 0, $limit));
         $fetch = $this->fetcher($kind, $transport);
 
-        $items = $this->await($fetch(0, $limit - 1));
+        $items = $this->hResolve($fetch(0, $limit - 1));
 
         self::assertSame(range(0, $limit - 1), array_keys($items), $kind);
         self::assertSame(1, $transport->requestCount(), "{$kind}: no over-fetch past the page end");
@@ -162,7 +164,7 @@ final class EnsureRangeBoundaryTest extends TestCase
         $transport->respondJson(1, $this->pageEnvelope($kind, $limit, $limit));
         $transport->respondJson(0, $this->pageEnvelope($kind, 0, $limit));
 
-        $items = $this->await($promise);
+        $items = $this->hResolve($promise);
 
         self::assertSame(
             range(3, $end),
@@ -306,32 +308,5 @@ final class EnsureRangeBoundaryTest extends TestCase
             })(),
             default => self::fail("unknown store kind {$kind}"),
         };
-    }
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($v) use (&$state): void {
-                $state['value'] = $v;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($e) use (&$state): void {
-                $state['error'] = $e;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
     }
 }

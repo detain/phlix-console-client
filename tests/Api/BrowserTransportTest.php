@@ -18,6 +18,7 @@ use React\Socket\Connector;
 use React\Socket\ConnectorInterface;
 use React\Socket\SocketServer;
 use React\Stream\ThroughStream;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * Exercises the real ReactPHP-backed transport against an ephemeral
@@ -25,6 +26,8 @@ use React\Stream\ThroughStream;
  */
 final class BrowserTransportTest extends \PHPUnit\Framework\TestCase
 {
+    use PromiseHarness;
+
     /** Bytes past {@see BrowserTransport::MAX_RESPONSE_BYTES} the fixtures send. */
     private const OVER_CAP_BYTES = 11 * 1024 * 1024;
 
@@ -59,7 +62,7 @@ final class BrowserTransportTest extends \PHPUnit\Framework\TestCase
         $this->startServer();
         $transport = new BrowserTransport();
 
-        $response = $this->await($transport->send('GET', $this->url('/ok'), [], ''));
+        $response = $this->hResolve($transport->send('GET', $this->url('/ok'), [], ''));
 
         self::assertSame(200, $response->getStatusCode());
         self::assertSame(['hello' => 'world'], json_decode((string) $response->getBody(), true));
@@ -72,7 +75,7 @@ final class BrowserTransportTest extends \PHPUnit\Framework\TestCase
         $this->startServer();
         $transport = new BrowserTransport();
 
-        $response = $this->await($transport->send('GET', $this->url('/boom'), [], ''));
+        $response = $this->hResolve($transport->send('GET', $this->url('/boom'), [], ''));
 
         self::assertSame(500, $response->getStatusCode());
     }
@@ -83,7 +86,7 @@ final class BrowserTransportTest extends \PHPUnit\Framework\TestCase
         $this->startServer($seen);
         $transport = new BrowserTransport();
 
-        $response = $this->await($transport->send(
+        $response = $this->hResolve($transport->send(
             'POST',
             $this->url('/echo'),
             ['X-Token' => 'abc', 'Content-Type' => 'application/json'],
@@ -104,7 +107,7 @@ final class BrowserTransportTest extends \PHPUnit\Framework\TestCase
         $this->startServerWithCounter($requestCount);
         $transport = new BrowserTransport();
 
-        $response = $this->await($transport->send('POST', $this->url('/fail'), [], ''));
+        $response = $this->hResolve($transport->send('POST', $this->url('/fail'), [], ''));
 
         self::assertSame(500, $response->getStatusCode());
         self::assertSame(1, $requestCount, 'POST with server error should be attempted exactly once');
@@ -118,7 +121,7 @@ final class BrowserTransportTest extends \PHPUnit\Framework\TestCase
         $this->startServerWithCounter($requestCount);
         $transport = new BrowserTransport();
 
-        $response = $this->await($transport->send('GET', $this->url('/fail'), [], ''));
+        $response = $this->hResolve($transport->send('GET', $this->url('/fail'), [], ''));
 
         self::assertSame(500, $response->getStatusCode());
         self::assertSame(1, $requestCount, 'GET returning HTTP 500 should be attempted exactly once');
@@ -145,7 +148,7 @@ final class BrowserTransportTest extends \PHPUnit\Framework\TestCase
 
         $error = null;
         try {
-            $this->await($transport->send('GET', "http://127.0.0.1:{$port}/", [], ''));
+            $this->hResolve($transport->send('GET', "http://127.0.0.1:{$port}/", [], ''));
         } catch (\Throwable $e) {
             $error = $e;
         }
@@ -169,7 +172,7 @@ final class BrowserTransportTest extends \PHPUnit\Framework\TestCase
 
         $error = null;
         try {
-            $this->await($transport->send('POST', "http://127.0.0.1:{$port}/", [], ''));
+            $this->hResolve($transport->send('POST', "http://127.0.0.1:{$port}/", [], ''));
         } catch (\Throwable $e) {
             $error = $e;
         }
@@ -204,7 +207,7 @@ final class BrowserTransportTest extends \PHPUnit\Framework\TestCase
         $error = null;
         $start = microtime(true);
         try {
-            $this->await($transport->send('GET', $this->url('/huge'), [], ''));
+            $this->hResolve($transport->send('GET', $this->url('/huge'), [], ''));
         } catch (\Throwable $e) {
             $error = $e;
         }
@@ -247,7 +250,7 @@ final class BrowserTransportTest extends \PHPUnit\Framework\TestCase
         $error = null;
         $start = microtime(true);
         try {
-            $this->await($transport->send('GET', $this->url('/stream'), [], ''));
+            $this->hResolve($transport->send('GET', $this->url('/stream'), [], ''));
         } catch (\Throwable $e) {
             $error = $e;
         }
@@ -413,35 +416,5 @@ final class BrowserTransportTest extends \PHPUnit\Framework\TestCase
     private function url(string $path): string
     {
         return "http://127.0.0.1:{$this->port}{$path}";
-    }
-
-    /**
-     * @param PromiseInterface<ResponseInterface> $promise
-     */
-    private function await(PromiseInterface $promise, float $timeout = 5.0): ResponseInterface
-    {
-        $settled = null;
-        $error = null;
-        $promise->then(
-            function ($value) use (&$settled): void {
-                $settled = $value;
-                Loop::stop();
-            },
-            function ($reason) use (&$error): void {
-                $error = $reason;
-                Loop::stop();
-            },
-        );
-
-        $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-        Loop::run();
-        Loop::cancelTimer($timer);
-
-        if ($error !== null) {
-            throw $error;
-        }
-        self::assertInstanceOf(ResponseInterface::class, $settled, 'transport did not settle in time');
-
-        return $settled;
     }
 }

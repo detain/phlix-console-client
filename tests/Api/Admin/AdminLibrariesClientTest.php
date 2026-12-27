@@ -14,11 +14,12 @@ use Phlix\Console\Api\Dto\Admin\ScanJob;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 final class AdminLibrariesClientTest extends TestCase
 {
+    use PromiseHarness;
+
     private const BASE = 'https://srv.example';
 
     /** Wrap a `data` payload in the server's `{success, data, count}` envelope. */
@@ -53,7 +54,7 @@ final class AdminLibrariesClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, $this->librariesPayload());
 
-        $libraries = $this->await($this->clientWith($transport)->libraries());
+        $libraries = $this->hResolve($this->clientWith($transport)->libraries());
 
         self::assertCount(2, $libraries);
         self::assertContainsOnlyInstancesOf(\Phlix\Console\Api\Dto\Library::class, $libraries);
@@ -69,7 +70,7 @@ final class AdminLibrariesClientTest extends TestCase
         // the endpoint is TOP-LEVEL, so a re-introduced `['data']` read would fail.
         $transport = (new FakeTransport())->json(200, ['data' => $this->librariesPayload()]);
 
-        $libraries = $this->await($this->clientWith($transport)->libraries());
+        $libraries = $this->hResolve($this->clientWith($transport)->libraries());
 
         self::assertSame([], $libraries);
     }
@@ -77,10 +78,10 @@ final class AdminLibrariesClientTest extends TestCase
     public function testLibrariesSkipsNonArrayRowsAndToleratesANonListPayload(): void
     {
         $transport = (new FakeTransport())->json(200, ['libraries' => 'nope']);
-        self::assertSame([], $this->await($this->clientWith($transport)->libraries()));
+        self::assertSame([], $this->hResolve($this->clientWith($transport)->libraries()));
 
         $transport = (new FakeTransport())->json(200, ['libraries' => [['id' => 'lib-1'], 'junk', 5]]);
-        $libraries = $this->await($this->clientWith($transport)->libraries());
+        $libraries = $this->hResolve($this->clientWith($transport)->libraries());
         self::assertCount(1, $libraries);
         self::assertSame('lib-1', $libraries[0]->id);
     }
@@ -89,7 +90,7 @@ final class AdminLibrariesClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, $this->librariesPayload());
 
-        $this->await($this->clientWith($transport)->libraries());
+        $this->hResolve($this->clientWith($transport)->libraries());
 
         self::assertSame('Bearer access-1', $transport->requestAt(0)['headers']['Authorization'] ?? null);
     }
@@ -99,7 +100,7 @@ final class AdminLibrariesClientTest extends TestCase
         // 202 is a success (the 2xx range ApiClient::send accepts).
         $transport = (new FakeTransport())->json(202, ['job_id' => 'job-1', 'status' => 'queued', 'message' => 'Library scan queued']);
 
-        $message = $this->await($this->clientWith($transport)->scanLibrary('lib-1'));
+        $message = $this->hResolve($this->clientWith($transport)->scanLibrary('lib-1'));
 
         self::assertSame('Library scan queued', $message);
         self::assertSame('POST', $transport->requestAt(0)['method']);
@@ -110,7 +111,7 @@ final class AdminLibrariesClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(202, ['job_id' => 'job-2', 'status' => 'queued', 'message' => 'Library rescan queued']);
 
-        $message = $this->await($this->clientWith($transport)->rescanLibrary('lib-1'));
+        $message = $this->hResolve($this->clientWith($transport)->rescanLibrary('lib-1'));
 
         self::assertSame('Library rescan queued', $message);
         self::assertStringContainsString('/api/v1/libraries/lib-1/rescan', $transport->requestAt(0)['url']);
@@ -120,7 +121,7 @@ final class AdminLibrariesClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(202, ['job_id' => 'job-3', 'status' => 'queued', 'message' => 'Metadata match queued']);
 
-        $message = $this->await($this->clientWith($transport)->matchLibraryMetadata('lib-1'));
+        $message = $this->hResolve($this->clientWith($transport)->matchLibraryMetadata('lib-1'));
 
         self::assertSame('Metadata match queued', $message);
         self::assertStringContainsString('/api/v1/libraries/lib-1/match-metadata', $transport->requestAt(0)['url']);
@@ -130,14 +131,14 @@ final class AdminLibrariesClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(202, ['job_id' => 'job-1', 'status' => 'queued']);
 
-        self::assertSame('', $this->await($this->clientWith($transport)->scanLibrary('lib-1')));
+        self::assertSame('', $this->hResolve($this->clientWith($transport)->scanLibrary('lib-1')));
     }
 
     public function testScanLibraryRejectsWithTheServerErrorOnA404(): void
     {
         $transport = (new FakeTransport())->json(404, ['error' => 'Library not found']);
 
-        $error = $this->awaitError($this->clientWith($transport)->scanLibrary('nope'));
+        $error = $this->hReject($this->clientWith($transport)->scanLibrary('nope'));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame('Library not found', $error->getMessage());
@@ -151,7 +152,7 @@ final class AdminLibrariesClientTest extends TestCase
             'current_path' => '/media/movies/a.mkv',
         ]]);
 
-        $job = $this->await($this->clientWith($transport)->libraryScanStatus('lib-1'));
+        $job = $this->hResolve($this->clientWith($transport)->libraryScanStatus('lib-1'));
 
         self::assertInstanceOf(\Phlix\Console\Api\Dto\Admin\ScanJob::class, $job);
         self::assertSame('running', $job->status);
@@ -164,18 +165,18 @@ final class AdminLibrariesClientTest extends TestCase
     public function testLibraryScanStatusResolvesNullWhenNoJobYet(): void
     {
         $transport = (new FakeTransport())->json(200, ['scan_status' => null]);
-        self::assertNull($this->await($this->clientWith($transport)->libraryScanStatus('lib-1')));
+        self::assertNull($this->hResolve($this->clientWith($transport)->libraryScanStatus('lib-1')));
 
         // A missing key (or a non-array value) is likewise treated as "no job".
         $transport = (new FakeTransport())->json(200, []);
-        self::assertNull($this->await($this->clientWith($transport)->libraryScanStatus('lib-1')));
+        self::assertNull($this->hResolve($this->clientWith($transport)->libraryScanStatus('lib-1')));
     }
 
     public function testLibraryScanStatusRejectsWithTheServerErrorOnA404(): void
     {
         $transport = (new FakeTransport())->json(404, ['error' => 'Library not found']);
 
-        $error = $this->awaitError($this->clientWith($transport)->libraryScanStatus('nope'));
+        $error = $this->hReject($this->clientWith($transport)->libraryScanStatus('nope'));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame('Library not found', $error->getMessage());
@@ -192,7 +193,7 @@ final class AdminLibrariesClientTest extends TestCase
              'error' => 'boom'],
         ]]);
 
-        $history = $this->await($this->clientWith($transport)->libraryScanHistory('lib-1', 20));
+        $history = $this->hResolve($this->clientWith($transport)->libraryScanHistory('lib-1', 20));
 
         self::assertCount(2, $history);
         self::assertContainsOnlyInstancesOf(\Phlix\Console\Api\Dto\Admin\ScanJob::class, $history);
@@ -211,16 +212,16 @@ final class AdminLibrariesClientTest extends TestCase
             ['id' => 'job-1', 'library_id' => 'lib-1', 'type' => 'scan', 'status' => 'completed'],
         ]]]);
 
-        self::assertSame([], $this->await($this->clientWith($transport)->libraryScanHistory('lib-1')));
+        self::assertSame([], $this->hResolve($this->clientWith($transport)->libraryScanHistory('lib-1')));
     }
 
     public function testLibraryScanHistoryToleratesANonListPayloadAndSkipsNonArrayRows(): void
     {
         $transport = (new FakeTransport())->json(200, ['history' => 'nope']);
-        self::assertSame([], $this->await($this->clientWith($transport)->libraryScanHistory('lib-1')));
+        self::assertSame([], $this->hResolve($this->clientWith($transport)->libraryScanHistory('lib-1')));
 
         $transport = (new FakeTransport())->json(200, ['history' => [['id' => 'job-1'], 'junk', 7]]);
-        $history = $this->await($this->clientWith($transport)->libraryScanHistory('lib-1'));
+        $history = $this->hResolve($this->clientWith($transport)->libraryScanHistory('lib-1'));
         self::assertCount(1, $history);
         self::assertSame('job-1', $history[0]->id);
     }
@@ -229,7 +230,7 @@ final class AdminLibrariesClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(404, ['error' => 'Library not found']);
 
-        $error = $this->awaitError($this->clientWith($transport)->libraryScanHistory('nope'));
+        $error = $this->hReject($this->clientWith($transport)->libraryScanHistory('nope'));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame('Library not found', $error->getMessage());
@@ -264,7 +265,7 @@ final class AdminLibrariesClientTest extends TestCase
             ],
         ]);
 
-        $groups = $this->await($this->clientWith($transport)->duplicates('lib-1'));
+        $groups = $this->hResolve($this->clientWith($transport)->duplicates('lib-1'));
 
         self::assertContainsOnlyInstancesOf(DuplicateGroup::class, $groups);
         self::assertCount(1, $groups, 'non-array group entries are dropped');
@@ -279,7 +280,7 @@ final class AdminLibrariesClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, []);
 
-        self::assertSame([], $this->await($this->clientWith($transport)->duplicates('lib-1')));
+        self::assertSame([], $this->hResolve($this->clientWith($transport)->duplicates('lib-1')));
     }
 
     //
@@ -308,7 +309,7 @@ final class AdminLibrariesClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['message' => 'Library deleted']);
 
-        $message = $this->await($this->clientWith($transport)->deleteLibrary('lib-7'));
+        $message = $this->hResolve($this->clientWith($transport)->deleteLibrary('lib-7'));
 
         self::assertSame('Library deleted', $message);
         self::assertSame('DELETE', $transport->requestAt(0)['method']);
@@ -319,7 +320,7 @@ final class AdminLibrariesClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(404, ['error' => 'Library not found']);
 
-        $error = $this->awaitError($this->clientWith($transport)->deleteLibrary('lib-7'));
+        $error = $this->hReject($this->clientWith($transport)->deleteLibrary('lib-7'));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame('Library not found', $error->getMessage());
@@ -330,7 +331,7 @@ final class AdminLibrariesClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(401, ['error' => 'Unauthorized']);
 
-        $error = $this->awaitError($this->sessionExpiredClientWith($transport)->deleteLibrary('lib-7'));
+        $error = $this->hReject($this->sessionExpiredClientWith($transport)->deleteLibrary('lib-7'));
 
         self::assertInstanceOf(\Phlix\Console\Api\AuthError::class, $error);
     }
@@ -340,16 +341,16 @@ final class AdminLibrariesClientTest extends TestCase
         // The three scan-family enqueues share the private enqueue() hop: POST
         // on /api/v1/libraries/{id}/<verb> resolving the server's 202 `message`.
         $prune = (new FakeTransport())->json(202, ['job_id' => 'job-1', 'status' => 'queued', 'message' => 'Prune queued']);
-        self::assertSame('Prune queued', $this->await($this->clientWith($prune)->pruneLibrary('lib-7')));
+        self::assertSame('Prune queued', $this->hResolve($this->clientWith($prune)->pruneLibrary('lib-7')));
         self::assertSame('POST', $prune->requestAt(0)['method']);
         self::assertStringContainsString('/api/v1/libraries/lib-7/prune', $prune->requestAt(0)['url']);
 
         $meta = (new FakeTransport())->json(202, ['job_id' => 'job-2', 'status' => 'queued', 'message' => 'Metadata reset queued']);
-        self::assertSame('Metadata reset queued', $this->await($this->clientWith($meta)->clearMetadata('lib-7')));
+        self::assertSame('Metadata reset queued', $this->hResolve($this->clientWith($meta)->clearMetadata('lib-7')));
         self::assertStringContainsString('/api/v1/libraries/lib-7/clear-metadata', $meta->requestAt(0)['url']);
 
         $art = (new FakeTransport())->json(202, ['job_id' => 'job-3', 'status' => 'queued', 'message' => 'Artwork cache cleared']);
-        self::assertSame('Artwork cache cleared', $this->await($this->clientWith($art)->clearArtwork('lib-7')));
+        self::assertSame('Artwork cache cleared', $this->hResolve($this->clientWith($art)->clearArtwork('lib-7')));
         self::assertStringContainsString('/api/v1/libraries/lib-7/clear-artwork', $art->requestAt(0)['url']);
     }
 
@@ -357,14 +358,14 @@ final class AdminLibrariesClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(422, ['error' => 'A scan is already running for this library']);
 
-        $error = $this->awaitError($this->clientWith($transport)->pruneLibrary('lib-7'));
+        $error = $this->hReject($this->clientWith($transport)->pruneLibrary('lib-7'));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame('A scan is already running for this library', $error->getMessage());
 
         $again = (new FakeTransport())->json(422, ['error' => 'A scan is already running for this library']);
 
-        $error = $this->awaitError($this->clientWith($again)->clearMetadata('lib-7'));
+        $error = $this->hReject($this->clientWith($again)->clearMetadata('lib-7'));
 
         self::assertSame('A scan is already running for this library', $error->getMessage());
     }
@@ -376,7 +377,7 @@ final class AdminLibrariesClientTest extends TestCase
         // 'library.delete_all.confirm_required' guard depends on that spelling.
         $transport = (new FakeTransport())->json(202, ['job_id' => 'job-9', 'status' => 'queued', 'message' => 'Item deletion queued']);
 
-        $message = $this->await($this->clientWith($transport)->deleteAllLibraryItems('lib-7'));
+        $message = $this->hResolve($this->clientWith($transport)->deleteAllLibraryItems('lib-7'));
 
         self::assertSame('Item deletion queued', $message);
         self::assertSame('POST', $transport->requestAt(0)['method']);
@@ -389,7 +390,7 @@ final class AdminLibrariesClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(401, ['error' => 'Unauthorized']);
 
-        $error = $this->awaitError($this->sessionExpiredClientWith($transport)->deleteAllLibraryItems('lib-7'));
+        $error = $this->hReject($this->sessionExpiredClientWith($transport)->deleteAllLibraryItems('lib-7'));
 
         self::assertInstanceOf(\Phlix\Console\Api\AuthError::class, $error);
     }
@@ -398,7 +399,7 @@ final class AdminLibrariesClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['moved' => 2, 'deleted' => 2]);
 
-        $result = $this->await($this->clientWith($transport)->merge('m-1', ['m-2', 'm-3']));
+        $result = $this->hResolve($this->clientWith($transport)->merge('m-1', ['m-2', 'm-3']));
 
         // S-cadmin-042 (finding console-admin-058): the rail resolves the
         // MergeResult DTO — no anonymous hand-indexed array leaves the client.
@@ -417,7 +418,7 @@ final class AdminLibrariesClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(400, ['error' => 'All merge items must be in the same library.']);
 
-        $error = $this->awaitError($this->clientWith($transport)->merge('m-1', ['m-9']));
+        $error = $this->hReject($this->clientWith($transport)->merge('m-1', ['m-9']));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame('All merge items must be in the same library.', $error->getMessage());
@@ -428,7 +429,7 @@ final class AdminLibrariesClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(401, ['error' => 'Unauthorized']);
 
-        $error = $this->awaitError($this->sessionExpiredClientWith($transport)->merge('m-1', ['m-2']));
+        $error = $this->hReject($this->sessionExpiredClientWith($transport)->merge('m-1', ['m-2']));
 
         self::assertInstanceOf(\Phlix\Console\Api\AuthError::class, $error);
     }
@@ -440,7 +441,7 @@ final class AdminLibrariesClientTest extends TestCase
         $transport = (new FakeTransport())->json(200, ['message' => 'Library updated']);
 
         $client = $this->clientWith($transport);
-        $message = $this->await($client->updateLibrary('lib-9', 'Movies', 'movie', ['/media/movies']));
+        $message = $this->hResolve($client->updateLibrary('lib-9', 'Movies', 'movie', ['/media/movies']));
 
         self::assertSame('Library updated', $message);
         self::assertSame('PUT', $transport->requestAt(0)['method']);
@@ -449,47 +450,5 @@ final class AdminLibrariesClientTest extends TestCase
             ['name' => 'Movies', 'type' => 'movie', 'paths' => ['/media/movies']],
             json_decode($transport->requestAt(0)['body'], true),
         );
-    }
-
-    // ---- helpers -------------------------------------------------------
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($value) use (&$state): void {
-                $state['value'] = $value;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($error) use (&$state): void {
-                $state['error'] = $error;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
-    }
-
-    private function awaitError(PromiseInterface $promise): \Throwable
-    {
-        try {
-            $this->await($promise);
-        } catch (\Throwable $e) {
-            return $e;
-        }
-
-        self::fail('expected the promise to reject');
     }
 }

@@ -8,12 +8,11 @@ use Phlix\Console\Api\BrowserTransport;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
-use React\EventLoop\Loop;
 use React\Http\Browser;
 use React\Http\HttpServer;
 use React\Http\Message\Response;
-use React\Promise\PromiseInterface;
 use React\Socket\SocketServer;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * Per-hop bearer law [review CON-4]: Authorization survives a redirect only
@@ -21,6 +20,8 @@ use React\Socket\SocketServer;
  */
 final class BrowserTransportRedirectTest extends TestCase
 {
+    use PromiseHarness;
+
     /** @var list<SocketServer> */
     private array $sockets = [];
 
@@ -43,32 +44,6 @@ final class BrowserTransportRedirectTest extends TestCase
         return (int) parse_url((string) $socket->getAddress(), PHP_URL_PORT);
     }
 
-    /** @param PromiseInterface<ResponseInterface> $promise */
-    private function await(PromiseInterface $promise): ResponseInterface
-    {
-        $value = null;
-        $error = null;
-        $promise->then(
-            static function ($v) use (&$value): void {
-                $value = $v;
-                Loop::stop();
-            },
-            static function ($e) use (&$error): void {
-                $error = $e;
-                Loop::stop();
-            },
-        );
-        $timer = Loop::addTimer(5.0, static fn () => Loop::stop());
-        Loop::run();
-        Loop::cancelTimer($timer);
-        if ($error instanceof \Throwable) {
-            throw $error;
-        }
-        self::assertInstanceOf(ResponseInterface::class, $value);
-
-        return $value;
-    }
-
     public function testCrossPortRedirectNeverResendsAuthorization(): void
     {
         $seenB = [];
@@ -81,7 +56,7 @@ final class BrowserTransportRedirectTest extends TestCase
             static fn (): Response => new Response(302, ['Location' => "http://127.0.0.1:{$portB}/x"]),
         );
 
-        $res = $this->await((new BrowserTransport())->send(
+        $res = $this->hResolve((new BrowserTransport())->send(
             'GET',
             "http://127.0.0.1:{$portA}/a",
             ['Authorization' => 'Bearer secret'],
@@ -104,7 +79,7 @@ final class BrowserTransportRedirectTest extends TestCase
             return new Response(200, [], 'ok');
         });
 
-        $this->await((new BrowserTransport())->send(
+        $this->hResolve((new BrowserTransport())->send(
             'GET',
             "http://127.0.0.1:{$port}/a",
             ['Authorization' => 'Bearer secret'],
@@ -118,7 +93,7 @@ final class BrowserTransportRedirectTest extends TestCase
     {
         $port = $this->serve(static fn (): Response => new Response(302));
 
-        $res = $this->await((new BrowserTransport())->send('POST', "http://127.0.0.1:{$port}/auth/logout", [], ''));
+        $res = $this->hResolve((new BrowserTransport())->send('POST', "http://127.0.0.1:{$port}/auth/logout", [], ''));
 
         self::assertSame(302, $res->getStatusCode());
     }
@@ -212,7 +187,7 @@ final class BrowserTransportRedirectTest extends TestCase
             return new Response(200, [], 'done');
         });
 
-        $res = $this->await((new BrowserTransport())->send('GET', "http://127.0.0.1:{$port}/a/b", [], ''));
+        $res = $this->hResolve((new BrowserTransport())->send('GET', "http://127.0.0.1:{$port}/a/b", [], ''));
 
         self::assertSame(200, $res->getStatusCode());
         self::assertSame(['/a/b', '/x'], $seen, 'stale ../.. hop must resolve to /x, not /a/../x');
@@ -231,7 +206,7 @@ final class BrowserTransportRedirectTest extends TestCase
             return new Response(200, [], 'done');
         });
 
-        $this->await((new BrowserTransport())->send('GET', "http://127.0.0.1:{$port}/search?z=1", [], ''));
+        $this->hResolve((new BrowserTransport())->send('GET', "http://127.0.0.1:{$port}/search?z=1", [], ''));
 
         self::assertSame(['/search?z=1', '/search?y=2'], $seen);
     }
@@ -286,7 +261,7 @@ final class BrowserTransportRedirectTest extends TestCase
 
         $error = null;
         try {
-            $this->await($transport->send('GET', 'https://secure.test/a', ['Authorization' => 'Bearer secret'], ''));
+            $this->hResolve($transport->send('GET', 'https://secure.test/a', ['Authorization' => 'Bearer secret'], ''));
         } catch (\Throwable $e) {
             $error = $e;
         }
@@ -308,7 +283,7 @@ final class BrowserTransportRedirectTest extends TestCase
             $this->scripted($seen, 'https://secure.test/a', 'https://secure.test/b'),
         );
 
-        $res = $this->await($transport->send('GET', 'https://secure.test/a', [], ''));
+        $res = $this->hResolve($transport->send('GET', 'https://secure.test/a', [], ''));
 
         self::assertSame(200, $res->getStatusCode());
         self::assertSame(['https://secure.test/a', 'https://secure.test/b'], $seen->getArrayCopy());
@@ -322,7 +297,7 @@ final class BrowserTransportRedirectTest extends TestCase
             $this->scripted($seen, 'http://plain.test/a', 'https://secure.test/a'),
         );
 
-        $res = $this->await($transport->send('GET', 'http://plain.test/a', [], ''));
+        $res = $this->hResolve($transport->send('GET', 'http://plain.test/a', [], ''));
 
         self::assertSame(200, $res->getStatusCode());
         self::assertSame(['http://plain.test/a', 'https://secure.test/a'], $seen->getArrayCopy());

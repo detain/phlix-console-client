@@ -10,11 +10,12 @@ use Phlix\Console\Api\ApiError;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 final class AdminHubClientTest extends TestCase
 {
+    use PromiseHarness;
+
     private const BASE = 'https://srv.example';
 
     /** Wrap a `data` payload in the server's `{success, data, count}` envelope. */
@@ -36,7 +37,7 @@ final class AdminHubClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['success' => true]);
 
-        $message = $this->await($this->clientWith($transport)->hubUnenroll());
+        $message = $this->hResolve($this->clientWith($transport)->hubUnenroll());
 
         self::assertSame('Unenrolled from the hub', $message);
         self::assertSame('POST', $transport->requestAt(0)['method']);
@@ -47,7 +48,7 @@ final class AdminHubClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(500, ['success' => false, 'message' => 'Failed to unenroll.']);
 
-        $error = $this->awaitError($this->clientWith($transport)->hubUnenroll());
+        $error = $this->hReject($this->clientWith($transport)->hubUnenroll());
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame('Failed to unenroll.', $error->getMessage());
@@ -80,7 +81,7 @@ final class AdminHubClientTest extends TestCase
             'expiresIn' => 300,
         ]);
 
-        $claim = $this->await($this->clientWith($transport)->hubPair('https://hub.example', 'living-room'));
+        $claim = $this->hResolve($this->clientWith($transport)->hubPair('https://hub.example', 'living-room'));
 
         self::assertSame(['claimCode' => '492-117', 'claimId' => 'cl-1', 'expiresIn' => 300], $claim);
         self::assertSame('POST', $transport->requestAt(0)['method']);
@@ -95,7 +96,7 @@ final class AdminHubClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['success' => true, 'claimCode' => '111-111']);
 
-        $claim = $this->await($this->clientWith($transport)->hubPair('https://hub.example'));
+        $claim = $this->hResolve($this->clientWith($transport)->hubPair('https://hub.example'));
 
         self::assertSame(['claimCode' => '111-111', 'claimId' => '', 'expiresIn' => 600], $claim, 'missing fields coerce, never crash');
         self::assertSame(
@@ -113,7 +114,7 @@ final class AdminHubClientTest extends TestCase
         // stays the authority for everything that is actually sent.
         $transport = (new FakeTransport())->json(200, ['success' => true, 'claimCode' => '111-111']);
 
-        $claim = $this->await($this->clientWith($transport)->hubPair('http://localhost:8800'));
+        $claim = $this->hResolve($this->clientWith($transport)->hubPair('http://localhost:8800'));
 
         self::assertSame(['claimCode' => '111-111', 'claimId' => '', 'expiresIn' => 600], $claim);
         self::assertSame(
@@ -127,7 +128,7 @@ final class AdminHubClientTest extends TestCase
     {
         $transport = new FakeTransport();
 
-        $error = $this->awaitError($this->clientWith($transport)->hubPair('hub.example'));
+        $error = $this->hReject($this->clientWith($transport)->hubPair('hub.example'));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame(AdminHubClient::INVALID_URL_WARNING, $error->getMessage(), 'not a web transport at all — the belt refuses with the transport sentence');
@@ -138,7 +139,7 @@ final class AdminHubClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['success' => true, 'claimCode' => '111-111']);
 
-        $this->await($this->clientWith($transport)->hubPair('  https://hub.example  '));
+        $this->hResolve($this->clientWith($transport)->hubPair('  https://hub.example  '));
 
         self::assertSame(
             ['hubUrl' => 'https://hub.example', 'serverName' => 'Phlix Server'],
@@ -153,7 +154,7 @@ final class AdminHubClientTest extends TestCase
         // re-throw binder decode() would surface "Request failed (HTTP 502)".
         $transport = (new FakeTransport())->json(502, ['success' => false, 'message' => 'Hub rejected the pairing request']);
 
-        $error = $this->awaitError($this->clientWith($transport)->hubPair('https://hub.example'));
+        $error = $this->hReject($this->clientWith($transport)->hubPair('https://hub.example'));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame('Hub rejected the pairing request', $error->getMessage());
@@ -164,7 +165,7 @@ final class AdminHubClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(403, ['success' => false, 'error' => 'Remote access is disabled on this server']);
 
-        $error = $this->awaitError($this->clientWith($transport)->hubPair('https://hub.example'));
+        $error = $this->hReject($this->clientWith($transport)->hubPair('https://hub.example'));
 
         self::assertSame('Remote access is disabled on this server', $error->getMessage());
     }
@@ -173,7 +174,7 @@ final class AdminHubClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(401, ['error' => 'Unauthorized']);
 
-        $error = $this->awaitError($this->sessionExpiredClientWith($transport)->hubPair('https://hub.example'));
+        $error = $this->hReject($this->sessionExpiredClientWith($transport)->hubPair('https://hub.example'));
 
         self::assertInstanceOf(\Phlix\Console\Api\AuthError::class, $error, 'session expiry stays distinguishable from a pairing failure');
     }
@@ -187,7 +188,7 @@ final class AdminHubClientTest extends TestCase
             'token' => 'jwt-1',
         ]);
 
-        $result = $this->await($this->clientWith($transport)->hubPoll('cl-1', 'https://hub.example'));
+        $result = $this->hResolve($this->clientWith($transport)->hubPoll('cl-1', 'https://hub.example'));
 
         self::assertSame(['paired' => true, 'serverId' => 'srv-9'], $result);
         self::assertSame('POST', $transport->requestAt(0)['method']);
@@ -204,7 +205,7 @@ final class AdminHubClientTest extends TestCase
         // decode() throws at the SAME status and the binder keeps the prose.
         $transport = (new FakeTransport())->json(200, ['success' => false, 'message' => 'Claim is still pending.']);
 
-        $error = $this->awaitError($this->clientWith($transport)->hubPoll('cl-1', 'https://hub.example'));
+        $error = $this->hReject($this->clientWith($transport)->hubPoll('cl-1', 'https://hub.example'));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame('Claim is still pending.', $error->getMessage());
@@ -219,7 +220,7 @@ final class AdminHubClientTest extends TestCase
         // are true, and the optional serverId is omitted when absent-or-empty.
         $transport = (new FakeTransport())->json(200, ['success' => true, 'paired' => 'false']);
 
-        $result = $this->await($this->clientWith($transport)->hubPoll('cl-1', 'https://hub.example'));
+        $result = $this->hResolve($this->clientWith($transport)->hubPoll('cl-1', 'https://hub.example'));
 
         self::assertFalse($result['paired'], "the string 'false' must not cast to true");
         self::assertArrayNotHasKey('serverId', $result, 'an absent serverId is not advertised as present-and-empty');
@@ -235,7 +236,7 @@ final class AdminHubClientTest extends TestCase
                 'serverId' => 'srv-9',
             ]);
 
-            $result = $this->await($this->clientWith($transport)->hubPoll('cl-1', 'https://hub.example'));
+            $result = $this->hResolve($this->clientWith($transport)->hubPoll('cl-1', 'https://hub.example'));
 
             self::assertTrue($result['paired'], 'paired=' . var_export($truthy, true) . ' must read as paired');
             self::assertSame('srv-9', $result['serverId']);
@@ -246,50 +247,9 @@ final class AdminHubClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['success' => true, 'paired' => true, 'serverId' => '']);
 
-        $result = $this->await($this->clientWith($transport)->hubPoll('cl-1', 'https://hub.example'));
+        $result = $this->hResolve($this->clientWith($transport)->hubPoll('cl-1', 'https://hub.example'));
 
         self::assertTrue($result['paired']);
         self::assertArrayNotHasKey('serverId', $result, 'an empty serverId keeps the key genuinely optional');
-    }
-
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($value) use (&$state): void {
-                $state['value'] = $value;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($error) use (&$state): void {
-                $state['error'] = $error;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
-    }
-
-    private function awaitError(PromiseInterface $promise): \Throwable
-    {
-        try {
-            $this->await($promise);
-        } catch (\Throwable $e) {
-            return $e;
-        }
-
-        self::fail('expected the promise to reject');
     }
 }

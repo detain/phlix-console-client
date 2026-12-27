@@ -10,11 +10,12 @@ use Phlix\Console\Api\Dto\MediaPage;
 use Phlix\Console\Store\FavoritesStore;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 final class FavoritesStoreTest extends TestCase
 {
+    use PromiseHarness;
+
     /**
      * @return array{items: list<array{id:string,name:string,type:string}>,total:int,offset:int,limit:int}
      */
@@ -40,7 +41,7 @@ final class FavoritesStoreTest extends TestCase
         ], 2));
         $store = new FavoritesStore(new ApiClient('https://srv', $transport), 60.0, $clock);
 
-        $first = $this->await($store->page());
+        $first = $this->hResolve($store->page());
         self::assertInstanceOf(MediaPage::class, $first);
         self::assertSame(2, $first->total);
         self::assertCount(2, $first->items);
@@ -48,7 +49,7 @@ final class FavoritesStoreTest extends TestCase
 
         // Within TTL → cached, no second request.
         $now = 1030.0;
-        $cached = $this->await($store->page());
+        $cached = $this->hResolve($store->page());
         self::assertCount(2, $cached->items);
         self::assertSame(1, $transport->requestCount(), 'cached within TTL');
     }
@@ -66,13 +67,13 @@ final class FavoritesStoreTest extends TestCase
             ->json(200, $secondPage);
         $store = new FavoritesStore(new ApiClient('https://srv', $transport), 60.0, $clock);
 
-        $first = $this->await($store->page());
+        $first = $this->hResolve($store->page());
         self::assertSame('First', $first->items[0]->name);
         self::assertSame(1, $transport->requestCount());
 
         // Past the TTL → refetch.
         $now = 1070.0;
-        $second = $this->await($store->page());
+        $second = $this->hResolve($store->page());
         self::assertSame('Second', $second->items[0]->name);
         self::assertSame(2, $transport->requestCount(), 'refetched after TTL expiry');
     }
@@ -103,11 +104,11 @@ final class FavoritesStoreTest extends TestCase
             ->json(200, $secondPage);
         $store = new FavoritesStore(new ApiClient('https://srv', $transport), 60.0, $clock);
 
-        $first = $this->await($store->page());
+        $first = $this->hResolve($store->page());
         self::assertSame('First', $first->items[0]->name);
 
         // Force refresh → new request even within TTL.
-        $second = $this->await($store->page(force: true));
+        $second = $this->hResolve($store->page(force: true));
         self::assertSame('Second', $second->items[0]->name);
         self::assertSame(2, $transport->requestCount(), 'force refresh bypasses cache');
     }
@@ -121,13 +122,13 @@ final class FavoritesStoreTest extends TestCase
             ->json(200, $secondPage);
         $store = new FavoritesStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
 
-        $first = $this->await($store->page());
+        $first = $this->hResolve($store->page());
         self::assertSame('First', $first->items[0]->name);
         self::assertSame(1, $transport->requestCount());
 
         $store->invalidate();
 
-        $second = $this->await($store->page());
+        $second = $this->hResolve($store->page());
         self::assertSame('Second', $second->items[0]->name);
         self::assertSame(2, $transport->requestCount(), 'invalidate forces a refetch');
     }
@@ -141,13 +142,13 @@ final class FavoritesStoreTest extends TestCase
 
         $error = null;
         try {
-            $this->await($store->page());
+            $this->hResolve($store->page());
         } catch (\Throwable $e) {
             $error = $e;
         }
         self::assertNotNull($error, 'first fetch rejects');
 
-        $page = $this->await($store->page());
+        $page = $this->hResolve($store->page());
         self::assertNotNull($page, 'retry succeeds because in-flight was cleared');
         self::assertSame(2, $transport->requestCount());
     }
@@ -165,12 +166,12 @@ final class FavoritesStoreTest extends TestCase
         ], 2));
         $store = new FavoritesStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
 
-        $this->await($store->page());
+        $this->hResolve($store->page());
         self::assertSame(1, $transport->requestCount());
 
         $store->patchWatched('m1', true);
 
-        $page = $this->await($store->page());
+        $page = $this->hResolve($store->page());
         self::assertSame(1, $transport->requestCount(), 'cached page stays resident through the patch');
         self::assertTrue($page->items[0]->watched);
         self::assertFalse($page->items[1]->watched, 'sibling untouched');
@@ -193,39 +194,12 @@ final class FavoritesStoreTest extends TestCase
         ], 1));
         $store = new FavoritesStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
 
-        $this->await($store->page());
+        $this->hResolve($store->page());
         $store->patchWatched('nope', true);
         $store->patchWatched('m1', false); // already false — nothing changes
 
-        $page = $this->await($store->page());
+        $page = $this->hResolve($store->page());
         self::assertSame(1, $transport->requestCount(), 'a no-change patch never evicts');
         self::assertFalse($page->items[0]->watched);
-    }
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($v) use (&$state): void {
-                $state['value'] = $v;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($e) use (&$state): void {
-                $state['error'] = $e;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
     }
 }

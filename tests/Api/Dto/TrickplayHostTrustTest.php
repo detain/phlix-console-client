@@ -15,9 +15,8 @@ use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Media\TrickplayCache;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
 use SugarCraft\Image\DiskCache;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * R-CONSOLE-09 [review riders W9]: trickplay sprite/timeline host-trust.
@@ -34,6 +33,8 @@ use SugarCraft\Image\DiskCache;
  */
 final class TrickplayHostTrustTest extends TestCase
 {
+    use PromiseHarness;
+
     private const BASE = 'https://srv.example';
 
     private ?string $cacheDir = null;
@@ -124,7 +125,7 @@ final class TrickplayHostTrustTest extends TestCase
         $client = new ApiClient(self::BASE, $transport);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $tp = $this->await($client->trickplay('m1'));
+        $tp = $this->hResolve($client->trickplay('m1'));
         self::assertInstanceOf(Trickplay::class, $tp);
 
         self::assertNull($tp->spriteUrl, 'the wire resolver must fold the foreign sprite host');
@@ -144,7 +145,7 @@ final class TrickplayHostTrustTest extends TestCase
         $client = new ApiClient(self::BASE, $transport);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $tp = $this->await($client->trickplay('m1'));
+        $tp = $this->hResolve($client->trickplay('m1'));
         self::assertInstanceOf(Trickplay::class, $tp);
 
         self::assertSame(self::BASE . '/sprite.jpg', $tp->spriteUrl);
@@ -173,41 +174,11 @@ final class TrickplayHostTrustTest extends TestCase
         $api->setToken(new TokenBundle('t', 'r'));
         $cache = new TrickplayCache($api, $disk);
 
-        $tp = $this->await($cache->load('m1'));
+        $tp = $this->hResolve($cache->load('m1'));
         self::assertInstanceOf(Trickplay::class, $tp);
 
         self::assertNull($tp->spriteUrl, 'a pre-cure or tampered cache file cannot smuggle a foreign host back in');
         self::assertSame('/tl.json', $tp->timelineUrl);
         self::assertSame(0, $transport->requestCount(), 'the disk hit must resolve without an API fetch');
-    }
-
-    /** Same loop-driven await as {@see \Phlix\Console\Tests\Media\TrickplayCacheTest}. */
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($value) use (&$state): void {
-                $state['value'] = $value;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($error) use (&$state): void {
-                $state['error'] = $error;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
     }
 }

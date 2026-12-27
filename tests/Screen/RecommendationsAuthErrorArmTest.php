@@ -38,11 +38,11 @@ use SugarCraft\Core\BatchMsg;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 final class RecommendationsAuthErrorArmTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     // ---- harness ---------------------------------------------------------
 
@@ -84,7 +84,7 @@ final class RecommendationsAuthErrorArmTest extends TestCase
         }
 
         if ($result instanceof AsyncCmd) {
-            $value = $this->await($result->promise);
+            $value = $this->hAwait($result->promise);
             if ($value instanceof \Throwable) {
                 throw $value;
             }

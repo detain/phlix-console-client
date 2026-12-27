@@ -11,11 +11,12 @@ use Phlix\Console\Api\Admin\AdminServerSettingsClient;
 use Phlix\Console\Api\ApiError;
 use Phlix\Console\Api\Dto\Admin\ServerSettings;
 use Phlix\Console\Tests\Api\FakeTransport;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 final class AdminServerSettingsClientTest extends TestCase
 {
+    use PromiseHarness;
+
     private const BASE = 'https://srv.example';
 
     /** Wrap a `data` payload in the server's `{success, data, count}` envelope. */
@@ -47,7 +48,7 @@ final class AdminServerSettingsClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, $this->settingsEnvelope());
 
-        $settings = $this->await($this->clientWith($transport)->serverSettings());
+        $settings = $this->hResolve($this->clientWith($transport)->serverSettings());
 
         self::assertInstanceOf(ServerSettings::class, $settings);
         self::assertCount(3, $settings->settings);
@@ -68,7 +69,7 @@ final class AdminServerSettingsClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['success' => true]);
 
-        $settings = $this->await($this->clientWith($transport)->serverSettings());
+        $settings = $this->hResolve($this->clientWith($transport)->serverSettings());
 
         self::assertSame([], $settings->settings);
     }
@@ -86,7 +87,7 @@ final class AdminServerSettingsClientTest extends TestCase
             ],
         ]);
 
-        $settings = $this->await($this->clientWith($transport)->serverSettings());
+        $settings = $this->hResolve($this->clientWith($transport)->serverSettings());
 
         self::assertNotEmpty($settings->settings, 'settings are read from unwrapped data');
         self::assertSame('theme', $settings->settings[0]->key);
@@ -96,7 +97,7 @@ final class AdminServerSettingsClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, $this->settingsEnvelope());
 
-        $this->await($this->clientWith($transport)->serverSettings());
+        $this->hResolve($this->clientWith($transport)->serverSettings());
 
         self::assertSame('Bearer access-1', $transport->requestAt(0)['headers']['Authorization'] ?? null);
     }
@@ -105,7 +106,7 @@ final class AdminServerSettingsClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['success' => true, 'message' => 'Settings updated.']);
 
-        $message = $this->await($this->clientWith($transport)->updateServerSetting('debug', false));
+        $message = $this->hResolve($this->clientWith($transport)->updateServerSetting('debug', false));
 
         self::assertSame('Settings updated.', $message);
         self::assertSame('PUT', $transport->requestAt(0)['method']);
@@ -120,7 +121,7 @@ final class AdminServerSettingsClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['success' => true, 'message' => 'Settings updated.']);
 
-        $this->await($this->clientWith($transport)->updateServerSetting('port', 9000));
+        $this->hResolve($this->clientWith($transport)->updateServerSetting('port', 9000));
 
         /** @var array<string,mixed> $body */
         $body = json_decode($transport->requestAt(0)['body'], true);
@@ -132,7 +133,7 @@ final class AdminServerSettingsClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['success' => true, 'message' => 'Settings updated.']);
 
-        $this->await($this->clientWith($transport)->updateServerSetting('ratio', 1.5));
+        $this->hResolve($this->clientWith($transport)->updateServerSetting('ratio', 1.5));
 
         /** @var array<string,mixed> $body */
         $body = json_decode($transport->requestAt(0)['body'], true);
@@ -143,7 +144,7 @@ final class AdminServerSettingsClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['success' => true, 'message' => 'Settings updated.']);
 
-        $this->await($this->clientWith($transport)->updateServerSetting('theme', 'light'));
+        $this->hResolve($this->clientWith($transport)->updateServerSetting('theme', 'light'));
 
         /** @var array<string,mixed> $body */
         $body = json_decode($transport->requestAt(0)['body'], true);
@@ -154,7 +155,7 @@ final class AdminServerSettingsClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['success' => true, 'message' => 'Settings updated.']);
 
-        $this->await($this->clientWith($transport)->updateServerSetting('hosts', ['a', 'b']));
+        $this->hResolve($this->clientWith($transport)->updateServerSetting('hosts', ['a', 'b']));
 
         /** @var array<string,mixed> $body */
         $body = json_decode($transport->requestAt(0)['body'], true);
@@ -165,7 +166,7 @@ final class AdminServerSettingsClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['success' => true]);
 
-        $message = $this->await($this->clientWith($transport)->updateServerSetting('theme', 'light'));
+        $message = $this->hResolve($this->clientWith($transport)->updateServerSetting('theme', 'light'));
 
         self::assertSame('', $message);
     }
@@ -174,51 +175,9 @@ final class AdminServerSettingsClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(400, ['success' => false, 'error' => 'Validation failed']);
 
-        $error = $this->awaitError($this->clientWith($transport)->updateServerSetting('port', 0));
+        $error = $this->hReject($this->clientWith($transport)->updateServerSetting('port', 0));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame('Validation failed', $error->getMessage());
-    }
-
-    // ---- helpers -------------------------------------------------------
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($value) use (&$state): void {
-                $state['value'] = $value;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($error) use (&$state): void {
-                $state['error'] = $error;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
-    }
-
-    private function awaitError(PromiseInterface $promise): \Throwable
-    {
-        try {
-            $this->await($promise);
-        } catch (\Throwable $e) {
-            return $e;
-        }
-
-        self::fail('expected the promise to reject');
     }
 }

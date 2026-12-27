@@ -15,10 +15,10 @@ use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Media\TrickplayCache;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
 use React\Promise\PromiseInterface;
 use SugarCraft\Core\Util\Semaphore;
 use SugarCraft\Image\DiskCache;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * The memory tier of {@see TrickplayCache}: a repeated load must not re-hit
@@ -27,6 +27,8 @@ use SugarCraft\Image\DiskCache;
  */
 final class TrickplayCacheTest extends TestCase
 {
+    use PromiseHarness;
+
     private const BASE = 'https://srv';
 
     public function testRepeatedLoadOfOneMediaIdHitsMemoryNotTheApi(): void
@@ -34,8 +36,8 @@ final class TrickplayCacheTest extends TestCase
         $transport = (new FakeTransport())->json(200, ['sprite_url' => '/sp.jpg', 'timeline_url' => '/tl.json']);
         $cache = $this->cache($transport);
 
-        $first = $this->await($cache->load('m1'));
-        $second = $this->await($cache->load('m1'));
+        $first = $this->hResolve($cache->load('m1'));
+        $second = $this->hResolve($cache->load('m1'));
 
         self::assertInstanceOf(Trickplay::class, $first);
         self::assertSame($first, $second, 'the memory tier returns the same resolved DTO');
@@ -51,8 +53,8 @@ final class TrickplayCacheTest extends TestCase
         $a = $cache->load('m1');
         $b = $cache->load('m1');
 
-        $first = $this->await($a);
-        $second = $this->await($b);
+        $first = $this->hResolve($a);
+        $second = $this->hResolve($b);
 
         self::assertSame($first, $second);
         self::assertSame(1, $transport->requestCount(), 'concurrent misses coalesce into one fetch');
@@ -69,18 +71,18 @@ final class TrickplayCacheTest extends TestCase
 
         foreach (range(1, $capacity + 1) as $i) {
             $transport->json(200, ['sprite_url' => '/sp.jpg', 'timeline_url' => '/tl.json']);
-            $this->await($cache->load('m' . $i));
+            $this->hResolve($cache->load('m' . $i));
         }
 
         self::assertSame($capacity + 1, $transport->requestCount(), 'every distinct id fetched once');
 
         // The most recent entry is still warm: no new request for it.
-        $this->await($cache->load('m' . ($capacity + 1)));
+        $this->hResolve($cache->load('m' . ($capacity + 1)));
         self::assertSame($capacity + 1, $transport->requestCount(), 'the newest id stays cached');
 
         // The capacity bound evicted the oldest entry, so it re-fetches.
         $transport->json(200, ['sprite_url' => '/sp.jpg', 'timeline_url' => '/tl.json']);
-        $this->await($cache->load('m1'));
+        $this->hResolve($cache->load('m1'));
         self::assertSame(
             $capacity + 2,
             $transport->requestCount(),
@@ -114,7 +116,7 @@ final class TrickplayCacheTest extends TestCase
 
         $rejected = null;
         try {
-            $this->await($cache->load('m1'));
+            $this->hResolve($cache->load('m1'));
         } catch (\RuntimeException $e) {
             $rejected = $e;
         }
@@ -124,7 +126,7 @@ final class TrickplayCacheTest extends TestCase
         // The entry is not stuck: a retry reaches the transport again and succeeds.
         $transport->boom = false;
         $callsBefore = $transport->calls;
-        $tp = $this->await($cache->load('m1'));
+        $tp = $this->hResolve($cache->load('m1'));
         self::assertInstanceOf(Trickplay::class, $tp);
         self::assertGreaterThan($callsBefore, $transport->calls, 'no stuck inFlight entry short-circuits the retry');
     }
@@ -145,10 +147,10 @@ final class TrickplayCacheTest extends TestCase
             ));
             $writerApi->setToken(new TokenBundle('t', 'r'));
             $writer = TrickplayCache::forProduction($writerApi, $dir);
-            self::assertInstanceOf(Trickplay::class, $this->await($writer->load('m1')));
+            self::assertInstanceOf(Trickplay::class, $this->hResolve($writer->load('m1')));
 
             $sem = Semaphore::new(1);
-            $this->await($sem->acquire());
+            $this->hResolve($sem->acquire());
             self::assertSame(0, $sem->available(), 'the only permit is held for the whole read phase');
 
             $neverTransport = new FakeTransport();
@@ -156,7 +158,7 @@ final class TrickplayCacheTest extends TestCase
             $readerApi->setToken(new TokenBundle('t', 'r'));
             $reader = TrickplayCache::forProduction($readerApi, $dir, $sem);
 
-            $tp = $this->await($reader->load('m1'));
+            $tp = $this->hResolve($reader->load('m1'));
             self::assertInstanceOf(Trickplay::class, $tp, 'a warm disk hit must settle, not queue');
             self::assertSame('/sp.jpg', $tp->spriteUrl);
 
@@ -180,7 +182,7 @@ final class TrickplayCacheTest extends TestCase
             $transport = (new FakeTransport())->json(200, ['sprite_url' => '/sp.jpg', 'timeline_url' => '/tl.json']);
             $cache = new TrickplayCache($this->api($transport), $disk);
 
-            self::assertInstanceOf(Trickplay::class, $this->await($cache->load('m1')));
+            self::assertInstanceOf(Trickplay::class, $this->hResolve($cache->load('m1')));
 
             $raw = $disk->get('trickplay:m1');
             self::assertNotNull($raw, 'the fulfill path must persist the disk tier');
@@ -211,7 +213,7 @@ final class TrickplayCacheTest extends TestCase
             $transport = (new FakeTransport())->json(200, ['sprite_url' => '/new.jpg', 'timeline_url' => '/new.json']);
             $cache = new TrickplayCache($this->api($transport), $disk);
 
-            $tp = $this->await($cache->load('m1'));
+            $tp = $this->hResolve($cache->load('m1'));
             self::assertInstanceOf(Trickplay::class, $tp);
             self::assertSame('/new.jpg', $tp->spriteUrl, 'the expired hit must not serve stale URLs');
             self::assertSame(1, $transport->requestCount());
@@ -246,7 +248,7 @@ final class TrickplayCacheTest extends TestCase
 
             $rejected = null;
             try {
-                $this->await($cache->load('m1'));
+                $this->hResolve($cache->load('m1'));
             } catch (\RuntimeException $e) {
                 $rejected = $e;
             }
@@ -273,7 +275,7 @@ final class TrickplayCacheTest extends TestCase
             $transport = (new FakeTransport())->json(200, ['sprite_url' => '/new.jpg', 'timeline_url' => '/new.json']);
             $cache = new TrickplayCache($this->api($transport), $disk);
 
-            $tp = $this->await($cache->load('m1'));
+            $tp = $this->hResolve($cache->load('m1'));
             self::assertInstanceOf(Trickplay::class, $tp);
             self::assertSame('/new.jpg', $tp->spriteUrl);
             self::assertSame(1, $transport->requestCount(), 'the future-layout blob forced a refetch');
@@ -305,7 +307,7 @@ final class TrickplayCacheTest extends TestCase
             $transport = (new FakeTransport())->json(200, ['sprite_url' => '/new.jpg', 'timeline_url' => '/new.json']);
             $cache = new TrickplayCache($this->api($transport), $disk);
 
-            $tp = $this->await($cache->load('m1'));
+            $tp = $this->hResolve($cache->load('m1'));
             self::assertInstanceOf(Trickplay::class, $tp);
             self::assertSame('/new.jpg', $tp->spriteUrl, 'the legacy entry must not serve from disk');
             self::assertSame(1, $transport->requestCount(), 'the key-absent blob forces a refetch');
@@ -333,11 +335,11 @@ final class TrickplayCacheTest extends TestCase
             $transport = (new FakeTransport())->json(200, ['sprite_url' => '/sp.jpg', 'timeline_url' => '/tl.json']);
             $cache = new TrickplayCache($this->api($transport), new DiskCache($dir));
 
-            $tp = $this->await($cache->load('m1'));
+            $tp = $this->hResolve($cache->load('m1'));
             self::assertInstanceOf(Trickplay::class, $tp, 'a disk write failure must not strand the deferred');
             self::assertSame('/sp.jpg', $tp->spriteUrl);
 
-            $again = $this->await($cache->load('m1'));
+            $again = $this->hResolve($cache->load('m1'));
             self::assertSame($tp, $again, 'the memory tier carries the load regardless of the disk tier');
             self::assertSame(1, $transport->requestCount());
         } finally {
@@ -361,7 +363,7 @@ final class TrickplayCacheTest extends TestCase
         try {
             $transport = (new FakeTransport())->json(200, ['sprite_url' => '/sp.jpg', 'timeline_url' => '/tl.json']);
             $cache = TrickplayCache::forProduction($this->api($transport));
-            self::assertInstanceOf(Trickplay::class, $this->await($cache->load('m1')));
+            self::assertInstanceOf(Trickplay::class, $this->hResolve($cache->load('m1')));
 
             $dir = $base . '/phlix/trickplay';
             self::assertDirectoryIsWritable($dir);
@@ -453,34 +455,5 @@ final class TrickplayCacheTest extends TestCase
         $api->setToken(new TokenBundle('t', 'r'));
 
         return new TrickplayCache($api);
-    }
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($value) use (&$state): void {
-                $state['value'] = $value;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($error) use (&$state): void {
-                $state['error'] = $error;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
     }
 }

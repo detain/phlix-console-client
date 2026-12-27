@@ -40,11 +40,11 @@ use SugarCraft\Core\Msg\QuitMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Image\Mosaic;
 use SugarCraft\Toast\ToastType;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 final class LibraryScreenTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     private ?SocketServer $socket = null;
 
@@ -758,7 +758,7 @@ final class LibraryScreenTest extends TestCase
         $range = $this->runBatch($screen->init())[0];
         [$screen] = $screen->update($range);
 
-        $near = $this->await($loader->load("http://127.0.0.1:{$port}/poster.png", 14, 9));
+        $near = $this->hAwait($loader->load("http://127.0.0.1:{$port}/poster.png", 14, 9));
         [$screen] = $screen->update(new GridPosterLoadedMsg(0, $near->marker, 0, $near->imageId, $near->digest));
         self::assertArrayHasKey(
             $near->imageId,
@@ -807,7 +807,7 @@ final class LibraryScreenTest extends TestCase
             [$screen] = $screen->update($msg);
         }
 
-        $near = $this->await($loader->load("http://127.0.0.1:{$port}/poster.png", 14, 9));
+        $near = $this->hAwait($loader->load("http://127.0.0.1:{$port}/poster.png", 14, 9));
         [$screen] = $screen->update(new GridPosterLoadedMsg(0, $near->marker, 0, $near->imageId, $near->digest));
         self::assertArrayHasKey($near->imageId, $loader->imageLayer(), 'the fed poster is live before the burst');
 
@@ -865,8 +865,8 @@ final class LibraryScreenTest extends TestCase
         $range = $this->runBatch($screen->init())[0];
         [$screen] = $screen->update($range);
 
-        $near = $this->await($loader->load("http://127.0.0.1:{$port}/poster.png", 14, 9));
-        $far = $this->await($loader->load("http://127.0.0.1:{$port}/poster.png", 16, 10));
+        $near = $this->hAwait($loader->load("http://127.0.0.1:{$port}/poster.png", 14, 9));
+        $far = $this->hAwait($loader->load("http://127.0.0.1:{$port}/poster.png", 16, 10));
         [$screen] = $screen->update(new GridPosterLoadedMsg(0, $near->marker, 0, $near->imageId, $near->digest));
         [$screen] = $screen->update(new GridPosterLoadedMsg(15, $far->marker, 0, $far->imageId, $far->digest));
         self::assertArrayHasKey($near->imageId, $loader->imageLayer());
@@ -1223,7 +1223,7 @@ final class LibraryScreenTest extends TestCase
         }
 
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }
@@ -1238,7 +1238,7 @@ final class LibraryScreenTest extends TestCase
     {
         $result = $cmd();
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }

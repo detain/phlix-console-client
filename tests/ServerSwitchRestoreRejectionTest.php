@@ -23,10 +23,9 @@ use Phlix\Console\Store\LibrariesStore;
 use Phlix\Console\Store\MediaStore;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
 use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Image\Mosaic;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * onServerSwitch's restore promise carries the same rejection belt restoreCmd
@@ -37,6 +36,8 @@ use SugarCraft\Image\Mosaic;
  */
 final class ServerSwitchRestoreRejectionTest extends TestCase
 {
+    use PromiseHarness;
+
     private string $dir;
     private string|false $prevXdg;
 
@@ -111,7 +112,7 @@ final class ServerSwitchRestoreRejectionTest extends TestCase
         $async = $cmd();
         self::assertInstanceOf(AsyncCmd::class, $async, 'the restore Cmd is an async promise');
 
-        [$settled, $value, $error] = $this->awaitOutcome($async->promise);
+        [$settled, $value, $error] = $this->hOutcome($async->promise);
         self::assertTrue($settled, 'the switch promise settles within the timeout');
 
         // The belt converts restore()'s rejection into a login resolution: the
@@ -120,36 +121,5 @@ final class ServerSwitchRestoreRejectionTest extends TestCase
         self::assertNull($error, 'the rejection is absorbed by the belt, never an unhandled ExceptionMsg dispatch');
         self::assertInstanceOf(BootResolvedMsg::class, $value);
         self::assertNull($value->user, 'an unexpected restore() throw shows login, not a crash');
-    }
-
-    /**
-     * Drive a promise to settlement without a live event loop, capturing both
-     * arms. Returns [settled, value, error].
-     *
-     * @return array{0: bool, 1: mixed, 2: ?\Throwable}
-     */
-    private function awaitOutcome(PromiseInterface $promise, float $timeout = 2.0): array
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            static function ($v) use (&$state): void {
-                $state['value'] = $v;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            static function ($e) use (&$state): void {
-                $state['error'] = $e;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        return [$state['done'], $state['value'], $state['error']];
     }
 }

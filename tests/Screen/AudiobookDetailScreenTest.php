@@ -23,7 +23,7 @@ use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * The AudiobookDetailScreen is now a pure chapter list — the AUDIO is owned by
@@ -34,7 +34,7 @@ use Phlix\Console\Tests\Support\AwaitPromise;
  */
 final class AudiobookDetailScreenTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     private const STREAM = 'https://srv/api/v1/audiobooks/ab1/stream?sig=s';
 
@@ -559,7 +559,7 @@ final class AudiobookDetailScreenTest extends TestCase
         }
 
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }
@@ -587,7 +587,7 @@ final class AudiobookDetailScreenTest extends TestCase
             return null;
         }
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }
@@ -597,7 +597,6 @@ final class AudiobookDetailScreenTest extends TestCase
 
         return $result instanceof Msg ? $result : null;
     }
-
 
     // ---- [S-screens-34] row-view memoization ------------------------------
 

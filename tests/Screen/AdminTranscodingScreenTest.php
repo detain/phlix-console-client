@@ -27,7 +27,7 @@ use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Toast\ToastType;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * Red-path and handler coverage for the four transcoding carriers
@@ -37,7 +37,7 @@ use Phlix\Console\Tests\Support\AwaitPromise;
  */
 final class AdminTranscodingScreenTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     private const LOAD_FAILED = 'Could not load the transcoding settings.';
 
@@ -239,7 +239,7 @@ final class AdminTranscodingScreenTest extends TestCase
         }
 
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }
@@ -264,7 +264,7 @@ final class AdminTranscodingScreenTest extends TestCase
             return null;
         }
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }

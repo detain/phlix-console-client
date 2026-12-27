@@ -47,11 +47,11 @@ use SugarCraft\Core\Program;
 use SugarCraft\Core\ProgramOptions;
 use SugarCraft\Image\Mosaic;
 use SugarCraft\Toast\ToastType;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 final class AdminRemoteAccessScreenTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     private const PANEL_HUB = 0;
     private const PANEL_SUBDOMAIN = 1;
@@ -2177,7 +2177,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
             return null;
         }
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }
@@ -2208,7 +2208,7 @@ final class AdminRemoteAccessScreenTest extends TestCase
             return $out;
         }
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }

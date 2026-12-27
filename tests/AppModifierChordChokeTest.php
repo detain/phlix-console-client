@@ -22,14 +22,13 @@ use Phlix\Console\Store\LibrariesStore;
 use Phlix\Console\Store\MediaStore;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Model;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Image\Mosaic;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * CON-3: a ctrl/alt-held Char key must never reach a screen's rune-only key
@@ -47,6 +46,8 @@ use PHPUnit\Framework\Attributes\DataProvider;
  */
 final class AppModifierChordChokeTest extends TestCase
 {
+    use PromiseHarness;
+
     private string $dir;
     private string|false $prevXdg;
 
@@ -98,7 +99,7 @@ final class AppModifierChordChokeTest extends TestCase
         ]);
         $api = new ApiClient('https://srv', $transport);
         $auth = new AuthStore($api, TokenStore::default());
-        $this->await($auth->login('root', 'secret'));
+        $this->hResolve($auth->login('root', 'secret'));
 
         return new App(
             new Config(servers: [new ServerEntry(id: 's1', label: 'S', url: 'https://srv')], activeServerId: 's1'),
@@ -109,39 +110,6 @@ final class AppModifierChordChokeTest extends TestCase
             new PosterLoader(Mosaic::halfBlock()),
             [['route' => Route::Browse, 'screen' => $screen]],
         );
-    }
-
-    /** Settle a promise on the shared event loop (AppTest::await idiom). */
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($v) use (&$state): void {
-                $state['value'] = $v;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($e) use (&$state): void {
-                $state['error'] = $e;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-
-        if ($state['done']) {
-            Loop::futureTick(static fn () => Loop::stop());
-            Loop::run();
-        } else {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
     }
 
     /** @return list<array{string, bool, bool}> */

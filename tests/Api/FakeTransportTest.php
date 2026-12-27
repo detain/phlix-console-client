@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\Api;
 
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
 
@@ -24,7 +24,7 @@ use Psr\Http\Message\ResponseInterface;
  */
 final class FakeTransportTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     // ---- console-api-013: un-queued dial throws --------------------------
 
@@ -32,7 +32,7 @@ final class FakeTransportTest extends TestCase
     {
         $transport = new FakeTransport();
 
-        $settled = $this->await($transport->send('GET', 'https://srv/api/v1/never-scripted', [], ''));
+        $settled = $this->hAwait($transport->send('GET', 'https://srv/api/v1/never-scripted', [], ''));
 
         self::assertInstanceOf(\LogicException::class, $settled, 'an over-drained dial is a loud rejection, never a silent {}');
         self::assertStringContainsString('GET', $settled->getMessage());
@@ -44,11 +44,11 @@ final class FakeTransportTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['ok' => true]);
 
-        $first = $this->await($transport->send('GET', 'https://srv/a', [], ''));
+        $first = $this->hAwait($transport->send('GET', 'https://srv/a', [], ''));
         self::assertInstanceOf(ResponseInterface::class, $first);
         self::assertSame(200, $first->getStatusCode());
 
-        $second = $this->await($transport->send('GET', 'https://srv/b', [], ''));
+        $second = $this->hAwait($transport->send('GET', 'https://srv/b', [], ''));
         self::assertInstanceOf(\LogicException::class, $second, 'the queue drains one-for-one; nothing is silently invented');
     }
 
@@ -60,11 +60,11 @@ final class FakeTransportTest extends TestCase
             ->raw(302, '', ['Location' => 'https://cdn.example/f.mp4'])
             ->raw(401, '', ['WWW-Authenticate' => 'Bearer realm="phlix"']);
 
-        $redirect = $this->await($transport->send('GET', 'https://srv/go', [], ''));
+        $redirect = $this->hAwait($transport->send('GET', 'https://srv/go', [], ''));
         self::assertInstanceOf(ResponseInterface::class, $redirect);
         self::assertSame('https://cdn.example/f.mp4', $redirect->getHeaderLine('Location'));
 
-        $challenge = $this->await($transport->send('GET', 'https://srv/auth', [], ''));
+        $challenge = $this->hAwait($transport->send('GET', 'https://srv/auth', [], ''));
         self::assertInstanceOf(ResponseInterface::class, $challenge);
         self::assertSame('Bearer realm="phlix"', $challenge->getHeaderLine('WWW-Authenticate'));
     }
@@ -73,7 +73,7 @@ final class FakeTransportTest extends TestCase
     {
         $transport = (new FakeTransport())->json(429, ['error' => 'slow down'], ['Retry-After' => '7']);
 
-        $response = $this->await($transport->send('GET', 'https://srv/limited', [], ''));
+        $response = $this->hAwait($transport->send('GET', 'https://srv/limited', [], ''));
 
         self::assertInstanceOf(ResponseInterface::class, $response);
         self::assertSame('7', $response->getHeaderLine('Retry-After'), 'the custom header rides the scripted response');
@@ -84,11 +84,11 @@ final class FakeTransportTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['ok' => true])->raw(204, '');
 
-        $json = $this->await($transport->send('GET', 'https://srv/a', [], ''));
+        $json = $this->hAwait($transport->send('GET', 'https://srv/a', [], ''));
         self::assertInstanceOf(ResponseInterface::class, $json);
         self::assertSame('application/json', $json->getHeaderLine('Content-Type'));
 
-        $noContent = $this->await($transport->send('GET', 'https://srv/b', [], ''));
+        $noContent = $this->hAwait($transport->send('GET', 'https://srv/b', [], ''));
         self::assertInstanceOf(ResponseInterface::class, $noContent);
         self::assertSame('', $noContent->getHeaderLine('Location'), 'no headers, no surprises — the old raw() shape');
     }

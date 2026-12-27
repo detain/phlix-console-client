@@ -10,11 +10,12 @@ use Phlix\Console\Store\MusicRange;
 use Phlix\Console\Store\MusicStore;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 final class MusicStoreTest extends TestCase
 {
+    use PromiseHarness;
+
     /**
      * The `/music/albums` paged envelope: `{ "albums": [ … ], "total": N, "limit": N, "offset": N }`.
      *
@@ -48,7 +49,7 @@ final class MusicStoreTest extends TestCase
         $transport = (new FakeTransport())->json(200, $this->singleAlbumResponse());
         $store = new MusicStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
 
-        $this->await($store->ensureRange(0, 24, 100));
+        $this->hResolve($store->ensureRange(0, 24, 100));
 
         self::assertSame(1, $transport->requestCount());
         $url = $transport->requestAt(0)['url'];
@@ -61,7 +62,7 @@ final class MusicStoreTest extends TestCase
         $transport = (new FakeTransport())->json(200, $this->albumPageResponse([], 500, 100, 100));
         $store = new MusicStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
 
-        $this->await($store->ensureRange(100, 124, 100));
+        $this->hResolve($store->ensureRange(100, 124, 100));
 
         self::assertSame(1, $transport->requestCount());
         $url = $transport->requestAt(0)['url'];
@@ -78,14 +79,14 @@ final class MusicStoreTest extends TestCase
         $transport = (new FakeTransport())->json(200, $this->singleAlbumResponse());
         $store = new MusicStore(new ApiClient('https://srv', $transport), 60.0, $clock);
 
-        $first = $this->await($store->ensureRange(0, 24, 100));
+        $first = $this->hResolve($store->ensureRange(0, 24, 100));
         self::assertSame(1, $first->total);
         self::assertCount(1, $first->albums);
         self::assertSame(1, $transport->requestCount());
 
         // Within TTL → cached, no second request.
         $now = 1030.0;
-        $cached = $this->await($store->ensureRange(0, 24, 100));
+        $cached = $this->hResolve($store->ensureRange(0, 24, 100));
         self::assertCount(1, $cached->albums);
         self::assertSame(1, $transport->requestCount(), 'cached within TTL');
     }
@@ -117,13 +118,13 @@ final class MusicStoreTest extends TestCase
             ->json(200, $secondPage);
         $store = new MusicStore(new ApiClient('https://srv', $transport), 60.0, $clock);
 
-        $first = $this->await($store->ensureRange(0, 0, 100));
+        $first = $this->hResolve($store->ensureRange(0, 0, 100));
         self::assertSame('First', $first->albums[0]->name);
         self::assertSame(1, $transport->requestCount());
 
         // Past the TTL → refetch (the same page offset is fetched again).
         $now = 1070.0;
-        $second = $this->await($store->ensureRange(0, 0, 100));
+        $second = $this->hResolve($store->ensureRange(0, 0, 100));
         self::assertSame('Second', $second->albums[0]->name);
         self::assertSame(2, $transport->requestCount(), 'refetched after TTL expiry');
     }
@@ -151,7 +152,7 @@ final class MusicStoreTest extends TestCase
             ->json(200, $page200);
         $store = new MusicStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
 
-        $range = $this->await($store->ensureRange(150, 249, 100));
+        $range = $this->hResolve($store->ensureRange(150, 249, 100));
 
         // Should have fetched exactly 2 pages (offsets 100 and 200).
         self::assertSame(2, $transport->requestCount());
@@ -170,13 +171,13 @@ final class MusicStoreTest extends TestCase
 
         $error = null;
         try {
-            $this->await($store->ensureRange(0, 24, 100));
+            $this->hResolve($store->ensureRange(0, 24, 100));
         } catch (\Throwable $e) {
             $error = $e;
         }
         self::assertNotNull($error, 'first fetch rejects');
 
-        $range = $this->await($store->ensureRange(0, 24, 100));
+        $range = $this->hResolve($store->ensureRange(0, 24, 100));
         self::assertNotNull($range, 'retry succeeds because in-flight was cleared');
         self::assertSame(2, $transport->requestCount());
     }
@@ -202,12 +203,12 @@ final class MusicStoreTest extends TestCase
             ->json(200, $secondPage);
         $store = new MusicStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
 
-        $first = $this->await($store->ensureRange(0, 0, 100));
+        $first = $this->hResolve($store->ensureRange(0, 0, 100));
         self::assertSame('First', $first->albums[0]->name);
 
         $store->invalidate();
 
-        $second = $this->await($store->ensureRange(0, 0, 100));
+        $second = $this->hResolve($store->ensureRange(0, 0, 100));
         self::assertSame('Second', $second->albums[0]->name);
         self::assertSame(2, $transport->requestCount(), 'invalidate forces a refetch');
     }
@@ -233,36 +234,9 @@ final class MusicStoreTest extends TestCase
         $store = new MusicStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
 
         // Request just the first 10 items (should only fetch pages 0-9 = 10 pages).
-        $range = $this->await($store->ensureRange(0, 9, 1));
+        $range = $this->hResolve($store->ensureRange(0, 9, 1));
 
         // Should have fetched exactly 10 pages (offsets 0-9), not all 5000.
         self::assertLessThanOrEqual(10, $transport->requestCount(), 'scrolling a 5000-album library should fetch only visible pages, not the whole library');
-    }
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($v) use (&$state): void {
-                $state['value'] = $v;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($e) use (&$state): void {
-                $state['error'] = $e;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
     }
 }

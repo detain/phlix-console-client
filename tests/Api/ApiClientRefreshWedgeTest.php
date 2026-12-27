@@ -12,10 +12,10 @@ use Phlix\Console\Api\Transport;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\I18n\Lang;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
 use React\Http\Message\Response;
 use React\Promise\Deferred;
 use React\Promise\PromiseInterface;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * A throwing onTokenChanged hook (read-only fs, disk full) must not cost the
@@ -32,6 +32,8 @@ use React\Promise\PromiseInterface;
  */
 final class ApiClientRefreshWedgeTest extends TestCase
 {
+    use PromiseHarness;
+
     private const BASE = 'https://srv.example';
 
     private string $errorLogFile;
@@ -69,7 +71,7 @@ final class ApiClientRefreshWedgeTest extends TestCase
             throw new \RuntimeException('disk says no: ' . $bundle->accessToken);
         });
 
-        $bundle = $this->await($client->refresh());
+        $bundle = $this->hResolve($client->refresh());
 
         self::assertInstanceOf(TokenBundle::class, $bundle, 'a throwing persistence hook must not reject a good refresh');
         self::assertSame('access-2', $bundle->accessToken);
@@ -80,9 +82,9 @@ final class ApiClientRefreshWedgeTest extends TestCase
         self::assertStringContainsString('disk says no: access-2', $log);
 
         // The wedge probe: the next refresh must issue a NEW request and
-        // settle — not join a stuck in-flight promise. (If wedged, await()
-        // times out and returns null, failing the instanceof below.)
-        $next = $this->await($client->refresh());
+        // settle — not join a stuck in-flight promise. (If wedged, the
+        // harness fails the test with a timeout reason.)
+        $next = $this->hResolve($client->refresh());
 
         self::assertInstanceOf(TokenBundle::class, $next, 'refresh is not wedged by the earlier hook failure');
         self::assertSame('access-3', $next->accessToken);
@@ -100,7 +102,7 @@ final class ApiClientRefreshWedgeTest extends TestCase
             throw new \RuntimeException('read-only fs');
         });
 
-        $result = $this->await($client->login('joe', 'secret'));
+        $result = $this->hResolve($client->login('joe', 'secret'));
 
         self::assertInstanceOf(AuthResult::class, $result, 'login succeeds even when persistence fails');
         self::assertSame('access-1', $result->tokens->accessToken);
@@ -188,34 +190,5 @@ final class ApiClientRefreshWedgeTest extends TestCase
             'expires_in' => 3600,
             'user' => ['id' => 'u1', 'username' => 'joe', 'email' => 'joe@x.tld', 'is_admin' => 0, 'status' => 'active'],
         ];
-    }
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($value) use (&$state): void {
-                $state['value'] = $value;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($error) use (&$state): void {
-                $state['error'] = $error;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
     }
 }

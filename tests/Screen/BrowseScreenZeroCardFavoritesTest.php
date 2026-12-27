@@ -22,7 +22,7 @@ use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Image\Mosaic;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * w13L8-R4 [review console chain ed4423b, MAJOR-1]: the zero-card favorites
@@ -75,7 +75,7 @@ use Phlix\Console\Tests\Support\AwaitPromise;
  */
 final class BrowseScreenZeroCardFavoritesTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     /**
      * The probe keys of the reviewer's conviction: the hint token that
@@ -567,7 +567,7 @@ final class BrowseScreenZeroCardFavoritesTest extends TestCase
     {
         $result = $cmd();
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }

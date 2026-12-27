@@ -11,11 +11,12 @@ use Phlix\Console\Api\Dto\Admin\DlnaServerStatus;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 final class AdminDlnaClientTest extends TestCase
 {
+    use PromiseHarness;
+
     private const BASE = 'https://srv.example';
 
     /** Wrap a `data` payload in the server's `{success, data, count}` envelope. */
@@ -46,7 +47,7 @@ final class AdminDlnaClientTest extends TestCase
             'baseUrl' => 'http://10.0.0.5:1900/',
         ]);
 
-        $status = $this->await($this->clientWith($transport)->dlnaStatus());
+        $status = $this->hResolve($this->clientWith($transport)->dlnaStatus());
 
         self::assertInstanceOf(DlnaServerStatus::class, $status);
         self::assertTrue($status->enabled);
@@ -67,7 +68,7 @@ final class AdminDlnaClientTest extends TestCase
             'port' => 1900,
         ]));
 
-        $status = $this->await($this->clientWith($transport)->dlnaStatus());
+        $status = $this->hResolve($this->clientWith($transport)->dlnaStatus());
 
         self::assertInstanceOf(DlnaServerStatus::class, $status);
         self::assertTrue($status->enabled, 'an enveloped {data} wrapper must be read');
@@ -81,7 +82,7 @@ final class AdminDlnaClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['enabled' => false, 'running' => false]);
 
-        $this->await($this->clientWith($transport)->dlnaStatus());
+        $this->hResolve($this->clientWith($transport)->dlnaStatus());
 
         self::assertSame('Bearer access-1', $transport->requestAt(0)['headers']['Authorization'] ?? null);
     }
@@ -90,7 +91,7 @@ final class AdminDlnaClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['success' => true]);
 
-        $message = $this->await($this->clientWith($transport)->startDlna());
+        $message = $this->hResolve($this->clientWith($transport)->startDlna());
 
         self::assertSame('DLNA server started', $message);
         self::assertSame('POST', $transport->requestAt(0)['method']);
@@ -101,7 +102,7 @@ final class AdminDlnaClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['success' => true]);
 
-        $message = $this->await($this->clientWith($transport)->stopDlna());
+        $message = $this->hResolve($this->clientWith($transport)->stopDlna());
 
         self::assertSame('DLNA server stopped', $message);
         self::assertSame('POST', $transport->requestAt(0)['method']);
@@ -115,7 +116,7 @@ final class AdminDlnaClientTest extends TestCase
         // re-surface the friendly `body['message']` instead.
         $transport = (new FakeTransport())->json(409, ['success' => false, 'message' => 'DLNA server is already running']);
 
-        $error = $this->awaitError($this->clientWith($transport)->startDlna());
+        $error = $this->hReject($this->clientWith($transport)->startDlna());
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame('DLNA server is already running', $error->getMessage());
@@ -126,7 +127,7 @@ final class AdminDlnaClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(409, ['success' => false, 'message' => 'DLNA server is not running']);
 
-        $error = $this->awaitError($this->clientWith($transport)->stopDlna());
+        $error = $this->hReject($this->clientWith($transport)->stopDlna());
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame('DLNA server is not running', $error->getMessage());
@@ -136,7 +137,7 @@ final class AdminDlnaClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(500, ['success' => false, 'message' => 'Failed to start DLNA server']);
 
-        $error = $this->awaitError($this->clientWith($transport)->startDlna());
+        $error = $this->hReject($this->clientWith($transport)->startDlna());
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame('Failed to start DLNA server', $error->getMessage());
@@ -148,7 +149,7 @@ final class AdminDlnaClientTest extends TestCase
         // A failure with no `message` (and no `error`) leaves the generic text intact.
         $transport = (new FakeTransport())->json(500, ['success' => false]);
 
-        $error = $this->awaitError($this->clientWith($transport)->startDlna());
+        $error = $this->hReject($this->clientWith($transport)->startDlna());
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame('Request failed (HTTP 500)', $error->getMessage());
@@ -163,50 +164,8 @@ final class AdminDlnaClientTest extends TestCase
         $api = new ApiClient(self::BASE, $transport);
         $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
 
-        $error = $this->awaitError((new AdminDlnaClient($api))->startDlna());
+        $error = $this->hReject((new AdminDlnaClient($api))->startDlna());
 
         self::assertInstanceOf(\Phlix\Console\Api\AuthError::class, $error);
-    }
-
-    // ---- helpers -------------------------------------------------------
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($value) use (&$state): void {
-                $state['value'] = $value;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($error) use (&$state): void {
-                $state['error'] = $error;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
-    }
-
-    private function awaitError(PromiseInterface $promise): \Throwable
-    {
-        try {
-            $this->await($promise);
-        } catch (\Throwable $e) {
-            return $e;
-        }
-
-        self::fail('expected the promise to reject');
     }
 }

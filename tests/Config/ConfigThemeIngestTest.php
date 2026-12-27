@@ -20,7 +20,7 @@ use Phlix\Console\Store\AuthStore;
 use Phlix\Console\Store\LibrariesStore;
 use Phlix\Console\Store\MediaStore;
 use Phlix\Console\Tests\Api\FakeTransport;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 use Phlix\Console\Ui\Theme;
 use PHPUnit\Framework\TestCase;
 use ReflectionMethod;
@@ -42,7 +42,7 @@ use SugarCraft\Image\Mosaic;
  */
 final class ConfigThemeIngestTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     private string $dir;
     private string|false $prevXdg;
@@ -117,7 +117,7 @@ final class ConfigThemeIngestTest extends TestCase
         $async = $restore();
         self::assertInstanceOf(\SugarCraft\Core\AsyncCmd::class, $async);
 
-        $resolved = $this->await($async->promise);
+        $resolved = $this->hAwait($async->promise);
         self::assertInstanceOf(BootResolvedMsg::class, $resolved);
         self::assertNotNull($resolved->user, 'the fake me() must restore a session for the merge to run');
 

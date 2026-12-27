@@ -26,7 +26,7 @@ use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Util\Ansi;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * [S-console-once-21] Screen-level pins for the list-side history writes:
@@ -38,7 +38,7 @@ use Phlix\Console\Tests\Support\AwaitPromise;
  */
 final class WatchHistoryScreenDeleteTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     /** @param list<string> $ids */
     private function rows(array $ids): array
@@ -88,7 +88,7 @@ final class WatchHistoryScreenDeleteTest extends TestCase
 
         $command = $cmd();
         self::assertInstanceOf(AsyncCmd::class, $command);
-        $msg = $this->await($command->promise);
+        $msg = $this->hAwait($command->promise);
         if ($msg instanceof \Throwable) {
             throw $msg;
         }
@@ -110,7 +110,7 @@ final class WatchHistoryScreenDeleteTest extends TestCase
         $screen = $this->loaded($transport, ['m1', 'm2'])->withSelectedIndex(1);
 
         [$same, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'd'));
-        $msg = $this->await($cmd()
+        $msg = $this->hAwait($cmd()
             ->promise);
         if ($msg instanceof \Throwable) {
             throw $msg;
@@ -189,7 +189,7 @@ final class WatchHistoryScreenDeleteTest extends TestCase
         self::assertTrue($inFlight->isLoading(), 'execute flips to loading and closes the gate');
         self::assertStringNotContainsString('Type', Ansi::strip($inFlight->view()));
 
-        $msg = $this->await($cmd()->promise);
+        $msg = $this->hAwait($cmd()->promise);
         if ($msg instanceof \Throwable) {
             throw $msg;
         }
@@ -197,7 +197,7 @@ final class WatchHistoryScreenDeleteTest extends TestCase
 
         [$cleared, $reload] = $inFlight->update($msg);
         self::assertNotNull($reload, 'the clear answers with a fresh read, not a locally blanked list');
-        $reloaded = $this->await($reload()->promise);
+        $reloaded = $this->hAwait($reload()->promise);
         self::assertInstanceOf(WatchHistoryLoadedMsg::class, $reloaded);
 
         self::assertSame(2, $transport->requestCount(), 'DELETE then the follow-up GET - exactly once each');
@@ -211,7 +211,7 @@ final class WatchHistoryScreenDeleteTest extends TestCase
         $screen = $this->loaded($transport)->withSelectedIndex(1);
 
         [$same, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'd'));
-        $msg = $this->await($cmd()->promise);
+        $msg = $this->hAwait($cmd()->promise);
         if ($msg instanceof \Throwable) {
             throw $msg;
         }
@@ -234,7 +234,7 @@ final class WatchHistoryScreenDeleteTest extends TestCase
         }
 
         [$inFlight, $cmd] = $armed->update(new KeyMsg(KeyType::Char, 'r'));
-        $msg = $this->await($cmd()->promise);
+        $msg = $this->hAwait($cmd()->promise);
         if ($msg instanceof \Throwable) {
             throw $msg;
         }
@@ -252,7 +252,7 @@ final class WatchHistoryScreenDeleteTest extends TestCase
         $screen = $this->loaded($transport);
 
         [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'd'));
-        $msg = $this->await($cmd()->promise);
+        $msg = $this->hAwait($cmd()->promise);
         if ($msg instanceof \Throwable) {
             throw $msg;
         }

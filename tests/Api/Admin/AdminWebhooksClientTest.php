@@ -12,11 +12,12 @@ use Phlix\Console\Api\Dto\Admin\ServerSetting;
 use Phlix\Console\Api\Dto\Admin\WebhookSubscription;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Tests\Api\FakeTransport;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 final class AdminWebhooksClientTest extends TestCase
 {
+    use PromiseHarness;
+
     private const BASE = 'https://srv.example';
 
     /** Wrap a `data` payload in the server's `{success, data, count}` envelope. */
@@ -67,7 +68,7 @@ final class AdminWebhooksClientTest extends TestCase
             ],
         ]);
 
-        $rows = $this->await($this->clientWith($transport)->webhooks());
+        $rows = $this->hResolve($this->clientWith($transport)->webhooks());
 
         self::assertCount(1, $rows, 'the stripped subscriptions list must arrive');
         self::assertContainsOnlyInstancesOf(WebhookSubscription::class, $rows);
@@ -92,7 +93,7 @@ final class AdminWebhooksClientTest extends TestCase
             ],
         ]);
 
-        $rows = $this->await($this->clientWith($transport)->webhooks());
+        $rows = $this->hResolve($this->clientWith($transport)->webhooks());
 
         self::assertCount(1, $rows, 'non-array rows are dropped');
         self::assertSame(ServerSetting::MASK, $rows[0]->secret, 'a present secret arrives masked, never raw');
@@ -105,7 +106,7 @@ final class AdminWebhooksClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['success' => true, 'data' => ['total' => 0]]);
 
-        self::assertSame([], $this->await($this->clientWith($transport)->webhooks()));
+        self::assertSame([], $this->hResolve($this->clientWith($transport)->webhooks()));
     }
 
     /**
@@ -118,17 +119,17 @@ final class AdminWebhooksClientTest extends TestCase
      */
     public function testSuccessProsePrefersTheServerMessageAndCuratesOnlyOnSilence(): void
     {
-        $spoken = $this->await($this->clientWith(
+        $spoken = $this->hResolve($this->clientWith(
             (new FakeTransport())->json(201, ['message' => 'Webhook registered for media changes']),
         )->createWebhook('https://hook.example', ['media.added']));
         self::assertSame('Webhook registered for media changes', $spoken);
 
-        $silent = $this->await($this->clientWith(
+        $silent = $this->hResolve($this->clientWith(
             (new FakeTransport())->json(201, ['success' => true]),
         )->createWebhook('https://hook.example', ['media.added']));
         self::assertSame('Webhook created', $silent);
 
-        $blank = $this->await($this->clientWith(
+        $blank = $this->hResolve($this->clientWith(
             (new FakeTransport())->json(201, ['message' => '']),
         )->createWebhook('https://hook.example', ['media.added']));
         self::assertSame('Webhook created', $blank, 'an empty message is silence, not prose');
@@ -138,7 +139,7 @@ final class AdminWebhooksClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['message' => 'Subscription created for media.added']);
 
-        $message = $this->await($this->clientWith($transport)->createWebhook('https://hook.example', ['media.added']));
+        $message = $this->hResolve($this->clientWith($transport)->createWebhook('https://hook.example', ['media.added']));
 
         self::assertSame('Subscription created for media.added', $message, 'server prose rides first (R-011 law)');
         self::assertSame('POST', $transport->requestAt(0)['method']);
@@ -153,14 +154,14 @@ final class AdminWebhooksClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['success' => true]);
 
-        self::assertSame('Webhook created', $this->await($this->clientWith($transport)->createWebhook('https://hook.example', [])));
+        self::assertSame('Webhook created', $this->hResolve($this->clientWith($transport)->createWebhook('https://hook.example', [])));
     }
 
     public function testCreateWebhookSurfacesTheValidationErrorOnA422(): void
     {
         $transport = (new FakeTransport())->json(422, ['error' => 'The webhook url must be https.']);
 
-        $error = $this->awaitError($this->clientWith($transport)->createWebhook('http://hook.example', []));
+        $error = $this->hReject($this->clientWith($transport)->createWebhook('http://hook.example', []));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame('The webhook url must be https.', $error->getMessage());
@@ -171,7 +172,7 @@ final class AdminWebhooksClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(204, []);
 
-        self::assertNull($this->await($this->clientWith($transport)->deleteWebhook('wh-1')));
+        self::assertNull($this->hResolve($this->clientWith($transport)->deleteWebhook('wh-1')));
         self::assertSame('DELETE', $transport->requestAt(0)['method']);
         self::assertStringContainsString('/api/v1/admin/webhooks/subscriptions/wh-1', $transport->requestAt(0)['url']);
     }
@@ -180,7 +181,7 @@ final class AdminWebhooksClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(404, ['error' => 'Subscription not found']);
 
-        $error = $this->awaitError($this->clientWith($transport)->deleteWebhook('wh-1'));
+        $error = $this->hReject($this->clientWith($transport)->deleteWebhook('wh-1'));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame('Subscription not found', $error->getMessage());
@@ -190,50 +191,8 @@ final class AdminWebhooksClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(401, ['error' => 'Unauthorized']);
 
-        $error = $this->awaitError($this->sessionExpiredClientWith($transport)->deleteWebhook('wh-1'));
+        $error = $this->hReject($this->sessionExpiredClientWith($transport)->deleteWebhook('wh-1'));
 
         self::assertInstanceOf(\Phlix\Console\Api\AuthError::class, $error);
-    }
-
-    // ---- helpers -------------------------------------------------------
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($value) use (&$state): void {
-                $state['value'] = $value;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($error) use (&$state): void {
-                $state['error'] = $error;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
-    }
-
-    private function awaitError(PromiseInterface $promise): \Throwable
-    {
-        try {
-            $this->await($promise);
-        } catch (\Throwable $e) {
-            return $e;
-        }
-
-        self::fail('expected the promise to reject');
     }
 }

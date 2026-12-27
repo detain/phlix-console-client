@@ -27,7 +27,7 @@ use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Program;
 use SugarCraft\Core\ProgramOptions;
 use SugarCraft\Core\Util\Ansi;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * End-to-end delete-confirmation coverage for PlaylistsScreen.
@@ -44,7 +44,7 @@ use Phlix\Console\Tests\Support\AwaitPromise;
  */
 final class PlaylistsScreenTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     public function testDeletingThroughTheProgramLeavesTheRemainingPlaylistsOnScreen(): void
     {
@@ -162,7 +162,7 @@ final class PlaylistsScreenTest extends TestCase
 
         $command = $cmd();
         $this->assertInstanceOf(AsyncCmd::class, $command, 'a legal dispatchable command message is the only acceptable return (S-admin-01 class)');
-        $msg = $this->await($command->promise);
+        $msg = $this->hAwait($command->promise);
         if ($msg instanceof \Throwable) {
             throw $msg;
         }
@@ -200,7 +200,7 @@ final class PlaylistsScreenTest extends TestCase
 
         $command = $cmd();
         $this->assertInstanceOf(AsyncCmd::class, $command);
-        $msg = $this->await($command->promise);
+        $msg = $this->hAwait($command->promise);
         if ($msg instanceof \Throwable) {
             throw $msg;
         }
@@ -215,7 +215,7 @@ final class PlaylistsScreenTest extends TestCase
         $this->assertTrue($retrying->isLoading());
         $this->assertTrue($retrying->error() === null, 'the retry clears the error line');
 
-        $retryMsg = $this->await($retry()->promise);
+        $retryMsg = $this->hAwait($retry()->promise);
         $this->assertInstanceOf(PlaylistsLoadedMsg::class, $retryMsg);
         [$recovered] = $retrying->update($retryMsg);
         $names = array_map(static fn (MediaItem $item): string => $item->name, $recovered->items());

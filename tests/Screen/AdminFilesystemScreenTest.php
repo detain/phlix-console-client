@@ -17,7 +17,7 @@ use SugarCraft\Core\BatchMsg;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * S406 fix-round guard: the roots view's local '/' sentinel must NEVER ride
@@ -28,7 +28,7 @@ use Phlix\Console\Tests\Support\AwaitPromise;
  */
 final class AdminFilesystemScreenTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     /**
      * Real FsBrowseController wire shapes: the roots view answers with
@@ -429,7 +429,7 @@ final class AdminFilesystemScreenTest extends TestCase
             return null;
         }
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }

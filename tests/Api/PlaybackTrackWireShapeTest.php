@@ -10,8 +10,7 @@ use Phlix\Console\Api\Dto\StreamAudioTrack;
 use Phlix\Console\Api\Dto\StreamSubtitleTrack;
 use Phlix\Console\Config\TokenBundle;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * S404 wire-shape gate: `GET /api/v1/media/{id}/playback` carries the
@@ -27,35 +26,9 @@ use React\Promise\PromiseInterface;
  */
 final class PlaybackTrackWireShapeTest extends TestCase
 {
+    use PromiseHarness;
+
     private const BASE = 'https://srv.example';
-
-    /** Await a promise with a hard timeout (no real event-loop starvation). */
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($value) use (&$state): void {
-                $state['value'] = $value;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($error) use (&$state): void {
-                $state['error'] = $error;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-        Loop::addTimer($timeout, static fn () => Loop::stop());
-        Loop::run();
-        if (!$state['done']) {
-            self::fail('promise never settled');
-        }
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
-    }
 
     public function testPlaybackRouteHydratesGoldenAudioTracks(): void
     {
@@ -108,7 +81,7 @@ final class PlaybackTrackWireShapeTest extends TestCase
         $client = new ApiClient(self::BASE, $t);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $info = $this->await($client->playbackInfo('m1'));
+        $info = $this->hResolve($client->playbackInfo('m1'));
 
         self::assertInstanceOf(PlaybackInfo::class, $info);
         self::assertStringEndsWith('/api/v1/media/m1/playback', $t->requestAt(0)['url']);

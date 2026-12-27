@@ -30,7 +30,7 @@ use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Util\Ansi;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * The playlist-creation flow armed by `n` on both list screens
@@ -44,7 +44,7 @@ use Phlix\Console\Tests\Support\AwaitPromise;
  */
 final class PlaylistsScreenCreateTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     private FakeTransport $transport;
 
@@ -394,7 +394,7 @@ final class PlaylistsScreenCreateTest extends TestCase
         }
 
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }
@@ -419,7 +419,7 @@ final class PlaylistsScreenCreateTest extends TestCase
             return null;
         }
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }

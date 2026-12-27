@@ -14,11 +14,12 @@ use Phlix\Console\Api\NetworkError;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 final class CastClientTest extends TestCase
 {
+    use PromiseHarness;
+
     private const BASE = 'https://srv.example';
 
     private function clientWith(FakeTransport $transport): CastClient
@@ -45,7 +46,7 @@ final class CastClientTest extends TestCase
     {
         $transport = $this->fullDiscoveryTransport();
 
-        $devices = $this->await($this->clientWith($transport)->discover());
+        $devices = $this->hResolve($this->clientWith($transport)->discover());
 
         self::assertContainsOnlyInstancesOf(CastDevice::class, $devices);
         self::assertSame(4, $transport->requestCount());
@@ -59,7 +60,7 @@ final class CastClientTest extends TestCase
 
     public function testDiscoverFlattensInBackendOrder(): void
     {
-        $devices = $this->await($this->clientWith($this->fullDiscoveryTransport())->discover());
+        $devices = $this->hResolve($this->clientWith($this->fullDiscoveryTransport())->discover());
 
         self::assertCount(4, $devices);
         self::assertSame(CastBackend::Chromecast, $devices[0]->backend);
@@ -76,7 +77,7 @@ final class CastClientTest extends TestCase
     {
         // The DLNA list lives under `renderers`, the rest under `devices`. A `data`
         // wrapper must NOT be read (cast routes are top-level, never enveloped).
-        $devices = $this->await($this->clientWith($this->fullDiscoveryTransport())->discover());
+        $devices = $this->hResolve($this->clientWith($this->fullDiscoveryTransport())->discover());
 
         self::assertCount(4, $devices);
     }
@@ -91,7 +92,7 @@ final class CastClientTest extends TestCase
             ->json(200, ['devices' => [['device_id' => 'ap-1', 'name' => 'Apple TV']]])
             ->json(200, ['renderers' => [['udn' => 'uuid:1', 'friendly_name' => 'Samsung TV']]]);
 
-        $devices = $this->await($this->clientWith($transport)->discover());
+        $devices = $this->hResolve($this->clientWith($transport)->discover());
 
         self::assertCount(3, $devices, 'the failing Roku slice is empty, the rest survive');
         self::assertSame(CastBackend::Chromecast, $devices[0]->backend);
@@ -111,7 +112,7 @@ final class CastClientTest extends TestCase
             ->fail(new \RuntimeException('airplay unreachable'))
             ->fail(new \RuntimeException('dlna unreachable'));
 
-        $error = $this->awaitError($this->clientWith($transport)->discover());
+        $error = $this->hReject($this->clientWith($transport)->discover());
 
         self::assertInstanceOf(\RuntimeException::class, $error);
     }
@@ -125,7 +126,7 @@ final class CastClientTest extends TestCase
             ->json(404, ['error' => 'not found'])
             ->json(200, ['renderers' => [['udn' => 'uuid:1', 'friendly_name' => 'Samsung TV']]]);
 
-        $devices = $this->await($this->clientWith($transport)->discover());
+        $devices = $this->hResolve($this->clientWith($transport)->discover());
 
         self::assertCount(1, $devices);
         self::assertSame(CastBackend::Dlna, $devices[0]->backend);
@@ -148,7 +149,7 @@ final class CastClientTest extends TestCase
             ->fail(new \DomainException('dlna socket poisoned'));
 
         $client = $this->clientWith($transport);
-        $error = $this->awaitError($client->discover());
+        $error = $this->hReject($client->discover());
 
         self::assertInstanceOf(\RuntimeException::class, $error);
         self::assertSame(
@@ -171,7 +172,7 @@ final class CastClientTest extends TestCase
             ->fail(new \RuntimeException('dlna unreachable'));
 
         $client = $this->clientWith($transport);
-        $this->awaitError($client->discover());
+        $this->hReject($client->discover());
 
         self::assertSame([NetworkError::class], $client->lastDiscoveryFailureClasses(), 'one row per class');
     }
@@ -188,7 +189,7 @@ final class CastClientTest extends TestCase
             ->json(200, ['renderers' => []]);
 
         $client = $this->clientWith($transport);
-        $devices = $this->await($client->discover());
+        $devices = $this->hResolve($client->discover());
 
         self::assertCount(2, $devices);
         self::assertSame([NetworkError::class], $client->lastDiscoveryFailureClasses());
@@ -209,10 +210,10 @@ final class CastClientTest extends TestCase
             ->json(200, ['renderers' => [['udn' => 'uuid:1', 'friendly_name' => 'Samsung TV']]]);
 
         $client = $this->clientWith($transport);
-        $this->awaitError($client->discover());
+        $this->hReject($client->discover());
         self::assertNotSame([], $client->lastDiscoveryFailureClasses());
 
-        $devices = $this->await($client->discover());
+        $devices = $this->hResolve($client->discover());
         self::assertCount(4, $devices);
         self::assertSame([], $client->lastDiscoveryFailureClasses(), 'a healthy discovery leaves no residue');
     }
@@ -226,7 +227,7 @@ final class CastClientTest extends TestCase
             ->json(200, ['devices' => [['device_id' => 'ap-1', 'name' => 'Apple TV']]])
             ->json(200, ['renderers' => 'nope']);
 
-        $devices = $this->await($this->clientWith($transport)->discover());
+        $devices = $this->hResolve($this->clientWith($transport)->discover());
 
         self::assertCount(1, $devices);
         self::assertSame(CastBackend::AirPlay, $devices[0]->backend);
@@ -240,7 +241,7 @@ final class CastClientTest extends TestCase
             ->json(200, ['devices' => []])
             ->json(200, ['renderers' => []]);
 
-        $devices = $this->await($this->clientWith($transport)->discover());
+        $devices = $this->hResolve($this->clientWith($transport)->discover());
 
         self::assertCount(1, $devices);
         self::assertSame('cc-1', $devices[0]->id);
@@ -257,7 +258,7 @@ final class CastClientTest extends TestCase
             ->json(200, ['devices' => []])
             ->json(200, ['data' => ['renderers' => [['udn' => 'ghost', 'friendly_name' => 'Ghost']]]]);
 
-        $devices = $this->await($this->clientWith($transport)->discover());
+        $devices = $this->hResolve($this->clientWith($transport)->discover());
 
         self::assertSame([], $devices, 'an enveloped data wrapper contributes no devices');
     }
@@ -266,7 +267,7 @@ final class CastClientTest extends TestCase
     {
         $transport = $this->fullDiscoveryTransport();
 
-        $this->await($this->clientWith($transport)->discover());
+        $this->hResolve($this->clientWith($transport)->discover());
 
         self::assertSame('Bearer access-1', $transport->requestAt(0)['headers']['Authorization'] ?? null);
     }
@@ -278,7 +279,7 @@ final class CastClientTest extends TestCase
         $transport = (new FakeTransport())->json(200, ['session_id' => 'sess-1', 'device_id' => 'cc-1', 'state' => 'PLAYING']);
         $device = CastDevice::fromChromecast(['device_id' => 'cc-1', 'name' => 'TV']);
 
-        $sessionId = $this->await($this->clientWith($transport)->castTo($device, 'item-9', 'http://x/stream.mp4', 'Heat', 'http://x/poster.jpg', 7200));
+        $sessionId = $this->hResolve($this->clientWith($transport)->castTo($device, 'item-9', 'http://x/stream.mp4', 'Heat', 'http://x/poster.jpg', 7200));
 
         self::assertSame('sess-1', $sessionId);
         self::assertSame('POST', $transport->requestAt(0)['method']);
@@ -295,7 +296,7 @@ final class CastClientTest extends TestCase
         $transport = (new FakeTransport())->json(200, ['session_id' => 'sess-1']);
         $device = CastDevice::fromChromecast(['device_id' => 'cc-1', 'name' => 'TV']);
 
-        $this->await($this->clientWith($transport)->castTo($device, 'item-9', 'http://x/s.mp4', 'Heat', null, null));
+        $this->hResolve($this->clientWith($transport)->castTo($device, 'item-9', 'http://x/s.mp4', 'Heat', null, null));
 
         self::assertSame(0, $this->body($transport, 0)['duration']);
     }
@@ -305,7 +306,7 @@ final class CastClientTest extends TestCase
         $transport = (new FakeTransport())->json(200, ['session_id' => 'sess-r', 'state' => 'play']);
         $device = CastDevice::fromRoku(['device_id' => 'roku-1', 'name' => 'Roku']);
 
-        $sessionId = $this->await($this->clientWith($transport)->castTo($device, 'item-9', 'http://x/s.mp4', 'Heat', 'http://x/poster.jpg', 120));
+        $sessionId = $this->hResolve($this->clientWith($transport)->castTo($device, 'item-9', 'http://x/s.mp4', 'Heat', 'http://x/poster.jpg', 120));
 
         self::assertSame('sess-r', $sessionId);
         self::assertStringContainsString('/api/v1/roku/devices/roku-1/send', $transport->requestAt(0)['url']);
@@ -321,7 +322,7 @@ final class CastClientTest extends TestCase
         $transport = (new FakeTransport())->json(200, ['session_id' => 'sess-r']);
         $device = CastDevice::fromRoku(['device_id' => 'roku-1', 'name' => 'Roku']);
 
-        $this->await($this->clientWith($transport)->castTo($device, 'item-9', 'http://x/s.mp4', 'Heat', null, 120));
+        $this->hResolve($this->clientWith($transport)->castTo($device, 'item-9', 'http://x/s.mp4', 'Heat', null, 120));
 
         self::assertSame('', $this->body($transport, 0)['thumbnail']);
     }
@@ -331,7 +332,7 @@ final class CastClientTest extends TestCase
         $transport = (new FakeTransport())->json(200, ['status' => 'streaming', 'session_id' => 'sess-a', 'state' => 'streaming']);
         $device = CastDevice::fromAirPlay(['device_id' => 'ap-1', 'name' => 'Apple TV']);
 
-        $sessionId = $this->await($this->clientWith($transport)->castTo($device, 'item-9', 'http://x/s.mp4', 'Heat', null, 90));
+        $sessionId = $this->hResolve($this->clientWith($transport)->castTo($device, 'item-9', 'http://x/s.mp4', 'Heat', null, 90));
 
         self::assertSame('sess-a', $sessionId);
         self::assertStringContainsString('/api/v1/airplay/devices/ap-1/stream', $transport->requestAt(0)['url']);
@@ -348,7 +349,7 @@ final class CastClientTest extends TestCase
         $transport = (new FakeTransport())->json(200, ['session_id' => 'sess-d', 'state' => 'PLAYING']);
         $device = CastDevice::fromDlna(['udn' => 'uuid:1', 'friendly_name' => 'Samsung TV']);
 
-        $sessionId = $this->await($this->clientWith($transport)->castTo($device, 'item-9', 'http://x/s.mp4', 'Heat', null, 90));
+        $sessionId = $this->hResolve($this->clientWith($transport)->castTo($device, 'item-9', 'http://x/s.mp4', 'Heat', null, 90));
 
         self::assertSame('sess-d', $sessionId);
         self::assertStringContainsString('/api/v1/dlna/renderers/uuid%3A1/play', $transport->requestAt(0)['url']);
@@ -362,7 +363,7 @@ final class CastClientTest extends TestCase
         $transport = (new FakeTransport())->json(200, ['state' => 'PLAYING']);
         $device = CastDevice::fromChromecast(['device_id' => 'cc-1', 'name' => 'TV']);
 
-        $result = $this->await($this->clientWith($transport)->castTo($device, 'item-9', 'http://x/s.mp4', 'Heat', null, 0));
+        $result = $this->hResolve($this->clientWith($transport)->castTo($device, 'item-9', 'http://x/s.mp4', 'Heat', null, 0));
 
         self::assertSame('PLAYING', $result);
     }
@@ -372,7 +373,7 @@ final class CastClientTest extends TestCase
         $transport = (new FakeTransport())->json(400, ['error' => 'media_url is required']);
         $device = CastDevice::fromChromecast(['device_id' => 'cc-1', 'name' => 'TV']);
 
-        $error = $this->awaitError($this->clientWith($transport)->castTo($device, 'item-9', '', 'Heat', null, 0));
+        $error = $this->hReject($this->clientWith($transport)->castTo($device, 'item-9', '', 'Heat', null, 0));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertStringContainsString('media_url is required', $error->getMessage());
@@ -385,7 +386,7 @@ final class CastClientTest extends TestCase
         $transport = (new FakeTransport())->json(200, ['session_id' => 'sess-1']);
         $device = CastDevice::fromChromecast(['device_id' => 'cc-1', 'name' => 'TV']);
 
-        $this->await($this->clientWith($transport)->castTo($device, 'item-9', 'http://x/movie.mkv', 'Heat', null, 0));
+        $this->hResolve($this->clientWith($transport)->castTo($device, 'item-9', 'http://x/movie.mkv', 'Heat', null, 0));
 
         self::assertSame('video/x-matroska', $this->body($transport, 0)['mime_type']);
     }
@@ -398,8 +399,8 @@ final class CastClientTest extends TestCase
         $roku = CastDevice::fromRoku(['device_id' => 'roku-1', 'name' => 'Roku']);
         $airplay = CastDevice::fromAirPlay(['device_id' => 'ap-1', 'name' => 'Apple TV']);
 
-        $this->await($this->clientWith($transport)->castTo($roku, 'item-9', 'http://x/stream.mp4', 'Heat', null, 0, 'video/webm'));
-        $this->await($this->clientWith($transport)->castTo($airplay, 'item-9', 'http://x/stream.mp4', 'Heat', null, 0, 'video/x-matroska'));
+        $this->hResolve($this->clientWith($transport)->castTo($roku, 'item-9', 'http://x/stream.mp4', 'Heat', null, 0, 'video/webm'));
+        $this->hResolve($this->clientWith($transport)->castTo($airplay, 'item-9', 'http://x/stream.mp4', 'Heat', null, 0, 'video/x-matroska'));
 
         self::assertSame('video/webm', $this->body($transport, 0)['mime_type'], 'the explicit mime lands on the Roku body');
         self::assertSame('video/x-matroska', $this->body($transport, 1)['content_type'], 'the explicit mime lands on the AirPlay body');
@@ -415,8 +416,8 @@ final class CastClientTest extends TestCase
         $cc = CastDevice::fromChromecast(['device_id' => 'cc-1', 'name' => 'TV']);
         $ap = CastDevice::fromAirPlay(['device_id' => 'ap-1', 'name' => 'Apple TV']);
 
-        $this->await($this->clientWith($transport)->castTo($cc, 'item-9', 'https://srv.example/media/m-7/stream?sig=x', 'Heat', null, 0));
-        $this->await($this->clientWith($transport)->castTo($ap, 'item-9', 'https://srv.example/media/m-7/stream?sig=x', 'Heat', null, 0));
+        $this->hResolve($this->clientWith($transport)->castTo($cc, 'item-9', 'https://srv.example/media/m-7/stream?sig=x', 'Heat', null, 0));
+        $this->hResolve($this->clientWith($transport)->castTo($ap, 'item-9', 'https://srv.example/media/m-7/stream?sig=x', 'Heat', null, 0));
 
         self::assertArrayNotHasKey('mime_type', $this->body($transport, 0));
         self::assertArrayNotHasKey('content_type', $this->body($transport, 1));
@@ -434,7 +435,7 @@ final class CastClientTest extends TestCase
         $transport = (new FakeTransport())->json(200, ['success' => true, 'state' => 'PAUSED']);
         $device = CastDevice::fromChromecast(['device_id' => 'cc-1', 'name' => 'TV']);
 
-        $state = $this->await($this->clientWith($transport)->pause($device));
+        $state = $this->hResolve($this->clientWith($transport)->pause($device));
 
         self::assertSame('PAUSED', $state);
         self::assertSame('POST', $transport->requestAt(0)['method']);
@@ -446,7 +447,7 @@ final class CastClientTest extends TestCase
         $transport = (new FakeTransport())->json(200, ['success' => true, 'state' => 'paused']);
         $device = CastDevice::fromRoku(['device_id' => 'roku-1', 'name' => 'Roku']);
 
-        $state = $this->await($this->clientWith($transport)->pause($device));
+        $state = $this->hResolve($this->clientWith($transport)->pause($device));
 
         self::assertSame('paused', $state);
         self::assertStringContainsString('/api/v1/roku/devices/roku-1/key/Play', $transport->requestAt(0)['url']);
@@ -457,7 +458,7 @@ final class CastClientTest extends TestCase
         $transport = (new FakeTransport())->json(200, ['status' => 'paused']);
         $device = CastDevice::fromAirPlay(['device_id' => 'ap-1', 'name' => 'Apple TV']);
 
-        $this->await($this->clientWith($transport)->pause($device));
+        $this->hResolve($this->clientWith($transport)->pause($device));
 
         self::assertStringContainsString('/api/v1/airplay/devices/ap-1/pause', $transport->requestAt(0)['url']);
     }
@@ -467,7 +468,7 @@ final class CastClientTest extends TestCase
         $transport = (new FakeTransport())->json(200, ['state' => 'PAUSED_PLAYBACK']);
         $device = CastDevice::fromDlna(['udn' => 'uuid:1', 'friendly_name' => 'Samsung TV']);
 
-        $state = $this->await($this->clientWith($transport)->pause($device));
+        $state = $this->hResolve($this->clientWith($transport)->pause($device));
 
         self::assertSame('PAUSED_PLAYBACK', $state);
         self::assertStringContainsString('/api/v1/dlna/renderers/uuid%3A1/pause', $transport->requestAt(0)['url']);
@@ -480,7 +481,7 @@ final class CastClientTest extends TestCase
         $transport = (new FakeTransport())->json(200, ['success' => true, 'state' => 'PLAYING']);
         $device = CastDevice::fromChromecast(['device_id' => 'cc-1', 'name' => 'TV']);
 
-        $state = $this->await($this->clientWith($transport)->resume($device));
+        $state = $this->hResolve($this->clientWith($transport)->resume($device));
 
         self::assertSame('PLAYING', $state);
         self::assertStringContainsString('/api/v1/cast/devices/cc-1/play', $transport->requestAt(0)['url']);
@@ -491,7 +492,7 @@ final class CastClientTest extends TestCase
         $transport = (new FakeTransport())->json(200, ['state' => 'play']);
         $device = CastDevice::fromRoku(['device_id' => 'roku-1', 'name' => 'Roku']);
 
-        $this->await($this->clientWith($transport)->resume($device));
+        $this->hResolve($this->clientWith($transport)->resume($device));
 
         self::assertStringContainsString('/api/v1/roku/devices/roku-1/key/Play', $transport->requestAt(0)['url']);
     }
@@ -501,7 +502,7 @@ final class CastClientTest extends TestCase
         $transport = (new FakeTransport())->json(200, ['status' => 'streaming', 'state' => 'streaming']);
         $device = CastDevice::fromAirPlay(['device_id' => 'ap-1', 'name' => 'Apple TV']);
 
-        $state = $this->await($this->clientWith($transport)->resume($device));
+        $state = $this->hResolve($this->clientWith($transport)->resume($device));
 
         self::assertSame('streaming', $state);
         self::assertStringContainsString('/api/v1/airplay/devices/ap-1/resume', $transport->requestAt(0)['url']);
@@ -512,7 +513,7 @@ final class CastClientTest extends TestCase
         $transport = new FakeTransport();
         $device = CastDevice::fromDlna(['udn' => 'uuid:1', 'friendly_name' => 'Samsung TV']);
 
-        $state = $this->await($this->clientWith($transport)->resume($device));
+        $state = $this->hResolve($this->clientWith($transport)->resume($device));
 
         self::assertSame('', $state);
         self::assertSame(0, $transport->requestCount(), 'DLNA has no resume endpoint — no request issued');
@@ -525,7 +526,7 @@ final class CastClientTest extends TestCase
         $transport = (new FakeTransport())->json(200, ['success' => true, 'message' => 'stopped', 'state' => 'IDLE']);
         $device = CastDevice::fromChromecast(['device_id' => 'cc-1', 'name' => 'TV']);
 
-        $state = $this->await($this->clientWith($transport)->stop($device));
+        $state = $this->hResolve($this->clientWith($transport)->stop($device));
 
         self::assertSame('IDLE', $state);
         self::assertStringContainsString('/api/v1/cast/devices/cc-1/stop', $transport->requestAt(0)['url']);
@@ -536,7 +537,7 @@ final class CastClientTest extends TestCase
         $transport = (new FakeTransport())->json(200, ['status' => 'stopped']);
         $device = CastDevice::fromAirPlay(['device_id' => 'ap-1', 'name' => 'Apple TV']);
 
-        $this->await($this->clientWith($transport)->stop($device));
+        $this->hResolve($this->clientWith($transport)->stop($device));
 
         self::assertStringContainsString('/api/v1/airplay/devices/ap-1/stop', $transport->requestAt(0)['url']);
     }
@@ -546,7 +547,7 @@ final class CastClientTest extends TestCase
         $transport = (new FakeTransport())->json(200, ['state' => 'STOPPED']);
         $device = CastDevice::fromDlna(['udn' => 'uuid:1', 'friendly_name' => 'Samsung TV']);
 
-        $state = $this->await($this->clientWith($transport)->stop($device));
+        $state = $this->hResolve($this->clientWith($transport)->stop($device));
 
         self::assertSame('STOPPED', $state);
         self::assertStringContainsString('/api/v1/dlna/renderers/uuid%3A1/stop', $transport->requestAt(0)['url']);
@@ -557,7 +558,7 @@ final class CastClientTest extends TestCase
         $transport = new FakeTransport();
         $device = CastDevice::fromRoku(['device_id' => 'roku-1', 'name' => 'Roku']);
 
-        $state = $this->await($this->clientWith($transport)->stop($device));
+        $state = $this->hResolve($this->clientWith($transport)->stop($device));
 
         self::assertSame('', $state);
         self::assertSame(0, $transport->requestCount(), 'Roku has no reliable Stop — no request issued');
@@ -570,7 +571,7 @@ final class CastClientTest extends TestCase
         $transport = (new FakeTransport())->json(200, ['success' => true, 'position_ms' => 5000, 'state' => 'PLAYING']);
         $device = CastDevice::fromChromecast(['device_id' => 'cc-1', 'name' => 'TV']);
 
-        $state = $this->await($this->clientWith($transport)->seek($device, 5000));
+        $state = $this->hResolve($this->clientWith($transport)->seek($device, 5000));
 
         self::assertSame('PLAYING', $state);
         self::assertStringContainsString('/api/v1/cast/devices/cc-1/seek', $transport->requestAt(0)['url']);
@@ -582,7 +583,7 @@ final class CastClientTest extends TestCase
         $transport = (new FakeTransport())->json(200, ['position' => '00:00:05']);
         $device = CastDevice::fromDlna(['udn' => 'uuid:1', 'friendly_name' => 'Samsung TV']);
 
-        $this->await($this->clientWith($transport)->seek($device, 5000));
+        $this->hResolve($this->clientWith($transport)->seek($device, 5000));
 
         self::assertStringContainsString('/api/v1/dlna/renderers/uuid%3A1/seek', $transport->requestAt(0)['url']);
         self::assertSame(50000000, $this->body($transport, 0)['position_ticks'], 'ticks = ms * 10000');
@@ -596,7 +597,7 @@ final class CastClientTest extends TestCase
         $transport = (new FakeTransport())->json(200, ['position' => '00:00:05']);
         $device = CastDevice::fromDlna(['udn' => 'uuid:1', 'friendly_name' => 'Samsung TV']);
 
-        $this->await($this->clientWith($transport)->seek($device, PHP_INT_MAX));
+        $this->hResolve($this->clientWith($transport)->seek($device, PHP_INT_MAX));
 
         $raw = $transport->requestAt(0)['body'];
         self::assertStringNotContainsString('E+', $raw, 'ticks must never land in scientific notation');
@@ -611,7 +612,7 @@ final class CastClientTest extends TestCase
         $transport = new FakeTransport();
         $device = CastDevice::fromRoku(['device_id' => 'roku-1', 'name' => 'Roku']);
 
-        $state = $this->await($this->clientWith($transport)->seek($device, 5000));
+        $state = $this->hResolve($this->clientWith($transport)->seek($device, 5000));
 
         self::assertSame('', $state);
         self::assertSame(0, $transport->requestCount(), 'Roku cannot seek — no request issued');
@@ -622,7 +623,7 @@ final class CastClientTest extends TestCase
         $transport = new FakeTransport();
         $device = CastDevice::fromAirPlay(['device_id' => 'ap-1', 'name' => 'Apple TV']);
 
-        $state = $this->await($this->clientWith($transport)->seek($device, 5000));
+        $state = $this->hResolve($this->clientWith($transport)->seek($device, 5000));
 
         self::assertSame('', $state);
         self::assertSame(0, $transport->requestCount(), 'AirPlay cannot seek — no request issued');
@@ -635,7 +636,7 @@ final class CastClientTest extends TestCase
         $transport = (new FakeTransport())->json(200, ['device_id' => 'cc-1', 'active' => true, 'session_id' => 's', 'state' => 'PLAYING']);
         $device = CastDevice::fromChromecast(['device_id' => 'cc-1', 'name' => 'TV']);
 
-        $status = $this->await($this->clientWith($transport)->status($device));
+        $status = $this->hResolve($this->clientWith($transport)->status($device));
 
         self::assertInstanceOf(CastStatus::class, $status);
         self::assertTrue($status->active);
@@ -649,7 +650,7 @@ final class CastClientTest extends TestCase
         $transport = (new FakeTransport())->json(200, ['renderer_id' => 'uuid:1', 'has_active_session' => false]);
         $device = CastDevice::fromDlna(['udn' => 'uuid:1', 'friendly_name' => 'Samsung TV']);
 
-        $status = $this->await($this->clientWith($transport)->status($device));
+        $status = $this->hResolve($this->clientWith($transport)->status($device));
 
         self::assertFalse($status->active);
         self::assertNull($status->state);
@@ -661,7 +662,7 @@ final class CastClientTest extends TestCase
         $transport = (new FakeTransport())->json(404, ['error' => 'device not found']);
         $device = CastDevice::fromChromecast(['device_id' => 'cc-1', 'name' => 'TV']);
 
-        $error = $this->awaitError($this->clientWith($transport)->status($device));
+        $error = $this->hReject($this->clientWith($transport)->status($device));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertStringContainsString('device not found', $error->getMessage());
@@ -676,45 +677,5 @@ final class CastClientTest extends TestCase
         $decoded = json_decode($transport->requestAt($index)['body'], true);
 
         return $decoded;
-    }
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($value) use (&$state): void {
-                $state['value'] = $value;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($error) use (&$state): void {
-                $state['error'] = $error;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
-    }
-
-    private function awaitError(PromiseInterface $promise): \Throwable
-    {
-        try {
-            $this->await($promise);
-        } catch (\Throwable $e) {
-            return $e;
-        }
-
-        self::fail('expected the promise to reject');
     }
 }

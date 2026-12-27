@@ -16,7 +16,7 @@ use Phlix\Console\Msg\AdminMetricsLoadedMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Screen\AdminMetricsScreen;
 use Phlix\Console\Tests\Api\FakeTransport;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 use PHPUnit\Framework\TestCase;
 use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Core\BatchMsg;
@@ -35,7 +35,7 @@ use SugarCraft\Core\Util\Width;
  */
 final class AdminMetricsScreenTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     /** Wrap a `data` payload in the MetricsController `{success, data}` envelope. */
     private function envelope(mixed $data): array
@@ -66,7 +66,7 @@ final class AdminMetricsScreenTest extends TestCase
             return null;
         }
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }

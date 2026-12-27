@@ -11,11 +11,12 @@ use Phlix\Console\Api\ApiError;
 use Phlix\Console\Api\Dto\Admin\AuthProviderState;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Tests\Api\FakeTransport;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 final class AdminAuthProvidersClientTest extends TestCase
 {
+    use PromiseHarness;
+
     private const BASE = 'https://srv.example';
 
     /** Wrap a `data` payload in the server's `{success, data, count}` envelope. */
@@ -59,7 +60,7 @@ final class AdminAuthProvidersClientTest extends TestCase
             ],
         ]);
 
-        $providers = $this->await($this->clientWith($transport)->listAuthProviders());
+        $providers = $this->hResolve($this->clientWith($transport)->listAuthProviders());
 
         self::assertCount(1, $providers, 'the bare top-level providers list must arrive');
         self::assertContainsOnlyInstancesOf(AuthProviderState::class, $providers);
@@ -85,7 +86,7 @@ final class AdminAuthProvidersClientTest extends TestCase
             ],
         ]);
 
-        $providers = $this->await($this->clientWith($transport)->listAuthProviders());
+        $providers = $this->hResolve($this->clientWith($transport)->listAuthProviders());
 
         self::assertTrue($providers[0]->live, 'a legacy row without live reads supports_authentication');
         self::assertFalse($providers[1]->live, 'an explicit live keeps precedence');
@@ -95,14 +96,14 @@ final class AdminAuthProvidersClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, []);
 
-        self::assertSame([], $this->await($this->clientWith($transport)->listAuthProviders()));
+        self::assertSame([], $this->hResolve($this->clientWith($transport)->listAuthProviders()));
     }
 
     public function testEnableAuthProviderPostsTheNamedRailAndResolvesNull(): void
     {
         $transport = (new FakeTransport())->json(200, ['success' => true]);
 
-        self::assertNull($this->await($this->clientWith($transport)->enableAuthProvider('oidc')));
+        self::assertNull($this->hResolve($this->clientWith($transport)->enableAuthProvider('oidc')));
         self::assertSame('POST', $transport->requestAt(0)['method']);
         self::assertStringContainsString('/api/v1/admin/auth-providers/oidc/enable', $transport->requestAt(0)['url']);
     }
@@ -111,7 +112,7 @@ final class AdminAuthProvidersClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['success' => true]);
 
-        self::assertNull($this->await($this->clientWith($transport)->disableAuthProvider('github')));
+        self::assertNull($this->hResolve($this->clientWith($transport)->disableAuthProvider('github')));
         self::assertStringContainsString('/api/v1/admin/auth-providers/github/disable', $transport->requestAt(0)['url']);
     }
 
@@ -119,7 +120,7 @@ final class AdminAuthProvidersClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(403, ['error' => 'Admin access required']);
 
-        $error = $this->awaitError($this->clientWith($transport)->enableAuthProvider('oidc'));
+        $error = $this->hReject($this->clientWith($transport)->enableAuthProvider('oidc'));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame('Admin access required', $error->getMessage());
@@ -131,7 +132,7 @@ final class AdminAuthProvidersClientTest extends TestCase
         // The server's F7 all-off lockout guard answers with its reason in `error`.
         $transport = (new FakeTransport())->json(422, ['error' => 'Cannot disable the last enabled authentication method.']);
 
-        $error = $this->awaitError($this->clientWith($transport)->disableAuthProvider('password'));
+        $error = $this->hReject($this->clientWith($transport)->disableAuthProvider('password'));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame('Cannot disable the last enabled authentication method.', $error->getMessage());
@@ -141,50 +142,8 @@ final class AdminAuthProvidersClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(401, ['error' => 'Unauthorized']);
 
-        $error = $this->awaitError($this->sessionExpiredClientWith($transport)->enableAuthProvider('oidc'));
+        $error = $this->hReject($this->sessionExpiredClientWith($transport)->enableAuthProvider('oidc'));
 
         self::assertInstanceOf(\Phlix\Console\Api\AuthError::class, $error);
-    }
-
-    // ---- helpers -------------------------------------------------------
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($value) use (&$state): void {
-                $state['value'] = $value;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($error) use (&$state): void {
-                $state['error'] = $error;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
-    }
-
-    private function awaitError(PromiseInterface $promise): \Throwable
-    {
-        try {
-            $this->await($promise);
-        } catch (\Throwable $e) {
-            return $e;
-        }
-
-        self::fail('expected the promise to reject');
     }
 }

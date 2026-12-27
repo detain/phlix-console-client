@@ -10,8 +10,7 @@ use Phlix\Console\Api\AuthError;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\Promise\PromiseInterface;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * Wire-contract specs for the admin services STATUS rails (finding
@@ -28,7 +27,7 @@ use Phlix\Console\Tests\Support\AwaitPromise;
  */
 final class AdminClientServicesStatusTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     private const BASE = 'https://srv.example';
 
@@ -36,7 +35,7 @@ final class AdminClientServicesStatusTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['connected' => true, 'username' => 'joe']);
 
-        $status = $this->await($this->clientWith($transport)->traktStatus());
+        $status = $this->hAwait($this->clientWith($transport)->traktStatus());
 
         $request = $transport->requestAt(0);
         self::assertSame('GET', $request['method']);
@@ -48,7 +47,7 @@ final class AdminClientServicesStatusTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['connected' => true, 'username' => 'joe@lastfm']);
 
-        $status = $this->await($this->clientWith($transport)->lastfmStatus());
+        $status = $this->hAwait($this->clientWith($transport)->lastfmStatus());
 
         $request = $transport->requestAt(0);
         self::assertSame('GET', $request['method']);
@@ -60,7 +59,7 @@ final class AdminClientServicesStatusTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['connected' => false, 'username' => null]);
 
-        $status = $this->await($this->clientWith($transport)->traktStatus());
+        $status = $this->hAwait($this->clientWith($transport)->traktStatus());
 
         self::assertSame(['connected' => false, 'username' => null], $status);
     }
@@ -69,7 +68,7 @@ final class AdminClientServicesStatusTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, []);
 
-        $status = $this->await($this->clientWith($transport)->lastfmStatus());
+        $status = $this->hAwait($this->clientWith($transport)->lastfmStatus());
 
         self::assertSame(['connected' => false, 'username' => null], $status);
     }
@@ -81,7 +80,7 @@ final class AdminClientServicesStatusTest extends TestCase
         // as a connected answer — it folds to not-connected.
         $transport = (new FakeTransport())->json(200, ['data' => ['connected' => true, 'username' => 'ghost']]);
 
-        $status = $this->await($this->clientWith($transport)->traktStatus());
+        $status = $this->hAwait($this->clientWith($transport)->traktStatus());
 
         self::assertSame(['connected' => false, 'username' => null], $status);
     }
@@ -97,7 +96,7 @@ final class AdminClientServicesStatusTest extends TestCase
         foreach ($cases as [$raw, $want]) {
             $transport = (new FakeTransport())->json(200, ['connected' => $raw, 'username' => 'joe']);
 
-            $status = $this->await($this->clientWith($transport)->traktStatus());
+            $status = $this->hAwait($this->clientWith($transport)->traktStatus());
 
             self::assertSame($want, $status['connected'], 'raw value ' . var_export($raw, true));
             self::assertSame('joe', $status['username']);
@@ -108,7 +107,7 @@ final class AdminClientServicesStatusTest extends TestCase
     {
         $transport = (new FakeTransport())->json(401, ['error' => 'Unauthorized']);
 
-        $error = $this->awaitError($this->clientWith($transport)->lastfmStatus());
+        $error = $this->hReject($this->clientWith($transport)->lastfmStatus());
 
         self::assertInstanceOf(AuthError::class, $error);
     }
@@ -139,18 +138,5 @@ final class AdminClientServicesStatusTest extends TestCase
         $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
 
         return new AdminClient($api);
-    }
-
-    private function awaitError(PromiseInterface $promise): \Throwable
-    {
-        $settled = $this->await($promise);
-
-        self::assertInstanceOf(
-            \Throwable::class,
-            $settled,
-            'expected the promise to reject, not to settle with ' . var_export($settled, true),
-        );
-
-        return $settled;
     }
 }

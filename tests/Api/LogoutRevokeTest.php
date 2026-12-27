@@ -13,8 +13,7 @@ use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\ApiError;
 use Phlix\Console\Config\TokenBundle;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * The server-side sign-out ladder [review console__secaudit #2 / CU-004]:
@@ -27,6 +26,8 @@ use React\Promise\PromiseInterface;
  */
 final class LogoutRevokeTest extends TestCase
 {
+    use PromiseHarness;
+
     private function bundle(): TokenBundle
     {
         return new TokenBundle('stored-access', 'stored-refresh', 'Bearer', null);
@@ -42,7 +43,7 @@ final class LogoutRevokeTest extends TestCase
         $api->setToken(new TokenBundle('live-access', 'live-refresh', 'Bearer', null));
         $dropped = $this->bundle();
 
-        $this->await($api->logoutAt('https://old-host', $dropped));
+        $this->hResolve($api->logoutAt('https://old-host', $dropped));
 
         self::assertSame(1, $transport->requestCount());
         $request = $transport->requestAt(0);
@@ -58,7 +59,7 @@ final class LogoutRevokeTest extends TestCase
         // handler has run by the time the server answers, so 3xx is an ack.
         $transport = (new FakeTransport())->raw(302, '');
         $api = new ApiClient('https://srv', $transport);
-        self::assertSame([], $this->await($api->logoutAt('https://srv', $this->bundle())));
+        self::assertSame([], $this->hResolve($api->logoutAt('https://srv', $this->bundle())));
 
         // The React Browser follows the 302 to /login in production: the
         // terminal HTML 200 must resolve too (the revoke leg decodes with
@@ -66,7 +67,7 @@ final class LogoutRevokeTest extends TestCase
         // everywhere else it fails closed [review CON-6]).
         $followed = (new FakeTransport())->raw(200, '<!doctype html><title>Sign in</title>');
         $api2 = new ApiClient('https://srv', $followed);
-        self::assertSame([], $this->await($api2->logoutAt('https://srv', $this->bundle())));
+        self::assertSame([], $this->hResolve($api2->logoutAt('https://srv', $this->bundle())));
     }
 
     public function testHubFormIsReachedOnAPlainFourOhFour(): void
@@ -78,7 +79,7 @@ final class LogoutRevokeTest extends TestCase
             ->json(204, []);
         $api = new ApiClient('https://hub', $transport);
 
-        self::assertSame([], $this->await($api->logoutAt('https://hub', $this->bundle())));
+        self::assertSame([], $this->hResolve($api->logoutAt('https://hub', $this->bundle())));
 
         self::assertSame(2, $transport->requestCount());
         self::assertSame('https://hub/auth/logout', $transport->requestAt(0)['url']);
@@ -95,8 +96,7 @@ final class LogoutRevokeTest extends TestCase
             ->raw(404, '');
         $api = new ApiClient('https://weird', $transport);
 
-        $error = null;
-        $this->await($api->logoutAt('https://weird', $this->bundle()), $error);
+        [, , $error] = $this->hOutcome($api->logoutAt('https://weird', $this->bundle()));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame(404, $error->statusCode);
@@ -110,8 +110,7 @@ final class LogoutRevokeTest extends TestCase
         $transport = (new FakeTransport())->raw(500, '');
         $api = new ApiClient('https://srv', $transport);
 
-        $error = null;
-        $this->await($api->logoutAt('https://srv', $this->bundle()), $error);
+        [, , $error] = $this->hOutcome($api->logoutAt('https://srv', $this->bundle()));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame(500, $error->statusCode);
@@ -126,50 +125,10 @@ final class LogoutRevokeTest extends TestCase
         $transport = (new FakeTransport())->json(401, ['error' => 'Unauthorized']);
         $api = new ApiClient('https://srv', $transport);
 
-        $error = null;
-        $this->await($api->logoutAt('https://srv', $this->bundle()), $error);
+        [, , $error] = $this->hOutcome($api->logoutAt('https://srv', $this->bundle()));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame(401, $error->statusCode);
         self::assertSame(1, $transport->requestCount(), 'no refresh churn on the revoke leg');
-    }
-
-    /**
-     * Drive a promise to settlement without asserting on its value; the error
-     * (if any) is written into $error by reference.
-     */
-    private function await(PromiseInterface $promise, ?\Throwable &$error = null): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($v) use (&$state): void {
-                $state['value'] = $v;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($e) use (&$state): void {
-                $state['error'] = $e;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer(2.0, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        $error = $state['error'];
-
-        if ($error !== null && func_num_args() > 1) {
-            return null;
-        }
-
-        if ($error !== null) {
-            throw $error;
-        }
-
-        return $state['value'];
     }
 }

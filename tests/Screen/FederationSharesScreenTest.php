@@ -26,7 +26,7 @@ use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Util\Width;
 use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Core\Util\Ansi;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * CU-006 [review console__uxdesign C2, console__docmaint m4] — the cure of the
@@ -46,7 +46,7 @@ use Phlix\Console\Tests\Support\AwaitPromise;
  */
 final class FederationSharesScreenTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     /** @return list<array<string, mixed>> outgoing-share rows (hub getOutgoingShares shape) */
     private function outgoingPayload(): array
@@ -112,7 +112,7 @@ final class FederationSharesScreenTest extends TestCase
         $outcome = $cmd();
         self::assertInstanceOf(AsyncCmd::class, $outcome, 'init must yield an AsyncCmd, not a drained value');
 
-        $msg = $this->await($outcome->promise);
+        $msg = $this->hAwait($outcome->promise);
         if ($msg instanceof \Throwable) {
             throw $msg;
         }
@@ -246,7 +246,7 @@ final class FederationSharesScreenTest extends TestCase
         $outcome = $cmd();
         self::assertInstanceOf(AsyncCmd::class, $outcome);
 
-        $msg = $this->await($outcome->promise);
+        $msg = $this->hAwait($outcome->promise);
         if ($msg instanceof \Throwable) {
             throw $msg;
         }
@@ -344,7 +344,7 @@ final class FederationSharesScreenTest extends TestCase
 
         $outcome = $cmd();
         self::assertInstanceOf(AsyncCmd::class, $outcome);
-        $msg = $this->await($outcome->promise);
+        $msg = $this->hAwait($outcome->promise);
         if ($msg instanceof \Throwable) {
             throw $msg;
         }
@@ -471,23 +471,8 @@ final class FederationSharesScreenTest extends TestCase
         $result = $cmd();
         self::assertIsNotArray($result, 'a cmd closure returned a drained array — nested event-loop drain');
 
-        return $result instanceof Msg ? $this->awaitMsg($result) : null;
+        return $result instanceof Msg ? $this->hMsg($result) : null;
     }
-
-    private function awaitMsg(mixed $result): ?Msg
-    {
-        if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
-            if ($msg instanceof \Throwable) {
-                throw $msg;
-            }
-
-            return $msg instanceof Msg ? $msg : null;
-        }
-
-        return $result instanceof Msg ? $result : null;
-    }
-
 
     // ---- [S-screens-34] memoised rows + windowed/clipped body -------------
 
@@ -569,7 +554,6 @@ final class FederationSharesScreenTest extends TestCase
             );
         }
     }
-
 
     // ---- [S-screens-34 fix1 / MAJOR-1] re-read invalidation is load-bearing ----
 

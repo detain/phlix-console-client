@@ -27,7 +27,7 @@ use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Core\BatchMsg;
 use SugarCraft\Core\Msg;
 use SugarCraft\Image\Mosaic;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * Red-path and emission coverage for the next-up rail carriers [S-msg-17,
@@ -39,7 +39,7 @@ use Phlix\Console\Tests\Support\AwaitPromise;
  */
 final class BrowseScreenNextUpTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     protected function setUp(): void
     {
@@ -201,7 +201,7 @@ final class BrowseScreenNextUpTest extends TestCase
     {
         $result = $cmd();
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }

@@ -11,13 +11,14 @@ use Phlix\Console\Config\TokenStore;
 use Phlix\Console\Store\AuthStore;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
 use React\EventLoop\LoopInterface;
 use React\EventLoop\TimerInterface;
-use React\Promise\PromiseInterface;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 final class AuthStoreTest extends TestCase
 {
+    use PromiseHarness;
+
     private string $dir;
     private string $tokenPath;
 
@@ -54,7 +55,7 @@ final class AuthStoreTest extends TestCase
         $api = new ApiClient('https://srv', (new FakeTransport())->json(200, $this->authResponse()));
         $store = new AuthStore($api, $tokens);
 
-        $user = $this->await($store->login('joe', 'pw'));
+        $user = $this->hResolve($store->login('joe', 'pw'));
 
         self::assertInstanceOf(AuthUser::class, $user);
         self::assertTrue($store->isLoggedIn());
@@ -70,7 +71,7 @@ final class AuthStoreTest extends TestCase
     {
         $store = new AuthStore(new ApiClient('https://srv', new FakeTransport()), new TokenStore($this->tokenPath));
 
-        self::assertNull($this->await($store->restore()));
+        self::assertNull($this->hResolve($store->restore()));
         self::assertFalse($store->isLoggedIn());
     }
 
@@ -81,7 +82,7 @@ final class AuthStoreTest extends TestCase
         $api = new ApiClient('https://srv', (new FakeTransport())->json(200, ['user' => ['id' => 'u1', 'username' => 'joe']]));
         $store = new AuthStore($api, $tokens);
 
-        $user = $this->await($store->restore());
+        $user = $this->hResolve($store->restore());
 
         self::assertSame('joe', $user?->username);
         self::assertSame('joe', $store->currentUser()?->username);
@@ -97,7 +98,7 @@ final class AuthStoreTest extends TestCase
             ->json(401, ['error' => 'Invalid refresh token']));
         $store = new AuthStore($api, $tokens);
 
-        self::assertNull($this->await($store->restore()));
+        self::assertNull($this->hResolve($store->restore()));
         self::assertFalse($tokens->exists(), 'an auth failure clears the stored token');
     }
 
@@ -108,7 +109,7 @@ final class AuthStoreTest extends TestCase
         $api = new ApiClient('https://srv', (new FakeTransport())->fail(new \RuntimeException('Connection refused')));
         $store = new AuthStore($api, $tokens);
 
-        self::assertNull($this->await($store->restore()));
+        self::assertNull($this->hResolve($store->restore()));
         self::assertTrue($tokens->exists(), 'a transient network failure must not discard a possibly-valid token');
     }
 
@@ -117,7 +118,7 @@ final class AuthStoreTest extends TestCase
         $tokens = new TokenStore($this->tokenPath);
         $api = new ApiClient('https://srv', (new FakeTransport())->json(200, $this->authResponse()));
         $store = new AuthStore($api, $tokens);
-        $this->await($store->login('joe', 'pw'));
+        $this->hResolve($store->login('joe', 'pw'));
 
         $store->logout();
 
@@ -141,13 +142,13 @@ final class AuthStoreTest extends TestCase
         $api = new ApiClient('https://a.example', $transport);
         $store = new AuthStore($api, $tokens, 'srv-a');
 
-        self::assertNotNull($this->await($store->restore()), 'a bound server validates its own keyed bundle');
+        self::assertNotNull($this->hResolve($store->restore()), 'a bound server validates its own keyed bundle');
 
         $api->setBaseUrl('https://b.example');
         $store->setCurrentServer('srv-b');
         $requestsBeforeSwitch = $transport->requestCount();
 
-        self::assertNull($this->await($store->restore()));
+        self::assertNull($this->hResolve($store->restore()));
 
         self::assertSame(
             $requestsBeforeSwitch,
@@ -173,7 +174,7 @@ final class AuthStoreTest extends TestCase
             ->json(401, ['error' => 'Invalid refresh token']));
         $store = new AuthStore($api, $tokens, 'srv-a');
 
-        self::assertNull($this->await($store->restore()));
+        self::assertNull($this->hResolve($store->restore()));
 
         self::assertNull($tokens->getForServer('srv-a'), 'the rejected server entry is removed');
         self::assertNotNull($tokens->getForServer('srv-b'), 'another server entry is untouched');
@@ -190,7 +191,7 @@ final class AuthStoreTest extends TestCase
         $api = new ApiClient('https://a.example', (new FakeTransport())->json(200, ['user' => ['id' => 'u1', 'username' => 'joe']]));
         $store = new AuthStore($api, $tokens, 'srv-a');
 
-        self::assertNotNull($this->await($store->restore()));
+        self::assertNotNull($this->hResolve($store->restore()));
 
         $stamped = $tokens->getForServer('srv-a');
         self::assertNotNull($stamped, 'the validated legacy bundle is re-stamped to the server that proved it good');
@@ -220,7 +221,7 @@ final class AuthStoreTest extends TestCase
             ->json(200, ['user' => ['id' => 'u1', 'username' => 'joe']]));
         $store = new AuthStore($api, $tokens, 'srv-a');
 
-        self::assertNotNull($this->await($store->restore()));
+        self::assertNotNull($this->hResolve($store->restore()));
 
         $stamped = $tokens->getForServer('srv-a');
         self::assertNotNull($stamped);
@@ -260,7 +261,7 @@ final class AuthStoreTest extends TestCase
         $previous = ini_get('error_log');
         ini_set('error_log', $logFile);
         try {
-            $user = $this->await($store->login('joe', 'pw'));
+            $user = $this->hResolve($store->login('joe', 'pw'));
             // The persist — and its failure — now runs at flush time, not on
             // the settle path [review console-api-023]; the trace law
             // [console-api-043] is unchanged, only its moment moved.
@@ -297,7 +298,7 @@ final class AuthStoreTest extends TestCase
         $api = new ApiClient('https://srv', (new FakeTransport())->json(200, $this->authResponse()));
         $store = new AuthStore($api, $tokens);
 
-        $this->await($store->login('joe', 'pw'));
+        $this->hResolve($store->login('joe', 'pw'));
         $store->flushPending();
         self::assertSame('access-1', $tokens->load()?->accessToken, 'an unbound persist writes the legacy slot');
 
@@ -348,9 +349,9 @@ final class AuthStoreTest extends TestCase
             ->json(200, $this->authResponse('access-3')));
         $store = new AuthStore($api, $tokens, null, $loop);
 
-        $this->await($store->login('joe', 'pw'));
-        $this->await($store->login('joe', 'pw'));
-        $this->await($store->login('joe', 'pw'));
+        $this->hResolve($store->login('joe', 'pw'));
+        $this->hResolve($store->login('joe', 'pw'));
+        $this->hResolve($store->login('joe', 'pw'));
 
         self::assertCount(1, $loop->ticks, 'three rotations arm one futureTick, not three writes');
         self::assertFalse(file_exists($this->tokenPath), 'nothing reaches the disk while the loop has not idled');
@@ -378,7 +379,7 @@ final class AuthStoreTest extends TestCase
         $api = new ApiClient('https://srv', (new FakeTransport())->json(200, $this->authResponse()));
         $store = new AuthStore($api, $tokens, null, $loop);
 
-        $this->await($store->login('joe', 'pw'));
+        $this->hResolve($store->login('joe', 'pw'));
         self::assertCount(1, $loop->ticks, 'the rotation is pending, not yet written');
 
         $store->logout();
@@ -386,35 +387,6 @@ final class AuthStoreTest extends TestCase
 
         self::assertFalse(file_exists($this->tokenPath), 'the discarded rotation never reaches the disk');
         self::assertFalse($tokens->exists());
-    }
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($v) use (&$state): void {
-                $state['value'] = $v;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($e) use (&$state): void {
-                $state['error'] = $e;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
     }
 }
 

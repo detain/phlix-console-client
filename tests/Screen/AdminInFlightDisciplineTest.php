@@ -47,11 +47,11 @@ use SugarCraft\Core\BatchMsg;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 final class AdminInFlightDisciplineTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     // ---- helpers ---------------------------------------------------------
 
@@ -72,7 +72,7 @@ final class AdminInFlightDisciplineTest extends TestCase
             return null;
         }
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }

@@ -11,6 +11,7 @@ use Phlix\Console\Api\NetworkError;
 use Phlix\Console\Api\Transport;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Tests\Api\FakeTransport;
+use Phlix\Console\Tests\Support\PromiseHarness;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
 use React\EventLoop\Loop;
@@ -34,6 +35,8 @@ use function React\Promise\resolve;
  */
 final class AdminDeadlineTest extends TestCase
 {
+    use PromiseHarness;
+
     private const BASE = 'https://srv.example';
 
     protected function tearDown(): void
@@ -52,7 +55,7 @@ final class AdminDeadlineTest extends TestCase
         $api = new ApiClient(self::BASE, $transport, 0.05);
         $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
 
-        $error = $this->awaitError(AdminClientFactory::client($api)->restartServer());
+        $error = $this->hReject(AdminClientFactory::client($api)->restartServer());
 
         self::assertInstanceOf(NetworkError::class, $error, 'a stalled rail must reject with the typed timeout error');
         self::assertSame(0, $error->statusCode);
@@ -88,7 +91,7 @@ final class AdminDeadlineTest extends TestCase
         $api = new ApiClient(self::BASE, $transport, 0.05);
         $api->setToken(new TokenBundle('access-1', 'refresh-1', 'Bearer', time() + 3600));
 
-        $error = $this->awaitError(AdminClientFactory::client($api)->restartServer());
+        $error = $this->hReject(AdminClientFactory::client($api)->restartServer());
 
         self::assertInstanceOf(NetworkError::class, $error);
         self::assertInstanceOf(TimeoutException::class, $error->getPrevious());
@@ -129,7 +132,7 @@ final class AdminDeadlineTest extends TestCase
 
         self::assertSame(
             'Restart signal sent',
-            $this->await(AdminClientFactory::client($api)->restartServer()),
+            $this->hResolve(AdminClientFactory::client($api)->restartServer()),
         );
         self::assertSame(1, $transport->requestCount());
     }
@@ -142,7 +145,7 @@ final class AdminDeadlineTest extends TestCase
         $api = new ApiClient(self::BASE, $transport, 5.0);
         $api->setToken(new TokenBundle('access-1', '', 'Bearer', time() + 3600));
 
-        $error = $this->awaitError(AdminClientFactory::client($api)->restartServer());
+        $error = $this->hReject(AdminClientFactory::client($api)->restartServer());
 
         self::assertInstanceOf(AuthError::class, $error);
     }
@@ -193,7 +196,7 @@ final class AdminDeadlineTest extends TestCase
         // The bearer the session carries still rides the request — the one
         // live client is configured, never replaced (a copy would fork the
         // token slot and strand the [S-api-17] refresh coalescing).
-        $this->await($api->send('GET', '/api/v1/admin/anything'));
+        $this->hResolve($api->send('GET', '/api/v1/admin/anything'));
         $last = $transport->lastRequest();
         self::assertNotNull($last);
         self::assertSame('Bearer access-1', $last['headers']['Authorization']);
@@ -226,49 +229,10 @@ final class AdminDeadlineTest extends TestCase
 
     // ---- harness -------------------------------------------------------------
 
-    /** Drive the shared loop until $promise settles (or the guard trips). */
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            static function ($value) use (&$state): void {
-                $state['value'] = $value;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            static function ($error) use (&$state): void {
-                $state['error'] = $error;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-
-        if (!$state['done']) {
-            $this->runLoop($timeout);
-        }
-
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
-    }
-
     private function runLoop(float $seconds): void
     {
         $timer = Loop::addTimer($seconds, static fn () => Loop::stop());
         Loop::run();
         Loop::cancelTimer($timer);
-    }
-
-    private function awaitError(PromiseInterface $promise): \Throwable
-    {
-        try {
-            $this->await($promise);
-        } catch (\Throwable $e) {
-            return $e;
-        }
-
-        self::fail('expected the promise to reject');
     }
 }

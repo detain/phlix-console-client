@@ -8,11 +8,12 @@ use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Store\LibrariesStore;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 final class LibrariesStoreTest extends TestCase
 {
+    use PromiseHarness;
+
     public function testFetchesThenServesFromCacheWithinTtl(): void
     {
         $now = 1000.0;
@@ -27,17 +28,17 @@ final class LibrariesStoreTest extends TestCase
             ]]);
         $store = new LibrariesStore(new ApiClient('https://srv', $transport), 60.0, $clock);
 
-        self::assertCount(1, $this->await($store->all()));
+        self::assertCount(1, $this->hResolve($store->all()));
         self::assertSame(1, $transport->requestCount());
 
         // Within TTL → cache, no new request.
         $now = 1030.0;
-        self::assertCount(1, $this->await($store->all()));
+        self::assertCount(1, $this->hResolve($store->all()));
         self::assertSame(1, $transport->requestCount(), 'served from cache');
 
         // Past TTL → refetch.
         $now = 1070.0;
-        self::assertCount(2, $this->await($store->all()));
+        self::assertCount(2, $this->hResolve($store->all()));
         self::assertSame(2, $transport->requestCount());
     }
 
@@ -48,10 +49,10 @@ final class LibrariesStoreTest extends TestCase
             ->json(200, ['libraries' => [['id' => 'l1', 'name' => 'A', 'type' => 'movie']]]);
         $store = new LibrariesStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
 
-        $this->await($store->all());
+        $this->hResolve($store->all());
         self::assertNotNull($store->cached());
 
-        $this->await($store->all(force: true));
+        $this->hResolve($store->all(force: true));
         self::assertSame(2, $transport->requestCount(), 'force bypasses cache');
 
         $store->invalidate();
@@ -86,41 +87,14 @@ final class LibrariesStoreTest extends TestCase
 
         $error = null;
         try {
-            $this->await($store->all());
+            $this->hResolve($store->all());
         } catch (\Throwable $e) {
             $error = $e;
         }
         self::assertNotNull($error, 'first fetch rejects');
 
-        $libraries = $this->await($store->all());
+        $libraries = $this->hResolve($store->all());
         self::assertNotNull($libraries, 'retry succeeds because in-flight was cleared');
         self::assertSame(2, $transport->requestCount());
-    }
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($v) use (&$state): void {
-                $state['value'] = $v;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($e) use (&$state): void {
-                $state['error'] = $e;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
     }
 }

@@ -13,11 +13,12 @@ use Phlix\Console\Api\Dto\Admin\Plugin;
 use Phlix\Console\Api\Dto\Admin\PluginCatalogResult;
 use Phlix\Console\Api\Dto\Admin\PluginDetail;
 use Phlix\Console\Tests\Api\FakeTransport;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 final class AdminPluginsClientTest extends TestCase
 {
+    use PromiseHarness;
+
     private const BASE = 'https://srv.example';
 
     /** Wrap a `data` payload in the server's `{success, data, count}` envelope. */
@@ -47,7 +48,7 @@ final class AdminPluginsClientTest extends TestCase
             ],
         ]);
 
-        $plugins = $this->await($this->clientWith($transport)->plugins());
+        $plugins = $this->hResolve($this->clientWith($transport)->plugins());
 
         self::assertContainsOnlyInstancesOf(Plugin::class, $plugins);
         self::assertCount(2, $plugins);
@@ -61,7 +62,7 @@ final class AdminPluginsClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, []);
 
-        $plugins = $this->await($this->clientWith($transport)->plugins());
+        $plugins = $this->hResolve($this->clientWith($transport)->plugins());
 
         self::assertSame([], $plugins);
     }
@@ -75,7 +76,7 @@ final class AdminPluginsClientTest extends TestCase
             'data' => ['plugins' => [['name' => 'ghost']]],
         ]);
 
-        $plugins = $this->await($this->clientWith($transport)->plugins());
+        $plugins = $this->hResolve($this->clientWith($transport)->plugins());
 
         self::assertSame([], $plugins, 'plugins are read top-level, not from data');
     }
@@ -86,7 +87,7 @@ final class AdminPluginsClientTest extends TestCase
             'plugins' => [['name' => 'trakt'], 'nope', 7],
         ]);
 
-        $plugins = $this->await($this->clientWith($transport)->plugins());
+        $plugins = $this->hResolve($this->clientWith($transport)->plugins());
 
         self::assertCount(1, $plugins);
         self::assertSame('trakt', $plugins[0]->name);
@@ -96,7 +97,7 @@ final class AdminPluginsClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['plugins' => []]);
 
-        $this->await($this->clientWith($transport)->plugins());
+        $this->hResolve($this->clientWith($transport)->plugins());
 
         self::assertSame('Bearer access-1', $transport->requestAt(0)['headers']['Authorization'] ?? null);
     }
@@ -105,7 +106,7 @@ final class AdminPluginsClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['plugin' => ['name' => 'trakt', 'enabled' => true]]);
 
-        $plugin = $this->await($this->clientWith($transport)->enablePlugin('trakt'));
+        $plugin = $this->hResolve($this->clientWith($transport)->enablePlugin('trakt'));
 
         self::assertInstanceOf(Plugin::class, $plugin);
         self::assertSame('trakt', $plugin->name);
@@ -118,7 +119,7 @@ final class AdminPluginsClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['plugin' => ['name' => 'trakt', 'enabled' => false]]);
 
-        $plugin = $this->await($this->clientWith($transport)->disablePlugin('trakt'));
+        $plugin = $this->hResolve($this->clientWith($transport)->disablePlugin('trakt'));
 
         self::assertFalse($plugin->enabled);
         self::assertStringContainsString('/api/v1/admin/plugins/trakt/disable', $transport->requestAt(0)['url']);
@@ -128,7 +129,7 @@ final class AdminPluginsClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, []);
 
-        $plugin = $this->await($this->clientWith($transport)->disablePlugin('trakt'));
+        $plugin = $this->hResolve($this->clientWith($transport)->disablePlugin('trakt'));
 
         self::assertInstanceOf(Plugin::class, $plugin);
         self::assertSame('', $plugin->name);
@@ -140,7 +141,7 @@ final class AdminPluginsClientTest extends TestCase
             'plugin' => ['name' => 'trakt', 'version' => '1.0', 'type' => 'scrobbler', 'signed' => true],
         ]);
 
-        $plugin = $this->await($this->clientWith($transport)->installPlugin('https://github.com/owner/repo'));
+        $plugin = $this->hResolve($this->clientWith($transport)->installPlugin('https://github.com/owner/repo'));
 
         self::assertSame('trakt', $plugin->name);
         self::assertSame('1.0', $plugin->version);
@@ -155,7 +156,7 @@ final class AdminPluginsClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(400, ['error' => 'Plugin archive could not be fetched']);
 
-        $error = $this->awaitError($this->clientWith($transport)->installPlugin('https://github.com/owner/not-an-archive'));
+        $error = $this->hReject($this->clientWith($transport)->installPlugin('https://github.com/owner/not-an-archive'));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame(400, $error->statusCode);
@@ -167,7 +168,7 @@ final class AdminPluginsClientTest extends TestCase
     {
         $transport = new FakeTransport();
 
-        $error = $this->awaitError($this->clientWith($transport)->installPlugin('http://insecure.example/plugin.zip'));
+        $error = $this->hReject($this->clientWith($transport)->installPlugin('http://insecure.example/plugin.zip'));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame(AdminPluginsClient::INSECURE_URL_WARNING, $error->getMessage());
@@ -178,7 +179,7 @@ final class AdminPluginsClientTest extends TestCase
     {
         $transport = new FakeTransport();
 
-        $error = $this->awaitError($this->clientWith($transport)->installPlugin('github.com/owner/repo'));
+        $error = $this->hReject($this->clientWith($transport)->installPlugin('github.com/owner/repo'));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame(AdminPluginsClient::INSECURE_URL_WARNING, $error->getMessage());
@@ -189,7 +190,7 @@ final class AdminPluginsClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(422, ['error' => 'Plugin signature invalid']);
 
-        $error = $this->awaitError($this->clientWith($transport)->installPlugin('https://bad'));
+        $error = $this->hReject($this->clientWith($transport)->installPlugin('https://bad'));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame('Plugin signature invalid', $error->getMessage());
@@ -200,7 +201,7 @@ final class AdminPluginsClientTest extends TestCase
         // The server returns 204 No Content (an empty body decodes to []).
         $transport = (new FakeTransport())->json(204, []);
 
-        $result = $this->await($this->clientWith($transport)->uninstallPlugin('trakt'));
+        $result = $this->hResolve($this->clientWith($transport)->uninstallPlugin('trakt'));
 
         self::assertNull($result);
         self::assertSame('DELETE', $transport->requestAt(0)['method']);
@@ -211,7 +212,7 @@ final class AdminPluginsClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(404, ['error' => 'Plugin not found']);
 
-        $error = $this->awaitError($this->clientWith($transport)->uninstallPlugin('missing'));
+        $error = $this->hReject($this->clientWith($transport)->uninstallPlugin('missing'));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame('Plugin not found', $error->getMessage());
@@ -240,7 +241,7 @@ final class AdminPluginsClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, $this->pluginDetailBody());
 
-        $detail = $this->await($this->clientWith($transport)->pluginDetail('trakt'));
+        $detail = $this->hResolve($this->clientWith($transport)->pluginDetail('trakt'));
 
         self::assertInstanceOf(PluginDetail::class, $detail);
         self::assertSame('trakt', $detail->name);
@@ -253,7 +254,7 @@ final class AdminPluginsClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, $this->pluginDetailBody());
 
-        $this->await($this->clientWith($transport)->pluginDetail('a b/c'));
+        $this->hResolve($this->clientWith($transport)->pluginDetail('a b/c'));
 
         self::assertStringContainsString('/api/v1/admin/plugins/a%20b%2Fc', $transport->requestAt(0)['url']);
     }
@@ -264,7 +265,7 @@ final class AdminPluginsClientTest extends TestCase
         // top-level, so a data wrapper must yield the tolerant empty default.
         $transport = (new FakeTransport())->json(200, ['data' => ['plugin' => ['name' => 'ghost']]]);
 
-        $detail = $this->await($this->clientWith($transport)->pluginDetail('trakt'));
+        $detail = $this->hResolve($this->clientWith($transport)->pluginDetail('trakt'));
 
         self::assertInstanceOf(PluginDetail::class, $detail);
         self::assertSame('', $detail->name, 'the plugin is read top-level, not from data');
@@ -275,7 +276,7 @@ final class AdminPluginsClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, []);
 
-        $detail = $this->await($this->clientWith($transport)->pluginDetail('trakt'));
+        $detail = $this->hResolve($this->clientWith($transport)->pluginDetail('trakt'));
 
         self::assertInstanceOf(PluginDetail::class, $detail);
         self::assertSame('', $detail->name);
@@ -285,7 +286,7 @@ final class AdminPluginsClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(404, ['error' => 'Plugin not found']);
 
-        $error = $this->awaitError($this->clientWith($transport)->pluginDetail('missing'));
+        $error = $this->hReject($this->clientWith($transport)->pluginDetail('missing'));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame('Plugin not found', $error->getMessage());
@@ -295,7 +296,7 @@ final class AdminPluginsClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, $this->pluginDetailBody());
 
-        $detail = $this->await($this->clientWith($transport)->updatePluginSetting('trakt', 'api_key', 'newkey'));
+        $detail = $this->hResolve($this->clientWith($transport)->updatePluginSetting('trakt', 'api_key', 'newkey'));
 
         self::assertInstanceOf(PluginDetail::class, $detail);
         self::assertSame('trakt', $detail->name);
@@ -310,7 +311,7 @@ final class AdminPluginsClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, $this->pluginDetailBody());
 
-        $this->await($this->clientWith($transport)->updatePluginSetting('trakt', 'on', true));
+        $this->hResolve($this->clientWith($transport)->updatePluginSetting('trakt', 'on', true));
 
         /** @var array<string,mixed> $body */
         $body = json_decode($transport->requestAt(0)['body'], true);
@@ -322,7 +323,7 @@ final class AdminPluginsClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, $this->pluginDetailBody());
 
-        $this->await($this->clientWith($transport)->updatePluginSetting('trakt', 'limit', 9000));
+        $this->hResolve($this->clientWith($transport)->updatePluginSetting('trakt', 'limit', 9000));
 
         /** @var array<string,mixed> $body */
         $body = json_decode($transport->requestAt(0)['body'], true);
@@ -334,7 +335,7 @@ final class AdminPluginsClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, $this->pluginDetailBody());
 
-        $this->await($this->clientWith($transport)->updatePluginSetting('trakt', 'hosts', ['a', 'b']));
+        $this->hResolve($this->clientWith($transport)->updatePluginSetting('trakt', 'hosts', ['a', 'b']));
 
         /** @var array<string,mixed> $body */
         $body = json_decode($transport->requestAt(0)['body'], true);
@@ -345,7 +346,7 @@ final class AdminPluginsClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(400, ['error' => 'Invalid setting', 'code' => 'plugin.settings.invalid']);
 
-        $error = $this->awaitError($this->clientWith($transport)->updatePluginSetting('trakt', 'limit', 'nope'));
+        $error = $this->hReject($this->clientWith($transport)->updatePluginSetting('trakt', 'limit', 'nope'));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame('Invalid setting', $error->getMessage());
@@ -355,7 +356,7 @@ final class AdminPluginsClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, $this->pluginDetailBody());
 
-        $this->await($this->clientWith($transport)->updatePluginSetting('a/b', 'k', 'v'));
+        $this->hResolve($this->clientWith($transport)->updatePluginSetting('a/b', 'k', 'v'));
 
         self::assertStringContainsString('/api/v1/admin/plugins/a%2Fb/settings', $transport->requestAt(0)['url']);
     }
@@ -384,7 +385,7 @@ final class AdminPluginsClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, $this->catalogBody());
 
-        $result = $this->await($this->clientWith($transport)->pluginCatalog());
+        $result = $this->hResolve($this->clientWith($transport)->pluginCatalog());
 
         self::assertInstanceOf(PluginCatalogResult::class, $result);
         self::assertSame('https://a.com/catalog.json', $result->defaultSource);
@@ -402,7 +403,7 @@ final class AdminPluginsClientTest extends TestCase
         // top-level, so a data wrapper must yield the tolerant empty default.
         $transport = (new FakeTransport())->json(200, ['data' => $this->catalogBody()]);
 
-        $result = $this->await($this->clientWith($transport)->pluginCatalog());
+        $result = $this->hResolve($this->clientWith($transport)->pluginCatalog());
 
         self::assertInstanceOf(PluginCatalogResult::class, $result);
         self::assertSame('', $result->defaultSource, 'the body is read top-level, not from data');
@@ -414,7 +415,7 @@ final class AdminPluginsClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, []);
 
-        $result = $this->await($this->clientWith($transport)->pluginCatalog());
+        $result = $this->hResolve($this->clientWith($transport)->pluginCatalog());
 
         self::assertSame([], $result->catalogs);
         self::assertSame([], $result->sources);
@@ -424,7 +425,7 @@ final class AdminPluginsClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, []);
 
-        $this->await($this->clientWith($transport)->pluginCatalog());
+        $this->hResolve($this->clientWith($transport)->pluginCatalog());
 
         self::assertSame('Bearer access-1', $transport->requestAt(0)['headers']['Authorization'] ?? null);
     }
@@ -433,7 +434,7 @@ final class AdminPluginsClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['sources' => ['https://a.com/catalog.json', 'https://new.com/catalog.json']]);
 
-        $sources = $this->await($this->clientWith($transport)->addCatalogSource('https://new.com/catalog.json'));
+        $sources = $this->hResolve($this->clientWith($transport)->addCatalogSource('https://new.com/catalog.json'));
 
         self::assertSame(['https://a.com/catalog.json', 'https://new.com/catalog.json'], $sources);
         self::assertSame('POST', $transport->requestAt(0)['method']);
@@ -447,7 +448,7 @@ final class AdminPluginsClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, []);
 
-        $sources = $this->await($this->clientWith($transport)->addCatalogSource('https://new.com'));
+        $sources = $this->hResolve($this->clientWith($transport)->addCatalogSource('https://new.com'));
 
         self::assertSame([], $sources);
     }
@@ -456,7 +457,7 @@ final class AdminPluginsClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(400, ['error' => 'Source URL is unreachable', 'code' => 'catalog.source.invalid']);
 
-        $error = $this->awaitError($this->clientWith($transport)->addCatalogSource('https://unreachable.example/catalog.json'));
+        $error = $this->hReject($this->clientWith($transport)->addCatalogSource('https://unreachable.example/catalog.json'));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame(400, $error->statusCode);
@@ -468,7 +469,7 @@ final class AdminPluginsClientTest extends TestCase
     {
         $transport = new FakeTransport();
 
-        $error = $this->awaitError($this->clientWith($transport)->addCatalogSource('http://nope.example/catalog.json'));
+        $error = $this->hReject($this->clientWith($transport)->addCatalogSource('http://nope.example/catalog.json'));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame(AdminPluginsClient::INSECURE_URL_WARNING, $error->getMessage());
@@ -479,7 +480,7 @@ final class AdminPluginsClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['sources' => ['https://a.com/catalog.json']]);
 
-        $sources = $this->await($this->clientWith($transport)->removeCatalogSource('https://b.com/catalog.json'));
+        $sources = $this->hResolve($this->clientWith($transport)->removeCatalogSource('https://b.com/catalog.json'));
 
         self::assertSame(['https://a.com/catalog.json'], $sources);
         self::assertSame('DELETE', $transport->requestAt(0)['method']);
@@ -493,7 +494,7 @@ final class AdminPluginsClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(400, ['error' => 'Unknown source']);
 
-        $error = $this->awaitError($this->clientWith($transport)->removeCatalogSource('https://gone'));
+        $error = $this->hReject($this->clientWith($transport)->removeCatalogSource('https://gone'));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame('Unknown source', $error->getMessage());
@@ -508,7 +509,7 @@ final class AdminPluginsClientTest extends TestCase
         // unremovable from the console. The belt is transport-only here.
         $transport = (new FakeTransport())->json(200, ['sources' => []]);
 
-        $sources = $this->await($this->clientWith($transport)->removeCatalogSource('http://nope.example/catalog.json'));
+        $sources = $this->hResolve($this->clientWith($transport)->removeCatalogSource('http://nope.example/catalog.json'));
 
         self::assertSame([], $sources);
         self::assertSame('DELETE', $transport->requestAt(0)['method']);
@@ -523,7 +524,7 @@ final class AdminPluginsClientTest extends TestCase
         // never leaves the client (S-cadmin-011 fix round).
         $transport = new FakeTransport();
 
-        $error = $this->awaitError($this->clientWith($transport)->removeCatalogSource('nope.example/catalog.json'));
+        $error = $this->hReject($this->clientWith($transport)->removeCatalogSource('nope.example/catalog.json'));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame(AdminPluginsClient::INVALID_URL_WARNING, $error->getMessage());
@@ -534,7 +535,7 @@ final class AdminPluginsClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['sources' => []]);
 
-        $this->await($this->clientWith($transport)->removeCatalogSource('  https://b.com/catalog.json '));
+        $this->hResolve($this->clientWith($transport)->removeCatalogSource('  https://b.com/catalog.json '));
 
         /** @var array<string,mixed> $body */
         $body = json_decode($transport->requestAt(0)['body'], true);
@@ -545,7 +546,7 @@ final class AdminPluginsClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['sources' => []]);
 
-        $this->await($this->clientWith($transport)->addCatalogSource('  https://new.example/catalog.json '));
+        $this->hResolve($this->clientWith($transport)->addCatalogSource('  https://new.example/catalog.json '));
 
         /** @var array<string,mixed> $body */
         $body = json_decode($transport->requestAt(0)['body'], true);
@@ -556,52 +557,10 @@ final class AdminPluginsClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(201, ['plugin' => ['name' => 'trakt', 'version' => '1.0', 'type' => 'scrobbler', 'enabled' => true]]);
 
-        $this->await($this->clientWith($transport)->installPlugin('  https://github.com/owner/repo  '));
+        $this->hResolve($this->clientWith($transport)->installPlugin('  https://github.com/owner/repo  '));
 
         /** @var array<string,mixed> $body */
         $body = json_decode($transport->requestAt(0)['body'], true);
         self::assertSame('https://github.com/owner/repo', $body['url']);
-    }
-
-    // ---- helpers -------------------------------------------------------
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($value) use (&$state): void {
-                $state['value'] = $value;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($error) use (&$state): void {
-                $state['error'] = $error;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
-    }
-
-    private function awaitError(PromiseInterface $promise): \Throwable
-    {
-        try {
-            $this->await($promise);
-        } catch (\Throwable $e) {
-            return $e;
-        }
-
-        self::fail('expected the promise to reject');
     }
 }

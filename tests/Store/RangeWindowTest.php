@@ -28,8 +28,8 @@ use Phlix\Console\Store\RangeWindow;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
 use React\Promise\PromiseInterface;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * The shared page-window law [S-api-006]: every paged store routes its limit
@@ -54,6 +54,8 @@ use React\Promise\PromiseInterface;
  */
 final class RangeWindowTest extends TestCase
 {
+    use PromiseHarness;
+
     private const LIMIT = 10;
 
     /** A window so wide that the covering-page count dwarfs the cap. */
@@ -131,7 +133,7 @@ final class RangeWindowTest extends TestCase
         }
         $fetch = $this->fetcher($kind, $transport);
 
-        $items = $this->await($fetch(0, self::HUGE_END));
+        $items = $this->hResolve($fetch(0, self::HUGE_END));
 
         self::assertSame(
             RangeWindow::MAX_RANGE_PAGES,
@@ -162,7 +164,7 @@ final class RangeWindowTest extends TestCase
             ->json(200, $this->pageEnvelope($kind, 0, 1));
         $fetch = $this->fetcher($kind, $transport, $limit);
 
-        $items = $this->await($fetch(0, 0));
+        $items = $this->hResolve($fetch(0, 0));
 
         self::assertSame([0], array_keys($items), "{$kind}: limit {$limit} clamps to 1 and resolves");
         self::assertSame(1, $transport->requestCount(), "{$kind}: the clamped window fetches exactly one page");
@@ -336,32 +338,5 @@ final class RangeWindowTest extends TestCase
             })(),
             default => self::fail("unknown store kind {$kind}"),
         };
-    }
-
-    private function await(PromiseInterface $promise, float $timeout = 5.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($v) use (&$state): void {
-                $state['value'] = $v;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($e) use (&$state): void {
-                $state['error'] = $e;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
     }
 }

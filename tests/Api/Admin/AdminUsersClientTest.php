@@ -11,11 +11,12 @@ use Phlix\Console\Api\Dto\Admin\AdminUser;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 final class AdminUsersClientTest extends TestCase
 {
+    use PromiseHarness;
+
     private const BASE = 'https://srv.example';
 
     /** Wrap a `data` payload in the server's `{success, data, count}` envelope. */
@@ -45,7 +46,7 @@ final class AdminUsersClientTest extends TestCase
             ],
         ]);
 
-        $users = $this->await($this->clientWith($transport)->users());
+        $users = $this->hResolve($this->clientWith($transport)->users());
 
         self::assertContainsOnlyInstancesOf(AdminUser::class, $users);
         self::assertCount(2, $users);
@@ -61,7 +62,7 @@ final class AdminUsersClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['users' => []]);
 
-        $this->await($this->clientWith($transport)->users('pending'));
+        $this->hResolve($this->clientWith($transport)->users('pending'));
 
         self::assertStringContainsString('status=pending', $transport->requestAt(0)['url']);
     }
@@ -70,7 +71,7 @@ final class AdminUsersClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, []);
 
-        $users = $this->await($this->clientWith($transport)->users());
+        $users = $this->hResolve($this->clientWith($transport)->users());
 
         self::assertSame([], $users);
     }
@@ -84,7 +85,7 @@ final class AdminUsersClientTest extends TestCase
             'data' => ['users' => [['id' => 'u-9', 'username' => 'ghost']]],
         ]);
 
-        $users = $this->await($this->clientWith($transport)->users());
+        $users = $this->hResolve($this->clientWith($transport)->users());
 
         self::assertSame([], $users, 'the list is read top-level, not from data');
     }
@@ -95,7 +96,7 @@ final class AdminUsersClientTest extends TestCase
             'users' => [['id' => 'u-1', 'username' => 'bob'], 'nope', 7],
         ]);
 
-        $users = $this->await($this->clientWith($transport)->users());
+        $users = $this->hResolve($this->clientWith($transport)->users());
 
         self::assertCount(1, $users);
         self::assertSame('bob', $users[0]->username);
@@ -105,7 +106,7 @@ final class AdminUsersClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['message' => 'User approved successfully']);
 
-        $message = $this->await($this->clientWith($transport)->approveUser('u-1'));
+        $message = $this->hResolve($this->clientWith($transport)->approveUser('u-1'));
 
         self::assertSame('User approved successfully', $message);
         self::assertSame('POST', $transport->requestAt(0)['method']);
@@ -116,7 +117,7 @@ final class AdminUsersClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['message' => 'User disabled successfully']);
 
-        $message = $this->await($this->clientWith($transport)->disableUser('u-1'));
+        $message = $this->hResolve($this->clientWith($transport)->disableUser('u-1'));
 
         self::assertSame('User disabled successfully', $message);
         self::assertStringContainsString('/api/v1/admin/users/u-1/disable', $transport->requestAt(0)['url']);
@@ -126,7 +127,7 @@ final class AdminUsersClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['message' => 'User rejected successfully']);
 
-        $message = $this->await($this->clientWith($transport)->rejectUser('u-1'));
+        $message = $this->hResolve($this->clientWith($transport)->rejectUser('u-1'));
 
         self::assertSame('User rejected successfully', $message);
         self::assertStringContainsString('/api/v1/admin/users/u-1/reject', $transport->requestAt(0)['url']);
@@ -136,7 +137,7 @@ final class AdminUsersClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['message' => 'User deleted successfully']);
 
-        $message = $this->await($this->clientWith($transport)->deleteUser('u-1'));
+        $message = $this->hResolve($this->clientWith($transport)->deleteUser('u-1'));
 
         self::assertSame('User deleted successfully', $message);
         self::assertSame('DELETE', $transport->requestAt(0)['method']);
@@ -147,7 +148,7 @@ final class AdminUsersClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['message' => 'User admin status updated successfully']);
 
-        $message = $this->await($this->clientWith($transport)->setUserAdmin('u-1', true));
+        $message = $this->hResolve($this->clientWith($transport)->setUserAdmin('u-1', true));
 
         self::assertSame('User admin status updated successfully', $message);
         self::assertStringContainsString('/api/v1/admin/users/u-1/set-admin', $transport->requestAt(0)['url']);
@@ -163,7 +164,7 @@ final class AdminUsersClientTest extends TestCase
             'new_password' => 'Hunter2!xyz',
         ]);
 
-        $password = $this->await($this->clientWith($transport)->resetUserPassword('u-1'));
+        $password = $this->hResolve($this->clientWith($transport)->resetUserPassword('u-1'));
 
         self::assertSame('Hunter2!xyz', $password);
         self::assertStringContainsString('/api/v1/admin/users/u-1/reset-password', $transport->requestAt(0)['url']);
@@ -173,7 +174,7 @@ final class AdminUsersClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(400, ['error' => 'Cannot disable the last admin']);
 
-        $error = $this->awaitError($this->clientWith($transport)->disableUser('u-1'));
+        $error = $this->hReject($this->clientWith($transport)->disableUser('u-1'));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame('Cannot disable the last admin', $error->getMessage());
@@ -183,7 +184,7 @@ final class AdminUsersClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(404, ['error' => 'User not found']);
 
-        $error = $this->awaitError($this->clientWith($transport)->approveUser('missing'));
+        $error = $this->hReject($this->clientWith($transport)->approveUser('missing'));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame('User not found', $error->getMessage());
@@ -193,7 +194,7 @@ final class AdminUsersClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(201, ['user_id' => 'u-9', 'message' => 'User created successfully']);
 
-        $message = $this->await($this->clientWith($transport)->createUser('alice_99', 'alice@x.com', 'sup3rsecret', true));
+        $message = $this->hResolve($this->clientWith($transport)->createUser('alice_99', 'alice@x.com', 'sup3rsecret', true));
 
         self::assertSame('User created successfully', $message);
         self::assertSame('POST', $transport->requestAt(0)['method']);
@@ -213,7 +214,7 @@ final class AdminUsersClientTest extends TestCase
             'field_errors' => ['email' => 'Email already in use'],
         ]);
 
-        $error = $this->awaitError($this->clientWith($transport)->createUser('alice_99', 'taken@x.com', 'sup3rsecret', false));
+        $error = $this->hReject($this->clientWith($transport)->createUser('alice_99', 'taken@x.com', 'sup3rsecret', false));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame('Email already in use', $error->getMessage());
@@ -224,7 +225,7 @@ final class AdminUsersClientTest extends TestCase
         $transport = (new FakeTransport())->json(200, ['message' => 'User updated successfully']);
 
         // Only the email changes; username/password are null and omitted.
-        $message = $this->await($this->clientWith($transport)->updateUser('u-1', null, 'new@x.com', null));
+        $message = $this->hResolve($this->clientWith($transport)->updateUser('u-1', null, 'new@x.com', null));
 
         self::assertSame('User updated successfully', $message);
         self::assertSame('PUT', $transport->requestAt(0)['method']);
@@ -240,7 +241,7 @@ final class AdminUsersClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['message' => 'User updated successfully']);
 
-        $this->await($this->clientWith($transport)->updateUser('u-1', 'renamed', 'r@x.com', 'newpassword1'));
+        $this->hResolve($this->clientWith($transport)->updateUser('u-1', 'renamed', 'r@x.com', 'newpassword1'));
 
         /** @var array<string,mixed> $body */
         $body = json_decode($transport->requestAt(0)['body'], true);
@@ -253,7 +254,7 @@ final class AdminUsersClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['message' => 'User updated successfully']);
 
-        $this->await($this->clientWith($transport)->updateUser('u-1', null, null, null));
+        $this->hResolve($this->clientWith($transport)->updateUser('u-1', null, null, null));
 
         self::assertSame('', $transport->requestAt(0)['body'], 'no provided fields sends no JSON body');
     }
@@ -262,51 +263,9 @@ final class AdminUsersClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(404, ['error' => 'User not found']);
 
-        $error = $this->awaitError($this->clientWith($transport)->updateUser('missing', null, 'x@y.com', null));
+        $error = $this->hReject($this->clientWith($transport)->updateUser('missing', null, 'x@y.com', null));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame('User not found', $error->getMessage());
-    }
-
-    // ---- helpers -------------------------------------------------------
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($value) use (&$state): void {
-                $state['value'] = $value;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($error) use (&$state): void {
-                $state['error'] = $error;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
-    }
-
-    private function awaitError(PromiseInterface $promise): \Throwable
-    {
-        try {
-            $this->await($promise);
-        } catch (\Throwable $e) {
-            return $e;
-        }
-
-        self::fail('expected the promise to reject');
     }
 }

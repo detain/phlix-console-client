@@ -13,8 +13,7 @@ use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * Wire contract for {@see ApiClient::downloadSubtitle()} — the download leg of
@@ -47,6 +46,8 @@ use React\Promise\PromiseInterface;
  */
 final class SubtitleDownloadWireTest extends TestCase
 {
+    use PromiseHarness;
+
     private const BASE = 'https://srv.example';
 
     public function testPostsDownloadRouteWithRequiredProviderVocabulary(): void
@@ -55,7 +56,7 @@ final class SubtitleDownloadWireTest extends TestCase
         $client = new ApiClient(self::BASE, $transport);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $this->await($client->downloadSubtitle('m1', 'opensubtitles', 'abc123', 'eng'));
+        $this->hResolve($client->downloadSubtitle('m1', 'opensubtitles', 'abc123', 'eng'));
 
         $request = $transport->requestAt(0);
         $this->assertSame('POST', $request['method']);
@@ -72,7 +73,7 @@ final class SubtitleDownloadWireTest extends TestCase
         $withFormat = (new FakeTransport())->json(200, ['track' => ['id' => 'ss-ext']]);
         $client = new ApiClient(self::BASE, $withFormat);
         $client->setToken(new TokenBundle('t', 'r'));
-        $this->await($client->downloadSubtitle('m1', 'opensubtitles', 'abc123', 'eng', 'srt'));
+        $this->hResolve($client->downloadSubtitle('m1', 'opensubtitles', 'abc123', 'eng', 'srt'));
 
         $body = json_decode($withFormat->requestAt(0)['body'], true, 512, JSON_THROW_ON_ERROR);
         $this->assertSame('srt', $body['format'] ?? null, 'a non-null format must be sent as format');
@@ -80,7 +81,7 @@ final class SubtitleDownloadWireTest extends TestCase
         $withoutFormat = (new FakeTransport())->json(200, ['track' => ['id' => 'ss-ext']]);
         $client = new ApiClient(self::BASE, $withoutFormat);
         $client->setToken(new TokenBundle('t', 'r'));
-        $this->await($client->downloadSubtitle('m1', 'opensubtitles', 'abc123', 'eng'));
+        $this->hResolve($client->downloadSubtitle('m1', 'opensubtitles', 'abc123', 'eng'));
 
         $body = json_decode($withoutFormat->requestAt(0)['body'], true, 512, JSON_THROW_ON_ERROR);
         $this->assertArrayNotHasKey('format', $body, 'a null format must be omitted, never sent as null');
@@ -99,7 +100,7 @@ final class SubtitleDownloadWireTest extends TestCase
         $client = new ApiClient(self::BASE, $transport);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $url = $this->await($client->downloadSubtitle('m1', 'opensubtitles', 'abc123', 'eng'));
+        $url = $this->hResolve($client->downloadSubtitle('m1', 'opensubtitles', 'abc123', 'eng'));
 
         $this->assertSame(
             '/api/v1/media/m1/subtitles/external/ss-ext',
@@ -114,7 +115,7 @@ final class SubtitleDownloadWireTest extends TestCase
         $client = new ApiClient(self::BASE, $transport);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $url = $this->await($client->downloadSubtitle('m1', 'opensubtitles', 'abc123', 'eng'));
+        $url = $this->hResolve($client->downloadSubtitle('m1', 'opensubtitles', 'abc123', 'eng'));
 
         $this->assertSame('/api/v1/media/m1/subtitles/external/s9', $url);
     }
@@ -125,7 +126,7 @@ final class SubtitleDownloadWireTest extends TestCase
         $client = new ApiClient(self::BASE, $transport);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $url = $this->await($client->downloadSubtitle('m1', 'opensubtitles', 'abc123', 'eng'));
+        $url = $this->hResolve($client->downloadSubtitle('m1', 'opensubtitles', 'abc123', 'eng'));
 
         $this->assertSame('/api/v1/media/m1/subtitles/external/s8', $url);
     }
@@ -136,7 +137,7 @@ final class SubtitleDownloadWireTest extends TestCase
         $client = new ApiClient(self::BASE, $transport);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $url = $this->await($client->downloadSubtitle('m 1/2', 'opensubtitles', 'abc123', 'eng'));
+        $url = $this->hResolve($client->downloadSubtitle('m 1/2', 'opensubtitles', 'abc123', 'eng'));
 
         $this->assertSame('/api/v1/media/m%201%2F2/subtitles/external/s%203%2F4', $url);
         $this->assertStringStartsWith(self::BASE . '/api/v1/media/m%201%2F2/subtitles/download', $transport->requestAt(0)['url']);
@@ -168,39 +169,10 @@ final class SubtitleDownloadWireTest extends TestCase
         $client = new ApiClient(self::BASE, $transport);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $url = $this->await($client->downloadSubtitle('m1', 'opensubtitles', 'abc123', 'eng'));
+        $url = $this->hResolve($client->downloadSubtitle('m1', 'opensubtitles', 'abc123', 'eng'));
 
         // Degenerate-envelope tolerance: the coercion never throws, it yields the
         // trailing-slash path (a 404 against the server, not a client crash).
         $this->assertSame('/api/v1/media/m1/subtitles/external/', $url);
-    }
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($value) use (&$state): void {
-                $state['value'] = $value;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($error) use (&$state): void {
-                $state['error'] = $error;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
     }
 }

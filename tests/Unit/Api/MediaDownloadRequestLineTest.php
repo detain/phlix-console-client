@@ -15,8 +15,7 @@ use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * Wire contract for {@see ApiClient::downloadMedia()} — the media download
@@ -36,6 +35,8 @@ use React\Promise\PromiseInterface;
  */
 final class MediaDownloadRequestLineTest extends TestCase
 {
+    use PromiseHarness;
+
     private const BASE = 'https://srv.example';
 
     public function testIssuesGetOnTheDownloadRouteWithBearerAuth(): void
@@ -49,7 +50,7 @@ final class MediaDownloadRequestLineTest extends TestCase
         $client = new ApiClient(self::BASE, $transport);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $url = $this->await($client->downloadMedia('m1'));
+        $url = $this->hResolve($client->downloadMedia('m1'));
 
         $this->assertSame(1, $transport->requestCount(), 'downloadMedia() must issue exactly one request');
 
@@ -88,7 +89,7 @@ final class MediaDownloadRequestLineTest extends TestCase
         $client = new ApiClient(self::BASE, $transport);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $this->await($client->downloadMedia('m 1/2'));
+        $this->hResolve($client->downloadMedia('m 1/2'));
 
         $this->assertSame(
             self::BASE . '/api/v1/media/m%201%2F2/download',
@@ -110,7 +111,7 @@ final class MediaDownloadRequestLineTest extends TestCase
         $client = new ApiClient(self::BASE, $transport);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $error = $this->awaitError($client->downloadMedia('m1'));
+        $error = $this->hReject($client->downloadMedia('m1'));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame(500, $error->statusCode, 'the contract break surfaces as the 500-shaped ApiError');
@@ -125,7 +126,7 @@ final class MediaDownloadRequestLineTest extends TestCase
         $client = new ApiClient(self::BASE, $transport);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $error = $this->awaitError($client->downloadMedia('m1'));
+        $error = $this->hReject($client->downloadMedia('m1'));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame(Lang::t('api.download_url_absent'), $error->getMessage());
@@ -142,49 +143,9 @@ final class MediaDownloadRequestLineTest extends TestCase
         $client = new ApiClient(self::BASE, $transport);
         $client->setToken(new TokenBundle('t', 'r'));
 
-        $error = $this->awaitError($client->downloadMedia('m1'));
+        $error = $this->hReject($client->downloadMedia('m1'));
 
         self::assertInstanceOf(ApiError::class, $error);
         self::assertSame(Lang::t('api.download_url_absent'), $error->getMessage());
-    }
-
-    private function awaitError(PromiseInterface $promise): \Throwable
-    {
-        try {
-            $this->await($promise);
-        } catch (\Throwable $e) {
-            return $e;
-        }
-
-        self::fail('Expected the promise to reject, but it resolved.');
-    }
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($value) use (&$state): void {
-                $state['value'] = $value;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($error) use (&$state): void {
-                $state['error'] = $error;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
     }
 }

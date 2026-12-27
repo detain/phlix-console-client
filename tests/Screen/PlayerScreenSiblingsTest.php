@@ -24,7 +24,7 @@ use SugarCraft\Core\Msg;
 use SugarCraft\Toast\ToastType;
 use SugarCraft\Video\Decode\RgbFrame;
 use SugarCraft\Video\Player;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * Handler and emission coverage for SiblingsLoadedMsg [S-msg-17,
@@ -39,7 +39,7 @@ use Phlix\Console\Tests\Support\AwaitPromise;
  */
 final class PlayerScreenSiblingsTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     protected function setUp(): void
     {
@@ -294,7 +294,7 @@ final class PlayerScreenSiblingsTest extends TestCase
     {
         $result = $cmd();
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }

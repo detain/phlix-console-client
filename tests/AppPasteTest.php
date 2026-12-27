@@ -17,8 +17,6 @@ use Phlix\Console\Store\LibrariesStore;
 use Phlix\Console\Store\MediaStore;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
 use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Core\BatchMsg;
 use SugarCraft\Core\KeyType;
@@ -27,6 +25,7 @@ use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\PasteMsg;
 use SugarCraft\Image\Mosaic;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * M-CONSOLE-44 [review console__tuispec]: bracketed paste arrives from
@@ -66,6 +65,8 @@ use SugarCraft\Image\Mosaic;
  */
 final class AppPasteTest extends TestCase
 {
+    use PromiseHarness;
+
     /** Mirrors App::MAX_PASTE_REPLAY_KEYS (private const; pinned by value). */
     private const EXPECTED_PASTE_CAP = 4096;
 
@@ -122,7 +123,7 @@ final class AppPasteTest extends TestCase
             'user' => ['id' => 'u1', 'username' => 'root', 'is_admin' => 0, 'status' => 'active'],
         ]);
         $auth = new AuthStore(new ApiClient('https://srv', $transport), TokenStore::default());
-        $this->await($auth->login('root', 'secret'));
+        $this->hResolve($auth->login('root', 'secret'));
 
         return $auth;
     }
@@ -160,50 +161,12 @@ final class AppPasteTest extends TestCase
             return $msgs;
         }
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hResolve($result->promise);
 
             return $msg instanceof Msg ? [$msg] : [];
         }
 
         return $result instanceof Msg ? [$result] : [];
-    }
-
-    /** Settle a promise on the shared event loop (AppTest::await idiom). */
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($v) use (&$state): void {
-                $state['value'] = $v;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($e) use (&$state): void {
-                $state['error'] = $e;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-
-        if ($state['done']) {
-            // The promise settled synchronously (a store wraps the sync
-            // FakeTransport in a Deferred). React may still have enqueued the
-            // Deferred's handler on the loop's futureTick queue — flush it with a
-            // single immediate tick so no residual work leaks into a later test's
-            // Loop::run(); a futureTick stop returns at once (no blocking wait).
-            Loop::futureTick(static fn () => Loop::stop());
-            Loop::run();
-        } else {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
     }
 
     /** @return list<KeyMsg> every replayed child, typed; fails if a non-KeyMsg leaked in */

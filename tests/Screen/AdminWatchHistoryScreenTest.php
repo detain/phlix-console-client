@@ -18,7 +18,7 @@ use Phlix\Console\Msg\AdminWatchHistoryLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Screen\AdminWatchHistoryScreen;
 use Phlix\Console\Tests\Api\FakeTransport;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 use PHPUnit\Framework\TestCase;
 use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Core\BatchMsg;
@@ -46,7 +46,7 @@ use SugarCraft\Core\Msg\WindowSizeMsg;
  */
 final class AdminWatchHistoryScreenTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     private const LOAD_FAILED = 'Could not load the watch history.';
 
@@ -526,7 +526,7 @@ final class AdminWatchHistoryScreenTest extends TestCase
             return null;
         }
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }

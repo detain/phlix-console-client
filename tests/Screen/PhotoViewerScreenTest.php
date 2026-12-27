@@ -29,11 +29,11 @@ use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Image\Mosaic;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 final class PhotoViewerScreenTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     private ?SocketServer $socket = null;
 
@@ -1008,7 +1008,7 @@ final class PhotoViewerScreenTest extends TestCase
         $screen = $this->screen($this->album(3, "http://127.0.0.1:{$port}/f.png"), posters: $loader);
 
         // Land one image under the current generation, digest from the real load.
-        $loaded = $this->await($loader->load("http://127.0.0.1:{$port}/f.png", 14, 9));
+        $loaded = $this->hAwait($loader->load("http://127.0.0.1:{$port}/f.png", 14, 9));
         self::assertNotNull($loaded->digest);
         [$shown] = $screen->update(
             new PhotoImageLoadedMsg($screen->gen(), $loaded->marker, $loaded->imageId, $loaded->digest),
@@ -1036,7 +1036,7 @@ final class PhotoViewerScreenTest extends TestCase
         );
         $screen = $this->screen($this->album(2, "http://127.0.0.1:{$port}/f.png"), posters: $loader);
 
-        $loaded = $this->await($loader->load("http://127.0.0.1:{$port}/f.png", 14, 9));
+        $loaded = $this->hAwait($loader->load("http://127.0.0.1:{$port}/f.png", 14, 9));
         [$shown] = $screen->update(
             new PhotoImageLoadedMsg($screen->gen(), $loaded->marker, $loaded->imageId, $loaded->digest),
         );
@@ -1092,7 +1092,7 @@ final class PhotoViewerScreenTest extends TestCase
         }
 
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }
@@ -1107,7 +1107,7 @@ final class PhotoViewerScreenTest extends TestCase
     {
         $result = $cmd();
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }

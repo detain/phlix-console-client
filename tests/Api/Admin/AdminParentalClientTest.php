@@ -13,11 +13,12 @@ use Phlix\Console\Api\Dto\Admin\Parental\ProfileTag;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 final class AdminParentalClientTest extends TestCase
 {
+    use PromiseHarness;
+
     private const BASE = 'https://srv.example';
 
     /** Wrap a `data` payload in the server's `{success, data, count}` envelope. */
@@ -46,7 +47,7 @@ final class AdminParentalClientTest extends TestCase
             ],
         ]);
 
-        $schedules = $this->await($this->clientWith($transport)->profileSchedules('p-42'));
+        $schedules = $this->hResolve($this->clientWith($transport)->profileSchedules('p-42'));
 
         self::assertCount(2, $schedules);
         self::assertContainsOnlyInstancesOf(AccessSchedule::class, $schedules);
@@ -62,7 +63,7 @@ final class AdminParentalClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, []);
 
-        $schedules = $this->await($this->clientWith($transport)->profileSchedules('p-42'));
+        $schedules = $this->hResolve($this->clientWith($transport)->profileSchedules('p-42'));
 
         self::assertSame([], $schedules);
     }
@@ -71,7 +72,7 @@ final class AdminParentalClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(201, ['schedule_id' => 5, 'message' => 'Schedule created']);
 
-        $message = $this->await($this->clientWith($transport)->createProfileSchedule('p-42', 'Weekday Evenings', '18:00:00', '22:00:00', ['mon', 'tue', 'wed', 'thu', 'fri'], true));
+        $message = $this->hResolve($this->clientWith($transport)->createProfileSchedule('p-42', 'Weekday Evenings', '18:00:00', '22:00:00', ['mon', 'tue', 'wed', 'thu', 'fri'], true));
 
         self::assertSame('Schedule created', $message);
         self::assertSame('POST', $transport->requestAt(0)['method']);
@@ -89,7 +90,7 @@ final class AdminParentalClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['message' => 'Schedule deleted']);
 
-        $message = $this->await($this->clientWith($transport)->deleteProfileSchedule('p-42', 1));
+        $message = $this->hResolve($this->clientWith($transport)->deleteProfileSchedule('p-42', 1));
 
         self::assertSame('Schedule deleted', $message);
         self::assertSame('DELETE', $transport->requestAt(0)['method']);
@@ -107,7 +108,7 @@ final class AdminParentalClientTest extends TestCase
             ],
         ]);
 
-        $tags = $this->await($this->clientWith($transport)->profileTags('p-42'));
+        $tags = $this->hResolve($this->clientWith($transport)->profileTags('p-42'));
 
         self::assertCount(2, $tags);
         self::assertContainsOnlyInstancesOf(ProfileTag::class, $tags);
@@ -121,7 +122,7 @@ final class AdminParentalClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(201, ['tag_id' => 3, 'message' => 'Tag added']);
 
-        $message = $this->await($this->clientWith($transport)->addProfileTag('p-42', 'restricted', 'blocked'));
+        $message = $this->hResolve($this->clientWith($transport)->addProfileTag('p-42', 'restricted', 'blocked'));
 
         self::assertSame('Tag added', $message);
         self::assertSame('POST', $transport->requestAt(0)['method']);
@@ -136,7 +137,7 @@ final class AdminParentalClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['message' => 'Tag removed']);
 
-        $message = $this->await($this->clientWith($transport)->deleteProfileTag('p-42', 1));
+        $message = $this->hResolve($this->clientWith($transport)->deleteProfileTag('p-42', 1));
 
         self::assertSame('Tag removed', $message);
         self::assertSame('DELETE', $transport->requestAt(0)['method']);
@@ -151,7 +152,7 @@ final class AdminParentalClientTest extends TestCase
             'stream_limits' => ['max_concurrent_streams' => 3, 'max_total_bandwidth_kbps' => 1000],
         ]);
 
-        $limit = $this->await($this->clientWith($transport)->profileStreamLimits('p-42'));
+        $limit = $this->hResolve($this->clientWith($transport)->profileStreamLimits('p-42'));
 
         self::assertInstanceOf(ProfileStreamLimit::class, $limit);
         self::assertSame(3, $limit->maxConcurrentStreams);
@@ -164,7 +165,7 @@ final class AdminParentalClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['message' => 'Stream limits updated', 'stream_limits' => ['max_concurrent_streams' => 5, 'max_total_bandwidth_kbps' => 2000]]);
 
-        $message = $this->await($this->clientWith($transport)->updateProfileStreamLimits('p-42', 5, 2000));
+        $message = $this->hResolve($this->clientWith($transport)->updateProfileStreamLimits('p-42', 5, 2000));
 
         self::assertSame('Stream limits updated', $message);
         self::assertSame('PUT', $transport->requestAt(0)['method']);
@@ -179,7 +180,7 @@ final class AdminParentalClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['message' => 'Stream limits updated', 'stream_limits' => ['max_concurrent_streams' => 2]]);
 
-        $this->await($this->clientWith($transport)->updateProfileStreamLimits('p-42', 2, null));
+        $this->hResolve($this->clientWith($transport)->updateProfileStreamLimits('p-42', 2, null));
 
         /** @var array<string,mixed> $body */
         $body = json_decode($transport->requestAt(0)['body'], true);
@@ -232,52 +233,11 @@ final class AdminParentalClientTest extends TestCase
 
         foreach ($cases as $rail => [$transport, $call]) {
             /** @var FakeTransport $transport */
-            $this->await($call($this->clientWith($transport)));
+            $this->hResolve($call($this->clientWith($transport)));
             $url = $transport->requestAt(0)['url'];
             self::assertStringContainsString('/api/v1/profiles/' . $encoded, $url, $rail . ' must carry the encoded segment');
             self::assertStringNotContainsString('/api/v1/profiles/p 42', $url, $rail . ' must not leak a raw space');
             self::assertStringNotContainsString('/api/v1/profiles/p 42/x/', $url, $rail . ' must not splice the slash');
         }
-    }
-
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($value) use (&$state): void {
-                $state['value'] = $value;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($error) use (&$state): void {
-                $state['error'] = $error;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
-    }
-
-    private function awaitError(PromiseInterface $promise): \Throwable
-    {
-        try {
-            $this->await($promise);
-        } catch (\Throwable $e) {
-            return $e;
-        }
-
-        self::fail('expected the promise to reject');
     }
 }

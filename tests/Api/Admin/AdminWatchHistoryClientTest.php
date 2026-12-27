@@ -10,11 +10,12 @@ use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\Admin\WatchHistoryEntry;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Tests\Api\FakeTransport;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 final class AdminWatchHistoryClientTest extends TestCase
 {
+    use PromiseHarness;
+
     private const BASE = 'https://srv.example';
 
     /** Wrap a `data` payload in the server's `{success, data, count}` envelope. */
@@ -52,7 +53,7 @@ final class AdminWatchHistoryClientTest extends TestCase
             'count' => 1,
         ]);
 
-        $entries = $this->await($this->clientWith($transport)->watchHistory());
+        $entries = $this->hResolve($this->clientWith($transport)->watchHistory());
 
         self::assertCount(1, $entries, 'the stripped row list must arrive, not an empty list');
         self::assertInstanceOf(WatchHistoryEntry::class, $entries[0]);
@@ -66,48 +67,6 @@ final class AdminWatchHistoryClientTest extends TestCase
     {
         $transport = (new FakeTransport())->json(200, ['success' => true, 'data' => [], 'count' => 0]);
 
-        self::assertSame([], $this->await($this->clientWith($transport)->watchHistory()));
-    }
-
-    // ---- helpers -------------------------------------------------------
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($value) use (&$state): void {
-                $state['value'] = $value;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($error) use (&$state): void {
-                $state['error'] = $error;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
-    }
-
-    private function awaitError(PromiseInterface $promise): \Throwable
-    {
-        try {
-            $this->await($promise);
-        } catch (\Throwable $e) {
-            return $e;
-        }
-
-        self::fail('expected the promise to reject');
+        self::assertSame([], $this->hResolve($this->clientWith($transport)->watchHistory()));
     }
 }

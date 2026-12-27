@@ -15,8 +15,7 @@ use Phlix\Console\Api\Hub\HubClient;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * Red-first pins for the hub-only rails guard [phlix-console-once-058].
@@ -31,6 +30,8 @@ use React\Promise\PromiseInterface;
  */
 final class HubOnlyRailsTest extends TestCase
 {
+    use PromiseHarness;
+
     /** @return array{HubClient, FakeTransport} */
     private function rails(?bool $hubMode): array
     {
@@ -51,7 +52,7 @@ final class HubOnlyRailsTest extends TestCase
     {
         [$hub, $transport] = $this->rails(false);
 
-        self::assertSame([], $this->await($hub->servers()), 'a known server answers the hub list honestly-empty');
+        self::assertSame([], $this->hResolve($hub->servers()), 'a known server answers the hub list honestly-empty');
         self::assertSame(0, $transport->requestCount(), 'the guard never dials GET /api/v1/me/servers off-hub');
     }
 
@@ -60,7 +61,7 @@ final class HubOnlyRailsTest extends TestCase
         [$hub, $transport] = $this->rails(false);
 
         foreach (['sharedWithMe', 'inviteLinks', 'federationSharesOutgoing', 'federationSharesIncoming'] as $rail) {
-            self::assertSame([], $this->await($hub->{$rail}()), $rail . ' answers honest [] off-hub');
+            self::assertSame([], $this->hResolve($hub->{$rail}()), $rail . ' answers honest [] off-hub');
         }
 
         self::assertSame(0, $transport->requestCount(), 'no list rail pays a round-trip on a known server');
@@ -73,7 +74,7 @@ final class HubOnlyRailsTest extends TestCase
         foreach (['createInvite', 'revokeInvite', 'acceptShare', 'rejectShare', 'removeShare'] as $rail) {
             $error = null;
             try {
-                $this->await($hub->{$rail}('x-1'));
+                $this->hResolve($hub->{$rail}('x-1'));
             } catch (ApiError $caught) {
                 $error = $caught;
             }
@@ -91,7 +92,7 @@ final class HubOnlyRailsTest extends TestCase
         [$hub, $transport] = $this->rails(null);
         $transport->json(200, ['servers' => [['serverId' => 'srv-1', 'serverName' => 'alpha']]]);
 
-        $rows = $this->await($hub->servers());
+        $rows = $this->hResolve($hub->servers());
 
         self::assertSame(1, $transport->requestCount(), 'an unproven connection dials, exactly as before the guard');
         self::assertSame('srv-1', $rows[0]['serverId'], 'hub rows pass through untouched');
@@ -106,8 +107,8 @@ final class HubOnlyRailsTest extends TestCase
         $transport->json(200, ['incoming_offers' => []]);
         $transport->json(200, ['invite_links' => []]);
 
-        self::assertSame([], $this->await($hub->sharedWithMe()));
-        self::assertSame([], $this->await($hub->inviteLinks()));
+        self::assertSame([], $this->hResolve($hub->sharedWithMe()));
+        self::assertSame([], $this->hResolve($hub->inviteLinks()));
 
         self::assertSame(2, $transport->requestCount(), 'a declared hub connection never sees the guard');
     }
@@ -121,7 +122,7 @@ final class HubOnlyRailsTest extends TestCase
 
         $thrown = null;
         try {
-            $this->await($hub->servers());
+            $this->hResolve($hub->servers());
         } catch (ApiError $caught) {
             $thrown = $caught;
         }
@@ -130,8 +131,8 @@ final class HubOnlyRailsTest extends TestCase
         self::assertSame(404, $thrown->statusCode);
 
         // Same client, later rails: short-circuited, no further traffic.
-        self::assertSame([], $this->await($hub->servers()), 'the second dial never repeats the 404 round-trip');
-        self::assertSame([], $this->await($hub->inviteLinks()), 'the lesson covers every hub rail on the connection');
+        self::assertSame([], $this->hResolve($hub->servers()), 'the second dial never repeats the 404 round-trip');
+        self::assertSame([], $this->hResolve($hub->inviteLinks()), 'the lesson covers every hub rail on the connection');
         self::assertSame(1, $transport->requestCount(), 'exactly one physical round-trip was ever paid');
     }
 
@@ -142,7 +143,7 @@ final class HubOnlyRailsTest extends TestCase
 
         $thrown = null;
         try {
-            $this->await($hub->removeShare('missing-1'));
+            $this->hResolve($hub->removeShare('missing-1'));
         } catch (ApiError $caught) {
             $thrown = $caught;
         }
@@ -151,7 +152,7 @@ final class HubOnlyRailsTest extends TestCase
 
         // The connection is NOT demoted: list rails still dial honestly.
         $transport->json(200, ['servers' => []]);
-        self::assertSame([], $this->await($hub->servers()));
+        self::assertSame([], $this->hResolve($hub->servers()));
         self::assertSame(2, $transport->requestCount(), 'a scoped 404 teaches nothing about hub-ness');
     }
 
@@ -163,42 +164,12 @@ final class HubOnlyRailsTest extends TestCase
         $api->setHubConnection(false);
 
         $hub = new HubClient($api);
-        self::assertSame([], $this->await($hub->servers()), 'known server: short-circuited');
+        self::assertSame([], $this->hResolve($hub->servers()), 'known server: short-circuited');
         self::assertSame(0, $transport->requestCount());
 
         $api->setBaseUrl('https://other');
         $transport->json(200, ['servers' => []]);
-        self::assertSame([], $this->await($hub->servers()), 'a fresh connection starts honest: unknown');
+        self::assertSame([], $this->hResolve($hub->servers()), 'a fresh connection starts honest: unknown');
         self::assertSame(1, $transport->requestCount(), 'the previous server-origin knowledge is gone with the old base URL');
-    }
-
-    /** @return mixed */
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($value) use (&$state): void {
-                $state['value'] = $value;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($error) use (&$state): void {
-                $state['error'] = $error;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
     }
 }

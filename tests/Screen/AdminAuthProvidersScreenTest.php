@@ -21,7 +21,7 @@ use SugarCraft\Core\BatchMsg;
 use SugarCraft\Core\KeyType;
 use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 /**
  * Pins for AdminAuthProvidersScreen's wire truth: server rows carry
@@ -40,7 +40,7 @@ use Phlix\Console\Tests\Support\AwaitPromise;
  */
 final class AdminAuthProvidersScreenTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     /** The controller's real bare reply: three rows in server shapes. */
     private function providersPayload(): array
@@ -481,7 +481,7 @@ final class AdminAuthProvidersScreenTest extends TestCase
             return null;
         }
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }

@@ -13,11 +13,12 @@ use Phlix\Console\Store\MediaRange;
 use Phlix\Console\Store\MediaStore;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
-use React\EventLoop\Loop;
-use React\Promise\PromiseInterface;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 final class MediaStoreTest extends TestCase
 {
+    use PromiseHarness;
+
     private function mediaResponse(string $id): array
     {
         return ['items' => [['id' => $id, 'name' => 'Item ' . $id, 'type' => 'movie']], 'total' => 1, 'limit' => 18, 'offset' => 0];
@@ -35,17 +36,17 @@ final class MediaStoreTest extends TestCase
         $store = new MediaStore(new ApiClient('https://srv', $transport), 60.0, $clock);
         $query = MediaQuery::forLibrary('lib-1', limit: 18);
 
-        $first = $this->await($store->page($query));
+        $first = $this->hResolve($store->page($query));
         self::assertInstanceOf(MediaPage::class, $first);
         self::assertSame(1, $transport->requestCount());
 
         // Same query within TTL → cache.
         $now = 1030.0;
-        $this->await($store->page($query));
+        $this->hResolve($store->page($query));
         self::assertSame(1, $transport->requestCount(), 'cached');
 
         // A different library is a different cache key → fetch.
-        $this->await($store->page(MediaQuery::forLibrary('lib-2', limit: 18)));
+        $this->hResolve($store->page(MediaQuery::forLibrary('lib-2', limit: 18)));
         self::assertSame(2, $transport->requestCount());
     }
 
@@ -57,8 +58,8 @@ final class MediaStoreTest extends TestCase
         $store = new MediaStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
         $query = MediaQuery::forLibrary('lib-1', limit: 18);
 
-        $this->await($store->page($query));
-        $this->await($store->page($query->withOffset(18)));
+        $this->hResolve($store->page($query));
+        $this->hResolve($store->page($query->withOffset(18)));
 
         self::assertSame(2, $transport->requestCount(), 'pages of the same query are cached separately');
     }
@@ -74,16 +75,16 @@ final class MediaStoreTest extends TestCase
             ->json(200, ['items' => []]);
         $store = new MediaStore(new ApiClient('https://srv', $transport), 60.0, $clock);
 
-        $items = $this->await($store->continueWatching());
+        $items = $this->hResolve($store->continueWatching());
         self::assertContainsOnlyInstancesOf(ContinueWatchingItem::class, $items);
         self::assertSame(1, $transport->requestCount());
 
         $now = 1010.0;
-        $this->await($store->continueWatching());
+        $this->hResolve($store->continueWatching());
         self::assertSame(1, $transport->requestCount(), 'cached within TTL');
 
         $store->invalidate();
-        $this->await($store->continueWatching());
+        $this->hResolve($store->continueWatching());
         self::assertSame(2, $transport->requestCount(), 'invalidate forces a refetch');
     }
 
@@ -143,7 +144,7 @@ final class MediaStoreTest extends TestCase
         $store = new MediaStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
         $query = MediaQuery::forLibrary('lib', limit: 10);
 
-        $range = $this->await($store->ensureRange($query, 12, 23));
+        $range = $this->hResolve($store->ensureRange($query, 12, 23));
 
         self::assertInstanceOf(MediaRange::class, $range);
         self::assertSame(50, $range->total);
@@ -160,7 +161,7 @@ final class MediaStoreTest extends TestCase
         $transport = (new FakeTransport())->json(200, $this->pageResponse(0, 10, 50, 10));
         $store = new MediaStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
 
-        $range = $this->await($store->ensureRange(MediaQuery::forLibrary('lib', limit: 10), 2, 5));
+        $range = $this->hResolve($store->ensureRange(MediaQuery::forLibrary('lib', limit: 10), 2, 5));
 
         self::assertSame([2, 3, 4, 5], array_keys($range->items));
         self::assertSame(1, $transport->requestCount());
@@ -172,7 +173,7 @@ final class MediaStoreTest extends TestCase
         $store = new MediaStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
 
         // An empty grid reports visibleRange() === [0, -1].
-        $range = $this->await($store->ensureRange(MediaQuery::forLibrary('lib', limit: 10), 0, -1));
+        $range = $this->hResolve($store->ensureRange(MediaQuery::forLibrary('lib', limit: 10), 0, -1));
 
         self::assertTrue($range->isEmpty());
         self::assertSame(0, $transport->requestCount(), 'no fetch for an empty window');
@@ -186,8 +187,8 @@ final class MediaStoreTest extends TestCase
         $store = new MediaStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
         $query = MediaQuery::forLibrary('lib', limit: 10);
 
-        $this->await($store->ensureRange($query, 0, 5));   // fetches page@0
-        $this->await($store->ensureRange($query, 8, 12));  // page@0 cached → only page@10
+        $this->hResolve($store->ensureRange($query, 0, 5));   // fetches page@0
+        $this->hResolve($store->ensureRange($query, 8, 12));  // page@0 cached → only page@10
 
         self::assertSame(2, $transport->requestCount(), 'page@0 reused from cache');
     }
@@ -211,7 +212,7 @@ final class MediaStoreTest extends TestCase
         $store = new MediaStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
         $query = MediaQuery::forLibrary('lib', limit: 50);
 
-        $range = $this->await($store->ensureRange($query, 25, 74));
+        $range = $this->hResolve($store->ensureRange($query, 25, 74));
 
         self::assertSame(range(25, 74), array_keys($range->items));
         self::assertSame(2, $transport->requestCount(), 'both covering pages fetched');
@@ -237,7 +238,7 @@ final class MediaStoreTest extends TestCase
         $query = MediaQuery::forLibrary('lib', limit: 10);
 
         $before = MediaQuery::keySerializationCount();
-        $range = $this->await($store->ensureRange($query, 0, 25));
+        $range = $this->hResolve($store->ensureRange($query, 0, 25));
 
         self::assertCount(26, $range->items, 'window [0,25] splices 26 items from 3 pages');
         self::assertSame(3, $transport->requestCount(), 'three covering pages fetched');
@@ -250,7 +251,7 @@ final class MediaStoreTest extends TestCase
         // Fallback leg: a direct page() fetch with no hoisted key serializes once.
         $transport->json(200, $this->pageResponse(30, 10, 100, 10));
         $before = MediaQuery::keySerializationCount();
-        $this->await($store->page($query->withOffset(30)));
+        $this->hResolve($store->page($query->withOffset(30)));
         self::assertSame(
             1,
             MediaQuery::keySerializationCount() - $before,
@@ -271,7 +272,7 @@ final class MediaStoreTest extends TestCase
         $store = new MediaStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
         $query = MediaQuery::forLibrary('lib', limit: 50);
 
-        $range = $this->await($store->ensureRange($query, 50, 50));
+        $range = $this->hResolve($store->ensureRange($query, 50, 50));
 
         self::assertSame([50], array_keys($range->items));
         self::assertSame(1, $transport->requestCount(), 'only the covering page at offset 50 fetched');
@@ -290,7 +291,7 @@ final class MediaStoreTest extends TestCase
         $store = new MediaStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
         $query = MediaQuery::forLibrary('lib', limit: 50);
 
-        $range = $this->await($store->ensureRange($query, 27, 27));
+        $range = $this->hResolve($store->ensureRange($query, 27, 27));
 
         self::assertSame([27], array_keys($range->items));
         self::assertSame(1, $transport->requestCount(), 'single page fetched for single item');
@@ -312,7 +313,7 @@ final class MediaStoreTest extends TestCase
         $store = new MediaStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
         $query = MediaQuery::forLibrary('lib', limit: 10);
 
-        $range = $this->await($store->ensureRange($query, 9, 10));
+        $range = $this->hResolve($store->ensureRange($query, 9, 10));
 
         self::assertSame([9, 10], array_keys($range->items), 'inclusive window covers the page-start boundary item');
         self::assertSame('10', $range->items[10]->id, 'item at index `limit` is fetched, not silently dropped');
@@ -344,13 +345,13 @@ final class MediaStoreTest extends TestCase
 
         $error = null;
         try {
-            $this->await($store->page($query));
+            $this->hResolve($store->page($query));
         } catch (\Throwable $e) {
             $error = $e;
         }
         self::assertNotNull($error, 'first fetch rejects');
 
-        $page = $this->await($store->page($query));
+        $page = $this->hResolve($store->page($query));
         self::assertInstanceOf(MediaPage::class, $page, 'retry succeeds because in-flight was cleared');
         self::assertSame(2, $transport->requestCount());
     }
@@ -367,16 +368,16 @@ final class MediaStoreTest extends TestCase
         $store = new MediaStore(new ApiClient('https://srv', $transport), 60.0, $clock);
         $query = MediaQuery::forLibrary('lib');
 
-        $first = $this->await($store->letterIndex($query));
+        $first = $this->hResolve($store->letterIndex($query));
         self::assertSame(3, $first->total);
         self::assertSame(1, $transport->requestCount());
 
         $now = 1030.0;
-        $this->await($store->letterIndex($query));
+        $this->hResolve($store->letterIndex($query));
         self::assertSame(1, $transport->requestCount(), 'cached within TTL');
 
         $store->invalidate();
-        $this->await($store->letterIndex($query));
+        $this->hResolve($store->letterIndex($query));
         self::assertSame(2, $transport->requestCount(), 'invalidate forces a refetch');
     }
 
@@ -403,13 +404,13 @@ final class MediaStoreTest extends TestCase
 
         $error = null;
         try {
-            $this->await($store->letterIndex($query));
+            $this->hResolve($store->letterIndex($query));
         } catch (\Throwable $e) {
             $error = $e;
         }
         self::assertNotNull($error, 'first fetch rejects');
 
-        $result = $this->await($store->letterIndex($query));
+        $result = $this->hResolve($store->letterIndex($query));
         self::assertNotNull($result, 'retry succeeds because in-flight was cleared');
         self::assertSame(2, $transport->requestCount());
     }
@@ -449,7 +450,7 @@ final class MediaStoreTest extends TestCase
             ->json(200, $this->itemResponse('m1'));
         $store = new MediaStore(new ApiClient('https://srv', $transport), 60.0, $clock);
 
-        $item = $this->await($store->item('m1'));
+        $item = $this->hResolve($store->item('m1'));
         self::assertInstanceOf(MediaItem::class, $item);
         self::assertSame('m1', $item->id);
         self::assertSame('A synopsis.', $item->overview);
@@ -459,12 +460,12 @@ final class MediaStoreTest extends TestCase
 
         // Same id within TTL → cache, no second request.
         $now = 1030.0;
-        $this->await($store->item('m1'));
+        $this->hResolve($store->item('m1'));
         self::assertSame(1, $transport->requestCount(), 'cached within TTL');
 
         // Past the TTL → refetch.
         $now = 1070.0;
-        $this->await($store->item('m1'));
+        $this->hResolve($store->item('m1'));
         self::assertSame(2, $transport->requestCount(), 'refetched after TTL expiry');
     }
 
@@ -475,8 +476,8 @@ final class MediaStoreTest extends TestCase
             ->json(200, $this->itemResponse('m1'));
         $store = new MediaStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
 
-        $this->await($store->item('m1'));
-        $this->await($store->item('m1', force: true));
+        $this->hResolve($store->item('m1'));
+        $this->hResolve($store->item('m1', force: true));
 
         self::assertSame(2, $transport->requestCount(), 'force refetches even within TTL');
     }
@@ -488,8 +489,8 @@ final class MediaStoreTest extends TestCase
             ->json(200, $this->itemResponse('m2'));
         $store = new MediaStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
 
-        $a = $this->await($store->item('m1'));
-        $b = $this->await($store->item('m2'));
+        $a = $this->hResolve($store->item('m1'));
+        $b = $this->hResolve($store->item('m2'));
 
         self::assertSame('m1', $a->id);
         self::assertSame('m2', $b->id);
@@ -517,13 +518,13 @@ final class MediaStoreTest extends TestCase
 
         $error = null;
         try {
-            $this->await($store->item('m1'));
+            $this->hResolve($store->item('m1'));
         } catch (\Throwable $e) {
             $error = $e;
         }
         self::assertNotNull($error, 'first fetch rejects');
 
-        $item = $this->await($store->item('m1'));
+        $item = $this->hResolve($store->item('m1'));
         self::assertInstanceOf(MediaItem::class, $item, 'retry succeeds because in-flight was cleared');
         self::assertSame(2, $transport->requestCount());
     }
@@ -535,9 +536,9 @@ final class MediaStoreTest extends TestCase
             ->json(200, $this->itemResponse('m1'));
         $store = new MediaStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
 
-        $this->await($store->item('m1'));
+        $this->hResolve($store->item('m1'));
         $store->invalidate();
-        $this->await($store->item('m1'));
+        $this->hResolve($store->item('m1'));
 
         self::assertSame(2, $transport->requestCount(), 'invalidate forces a refetch');
     }
@@ -567,11 +568,11 @@ final class MediaStoreTest extends TestCase
             ->json(200, $this->ratingsResponse('m1'));
         $store = new MediaStore(new ApiClient('https://srv', $transport), 60.0, $clock);
 
-        $first = $this->await($store->ratings('m1'));
+        $first = $this->hResolve($store->ratings('m1'));
         self::assertSame(1, $transport->requestCount());
 
         $now = 1030.0;
-        $this->await($store->ratings('m1'));
+        $this->hResolve($store->ratings('m1'));
         self::assertSame(1, $transport->requestCount(), 'cached within TTL');
     }
 
@@ -582,8 +583,8 @@ final class MediaStoreTest extends TestCase
             ->json(200, $this->ratingsResponse('m1'));
         $store = new MediaStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
 
-        $this->await($store->ratings('m1'));
-        $this->await($store->ratings('m1', force: true));
+        $this->hResolve($store->ratings('m1'));
+        $this->hResolve($store->ratings('m1', force: true));
 
         self::assertSame(2, $transport->requestCount(), 'force refetches even within TTL');
     }
@@ -595,8 +596,8 @@ final class MediaStoreTest extends TestCase
             ->json(200, $this->ratingsResponse('m2'));
         $store = new MediaStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
 
-        $a = $this->await($store->ratings('m1'));
-        $b = $this->await($store->ratings('m2'));
+        $a = $this->hResolve($store->ratings('m1'));
+        $b = $this->hResolve($store->ratings('m2'));
 
         self::assertNotSame($a, $b);
         self::assertSame(2, $transport->requestCount(), 'a different id is a different cache entry');
@@ -623,13 +624,13 @@ final class MediaStoreTest extends TestCase
 
         $error = null;
         try {
-            $this->await($store->ratings('m1'));
+            $this->hResolve($store->ratings('m1'));
         } catch (\Throwable $e) {
             $error = $e;
         }
         self::assertNotNull($error, 'first fetch rejects');
 
-        $ratings = $this->await($store->ratings('m1'));
+        $ratings = $this->hResolve($store->ratings('m1'));
         self::assertNotNull($ratings, 'retry succeeds because in-flight was cleared');
         self::assertSame(2, $transport->requestCount());
     }
@@ -657,12 +658,12 @@ final class MediaStoreTest extends TestCase
             ->json(200, $this->chaptersResponse());
         $store = new MediaStore(new ApiClient('https://srv', $transport), 60.0, $clock);
 
-        $first = $this->await($store->chapters('m1'));
+        $first = $this->hResolve($store->chapters('m1'));
         self::assertCount(2, $first);
         self::assertSame(1, $transport->requestCount());
 
         $now = 1030.0;
-        $this->await($store->chapters('m1'));
+        $this->hResolve($store->chapters('m1'));
         self::assertSame(1, $transport->requestCount(), 'cached within TTL');
     }
 
@@ -673,8 +674,8 @@ final class MediaStoreTest extends TestCase
             ->json(200, $this->chaptersResponse());
         $store = new MediaStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
 
-        $this->await($store->chapters('m1'));
-        $this->await($store->chapters('m1', force: true));
+        $this->hResolve($store->chapters('m1'));
+        $this->hResolve($store->chapters('m1', force: true));
 
         self::assertSame(2, $transport->requestCount(), 'force refetches even within TTL');
     }
@@ -686,8 +687,8 @@ final class MediaStoreTest extends TestCase
             ->json(200, $this->chaptersResponse());
         $store = new MediaStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
 
-        $a = $this->await($store->chapters('m1'));
-        $b = $this->await($store->chapters('m2'));
+        $a = $this->hResolve($store->chapters('m1'));
+        $b = $this->hResolve($store->chapters('m2'));
 
         self::assertNotSame($a, $b);
         self::assertSame(2, $transport->requestCount(), 'a different id is a different cache entry');
@@ -714,13 +715,13 @@ final class MediaStoreTest extends TestCase
 
         $error = null;
         try {
-            $this->await($store->chapters('m1'));
+            $this->hResolve($store->chapters('m1'));
         } catch (\Throwable $e) {
             $error = $e;
         }
         self::assertNotNull($error, 'first fetch rejects');
 
-        $chapters = $this->await($store->chapters('m1'));
+        $chapters = $this->hResolve($store->chapters('m1'));
         self::assertNotNull($chapters, 'retry succeeds because in-flight was cleared');
         self::assertCount(2, $chapters);
         self::assertSame(2, $transport->requestCount());
@@ -733,9 +734,9 @@ final class MediaStoreTest extends TestCase
             ->json(200, $this->ratingsResponse('m1'));
         $store = new MediaStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
 
-        $this->await($store->ratings('m1'));
+        $this->hResolve($store->ratings('m1'));
         $store->invalidate();
-        $this->await($store->ratings('m1'));
+        $this->hResolve($store->ratings('m1'));
 
         self::assertSame(2, $transport->requestCount(), 'invalidate forces a refetch');
     }
@@ -747,9 +748,9 @@ final class MediaStoreTest extends TestCase
             ->json(200, $this->chaptersResponse());
         $store = new MediaStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
 
-        $this->await($store->chapters('m1'));
+        $this->hResolve($store->chapters('m1'));
         $store->invalidate();
-        $this->await($store->chapters('m1'));
+        $this->hResolve($store->chapters('m1'));
 
         self::assertSame(2, $transport->requestCount(), 'invalidate forces a refetch');
     }
@@ -777,18 +778,18 @@ final class MediaStoreTest extends TestCase
         $store = new MediaStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
         $query = MediaQuery::forLibrary('lib-1', limit: 18);
 
-        $this->await($store->page($query));
-        $this->await($store->page($query->withOffset(18)));
+        $this->hResolve($store->page($query));
+        $this->hResolve($store->page($query->withOffset(18)));
         self::assertSame(2, $transport->requestCount());
 
         $store->patchWatched('m1', true);
 
-        $page = $this->await($store->page($query));
+        $page = $this->hResolve($store->page($query));
         self::assertSame(2, $transport->requestCount(), 'patched page stays cached — no refetch');
         self::assertTrue($page->items[0]->watched, 'the toggled item carries the new flag');
         self::assertFalse($page->items[1]->watched, 'sibling items in the same page are untouched');
 
-        $otherPage = $this->await($store->page($query->withOffset(18)));
+        $otherPage = $this->hResolve($store->page($query->withOffset(18)));
         self::assertSame(2, $transport->requestCount(), 'a page without the item is never disturbed');
         self::assertFalse($otherPage->items[0]->watched);
     }
@@ -798,12 +799,12 @@ final class MediaStoreTest extends TestCase
         $transport = (new FakeTransport())->json(200, $this->itemResponse('m1'));
         $store = new MediaStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
 
-        $before = $this->await($store->item('m1'));
+        $before = $this->hResolve($store->item('m1'));
         self::assertFalse($before->watched);
 
         $store->patchWatched('m1', true);
 
-        $after = $this->await($store->item('m1'));
+        $after = $this->hResolve($store->item('m1'));
         self::assertSame(1, $transport->requestCount(), 'detail slot is patched, not evicted');
         self::assertTrue($after->watched);
         self::assertSame('A synopsis.', $after->overview, 'every other field carried forward');
@@ -847,40 +848,13 @@ final class MediaStoreTest extends TestCase
         $transport = (new FakeTransport())->json(200, $this->mediaResponse('m1'));
         $store = new MediaStore(new ApiClient('https://srv', $transport), 60.0, static fn (): float => 1000.0);
 
-        $this->await($store->page(MediaQuery::forLibrary('lib-1', limit: 18)));
+        $this->hResolve($store->page(MediaQuery::forLibrary('lib-1', limit: 18)));
 
         $store->patchWatched('nope', true);
         $store->patchWatched('m1', false); // already watched=false — no change to apply
 
-        $page = $this->await($store->page(MediaQuery::forLibrary('lib-1', limit: 18)));
+        $page = $this->hResolve($store->page(MediaQuery::forLibrary('lib-1', limit: 18)));
         self::assertSame(1, $transport->requestCount(), 'a patch that matches nothing never invalidates');
         self::assertFalse($page->items[0]->watched);
-    }
-
-    private function await(PromiseInterface $promise, float $timeout = 2.0): mixed
-    {
-        $state = ['done' => false, 'value' => null, 'error' => null];
-        $promise->then(
-            function ($v) use (&$state): void {
-                $state['value'] = $v;
-                $state['done'] = true;
-                Loop::stop();
-            },
-            function ($e) use (&$state): void {
-                $state['error'] = $e;
-                $state['done'] = true;
-                Loop::stop();
-            },
-        );
-        if (!$state['done']) {
-            $timer = Loop::addTimer($timeout, static fn () => Loop::stop());
-            Loop::run();
-            Loop::cancelTimer($timer);
-        }
-        if ($state['error'] !== null) {
-            throw $state['error'];
-        }
-
-        return $state['value'];
     }
 }

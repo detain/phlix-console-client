@@ -27,11 +27,11 @@ use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Core\TickRequest;
-use Phlix\Console\Tests\Support\AwaitPromise;
+use Phlix\Console\Tests\Support\PromiseHarness;
 
 final class AdminLogsScreenTest extends TestCase
 {
-    use AwaitPromise;
+    use PromiseHarness;
 
     private function fileListPayload(): array
     {
@@ -471,7 +471,7 @@ final class AdminLogsScreenTest extends TestCase
 
         // The re-arm happens in the fetch's SETTLE path: when the tagged
         // arrival lands (the libraries idiom), the screen arms the next tick.
-        $reloaded = $this->await($dispatched->promise);
+        $reloaded = $this->hAwait($dispatched->promise);
         self::assertInstanceOf(AdminLogTailLoadedMsg::class, $reloaded);
         self::assertSame($armed->followEpoch(), $reloaded->epoch, 'the arrival carries the poll epoch');
         [$settled, $tickCmd] = $armed->update($reloaded);
@@ -759,7 +759,7 @@ final class AdminLogsScreenTest extends TestCase
             return null;
         }
         if ($result instanceof AsyncCmd) {
-            $msg = $this->await($result->promise);
+            $msg = $this->hAwait($result->promise);
             if ($msg instanceof \Throwable) {
                 throw $msg;
             }
