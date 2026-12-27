@@ -31,6 +31,7 @@ use Phlix\Console\Config\Config;
 use Phlix\Console\I18n\ExceptionSentences;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\I18n\SyncPlayErrors;
+use Phlix\Console\Media\SiblingsHuntSeed;
 use Phlix\Console\Media\TrickplayCache;
 use Phlix\Console\Msg\AccessScheduleDeniedMsg;
 use Phlix\Console\Msg\AudioTracksLoadedMsg;
@@ -283,6 +284,25 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
      */
     private ?array $siblings = null;
     private int $currentIndex = -1;
+    /**
+     * Where the located sibling window sits inside the season paging — the
+     * page offset the hunt resolved on plus the current episode's index
+     * within that page. Null/unset until a hunt locates the episode. An
+     * advance folds these into a {@see SiblingsHuntSeed} so the next
+     * player's hunt starts at the neighbour's slot instead of walking from
+     * zero [S-playback-022, finding console-playback-028].
+     */
+    private ?int $siblingPageOffset = null;
+    private int $siblingIndexOnPage = -1;
+    /**
+     * The positional memo the leaving player handed this screen through
+     * PlayNextMsg, or null when this playback run started without one (an
+     * open from a browse screen, or a leaving player with no located
+     * window). Seeds the FIRST sibling hunt's start offset — consumed and
+     * cleared there, so a later re-hunt never replays a stale position
+     * [S-playback-022].
+     */
+    private ?SiblingsHuntSeed $siblingHuntSeed;
     /** Remaining seconds on the end-of-episode up-next countdown, or null when inactive. */
     private ?int $upNext = null;
     /** The parsed caption track, once fetched (null = none / not yet loaded). */
@@ -534,6 +554,13 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
      *        sprite tiles, so the lazy scrub fetch never dispatches there;
      *        the fail-closed default keeps every other construction site
      *        silent until it states its terminal.
+     * @param ?SiblingsHuntSeed $siblingHuntSeed Where the LEAVING player's
+     *        sibling hunt resolved in the season paging, handed forward by
+     *        the App on an advance [S-playback-022, finding
+     *        console-playback-028]. The first hunt starts there instead of
+     *        re-walking the season from offset 0; it is a hint only — the
+     *        hunt verifies the episode id on the seeded page and falls back
+     *        to the full walk when the seed does not hold.
      */
     public function __construct(
         private readonly MediaItem $item,
@@ -546,7 +573,9 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         private readonly ?TrickplayCache $trickplayCache = null,
         private readonly bool $graphicsCapable = false,
         ?\Closure $sessionRetryDelay = null,
+        ?SiblingsHuntSeed $siblingHuntSeed = null,
     ) {
+        $this->siblingHuntSeed = $siblingHuntSeed;
         $this->sessionCreateBackoff = Backoff::new(self::SESSION_CREATE_BACKOFF_BASE_SECONDS * 1000.0);
         $this->sessionRetryDelay = $sessionRetryDelay
             ?? static fn (float $seconds): PromiseInterface => sleep($seconds);
@@ -896,6 +925,12 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
             $next = clone $this;
             $next->siblings = $msg->siblings;
             $next->currentIndex = $msg->currentIndex;
+            // The paging coordinates ride the located window: they are what
+            // an advance seeds the next hunt with [S-playback-022]. An
+            // unlocated window clears them, so a stale position can never
+            // seed a later advance.
+            $next->siblingPageOffset = $msg->currentIndex === -1 ? null : $msg->pageOffset;
+            $next->siblingIndexOnPage = $msg->currentIndex === -1 ? -1 : ($msg->pageIndex ?? -1);
 
             if ($msg->currentIndex === -1) {
                 return [$next, Cmd::send(ShowToastMsg::error(Lang::t('player.episode_locate_failed')))];
@@ -1350,6 +1385,18 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
      * sequentially — up to 100 round-trips in the worst case — before the
      * window could resolve. Past the bound the queue gives up empty, the
      * same best-effort outcome as an exhausted season.
+     *
+     * A hunt that follows an advance opens on the page the LEAVING player
+     * resolved on rather than at offset 0 [S-playback-022, finding
+     * console-playback-028]: the neighbour of an episode sits one slot away
+     * in the same paging, so the binge walk paid a full season walk per
+     * advance for a position it already knew. The memo is a hint — the hunt
+     * verifies the episode id on the seeded page and, on a miss (a season
+     * reorder or a shrunken season), drops it and walks from zero. A seeded
+     * hunt costs at most two page requests: the seeded page, plus one probe
+     * for whichever neighbour slot the page itself cannot see (the
+     * predecessor of an episode that opens the page, or the successor that
+     * ends it).
      */
     private function fetchSiblings(): ?\Closure
     {
@@ -1360,7 +1407,13 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         $currentId = $this->item->id;
 
         // Server clamps to PageLimit::MAX = 100.
-        $limit = 100;
+        $limit = SiblingsHuntSeed::PAGE_SIZE;
+
+        // The advance memo rides exactly one hunt, so it is consumed here —
+        // even when the season check below rejects it [S-playback-022].
+        $seed = $this->siblingHuntSeed;
+        $this->siblingHuntSeed = null;
+        $startOffset = $seed !== null && $seed->sameSeason($parentId) ? $seed->startOffset : 0;
 
         /**
          * Probe one page ahead for the successor of an item that ended the
@@ -1373,14 +1426,37 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
          *
          * @return PromiseInterface<SiblingsLoadedMsg|null>
          */
-        $fetchNext = function (int $offset, ?MediaItem $prev, MediaItem $current) use ($parentId, $limit): PromiseInterface {
+        $fetchNext = function (int $offset, ?MediaItem $prev, MediaItem $current, int $pageOffset, int $indexOnPage) use ($parentId, $limit): PromiseInterface {
             return $this->api->media(new MediaQuery(parentId: $parentId, limit: $limit, offset: $offset))
-                ->then(static function (MediaPage $page) use ($prev, $current): SiblingsLoadedMsg {
+                ->then(static function (MediaPage $page) use ($prev, $current, $pageOffset, $indexOnPage): SiblingsLoadedMsg {
                     $items = $page->items;
 
-                    return self::siblingWindow($prev, $current, $items === [] ? null : $items[0]);
+                    return self::siblingWindow($prev, $current, $items === [] ? null : $items[0], $pageOffset, $indexOnPage);
                 }, static function (\Throwable $e): ?SiblingsLoadedMsg {
                     error_log('phlix-player: sibling hunt next-page probe failed: ' . $e::class);
+
+                    return null; // a lost probe never interrupts playback
+                });
+        };
+
+        /**
+         * Probe one page BEHIND a seeded start for its last episode: the walk
+         * opened past it, so the predecessor of an episode that opens the
+         * seeded page is nowhere the walk can see — and that predecessor is
+         * exactly what the `p` key consumes [S-playback-022]. Same loud
+         * abandonment law as the forward probe; a lost prev candidate leaves
+         * the window season-start-shaped.
+         *
+         * @return PromiseInterface<SiblingsLoadedMsg|null>
+         */
+        $fetchPrev = function (int $offset, MediaItem $current, ?MediaItem $next, int $pageOffset, int $indexOnPage) use ($parentId, $limit): PromiseInterface {
+            return $this->api->media(new MediaQuery(parentId: $parentId, limit: $limit, offset: $offset))
+                ->then(static function (MediaPage $page) use ($current, $next, $pageOffset, $indexOnPage): SiblingsLoadedMsg {
+                    $items = $page->items;
+
+                    return self::siblingWindow($items === [] ? null : $items[count($items) - 1], $current, $next, $pageOffset, $indexOnPage);
+                }, static function (\Throwable $e): ?SiblingsLoadedMsg {
+                    error_log('phlix-player: sibling hunt prev-page probe failed: ' . $e::class);
 
                     return null; // a lost probe never interrupts playback
                 });
@@ -1390,21 +1466,24 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
          * Walk pages (sequentially, flattening through the returned promises)
          * until the current episode is found. `$carry` is the last episode of
          * the previous page — the prev-item candidate; nothing else from
-         * earlier pages is retained.
+         * earlier pages is retained. `$seeded` marks the opening page of a
+         * memo-started hunt, whose miss means "the memo is stale", never
+         * "the season ended".
          *
          * @param int $offset Current page offset
          * @param ?MediaItem $carry Last episode seen on the previous page
          * @param int $pageCount Number of pages fetched
+         * @param bool $seeded True only on the memo-opened first page
          * @return PromiseInterface<Msg|null>
          */
         $fetchPage = null;
-        $fetchPage = function (int $offset, ?MediaItem $carry, int $pageCount) use ($parentId, $currentId, $limit, &$fetchPage, &$fetchNext): \React\Promise\PromiseInterface {
+        $fetchPage = function (int $offset, ?MediaItem $carry, int $pageCount, bool $seeded) use ($parentId, $currentId, $limit, &$fetchPage, &$fetchNext, &$fetchPrev): \React\Promise\PromiseInterface {
             $pageCount++;
 
             /**
              * @return \React\Promise\PromiseInterface<SugarCraft\Core\Msg>
              */
-            $onPage = function (MediaPage $page) use ($currentId, $offset, $limit, $carry, $pageCount, $fetchNext, &$fetchPage) {
+            $onPage = function (MediaPage $page) use ($currentId, $offset, $limit, $carry, $pageCount, $seeded, $fetchNext, $fetchPrev, &$fetchPage) {
                 $items = $page->items;
                 $count = count($items);
 
@@ -1414,23 +1493,38 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
                     }
 
                     $prev = $i > 0 ? $items[$i - 1] : $carry;
-                    if ($i + 1 < $count) {
+                    $next = $i + 1 < $count ? $items[$i + 1] : null;
+
+                    if ($i === 0 && $offset > 0 && $prev === null) {
+                        // Memo-opened page: the walk started here, so the
+                        // predecessor rides the page it skipped.
+                        return $fetchPrev($offset - $limit, $episode, $next, $offset, $i);
+                    }
+
+                    if ($next !== null) {
                         // Successor is on this page — window complete.
-                        return \React\Promise\resolve(self::siblingWindow($prev, $episode, $items[$i + 1]));
+                        return \React\Promise\resolve(self::siblingWindow($prev, $episode, $next, $offset, $i));
                     }
 
                     // Current is the last item on its page: the successor is
                     // the first item of the next page, if the season continues.
                     if ($count >= $limit && $pageCount < self::MAX_SIBLING_PAGES) {
-                        return $fetchNext($offset + $limit, $prev, $episode);
+                        return $fetchNext($offset + $limit, $prev, $episode, $offset, $i);
                     }
 
-                    return \React\Promise\resolve(self::siblingWindow($prev, $episode, null));
+                    return \React\Promise\resolve(self::siblingWindow($prev, $episode, null, $offset, $i));
+                }
+
+                // Not on this page. A miss on the memo-opened page says the
+                // season moved under the hint, not that it ran out: drop the
+                // memo and walk from zero, the shape every hunt had before.
+                if ($seeded && $offset > 0) {
+                    return $fetchPage(0, null, 0, false);
                 }
 
                 // Not on this page — carry its last episode and continue.
                 if ($count >= $limit && $pageCount < self::MAX_SIBLING_PAGES) {
-                    return $fetchPage($offset + $limit, $items[$count - 1], $pageCount);
+                    return $fetchPage($offset + $limit, $items[$count - 1], $pageCount, false);
                 }
 
                 // Not found after exhausting all pages.
@@ -1447,7 +1541,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
                 });
         };
 
-        return Cmd::promise(fn () => $fetchPage(0, null, 0));
+        return Cmd::promise(fn () => $fetchPage($startOffset, null, 0, $startOffset > 0));
     }
 
     /**
@@ -1456,9 +1550,12 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
      * season end). `currentIndex` indexes into exactly this list.
      *
      * The window is stamped with the current episode's id [review
-     * console-msg-009] — the id the player's arm compares against its own.
+     * console-msg-009] — the id the player's arm compares against its own —
+     * and with where that episode sits in the season paging (`pageOffset` +
+     * `pageIndex`), which is what lets an advance hand the next hunt a
+     * starting point [S-playback-022].
      */
-    private static function siblingWindow(?MediaItem $prev, MediaItem $current, ?MediaItem $next): SiblingsLoadedMsg
+    private static function siblingWindow(?MediaItem $prev, MediaItem $current, ?MediaItem $next, int $pageOffset, int $indexOnPage): SiblingsLoadedMsg
     {
         $list = $prev === null ? [$current] : [$prev, $current];
         $index = count($list) - 1;
@@ -1466,7 +1563,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
             $list[] = $next;
         }
 
-        return new SiblingsLoadedMsg($current->id, $list, $index);
+        return new SiblingsLoadedMsg($current->id, $list, $index, $pageOffset, $indexOnPage);
     }
 
     private function nextItem(): ?MediaItem
@@ -1491,13 +1588,24 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
      * Leave for another episode: report a final position + end the session +
      * tear down, then ask the App to swap in the next/prev episode's player.
      *
+     * The swap-in carries this window's season-paging position as a hunt
+     * seed [S-playback-022, finding console-playback-028]: the neighbour at
+     * `$huntStep` (+1 forward, -1 back) sits one slot away in the same
+     * paging, so its player's hunt opens there instead of re-walking the
+     * season from offset 0. No seed when this player never located its
+     * episode (no window, or an unlocated season) — the fresh hunt then
+     * walks from zero exactly as before.
+     *
      * @return array{self, ?\Closure}
      */
-    private function advanceTo(MediaItem $item): array
+    private function advanceTo(MediaItem $item, int $huntStep): array
     {
         $exit = $this->exitReportCmds();
         $this->teardown();
-        $exit[] = Cmd::send(new PlayNextMsg($item));
+        $seed = $this->siblingPageOffset !== null && $this->item->parentId !== null
+            ? SiblingsHuntSeed::fromWindow($this->item->parentId, $this->siblingPageOffset, $this->siblingIndexOnPage, $huntStep)
+            : null;
+        $exit[] = Cmd::send(new PlayNextMsg($item, $seed));
 
         return [$this, Cmd::batch(...$exit)];
     }
@@ -1518,7 +1626,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         if ($remaining <= 0) {
             $item = $this->nextItem();
             if ($item !== null) {
-                return $this->advanceTo($item);
+                return $this->advanceTo($item, 1);
             }
             $next = clone $this;
             $next->upNext = null;
@@ -2500,12 +2608,12 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         if ($msg->type === KeyType::Char && ($msg->rune === 'n' || $msg->rune === 'N')) {
             $next = $this->nextItem();
 
-            return $next !== null ? $this->advanceTo($next) : [$this, null];
+            return $next !== null ? $this->advanceTo($next, 1) : [$this, null];
         }
         if ($msg->type === KeyType::Char && ($msg->rune === 'p' || $msg->rune === 'P')) {
             $prev = $this->prevItem();
 
-            return $prev !== null ? $this->advanceTo($prev) : [$this, null];
+            return $prev !== null ? $this->advanceTo($prev, -1) : [$this, null];
         }
 
         // W → open the "For You" recommendations screen.

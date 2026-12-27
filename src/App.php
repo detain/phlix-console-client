@@ -110,6 +110,7 @@ use Phlix\Console\Msg\ToggleAudioMsg;
 use Phlix\Console\Msg\ToggleMetricsMsg;
 use Phlix\Console\Msg\TrackResolvedMsg;
 use Phlix\Console\Media\PosterLoader;
+use Phlix\Console\Media\SiblingsHuntSeed;
 use Phlix\Console\Screen\AdminBackupScreen;
 use Phlix\Console\Screen\AdminDashboardScreen;
 use Phlix\Console\Screen\AdminDlnaScreen;
@@ -1501,10 +1502,13 @@ final class App implements Model
             PlayNextMsg::class => static function (App $app, Msg $msg): array {
                 // Replace the current player frame with the next episode's (binge
                 // without growing the stack): pop the ended player (tears it down)
-                // then push a fresh one beneath the same detail.
+                // then push a fresh one beneath the same detail. The seed hands
+                // the fresh player where the leaving hunt resolved, so its own
+                // hunt opens there instead of re-walking the season from zero
+                // [S-playback-022, finding console-playback-028].
                 assert($msg instanceof PlayNextMsg);
 
-                return $app->popScreen()->openPlayer($msg->item);
+                return $app->popScreen()->openPlayer($msg->item, $msg->seed);
             },
             NavigateBackMsg::class => static fn (App $app, Msg $msg): array => [$app->popScreen(), null],
             GoHomeMsg::class => static fn (App $app, Msg $msg): array => $app->goHome(),
@@ -4133,7 +4137,7 @@ final class App implements Model
     }
 
     /** @return array{App, ?\Closure} */
-    private function openPlayer(MediaItem $item): array
+    private function openPlayer(MediaItem $item, ?SiblingsHuntSeed $siblingHuntSeed = null): array
     {
         // The interactive Program drives the React global loop (same instance
         // Program::run() pumps by default), so the service's reconnect ladder
@@ -4176,6 +4180,10 @@ final class App implements Model
             // can compose the sprite strip [review console-playback-040,
             // S-playback-033].
             graphicsCapable: !$this->posters->isInline(),
+            // The advance memo, when this player was swapped in by one: its
+            // first sibling hunt opens at the seeded page instead of walking
+            // the season from zero [S-playback-022].
+            siblingHuntSeed: $siblingHuntSeed,
         );
 
         return [$this->push(Route::Player, $screen), $screen->init()];

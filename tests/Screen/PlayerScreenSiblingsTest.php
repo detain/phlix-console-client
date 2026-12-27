@@ -12,6 +12,7 @@ namespace Phlix\Console\Tests\Screen;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\MediaItem;
 use Phlix\Console\I18n\Lang;
+use Phlix\Console\Media\SiblingsHuntSeed;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Msg\SiblingsLoadedMsg;
 use Phlix\Console\Screen\PlayerScreen;
@@ -111,6 +112,8 @@ final class PlayerScreenSiblingsTest extends TestCase
         self::assertCount(1, $carriers, 'exactly one sibling window from the init batch');
         self::assertCount(2, $carriers[0]->siblings);
         self::assertSame(0, $carriers[0]->currentIndex, 'the current episode is first in a season-start window');
+        self::assertSame(0, $carriers[0]->pageOffset, 'the window states the season page it resolved on');
+        self::assertSame(0, $carriers[0]->pageIndex, 'and the index within that page');
 
         [$next] = $screen->update($carriers[0]);
         self::assertSame(0, self::prop($next, 'currentIndex'));

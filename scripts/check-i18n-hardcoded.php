@@ -655,6 +655,7 @@ $ratchetKeeps = [
         ' attempts: ' => 'error_log context line (log-only surface)',
         'phlix-player: sibling hunt page fetch failed: ' => 'error_log context line (log-only surface) [S-playback-045, finding console-playback-055]',
         'phlix-player: sibling hunt next-page probe failed: ' => 'error_log context line (log-only surface) [S-playback-045, finding console-playback-055]',
+        'phlix-player: sibling hunt prev-page probe failed: ' => 'error_log context line (log-only surface) [S-playback-022, finding console-playback-028]',
         'phlix-player: progress report failed: ' => 'error_log context line (log-only surface) [S-playback-045, finding console-playback-081]',
         'phlix-player: session end failed: ' => 'error_log context line (log-only surface) [S-playback-045, finding console-playback-081]',
         'Could not load rooms' => 'ExceptionSentences::composed() tail noun — the localized prefix comes from Lang::t syncplay ctx keys',
