@@ -216,7 +216,11 @@ final class PlayerScreenSiblingHuntSeedTest extends TestCase
     {
         // The leaving player holds a window resolved at page 0 index 1 (ep2
         // of a short season); advancing FORWARD stamps the PlayNextMsg with a
-        // seed for ep3's slot, stepping BACK with one for ep1's.
+        // seed for ep3's slot, stepping BACK with one for ep1's. Each leg
+        // rides its own ready player: the forward advance tears its instance
+        // down, and the central tornDown guard [S-playback-023] now drops any
+        // further input on the dying screen — exactly the orphan window this
+        // step closes.
         $transport = $this->openTransport('ep2');
         $this->queuePage($transport, $this->seasonRows(3), 0);
         $screen = $this->ready($this->episodeScreen('ep2', $transport));
@@ -229,7 +233,11 @@ final class PlayerScreenSiblingHuntSeedTest extends TestCase
         self::assertSame('s0', $advance->seed->parentId);
         self::assertSame(0, $advance->seed->startOffset, 'ep3 sits on the page the window resolved on');
 
-        [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
+        $backTransport = $this->openTransport('ep2');
+        $this->queuePage($backTransport, $this->seasonRows(3), 0);
+        $backScreen = $this->ready($this->episodeScreen('ep2', $backTransport));
+
+        [, $cmd] = $backScreen->update(new KeyMsg(KeyType::Char, 'p'));
         $back = $this->firstOfType($this->runBatch($cmd), PlayNextMsg::class);
         self::assertInstanceOf(PlayNextMsg::class, $back);
         self::assertSame('ep1', $back->item->id);
