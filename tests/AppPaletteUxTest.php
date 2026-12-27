@@ -291,15 +291,26 @@ final class AppPaletteUxTest extends TestCase
         self::assertGreaterThanOrEqual(0, $toastIdx, 'the toast is on the frame');
         self::assertGreaterThan($roomIdx, $toastIdx, 'the toast anchors BELOW the top-right room box, never over it');
 
-        // No room: the default top-right anchor keeps the first rows.
+        // No room: the default top-right anchor keeps the top of the right rail.
+        // [S-screens-037] the rail it keeps is now the CONTENT PANE's: the toast
+        // is anchored inside the chrome, so its message row rides the pane's
+        // second row (the panel border is row 3, the box's own top border row 4)
+        // instead of the frame's outer `╭───╮` row. The contrast this leg owns is
+        // TOP-of-rail versus the MiddleRight drop an in-room player gets, so it
+        // pins the ordering rather than a border-crossing row number.
         $plain = $this->loggedInApp(
             [['route' => Route::Player, 'screen' => $this->playerScreen()]],
             toast: $toast(),
         )->view();
-        self::assertLessThan(
-            3,
+        self::assertGreaterThanOrEqual(
+            4,
             $this->lineOf((string) $plain, 'ANCHOR_PROBE'),
-            'solo playback keeps the stock top-right anchor',
+            'the solo anchor sits inside the content pane, never across the chrome',
+        );
+        self::assertLessThan(
+            $toastIdx,
+            $this->lineOf((string) $plain, 'ANCHOR_PROBE'),
+            'solo playback keeps the stock TOP-right anchor (the room case drops it to the middle)',
         );
     }
 

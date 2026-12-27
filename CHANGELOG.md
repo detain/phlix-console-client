@@ -11,6 +11,15 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Fixed — a toast no longer paints across the window border, and the insecure-connection warning keeps its frame (phlix-console-client__screens::S-screens-037 [CONSOLE-SCREENS-QA-004]) — 2026-12-27
+
+Someone on an http:// server keeps the warning that used to be destroyed: the alert that appears on sign-in no longer truncates over the `╭ ⚠ This server uses an insecure connection …` banner, and no toast anywhere in the app garbles the box-drawing chrome around the screen any more.
+
+- **Why:** [finding CONSOLE-SCREENS-QA-004] sugar-toast anchors its boxes to the canvas it is handed, and the App handed it the whole frame — so a top-anchored alert painted straight over the outer border row, the `│ Phlix · …` header and the content panel's own border. On the first-run http path that meant the most security-sensitive message the app shows overwrote the persistent insecure banner spliced into that same row, truncating mid-word and destroying the border alignment.
+- **What:** `App::view()` now routes the toast layer through `compositeToasts()`, which anchors the boxes to the CONTENT INTERIOR: when the frame carries the standard `Chrome::frame()` geometry (recognised by shape, reading the arm-aware `Theme::frameBorder()` exactly as `withInsecureBanner()` does), the panel's body rectangle is lifted out row by row with the cell-aware `Width::takeAnsi()`/`Width::dropAnsi()` slicers (the same seam sugar-style's Canvas pastes overlays through), handed to the vendor as a pane-sized canvas — so its own placement, fold-to-fit and SGR handling stay in charge — and spliced back between the rails it came from. Every chrome row and rail therefore keeps its bytes. A frame the shape check does not recognise — a bespoke layout, or the now-playing bar replacing the bottom row — keeps the stock full-canvas composite rather than being force-inset. `tests/Ui/ToastContentInteriorTest.php` is the acceptance: the banner keeps the top row whole, every chrome row is byte-identical with and without a toast, the box paints inside the pane with both rails standing, and an unrecognised frame still gets the old anchor. `AppPaletteUxTest`'s solo-anchor pin rotates from "row < 3" to the interior law — the leg's real contrast (top of rail versus the in-room MiddleRight drop) is preserved as an ordering.
+- **Also:** no dependency change — the splice rides sugar-core's `Width`, already a direct require. `CHANGELOG.md` sits outside the seat's declared Files list, following this repo's landing practice.
+
+
 ### Added — the fresh-install login→browse path is now gated by a live-PTY smoke (phlix-console-client__screens::S-screens-001 [console-screens-001]) — 2026-12-27
 
 Someone installing the client fresh keeps a path that works: the new smoke drives the real launcher in a real terminal against a mock server — type a URL, sign in, get refused, sign in again, land on Browse — and reddens the build if any keystroke ever mis-routes again.

@@ -1587,14 +1587,14 @@ final class App implements Model
             ? $this->toast->withPosition(Position::MiddleRight)
             : $this->toast;
 
-        // Toast::View is a no-op (returns the background unchanged) when nothing
+        // The toast layer is a no-op (returns the background unchanged) when nothing
         // is queued. On an opaque graphics frame it is skipped outright: sugar-toast
         // splices its boxes into newline-indexed rows (its own splitLines canvas),
         // which would cut through the blob payload — the vendor offers no graft
         // path, so queued toasts wait out the graphics frame rather than corrupt it.
         $frame = $opaqueFrame
             ? $view
-            : $toastHost->View($view, max(1, $this->cols), max(1, $this->rows));
+            : $this->compositeToasts($view, $toastHost);
 
         // In a pixel-graphics mode the poster cells carry overlay markers; hand
         // the loader's image layer to the runtime so it paints the blobs on top
@@ -1631,6 +1631,128 @@ final class App implements Model
         $lines[count($lines) - 1] = $bar;
 
         return implode("\n", $lines);
+    }
+
+    /**
+     * Rows the standard {@see Chrome::frame()} layout spends on chrome above and
+     * below its content panel: outer border + header + spacing gap + panel border
+     * = 4 per edge (the same "kept in sync with frame()'s layout" law as
+     * {@see Chrome::CHROME_HEIGHT}).
+     */
+    private const TOAST_CHROME_ROWS = 4;
+
+    /** Columns the same layout spends on each rail: outer border + panel border. */
+    private const TOAST_CHROME_COLS = 2;
+
+    /**
+     * Composite the toast layer onto the frame [finding CONSOLE-SCREENS-QA-004,
+     * S-screens-037]. sugar-toast anchors its boxes to the canvas it is handed,
+     * so handing it the whole frame made a top-anchored alert paint straight over
+     * the outer border — the `╭───╮` row (and, under an http server, the
+     * `auth.insecure_warning` banner spliced into it by {@see
+     * withInsecureBanner()}) plus the `│ Phlix · …` header, with the box's own
+     * rail landing on the panel's `│` column. On a frame carrying the standard
+     * chrome geometry the boxes are now anchored to the CONTENT INTERIOR instead:
+     * the panel's body rectangle is lifted out row by row with the cell-aware
+     * {@see Width::takeAnsi()}/{@see Width::dropAnsi()} slicers (the same seam
+     * sugar-style's Canvas pastes overlays through), handed to the vendor as a
+     * canvas of its own — so the vendor's placement, fold-to-fit and SGR handling
+     * stay in charge — and spliced back between the rails it came from. Every
+     * chrome row and rail therefore keeps its bytes. A frame the shape check does
+     * not recognise (a bespoke layout, the now-playing bar replacing the bottom
+     * row) keeps the stock full-canvas composite byte-for-byte rather than being
+     * force-inset.
+     */
+    private function compositeToasts(string $view, Toast $toastHost): string
+    {
+        // Empty or fully-expired queue: Toast::View is a no-op, and skipping the
+        // splice keeps a toast-free frame's bytes exactly as they were.
+        if (!$toastHost->hasActiveAlert()) {
+            return $view;
+        }
+
+        $interior = $this->contentInterior($view);
+        if ($interior === null) {
+            return $toastHost->View($view, max(1, $this->cols), max(1, $this->rows));
+        }
+
+        [$x, $y, $w, $h] = [$interior['x'], $interior['y'], $interior['w'], $interior['h']];
+        $lines = explode("\n", $view);
+
+        // Lift the body columns out of each interior row (the real screen content,
+        // so the alert still floats over it) and composite the vendor onto that
+        // pane-sized canvas.
+        $pane = [];
+        for ($r = 0; $r < $h; $r++) {
+            $body = Width::takeAnsi($lines[$y + $r], $x + $w);
+            $pane[] = Width::dropAnsi($body, $x);
+        }
+        $composited = explode("\n", $toastHost->View(implode("\n", $pane), $w, $h));
+
+        // Splice each composited body row back between the rails it was lifted
+        // from: the left rails up to column $x, the (exactly $w-cell) body, then
+        // the right rails from column $x + $w — so the box can never overwrite a
+        // border cell, and the row width is preserved even where a wide glyph
+        // straddles the pane's edge.
+        for ($r = 0; $r < $h; $r++) {
+            $line = $lines[$y + $r];
+            $body = Width::padRight(Width::truncateAnsi($composited[$r] ?? '', $w), $w);
+            $lines[$y + $r] = Width::takeAnsi($line, $x) . $body . Width::dropAnsi($line, $x + $w);
+        }
+
+        return implode("\n", $lines);
+    }
+
+    /**
+     * The content panel's body rectangle inside this frame, or null when the
+     * frame is not standard chrome. Detected by shape, never assumed — the same
+     * arm-aware border read {@see withInsecureBanner()} uses: the outer border row
+     * opens and closes with the arm's corner runes, and the content panel's own
+     * border sits one cell in on row {@see TOAST_CHROME_ROWS} - 1 (mirrored at the
+     * bottom). Each recognised edge yields its inset; the recognised panel border
+     * is what fixes the body's columns (one cell of outer border + one of panel
+     * rail per side). Anything else — a screen drawing its own layout, the
+     * too-small notice, a bar replacing the last row — reports the edge as plain
+     * canvas, and a frame with nothing recognised at all falls back to the stock
+     * composite.
+     *
+     * @return ?array{x:int,y:int,w:int,h:int}
+     */
+    private function contentInterior(string $view): ?array
+    {
+        $border = Theme::frameBorder();
+        $lines = explode("\n", $view);
+        $n = count($lines);
+        if ($n < self::TOAST_CHROME_ROWS * 2 + 1) {
+            return null;
+        }
+
+        $outerTop = str_starts_with($lines[0], $border->topLeft)
+            && str_ends_with($lines[0], $border->topRight);
+        $outerBottom = str_starts_with($lines[$n - 1], $border->bottomLeft)
+            && str_ends_with($lines[$n - 1], $border->bottomRight);
+        $panelTop = str_starts_with($lines[self::TOAST_CHROME_ROWS - 1], $border->left . $border->topLeft)
+            && str_ends_with($lines[self::TOAST_CHROME_ROWS - 1], $border->topRight . $border->right);
+        $panelBottom = str_starts_with($lines[$n - self::TOAST_CHROME_ROWS], $border->left . $border->bottomLeft)
+            && str_ends_with($lines[$n - self::TOAST_CHROME_ROWS], $border->bottomRight . $border->right);
+
+        $y = $outerTop && $panelTop ? self::TOAST_CHROME_ROWS : 0;
+        $bottom = $outerBottom && $panelBottom ? self::TOAST_CHROME_ROWS : 0;
+        if ($y === 0 && $bottom === 0) {
+            return null;
+        }
+
+        $w = max(1, $this->cols) - 2 * self::TOAST_CHROME_COLS;
+        if ($w < 1) {
+            // Degenerate width: the pane has no body columns to anchor into.
+            return null;
+        }
+        // The height needs no floor: the row-count guard above leaves $n at least
+        // 2 * TOAST_CHROME_ROWS + 1, and the insets sum to at most 2 * that, so
+        // $h = $n - $y - $bottom is always at least one row.
+        $h = $n - $y - $bottom;
+
+        return ['x' => self::TOAST_CHROME_COLS, 'y' => $y, 'w' => $w, 'h' => $h];
     }
 
     /**
