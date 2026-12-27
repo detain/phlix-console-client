@@ -9,8 +9,10 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\Unit\Msg;
 
+use Phlix\Console\App;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
+use ReflectionMethod;
 
 /**
  * The CI-visible Msg catalog cross-reference harness [S-msg-18].
@@ -29,9 +31,11 @@ use ReflectionClass;
  *     pair came back half-way, since SubtitleDownloadedMsg was re-landed with
  *     a producer (src/Screen/DetailScreen.php:1045) while SyncPlayLeftMsg
  *     stayed removed, and a wired carrier needs no entry here;
- * (b) tests: every carrier is named somewhere under tests/ except the
- *     documented seed set (admin panels and the transcoding/next-up/similar/
- *     trickplay surfaces whose screens are exercised only end-to-end);
+ * (b) tests: every carrier is TOUCHED BY TEST CODE under tests/ —
+ *     dispatched, statically asserted or armed on — except the documented
+ *     seed set. [review console-msg-010] tightened the probe from the bare
+ *     word to code patterns: an import line or a docblock sentence used to
+ *     satisfy this arm, which made it decorative;
  * (c) grammar: fetches pair `<Domain>LoadedMsg` with `<Domain>FailedMsg` and
  *     actions end `<Verb>DoneMsg` — the nine S-msg-13b exceptions are
  *     allowlisted HERE (notably RegisterSucceededMsg, deliberately kept
@@ -55,6 +59,16 @@ use ReflectionClass;
  *     the self-sustaining tick-chain `epoch` carriers are the adjudicated
  *     distinct concept allowlisted below [review console-msg-006].
  *
+ * (f) dispatch coverage [review console-msg-010]: every carrier is either
+ *     an App::msgHandlers() dispatch key or has a real dispatch site under
+ *     tests/ (the S-msg-16 `new X`/`->update(X` regex from
+ *     AppDispatchMapTest) — else it sits in UNTESTED_ALLOWLIST citing a
+ *     finding token. The producer-side idiom (run the async command,
+ *     assert what landed) means most carriers legitimately never construct
+ *     their envelope in a test; the allowlist is the designed set that
+ *     admits it, and its rot guard forces an entry out the moment a
+ *     carrier is both touched by test code and genuinely dispatched.
+ *
  * Allowlists are living documents with rot guards: every entry is asserted
  * STILL-true today (a newly paired stem, newly tested class, or newly
  * reason-worded cohort member must be deleted from this file before it can
@@ -62,8 +76,12 @@ use ReflectionClass;
  *
  * Mutation teeth (recorded in the landing commit): planting a fresh
  * src/Msg/ProbeMsg.php that nothing constructs turns arm (a) red; deleting a
- * grammar exception from the allowlist turns arm (c) red; adding a test that
- * mentions an allowlisted class turns the rot guard of arm (b) red.
+ * grammar exception from the allowlist turns arm (c) red; deleting the
+ * S-msg-003 transcode tests turns arm (f) red — TranscodeStartedMsg and
+ * TranscodePollMsg lose their only dispatch sites; and SessionStartedMsg /
+ * SubtitleVttLoadedMsg, whose only occurrences under tests/ were an import
+ * and prose, now have to sit in the allowlist because the tightened arm (b)
+ * no longer counts text.
  */
 final class MsgCatalogCrossReferenceTest extends TestCase
 {
@@ -183,12 +201,108 @@ final class MsgCatalogCrossReferenceTest extends TestCase
     private const KEEP_UNWIRED = [];
 
     /**
-     * Carriers not named anywhere under tests/ (screen-level behaviour is
-     * covered end-to-end elsewhere); seed from the measured catalog —
-     * shrinking only, rot-guarded so covering one forces its deletion here.
+     * Carriers the coverage gate excuses, each citing the finding token
+     * that put it here [review console-msg-010]. An entry excuses either
+     * arm: (b) no test CODE touches the class at all — imports and docblock
+     * prose stopped counting when the probe tightened to code patterns — or
+     * (f) no dispatch site under tests/ and no App::msgHandlers() key, the
+     * producer-side idiom (run the async command, assert what landed) never
+     * constructing the envelope itself. Seed from the measured catalog —
+     * shrinking only, rot-guarded: once a carrier is both touched and
+     * dispatched the entry excuses nothing and must go, and every entry
+     * must keep its finding token.
+     *
+     * @var array<string, string> carrier short name => finding token
      */
     private const UNTESTED_ALLOWLIST = [
-        'AdminDuplicatesFailedMsg',
+        'AdminAuthProvidersFailedMsg' => '[review console-msg-010]',
+        'AdminAuthProvidersToggledMsg' => '[review console-msg-010]',
+        'AdminBackupActionDoneMsg' => '[review console-msg-010]',
+        'AdminBackupActionFailedMsg' => '[review console-msg-010]',
+        'AdminBackupScheduleUpdatedMsg' => '[review console-msg-010]',
+        'AdminBackupsPartialMsg' => '[review console-msg-010]',
+        'AdminDashboardLoadedMsg' => '[review console-msg-010]',
+        'AdminDlnaActionDoneMsg' => '[review console-msg-010]',
+        'AdminDlnaActionFailedMsg' => '[review console-msg-010]',
+        'AdminDlnaFailedMsg' => '[review console-msg-010]',
+        'AdminDuplicatesFailedMsg' => '[review console-msg-010]',
+        'AdminFilesystemFailedMsg' => '[review console-msg-010]',
+        'AdminLibraryActionFailedMsg' => '[review console-msg-010]',
+        'AdminLibraryScanHistoryFailedMsg' => '[review console-msg-010]',
+        'AdminLiveTvActionDoneMsg' => '[review console-msg-010]',
+        'AdminLiveTvActionFailedMsg' => '[review console-msg-010]',
+        'AdminLiveTvChannelsLoadedMsg' => '[review console-msg-010]',
+        'AdminLiveTvFailedMsg' => '[review console-msg-010]',
+        'AdminLiveTvGuideLoadedMsg' => '[review console-msg-010]',
+        'AdminLiveTvRecordingsLoadedMsg' => '[review console-msg-010]',
+        'AdminLiveTvSeriesRulesLoadedMsg' => '[review console-msg-010]',
+        'AdminLogsFollowRetryMsg' => '[review console-msg-010]',
+        'AdminMergeFailedMsg' => '[review console-msg-010]',
+        'AdminMetricsFailedMsg' => '[review console-msg-010]',
+        'AdminPluginActionDoneMsg' => '[review console-msg-010]',
+        'AdminPluginActionFailedMsg' => '[review console-msg-010]',
+        'AdminPluginCatalogActionDoneMsg' => '[review console-msg-010]',
+        'AdminPluginCatalogActionFailedMsg' => '[review console-msg-010]',
+        'AdminPluginCatalogFailedMsg' => '[review console-msg-010]',
+        'AdminPluginDetailFailedMsg' => '[review console-msg-010]',
+        'AdminPluginSettingFailedMsg' => '[review console-msg-010]',
+        'AdminPluginSettingSavedMsg' => '[review console-msg-010]',
+        'AdminPluginsLoadedMsg' => '[review console-msg-010]',
+        'AdminPortForwardCandidatesFailedMsg' => '[review console-msg-010]',
+        'AdminProfileActionDoneMsg' => '[review console-msg-010]',
+        'AdminProfileActionFailedMsg' => '[review console-msg-010]',
+        'AdminProfilesLoadedMsg' => '[review console-msg-010]',
+        'AdminRemoteActionDoneMsg' => '[review console-msg-010]',
+        'AdminRemoteActionFailedMsg' => '[review console-msg-010]',
+        'AdminRemoteFailedMsg' => '[review console-msg-010]',
+        'AdminRemoteStatusLoadedMsg' => '[review console-msg-010]',
+        'AdminServerRestartFailedMsg' => '[review console-msg-010]',
+        'AdminSettingActionFailedMsg' => '[review console-msg-010]',
+        'AdminSettingsFailedMsg' => '[review console-msg-010]',
+        'AdminSettingsLoadedMsg' => '[review console-msg-010]',
+        'AdminUserActionDoneMsg' => '[review console-msg-010]',
+        'AdminUserActionFailedMsg' => '[review console-msg-010]',
+        'AdminWebhooksFailedMsg' => '[review console-msg-010]',
+        'AudioTracksLoadedMsg' => '[review console-msg-010]',
+        'AudiobookFailedMsg' => '[review console-msg-010]',
+        'AudiobooksFailedMsg' => '[review console-msg-010]',
+        'BookFailedMsg' => '[review console-msg-010]',
+        'BookLoadedMsg' => '[review console-msg-010]',
+        'BootResolvedMsg' => '[review console-msg-010]',
+        'CastDevicesFailedMsg' => '[review console-msg-010]',
+        'CastDevicesLoadedMsg' => '[review console-msg-010]',
+        'CastStopDoneMsg' => '[review console-msg-010]',
+        'CastStopFailedMsg' => '[review console-msg-010]',
+        'ChildrenFailedMsg' => '[review console-msg-010]',
+        'DetailFailedMsg' => '[review console-msg-010]',
+        'FavoriteRemoveDoneMsg' => '[review console-msg-010]',
+        'FavoriteRemoveFailedMsg' => '[review console-msg-010]',
+        'HistoryClearDoneMsg' => '[review console-msg-010]',
+        'HistoryClearFailedMsg' => '[review console-msg-010]',
+        'HistoryRemoveDoneMsg' => '[review console-msg-010]',
+        'HistoryRemoveFailedMsg' => '[review console-msg-010]',
+        'HubPairingDoneMsg' => '[review console-msg-010]',
+        'HubPairingPollDoneMsg' => '[review console-msg-010]',
+        'LetterIndexLoadedMsg' => '[review console-msg-010]',
+        'ParentalSchedulesLoadedMsg' => '[review console-msg-010]',
+        'PlaybackPrefsLoadedMsg' => '[review console-msg-010]',
+        'PlaylistCreateFailedMsg' => '[review console-msg-010]',
+        'PlaylistCreatedMsg' => '[review console-msg-010]',
+        'PlaylistDetailFailedMsg' => '[review console-msg-010]',
+        'PlaylistItemAddedMsg' => '[review console-msg-010]',
+        'PlaylistsFailedMsg' => '[review console-msg-010]',
+        'RecommendationDismissFailedMsg' => '[review console-msg-010]',
+        'SessionStartedMsg' => '[review console-msg-010]',
+        'ShufflePlayFailedMsg' => '[review console-msg-010]',
+        'SleepTimerFireMsg' => '[review console-msg-010]',
+        'SleepTimerTickMsg' => '[review console-msg-010]',
+        'StatsFailedMsg' => '[review console-msg-010]',
+        'StatsLoadedMsg' => '[review console-msg-010]',
+        'SubtitleSearchFailedMsg' => '[review console-msg-010]',
+        'SubtitleVttLoadedMsg' => '[review console-msg-010]',
+        'SyncPlayDisconnectedMsg' => '[review console-msg-010]',
+        'SyncPlayGroupStateMsg' => '[review console-msg-010]',
+        'SyncPlayHostChangedMsg' => '[review console-msg-010]',
     ];
 
     /**
@@ -283,13 +397,15 @@ final class MsgCatalogCrossReferenceTest extends TestCase
      * Memoised catalog; same shape as {@see self::catalog()}.
      *
      * @var array{carriers: list<string>, emitted: array<string,bool>, handled: array<string,bool>,
-     *             mentioned: array<string,bool>, imports: array<string,list<string>>}|null
+     *             mentioned: array<string,bool>, dispatched: array<string,bool>, appKeys: list<string>,
+     *             imports: array<string,list<string>>}|null
      */
     private static ?array $catalog = null;
 
     /**
      * @return array{carriers: list<string>, emitted: array<string,bool>, handled: array<string,bool>,
-     *               mentioned: array<string,bool>, imports: array<string,list<string>>}
+     *               mentioned: array<string,bool>, dispatched: array<string,bool>, appKeys: list<string>,
+     *               imports: array<string,list<string>>}
      */
     private static function catalog(): array
     {
@@ -299,14 +415,36 @@ final class MsgCatalogCrossReferenceTest extends TestCase
         $root = dirname(__DIR__, 3);
         $names = MsgScanner::carriers($root . '/src/Msg');
         $srcFiles = MsgScanner::phpFiles($root . '/src');
+        $testFiles = MsgScanner::phpFiles($root . '/tests');
         self::$catalog = [
             'carriers' => $names,
             'emitted' => MsgScanner::emittedMap($srcFiles, $root . '/src/Msg', $names),
             'handled' => MsgScanner::handledMap($srcFiles, $root . '/src/Msg', $names),
-            'mentioned' => MsgScanner::mentionedMap(MsgScanner::phpFiles($root . '/tests'), $names),
+            'mentioned' => MsgScanner::mentionedMap($testFiles, $names),
+            'dispatched' => MsgScanner::dispatchedMap($testFiles, $names),
+            'appKeys' => self::appMapKeys(),
             'imports' => MsgScanner::screenUiImports(MsgScanner::phpFiles($root . '/src/Msg')),
         ];
         return self::$catalog;
+    }
+
+    /**
+     * Short class names of the App::msgHandlers() dispatch keys — the
+     * wired-by-construction leg of arm (f) [review console-msg-010].
+     *
+     * @return list<string>
+     */
+    private static function appMapKeys(): array
+    {
+        $method = new ReflectionMethod(App::class, 'msgHandlers');
+        /** @var array<class-string, \Closure> $handlers */
+        $handlers = $method->invoke(null);
+        $keys = [];
+        foreach (array_keys($handlers) as $class) {
+            $keys[] = substr((string) $class, (int) strrpos((string) $class, '\\') + 1);
+        }
+        sort($keys);
+        return $keys;
     }
 
     public function testTheCatalogIsTheMeasuredSize(): void
@@ -356,17 +494,63 @@ final class MsgCatalogCrossReferenceTest extends TestCase
         $mentioned = self::catalog()['mentioned'];
         $unmentioned = array_keys(array_filter($mentioned, static fn(bool $v): bool => !$v));
         sort($unmentioned);
-        $offenders = array_values(array_diff($unmentioned, self::UNTESTED_ALLOWLIST));
-        self::assertSame([], $offenders, 'carriers with zero test-file mention');
+        $offenders = array_values(array_diff($unmentioned, array_keys(self::UNTESTED_ALLOWLIST)));
+        self::assertSame([], $offenders, 'carriers with zero test-code mention');
     }
 
-    public function testUntestedAllowlistEntriesAreGenuinelyUnmentioned(): void
+    public function testEveryCarrierIsAnAppMapKeyOrHasADispatchSiteUnderTests(): void
     {
-        // Rot guard: the moment a test names one of these classes, the
-        // allowlist entry has to go (delete-step list hygiene, same law).
-        $mentioned = self::catalog()['mentioned'];
-        $nowCovered = array_values(array_filter(self::UNTESTED_ALLOWLIST, static fn(string $n): bool => $mentioned[$n]));
-        self::assertSame([], $nowCovered, 'allowlisted classes that tests now mention');
+        // Arm (f) [review console-msg-010]: the dispatch-site leg reuses
+        // the S-msg-16 regex (tests/Unit/AppDispatchMapTest.php:241);
+        // `new X` or `->update(X` under tests/, or the App itself keys the
+        // carrier in msgHandlers(). A carrier satisfying neither is only
+        // excused by an UNTESTED_ALLOWLIST entry citing a finding token —
+        // removing the S-msg-003 transcode tests reddens this arm, because
+        // TranscodeStartedMsg/TranscodePollMsg lose their only sites.
+        $catalog = self::catalog();
+        $offenders = [];
+        foreach ($catalog['carriers'] as $name) {
+            if (in_array($name, $catalog['appKeys'], true) || $catalog['dispatched'][$name]) {
+                continue;
+            }
+            if (array_key_exists($name, self::UNTESTED_ALLOWLIST)) {
+                continue;
+            }
+            $offenders[] = $name;
+        }
+        self::assertSame([], $offenders, 'carriers with no App dispatch key and no test dispatch site');
+    }
+
+    public function testUntestedAllowlistEntriesCarryFindingTokens(): void
+    {
+        foreach (self::UNTESTED_ALLOWLIST as $name => $token) {
+            self::assertSame(
+                1,
+                preg_match('/^\[review console-msg-[0-9]+\]$/', $token),
+                $name . ' sits in UNTESTED_ALLOWLIST without a finding token'
+            );
+        }
+    }
+
+    public function testUntestedAllowlistEntriesStillExcuseAnArm(): void
+    {
+        // Rot guard [review console-msg-010]: an entry exists to excuse a
+        // carrier from arm (b) (no test code touches it) or arm (f) (no
+        // dispatch site, no App key). Once a carrier is both touched by
+        // test code AND genuinely dispatched, the entry excuses nothing
+        // and must be deleted — the list only ever shrinks (delete-step
+        // list hygiene, same law).
+        $catalog = self::catalog();
+        $stale = [];
+        foreach (array_keys(self::UNTESTED_ALLOWLIST) as $name) {
+            if (
+                $catalog['mentioned'][$name]
+                && (in_array($name, $catalog['appKeys'], true) || $catalog['dispatched'][$name])
+            ) {
+                $stale[] = $name;
+            }
+        }
+        self::assertSame([], $stale, 'allowlisted carriers tests now both touch and dispatch');
     }
 
     public function testLoadedAndFailedCarriersPairUnlessStemAllowlisted(): void

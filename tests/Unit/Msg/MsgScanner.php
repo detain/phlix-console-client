@@ -26,8 +26,12 @@ use ReflectionClass;
  * - HANDLED: `X::class` (the App::msgHandlers() dispatch keys) or
  *   `instanceof X` (the screen arms), in any src file OUTSIDE the carrier's
  *   own file — a class never counts as handled or emitted by itself;
- * - TEST-MENTIONED: the bare word `X` anywhere under tests/ except inside
- *   this harness's own two files (which list every class as data).
+ * - TEST-MENTIONED: code that touches the carrier under tests/ — `new X`,
+ *   `->update(X` (both legs reused from the S-msg-16 dispatch-coverage
+ *   regex, tests/Unit/AppDispatchMapTest.php), any static access `X::...`
+ *   (`X::class` assertions, factory calls) or an `instanceof X` arm — never
+ *   an import line or docblock prose [review console-msg-010], and never
+ *   inside this harness's own two files (which list every class as data).
  *
  * Word-boundary safety: all 281 carriers end in `Msg`, the patterns anchor
  * with `\b` on the left and require `(`, `::`, `\b` or end-of-token on the
@@ -126,14 +130,82 @@ final class MsgScanner
     }
 
     /**
-     * Per-carrier "named somewhere under tests/" map, with the harness's own
-     * two files removed so its data tables cannot vouch for themselves.
+     * Per-carrier "test code touches it" map, with the harness's own two
+     * files removed so its data tables cannot vouch for themselves.
+     *
+     * [review console-msg-010] the probe is code patterns, not the bare
+     * word: an import line or a docblock sentence used to count as coverage
+     * (SessionStartedMsg's only occurrences under tests/ were its import in
+     * AppTest.php and a prose mention in PlayerScreenTest.php), which made
+     * arm (b) of the gate it feeds decorative. A carrier counts when a test
+     * dispatches it (`new X` / `->update(X` — the S-msg-16 legs reused from
+     * tests/Unit/AppDispatchMapTest.php), asserts on it statically
+     * (`X::class`, a factory call) or arms on it (`instanceof X`).
      *
      * @param array<string, string> $testFiles
      * @param list<string> $names
      * @return array<string, bool>
      */
     public static function mentionedMap(array $testFiles, array $names): array
+    {
+        $haystack = self::harnessFree($testFiles);
+        $out = [];
+        foreach ($names as $name) {
+            $pattern = '/(?:new\s+|->update\(\s*)(?:\\\\?[A-Za-z0-9_\\\\]*\\\\)?' . $name . '\b'
+                . '|\b' . $name . '::(?:class\b|[a-z_])'
+                . '|\binstanceof\s+\\\\?(?:[A-Za-z0-9_\\\\]*\\\\)?' . $name . '\b/';
+            $found = false;
+            foreach ($haystack as $code) {
+                if (preg_match($pattern, $code) === 1) {
+                    $found = true;
+                    break;
+                }
+            }
+            $out[$name] = $found;
+        }
+        return $out;
+    }
+
+    /**
+     * Per-carrier "a test dispatches it" map: the S-msg-16 dispatch-site
+     * regex (`new X` or `->update(X` with an optional namespace prefix,
+     * tests/Unit/AppDispatchMapTest.php:241) run over every test file
+     * outside this harness's own two. This is the real-coverage leg of the
+     * carrier coverage gate [review console-msg-010]: the producer-side
+     * idiom (run the async command, assert what landed) never constructs
+     * the carrier itself, so "is an App dispatch key OR has a dispatch
+     * site here" is what a carrier must satisfy to call itself tested.
+     *
+     * @param array<string, string> $testFiles
+     * @param list<string> $names
+     * @return array<string, bool>
+     */
+    public static function dispatchedMap(array $testFiles, array $names): array
+    {
+        $haystack = self::harnessFree($testFiles);
+        $out = [];
+        foreach ($names as $name) {
+            $pattern = '/(?:new\s+|->update\(\s*)(?:\\\\?[A-Za-z0-9_\\\\]*\\\\)?' . $name . '\b/';
+            $found = false;
+            foreach ($haystack as $code) {
+                if (preg_match($pattern, $code) === 1) {
+                    $found = true;
+                    break;
+                }
+            }
+            $out[$name] = $found;
+        }
+        return $out;
+    }
+
+    /**
+     * The test corpus minus this harness's own two files, which list every
+     * carrier as data and so must never vouch for themselves.
+     *
+     * @param array<string, string> $testFiles
+     * @return array<string, string>
+     */
+    private static function harnessFree(array $testFiles): array
     {
         $haystack = [];
         foreach ($testFiles as $path => $code) {
@@ -142,18 +214,7 @@ final class MsgScanner
             }
             $haystack[$path] = $code;
         }
-        $out = [];
-        foreach ($names as $name) {
-            $found = false;
-            foreach ($haystack as $code) {
-                if (preg_match('/\b' . $name . '\b/', $code) === 1) {
-                    $found = true;
-                    break;
-                }
-            }
-            $out[$name] = $found;
-        }
-        return $out;
+        return $haystack;
     }
 
     /**
