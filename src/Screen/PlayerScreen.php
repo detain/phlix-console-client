@@ -3904,6 +3904,13 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
      * commanded position is HELD, so the pause arm seeks to the anchor and
      * pauses on top of it rather than pausing wherever I happened to be.
      *
+     * Bounded-correction law (SPEC §5 advance-law input contract, finding
+     * phlix-console-once-012, step S-cononce-012): the interpolation goes
+     * through the service's bounded helper, so a correction inside the ±1 s
+     * floor uncertainty plus the drift tolerance never becomes a seek — the
+     * commanded position is adopted raw and the drop is logged. A jump the
+     * pair does explain still seeks to the adjusted anchor.
+     *
      * Frame-pump re-arm law [finding phlix-console-playback-002, S-playback-002]:
      * the pump is self-sustaining only while the inner plays, so a command that
      * RESUMES a dead pump (paused or ended) must arm the next tick — seekBy's
@@ -3933,7 +3940,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
 
         $targetMs = $command->position;
         if ($command->timestamp > 0) {
-            $targetMs = $this->syncPlayService->getAdjustedPlaybackPosition($command->position, $command->timestamp);
+            $targetMs = $this->syncPlayService->getBoundedAdjustedPlaybackPosition($command->position, $command->timestamp);
         }
 
         $positionSeconds = max(0, $targetMs) / 1000.0;

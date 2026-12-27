@@ -718,6 +718,7 @@ $ratchetKeeps = [
         'SyncPlay playback frame refused without a current room: ' => 'log-only prefix (error_log) — SPEC §4 LW-044 grouped-delivery refusal diagnostic [S-cononce-011]',
         'SyncPlay group_state refused as stale: trusted stamp %d is more than %d ms behind adjusted-now %d' => 'log-only sprintf template (error_log) — SPEC §10.1 staleness skip diagnostic [S-cononce-010]',
         'SyncPlay group_state refused as a replay: stamp %d is more than %d ms below the last adopted %d' => 'log-only sprintf template (error_log) — SPEC §10.1 replay skip diagnostic [S-cononce-010]',
+        'SyncPlay adjusted-position bounded drop: correction %d ms is within the %d ms floor plus %d ms tolerance — holding the raw position' => 'log-only sprintf template (error_log) — SPEC §5 bounded-correction drop diagnostic [S-cononce-012]',
     ],
     'WatchHistoryScreen.php' => [
         "\n  Esc  cancel" => 'composed overlay prompt line (built around the rendered item list)',

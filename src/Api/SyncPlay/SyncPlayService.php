@@ -200,6 +200,27 @@ final class SyncPlayService
     private const STATE_WATERMARK_TOLERANCE_MS = 2000;
 
     /**
+     * Floor uncertainty of a §5 adjusted-position advance (ms) — the
+     * SPEC §5 advance-law input contract (finding phlix-console-once-012,
+     * step S-cononce-012): a `:8097`-echoed `server_time` names the START
+     * of the second the position was read, so `synchronizedNow -
+     * serverTime` is an UPPER bound inflated by up to 999 ms per echo, and
+     * consumers MUST treat the advance as floor-uncertain to ±1 s.
+     */
+    private const SYNC_FLOOR_UNCERTAINTY_MS = 1000;
+
+    /**
+     * Player drift tolerance the bounded-correction floor rides on (ms):
+     * the same 2000 ms the server's GroupState carries (see
+     * {@see self::STATE_WATERMARK_TOLERANCE_MS} for the estate law). A
+     * correction no larger than the §5 floor plus this band cannot be told
+     * apart from stamp inflation or ordinary in-sync drift, so the pair
+     * does not EXPLAIN it and the consumer drops the correction instead of
+     * rubber-banding the playhead forward.
+     */
+    private const SYNC_CORRECTION_TOLERANCE_MS = 2000;
+
+    /**
      * The five room-scoped playback fan-outs LW-044 refuses outside a group
      * (phlix-syncplay SPEC §4 "Grouped-delivery law", finding
      * phlix-console-once-011, step S-cononce-011). Their frames carry no
@@ -625,6 +646,47 @@ final class SyncPlayService
     public function getAdjustedPlaybackPosition(int $positionMs, int $serverTimeMs): int
     {
         return $this->timeSync->getAdjustedPosition($positionMs, $serverTimeMs);
+    }
+
+    /**
+     * The §5 advance with the bounded-correction law applied (finding
+     * phlix-console-once-012, step S-cononce-012): return the adjusted
+     * position ONLY when the correction it computes is larger than the
+     * ±1 s floor uncertainty plus the player drift tolerance — i.e. only
+     * when the (position, server_time) pair actually EXPLAINS the jump.
+     *
+     * SPEC §5's advance-law input contract: a `:8097`-echoed stamp names
+     * the START of the second the position was read, so the interpolated
+     * elapsed is an upper bound inflated by up to 999 ms per echo, and
+     * consumers MUST treat the advance as floor-uncertain to ±1 s and
+     * bound any correction to the discontinuity the pair explains. A
+     * correction inside that band plus the drift tolerance is
+     * indistinguishable from stamp inflation or ordinary in-sync drift,
+     * so it is dropped (the raw position folds) and logged — never
+     * silently, and never rubber-banding the playhead forward on noise the
+     * stamp does not justify. The durable cure is §4's producer-side
+     * same-instant fix; this is the consumer bound the law names, coarse
+     * on purpose (an arm detector would be the client-side fudge the SPEC
+     * warns against).
+     */
+    public function getBoundedAdjustedPlaybackPosition(int $positionMs, int $serverTimeMs): int
+    {
+        $adjusted = $this->getAdjustedPlaybackPosition($positionMs, $serverTimeMs);
+        $correction = abs($adjusted - $positionMs);
+        $bound = self::SYNC_FLOOR_UNCERTAINTY_MS + self::SYNC_CORRECTION_TOLERANCE_MS;
+
+        if ($correction <= $bound) {
+            error_log(sprintf(
+                'SyncPlay adjusted-position bounded drop: correction %d ms is within the %d ms floor plus %d ms tolerance — holding the raw position',
+                $correction,
+                self::SYNC_FLOOR_UNCERTAINTY_MS,
+                self::SYNC_CORRECTION_TOLERANCE_MS,
+            ));
+
+            return $positionMs;
+        }
+
+        return $adjusted;
     }
 
     /**
@@ -2687,7 +2749,7 @@ final class SyncPlayService
         if (is_int($position)) {
             $stampMs = self::normalizeWireStamp($message['server_time'] ?? null);
             $this->playbackPosition = $stampMs > 0 && $isPlaying === true
-                ? $this->getAdjustedPlaybackPosition($position, $stampMs)
+                ? $this->getBoundedAdjustedPlaybackPosition($position, $stampMs)
                 : $position;
         }
 
