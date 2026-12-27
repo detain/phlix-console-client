@@ -28,6 +28,7 @@ use Phlix\Console\Msg\SyncPlayMemberLeftMsg;
 use Phlix\Console\Msg\SyncPlayPlaybackCommandMsg;
 use Phlix\Console\Screen\PlayerScreen;
 use Phlix\Console\Tests\Api\FakeTransport;
+use Phlix\Console\Tests\Api\RecordingConnection;
 use Phlix\Console\Tests\Support\FakeDecoder;
 use Phlix\Console\Ui\AudioTrackList;
 use Phlix\Console\Ui\ChapterList;
@@ -46,6 +47,7 @@ use SugarCraft\Core\Util\Ansi;
 use SugarCraft\Video\Decode\RgbFrame;
 use SugarCraft\Video\Msg\TickMsg as VideoTickMsg;
 use SugarCraft\Video\Player;
+use Workerman\Connection\AsyncTcpConnection;
 
 /**
  * Tests that SyncPlay callbacks registered in PlayerScreen produce the expected messages.
@@ -523,66 +525,67 @@ final class PlayerScreenSyncPlayTest extends TestCase
      * createRoom already does [playback-055]. Before the cure the joiner's
      * currentRoom stayed null: the guard-protected GROUP_STATE label/count
      * rebuild branch was a permanent no-op for joiners and getCurrentRoom()
-     * lied about the membership. Red at parent: the getter returns null.
+     * lied about the membership.
+     *
+     * [S-playback-008] The dial is injected instead of left to the vendor
+     * stopguard: this pin names the REST→mirror half, and a stopguard dial now
+     * walks down the room it used to leave behind (the cleared shape is pinned
+     * in SyncPlayServiceTest). The socket leg stays in flight —
+     * onWebSocketConnect has not fired — so the mirror must already hold while
+     * the join promise does not settle.
      */
     public function testJoinRoomSetsCurrentRoomForJoiner(): void
     {
-        // Stopguard: the socket leg of joinRoom rejects without an event
-        // loop — the REST leg (and the currentRoom mirror) has resolved by
-        // then, synchronously through FakeTransport.
-        $globalEventBefore = \Workerman\Worker::$globalEvent;
-        \Workerman\Worker::$globalEvent = null;
+        $transport = new FakeTransport();
+        $api = new ApiClient('https://srv', $transport);
+        $service = new SyncPlayService(
+            $api,
+            null,
+            static fn (string $url): AsyncTcpConnection => new RecordingConnection(),
+        );
 
-        try {
-            $transport = new FakeTransport();
-            $api = new ApiClient('https://srv', $transport);
-            $service = new SyncPlayService($api);
+        $transport->json(200, ['success' => true, 'group' => ['group_id' => 'r-77']]);
 
-            $transport->json(200, ['success' => true, 'group' => ['group_id' => 'r-77']]);
+        $settled = false;
+        $service->joinRoom('r-77', new SyncPlayGroup('r-77', 'Movie Night', true, 3))
+            ->then(null, static function (\Throwable $e) use (&$settled): void {
+                $settled = true;
+            });
 
-            $rejection = null;
-            $service->joinRoom('r-77', new SyncPlayGroup('r-77', 'Movie Night', true, 3))
-                ->then(null, static function (\Throwable $e) use (&$rejection): void {
-                    $rejection = $e;
-                });
-
-            $room = $service->getCurrentRoom();
-            $this->assertNotNull($room, 'joinRoom must set currentRoom — the createRoom asymmetry');
-            $this->assertSame('r-77', $room?->id, 'identity stays session-authoritative (S414)');
-            $this->assertSame('Movie Night', $room?->name, 'the caller-known row becomes the room label');
-            $this->assertSame(3, $room?->memberCount);
-            $this->assertNotNull($rejection, 'stopguard socket rejection expected after the REST half resolved');
-        } finally {
-            \Workerman\Worker::$globalEvent = $globalEventBefore;
-        }
+        $room = $service->getCurrentRoom();
+        $this->assertNotNull($room, 'joinRoom must set currentRoom — the createRoom asymmetry');
+        $this->assertSame('r-77', $room?->id, 'identity stays session-authoritative (S414)');
+        $this->assertSame('Movie Night', $room?->name, 'the caller-known row becomes the room label');
+        $this->assertSame(3, $room?->memberCount);
+        $this->assertTrue($service->isInRoom(), 'the REST ack holds the room while the framed channel is still dialing');
+        $this->assertFalse($settled, 'the join promise must not settle for a handshake that never completed [S-playback-008]');
     }
 
     /**
      * The one-arg legacy call shape (every existing service caller) must
      * still land a non-null currentRoom — identity-only, unknown labels.
+     * See {@see self::testJoinRoomSetsCurrentRoomForJoiner()} for why the
+     * dial is injected [S-playback-008].
      */
     public function testJoinRoomWithoutKnownRoomStillSetsIdentity(): void
     {
-        $globalEventBefore = \Workerman\Worker::$globalEvent;
-        \Workerman\Worker::$globalEvent = null;
+        $transport = new FakeTransport();
+        $api = new ApiClient('https://srv', $transport);
+        $service = new SyncPlayService(
+            $api,
+            null,
+            static fn (string $url): AsyncTcpConnection => new RecordingConnection(),
+        );
 
-        try {
-            $transport = new FakeTransport();
-            $api = new ApiClient('https://srv', $transport);
-            $service = new SyncPlayService($api);
+        $transport->json(200, ['success' => true, 'group' => ['group_id' => 'r-88']]);
 
-            $transport->json(200, ['success' => true, 'group' => ['group_id' => 'r-88']]);
+        $service->joinRoom('r-88')->then(null, static function (\Throwable $e): void {
+        });
 
-            $service->joinRoom('r-88')->then(null, static function (\Throwable $e): void {
-            });
-
-            $room = $service->getCurrentRoom();
-            $this->assertNotNull($room, 'even the caller-blind join mirrors the room');
-            $this->assertSame('r-88', $room?->id);
-            $this->assertSame(1, $room?->memberCount, 'joiner count starts at the self-join floor when unknown');
-        } finally {
-            \Workerman\Worker::$globalEvent = $globalEventBefore;
-        }
+        $room = $service->getCurrentRoom();
+        $this->assertNotNull($room, 'even the caller-blind join mirrors the room');
+        $this->assertSame('r-88', $room?->id);
+        $this->assertSame(1, $room?->memberCount, 'joiner count starts at the self-join floor when unknown');
     }
 
     /**

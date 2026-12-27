@@ -159,7 +159,7 @@ final class SyncPlayPlaybackSyncReAnchorTest extends TestCase
     private function connect(): void
     {
         /** @var \Closure $onConnect */
-        $onConnect = $this->connection->onConnect;
+        $onConnect = $this->connection->onWebSocketConnect;
         $onConnect($this->connection);
     }
 

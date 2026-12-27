@@ -124,7 +124,7 @@ final class SyncPlayHostGateRefusalTest extends TestCase
 
     /**
      * Connected harness: join resolves over the recording socket and the
-     * Workerman-shaped onConnect flips the service to connected, exactly as
+     * Workerman-shaped onWebSocketConnect flips the service to connected, exactly as
      * the ladder pins in SyncPlayServiceTest drive it.
      *
      * @return array{service: SyncPlayService, connection: RecordingConnection}
@@ -142,7 +142,7 @@ final class SyncPlayHostGateRefusalTest extends TestCase
         $transport->json(200, self::joinEnvelope());
         $service->joinRoom(self::ROOM_ID)->then(null, static fn (): null => null);
 
-        $onConnect = $connection->onConnect;
+        $onConnect = $connection->onWebSocketConnect;
         self::assertIsCallable($onConnect, 'joining must install the connect handler');
         $onConnect($connection);
 

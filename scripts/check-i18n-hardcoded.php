@@ -705,6 +705,7 @@ $ratchetKeeps = [
         'SyncPlay WS callback error: ' => 'log-only prefix (error_log) — never rendered display prose [S-playback-43]',
         'Anonymous' => 'wire payload default (join-payload member_name) — server payload, not UI prose [S-playback-41 law]',
         'WebSocket connection failed: ' => 'internal exception prose (RuntimeException rejection reason) — the display path renders the localized generic line [S-playback-43]',
+        'WebSocket connection closed before the handshake completed' => 'internal exception prose (RuntimeException rejection reason, onClose pre-handshake arm) — the display path renders the localized generic line [S-playback-008]',
         'connect failed' => 'connection diagnostic fragment (describeConnectionError detail, error_log surface) — the toast renders the generic localized line [S-playback-41, enrolled S-playback-43]',
         'send failed' => 'connection diagnostic fragment (describeConnectionError detail, error_log surface) — the toast renders the generic localized line [S-playback-41, enrolled S-playback-43]',
         'error ' => 'connection diagnostic fragment (describeConnectionError detail, error_log surface) — the toast renders the generic localized line [S-playback-41, enrolled S-playback-43]',

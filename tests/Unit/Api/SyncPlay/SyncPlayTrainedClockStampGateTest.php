@@ -134,7 +134,7 @@ final class SyncPlayTrainedClockStampGateTest extends TestCase
         $transport->json(200, self::joinEnvelope());
         $service->joinRoom(self::ROOM_ID)->then(null, static fn (): null => null);
 
-        $onConnect = $connection->onConnect;
+        $onConnect = $connection->onWebSocketConnect;
         self::assertIsCallable($onConnect);
         $onConnect($connection);
 
@@ -341,7 +341,7 @@ final class SyncPlayTrainedClockStampGateTest extends TestCase
         $transport->json(200, self::joinEnvelope());
         $service->joinRoom(self::ROOM_ID)->then(null, static fn (): null => null);
 
-        $onConnect = $connection->onConnect;
+        $onConnect = $connection->onWebSocketConnect;
         self::assertIsCallable($onConnect);
         $onConnect($connection);
 

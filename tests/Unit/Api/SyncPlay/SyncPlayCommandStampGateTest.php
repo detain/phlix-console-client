@@ -100,7 +100,7 @@ final class SyncPlayCommandStampGateTest extends TestCase
 
     /**
      * Connected AND hosted: join over the recording socket, flip through the
-     * real onConnect arm, then adopt identity over the live receive path with
+     * real onWebSocketConnect arm, then adopt identity over the live receive path with
      * your_id === host_id (once-29 law — the trio only reaches SENT through
      * the adopted host).
      */
@@ -109,7 +109,7 @@ final class SyncPlayCommandStampGateTest extends TestCase
         $this->transport->json(200, self::joinEnvelope());
         $this->service->joinRoom(self::ROOM_ID)->then(null, static fn (): null => null);
 
-        $onConnect = $this->connection->onConnect;
+        $onConnect = $this->connection->onWebSocketConnect;
         self::assertIsCallable($onConnect, 'joining must install the connect handler');
         $onConnect($this->connection);
 

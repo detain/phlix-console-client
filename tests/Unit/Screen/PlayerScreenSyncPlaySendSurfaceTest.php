@@ -154,7 +154,7 @@ final class PlayerScreenSyncPlaySendSurfaceTest extends TestCase
      */
     private function joinedAsHost(SyncPlayService $service, AsyncTcpConnection $connection): void
     {
-        $onConnect = $connection->onConnect;
+        $onConnect = $connection->onWebSocketConnect;
         self::assertIsCallable($onConnect, 'joining must install the connect handler');
         $onConnect($connection);
 

@@ -145,7 +145,7 @@ final class SyncPlayBoundedSyncAdvanceTest extends TestCase
         ]);
 
         /** @var \Closure $onConnect */
-        $onConnect = $this->connection->onConnect;
+        $onConnect = $this->connection->onWebSocketConnect;
         $onConnect($this->connection);
     }
 

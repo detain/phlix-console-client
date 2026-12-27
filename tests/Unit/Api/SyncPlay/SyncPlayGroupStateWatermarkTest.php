@@ -88,7 +88,7 @@ final class SyncPlayGroupStateWatermarkTest extends TestCase
         $connection = end($this->connections);
         self::assertInstanceOf(RecordingConnection::class, $connection);
         /** @var \Closure $onConnect */
-        $onConnect = $connection->onConnect;
+        $onConnect = $connection->onWebSocketConnect;
         $onConnect($connection);
 
         return $connection;

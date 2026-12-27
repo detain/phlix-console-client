@@ -439,7 +439,7 @@ final class SyncPlayService
      * through {@see WebSocketDialer} (v5.2.2 has no `Protocols\Wss`; the
      * dialer translates the canonical `wss://` URL into `ws` framing +
      * `ssl` transport instead of throwing at construction). Tests
-     * inject a recording stand-in so the REST→DTO→onConnect→frame path can be
+     * inject a recording stand-in so the REST→DTO→handshake→frame path can be
      * driven end-to-end WITHOUT a socket (S414 wire-shape tests). The seam
      * replaces the connection object ONLY — every byte the captured frames
      * assert is built by the real {@see Framing} + real DTO fields.
@@ -1006,7 +1006,22 @@ final class SyncPlayService
             $this->clearRoomContext();
             $this->startFreshLadder();
 
-            return $this->connectWebSocket($session);
+            try {
+                return $this->connectWebSocket($session);
+            } catch (Throwable $error) {
+                // [S-playback-008, finding phlix-console-playback-008] A dial
+                // that throws SYNCHRONOUSLY (hostless URL, transport
+                // construction failure, vanished event pump) never opens a
+                // framed channel: tear the socket down deterministically and
+                // walk every room-scoped field back down BEFORE rethrowing, so
+                // the rejected join promise and the service state agree —
+                // isInRoom() must never claim a room whose dial died at
+                // construction.
+                $this->disconnectWebSocket();
+                $this->clearRoomState();
+
+                throw $error;
+            }
         }, function (Throwable $error) use ($previousPassword): never {
             $this->groupPassword = $previousPassword;
 
@@ -1067,7 +1082,20 @@ final class SyncPlayService
             $this->clearRoomContext();
             $this->startFreshLadder();
 
-            return $this->connectWebSocket($session);
+            try {
+                return $this->connectWebSocket($session);
+            } catch (Throwable $error) {
+                // [S-playback-008, finding phlix-console-playback-008] A dial
+                // that throws SYNCHRONOUSLY never opens a framed channel: tear
+                // the socket down deterministically and walk every room-scoped
+                // field back down BEFORE rethrowing, so the rejected join
+                // promise and the service state agree — isInRoom() must never
+                // claim a room whose dial died at construction.
+                $this->disconnectWebSocket();
+                $this->clearRoomState();
+
+                throw $error;
+            }
         }, function (Throwable $error) use ($previousPassword): never {
             $this->groupPassword = $previousPassword;
 
@@ -1356,14 +1384,26 @@ final class SyncPlayService
         // catches only to hand it to `error()` — which with no custom
         // errorHandler calls `Worker::stopAll(250)` — so the event never
         // reaches us and the process goes down with it.
-        // onConnect/onClose are invoked as ($connection); the zero-parameter
-        // closures below accept that extra argument silently, as PHP does for
-        // user callables.
+        // onClose is invoked as ($connection) (TcpConnection.php:1180) and
+        // onWebSocketConnect as ($connection, $response) (Protocols/Ws.php:
+        // 493-495); the zero-parameter closures below accept those extra
+        // arguments silently, as PHP does for user callables.
         //
         // A handler from a socket the service has already replaced (or torn
         // down on purpose) is a stale echo and is ignored via the identity
         // guard, so old sockets can never resurrect the ladder for a newer one.
-        $conn->onConnect = function () use ($deferred, $session, $conn): void {
+        //
+        // [S-playback-008, findings phlix-console-playback-008/013] The room
+        // claims ride onWebSocketConnect, NOT onConnect: the vendor fires
+        // onConnect the moment the TCP socket establishes and only THEN builds
+        // the WS handshake (AsyncTcpConnection.php:565-568 → Ws::sendHandshake),
+        // while onWebSocketConnect fires only after the 101 response validates
+        // (Protocols/Ws.php:476-495). A server that accepts TCP and drops the
+        // upgrade is not a live SyncPlay channel — connected=true, the ladder
+        // reset, the ping/position loops and the GROUP_JOIN frame must wait for
+        // a framed channel that actually lives, and the join Deferred must not
+        // settle for a handshake that never completed.
+        $conn->onWebSocketConnect = function () use ($deferred, $session, $conn): void {
             if ($conn !== $this->wsConnection) {
                 return;
             }
@@ -1378,7 +1418,7 @@ final class SyncPlayService
             $this->startTimeSyncPing();
 
             // ...and the position-report loop (SPEC §9 item 2, finding
-            // phlix-console-once-039): same onConnect site, same guard
+            // phlix-console-once-039): same handshake site, same guard
             // posture, the 5s cadence is client-side policy the wire owns.
             $this->startPeriodicPositionReport();
 
@@ -1442,7 +1482,7 @@ final class SyncPlayService
             $this->attemptReconnect();
         };
 
-        $conn->onClose = function () use ($conn): void {
+        $conn->onClose = function () use ($deferred, $conn): void {
             if ($conn !== $this->wsConnection) {
                 return;
             }
@@ -1464,6 +1504,17 @@ final class SyncPlayService
             // no-op (TcpConnection::close() early-returns on CLOSED status).
             $this->detachSocket($conn);
             $this->wsConnection = null;
+            // [S-playback-008] A dial whose TCP leg lived but whose upgrade was
+            // dropped never reaches onWebSocketConnect: reject the join promise
+            // here too, or the awaiting consumer hangs forever while the ladder
+            // quietly climbs. A close after a completed handshake finds the
+            // deferred already settled and is swallowed exactly as the onError
+            // arm swallows its late pair.
+            try {
+                $deferred->reject(new \RuntimeException('WebSocket connection closed before the handshake completed'));
+            } catch (\Throwable) {
+                // Already settled, ignore
+            }
             ($this->onDisconnect ?? fn () => null)($this->reconnecting);
 
             $this->attemptReconnect();
@@ -1513,6 +1564,7 @@ final class SyncPlayService
         }
 
         $conn->onConnect = null;
+        $conn->onWebSocketConnect = null;
         $conn->onMessage = null;
         $conn->onError = null;
         $conn->onClose = null;
@@ -1744,7 +1796,7 @@ final class SyncPlayService
      * the estate convention {@code /api/v1/syncplay/ws} (phlix-syncplay
      * SPEC §8.4): the :8097 worker authenticates from the handshake and
      * does NOT route on the path, so the group is addressed inside the
-     * GROUP_JOIN/GROUP_LEAVE frames (see onConnect) and the raw group id
+     * GROUP_JOIN/GROUP_LEAVE frames (see onWebSocketConnect) and the raw group id
      * never enters the dial URL — WS path access logs stay free of room
      * identifiers (finding phlix-console-once-046). The URL
      * carries NO credential: since phlix-server 424c14d0 the handshake

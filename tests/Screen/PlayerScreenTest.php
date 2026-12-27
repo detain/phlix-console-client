@@ -4646,7 +4646,7 @@ final class PlayerScreenTest extends TestCase
         $transport->json(200, self::syncPlayJoinEnvelope());
         $service->joinRoom(self::SYNCPLAY_ROOM)->then(null, static fn (): null => null);
 
-        $onConnect = $connection->onConnect;
+        $onConnect = $connection->onWebSocketConnect;
         self::assertIsCallable($onConnect, 'joining must install the connect handler');
         $onConnect($connection);
 

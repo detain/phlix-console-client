@@ -36,7 +36,7 @@ use Workerman\Connection\AsyncTcpConnection;
  * envelope bytes, never mocks-of-own-shape — the S406 lesson).
  *
  * The frames asserted here are built by the REAL frame builders
- * (`Framing::frame` inside `SyncPlayService`'s onConnect/leave paths); the
+ * (`Framing::frame` inside `SyncPlayService`'s onWebSocketConnect/leave paths); the
  * injected stand-in replaces ONLY the socket object.
  */
 final class SyncPlayEnvelopeWireShapeTest extends TestCase
@@ -160,7 +160,7 @@ final class SyncPlayEnvelopeWireShapeTest extends TestCase
             public function __construct()
             {
                 // Deliberately skips parent::__construct — no socket, no DNS,
-                // no event loop. Only send()/onConnect participate below.
+                // no event loop. Only send()/onWebSocketConnect participate below.
             }
 
             public function send(mixed $sendBuffer, bool $raw = false): bool|null
@@ -172,7 +172,7 @@ final class SyncPlayEnvelopeWireShapeTest extends TestCase
 
             public function connect(): void
             {
-                // No event loop in tests — the onConnect callback is driven
+                // No event loop in tests — the onWebSocketConnect callback is driven
                 // manually by the test, exactly as Workerman would.
             }
 
@@ -204,11 +204,11 @@ final class SyncPlayEnvelopeWireShapeTest extends TestCase
         $service->createRoom('Movie Night');
 
         // createRoom resolves through connectWebSocket's Deferred ONLY when
-        // onConnect fires — drive the recorded callback the way Workerman
+        // onWebSocketConnect fires — drive the recorded callback the way Workerman
         // would, then observe the frames the REAL builder produced.
         self::assertNotNull($sinkRef, 'the injected factory built the connection stand-in');
-        $onConnect = $sinkRef->onConnect;
-        self::assertIsCallable($onConnect, 'the production path registered onConnect');
+        $onConnect = $sinkRef->onWebSocketConnect;
+        self::assertIsCallable($onConnect, 'the production path registered onWebSocketConnect');
         $onConnect($sinkRef);
 
         self::assertNotSame('', (string) $urlRef);
@@ -229,7 +229,7 @@ final class SyncPlayEnvelopeWireShapeTest extends TestCase
         self::assertSame('bearer, ' . self::TEST_JWT, (string) $sinkRef->websocketClientProtocol);
 
         $frames = $sinkRef->sent ?? [];
-        self::assertNotEmpty($frames, 'onConnect must send the join frame');
+        self::assertNotEmpty($frames, 'onWebSocketConnect must send the join frame');
 
         $join = json_decode($frames[0], true, 512, JSON_THROW_ON_ERROR);
         self::assertSame(SyncPlayDialect::TYPE_GROUP_JOIN, $join['type'] ?? null);

@@ -161,7 +161,7 @@ final class SyncPlayPlaybackSyncTest extends TestCase
     private function connect(): void
     {
         /** @var \Closure $onConnect */
-        $onConnect = $this->connection->onConnect;
+        $onConnect = $this->connection->onWebSocketConnect;
         $onConnect($this->connection);
     }
 
@@ -187,7 +187,7 @@ final class SyncPlayPlaybackSyncTest extends TestCase
 
     /**
      * Fire the 5.0s position-report periodic (the ping is index 0: it is
-     * armed first at the shared onConnect site; the report is index 1).
+     * armed first at the shared onWebSocketConnect site; the report is index 1).
      */
     private function fireReportTick(): void
     {
@@ -281,7 +281,7 @@ final class SyncPlayPlaybackSyncTest extends TestCase
         $this->join();
         $this->connect();
 
-        self::assertSame([30.0, 5.0], array_map(static fn ($t): float => $t->getInterval(), $this->clock->pendingPeriodics), 'the 30s ping and the 5s position report arm together at the shared onConnect site');
+        self::assertSame([30.0, 5.0], array_map(static fn ($t): float => $t->getInterval(), $this->clock->pendingPeriodics), 'the 30s ping and the 5s position report arm together at the shared onWebSocketConnect site');
     }
 
     public function testPlayingMemberEmitsAnExactMsReportPerTick(): void

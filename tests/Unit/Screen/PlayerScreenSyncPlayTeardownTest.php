@@ -227,7 +227,7 @@ final class PlayerScreenSyncPlayTeardownTest extends TestCase
 
         $connect = static function (RecordingConnection $connection): void {
             /** @var \Closure $onConnect */
-            $onConnect = $connection->onConnect;
+            $onConnect = $connection->onWebSocketConnect;
             $onConnect($connection);
         };
 

@@ -33,7 +33,7 @@ final class RecordingConnection extends AsyncTcpConnection
 
     public function connect(): void
     {
-        // The test drives onConnect manually, exactly as Workerman would.
+        // The test drives onWebSocketConnect manually, exactly as Workerman would.
     }
 
     public function close(mixed $data = null, bool $raw = false): void

@@ -39,7 +39,7 @@ use Workerman\Connection\AsyncTcpConnection;
  *
  * Wire bytes are asserted on what the REAL builders emit: FakeTransport
  * records the exact JSON body ApiClient produced, and the join frames are
- * built by the production onConnect path over the golden-vector envelope
+ * built by the production onWebSocketConnect path over the golden-vector envelope
  * (S414 law: real envelope bytes, stand-in only for the socket object).
  */
 final class SyncPlayAccessVocabularyWireTest extends TestCase
@@ -162,7 +162,7 @@ final class SyncPlayAccessVocabularyWireTest extends TestCase
 
         self::assertSame(['name', 'password'], array_keys(self::decodeBody($transport)), 'the service create leg speaks the server vocabulary — no is_public');
 
-        $onConnect = $connection->onConnect;
+        $onConnect = $connection->onWebSocketConnect;
         self::assertIsCallable($onConnect);
         $onConnect($connection);
 
@@ -191,7 +191,7 @@ final class SyncPlayAccessVocabularyWireTest extends TestCase
 
         $service->joinRoom(self::GROUP_ID, null, 'secret-pass')->then(static fn (): mixed => null);
 
-        $onConnect = $connection->onConnect;
+        $onConnect = $connection->onWebSocketConnect;
         self::assertIsCallable($onConnect);
         $onConnect($connection);
 
@@ -219,7 +219,7 @@ final class SyncPlayAccessVocabularyWireTest extends TestCase
 
         $service->joinRoom(self::GROUP_ID)->then(static fn (): mixed => null);
 
-        $onConnect = $connection->onConnect;
+        $onConnect = $connection->onWebSocketConnect;
         self::assertIsCallable($onConnect);
         $onConnect($connection);
 
@@ -250,7 +250,7 @@ final class SyncPlayAccessVocabularyWireTest extends TestCase
         $service->joinRoom(self::GROUP_ID, null, 'secret-pass')->then(static fn (): mixed => null);
 
         $first = $connections[0];
-        $onConnect = $first->onConnect;
+        $onConnect = $first->onWebSocketConnect;
         self::assertIsCallable($onConnect);
         $onConnect($first);
 
@@ -262,7 +262,7 @@ final class SyncPlayAccessVocabularyWireTest extends TestCase
 
         self::assertCount(2, $connections, 'the ladder dialed exactly one new socket');
         $second = $connections[1];
-        $onConnect = $second->onConnect;
+        $onConnect = $second->onWebSocketConnect;
         self::assertIsCallable($onConnect);
         $onConnect($second);
 
@@ -287,7 +287,7 @@ final class SyncPlayAccessVocabularyWireTest extends TestCase
         $transport->json(200, self::groupEnvelope());
 
         $service->joinRoom(self::GROUP_ID, null, 'secret-pass')->then(static fn (): mixed => null);
-        $onConnect = $connection->onConnect;
+        $onConnect = $connection->onWebSocketConnect;
         self::assertIsCallable($onConnect);
         $onConnect($connection);
 
@@ -300,8 +300,8 @@ final class SyncPlayAccessVocabularyWireTest extends TestCase
         self::assertSame([], $body, 'the second (open) join must not replay the previous room password over REST');
 
         // The factory hands back the same stand-in; drive the fresh dial's
-        // onConnect so the LAST recorded frame is this join's socket frame.
-        $onConnect = $connection->onConnect;
+        // onWebSocketConnect so the LAST recorded frame is this join's socket frame.
+        $onConnect = $connection->onWebSocketConnect;
         self::assertIsCallable($onConnect);
         $onConnect($connection);
 
@@ -340,7 +340,7 @@ final class SyncPlayAccessVocabularyWireTest extends TestCase
         $transport->json(200, self::groupEnvelope());
         $service->joinRoom(self::GROUP_ID, null, 'pwA')->then(static fn (): mixed => null);
         $first = $connections[0];
-        $onConnect = $first->onConnect;
+        $onConnect = $first->onWebSocketConnect;
         self::assertIsCallable($onConnect);
         $onConnect($first);
 
@@ -365,7 +365,7 @@ final class SyncPlayAccessVocabularyWireTest extends TestCase
 
         self::assertCount(2, $connections, 'the ladder dialed exactly one new socket');
         $second = $connections[1];
-        $onConnect = $second->onConnect;
+        $onConnect = $second->onWebSocketConnect;
         self::assertIsCallable($onConnect);
         $onConnect($second);
 
@@ -405,7 +405,7 @@ final class SyncPlayAccessVocabularyWireTest extends TestCase
         $transport->json(200, self::groupEnvelope());
         $service->joinRoom(self::GROUP_ID, null, 'pwA')->then(static fn (): mixed => null);
         $first = $connections[0];
-        $onConnect = $first->onConnect;
+        $onConnect = $first->onWebSocketConnect;
         self::assertIsCallable($onConnect);
         $onConnect($first);
 
@@ -428,7 +428,7 @@ final class SyncPlayAccessVocabularyWireTest extends TestCase
 
         self::assertCount(2, $connections, 'the ladder dialed exactly one new socket');
         $second = $connections[1];
-        $onConnect = $second->onConnect;
+        $onConnect = $second->onWebSocketConnect;
         self::assertIsCallable($onConnect);
         $onConnect($second);
 

@@ -99,7 +99,7 @@ final class SyncPlayLeaveRoomTest extends TestCase
     {
         $harness = $this->createHarness();
         $harness['join']();
-        // onConnect never fires: the REST half resolved, the socket is still dialing.
+        // onWebSocketConnect never fires: the REST half resolved, the socket is still dialing.
 
         $harness['service']->leaveRoom();
 
@@ -167,7 +167,7 @@ final class SyncPlayLeaveRoomTest extends TestCase
         $service->joinRoom(self::GROUP_ID)->then(null, static fn (): null => null);
 
         /** @var \Closure $onConnect */
-        $onConnect = $connection->onConnect;
+        $onConnect = $connection->onWebSocketConnect;
         $onConnect($connection);
 
         // The room is live; NOW the write path dies.
@@ -237,7 +237,7 @@ final class SyncPlayLeaveRoomTest extends TestCase
         $service->joinRoom(self::GROUP_ID)->then(null, static fn (): null => null);
 
         /** @var \Closure $onConnect */
-        $onConnect = $connection->onConnect;
+        $onConnect = $connection->onWebSocketConnect;
         $onConnect($connection);
 
         // The room is live; NOW the write path starts answering false.
@@ -316,7 +316,7 @@ final class SyncPlayLeaveRoomTest extends TestCase
 
         $connect = static function (RecordingConnection $connection): void {
             /** @var \Closure $onConnect */
-            $onConnect = $connection->onConnect;
+            $onConnect = $connection->onWebSocketConnect;
             $onConnect($connection);
         };
 

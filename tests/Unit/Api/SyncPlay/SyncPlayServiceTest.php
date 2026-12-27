@@ -48,7 +48,7 @@ final class SyncPlayServiceTest extends TestCase
         $harness['join']();
         /** @var RecordingConnection $conn */
         $conn = $harness['connections'][0];
-        $onConnect = $conn->onConnect;
+        $onConnect = $conn->onWebSocketConnect;
         $onMessage = $conn->onMessage;
         self::assertIsCallable($onConnect, 'dialing must install the connect handler');
         self::assertIsCallable($onMessage, 'dialing must install the message handler');
@@ -79,7 +79,7 @@ final class SyncPlayServiceTest extends TestCase
         $harness['join']();
         /** @var RecordingConnection $conn */
         $conn = $harness['connections'][0];
-        $onConnect = $conn->onConnect;
+        $onConnect = $conn->onWebSocketConnect;
         $onMessage = $conn->onMessage;
         self::assertIsCallable($onConnect);
         self::assertIsCallable($onMessage);
@@ -109,7 +109,7 @@ final class SyncPlayServiceTest extends TestCase
         $harness['join']();
         /** @var RecordingConnection $conn */
         $conn = $harness['connections'][0];
-        $onConnect = $conn->onConnect;
+        $onConnect = $conn->onWebSocketConnect;
         $onMessage = $conn->onMessage;
         self::assertIsCallable($onConnect);
         self::assertIsCallable($onMessage);
@@ -142,7 +142,7 @@ final class SyncPlayServiceTest extends TestCase
         $harness['join']();
         /** @var RecordingConnection $conn */
         $conn = $harness['connections'][0];
-        $onConnect = $conn->onConnect;
+        $onConnect = $conn->onWebSocketConnect;
         $onMessage = $conn->onMessage;
         self::assertIsCallable($onConnect);
         self::assertIsCallable($onMessage);
@@ -169,7 +169,7 @@ final class SyncPlayServiceTest extends TestCase
         $harness['join']();
         /** @var RecordingConnection $conn */
         $conn = $harness['connections'][0];
-        $onConnect = $conn->onConnect;
+        $onConnect = $conn->onWebSocketConnect;
         $onMessage = $conn->onMessage;
         self::assertIsCallable($onConnect);
         self::assertIsCallable($onMessage);
@@ -191,7 +191,7 @@ final class SyncPlayServiceTest extends TestCase
         $harness['join']();
         /** @var RecordingConnection $conn */
         $conn = $harness['connections'][0];
-        $onConnect = $conn->onConnect;
+        $onConnect = $conn->onWebSocketConnect;
         $onMessage = $conn->onMessage;
         self::assertIsCallable($onConnect);
         self::assertIsCallable($onMessage);
@@ -220,7 +220,7 @@ final class SyncPlayServiceTest extends TestCase
         $harness['join']();
         /** @var RecordingConnection $conn */
         $conn = $harness['connections'][0];
-        $onConnect = $conn->onConnect;
+        $onConnect = $conn->onWebSocketConnect;
         $onMessage = $conn->onMessage;
         self::assertIsCallable($onConnect);
         self::assertIsCallable($onMessage);
@@ -304,10 +304,10 @@ final class SyncPlayServiceTest extends TestCase
         $harness['closeLive']();
         $harness['clock']->fireNextOneShot();
 
-        // Second ladder dial succeeds: onConnect resets reconnecting/attempts.
+        // Second ladder dial succeeds: onWebSocketConnect resets reconnecting/attempts.
         self::assertSame(3, count($harness['connections']));
         $successSocket = $harness['connections'][2];
-        $onConnect = $successSocket->onConnect;
+        $onConnect = $successSocket->onWebSocketConnect;
         self::assertIsCallable($onConnect);
         $onConnect($successSocket);
 
@@ -363,7 +363,7 @@ final class SyncPlayServiceTest extends TestCase
         $harness['join']();
 
         $socket = $harness['connections'][0];
-        $onConnect = $socket->onConnect;
+        $onConnect = $socket->onWebSocketConnect;
         self::assertIsCallable($onConnect);
         $onConnect($socket);
 
@@ -396,7 +396,7 @@ final class SyncPlayServiceTest extends TestCase
         $harness['join']();
 
         $socket = $harness['connections'][0];
-        $onConnect = $socket->onConnect;
+        $onConnect = $socket->onWebSocketConnect;
         self::assertIsCallable($onConnect);
         $onConnect($socket);
 
@@ -473,7 +473,7 @@ final class SyncPlayServiceTest extends TestCase
         $harness['join']();
 
         $socket = $harness['connections'][0];
-        $onConnect = $socket->onConnect;
+        $onConnect = $socket->onWebSocketConnect;
         self::assertIsCallable($onConnect);
         $onConnect($socket);
         self::assertSame([30.0, 5.0], $harness['clock']->periodicDelays, 'a live connection arms the 30s time-sync ping and the 5s position report [S-console-once-32]');
@@ -570,7 +570,7 @@ final class SyncPlayServiceTest extends TestCase
         );
 
         $success = $harness['connections'][1];
-        $onConnect = $success->onConnect;
+        $onConnect = $success->onWebSocketConnect;
         self::assertIsCallable($onConnect);
         $onConnect($success);
 
@@ -600,7 +600,7 @@ final class SyncPlayServiceTest extends TestCase
         $harness = $this->createLadderHarness();
         $harness['join']();
         $first = $harness['connections'][0];
-        $onConnect = $first->onConnect;
+        $onConnect = $first->onWebSocketConnect;
         self::assertIsCallable($onConnect);
         $onConnect($first);
 
@@ -608,7 +608,7 @@ final class SyncPlayServiceTest extends TestCase
         $harness['join']();
         self::assertSame(2, count($harness['connections']));
 
-        self::assertNull($first->onConnect, 'replaced socket handlers are detached');
+        self::assertNull($first->onWebSocketConnect, 'replaced socket handlers are detached');
         self::assertNull($first->onMessage);
         self::assertNull($first->onClose);
         self::assertNull($first->onError);
@@ -621,7 +621,7 @@ final class SyncPlayServiceTest extends TestCase
         $first = $harness['connections'][0];
         // Capture the handlers BEFORE the replacement detaches them: a late
         // echo from the old socket can still hold these closures [CON-S25].
-        $staleConnect = $first->onConnect;
+        $staleConnect = $first->onWebSocketConnect;
         $staleMessage = $first->onMessage;
         self::assertIsCallable($staleConnect);
         self::assertIsCallable($staleMessage);
@@ -648,7 +648,7 @@ final class SyncPlayServiceTest extends TestCase
         $harness['join']();
         /** @var RecordingConnection $conn */
         $conn = $harness['connections'][0];
-        $onConnect = $conn->onConnect;
+        $onConnect = $conn->onWebSocketConnect;
         $onMessage = $conn->onMessage;
         self::assertIsCallable($onConnect);
         self::assertIsCallable($onMessage);
@@ -693,7 +693,7 @@ final class SyncPlayServiceTest extends TestCase
         $harness['join']();
 
         $first = $harness['connections'][0];
-        $onConnect = $first->onConnect;
+        $onConnect = $first->onWebSocketConnect;
         self::assertIsCallable($onConnect);
         $onConnect($first);
 
@@ -701,7 +701,7 @@ final class SyncPlayServiceTest extends TestCase
         $harness['clock']->fireNextOneShot();
 
         $second = $harness['connections'][1];
-        $onConnect = $second->onConnect;
+        $onConnect = $second->onWebSocketConnect;
         self::assertIsCallable($onConnect);
         $onConnect($second);
 
@@ -898,13 +898,14 @@ final class SyncPlayServiceTest extends TestCase
         );
         self::assertSame(AsyncTcpConnection::class, (string) $messageShape->getParameters()[0]->getType());
 
-        // onConnect/onClose are invoked as ($connection) (vendor
-        // AsyncTcpConnection.php:497 / TcpConnection.php:1180). Zero-parameter
-        // closures legally ignore that extra positional argument, so pin only
-        // that neither handler DEMANDS more than the vendor ever sends.
-        $onConnect = $connection->onConnect;
-        self::assertIsCallable($onConnect);
-        self::assertLessThanOrEqual(1, (new \ReflectionFunction($onConnect))->getNumberOfRequiredParameters());
+        // [S-playback-008] onWebSocketConnect is invoked as
+        // ($connection, $response) (vendor Protocols/Ws.php:495) and onClose as
+        // ($connection) (TcpConnection.php:1180). Zero-parameter closures
+        // legally ignore those extra positional arguments, so pin only that
+        // neither handler DEMANDS more than the vendor ever sends.
+        $onWebSocketConnect = $connection->onWebSocketConnect;
+        self::assertIsCallable($onWebSocketConnect);
+        self::assertLessThanOrEqual(2, (new \ReflectionFunction($onWebSocketConnect))->getNumberOfRequiredParameters());
 
         $onClose = $connection->onClose;
         self::assertIsCallable($onClose);
@@ -1149,7 +1150,7 @@ final class SyncPlayServiceTest extends TestCase
         $harness['join']();
         /** @var RecordingConnection $conn */
         $conn = $harness['connections'][0];
-        $onConnect = $conn->onConnect;
+        $onConnect = $conn->onWebSocketConnect;
         self::assertIsCallable($onConnect);
         $onConnect($conn);
 
@@ -1194,7 +1195,7 @@ final class SyncPlayServiceTest extends TestCase
         $harness['join']();
         /** @var RecordingConnection $conn */
         $conn = $harness['connections'][0];
-        $onConnect = $conn->onConnect;
+        $onConnect = $conn->onWebSocketConnect;
         self::assertIsCallable($onConnect);
         $onConnect($conn);
 
@@ -1227,7 +1228,7 @@ final class SyncPlayServiceTest extends TestCase
         $harness['join']();
         /** @var RecordingConnection $conn */
         $conn = $harness['connections'][0];
-        $onConnect = $conn->onConnect;
+        $onConnect = $conn->onWebSocketConnect;
         self::assertIsCallable($onConnect);
         $onConnect($conn);
 
@@ -1266,7 +1267,7 @@ final class SyncPlayServiceTest extends TestCase
         $harness['join']();
         /** @var RecordingConnection $conn */
         $conn = $harness['connections'][0];
-        $onConnect = $conn->onConnect;
+        $onConnect = $conn->onWebSocketConnect;
         self::assertIsCallable($onConnect);
         $onConnect($conn);
 
@@ -1418,5 +1419,139 @@ final class SyncPlayServiceTest extends TestCase
         self::assertTrue($slot === null || is_int($slot));
 
         return $slot;
+    }
+
+    // ------------------------------------------------------------------
+    // [S-playback-008] findings phlix-console-playback-008/013: the room
+    // claims (connected=true, ladder reset, ping/position loops, GROUP_JOIN,
+    // the join Deferred) ride the COMPLETED WS handshake —
+    // onWebSocketConnect — never bare TCP establishment. A server that
+    // accepts the socket and drops the upgrade must settle the join as a
+    // rejection, ship no frames, arm no loops, and let the ladder budget
+    // advance to exhaustion.
+    // ------------------------------------------------------------------
+
+    public function testJoinDeferredStaysUnsettledUntilTheHandshakeCompletes(): void
+    {
+        $harness = $this->createLadderHarness();
+
+        $resolved = null;
+        $rejection = null;
+        $harness['transport']->json(200, self::joinEnvelope());
+        $harness['service']->joinRoom('sp_cca927fbf4ba11f9')
+            ->then(
+                static function (mixed $session) use (&$resolved): void {
+                    $resolved = $session;
+                },
+                static function (\Throwable $error) use (&$rejection): void {
+                    $rejection = $error;
+                },
+            );
+
+        /** @var RecordingConnection $conn */
+        $conn = $harness['connections'][0];
+        self::assertNull($conn->onConnect, 'the service claims nothing at bare TCP establishment — the vendor fires onConnect BEFORE the handshake is even sent [S-playback-008]');
+        self::assertIsCallable($conn->onWebSocketConnect, 'the framed-channel-established hook is where the room claims live');
+        self::assertSame([], $conn->sent, 'a socket that completed no upgrade sends no GROUP_JOIN');
+        self::assertSame([], $harness['clock']->periodicDelays, 'the ping/position loops must not arm before the 101');
+        self::assertNull($resolved, 'the join Deferred must not resolve for a TCP leg that never framed');
+        self::assertNull($rejection, 'nothing has failed yet — the dial is simply still in flight');
+
+        /** @var \Closure $onWebSocketConnect */
+        $onWebSocketConnect = $conn->onWebSocketConnect;
+        $onWebSocketConnect($conn, []);
+
+        self::assertNotNull($resolved, 'the join resolves exactly when the handshake completes');
+        self::assertNull($rejection);
+        self::assertSame([30.0, 5.0], $harness['clock']->periodicDelays, 'the loops arm at the handshake site');
+        $join = json_decode((string) ($conn->sent[0] ?? ''), true);
+        self::assertSame(SyncPlayDialect::TYPE_GROUP_JOIN, $join['type'] ?? null, 'GROUP_JOIN rides the framed channel');
+    }
+
+    public function testTcpUpThenDroppedUpgradeNeverResolvesTheJoinAndTheLadderExhausts(): void
+    {
+        $harness = $this->createLadderHarness();
+
+        $resolutions = 0;
+        $rejections = 0;
+        $harness['transport']->json(200, self::joinEnvelope());
+        $harness['service']->joinRoom('sp_cca927fbf4ba11f9')
+            ->then(
+                static function (mixed $session) use (&$resolutions): void {
+                    $resolutions++;
+                },
+                static function (\Throwable $error) use (&$rejections): void {
+                    $rejections++;
+                },
+            );
+
+        // The vendor door for "TCP lived, the upgrade died": onClose fires
+        // with onWebSocketConnect never having fired. Walk every rung of the
+        // budget the same way.
+        $harness['closeLive']();
+        for ($rung = 1; $rung <= 5; $rung++) {
+            $harness['clock']->fireNextOneShot();
+            $harness['closeLive']();
+        }
+
+        self::assertSame(0, $resolutions, 'a dropped upgrade must NEVER resolve the join — the old onConnect shape resolved it for a TCP leg with no framed channel [phlix-console-playback-008]');
+        self::assertSame(1, $rejections, 'the initial join Deferred rejects once (at the first close); each rung dial consumes its own rejection');
+        self::assertSame([1.0, 2.0, 4.0, 8.0, 16.0], $harness['clock']->oneShotDelays, 'the exhaustion budget advances rung by rung despite the unsettled handshake');
+        self::assertSame([], $harness['clock']->periodicDelays, 'no ping/position loop was ever armed — nothing lived to arm them for');
+        foreach ($harness['connections'] as $socket) {
+            self::assertSame([], $socket->sent, 'a never-framed socket ships no GROUP_JOIN');
+        }
+        self::assertSame(['reconnect_exhausted'], $harness['errorCodes'], 'the dead ladder fails loud and final through the same door');
+        self::assertFalse($harness['service']->isInRoom(), 'exhaustion walks the room down');
+    }
+
+    public function testSynchronousDialThrowInJoinRoomClearsRoomStateBeforeRejecting(): void
+    {
+        $transport = new FakeTransport();
+        $service = new SyncPlayService(
+            new ApiClient('https://', $transport),
+            new FakeClockLoop(),
+            static fn (string $url): AsyncTcpConnection => new RecordingConnection(),
+        );
+
+        $transport->json(200, self::joinEnvelope());
+        $rejection = null;
+        $service->joinRoom('sp_cca927fbf4ba11f9', null, 'secret')
+            ->then(null, static function (\Throwable $error) use (&$rejection): void {
+                $rejection = $error;
+            });
+
+        self::assertInstanceOf(\InvalidArgumentException::class, $rejection, 'the hostless dial throw rides the join rejection');
+        self::assertFalse($service->isInRoom(), 'a rejected join must leave no phantom room [phlix-console-playback-008]');
+        self::assertNull($service->getCurrentRoom());
+        self::assertSame([], $service->getMembers());
+        self::assertFalse($service->isHost());
+        self::assertSame('stopped', $service->getPlaybackState());
+        self::assertNull(
+            (new \ReflectionProperty(SyncPlayService::class, 'groupPassword'))->getValue($service),
+            'the provisional password hold unwinds with the rejection — a failed join must not leak the plaintext into the next room\'s replay [S-console-once-07 r1 x S-playback-008]',
+        );
+    }
+
+    public function testSynchronousDialThrowInCreateRoomClearsTheHostClaimBeforeRejecting(): void
+    {
+        $transport = new FakeTransport();
+        $service = new SyncPlayService(
+            new ApiClient('https://', $transport),
+            new FakeClockLoop(),
+            static fn (string $url): AsyncTcpConnection => new RecordingConnection(),
+        );
+
+        $transport->json(200, self::joinEnvelope());
+        $rejection = null;
+        $service->createRoom('Phantom Host')
+            ->then(null, static function (\Throwable $error) use (&$rejection): void {
+                $rejection = $error;
+            });
+
+        self::assertInstanceOf(\InvalidArgumentException::class, $rejection);
+        self::assertFalse($service->isInRoom());
+        self::assertFalse($service->isHost(), 'a create whose dial died synchronously must not leave a host claim behind');
+        self::assertSame([], $service->getMembers(), 'the fabricated creator roster is walked down with the rejection');
     }
 }
