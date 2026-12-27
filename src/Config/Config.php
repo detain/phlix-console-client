@@ -75,8 +75,11 @@ use Phlix\Console\Ui\Theme;
  * which shape it is. load() reads an absent marker as the pre-marker v1
  * shape and refuses a version higher than its own LOUD — defaults plus a
  * machine-coded disclosure, the newer file left untouched. The refusal
- * returns before any migration write-back: an older client never reads a
- * newer document as its own and never down-migrates it on load.
+ * returns before any migration write-back, and it survives to the write
+ * seam: save() on a refused instance — or any with* copy derived from it,
+ * which is how the setup wizard reaches it — throws rather than publishing
+ * its defaults over the newer document. An older client never reads a
+ * newer document as its own and never down-migrates it, on load or on save.
  *
  * Writes go through {@see AtomicJsonPublisher}: a lock-serialized
  * reload-merge-mutate publish [review console-shell-008]. save() re-reads
@@ -759,6 +762,25 @@ final class Config
      */
     public function save(?string $path = null): void
     {
+        // [review console-shell-036 / S-shell-037 r1] The re-save half of the
+        // no-down-migration law. A schema-too-new refusal returns above the
+        // baseline assignment below, so the refused instance carries defaults
+        // and NO baseline — and mergeOntoDisk() treats a null baseline as
+        // "every section changed", publishing the defaults over the newer
+        // document. The wizard reaches this on the first server add
+        // (withServerUrl() forwards the loadError, so the copy is convicted
+        // too). Refuse LOUD at the write: every caller already wraps save()
+        // in a try/catch that surfaces the failure, and the newer file stays
+        // byte-intact.
+        if ($this->loadError?->code === LoadErrorCode::ConfigSchemaTooNew) {
+            throw new \RuntimeException(
+                'Config::save() refused: this instance loaded a config document marked schema '
+                . (string) ($this->loadError->params['found'] ?? '?') . ' — newer than the schema '
+                . (string) ($this->loadError->params['known'] ?? self::SCHEMA_VERSION)
+                . ' this client understands — saving would silently down-migrate the user\'s settings',
+            );
+        }
+
         $path ??= self::path();
 
         $dir = dirname($path);

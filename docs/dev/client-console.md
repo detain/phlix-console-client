@@ -211,7 +211,10 @@ Every saved document leads with a `schema` version marker
 (`Config::SCHEMA_VERSION`, currently `1`): files written before the marker
 existed load as v1, and a marker higher than the client understands is
 refused loud — defaults plus a `config.load.schema_too_new` disclosure, the
-file left untouched. There is no silent down-migration in either direction.
+file left untouched. The refusal also convicts the write seam: `save()` on a
+schema-refused instance (or any `with*` copy derived from it, which is how
+the setup wizard reaches it) throws instead of publishing its defaults over
+the newer document. There is no silent down-migration in either direction.
 
 **Key fields (readonly promoted properties):**
 

@@ -1532,6 +1532,91 @@ final class ConfigTest extends TestCase
     }
 
     /**
+     * [review console-shell-036 / S-shell-037 r1 CRITICAL] The re-save half
+     * of the no-down-migration law: the load refusal must survive to the
+     * write seam. A refused (schema-too-new) instance carries defaults and
+     * NO baseline, so an unguarded save() treats every section as changed
+     * and publishes the defaults over the newer document — the silent
+     * down-migration this step exists to prevent. save() refuses LOUD on a
+     * refused instance, on every with* copy derived from it (the wizard's
+     * first-server add is exactly that path), and on any target path; the
+     * newer file stays byte-intact.
+     */
+    public function testSchemaRefusedInstanceRefusesToSaveOverTheNewerFile(): void
+    {
+        @mkdir($this->dir, 0o700, true);
+        $path = $this->dir . '/config.json';
+        $document = json_encode(self::SCHEMA_GOLDEN, JSON_PRETTY_PRINT);
+        $future = str_replace('"schema": 1', '"schema": 2', (string) $document);
+        file_put_contents($path, $future);
+
+        $loaded = Config::load($path);
+        self::assertSame(LoadErrorCode::ConfigSchemaTooNew, $loaded->loadError?->code);
+
+        $thrown = $this->captureSave(function () use ($loaded, $path): void {
+            $loaded->save($path);
+        });
+        self::assertInstanceOf(
+            \RuntimeException::class,
+            $thrown,
+            'a refused instance must not publish its defaults over the newer document',
+        );
+        self::assertStringContainsString('schema', $thrown->getMessage());
+        self::assertStringContainsString('down-migrate', $thrown->getMessage());
+        self::assertSame($future, (string) file_get_contents($path), 'the newer file survives the refused save');
+
+        // The wizard path: withServerUrl() off the refused boot config. The
+        // loadError rides every with* copy, so the refusal convicts the copy
+        // exactly as it convicts the instance it was minted from.
+        $thrown = $this->captureSave(function () use ($loaded, $path): void {
+            $loaded->withServerUrl('https://wizard.example')->save($path);
+        });
+        self::assertInstanceOf(
+            \RuntimeException::class,
+            $thrown,
+            'a with* copy of a refused instance must refuse save() too',
+        );
+        self::assertStringContainsString('schema', $thrown->getMessage());
+        self::assertSame(
+            $future,
+            (string) file_get_contents($path),
+            'the newer file survives the wizard-path save too',
+        );
+
+        // The refusal belongs to the instance, not to one path: the default-
+        // only copy must not land anywhere else either.
+        $other = $this->dir . '/elsewhere.json';
+        $thrown = $this->captureSave(function () use ($loaded, $other): void {
+            $loaded->save($other);
+        });
+        self::assertInstanceOf(
+            \RuntimeException::class,
+            $thrown,
+            'the refused instance must not publish its defaults to any path',
+        );
+        self::assertFileDoesNotExist($other, 'the guard fires before any directory or file is created');
+    }
+
+    /**
+     * Run a save() and hand back whatever it threw (null when it did not
+     * throw) — a bare try/catch around self::fail() would swallow the
+     * PHPUnit failure assertion itself, since ExpectationFailedException is
+     * a RuntimeException.
+     *
+     * @param \Closure(): void $save
+     */
+    private function captureSave(\Closure $save): ?\Throwable
+    {
+        try {
+            $save();
+
+            return null;
+        } catch (\Throwable $e) {
+            return $e;
+        }
+    }
+
+    /**
      * A marker that is not a positive int is type-garbage named on the
      * $ignored loud list — a junk value is not a version claim, so the rest
      * of the document still loads under the existing loud-key law.

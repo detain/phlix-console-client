@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Fixed — a config refused for carrying a newer schema can no longer be saved over (phlix-console-client__shell::S-shell-037 r1 [console-shell-036]) — 2026-12-26
+
+When `config.json` is written by a newer console, this client now refuses to save over it as well as refusing to read it as its own — the user's newer settings stay byte-intact on disk instead of being replaced by defaults the first time the wizard writes a file.
+
+- **Why:** [r1 critical, console-shell-036] the load refusal minted an instance with defaults and NO merge baseline, and `save()` had no guard: `mergeOntoDisk()` reads a null baseline as "every section changed" and published the whole default document over the newer file. One `save()` — reached trivially, since a refused boot has no server so the setup wizard's first add calls it — silently down-migrated the user's settings, the exact hazard the step exists to prevent; the read half was cured, the re-save half was not, and the shipped CHANGELOG/dev-guide lines promised the opposite.
+- **What:** `save()` now throws on an instance carrying a `ConfigSchemaTooNew` load error, before any directory or file is touched, naming the refused and known versions. The `loadError` already rides every `with*` copy, so the wizard's `withServerUrl(...)->save()` path is convicted by the same guard.
+- **Also:** new `ConfigTest` leg `testSchemaRefusedInstanceRefusesToSaveOverTheNewerFile` proves refused-load → `save()` → the newer file survives byte-exact, on the instance, on the wizard copy, and on an alternate path; the class docblock and the dev guide's schema paragraph now disclose the write-seam half. `CHANGELOG.md` sits outside the seat's declared Files list, following this repo's landing practice.
+
 ### Added — the config file now carries a schema/version marker (phlix-console-client__shell::S-shell-037 [console-shell-036]) — 2026-12-26
 
 Every saved `config.json` now leads with a `schema` version number, so the file says which shape it is; a config written by a NEWER console is refused with a clear boot/doctor warning instead of being read as if it were this client's format, and it is never rewritten down.
