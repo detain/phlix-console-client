@@ -421,13 +421,20 @@ final class PhotosScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         // digests come from the sweep, populated by onPoster as loads land.
         $this->posters->releaseAllExcept($this->sweep->keepSet($grid));
 
+        // Paged-grid eviction [phlix-console-client__screens::S-screens-003]:
+        // prune the item map and its digest twin to the overscan window before
+        // the hole-check dispatches below, so paging a long album list keeps
+        // both maps bounded to the live region. The $albums data map is
+        // deliberately untouched: it is the Enter/fetch bookkeeping, not the
+        // grid's render surface.
+        [$sweep, $grid] = $this->sweep->evictOutsideWindow($grid);
+
         $next = clone $this;
         $next->grid = $grid;
         $next->selected = $grid->cursorIndex();
 
         $cursor = $grid->cursorIndex();
         $cmds = [];
-        $sweep = $this->sweep;
 
         // If cursor moved beyond our loaded window, fetch more. The dispatch
         // records the window under the planner's rewind law [review

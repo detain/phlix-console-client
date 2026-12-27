@@ -2791,4 +2791,54 @@ final class DetailScreenTest extends TestCase
         );
         self::assertStringEndsWith('/api/v1/media/m1/ratings', $transport->lastRequest()['url']);
     }
+
+    /**
+     * [phlix-console-client__screens::S-screens-003] The container's child grid
+     * shares the eviction law: after paging ten windows into a long season the
+     * child item map is pruned to the overscan window (its digest keyset
+     * follows — pinned at the planner in GridSweepTest), while the hero digest,
+     * which lives outside the sweep, keeps the hero alive through the release.
+     */
+    public function testPagingTheChildGridEvictsTheItemMapToTheVisibleWindow(): void
+    {
+        $childRows = [];
+        for ($i = 0; $i < 50; $i++) {
+            $childRows[] = ['id' => "e{$i}", 'name' => "Ep {$i}", 'type' => 'episode'];
+        }
+        $transport = (new FakeTransport())
+            ->json(200, $this->detailResponse(['type' => 'season', 'name' => 'My Season']))
+            ->json(200, ['items' => $childRows, 'total' => 2000, 'limit' => 50, 'offset' => 0]);
+        $screen = $this->screenWith($transport);
+
+        $itemMsg = $this->runBatch($screen->init())[0];
+        self::assertInstanceOf(DetailLoadedMsg::class, $itemMsg);
+        [$screen, $childCmd] = $screen->update($itemMsg);
+        $rangeMsg = $this->runBatch($childCmd)[0];
+        self::assertInstanceOf(ChildrenLoadedMsg::class, $rangeMsg);
+        [$screen] = $screen->update($rangeMsg);
+
+        $grid = $screen->childGrid();
+        self::assertNotNull($grid, 'the season loaded as a child grid');
+
+        for ($page = 0; $page < 10; $page++) {
+            [$screen] = $screen->update(new KeyMsg(KeyType::PageDown));
+            $grid = $screen->childGrid();
+            self::assertNotNull($grid);
+            [$start, $end] = $grid->visibleRange(\Phlix\Console\Screen\GridSweep::OVERSCAN);
+            $items = [];
+            for ($i = $start; $i <= $end; $i++) {
+                $items[$i] = MediaItem::fromArray(['id' => "e{$i}", 'name' => "Ep {$i}", 'type' => 'episode']);
+            }
+            [$screen] = $screen->update(new ChildrenLoadedMsg('m1', new MediaRange($items, 2000)));
+        }
+
+        $grid = $screen->childGrid();
+        self::assertNotNull($grid);
+        [$start, $end] = $grid->visibleRange(\Phlix\Console\Screen\GridSweep::OVERSCAN);
+        $span = $end - $start + 1;
+
+        self::assertGreaterThan($span, $end, 'the burst paged far from the start, so the bound is real');
+        self::assertLessThanOrEqual($span, $grid->loadedCount(), 'after 10 pages the child item map is pruned to the overscan window');
+        self::assertNull($grid->item(0), 'the page-0 child card is evicted, not carried forever');
+    }
 }

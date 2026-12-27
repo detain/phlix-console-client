@@ -605,4 +605,38 @@ final class BooksScreenTest extends TestCase
 
         return (int) parse_url((string) $this->socket->getAddress(), PHP_URL_PORT);
     }
+
+    /**
+     * [phlix-console-client__screens::S-screens-003] The shelf grid's eviction
+     * pair runs on every grid move: after paging ten windows into a long shelf
+     * the item map is pruned to the overscan window (its digest keyset follows
+     * — pinned at the planner in GridSweepTest) instead of carrying every
+     * page's cards forever.
+     */
+    public function testPagingEvictsTheItemMapToTheVisibleWindow(): void
+    {
+        $screen = $this->loadedScreen(2000);
+
+        for ($page = 0; $page < 10; $page++) {
+            [$screen] = $screen->update(new KeyMsg(KeyType::PageDown));
+            [$start, $end] = $screen->grid()->visibleRange(\Phlix\Console\Screen\GridSweep::OVERSCAN);
+            $books = [];
+            for ($i = $start; $i <= $end; $i++) {
+                $books[$i] = \Phlix\Console\Api\Dto\Book::fromArray([
+                    'id' => (string) $i,
+                    'name' => "b{$i}.epub",
+                    'path' => "/x/b{$i}.epub",
+                    'metadata' => ['title' => "Book {$i}"],
+                ]);
+            }
+            [$screen] = $screen->update(new BooksRangeLoadedMsg($books, 0));
+        }
+
+        [$start, $end] = $screen->grid()->visibleRange(\Phlix\Console\Screen\GridSweep::OVERSCAN);
+        $span = $end - $start + 1;
+
+        self::assertGreaterThan($span, $end, 'the burst paged far from the start, so the bound is real');
+        self::assertLessThanOrEqual($span, $screen->grid()->loadedCount(), 'after 10 pages the item map is pruned to the overscan window');
+        self::assertNull($screen->grid()->item(0), 'the page-0 card is evicted, not carried forever');
+    }
 }

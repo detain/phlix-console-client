@@ -1510,4 +1510,40 @@ final class SearchScreenTest extends TestCase
         self::assertStringContainsString(' — drücke r für erneuten Versuch', $gapView, 'the gap note translates beside its injected partial error');
         self::assertStringNotContainsString(' press r to retry', $gapView);
     }
+
+    /**
+     * [phlix-console-client__screens::S-screens-003] Same eviction law the
+     * Library grid pins: after paging ten windows into a long result set the
+     * search grid's item map is pruned to the overscan window (and its digest
+     * keyset follows — pinned at the planner in GridSweepTest), instead of
+     * carrying every page's cards forever.
+     */
+    public function testPagingEvictsTheItemMapToTheVisibleWindow(): void
+    {
+        $screen = $this->runSearch('matrix', 2000);
+
+        for ($page = 0; $page < 10; $page++) {
+            [$screen] = $screen->update(new KeyMsg(KeyType::PageDown));
+            [$start, $end] = $screen->grid()->visibleRange(\Phlix\Console\Screen\GridSweep::OVERSCAN);
+            [$screen] = $screen->update(new MediaRangeLoadedMsg($this->rangeAt($start, $end, 2000), 1));
+        }
+
+        [$start, $end] = $screen->grid()->visibleRange(\Phlix\Console\Screen\GridSweep::OVERSCAN);
+        $span = $end - $start + 1;
+
+        self::assertGreaterThan($span, $end, 'the burst paged far from the start, so the bound is real');
+        self::assertLessThanOrEqual($span, $screen->grid()->loadedCount(), 'after 10 pages the item map is pruned to the overscan window');
+        self::assertNull($screen->grid()->item(0), 'the page-0 card is evicted, not carried forever');
+    }
+
+    /** A MediaRange whose items cover the absolute indices $start..$end. */
+    private function rangeAt(int $start, int $end, int $total): \Phlix\Console\Store\MediaRange
+    {
+        $items = [];
+        for ($i = $start; $i <= $end; $i++) {
+            $items[$i] = \Phlix\Console\Api\Dto\MediaItem::fromArray(['id' => (string) $i, 'name' => "Item {$i}", 'type' => 'movie']);
+        }
+
+        return new \Phlix\Console\Store\MediaRange($items, $total);
+    }
 }

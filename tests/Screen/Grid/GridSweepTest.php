@@ -237,4 +237,82 @@ final class GridSweepTest extends TestCase
     {
         self::assertNull(GridSweep::fillBatch($this->grid(), static fn (PosterCard $c): bool => true, static fn (int $i): ?\Closure => null));
     }
+
+    // ---- paged-grid eviction [phlix-console-client__screens::S-screens-003] ----
+
+    public function testWithoutDigestsOutsideDropsPagedPastKeys(): void
+    {
+        $sweep = GridSweep::start()
+            ->recordDigest(0, 'a')
+            ->recordDigest(10, 'b')
+            ->recordDigest(150, 'c'); // paged far past the start
+
+        $kept = $sweep->withoutDigestsOutside([100, 160]);
+        self::assertNull($kept->digest(0), 'a paged-past index releases its digest [S-screens-003]');
+        self::assertNull($kept->digest(10));
+        self::assertSame('c', $kept->digest(150), 'an index inside the window keeps its own key');
+    }
+
+    public function testWithoutDigestsOutsideKeepsRailKeys(): void
+    {
+        $sweep = GridSweep::start()->recordDigest('r1:c2', 'x')->recordDigest(5, 'y');
+
+        $kept = $sweep->withoutDigestsOutside([0, 4]);
+        self::assertSame(
+            'x',
+            $kept->digest('r1:c2'),
+            'a rail key carries no absolute position, so a window cannot name it',
+        );
+        self::assertNull($kept->digest(5), 'an int key outside the window drops');
+    }
+
+    public function testWithoutDigestsOutsideIsIdentityOnACoveringWindow(): void
+    {
+        $sweep = GridSweep::start()->recordDigest(3, 'a')->recordDigest(7, 'b');
+
+        self::assertSame($sweep, $sweep->withoutDigestsOutside([0, 100]), 'a covering window: identity no-op');
+        self::assertSame($sweep, $sweep->withoutDigestsOutside([3, 7]), 'the exact span: identity no-op');
+    }
+
+    public function testWithoutDigestsOutsideEmptyWindowDropsAllIntKeys(): void
+    {
+        $sweep = GridSweep::start()->recordDigest(3, 'a')->recordDigest(7, 'b');
+
+        self::assertSame([], $sweep->withoutDigestsOutside([0, -1])->allDigests(), 'an empty window drops every int key');
+    }
+
+    /**
+     * The bounded-count pin the seat's acceptance asks for: page 10 times the
+     * way a screen does (move, splice the new window's loaded cards, record a
+     * digest for each, then run the eviction pair). Without it both maps grow
+     * with every page forever; with it each stays inside the overscan window the
+     * seam reports, and page-0 art is released rather than pinned.
+     */
+    public function testEvictOutsideWindowBoundsBothMapsAcrossAPagingBurst(): void
+    {
+        $grid = $this->grid(80, 40, 2000);
+        $sweep = GridSweep::start()->withFreshWindow($grid);
+
+        for ($page = 0; $page < 10; $page++) {
+            $grid = $grid->pageDown();
+            [$start, $end] = $grid->visibleRange(GridSweep::OVERSCAN);
+            $cards = [];
+            for ($i = $start; $i <= $end; $i++) {
+                $cards[$i] = new PosterCard((string) $i, 'title');
+            }
+            $grid = $grid->withItems($cards);
+            foreach (array_keys($cards) as $i) {
+                $sweep = $sweep->recordDigest($i, 'd' . $i);
+            }
+            [$sweep, $grid] = $sweep->evictOutsideWindow($grid);
+        }
+
+        [$start, $end] = $grid->visibleRange(GridSweep::OVERSCAN);
+        $span = $end - $start + 1;
+
+        self::assertLessThanOrEqual($span, $grid->loadedCount(), 'the item map is pruned to the visible window');
+        self::assertLessThanOrEqual($span, count($sweep->allDigests()), 'the digest keyset follows the item map');
+        self::assertGreaterThan($span, $end, 'the burst paged far from the start, so the bound is real');
+        self::assertNull($sweep->digest(0), 'page-0 art is evicted, not pinned forever');
+    }
 }

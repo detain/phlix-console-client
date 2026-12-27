@@ -558,7 +558,13 @@ final class LibraryScreen implements Breadcrumbed, CapturesSlash, Loadable, Shim
         // digests come from the sweep, populated by onPoster as loads land.
         $this->posters->releaseAllExcept($this->sweep->keepSet($grid));
 
-        [$sweep, $cmd] = $this->sweep->sweepVisible(
+        // Paged-grid eviction [phlix-console-client__screens::S-screens-003]:
+        // the item map otherwise accumulates every page forever and a paged-past
+        // digest pins superseded art into the keep-set — prune both to the
+        // overscan window before the sweep records the new dispatch.
+        [$sweep, $grid] = $this->sweep->evictOutsideWindow($grid);
+
+        [$sweep, $cmd] = $sweep->sweepVisible(
             $grid,
             fn (int $start, int $end): \Closure => $this->fetchRange($start, $end),
             fn (): ?\Closure => $this->loadVisiblePosters($grid),

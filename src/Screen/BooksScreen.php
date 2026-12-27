@@ -222,7 +222,13 @@ final class BooksScreen implements Breadcrumbed, Loadable, Shimmering, Themed
         // digests come from the sweep, populated by onPoster as loads land.
         $this->posters->releaseAllExcept($this->sweep->keepSet($grid));
 
-        [$sweep, $cmd] = $this->sweep->sweepVisible(
+        // Paged-grid eviction [phlix-console-client__screens::S-screens-003]:
+        // prune the item map and its digest twin to the overscan window before
+        // the sweep records the new dispatch, so a long shelf stays bounded to
+        // the live region.
+        [$sweep, $grid] = $this->sweep->evictOutsideWindow($grid);
+
+        [$sweep, $cmd] = $sweep->sweepVisible(
             $grid,
             fn (int $start, int $end): \Closure => $this->fetchRange($start, $end),
             fn (): ?\Closure => $this->loadVisibleCovers($grid),

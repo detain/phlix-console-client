@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Tests\Screen;
 
 use Phlix\Console\Api\ApiClient;
+use Phlix\Console\Api\Dto\MediaItem;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Media\PosterLoader;
 use Phlix\Console\Store\FacetsStore;
@@ -885,6 +886,48 @@ final class LibraryScreenTest extends TestCase
             $loader->imageLayer(),
             'index 15 keeps its own key: the still-visible card holds its art alive',
         );
+    }
+
+    /**
+     * [phlix-console-client__screens::S-screens-003] The sparse item map only
+     * ever grew: every window a user paged into spliced cards in and nothing
+     * took them out, so ten pages of a 2,000-item library left every page's
+     * cards resident forever, and each paged-past digest kept pinning art the
+     * keep-set could never drop. Every grid move now prunes the item map to the
+     * overscan-widened visible window through the planner's eviction pair, and
+     * the digest keyset shrinks to follow (its bounded counts are pinned at the
+     * planner in GridSweepTest).
+     */
+    public function testPagingEvictsTheItemMapToTheVisibleWindow(): void
+    {
+        $screen = $this->loadedScreen(2000);
+
+        for ($page = 0; $page < 10; $page++) {
+            // The move dispatches a range fetch that is not run here: the
+            // arrival is fed at the window the sweep just recorded, so the grid
+            // holds a full page of cards at every step of the burst.
+            [$screen] = $screen->update(new KeyMsg(KeyType::PageDown));
+            [$start, $end] = $screen->grid()->visibleRange(GridSweep::OVERSCAN);
+            [$screen] = $screen->update(new MediaRangeLoadedMsg($this->rangeAt($start, $end, 2000), 0));
+        }
+
+        [$start, $end] = $screen->grid()->visibleRange(GridSweep::OVERSCAN);
+        $span = $end - $start + 1;
+
+        self::assertGreaterThan($span, $end, 'the burst paged far from the start, so the bound is real');
+        self::assertLessThanOrEqual($span, $screen->grid()->loadedCount(), 'after 10 pages the item map is pruned to the overscan window');
+        self::assertNull($screen->grid()->item(0), 'the page-0 card is evicted, not carried forever');
+    }
+
+    /** A MediaRange whose items cover the absolute indices $start..$end. */
+    private function rangeAt(int $start, int $end, int $total): MediaRange
+    {
+        $items = [];
+        for ($i = $start; $i <= $end; $i++) {
+            $items[$i] = MediaItem::fromArray(['id' => (string) $i, 'name' => "Item {$i}", 'type' => 'movie']);
+        }
+
+        return new MediaRange($items, $total);
     }
 
     /**

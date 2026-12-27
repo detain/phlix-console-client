@@ -325,6 +325,39 @@ final class GridSweep
         return new self($this->ticket, $this->requestedRange, $this->rewindTarget, $this->retryWindow, $map);
     }
 
+    /**
+     * The digest twin of the seam's {@see PosterGrid::withoutItemsOutside()}:
+     * drop every digest whose grid-index key falls OUTSIDE the inclusive
+     * [$start, $end] window, so the keep-set map shrinks with the card map
+     * instead of outliving it — a digest for a paged-past cell pins superseded
+     * art into {@see keepSet()} forever, and the loader's release never reaches
+     * it. Keys that are not ints are rail keys ('railId:cardId'): they carry no
+     * absolute position, so a window cannot name them and the rail family's own
+     * clear laws keep them. Returns the receiver unchanged when the window
+     * already covers every index key — the seam's identity contract, so a
+     * caller can cheaply detect the no-op by identity.
+     *
+     * @param array{0:int, 1:int} $range inclusive [startIndex, endIndex]; an
+     *                                    empty window ([a,b] with b < a) drops all
+     */
+    public function withoutDigestsOutside(array $range): self
+    {
+        [$start, $end] = $range;
+
+        $map = [];
+        foreach ($this->digestByKey as $key => $digest) {
+            if (!is_int($key) || ($key >= $start && $key <= $end)) {
+                $map[$key] = $digest;
+            }
+        }
+
+        if (count($map) === count($this->digestByKey)) {
+            return $this;
+        }
+
+        return new self($this->ticket, $this->requestedRange, $this->rewindTarget, $this->retryWindow, $map);
+    }
+
     /** Drop every digest: the cells they keyed are gone (grid reset / rail clear) [phlix-console-screens-026]. */
     public function withoutAllDigests(): self
     {
@@ -333,6 +366,32 @@ final class GridSweep
         }
 
         return new self($this->ticket, $this->requestedRange, $this->rewindTarget, $this->retryWindow, []);
+    }
+
+    // ---- paged-grid eviction ----------------------------------------------
+
+    /**
+     * The eviction pair [phlix-console-client__screens::S-screens-003]: prune
+     * the grid's sparse item map to the overscan-widened visible window with
+     * the seam's {@see PosterGrid::withoutItemsOutside()} and shrink this
+     * sweep's digest keep-set to follow with
+     * {@see withoutDigestsOutside()}, so neither map can grow past the live
+     * region as a user pages a very large library. The item map otherwise only
+     * ever accumulates — every range fetch splices cards in and nothing ever
+     * took them out — and a digest for a paged-past cell pinned superseded art
+     * into {@see keepSet()} forever, so the loader's release never reached it.
+     * The cursor's own cell is always inside the window, so Enter, the count
+     * line and the fill batch never lose a card eviction did not already
+     * release. Both sides return the receiver on a covering window, so a move
+     * that strands nothing costs one scan and no clone.
+     *
+     * @return array{self, PosterGrid} the evicted sweep and the pruned grid
+     */
+    public function evictOutsideWindow(PosterGrid $grid): array
+    {
+        $window = $grid->visibleRange(self::OVERSCAN);
+
+        return [$this->withoutDigestsOutside($window), $grid->withoutItemsOutside($window)];
     }
 
     /**

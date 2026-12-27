@@ -1922,7 +1922,13 @@ final class DetailScreen implements Breadcrumbed, Loadable, Shimmering, Themed
             : $childKeep;
         $this->posters->releaseAllExcept($digestsToKeep);
 
-        [$childSweep, $cmd] = $this->childSweep->sweepVisible(
+        // Paged-grid eviction [phlix-console-client__screens::S-screens-003]:
+        // the child grid's item map and its digest twin prune to the overscan
+        // window before the sweep records the new dispatch; the hero digest
+        // lives outside the sweep and stays kept.
+        [$evicted, $grid] = $this->childSweep->evictOutsideWindow($grid);
+
+        [$childSweep, $cmd] = $evicted->sweepVisible(
             $grid,
             fn (int $start, int $end): \Closure => $this->fetchChildren($start, $end),
             fn (): ?\Closure => $this->loadVisibleChildPosters($grid),

@@ -633,11 +633,17 @@ final class SearchScreen implements Breadcrumbed, CapturesSlash, Loadable, Shimm
         // planner's keepSet — skeleton cells hold no art and pin nothing).
         $this->posters->releaseAllExcept($this->sweep->keepSet($grid));
 
+        // Paged-grid eviction [phlix-console-client__screens::S-screens-003]:
+        // prune the item map and its digest twin to the overscan window before
+        // the sweep records the new dispatch, so paging a long result set keeps
+        // both maps bounded to the live region.
+        [$sweep, $grid] = $this->sweep->evictOutsideWindow($grid);
+
         // The dedup fetch, the poster fill, and the batch live in the planner.
         // Its window law remembers where to rewind if THIS dispatch fails: the
         // window requested immediately before the advance [review
         // console__screens-019].
-        [$sweep, $cmd] = $this->sweep->sweepVisible(
+        [$sweep, $cmd] = $sweep->sweepVisible(
             $grid,
             fn (int $start, int $end): \Closure => $this->fetchRange($start, $end),
             fn (): ?\Closure => $this->loadVisiblePosters($grid),

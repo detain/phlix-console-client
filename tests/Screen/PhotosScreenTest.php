@@ -910,4 +910,40 @@ final class PhotosScreenTest extends TestCase
 
         return (int) parse_url((string) $this->socket->getAddress(), PHP_URL_PORT);
     }
+
+    /**
+     * [phlix-console-client__screens::S-screens-003] The album grid's eviction
+     * pair runs on every grid move: after paging ten windows into a long album
+     * list the item map is pruned to the overscan window (its digest keyset
+     * follows — pinned at the planner in GridSweepTest). The $albums data map
+     * deliberately keeps its entries: it is the Enter/fetch bookkeeping, not
+     * the grid's render surface.
+     */
+    public function testPagingEvictsTheItemMapToTheVisibleWindow(): void
+    {
+        $screen = $this->screenWith((new FakeTransport())->pending());
+        [$start, $end] = $screen->grid()->visibleRange(\Phlix\Console\Screen\GridSweep::OVERSCAN);
+        $first = [];
+        for ($i = $start; $i <= $end; $i++) {
+            $first[$i] = $this->albumDto("a{$i}");
+        }
+        [$screen] = $screen->update(new PhotoRangeLoadedMsg(new PhotoRange($first, 2000), 0));
+
+        for ($page = 0; $page < 10; $page++) {
+            [$screen] = $screen->update(new KeyMsg(KeyType::PageDown));
+            [$start, $end] = $screen->grid()->visibleRange(\Phlix\Console\Screen\GridSweep::OVERSCAN);
+            $albums = [];
+            for ($i = $start; $i <= $end; $i++) {
+                $albums[$i] = $this->albumDto("a{$i}");
+            }
+            [$screen] = $screen->update(new PhotoRangeLoadedMsg(new PhotoRange($albums, 2000), 0));
+        }
+
+        [$start, $end] = $screen->grid()->visibleRange(\Phlix\Console\Screen\GridSweep::OVERSCAN);
+        $span = $end - $start + 1;
+
+        self::assertGreaterThan($span, $end, 'the burst paged far from the start, so the bound is real');
+        self::assertLessThanOrEqual($span, $screen->grid()->loadedCount(), 'after 10 pages the item map is pruned to the overscan window');
+        self::assertNull($screen->grid()->item(0), 'the page-0 card is evicted, not carried forever');
+    }
 }

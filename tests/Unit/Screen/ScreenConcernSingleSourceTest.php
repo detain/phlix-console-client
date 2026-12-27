@@ -366,7 +366,15 @@ final class ScreenConcernSingleSourceTest extends TestCase
         // was removed (single-owner banner law); RegisterScreen carries the
         // old shape alone. Measured red, re-pinned.
         '__construct:b26a51baffce' => 2,
-        'afterGridChange:21343209dc0a' => 2,
+        // [phlix-console-client__screens::S-screens-003]: 21343209dc0a →
+        // 4d3999630e11, count unchanged at 2. The paged-grid eviction law
+        // prepended the same `evictOutsideWindow` pair-call to both members of
+        // the Library/Search afterGridChange twin, so the family re-hashed
+        // without gaining, losing or moving a member (the census strips
+        // comments; the code is identical by design — one law, two grids).
+        // Measured walker red, re-pinned; the twin's concern-trait home stays
+        // with the S-screens-032 consolidation.
+        'afterGridChange:4d3999630e11' => 2,
         'albumsByIndex:4243b72bcb43' => 2,
         // [S-screens-023]: f128d393d79a → 5e1e51740b61 — the expiredOr
         // migration rewrote both members' inline create-arms identically, so
