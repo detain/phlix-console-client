@@ -843,6 +843,26 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     /** @return array{self, ?\Closure} */
     private function handleMsg(Msg $msg): array
     {
+        // Central tornDown guard [finding console-playback-029, S-playback-023]:
+        // Esc/q (and the App-side pop) tear THIS instance down in place, but the
+        // NavigateBackMsg only leaves the frame once the App drains the Cmd —
+        // every message that lands in that window used to keep mutating the
+        // dying model. The worst arm was the ready one: a build that resolved
+        // after the teardown was adopted, auto-played and armed its frame pump
+        // on a screen whose teardown had already run — and teardown does not
+        // fire twice — so the child lived on as a live orphan. Here the late
+        // spawn is stopped instead (paying the debt teardown() could not: its
+        // inner was still null when it ran), and every other message — the
+        // transcode-poll and up-next tick arms, resizes, late fetches — is
+        // dropped with the state untouched.
+        if ($this->tornDown) {
+            if ($msg instanceof PlayerReadyMsg) {
+                $msg->player->stop();
+            }
+
+            return [$this, null];
+        }
+
         if ($msg instanceof WindowSizeMsg) {
             return $this->onResize($msg->cols, $msg->rows);
         }

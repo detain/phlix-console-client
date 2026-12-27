@@ -1308,6 +1308,69 @@ final class PlayerScreenTest extends TestCase
         self::assertTrue($decoder->isClosed());
     }
 
+    /**
+     * S-playback-023 [finding console-playback-029]: Esc during the resolve
+     * window tears the screen down while inner is still null — teardown has no
+     * child to stop, and it will not fire a second time. When the spawn lands
+     * after that, the central tornDown guard must STOP the arriving child
+     * instead of adopting it, and leave the state untouched (no auto-play, no
+     * frame pump, no live orphan).
+     */
+    public function testReadyAfterTeardownStopsTheLateChildAndLeavesStateUntouched(): void
+    {
+        [$screen, $decoder] = $this->screen();
+
+        // The player factory's promise is in flight when the viewer leaves.
+        $msg = $this->firstOfType($this->runBatch($screen->init()), PlayerReadyMsg::class);
+        self::assertInstanceOf(PlayerReadyMsg::class, $msg);
+        $screen->teardown(); // inner is null here — nothing stopped yet
+        self::assertSame(0, $decoder->closeCount(), 'teardown had no child to close');
+
+        [$same, $cmd] = $screen->update($msg);
+
+        self::assertSame($screen, $same, 'the late spawn is not adopted — state untouched');
+        self::assertNull($cmd, 'no auto-play tick, no frame pump on a torn-down screen');
+        self::assertFalse($same->isReady(), 'the screen stays not-ready');
+        self::assertTrue($msg->player->isStopped(), 'the arriving child is stopped instead of adopted');
+        self::assertSame(1, $decoder->closeCount(), 'the stopped child leaves no live ffmpeg');
+    }
+
+    /**
+     * S-playback-023: the transcode-poll async arm is dropped after teardown —
+     * a late tick must not count, request status, nor re-arm the poll chain.
+     */
+    public function testTranscodePollAfterTeardownArmsNothing(): void
+    {
+        [$screen] = $this->screen();
+        [$fallback] = $screen->update(new PlayerPrepareFailedMsg('Could not start playback.'));
+        [$polling] = $fallback->update(new TranscodeStartedMsg(new TranscodeJob('j1', 'running', '', 0.25, false)));
+        self::assertTrue($polling->isTranscoding(), 'the screen is polling the transcode job');
+
+        $polling->teardown();
+        [$same, $cmd] = $polling->update(new TranscodePollMsg());
+
+        self::assertSame($polling, $same, 'a late poll tick mutates nothing');
+        self::assertNull($cmd, 'the torn-down screen issues no further status request');
+    }
+
+    /**
+     * S-playback-023: the up-next async arm is dropped after teardown — a late
+     * countdown tick must neither decrement the clock nor fire the advance.
+     */
+    public function testUpNextTickAfterTeardownDoesNotAdvance(): void
+    {
+        $cur = $this->readyEpisode('ep1', frameCount: 0);
+        [$cur] = $cur->update(new VideoTickMsg()); // upNext = 8
+        self::assertSame(8, $cur->upNextCountdown());
+
+        $cur->teardown();
+        [$same, $cmd] = $cur->update(new UpNextTickMsg());
+
+        self::assertSame($cur, $same, 'the countdown state is untouched');
+        self::assertNull($cmd, 'no advance, no further tick from a torn-down screen');
+        self::assertSame(8, $same->upNextCountdown(), 'the countdown neither counts down nor fires');
+    }
+
     public function testUnhandledMessageIsANoOp(): void
     {
         $ready = $this->ready($this->screen()[0]);
