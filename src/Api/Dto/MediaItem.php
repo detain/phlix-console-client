@@ -223,6 +223,25 @@ final readonly class MediaItem
         );
     }
 
+    /**
+     * Continue-watching progress as a fraction in [0, 1], or null when the
+     * item carries no usable resume data. Null means "draw no progress row",
+     * not "draw an empty one" — a card renderer omits the row entirely and
+     * the grid pads the reserved height itself, so an item without resume
+     * data renders byte-identical to one that never had the fields.
+     */
+    public function resumeProgress(): ?float
+    {
+        $position = $this->resumePositionTicks;
+        $duration = $this->resumeDurationTicks;
+
+        if ($position === null || $duration === null || $position <= 0 || $duration <= 0) {
+            return null;
+        }
+
+        return max(0.0, min(1.0, $position / $duration));
+    }
+
     /** Whether this item has a child hierarchy worth drilling into. */
     public function isContainer(): bool
     {

@@ -15,6 +15,9 @@ terminal via Unicode/ANSI cell rendering.
 
 - Browse all library types: movies, TV shows, music, books, audiobooks, photos
 - Poster grid with virtualized scrolling, filtering, and A–Z jump
+- Continue-watching progress bar on a poster card for any title you have
+  started — the bar appears under the title only when the server sent resume
+  state for that item
 - Series → season → episode drill-down with a breadcrumb trail
 - Media detail screen with cast, a scrollable synopsis, and a "More Like This"
   rail of similar titles

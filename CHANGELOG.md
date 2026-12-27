@@ -11,6 +11,14 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Added — library and detail cards now show how far into a title you already are (phlix-console-client__once::S-cononce-036 [console-once-049]) — 2026-12-26
+
+Open your library or drill into a series and a title you started watching earlier carries a small progress bar under its poster, so "where did I leave off?" reads off the grid instead of needing the player.
+
+- **Why:** [finding console-once-049] the server already ships resume state on list rows — `user_data.position_ticks` / `duration_ticks` are parsed onto `MediaItem::$resumePositionTicks` / `$resumeDurationTicks` by both `fromArray()` and `fromContinueWatching()` — and `PlayerScreen::fetchResume()` was the fields' **sole consumer**: the ratio never reached a card. `PosterCardFactory::fromMediaItem()` took an explicit `?float $progress` and nothing in the library/detail grid paths passed one (only the BrowseScreen continue-watching rail did, from its own `ContinueWatchingItem::progress()`), so a half-watched movie rendered identical to an untouched one.
+- **What:** `MediaItem::resumeProgress()` turns the parsed ticks into a `[0, 1]` fraction, or **null** when there is no usable pair (absent, zero position, zero duration) — null is the "draw no row" signal, not an empty bar. `PosterCardFactory::fromMediaItem()` falls back to it when the caller passes no ratio, so every card built from a list row — `LibraryScreen::cards()`, `DetailScreen::childCards()`, `SearchScreen` — picks the bar up through the one shared adapter, and the BrowseScreen rail keeps its own authoritative number. The width cap and the `(30%)` label are the widget's (`PosterCard::render()` → `progressBar()`), unchanged.
+- **Also:** `tests/Media/PosterCardFactoryTest.php` gains the with/without-resume render pair the acceptance asks for, including the no-layout-shift proof: a resume card is one line taller than a plain one, and a `PosterGrid` boxes both to the same `cellHeight()` (`posterHeight + 2`, the reserved progress row) so a mixed row still lines up. `docs/clients/console.md`'s feature list now names the bar. `phpstan` (src level 9), `cs`, `i18n:check` and `phpstan-tests.neon` report nothing new — the 24 errors the tests config prints live in `Api/ApiClientRefreshWedgeTest.php` and friends, files this step never opened. `CHANGELOG.md` sits outside the seat's declared Files list, following this repo's landing practice.
+
 ### Fixed — the Stats screen asks the server for two things, not four, and the admin client keeps no rails nothing renders (phlix-console-client__once::S-cononce-022 [console-once-023, console-once-024]) — 2026-12-26
 
 Opening **Stats** now fires two requests instead of four, and the typed admin clients carry no fetcher that no screen ever calls.
