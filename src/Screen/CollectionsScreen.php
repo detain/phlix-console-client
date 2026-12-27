@@ -23,7 +23,6 @@ use Phlix\Console\Msg\PlaylistCreateDoneMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\CursorList;
-use Phlix\Console\Ui\Help;
 use Phlix\Console\Ui\Skeleton;
 use Phlix\Console\Api\ApiClient;
 use SugarCraft\Core\Cmd;
@@ -56,8 +55,10 @@ final class CollectionsScreen implements Model, Teardownable, Breadcrumbed, Them
     use TranslatesAuthErrors;
 
     private const HINT = 'q/Esc  back      ↑↓  navigate      ↵  open      d  delete      n  new';
-    /** Failed-load hint: names only keys the error state arms [CON-44]; both back keys are armed there [S-screens-21]. */
-    private const ERROR_HINT = Help::RETRY . Help::ENTRY_GAP . Help::BACK_DUAL;
+    // [S-shell-014] The failed-load bar (retry + the dual back pair, [CON-44])
+    // now composes at runtime in ComposesHintBars::renderErrorHint() from the
+    // catalog-backed Help accessors — the retired ERROR_HINT constant could
+    // not call the catalog from const context; en prints the same bytes.
 
     /** @var list<MediaItem> */
     private array $items = [];

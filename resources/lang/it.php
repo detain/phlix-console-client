@@ -1455,4 +1455,19 @@ return [
     // ---- Doctor report closing sentences [S-shell-015 / console-shell-015] --
     'doctor.survey_only' => 'Solo una verifica delle capacità — `phlix run`/`phlix poster` vengono renderizzati con la modalità a celle a semiblocco universale, a meno che non si passi --mode.',
     'doctor.probe_hint' => 'Passa --probe per eseguire la query live del terminale (scrive sequenze di escape in questo terminale; l’inferenza basata solo sull’ambiente rileva male dentro tmux e sui terminali generici).',
+
+    // ---- Shell widget prose [S-shell-014 / console-shell-014] --------------
+    // Hint-bar segments (only the word moves; glyph + house gaps stay),
+    // subtitle off row, rating key row, sleep-timer preset label and the
+    // default server label ride the catalog like the widget chrome above.
+    'help.back' => 'Esc  indietro',
+    'help.back_dual' => 'q/Esc  indietro',
+    'help.cancel' => 'Esc  annulla',
+    'help.revoke' => 'r  revocare',
+    'help.retry' => 'r  riprova',
+    'help.refresh' => 'r  aggiorna',
+    'subtitles.off' => 'Disattivato',
+    'rating.hint' => '←/→ o 1-6  seleziona      ⏎  conferma      Esc  annulla',
+    'sleep_timer.preset_minutes' => '{minutes} minuti',
+    'server.default_label' => 'Server',
 ];

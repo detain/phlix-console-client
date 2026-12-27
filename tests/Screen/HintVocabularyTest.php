@@ -6,6 +6,8 @@ namespace Phlix\Console\Tests\Screen;
 
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\MediaItem;
+use Phlix\Console\Api\Hub\HubClient;
+use Phlix\Console\Msg\InviteLinksFailedMsg;
 use Phlix\Console\Screen\CollectionPendingAction;
 use Phlix\Console\Screen\CollectionsScreen;
 use Phlix\Console\Screen\InviteLinksScreen;
@@ -486,8 +488,13 @@ final class HintVocabularyTest extends TestCase
     {
         // InviteLinks arms q even in the error state — the error bar must say
         // so, and the typed-confirm footers keep the house space form.
-        $consts = (new \ReflectionClass(InviteLinksScreen::class))->getConstants();
-        self::assertStringContainsString('q/Esc  back', $consts['ERROR_HINT']);
+        // [S-shell-014] the ERROR_HINT constant retired with the vocabulary
+        // it baked (const context cannot call the catalog), so the pin drives
+        // a real failed-load frame and reads the composed bar.
+        $api = new ApiClient('https://srv', new FakeTransport());
+        [$invites] = (new InviteLinksScreen(new HubClient($api)))
+            ->update(new InviteLinksFailedMsg('boom'));
+        self::assertStringContainsString('q/Esc  back', self::hintOf($invites->view()));
 
         $source = (string) file_get_contents((new \ReflectionClass(WatchHistoryScreen::class))->getFileName());
         self::assertStringContainsString('Esc  cancel', $source);

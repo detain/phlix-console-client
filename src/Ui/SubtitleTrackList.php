@@ -162,7 +162,9 @@ final class SubtitleTrackList
     /** @return list<string> the visible rows, "Off" first then each track. */
     private function rowLabels(): array
     {
-        $labels = ['Off'];
+        // [S-shell-014] the off row is display prose — it rides the catalog
+        // like the header above it; en renders the same 'Off' word.
+        $labels = [Lang::t('subtitles.off')];
         foreach ($this->tracks as $track) {
             $labels[] = $track->displayLabel();
         }

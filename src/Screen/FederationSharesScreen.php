@@ -71,14 +71,6 @@ final class FederationSharesScreen implements Model, Breadcrumbed, Themed, Loada
     use HubListWindow;
 
     /**
-     * The all-live bar (a list of at least two shares) composed from the house
-     * vocabulary constants — the 057 census forbids a static revoke-advert
-     * literal in this file because the key is inert in the empty, loading and
-     * gated frames; {@see hintBar()} advertises it only where armed.
-     */
-    private const HINT = Help::BACK_DUAL . Help::ENTRY_GAP . '↑↓  navigate' . Help::ENTRY_GAP . Help::REVOKE;
-
-    /**
      * [phlix-console-screens-006] Confirm word for the revoke gate — resolved
      * from the catalog so the instruction the user reads and the bytes the
      * gate accepts cannot drift apart [review console-screens-050]; the word is
@@ -195,27 +187,28 @@ final class FederationSharesScreen implements Model, Breadcrumbed, Themed, Loada
      * [phlix-console-screens-057, S-screens-21b]: the revoke gate captures
      * the keyboard (Escape disarms — it must not pop — and typing feeds the
      * confirm word), a failed load arms retry plus the back pair, and the
-     * revoke key appears only over a loaded, non-empty list.
+     * revoke key appears only over a loaded, non-empty list. [S-shell-014]
+     * the retired HINT constant baked the house vocabulary as composed
+     * English; const context cannot call the catalog, so every bar composes
+     * at runtime from the catalog-backed Help accessors — en prints the same
+     * bytes. The 057 census likewise forbids a static revoke-advert literal
+     * in this file: the key is inert in the empty, loading and gated frames.
      */
     private function hintBar(): string
     {
         if ($this->pendingRevoke !== null) {
-            return Help::bar([['key' => 'Esc', 'label' => 'cancel']]);
+            return Help::cancel();
         }
 
         if ($this->error !== null) {
             return Lang::t('federation_shares.error_hint');
         }
 
-        [$allLive, $live] = Help::segments([
-            [Help::BACK_DUAL, true],
+        [, $live] = Help::segments([
+            [Help::backDual(), true],
             ['↑↓  navigate', count($this->items) >= 2],
-            [Help::REVOKE, $this->items !== [] && !$this->loading],
+            [Help::revoke(), $this->items !== [] && !$this->loading],
         ]);
-
-        if ($allLive) {
-            return self::HINT;
-        }
 
         return $live;
     }

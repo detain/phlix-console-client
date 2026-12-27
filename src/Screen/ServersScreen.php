@@ -653,7 +653,7 @@ final class ServersScreen implements Model, Themed, CapturesSlash
     private function listHintBar(): string
     {
         if ($this->pendingRemove !== null) {
-            return Help::CANCEL;
+            return Help::cancel();
         }
 
         [$allLive, $live] = Help::segments([
@@ -661,13 +661,13 @@ final class ServersScreen implements Model, Themed, CapturesSlash
             ['a  add', true],
             ['h  refresh', true],
             ['r  remove', $this->servers !== [] && !$this->loading],
-            [Help::BACK, true],
+            [Help::back(), true],
         ]);
 
         if ($allLive) {
             return Help::ENTER . Help::KEY_GAP . 'switch' . Help::ENTRY_GAP
                 . 'a  add' . Help::ENTRY_GAP . 'h  refresh' . Help::ENTRY_GAP
-                . 'r  remove' . Help::ENTRY_GAP . Help::BACK;
+                . 'r  remove' . Help::ENTRY_GAP . Help::back();
         }
 
         return $live;

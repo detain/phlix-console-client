@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Config;
 
 use Phlix\Console\Api\Dto\Coerce;
+use Phlix\Console\I18n\Lang;
 use Phlix\Console\Ui\Theme;
 
 /**
@@ -526,7 +527,10 @@ final class Config
                 // The gate above guarantees that URL is non-empty, so the
                 // derived id can no longer key off ''.
                 id: self::string($row['id'] ?? null) ?: self::serverIdForUrl($rowUrl),
-                label: self::string($row['label'] ?? null) ?: 'Server',
+                // [S-shell-014] the fallback label is display prose (the
+                // picker prints it) — it rides the catalog like every other
+                // roster string; en renders the same 'Server'.
+                label: self::string($row['label'] ?? null) ?: Lang::t('server.default_label'),
                 url: $rowUrl,
                 hubId: self::string($row['hub_id'] ?? null) ?: null,
                 // Parse at the boundary: only a positive int is a port;
@@ -1050,14 +1054,20 @@ final class Config
         ));
     }
 
-    /** Return a copy with the given (normalised) server URL added as a new entry. */
-    public function withServerUrl(string $url, string $label = 'Server'): self
+    /**
+     * Return a copy with the given (normalised) server URL added as a new
+     * entry. The fallback label resolves through the catalog when the caller
+     * carries none [S-shell-014 — const context cannot call Lang::t, so the
+     * retired 'Server' default parameter became null]; en renders the same
+     * 'Server'.
+     */
+    public function withServerUrl(string $url, ?string $label = null): self
     {
         $id = self::generateOpaqueId();
         $newServers = $this->servers;
         $newServers[] = new ServerEntry(
             id: $id,
-            label: $label,
+            label: $label ?? Lang::t('server.default_label'),
             url: self::normalizeUrl($url),
         );
 
@@ -1251,7 +1261,10 @@ final class Config
             return $parsed['host'];
         }
 
-        return 'Server';
+        // [S-shell-014] the hostless fallback is the picker's default label —
+        // it rides the catalog like the roster-loop fallback; en renders the
+        // same 'Server'.
+        return Lang::t('server.default_label');
     }
 
     /**

@@ -203,7 +203,13 @@ final class UserRatingPicker
     {
         $dim = Style::new()->faint();
 
-        return $dim->render('←/→ or 1-6  select      ⏎  confirm      Esc  cancel');
+        // [S-shell-014] The whole key row rides the catalog: the glyphs and
+        // the house six-space gaps stay with the key tokens, only the words
+        // move. The row is 53 cells and MAX_WIDTH is 30, so the frame clips
+        // it on every terminal — the overflow call-out the finding asked for
+        // stays open work for the widget-width wave (console-shell-019 owns
+        // the dims law; widening MAX_WIDTH here would move goldens).
+        return $dim->render(Lang::t('rating.hint'));
     }
 
     /**

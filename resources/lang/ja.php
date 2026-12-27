@@ -1455,4 +1455,19 @@ return [
     // ---- Doctor report closing sentences [S-shell-015 / console-shell-015] --
     'doctor.survey_only' => 'これは能力調査のみです — `phlix run`/`phlix poster` は --mode を指定しない限り、普遍的なハーフブロックのセルモードで描画されます。',
     'doctor.probe_hint' => '--probe を渡すとライブのターミナルクエリが実行されます（このターミナルにエスケープシーケンスを書き込みます。環境変数だけの推論は tmux の内部や汎用ターミナルでは誤検出します）。',
+
+    // ---- Shell widget prose [S-shell-014 / console-shell-014] --------------
+    // Hint-bar segments (only the word moves; glyph + house gaps stay),
+    // subtitle off row, rating key row, sleep-timer preset label and the
+    // default server label ride the catalog like the widget chrome above.
+    'help.back' => 'Esc  戻る',
+    'help.back_dual' => 'q/Esc  戻る',
+    'help.cancel' => 'Esc  キャンセル',
+    'help.revoke' => 'r  取り消し',
+    'help.retry' => 'r  再試行',
+    'help.refresh' => 'r  更新',
+    'subtitles.off' => 'オフ',
+    'rating.hint' => '←/→ または 1-6  選択      ⏎  決定      Esc  キャンセル',
+    'sleep_timer.preset_minutes' => '{minutes} 分',
+    'server.default_label' => 'サーバー',
 ];

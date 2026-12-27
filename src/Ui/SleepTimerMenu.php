@@ -32,14 +32,15 @@ final class SleepTimerMenu
     private const MIN_WIDTH = 18;
     private const BACKDROP_DIM = 40;
 
-    private const PRESET_LABELS = [
-        '15 minutes',
-        '30 minutes',
-        '45 minutes',
-        '60 minutes',
-        '90 minutes',
-        '120 minutes',
-    ];
+    /**
+     * The preset durations, in minutes, in table order. The visible label is
+     * the catalog line `sleep_timer.preset_minutes` with the count passed
+     * through [S-shell-014 — the retired PRESET_LABELS baked '15 minutes'…
+     * as English]; the numbers live here, the word lives in the catalogs.
+     *
+     * @var list<int>
+     */
+    private const PRESET_MINUTES = [15, 30, 45, 60, 90, 120];
 
     /**
      * Index of the "Cancel" option (last in the list).
@@ -47,7 +48,7 @@ final class SleepTimerMenu
     private const CANCEL_INDEX = 6;
 
     /**
-     * @param int $cursor   index into PRESET_LABELS (0-5) or CANCEL_INDEX (6)
+     * @param int $cursor   index into PRESET_MINUTES (0-5) or CANCEL_INDEX (6)
      * @param int $winWidth window width in cells
      * @param int $winHeight window height in rows
      */
@@ -153,7 +154,8 @@ final class SleepTimerMenu
     private function body(): string
     {
         $lines = [];
-        foreach (self::PRESET_LABELS as $i => $label) {
+        foreach (self::PRESET_MINUTES as $i => $minutes) {
+            $label = Lang::t('sleep_timer.preset_minutes', ['minutes' => $minutes]);
             $lines[] = $i === $this->cursor
                 ? Style::new()->reverse()->bold()->render('▶ ' . $label)
                 : '  ' . $label;

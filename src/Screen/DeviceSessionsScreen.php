@@ -62,16 +62,6 @@ final class DeviceSessionsScreen implements Model, Breadcrumbed, Themed, Loadabl
     use TranslatesAuthErrors;
 
     /**
-     * The all-live bar composed from the house vocabulary constants — same law
-     * as the donor family: the revoke advert is inert in loading and gated
-     * frames, so {@see hintBar()} composes it only where armed.
-     */
-    private const HINT = Help::BACK_DUAL . Help::ENTRY_GAP . '↑↓  navigate'
-        . Help::ENTRY_GAP . Help::REVOKE;
-    /** Failed-load hint: names only keys the error state arms [CON-44]; both back keys are armed there [S-screens-21]. */
-    private const ERROR_HINT = Help::RETRY . Help::ENTRY_GAP . Help::BACK_DUAL;
-
-    /**
      * Confirm word for the irreversible revoke gate — the donor
      * {@see InviteLinksScreen} typed cap, resolved from the catalog so the
      * instruction the user reads and the bytes the gate accepts cannot drift
@@ -187,27 +177,26 @@ final class DeviceSessionsScreen implements Model, Breadcrumbed, Themed, Loadabl
      * [phlix-console-screens-057, S-screens-21b]: the revoke gate captures
      * the keyboard (Escape disarms, typing feeds the confirm word), a failed
      * load arms retry plus the back pair, and the revoke key appears only over
-     * a loaded, non-empty list.
+     * a loaded, non-empty list. [S-shell-014] the retired HINT/ERROR_HINT
+     * constants baked the house vocabulary as composed English and const
+     * context cannot call the catalog, so every bar composes at runtime from
+     * the catalog-backed Help accessors — en prints the same bytes.
      */
     private function hintBar(): string
     {
         if ($this->pendingRevoke !== null) {
-            return Help::bar([['key' => 'Esc', 'label' => 'cancel']]);
+            return Help::cancel();
         }
 
         if ($this->error !== null) {
-            return self::ERROR_HINT;
+            return Help::retry() . Help::ENTRY_GAP . Help::backDual();
         }
 
-        [$allLive, $live] = Help::segments([
-            [Help::BACK_DUAL, true],
+        [, $live] = Help::segments([
+            [Help::backDual(), true],
             ['↑↓  navigate', count($this->items) >= 2],
-            [Help::REVOKE, $this->items !== [] && !$this->loading],
+            [Help::revoke(), $this->items !== [] && !$this->loading],
         ]);
-
-        if ($allLive) {
-            return self::HINT;
-        }
 
         return $live;
     }

@@ -35,6 +35,10 @@
  *    [S-playback-042] added a seventh group, $asyncBridgeFiles: the
  *    Workerman→React event bridge, hand-pinned by name after its relocation
  *    out of the derived playback roots (src/Api/SyncPlay → src/Async).
+ *    [S-shell-014] added an eighth group, $shellUiFiles: the converted shell
+ *    widgets (ConfirmGate, Help, SubtitleTrackList, UserRatingPicker,
+ *    SleepTimerMenu) and src/Config/Config, hand-pinned by name — the other
+ *    src/Ui widgets join with their own waves.
  * 2. Every $ratchetKeeps entry names a guard-listed file, and every kept
  *    value carries a non-empty reason. Keeps ratchet the guard down only
  *    with an explicit disclosure, and the guard itself fails on stale
@@ -91,12 +95,29 @@ final class I18nGuardScopeTest extends TestCase
     private const ASYNC_BRIDGE_FILES = ['src/Async/WorkermanEventBridge.php'];
 
     /**
-     * [S-playback-046] The guard run the dated snapshot in docs/i18n.md
-     * names (2026-12-25): the pair the guard prints and both doc figures
-     * must equal. Rotate deliberately with every scope/keep change.
+     * [S-shell-014] The converted shell widgets and the server-roster config
+     * fallback, hand-pinned by name (the $coreFiles law): the rest of src/Ui
+     * stays with its own waves, so this group has no derived census —
+     * entries must exist, stay unique, and name no file already in another
+     * group.
      */
-    private const PINNED_GUARD_FILES = 146;
-    private const PINNED_GUARD_KEEPS = 264;
+    private const SHELL_UI_FILES = [
+        'src/Config/Config.php',
+        'src/Ui/ConfirmGate.php',
+        'src/Ui/Help.php',
+        'src/Ui/SleepTimerMenu.php',
+        'src/Ui/SubtitleTrackList.php',
+        'src/Ui/UserRatingPicker.php',
+    ];
+
+    /**
+     * [S-playback-046] The guard run the dated snapshot in docs/i18n.md
+     * names (2026-12-27, rotated by [S-shell-014]): the pair the guard
+     * prints and both doc figures must equal. Rotate deliberately with every
+     * scope/keep change.
+     */
+    private const PINNED_GUARD_FILES = 152;
+    private const PINNED_GUARD_KEEPS = 286;
 
     public function testGuardFileListEqualsTheDerivedNonAdminScreenCensus(): void
     {
@@ -154,7 +175,7 @@ final class I18nGuardScopeTest extends TestCase
             . 'the App shell display-prose conversion; core files must not fall outside the net.'
         );
 
-        foreach (array_merge(self::guardFiles(), self::adminGuardFiles(), self::adminApiGuardFiles(), self::apiCoreGuardFiles(), self::asyncBridgeGuardFiles()) as $file) {
+        foreach (array_merge(self::guardFiles(), self::adminGuardFiles(), self::adminApiGuardFiles(), self::apiCoreGuardFiles(), self::asyncBridgeGuardFiles(), self::shellUiGuardFiles()) as $file) {
             self::assertNotContains(
                 $file,
                 $core,
@@ -191,7 +212,7 @@ final class I18nGuardScopeTest extends TestCase
         $playback = self::playbackGuardFiles();
         self::assertNotEmpty($playback, 'the playback guard group is empty — [S-playback-43] enrolled the fleet.');
 
-        foreach (array_merge(self::guardFiles(), self::adminGuardFiles(), self::coreGuardFiles(), self::adminApiGuardFiles(), self::apiCoreGuardFiles(), self::asyncBridgeGuardFiles()) as $file) {
+        foreach (array_merge(self::guardFiles(), self::adminGuardFiles(), self::coreGuardFiles(), self::adminApiGuardFiles(), self::apiCoreGuardFiles(), self::asyncBridgeGuardFiles(), self::shellUiGuardFiles()) as $file) {
             self::assertNotContains(
                 $file,
                 $playback,
@@ -210,7 +231,7 @@ final class I18nGuardScopeTest extends TestCase
 
     public function testEveryGuardListedFileExists(): void
     {
-        foreach ([...self::guardFiles(), ...self::adminGuardFiles(), ...self::coreGuardFiles(), ...self::playbackGuardFiles(), ...self::adminApiGuardFiles(), ...self::apiCoreGuardFiles(), ...self::asyncBridgeGuardFiles()] as $file) {
+        foreach ([...self::guardFiles(), ...self::adminGuardFiles(), ...self::coreGuardFiles(), ...self::playbackGuardFiles(), ...self::adminApiGuardFiles(), ...self::apiCoreGuardFiles(), ...self::asyncBridgeGuardFiles(), ...self::shellUiGuardFiles()] as $file) {
             self::assertFileExists(self::repoRoot() . '/' . $file, "guard lists $file but it is gone");
         }
     }
@@ -236,7 +257,7 @@ final class I18nGuardScopeTest extends TestCase
             . 'extend scripts/check-i18n-hardcoded.php deliberately, wave by wave.'
         );
 
-        foreach (array_merge(self::guardFiles(), self::adminGuardFiles(), self::coreGuardFiles(), self::playbackGuardFiles(), self::adminApiGuardFiles(), self::asyncBridgeGuardFiles()) as $file) {
+        foreach (array_merge(self::guardFiles(), self::adminGuardFiles(), self::coreGuardFiles(), self::playbackGuardFiles(), self::adminApiGuardFiles(), self::asyncBridgeGuardFiles(), self::shellUiGuardFiles()) as $file) {
             self::assertNotContains(
                 $file,
                 $api,
@@ -272,7 +293,7 @@ final class I18nGuardScopeTest extends TestCase
         $api = self::adminApiGuardFiles();
         self::assertNotEmpty($api, 'the admin API guard group is empty — [S-cadmin-030] enrolled the fleet.');
 
-        foreach (array_merge(self::guardFiles(), self::adminGuardFiles(), self::coreGuardFiles(), self::playbackGuardFiles(), self::apiCoreGuardFiles(), self::asyncBridgeGuardFiles()) as $file) {
+        foreach (array_merge(self::guardFiles(), self::adminGuardFiles(), self::coreGuardFiles(), self::playbackGuardFiles(), self::apiCoreGuardFiles(), self::asyncBridgeGuardFiles(), self::shellUiGuardFiles()) as $file) {
             self::assertNotContains(
                 $file,
                 $api,
@@ -310,7 +331,7 @@ final class I18nGuardScopeTest extends TestCase
             . 'update scripts/check-i18n-hardcoded.php deliberately with the rename/delete.'
         );
 
-        foreach (array_merge(self::guardFiles(), self::adminGuardFiles(), self::coreGuardFiles(), self::playbackGuardFiles(), self::adminApiGuardFiles(), self::apiCoreGuardFiles()) as $file) {
+        foreach (array_merge(self::guardFiles(), self::adminGuardFiles(), self::coreGuardFiles(), self::playbackGuardFiles(), self::adminApiGuardFiles(), self::apiCoreGuardFiles(), self::shellUiGuardFiles()) as $file) {
             self::assertNotContains(
                 $file,
                 $async,
@@ -323,6 +344,45 @@ final class I18nGuardScopeTest extends TestCase
                 'src/Async/',
                 $file,
                 '$asyncBridgeFiles is for the relocated async plumbing — every other group has its own census.'
+            );
+        }
+    }
+
+    /**
+     * [S-shell-014] Eighth group: the converted shell widgets and the
+     * server-roster config fallback. Hand-pinned like $coreFiles (no derived
+     * census — the other src/Ui widgets join with their own waves): entries
+     * must exist, stay unique, name no file already in another group, and
+     * stay out of the census-pinned screen groups.
+     */
+    public function testShellUiFilesEnterGuardScopeOnlyViaTheShellUiGroup(): void
+    {
+        $shell = self::shellUiGuardFiles();
+        self::assertNotEmpty(
+            $shell,
+            'the shell widget guard group is empty — [S-shell-014] enrolled the converted shell files '
+            . 'with their catalog routing; they must not fall outside the net.'
+        );
+        self::assertEquals(
+            self::SHELL_UI_FILES,
+            $shell,
+            'the shell widget guard group drifted from the hand-pinned [S-shell-014] roster — '
+            . 'update scripts/check-i18n-hardcoded.php deliberately with the rename/delete.'
+        );
+
+        foreach (array_merge(self::guardFiles(), self::adminGuardFiles(), self::coreGuardFiles(), self::playbackGuardFiles(), self::adminApiGuardFiles(), self::apiCoreGuardFiles(), self::asyncBridgeGuardFiles()) as $file) {
+            self::assertNotContains(
+                $file,
+                $shell,
+                'the shell widget guard group duplicates a file from another group — a file belongs to exactly one group.'
+            );
+        }
+
+        foreach ($shell as $file) {
+            self::assertDoesNotMatchRegularExpression(
+                '#^src/Screen/#',
+                $file,
+                '$shellUiFiles is for the shell widgets and config — screens belong in the census-pinned groups.'
             );
         }
     }
@@ -346,7 +406,7 @@ final class I18nGuardScopeTest extends TestCase
 
     public function testEveryRatchetKeepNamesAGuardedListedFile(): void
     {
-        $listed = array_map('basename', [...self::guardFiles(), ...self::adminGuardFiles(), ...self::coreGuardFiles(), ...self::playbackGuardFiles(), ...self::adminApiGuardFiles(), ...self::apiCoreGuardFiles(), ...self::asyncBridgeGuardFiles()]);
+        $listed = array_map('basename', [...self::guardFiles(), ...self::adminGuardFiles(), ...self::coreGuardFiles(), ...self::playbackGuardFiles(), ...self::adminApiGuardFiles(), ...self::apiCoreGuardFiles(), ...self::asyncBridgeGuardFiles(), ...self::shellUiGuardFiles()]);
 
         foreach (self::keeps() as $file => $entries) {
             self::assertContains(
@@ -666,6 +726,21 @@ final class I18nGuardScopeTest extends TestCase
         }
         if (count(array_unique($files)) !== count($files)) {
             throw new RuntimeException('guard $asyncBridgeFiles list contains duplicates');
+        }
+        sort($files);
+
+        return $files;
+    }
+
+    /** @return list<string> guard $shellUiFiles entries, sorted */
+    private static function shellUiGuardFiles(): array
+    {
+        $files = self::depth1Strings('$shellUiFiles');
+        if ($files === []) {
+            throw new RuntimeException('could not parse a $shellUiFiles list from ' . self::GUARD);
+        }
+        if (count(array_unique($files)) !== count($files)) {
+            throw new RuntimeException('guard $shellUiFiles list contains duplicates');
         }
         sort($files);
 

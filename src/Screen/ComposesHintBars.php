@@ -31,22 +31,25 @@ use Phlix\Console\Ui\Help;
  *
  * The host declares `private ?string $error`, `private $pendingDelete`,
  * `private ?PlaylistCreateState $pendingCreate`, `private array $items`,
- * `private bool $loading`, and the HINT/ERROR_HINT constants; single source
- * is pinned by {@see \Phlix\Console\Tests\Unit\Screen\ScreenConcernSingleSourceTest}.
+ * `private bool $loading`, and the HINT constant; single source is pinned by
+ * {@see \Phlix\Console\Tests\Unit\Screen\ScreenConcernSingleSourceTest}.
+ * [S-shell-014] the failed-load bar composes at runtime from the catalog-
+ * backed {@see Help::retry()} / {@see Help::backDual()} accessors — the
+ * retired ERROR_HINT constant could not call the catalog from const context.
  */
 trait ComposesHintBars
 {
     private function hintBar(): string
     {
         if ($this->error !== null) {
-            return self::ERROR_HINT;
+            return $this->renderErrorHint();
         }
 
         if ($this->pendingDelete !== null) {
             // The confirm frame arms exactly one key: Escape unwinds it. The
             // typed 'delete' confirmation is spelled by the prompt line, and
             // q is NOT a cancel here (handleDeleteConfirmKey accumulates it).
-            return Help::bar([['key' => 'Esc', 'label' => 'cancel']]);
+            return Help::cancel();
         }
 
         if ($this->pendingCreate !== null) {
@@ -54,7 +57,7 @@ trait ComposesHintBars
         }
 
         [$allLive, $live] = Help::segments([
-            [Help::BACK_DUAL, true],
+            [Help::backDual(), true],
             ['↑↓  navigate', count($this->items) >= 2],
             ['↵  open', $this->items !== []],
             ['d  delete', $this->items !== []],
@@ -66,6 +69,18 @@ trait ComposesHintBars
         }
 
         return $live;
+    }
+
+    /**
+     * The failed-load bar: retry plus the dual back pair, composed from the
+     * catalog-backed vocabulary accessors [S-shell-014 — the retired
+     * `Help::RETRY . ENTRY_GAP . Help::BACK_DUAL` ERROR_HINT constant could
+     * not stay a constant once the words rode the catalogs; en renders the
+     * same bytes the constant printed].
+     */
+    private function renderErrorHint(): string
+    {
+        return Help::retry() . Help::ENTRY_GAP . Help::backDual();
     }
 
     /**

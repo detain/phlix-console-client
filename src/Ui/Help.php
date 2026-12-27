@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Ui;
 
+use Phlix\Console\I18n\Lang;
 use SugarCraft\Style\Bar\HelpBar;
 
 /**
@@ -44,7 +45,10 @@ use SugarCraft\Style\Bar\HelpBar;
  *
  * S-screens-23 wraps the canonical strings produced here in Lang::t keys; this
  * class is the single choke point that wave (and the glyph-suppression census
- * of S-screens-20) builds on.
+ * of S-screens-20) builds on. [S-shell-014] the vocabulary itself now rides
+ * the catalogs: the word constants became `help.*` accessors, so a composed
+ * bar prints the locale's own affordance word while the key glyphs and the
+ * house gaps stay untranslated (en renders byte-identically).
  */
 final class Help
 {
@@ -61,36 +65,65 @@ final class Help
      */
     public const ENTER = '↵';
 
+    /**
+     * The house vocabulary words now ride the catalogs [S-shell-014 /
+     * console-shell-014]: each accessor returns its `help.*` key, so a
+     * non-English locale never sees a baked English affordance word in a
+     * composed bar. The glyph and the two-space key gap stay with the key
+     * token (the house format law); only the word moves. en renders
+     * byte-identically to the retired constants, so every composed bar and
+     * every source-parsing pin keeps printing the same bytes.
+     */
+
     /** Canonical back affordance, Escape-only. */
-    public const BACK = 'Esc  back';
+    public static function back(): string
+    {
+        return Lang::t('help.back');
+    }
 
     /** Canonical back affordance, both keys armed (slash order is law). */
-    public const BACK_DUAL = 'q/Esc  back';
+    public static function backDual(): string
+    {
+        return Lang::t('help.back_dual');
+    }
 
     /** Canonical mid-action unwind affordance. */
-    public const CANCEL = 'Esc  cancel';
+    public static function cancel(): string
+    {
+        return Lang::t('help.cancel');
+    }
 
     /**
-     * Canonical revoke affordance — spelled as a constant so per-state bars
-     * (S-screens-21b) can compose it WITHOUT a static 'r  revoke' advert in
-     * the screen source that the 057 census forbids on inert frames.
+     * Canonical revoke affordance — spelled through the catalog so per-state
+     * bars (S-screens-21b) can compose it WITHOUT a static 'r  revoke'
+     * advert in the screen source that the 057 census forbids on inert
+     * frames.
      */
-    public const REVOKE = 'r  revoke';
+    public static function revoke(): string
+    {
+        return Lang::t('help.revoke');
+    }
 
     /**
-     * Canonical retry affordance — spelled as a constant so the failed-load
-     * bars (S-screens-45c) compose their hint from it instead of repeating a
-     * whole-line 'r  retry' advert across three screen sources.
+     * Canonical retry affordance — spelled through the catalog so the
+     * failed-load bars (S-screens-45c) compose their hint from it instead of
+     * repeating a whole-line 'r  retry' advert across three screen sources.
      */
-    public const RETRY = 'r  retry';
+    public static function retry(): string
+    {
+        return Lang::t('help.retry');
+    }
 
     /**
-     * Canonical refresh affordance — spelled as a constant so the admin bars
-     * (S-cadmin-039 [finding console-admin-055]) compose 'r  refresh' from the
-     * vocabulary instead of re-printing literal spacing the i18n ratchet has
-     * to disclose per screen.
+     * Canonical refresh affordance — spelled through the catalog so the admin
+     * bars (S-cadmin-039 [finding console-admin-055]) compose 'r  refresh'
+     * from the vocabulary instead of re-printing literal spacing the i18n
+     * ratchet has to disclose per screen.
      */
-    public const REFRESH = 'r  refresh';
+    public static function refresh(): string
+    {
+        return Lang::t('help.refresh');
+    }
 
     private function __construct()
     {

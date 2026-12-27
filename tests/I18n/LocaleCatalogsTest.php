@@ -181,6 +181,11 @@ final class LocaleCatalogsTest extends TestCase
             // revoke/remove gate tokens, same law: Latin key text typed on
             // any locale, mirrored byte-for-byte.
             'confirm.word.revoke', 'confirm.word.remove',
+            // [S-shell-014] 'minutes' — the French noun is spelled identically
+            // to English (les minutes, n.f.p.; same class as
+            // photo_album.count_line_one), so the sleep-preset row — a bare
+            // {minutes} placeholder plus the noun — mirrors en byte-for-byte.
+            'sleep_timer.preset_minutes',
         ],
         'de' => [
             'adminmenu.dashboard', 'adminmenu.plugins', 'adminmenu.dlna', 'adminmenu.webhooks',
@@ -248,6 +253,11 @@ final class LocaleCatalogsTest extends TestCase
             // revoke/remove gate tokens, same law: Latin key text typed on
             // any locale, mirrored byte-for-byte.
             'confirm.word.revoke', 'confirm.word.remove',
+            // [S-shell-014] 'Server' — the German noun is a spelling-identical
+            // loanword (der Server, m.), used verbatim by German software UIs
+            // (same class as the CON-S19 product terms); the Config display
+            // fallback mirrors en byte-for-byte.
+            'server.default_label',
         ],
         'it' => [
             'adminmenu.dashboard', 'adminmenu.backup', 'adminmenu.dlna',
@@ -302,6 +312,10 @@ final class LocaleCatalogsTest extends TestCase
             // revoke/remove gate tokens, same law: Latin key text typed on
             // any locale, mirrored byte-for-byte.
             'confirm.word.revoke', 'confirm.word.remove',
+            // [S-shell-014] 'Server' — established invariable Italian
+            // loanword (il server, m.; same class as adminmenu.webhooks);
+            // the Config display fallback mirrors en byte-for-byte.
+            'server.default_label',
         ],
         'pt-br' => [
             'adminmenu.plugins', 'adminmenu.logs', 'adminmenu.backup', 'adminmenu.dlna', 'adminmenu.webhooks',

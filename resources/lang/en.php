@@ -1512,4 +1512,24 @@ return [
     // the column the hand-set English held. Keep each value one line.
     'doctor.survey_only' => 'Capability survey only — `phlix run`/`phlix poster` render with the universal half-block cell mode unless you pass --mode.',
     'doctor.probe_hint' => 'Pass --probe to run the live terminal query (it writes escape sequences to this terminal; env-only inference misdetects inside tmux and on generic terminals).',
+
+    // ---- Shell widget prose [S-shell-014 / console-shell-014] --------------
+    // The shared src/Ui widgets, the hint-bar vocabulary and the config
+    // roster's fallback label left their baked English behind: the six Help
+    // segments (glyph + house two-space gap + word — only the word moves),
+    // the subtitle picker's off row, the rating picker's key row (glyphs and
+    // the house six-space gaps stay), the sleep-timer preset label (the
+    // minute count rides as a parameter, same idiom as chapters.row_prefix),
+    // and the default server label. en values are byte-identical to the
+    // retired literals.
+    'help.back' => 'Esc  back',
+    'help.back_dual' => 'q/Esc  back',
+    'help.cancel' => 'Esc  cancel',
+    'help.revoke' => 'r  revoke',
+    'help.retry' => 'r  retry',
+    'help.refresh' => 'r  refresh',
+    'subtitles.off' => 'Off',
+    'rating.hint' => '←/→ or 1-6  select      ⏎  confirm      Esc  cancel',
+    'sleep_timer.preset_minutes' => '{minutes} minutes',
+    'server.default_label' => 'Server',
 ];

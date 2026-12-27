@@ -67,17 +67,6 @@ final class InviteLinksScreen implements Model, Breadcrumbed, Themed, Loadable, 
     use HubListWindow;
 
     /**
-     * The all-live bar composed from the house vocabulary constants — the 057
-     * census forbids a static revoke-advert literal in this file because the
-     * key is inert in the loading and gated frames; {@see hintBar()}
-     * advertises it only where armed [S-screens-21b].
-     */
-    private const HINT = Help::BACK_DUAL . Help::ENTRY_GAP . '↑↓  navigate'
-        . Help::ENTRY_GAP . 'c  create' . Help::ENTRY_GAP . Help::REVOKE;
-    /** Failed-load hint: names only keys the error state arms [CON-44]; both back keys are armed there [S-screens-21]. */
-    private const ERROR_HINT = Help::RETRY . Help::ENTRY_GAP . Help::BACK_DUAL;
-
-    /**
      * [phlix-console-screens-006] Confirm word for the revoke gate — resolved
      * from the catalog so the instruction the user reads and the bytes the
      * gate accepts cannot drift apart [review console-screens-050]; the word is
@@ -211,23 +200,22 @@ final class InviteLinksScreen implements Model, Breadcrumbed, Themed, Loadable, 
     private function hintBar(): string
     {
         if ($this->pendingRevoke !== null) {
-            return Help::bar([['key' => 'Esc', 'label' => 'cancel']]);
+            return Help::cancel();
         }
 
         if ($this->error !== null) {
-            return self::ERROR_HINT;
+            // [S-shell-014] the retired ERROR_HINT constant baked the words;
+            // the bar now composes at runtime from the catalog-backed Help
+            // accessors — en prints the same bytes.
+            return Help::retry() . Help::ENTRY_GAP . Help::backDual();
         }
 
-        [$allLive, $live] = Help::segments([
-            [Help::BACK_DUAL, true],
+        [, $live] = Help::segments([
+            [Help::backDual(), true],
             ['↑↓  navigate', count($this->items) >= 2],
             ['c  create', true],
-            [Help::REVOKE, $this->items !== [] && !$this->loading],
+            [Help::revoke(), $this->items !== [] && !$this->loading],
         ]);
-
-        if ($allLive) {
-            return self::HINT;
-        }
 
         return $live;
     }

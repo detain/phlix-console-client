@@ -66,8 +66,14 @@ final class AdminMetricsScreen implements Breadcrumbed, Themed
 
     // The bar composes from the Help vocabulary [finding console-admin-055]:
     // no hand-spaced literal, so no i18n ratchet keep to disclose — the gaps
-    // come from the shared constants Chrome::fitHint() relies on.
-    private const HINT = Help::REFRESH . Help::ENTRY_GAP . Help::BACK_DUAL;
+    // come from the shared constants Chrome::fitHint() relies on. [S-shell-014]
+    // the vocabulary words ride the catalogs, so the composition moved from
+    // the retired HINT constant into a method (const context cannot call the
+    // catalog); en prints the same bytes the constant composed.
+    private function hintBar(): string
+    {
+        return Help::refresh() . Help::ENTRY_GAP . Help::backDual();
+    }
 
     private ?MetricsSnapshot $snapshot = null;
     /** @var list<MetricBucket> */
@@ -140,7 +146,7 @@ final class AdminMetricsScreen implements Breadcrumbed, Themed
 
     public function view(): string
     {
-        return Chrome::frame(Lang::t('admin.metrics.title'), $this->body(), self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
+        return Chrome::frame(Lang::t('admin.metrics.title'), $this->body(), $this->hintBar(), $this->cols, $this->rows, $this->crumbs, $this->theme());
     }
 
     // ---- input ---------------------------------------------------------

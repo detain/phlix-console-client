@@ -25,7 +25,11 @@ declare(strict_types=1);
  * in src/Api stay with their own waves. [S-playback-042] added
  * $asyncBridgeFiles, the Workerman→React event bridge hand-pinned by name
  * after its relocation from src/Api/SyncPlay to src/Async (it left the
- * derived playback census with the directory). All lists
+ * derived playback census with the directory). [S-shell-014] added
+ * $shellUiFiles, the converted shell widgets (src/Ui/ConfirmGate, Help,
+ * SubtitleTrackList, UserRatingPicker, SleepTimerMenu) and src/Config/Config
+ * hand-pinned by name; the other src/Ui widgets stay with their own waves.
+ * All lists
  * are pinned against their derived census by
  * tests/Docs/I18nGuardScopeTest.php: a new screen or playback file (or a
  * rename/delete) reddens that test until the lists follow, so the guard can
@@ -286,6 +290,27 @@ $asyncBridgeFiles = [
 ];
 
 /**
+ * [S-shell-014] the converted shell widgets and the server-roster fallback
+ * enter guard scope with their catalog routing: the five src/Ui widgets this
+ * wave touched (ConfirmGate — already routed by S-cadmin-047 — plus Help,
+ * SubtitleTrackList, UserRatingPicker, SleepTimerMenu) and src/Config/Config
+ * (the 'Server' display fallback). Hand-pinned like $coreFiles — the other
+ * src/Ui widgets stay with their own waves. What the scan still flags here
+ * (key-glyph vocabulary, internal invariant messages, config/wire tokens) is
+ * disclosed row-by-row in docs/i18n.md ("Guard Keeps").
+ *
+ * @var list<string>
+ */
+$shellUiFiles = [
+    'src/Config/Config.php',
+    'src/Ui/ConfirmGate.php',
+    'src/Ui/Help.php',
+    'src/Ui/SleepTimerMenu.php',
+    'src/Ui/SubtitleTrackList.php',
+    'src/Ui/UserRatingPicker.php',
+];
+
+/**
  * Technical strings that are not user-facing prose (array keys, sort
  * directions, single-key chords, HTTP verbs, encoding names, ...). Key
  * glyphs in src/Ui/KeyReference.php column 0 land here deliberately.
@@ -325,6 +350,10 @@ $knownTechnical = [
     // in AdminMetricsScreen live panels (requests/errors/connection identity),
     // same class as the protocol constants above, never display prose.
     '  req:', '  err:', '  user:', '  ip:',
+    // OS family token [S-shell-014]: PHP_OS_FAMILY comparison constant in
+    // Config's permission-probe skip — a protocol fact, never display prose
+    // (same class as the wire tokens above).
+    'Windows',
 ];
 
 /**
@@ -601,6 +630,34 @@ $ratchetKeeps = [
     // shuffle-count, download complete/failed, subtitle-search-failure and
     // cast-role lines now compose from catalog keys with {param} slots, so
     // nothing here flags anymore.
+    'Config.php' => [
+        'No config home: none of XDG_CONFIG_HOME, HOME or USERPROFILE resolves, and the console' => 'internal invariant message (RuntimeException throw arm head fragment) — developer-facing, never rendered display prose [S-shell-014]',
+        ' refuses to fall back to the shared temp dir — bearer credentials do not belong there' => 'internal invariant message (RuntimeException throw arm tail fragment) — developer-facing, never rendered display prose [S-shell-014]',
+        'Credential directory ' => 'internal invariant message (RuntimeException throw arm, interpolated head) — developer-facing, never rendered display prose [S-shell-014]',
+        ' is owned by another user — refusing to read or write tokens there' => 'internal invariant message (RuntimeException throw arm, interpolated tail) — developer-facing, never rendered display prose [S-shell-014]',
+        'Cannot inspect credential directory: ' => 'internal invariant message (RuntimeException throw arm, interpolated head) — developer-facing, never rendered display prose [S-shell-014]',
+        ' is group/world-writable — run \'chmod 700 ' => 'internal invariant message (RuntimeException throw arm, chmod remedy names the literal command) — developer-facing, never rendered display prose [S-shell-014]',
+        '\' or point' => 'internal invariant message (RuntimeException throw arm, fragment around the {$dir} slot) — developer-facing, never rendered display prose [S-shell-014]',
+        ' XDG_CONFIG_HOME at a private directory' => 'internal invariant message (RuntimeException throw arm, interpolated tail) — developer-facing, never rendered display prose [S-shell-014]',
+        'phlix-console: could not create the poster cache directory: ' => 'log-only line (error_log) — never rendered display prose [S-shell-014]',
+        'phlix-console: could not tighten the poster cache directory to 0700: ' => 'log-only line (error_log) — never rendered display prose [S-shell-014]',
+        'not a JSON object' => 'diagnostic reason token (json_last_error fallback fed to a cataloged {reason} sentence) — the framing is localized, this is a parse fact [S-shell-014]',
+        'Config::save() refused: this instance loaded a config document marked schema ' => 'internal invariant message (RuntimeException throw arm, down-migrate guard head) — developer-facing, never rendered display prose [S-shell-014]',
+        ' — newer than the schema ' => 'internal invariant message (RuntimeException throw arm, fragment between the version slots) — developer-facing, never rendered display prose [S-shell-014]',
+        ' this client understands — saving would silently down-migrate the user\'s settings' => 'internal invariant message (RuntimeException throw arm tail) — developer-facing, never rendered display prose [S-shell-014]',
+        'Cannot create config directory: ' => 'internal invariant message (RuntimeException throw arm, interpolated head) — developer-facing, never rendered display prose [S-shell-014]',
+        'Config::document() drifted from the pinned SECTIONS key set — refusing a merge that could drop a section' => 'internal invariant message (RuntimeException throw arm) — developer-facing, never rendered display prose [S-shell-014]',
+    ],
+    'ConfirmGate.php' => [
+        'ConfirmGate: unknown mode \'' => 'internal invariant message (LogicException throw arm, interpolated head) — developer-facing, never rendered display prose [S-shell-014]',
+        'ConfirmGate: a (y/n) gate carries no typed-word state' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose [S-shell-014]',
+        'ConfirmGate: a typed gate needs its fixed app word' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose [S-shell-014]',
+        'ConfirmGate: the codepoint budget would make the word untypeable' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose [S-shell-014]',
+        'ConfirmGate: only a typed gate has a confirm instruction' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose [S-shell-014]',
+        'ConfirmGate: only a typed gate has a mistype sentence' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose [S-shell-014]',
+        'ConfirmGate: a (y/n) gate has no typed buffer' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose [S-shell-014]',
+        'ConfirmGate: an Enter-submit gate needs a mismatch policy' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose [S-shell-014]',
+    ],
     'DeviceSessionsScreen.php' => [
         '↑↓  navigate' => 'reflection-pinned navigate hint segment (same donor idiom as FederationShares/InviteLinks)',
         // [S-screens-036] the loading/empty frames and the three typed-confirm
@@ -908,7 +965,7 @@ $problems = [];
 $keepHits = [];
 $disclosed = 0;
 
-foreach ([...$files, ...$adminFiles, ...$coreFiles, ...$playbackFiles, ...$adminApiFiles, ...$apiCoreFiles, ...$asyncBridgeFiles] as $relative) {
+foreach ([...$files, ...$adminFiles, ...$coreFiles, ...$playbackFiles, ...$adminApiFiles, ...$apiCoreFiles, ...$asyncBridgeFiles, ...$shellUiFiles] as $relative) {
     $file = $repoRoot . '/' . $relative;
     if (!is_file($file)) {
         fwrite(STDERR, "ERROR: guard file-list entry does not exist: $relative\n");
@@ -994,6 +1051,6 @@ if ($failed) {
 
 printf(
     "No hardcoded strings found. Check passed. (%d files, %d disclosed ratchet keeps)\n",
-    count($files) + count($adminFiles) + count($coreFiles) + count($playbackFiles) + count($adminApiFiles) + count($apiCoreFiles) + count($asyncBridgeFiles),
+    count($files) + count($adminFiles) + count($coreFiles) + count($playbackFiles) + count($adminApiFiles) + count($apiCoreFiles) + count($asyncBridgeFiles) + count($shellUiFiles),
     $disclosed
 );
