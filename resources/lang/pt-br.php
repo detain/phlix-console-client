@@ -1360,6 +1360,8 @@ return [
     'boot.revocation_pending_many' => '{count} revogações de sessões do servidor ainda estão pendentes - serão tentadas novamente no próximo início.',
     'boot.revocation_expired_one' => '1 revogação de sessão do servidor tinha mais de {days} dias e foi descartada - não será tentada novamente.',
     'boot.revocation_expired_many' => '{count} revogações de sessões do servidor tinham mais de {days} dias e foram descartadas - não serão tentadas novamente.',
+    'boot.revocation_lost_one' => '1 revogação de sessão do servidor foi descartada - o login salvo ao qual pertencia não está mais no cofre de tokens, então seu token não pôde ser revogado.',
+    'boot.revocation_lost_many' => '{count} revogações de sessões do servidor foram descartadas - os logins salvos aos quais pertenciam não estão mais no cofre de tokens, então seus tokens não puderam ser revogados.',
     'servers.not_found' => 'Servidor não encontrado: {server_id}',
     'servers.select_save_failed' => 'Não foi possível salvar a seleção do servidor',
     'servers.add_failed' => 'Não foi possível adicionar o servidor',

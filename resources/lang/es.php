@@ -1355,6 +1355,8 @@ return [
     'boot.revocation_pending_many' => '{count} revocaciones de sesiones de servidor siguen pendientes - se reintentarán en el próximo inicio.',
     'boot.revocation_expired_one' => '1 revocación de sesión de servidor tenía más de {days} días y se descartó - no se reintentará.',
     'boot.revocation_expired_many' => '{count} revocaciones de sesiones de servidor tenían más de {days} días y se descartaron - no se reintentarán.',
+    'boot.revocation_lost_one' => '1 revocación de sesión de servidor se descartó - el inicio de sesión guardado al que pertenecía ya no está en el almacén de tokens, por lo que su token no pudo revocarse.',
+    'boot.revocation_lost_many' => '{count} revocaciones de sesiones de servidor se descartaron - los inicios de sesión guardados a los que pertenecían ya no están en el almacén de tokens, por lo que sus tokens no pudieron revocarse.',
     'servers.not_found' => 'Servidor no encontrado: {server_id}',
     'servers.select_save_failed' => 'No se pudo guardar la selección de servidor',
     'servers.add_failed' => 'No se pudo añadir el servidor',

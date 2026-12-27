@@ -29,6 +29,9 @@ use PHPUnit\Framework\TestCase;
 
 final class ConfigConcurrentSaveTest extends TestCase
 {
+    /** A well-formed vault fingerprint [review console-shell-011] for row fixtures. */
+    private const REF = '0000000000000000000000000000000000000000000000000000000000000000';
+
     /** Handshake grace: a healthy spawn answers within milliseconds. */
     private const HANDSHAKE_SECONDS = 10;
 
@@ -215,6 +218,11 @@ final class ConfigConcurrentSaveTest extends TestCase
      * that did NOT re-load first appends its roster without clobbering a
      * theme another actor wrote in between — the re-load at the call site
      * is now a belt, not the only defence.
+     *
+     * The row is written in the vault-reference shape [review
+     * console-shell-011]: document() re-derives every queue row through the
+     * fingerprint funnel, so a bearer cannot reach the file even from a
+     * hand-built roster (pinned by testRawRowsNeverReachTheFile).
      */
     public function testTheRevocationPrecedentRidesTheNewLaw(): void
     {
@@ -225,7 +233,7 @@ final class ConfigConcurrentSaveTest extends TestCase
         // Another actor (the boot drain) queues a revocation after our load.
         $fresh = Config::load($this->path);
         $fresh->withPendingRevocations([
-            ['server_url' => 'https://srv.example', 'access_token' => 'tok-drain', 'added_at' => 1700000000],
+            ['server_url' => 'https://srv.example', 'token_ref' => self::REF, 'added_at' => 1700000000],
         ])->save($this->path);
 
         // The stale UI actor changes the theme and saves — WITHOUT the
@@ -235,9 +243,39 @@ final class ConfigConcurrentSaveTest extends TestCase
         $final = $this->readDisk();
         self::assertSame('midnight', $final['theme'] ?? null, 'its own changed section lands');
         self::assertSame(
-            [['server_url' => 'https://srv.example', 'access_token' => 'tok-drain', 'added_at' => 1700000000]],
+            [['server_url' => 'https://srv.example', 'token_ref' => self::REF, 'added_at' => 1700000000]],
             $final['pending_revocations'] ?? null,
             "the drain's row survives a stale copy's save",
+        );
+    }
+
+    /**
+     * [review console-shell-011] The write funnel is the law, not the call
+     * site: a roster hand-built with raw bearers is re-derived at save() into
+     * fingerprint rows, and a row naming no diallable token is dropped — no
+     * path through save() puts a bearer in the file.
+     */
+    public function testRawRowsNeverReachTheFile(): void
+    {
+        $this->seedConfig();
+        $bearer = 'eyJhbGciOi.raw-in-memory';
+
+        (Config::load($this->path))->withPendingRevocations([
+            ['server_url' => 'https://srv.example', 'access_token' => $bearer, 'added_at' => 1700000000],
+            ['server_url' => 'https://gone.example', 'access_token' => 'bad bearer', 'added_at' => 1700000001],
+            ['server_url' => 'https://ref.example', 'token_ref' => self::REF, 'added_at' => 1700000002],
+        ])->save($this->path);
+
+        $raw = (string) file_get_contents($this->path);
+        self::assertStringNotContainsString($bearer, $raw, 'the bearer never lands in the file');
+        self::assertStringNotContainsString('access_token', $raw, 'the file names no bearer field');
+        self::assertSame(
+            [
+                ['server_url' => 'https://srv.example', 'token_ref' => hash('sha256', $bearer), 'added_at' => 1700000000],
+                ['server_url' => 'https://ref.example', 'token_ref' => self::REF, 'added_at' => 1700000002],
+            ],
+            $this->readDisk()['pending_revocations'] ?? null,
+            'the raw row is rewritten to its fingerprint; the un-diallable one is dropped',
         );
     }
 

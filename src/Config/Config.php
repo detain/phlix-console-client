@@ -43,7 +43,14 @@ use Phlix\Console\Ui\Theme;
  *                          queued [review console-shell-010]; a legacy row
  *                          without one is stamped at load (it ages from
  *                          first sight), and the boot drain drops rows past
- *                          its disclosed retry window with a warning.
+ *                          its disclosed retry window with a warning. A row
+ *                          names its bearer by the SHA-256 fingerprint the
+ *                          token vault resolves back into a secret — never
+ *                          by the bearer itself, which would put a live
+ *                          credential in a file backups and shares are made
+ *                          of [review console-shell-011]; a pre-fingerprint
+ *                          row still carrying a raw token is honoured once
+ *                          and rewritten into the reference shape.
  *
  * Server-synced (GET/PUT /api/v1/users/me/settings):
  *   - theme              : canonical lowercase wire id — nocturne|daylight|
@@ -136,6 +143,29 @@ final class Config
     private ?array $loadedBaseline = null;
 
     /**
+     * Bearers named RAW by a pre-fingerprint pending_revocations row, held for
+     * exactly one boot [review console-shell-011]: load() rewrites every such
+     * row into the {server_url, token_ref, added_at} shape, so the secret is
+     * gone from the document this instance feeds save() — but the drain still
+     * needs the live bearer to dial the revoke this run. Never persisted,
+     * never part of document(); a row whose secret this map does not name is
+     * resolved from the vault, and one the vault cannot resolve either is
+     * dropped with its own disclosure.
+     *
+     * @var array<string, string> token_ref => bearer
+     */
+    private array $legacyRevocationSecrets = [];
+
+    /**
+     * The bearer a raw pre-fingerprint row named [review console-shell-011],
+     * or null when this instance never honoured one under $ref.
+     */
+    public function legacyRevocationSecret(string $tokenRef): ?string
+    {
+        return $this->legacyRevocationSecrets[$tokenRef] ?? null;
+    }
+
+    /**
      * @param array<int, ServerEntry>|list<ServerEntry> $servers
      * @param LoadFailure|null $loadError machine-coded failure when a config file
      *                               on disk exists but could not be honoured
@@ -153,11 +183,13 @@ final class Config
      *                                            real writer. The with* copy helpers
      *                                            never forward it: derived copies
      *                                            always write through the real writer.
-     * @param list<array{server_url:string,access_token:string,added_at:int}> $pendingRevocations
+     * @param list<array{server_url:string,token_ref:string,added_at:int}> $pendingRevocations
      *                               queued unconfirmed server revocations (the shell-038 roster),
      *                               each stamped with the epoch it was queued [review
-     *                               console-shell-010]; the inline param docblock above is prose
-     *                               for readers — phpstan reads types only from this docblock.
+     *                               console-shell-010] and naming its bearer by the vault
+     *                               fingerprint only [review console-shell-011]; the inline
+     *                               param docblock above is prose for readers — phpstan reads
+     *                               types only from this docblock.
      */
     public function __construct(
         public readonly array $servers = [],
@@ -176,11 +208,12 @@ final class Config
         /**
          * Queued server-side revocations [review phlix-console-shell-038]:
          * the local-first delete already happened, the revoke was never
-         * confirmed. Boot drains the roster; rows carry the URL to dial,
-         * the access token to revoke, and the added_at epoch the boot drain
-         * ages them from [review console-shell-010].
+         * confirmed. Boot drains the roster; rows carry the URL to dial, the
+         * vault fingerprint naming the bearer to revoke [review
+         * console-shell-011], and the added_at epoch the boot drain ages them
+         * from [review console-shell-010].
          *
-         * @param list<array{server_url:string,access_token:string,added_at:int}> $pendingRevocations
+         * @param list<array{server_url:string,token_ref:string,added_at:int}> $pendingRevocations
          */
         public readonly array $pendingRevocations = [],
         public readonly ?LoadFailure $loadError = null,
@@ -514,7 +547,7 @@ final class Config
         }
         // [review phlix-console-shell-038] Queued server-side revocations: the
         // local-first delete happened but the revoke was never confirmed. Only
-        // well-formed rows survive — a row missing its URL or carrying a token
+        // well-formed rows survive — a row missing its URL or naming a token
         // that could never be dialled is dropped (it could never succeed), and
         // a whole key of the wrong shape is named on the $ignored loud list.
         // [review console-shell-010] Every surviving row carries an added_at
@@ -522,8 +555,19 @@ final class Config
         // a timestamp-less legacy row is migrated as NOW and the stamp rides
         // the on-the-spot write-back below, so it ages from first sight and
         // the drain's disclosed window can expire a permanently-gone server.
+        // [review console-shell-011] A row names its bearer by TOKEN_REF — the
+        // SHA-256 fingerprint the vault resolves back into a secret — and never
+        // by the bearer itself: config.json is a backup-and-share surface, and
+        // the 0600 vault plus its rotation discipline is the only home a live
+        // credential keeps. A row written by an older build still carries the
+        // raw `access_token`: it is HONOURED ONCE (the secret rides the
+        // instance-only map below so this boot's drain can still dial it),
+        // rewritten into the reference shape, and the rewrite rides the same
+        // on-the-spot write-back law as the added_at stamp.
         $pendingRevocations = [];
         $revocationStamped = false;
+        $revocationRefactored = false;
+        $legacySecrets = [];
         $rawRevocations = $data['pending_revocations'] ?? null;
         if (array_key_exists('pending_revocations', $data) && $rawRevocations !== null && !is_array($rawRevocations)) {
             $ignored[] = 'pending_revocations';
@@ -534,9 +578,31 @@ final class Config
                 }
 
                 $rowUrl = self::string($rawRow['server_url'] ?? null);
-                $rowToken = self::string($rawRow['access_token'] ?? null);
-                if ($rowUrl === '' || !TokenBundle::accessTokenIsWellFormed($rowToken)) {
+                if ($rowUrl === '') {
                     continue;
+                }
+
+                $rowRef = self::string($rawRow['token_ref'] ?? null);
+                $rawBearer = self::string($rawRow['access_token'] ?? null);
+                if (TokenStore::refIsWellFormed($rowRef)) {
+                    $tokenRef = $rowRef;
+                } else {
+                    if (!TokenBundle::accessTokenIsWellFormed($rawBearer)) {
+                        continue;
+                    }
+
+                    $tokenRef = TokenStore::fingerprint($rawBearer);
+                }
+
+                // A row still breathing raw: the bearer is honoured ONCE from
+                // the instance-only map below (never re-persisted — the
+                // document() this rewrite feeds carries only the reference)
+                // and the rewrite rides the write-back law with the stamp.
+                if ($rawBearer !== '') {
+                    $revocationRefactored = true;
+                    if (TokenBundle::accessTokenIsWellFormed($rawBearer)) {
+                        $legacySecrets[$tokenRef] = $rawBearer;
+                    }
                 }
 
                 $rawAddedAt = $rawRow['added_at'] ?? null;
@@ -549,7 +615,7 @@ final class Config
 
                 $pendingRevocations[] = [
                     'server_url' => self::normalizeUrl($rowUrl),
-                    'access_token' => $rowToken,
+                    'token_ref' => $tokenRef,
                     'added_at' => $addedAt,
                 ];
             }
@@ -575,6 +641,12 @@ final class Config
         // this load honoured — every later save() merges against it, so a
         // section another process rewrote after this load survives.
         $config->loadedBaseline = $data;
+        // [review console-shell-011] The bearers a raw pre-fingerprint row
+        // named are honoured ONCE from this instance-only map: the write
+        // funnel document() re-derives every surviving row into the
+        // {server_url, token_ref, added_at} shape, so the secret never rides
+        // the file again, but this boot's drain can still dial the revoke.
+        $config->legacyRevocationSecrets = $legacySecrets;
 
         // Persist the migration on the spot [review console__shell #008]: the
         // fossil's survival on disk used to hinge on a later login reaching
@@ -584,8 +656,10 @@ final class Config
         // derived stable id keeps the in-memory fossil harmless across loads.
         // The same on-the-spot law carries the shell-010 added_at stamp: a
         // legacy row whose stamp lived only in memory would re-migrate to
-        // "now" on every load and never age out of the retry window.
-        if ((!$migratedFromLegacy && !$revocationStamped) || $ignoredFailure !== null) {
+        // "now" on every load and never age out of the retry window — and the
+        // shell-011 fingerprint rewrite, which would otherwise leave the
+        // bearer on disk until some later save happened to pass through.
+        if ((!$migratedFromLegacy && !$revocationStamped && !$revocationRefactored) || $ignoredFailure !== null) {
             return $config;
         }
 
@@ -606,6 +680,7 @@ final class Config
                 ),
             );
             $failed->loadedBaseline = $data;
+            $failed->legacyRevocationSecrets = $legacySecrets;
 
             return $failed;
         }
@@ -732,6 +807,11 @@ final class Config
     private function carried(self $copy): self
     {
         $copy->loadedBaseline = $this->loadedBaseline;
+        // [review console-shell-011] The honoured-once bearers belong to the
+        // document this instance loaded, so they travel with every derived
+        // copy — a withPendingRevocations() off the boot config must still be
+        // able to resolve the raw row it is carrying forward.
+        $copy->legacyRevocationSecrets = $this->legacyRevocationSecrets;
 
         return $copy;
     }
@@ -755,7 +835,49 @@ final class Config
             'slideshow_interval' => $this->slideshowInterval,
             'syncplay_ws_scheme' => $this->syncPlayWsScheme,
             'no_motion' => $this->noMotion,
-            'pending_revocations' => $this->pendingRevocations,
+            // [review console-shell-011] The write funnel re-derives every row
+            // through revocationRowForDisk(), so no save() can put a bearer in
+            // the file — the one document this class writes that a backup or a
+            // share is ever made of.
+            'pending_revocations' => array_values(array_filter(
+                array_map(
+                    static fn (array $row): ?array => self::revocationRowForDisk($row),
+                    $this->pendingRevocations,
+                ),
+                static fn (?array $row): bool => $row !== null,
+            )),
+        ];
+    }
+
+    /**
+     * The on-disk shape of one queue row [review console-shell-011]: the URL,
+     * the vault FINGERPRINT naming the bearer, and the age stamp — never the
+     * bearer itself. A row still naming a raw token (an older caller, a
+     * hand-built roster) is rewritten to its fingerprint here, so the secret
+     * cannot reach the file by any path; a row naming no usable token could
+     * never be dialled and is dropped, exactly as load() drops it.
+     *
+     * @param array<array-key, mixed> $row
+     * @return array{server_url:string,token_ref:string,added_at:int}|null
+     */
+    private static function revocationRowForDisk(array $row): ?array
+    {
+        $tokenRef = self::string($row['token_ref'] ?? null);
+        if (!TokenStore::refIsWellFormed($tokenRef)) {
+            $bearer = self::string($row['access_token'] ?? null);
+            if (!TokenBundle::accessTokenIsWellFormed($bearer)) {
+                return null;
+            }
+
+            $tokenRef = TokenStore::fingerprint($bearer);
+        }
+
+        $rawAddedAt = $row['added_at'] ?? null;
+
+        return [
+            'server_url' => self::string($row['server_url'] ?? null),
+            'token_ref' => $tokenRef,
+            'added_at' => is_numeric($rawAddedAt) ? max(0, (int) $rawAddedAt) : 0,
         ];
     }
 
@@ -926,9 +1048,10 @@ final class Config
      * Return a copy with a new pending-revocation roster
      * [review phlix-console-shell-038] — rows the boot drain has not yet
      * confirmed — preserving every other setting. Rows carry the added_at
-     * epoch they age from [review console-shell-010].
+     * epoch they age from [review console-shell-010] and name their bearer by
+     * vault fingerprint [review console-shell-011].
      *
-     * @param list<array{server_url:string,access_token:string,added_at:int}> $revocations
+     * @param list<array{server_url:string,token_ref:string,added_at:int}> $revocations
      */
     public function withPendingRevocations(array $revocations): self
     {

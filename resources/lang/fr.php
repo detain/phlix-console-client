@@ -1356,6 +1356,8 @@ return [
     'boot.revocation_pending_many' => '{count} révocations de sessions serveur sont encore en attente - elles seront réessayées au prochain lancement.',
     'boot.revocation_expired_one' => '1 révocation de session serveur datait de plus de {days} jours et a été abandonnée - elle ne sera pas réessayée.',
     'boot.revocation_expired_many' => '{count} révocations de sessions serveur dataient de plus de {days} jours et ont été abandonnées - elles ne seront pas réessayées.',
+    'boot.revocation_lost_one' => '1 révocation de session serveur a été abandonnée - la connexion enregistrée à laquelle elle appartenait n’est plus dans le coffre à jetons, son jeton n’a donc pas pu être révoqué.',
+    'boot.revocation_lost_many' => '{count} révocations de sessions serveur ont été abandonnées - les connexions enregistrées auxquelles elles appartenaient ne sont plus dans le coffre à jetons, leurs jetons n’ont donc pas pu être révoqués.',
     'servers.not_found' => 'Serveur introuvable : {server_id}',
     'servers.select_save_failed' => 'Impossible d’enregistrer la sélection de serveur',
     'servers.add_failed' => 'Impossible d’ajouter le serveur',

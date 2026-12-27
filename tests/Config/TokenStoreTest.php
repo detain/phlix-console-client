@@ -553,4 +553,132 @@ final class TokenStoreTest extends TestCase
             'the lock is real - just dot-hidden from hygiene globs',
         );
     }
+
+    // ---- revocation custody [review console-shell-011] ----
+
+    public function testAFingerprintIsTheSha256OfTheBearer(): void
+    {
+        self::assertSame(
+            hash('sha256', 'some-bearer'),
+            TokenStore::fingerprint('some-bearer'),
+            'the queue reference is the bearer\'s one-way fingerprint',
+        );
+        self::assertTrue(TokenStore::refIsWellFormed(str_repeat('a', 64)));
+        self::assertFalse(TokenStore::refIsWellFormed('short'), 'a bearer is not a well-formed ref');
+        self::assertFalse(TokenStore::refIsWellFormed(str_repeat('A', 64)), 'refs are lowercase hex');
+    }
+
+    public function testParkedRevocationSecretResolvesBackToTheBearer(): void
+    {
+        $store = new TokenStore($this->path);
+        $ref = $store->parkRevocation('eyJhbGciOi.vaulted');
+
+        self::assertSame(hash('sha256', 'eyJhbGciOi.vaulted'), $ref);
+        self::assertSame('eyJhbGciOi.vaulted', (new TokenStore($this->path))->revocationSecret($ref), 'a fresh read resolves it');
+        self::assertNull((new TokenStore($this->path))->revocationSecret(str_repeat('b', 64)), 'an unknown ref resolves to nothing');
+    }
+
+    public function testParkedSecretsRideTheirOwnSectionAndNeverTheRoster(): void
+    {
+        $store = new TokenStore($this->path);
+        $store->setForServer('s1', new TokenBundle('live-session', 'r1'));
+        $ref = $store->parkRevocation('owed-revoke');
+
+        $onDisk = json_decode((string) file_get_contents($this->path), true);
+        self::assertSame(['by_server', 'revocations'], array_keys($onDisk), 'the parked secret has its own section');
+        self::assertSame(['s1'], array_keys($onDisk['by_server']), 'a parked revoke is never a session entry');
+        self::assertSame([$ref => 'owed-revoke'], $onDisk['revocations']);
+        self::assertNull($store->getForServer('s2'), 'the parked bearer does not masquerade as a sign-in');
+    }
+
+    public function testAnEmptyParkingLotIsAbsentNotAnEmptySection(): void
+    {
+        $store = new TokenStore($this->path);
+        $store->setForServer('s1', new TokenBundle('a', 'r'));
+
+        self::assertSame(
+            ['by_server'],
+            array_keys(json_decode((string) file_get_contents($this->path), true)),
+            'a vault with nothing queued keeps the exact document shape it had before the section existed',
+        );
+
+        $ref = $store->parkRevocation('owed');
+        $store->dropRevocations([$ref]);
+
+        self::assertSame(
+            ['by_server'],
+            array_keys(json_decode((string) file_get_contents($this->path), true)),
+            'retiring the last parked secret restores the pre-section shape',
+        );
+    }
+
+    public function testDropRevocationsIsAGenuineNoOpWhenNothingNamedIsParked(): void
+    {
+        $store = new TokenStore($this->path);
+        $store->setForServer('s1', new TokenBundle('a', 'r'));
+        $before = (string) file_get_contents($this->path);
+
+        $store->dropRevocations([str_repeat('c', 64)]);
+
+        self::assertSame($before, file_get_contents($this->path), 'an absent drop never rewrites the file');
+    }
+
+    public function testParkingIsAMergeAgainstDiskNotAStaleCachePromotion(): void
+    {
+        $a = new TokenStore($this->path);
+        $b = new TokenStore($this->path);
+        $a->parkRevocation('first');
+        $b->parkRevocation('second');
+        $a->parkRevocation('third');
+
+        $store = new TokenStore($this->path);
+        foreach (['first', 'second', 'third'] as $bearer) {
+            self::assertSame(
+                $bearer,
+                $store->revocationSecret(TokenStore::fingerprint($bearer)),
+                'a concurrent park never clobbers another writer\'s parked secret',
+            );
+        }
+    }
+
+    public function testARottingParkedEntryIsCountedLoudlyAndDropped(): void
+    {
+        // A bearer whose ref does not match it cannot be resolved by the row
+        // that names the ref — it is a malformed saved entry, same register as
+        // the bundle-map rot law [console__shell #037].
+        @mkdir($this->dir, 0o700, true);
+        file_put_contents($this->path, (string) json_encode([
+            'by_server' => (object) [],
+            'revocations' => [str_repeat('d', 64) => 'mismatched-bearer'],
+        ]));
+
+        $store = new TokenStore($this->path);
+
+        self::assertNull($store->revocationSecret(str_repeat('d', 64)), 'the mismatched entry never resolves');
+        $error = $store->loadError();
+        self::assertNotNull($error, 'per-entry rot inside the parked section is loud, not silent');
+        self::assertSame(LoadErrorCode::TokenDroppedEntries, $error->code);
+    }
+
+    public function testAWholeGarbageRevocationsSectionReadsAsEmptyAndStaysSilent(): void
+    {
+        @mkdir($this->dir, 0o700, true);
+        file_put_contents($this->path, (string) json_encode([
+            'by_server' => ['s1' => ['access_token' => 'a', 'refresh_token' => 'r']],
+            'revocations' => 'junk',
+        ]));
+
+        $store = new TokenStore($this->path);
+
+        self::assertNull($store->loadError(), 'a lost parked secret is not a sign-in loss — the drain discloses it at the row');
+        self::assertNotNull($store->getForServer('s1'), 'the session map is still honoured');
+    }
+
+    public function testParkingRefusesABearerThatCouldNeverBeDialled(): void
+    {
+        $store = new TokenStore($this->path);
+
+        $this->expectException(\InvalidArgumentException::class);
+        $store->parkRevocation('bad bearer');
+    }
 }

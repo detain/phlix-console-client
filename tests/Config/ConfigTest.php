@@ -1099,11 +1099,19 @@ final class ConfigTest extends TestCase
     }
 
     // ---- pending_revocations boot-drain queue [review phlix-console-shell-038] ----
+    //
+    // [review console-shell-011] A row names its bearer by vault fingerprint
+    // (token_ref), never by the raw access_token: config.json is the surface a
+    // backup or a share is made of, and a live credential has one home — the
+    // 0600 vault. The raw shape is the fossil these tests' last legs honour.
+
+    /** A well-formed fingerprint fixture. */
+    private const REF_A = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 
     public function testPendingRevocationsRoundTrip(): void
     {
         $path = $this->dir . '/config.json';
-        $roster = [['server_url' => 'https://a.example', 'access_token' => 'keep-me', 'added_at' => 1700000000]];
+        $roster = [['server_url' => 'https://a.example', 'token_ref' => self::REF_A, 'added_at' => 1700000000]];
 
         (new Config(
             servers: [new ServerEntry(id: 's1', label: 'Server', url: 'https://srv')],
@@ -1126,9 +1134,9 @@ final class ConfigTest extends TestCase
         file_put_contents($path, (string) json_encode([
             'servers' => [],
             'pending_revocations' => [
-                ['server_url' => 'https://a.example', 'access_token' => 'tok-a', 'added_at' => 1700000000],
-                ['server_url' => 'https://b.example', 'access_token' => 'tok-b', 'added_at' => '1700000001'],
-                ['server_url' => 'https://c.example', 'access_token' => 'tok-c', 'added_at' => 'soon'],
+                ['server_url' => 'https://a.example', 'token_ref' => self::REF_A, 'added_at' => 1700000000],
+                ['server_url' => 'https://b.example', 'token_ref' => self::REF_A, 'added_at' => '1700000001'],
+                ['server_url' => 'https://c.example', 'token_ref' => self::REF_A, 'added_at' => 'soon'],
             ],
         ]));
 
@@ -1155,7 +1163,7 @@ final class ConfigTest extends TestCase
         file_put_contents($path, (string) json_encode([
             'servers' => [],
             'pending_revocations' => [
-                ['server_url' => 'https://a.example', 'access_token' => 'keep-me'],
+                ['server_url' => 'https://a.example', 'token_ref' => self::REF_A],
             ],
         ]));
 
@@ -1180,6 +1188,70 @@ final class ConfigTest extends TestCase
         );
     }
 
+    /**
+     * [review console-shell-011] A pre-existing RAW row — the shape every
+     * build before the fingerprint law wrote — is honoured once and rewritten:
+     * the bearer leaves the file on the same on-the-spot write-back law as the
+     * added_at stamp, the row survives as its fingerprint, and the secret rides
+     * the instance-only map so this boot's drain can still dial the revoke.
+     */
+    public function testRawRevocationRowIsHonouredOnceAndRewrittenToAFingerprint(): void
+    {
+        @mkdir($this->dir, 0o700, true);
+        $path = $this->dir . '/config.json';
+        $bearer = 'eyJhbGciOi.legacy-raw-bearer';
+        file_put_contents($path, (string) json_encode([
+            'servers' => [],
+            'pending_revocations' => [
+                ['server_url' => 'https://a.example', 'access_token' => $bearer, 'added_at' => 1700000000],
+            ],
+        ]));
+
+        $loaded = Config::load($path);
+        $ref = hash('sha256', $bearer);
+
+        self::assertSame(
+            [['server_url' => 'https://a.example', 'token_ref' => $ref, 'added_at' => 1700000000]],
+            $loaded->pendingRevocations,
+            'the raw row loads rewritten into the reference shape, age intact',
+        );
+        self::assertStringNotContainsString($bearer, (string) file_get_contents($path), 'the rewrite took the bearer off the file');
+        self::assertStringNotContainsString('access_token', (string) file_get_contents($path), 'the file names no bearer field');
+        self::assertSame(
+            $bearer,
+            $loaded->legacyRevocationSecret($ref),
+            'the honoured bearer rides the instance-only map so this boot still dials the revoke',
+        );
+
+        // The rewrite is durable: a second load is a clean read — nothing left
+        // to honour, so the fossil map is empty and the row is the ref row.
+        $again = Config::load($path);
+        self::assertSame(
+            [['server_url' => 'https://a.example', 'token_ref' => $ref, 'added_at' => 1700000000]],
+            $again->pendingRevocations,
+        );
+        self::assertNull($again->legacyRevocationSecret($ref), 'the fossil is honoured exactly once');
+    }
+
+    /**
+     * [review console-shell-011] A raw row whose bearer could never be dialled
+     * is dropped at load, not rewritten — the same shape law that dropped it
+     * when the field WAS the token.
+     */
+    public function testRawRevocationRowWithAnUndiallableBearerNeverLoads(): void
+    {
+        @mkdir($this->dir, 0o700, true);
+        $path = $this->dir . '/config.json';
+        file_put_contents($path, (string) json_encode([
+            'servers' => [],
+            'pending_revocations' => [
+                ['server_url' => 'https://a.example', 'access_token' => 'bad bearer'],
+            ],
+        ]));
+
+        self::assertSame([], Config::load($path)->pendingRevocations);
+    }
+
     public function testPendingRevocationGarbageRowsNeverLoad(): void
     {
         @mkdir($this->dir, 0o700, true);
@@ -1187,9 +1259,9 @@ final class ConfigTest extends TestCase
         file_put_contents($path, (string) json_encode([
             'servers' => [],
             'pending_revocations' => [
-                ['server_url' => 'https://a.example', 'access_token' => 'keep-me', 'added_at' => 1700000000],
-                ['server_url' => 'https://a.example', 'access_token' => 'bad token'],
-                ['server_url' => '', 'access_token' => 'keep-too'],
+                ['server_url' => 'https://a.example', 'token_ref' => self::REF_A, 'added_at' => 1700000000],
+                ['server_url' => 'https://a.example', 'token_ref' => 'not-a-fingerprint', 'access_token' => 'bad token'],
+                ['server_url' => '', 'token_ref' => self::REF_A],
                 'not-a-row',
                 ['server_url' => 'https://c.example'],
             ],
@@ -1199,9 +1271,9 @@ final class ConfigTest extends TestCase
 
         self::assertNull($loaded->loadError, 'unshapely rows inside a well-typed queue are dropped silently');
         self::assertSame(
-            [['server_url' => 'https://a.example', 'access_token' => 'keep-me', 'added_at' => 1700000000]],
+            [['server_url' => 'https://a.example', 'token_ref' => self::REF_A, 'added_at' => 1700000000]],
             $loaded->pendingRevocations,
-            'only rows with a usable url and a bearer-well-formed token may queue',
+            'only rows with a usable url and a well-formed vault reference may queue',
         );
     }
 
@@ -1235,7 +1307,7 @@ final class ConfigTest extends TestCase
 
     public function testWithCopiesPreservePendingRevocations(): void
     {
-        $roster = [['server_url' => 'https://a.example', 'access_token' => 'keep-me', 'added_at' => 1700000000]];
+        $roster = [['server_url' => 'https://a.example', 'token_ref' => self::REF_A, 'added_at' => 1700000000]];
         $base = new Config(
             servers: [new ServerEntry(id: 's1', label: 'Server', url: 'https://srv')],
             activeServerId: 's1',
@@ -1258,6 +1330,35 @@ final class ConfigTest extends TestCase
         self::assertSame([], $replaced->pendingRevocations, 'withPendingRevocations replaces the queue');
         self::assertSame('https://srv', $replaced->activeServer()?->url ?? null, 'replacing the queue keeps the rest');
         self::assertSame('Midnight', $replaced->theme, 'replacing the queue keeps the theme');
+    }
+
+    /**
+     * [review console-shell-011] A honoured-once fossil bearer belongs to the
+     * document the load produced, so it travels through every derived copy —
+     * the drain resolves the row off a withPendingRevocations() copy of the
+     * boot config, not off the instance load() returned.
+     */
+    public function testWithCopiesCarryTheHonouredFossilSecret(): void
+    {
+        @mkdir($this->dir, 0o700, true);
+        $path = $this->dir . '/config.json';
+        $bearer = 'eyJhbGciOi.fossil-carried-forward';
+        file_put_contents($path, (string) json_encode([
+            'servers' => [],
+            'pending_revocations' => [
+                ['server_url' => 'https://a.example', 'access_token' => $bearer, 'added_at' => 1700000000],
+            ],
+        ]));
+
+        $loaded = Config::load($path);
+        $ref = hash('sha256', $bearer);
+
+        self::assertSame($bearer, $loaded->withTheme('Daylight')->legacyRevocationSecret($ref), 'a copy keeps the honoured bearer');
+        self::assertSame(
+            $bearer,
+            $loaded->withPendingRevocations($loaded->pendingRevocations)->legacyRevocationSecret($ref),
+            'the drain copy can still resolve the row it is dialling',
+        );
     }
 
     /**

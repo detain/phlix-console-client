@@ -1355,6 +1355,8 @@ return [
     'boot.revocation_pending_many' => '{count} Widerrufe von Serversitzungen sind noch ausstehend - sie werden beim nächsten Start erneut versucht.',
     'boot.revocation_expired_one' => '1 Widerruf einer Serversitzung war älter als {days} Tage und wurde verworfen - er wird nicht erneut versucht.',
     'boot.revocation_expired_many' => '{count} Widerrufe von Serversitzungen waren älter als {days} Tage und wurden verworfen - sie werden nicht erneut versucht.',
+    'boot.revocation_lost_one' => '1 Widerruf einer Serversitzung wurde verworfen - die gespeicherte Anmeldung, zu der er gehörte, ist nicht mehr im Token-Speicher, ihr Token konnte nicht widerrufen werden.',
+    'boot.revocation_lost_many' => '{count} Widerrufe von Serversitzungen wurden verworfen - die gespeicherten Anmeldungen, zu denen sie gehörten, sind nicht mehr im Token-Speicher, ihre Tokens konnten nicht widerrufen werden.',
     'servers.not_found' => 'Server nicht gefunden: {server_id}',
     'servers.select_save_failed' => 'Serverauswahl konnte nicht gespeichert werden',
     'servers.add_failed' => 'Server konnte nicht hinzugefügt werden',

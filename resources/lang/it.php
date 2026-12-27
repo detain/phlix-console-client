@@ -1355,6 +1355,8 @@ return [
     'boot.revocation_pending_many' => '{count} revoche di sessioni del server sono ancora in sospeso - verranno ritentate al prossimo avvio.',
     'boot.revocation_expired_one' => '1 revoca di sessione del server era più vecchia di {days} giorni ed è stata scartata - non verrà ritentata.',
     'boot.revocation_expired_many' => '{count} revoche di sessioni del server erano più vecchie di {days} giorni e sono state scartate - non verranno ritentate.',
+    'boot.revocation_lost_one' => '1 revoca di sessione del server è stata scartata - l’accesso salvato a cui apparteneva non è più nel vault dei token, quindi il suo token non ha potuto essere revocato.',
+    'boot.revocation_lost_many' => '{count} revoche di sessioni del server sono state scartate - gli accessi salvati a cui appartenevano non sono più nel vault dei token, quindi i loro token non hanno potuto essere revocati.',
     'servers.not_found' => 'Server non trovato: {server_id}',
     'servers.select_save_failed' => 'Impossibile salvare la selezione del server',
     'servers.add_failed' => 'Impossibile aggiungere il server',

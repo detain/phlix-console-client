@@ -54,6 +54,15 @@ namespace Phlix\Console\Config;
  * retired (on rejection), so an unattributed bearer never keeps travelling to
  * other servers' origins [review console__secaudit #1 / CU-004].
  *
+ * Revocation custody [review console-shell-011]: the pending-revocation queue
+ * in `config.json` no longer embeds the bearer it means to revoke — it carries
+ * a fingerprint reference ({@see fingerprint()}) and the secret itself is
+ * parked HERE, through {@see parkRevocation()}, {@see revocationSecret()} and
+ * {@see dropRevocations()}, under the same 0600 + rotation discipline as a
+ * live session bundle. A parked secret is not a session: it is never handed to
+ * the roster as a `by_server` entry, and it rides its own `revocations`
+ * section, which is present only while something is parked.
+ *
  * For backward compatibility, the legacy {@see save(TokenBundle)} and
  * {@see load()} methods operate on the "legacy" server id.
  *
@@ -79,8 +88,23 @@ final class TokenStore
     /** Server id used for tokens migrated from the legacy single-server format. */
     private const LEGACY_SERVER_ID = 'legacy';
 
+    /**
+     * Shape of a revocation token reference: the lowercase hex SHA-256 of the
+     * bearer it stands for [review console-shell-011]. The fingerprint is what
+     * `config.json` is allowed to carry — the secret itself stays in this
+     * vault, under {@see self::REVOCATIONS_SECTION}.
+     */
+    private const REVOCATION_REF_PATTERN = '/^[0-9a-f]{64}$/';
+
+    /** Vault document section holding parked revocation secrets. */
+    public const REVOCATIONS_SECTION = 'revocations';
+
     /** @var array<string, TokenBundle> */
     private array $cache = [];
+
+    /** @var array<string, string> token_ref => bearer, parked for a queued revoke */
+    private array $revocations = [];
+
     private bool $loaded = false;
     private ?LoadFailure $loadError = null;
     private readonly AtomicJsonPublisher $publisher;
@@ -258,6 +282,85 @@ final class TokenStore
         });
     }
 
+    /**
+     * The queue reference [review console-shell-011] a bearer is known by in
+     * `config.json`: its lowercase hex SHA-256. One-way by design — the config
+     * file, and anything that reads or backs it up, learns which token was to
+     * be revoked without ever holding the token.
+     */
+    public static function fingerprint(string $accessToken): string
+    {
+        return hash('sha256', $accessToken);
+    }
+
+    /** Whether $ref is a well-formed token reference (never a bearer). */
+    public static function refIsWellFormed(string $ref): bool
+    {
+        return preg_match(self::REVOCATION_REF_PATTERN, $ref) === 1;
+    }
+
+    /**
+     * Park $accessToken in the vault so a queued revoke can still be dialled
+     * after the bearer leaves `config.json` [review console-shell-011], and
+     * hand back the reference the queue row carries. Re-parking a secret that
+     * is already parked is a no-op on the map (the row keeps its first home).
+     *
+     * @throws \InvalidArgumentException if the bearer could never be dialled
+     * @throws \RuntimeException         if the vault cannot be written
+     */
+    public function parkRevocation(string $accessToken): string
+    {
+        if (!TokenBundle::accessTokenIsWellFormed($accessToken)) {
+            throw new \InvalidArgumentException('cannot park a revocation for a bearer that could never be dialled');
+        }
+
+        $ref = self::fingerprint($accessToken);
+        $this->writeRevocations(static function (array $parked) use ($ref, $accessToken): array {
+            $parked[$ref] = $accessToken;
+
+            return $parked;
+        });
+
+        return $ref;
+    }
+
+    /**
+     * Resolve a queue row's reference back to the live bearer, or null when the
+     * vault no longer holds it — the row was queued by a build that parked
+     * nothing, or the entry has since been retired. The boot drain turns a null
+     * into a disclosed drop rather than a silent skip.
+     */
+    public function revocationSecret(string $ref): ?string
+    {
+        $this->ensureLoaded();
+
+        return $this->revocations[$ref] ?? null;
+    }
+
+    /**
+     * Retire parked secrets for rows the drain has settled [review
+     * console-shell-011]. A genuine no-op — nothing named is parked — never
+     * rewrites the file, the same absence law as {@see removeForServer()}.
+     *
+     * @param list<string> $refs
+     */
+    public function dropRevocations(array $refs): void
+    {
+        $this->ensureLoaded();
+
+        if (array_intersect($refs, array_keys($this->revocations)) === []) {
+            return;
+        }
+
+        $this->writeRevocations(static function (array $parked) use ($refs): array {
+            foreach ($refs as $ref) {
+                unset($parked[$ref]);
+            }
+
+            return $parked;
+        });
+    }
+
     private function ensureLoaded(): void
     {
         if ($this->loaded) {
@@ -276,6 +379,7 @@ final class TokenStore
 
         $interpretation = $this->interpret(@file_get_contents($this->path));
         $this->cache = $interpretation['entries'];
+        $this->revocations = $interpretation['revocations'];
         $this->loadError = $interpretation['error'];
     }
 
@@ -288,6 +392,7 @@ final class TokenStore
      * @return array{
      *     entries: array<string, TokenBundle>,
      *     map: array<string, array<string, mixed>>,
+     *     revocations: array<string, string>,
      *     error: LoadFailure|null,
      * }
      */
@@ -326,6 +431,7 @@ final class TokenStore
             return [
                 'entries' => [self::LEGACY_SERVER_ID => $bundle],
                 'map' => [self::LEGACY_SERVER_ID => $bundle->toArray()],
+                'revocations' => [],
                 'error' => null,
             ];
         }
@@ -336,19 +442,24 @@ final class TokenStore
         }
 
         $reduced = self::bundleMap($data);
+        $parked = self::revocationMap($data);
 
         // [review console__shell #037] per-entry drops are loud too: a partial
         // rot inside an otherwise honourable map used to vanish in silence
         // while the whole-map case above screamed. The count rides the same
         // machine-code channel; the file stays untouched and the next persist
         // replaces it (clearing the note like every other broken-read law).
-        $error = $reduced['dropped'] > 0
-            ? new LoadFailure(LoadErrorCode::TokenDroppedEntries, ['count' => $reduced['dropped']])
+        // A parked revocation secret that fails its own shape law joins the
+        // count — it is a saved token entry of this vault like any other.
+        $dropped = $reduced['dropped'] + $parked['dropped'];
+        $error = $dropped > 0
+            ? new LoadFailure(LoadErrorCode::TokenDroppedEntries, ['count' => $dropped])
             : null;
 
         return [
             'entries' => array_map(static fn (array $b): TokenBundle => TokenBundle::fromArray($b), $reduced['map']),
             'map' => $reduced['map'],
+            'revocations' => $parked['map'],
             'error' => $error,
         ];
     }
@@ -357,24 +468,26 @@ final class TokenStore
      * @return array{
      *     entries: array<string, TokenBundle>,
      *     map: array<string, array<string, mixed>>,
+     *     revocations: array<string, string>,
      *     error: LoadFailure|null,
      * }
      */
     private static function blank(): array
     {
-        return ['entries' => [], 'map' => [], 'error' => null];
+        return ['entries' => [], 'map' => [], 'revocations' => [], 'error' => null];
     }
 
     /**
      * @return array{
      *     entries: array<string, TokenBundle>,
      *     map: array<string, array<string, mixed>>,
+     *     revocations: array<string, string>,
      *     error: LoadFailure|null,
      * }
      */
     private static function broken(LoadFailure $error): array
     {
-        return ['entries' => [], 'map' => [], 'error' => $error];
+        return ['entries' => [], 'map' => [], 'revocations' => [], 'error' => $error];
     }
 
     /**
@@ -408,6 +521,44 @@ final class TokenStore
     }
 
     /**
+     * Reduce the stored `revocations` section [review console-shell-011] to the
+     * parked secrets this vault can honour — a well-formed reference key with a
+     * well-formed bearer value — counting what it had to drop. A whole section
+     * of the wrong shape reads as empty rather than screaming: its loss is not
+     * a sign-in loss, and the boot drain discloses every row whose secret it
+     * can no longer resolve, so the gap surfaces at the point of use.
+     *
+     * @param array<array-key, mixed> $data
+     * @return array{map: array<string, string>, dropped: int}
+     */
+    private static function revocationMap(array $data): array
+    {
+        $raw = $data[self::REVOCATIONS_SECTION] ?? null;
+        if (!is_array($raw)) {
+            return ['map' => [], 'dropped' => 0];
+        }
+
+        $map = [];
+        $dropped = 0;
+        foreach ($raw as $ref => $secret) {
+            $ref = (string) $ref;
+            if (
+                !is_string($secret)
+                || !self::refIsWellFormed($ref)
+                || !TokenBundle::accessTokenIsWellFormed($secret)
+                || $ref !== self::fingerprint($secret)
+            ) {
+                $dropped++;
+                continue;
+            }
+
+            $map[$ref] = $secret;
+        }
+
+        return ['map' => $map, 'dropped' => $dropped];
+    }
+
+    /**
      * Lock-serialized read-merge-write through {@see AtomicJsonPublisher}.
      * The merge base is the DISK's current valid-bundle map — never this
      * instance's possibly stale cache — so a second writer's concurrent
@@ -422,20 +573,54 @@ final class TokenStore
      */
     private function persist(\Closure $merge): void
     {
+        $this->write($merge, static fn (array $parked): array => $parked);
+    }
+
+    /**
+     * The same lock-serialized read-merge-write, applied to the parked
+     * revocation secrets while the session map passes through untouched
+     * [review console-shell-011].
+     *
+     * @param \Closure(array<string, string>): array<string, string> $merge
+     *
+     * @throws \RuntimeException  if the directory or file cannot be written
+     */
+    private function writeRevocations(\Closure $merge): void
+    {
+        $this->write(static fn (array $map): array => $map, $merge);
+    }
+
+    /**
+     * @param \Closure(array<string, array<string, mixed>>): array<string, array<string, mixed>> $mergeBundles
+     * @param \Closure(array<string, string>): array<string, string> $mergeRevocations
+     *
+     * @throws \RuntimeException  if the directory or file cannot be written
+     */
+    private function write(\Closure $mergeBundles, \Closure $mergeRevocations): void
+    {
         $dir = dirname($this->path);
         if (!is_dir($dir) && !@mkdir($dir, 0o700, true) && !is_dir($dir)) {
             throw new \RuntimeException("Cannot create token directory: {$dir}");
         }
 
-        $map = AtomicJsonPublisher::locked($this->path, function () use ($merge): array {
-            $base = $this->interpret(@file_get_contents($this->path))['map'];
-            $merged = $merge($base);
-            $this->publisher->publishJson($this->path, ['by_server' => $merged], 'token');
+        $written = AtomicJsonPublisher::locked($this->path, function () use ($mergeBundles, $mergeRevocations): array {
+            $base = $this->interpret(@file_get_contents($this->path));
+            $map = $mergeBundles($base['map']);
+            $parked = $mergeRevocations($base['revocations']);
+            $document = ['by_server' => $map];
+            // An empty parking lot is absent, not an empty section: a vault
+            // with nothing queued keeps the exact document shape it had before
+            // this section existed [review console-shell-011].
+            if ($parked !== []) {
+                $document[self::REVOCATIONS_SECTION] = $parked;
+            }
+            $this->publisher->publishJson($this->path, $document, 'token');
 
-            return $merged;
+            return ['map' => $map, 'parked' => $parked];
         });
 
-        $this->cache = array_map(static fn (array $b): TokenBundle => TokenBundle::fromArray($b), $map);
+        $this->cache = array_map(static fn (array $b): TokenBundle => TokenBundle::fromArray($b), $written['map']);
+        $this->revocations = $written['parked'];
         // The broken file (if any) has just been replaced by a good one.
         $this->loadError = null;
         $this->loaded = true;

@@ -14,6 +14,7 @@ use Phlix\Console\Api\Transport;
 use Phlix\Console\App;
 use Phlix\Console\Config\Config;
 use Phlix\Console\Config\ServerEntry;
+use Phlix\Console\Config\TokenStore;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Tests\Support\AwaitPromise;
 use Phlix\Console\I18n\Lang;
@@ -37,6 +38,12 @@ use SugarCraft\Core\AsyncCmd;
  * The per-row accounting law [phlix-console-shell-038] is re-pinned here under
  * the new gather: a 2xx or a bearer the server already rejects (401/403)
  * settles the row; every other failure stays queued and is surfaced by count.
+ *
+ * The custody law [review console-shell-011] is pinned here too: a queue row
+ * names its bearer by vault fingerprint and the drain resolves the live secret
+ * from the vault before it dials — so config.json never holds a bearer, a row
+ * whose vault entry is gone is dropped with its own disclosure, and a raw
+ * pre-fingerprint fossil is honoured exactly once and rewritten.
  */
 final class AppBootRevocationDrainTest extends TestCase
 {
@@ -61,6 +68,7 @@ final class AppBootRevocationDrainTest extends TestCase
             @unlink($f);
         }
         @unlink($this->dir . '/phlix/.config.json.lock');
+        @unlink($this->dir . '/phlix/.token.json.lock');
         @rmdir($this->dir . '/phlix');
         @rmdir($this->dir);
         parent::tearDown();
@@ -68,7 +76,10 @@ final class AppBootRevocationDrainTest extends TestCase
 
     /**
      * A transport that answers each revoke after a fake latency, tracking how
-     * many rows were simultaneously in flight — the gather's whole point.
+     * many rows were simultaneously in flight — the gather's whole point — and
+     * the Authorization header each dial carried [review console-shell-011]:
+     * the queue row holds only a fingerprint, so the header is where a test
+     * proves the vault's secret is what reached the wire.
      */
     private static function latencyTransport(): Transport
     {
@@ -78,6 +89,9 @@ final class AppBootRevocationDrainTest extends TestCase
 
             /** @var list<string> */
             public array $urls = [];
+
+            /** @var array<string, list<string>> url => Authorization headers */
+            public array $authHeaders = [];
 
             public int $inFlight = 0;
 
@@ -91,6 +105,12 @@ final class AppBootRevocationDrainTest extends TestCase
             public function send(string $method, string $url, array $headers, string $body): PromiseInterface
             {
                 $this->urls[] = $url;
+                foreach ($headers as $name => $value) {
+                    if (strcasecmp((string) $name, 'Authorization') === 0) {
+                        $this->authHeaders[$url][] = (string) $value;
+                    }
+                }
+
                 $spec = $this->specs[$url] ?? ['delay' => 0.0, 'status' => 200, 'body' => '{}'];
                 $this->inFlight++;
                 $this->peakInFlight = max($this->peakInFlight, $this->inFlight);
@@ -109,19 +129,53 @@ final class AppBootRevocationDrainTest extends TestCase
     }
 
     /**
-     * One queue row. The added_at stamp is [review console-shell-010]'s: the
-     * drain ages rows from it, so a test that wants a row DIALLED stamps it
-     * now and a test that wants one EXPIRED stamps it past the window.
+     * One queue row, with its bearer parked in the vault [review
+     * console-shell-011]: the row a config file may carry is a fingerprint,
+     * and the drain dials only what the vault can resolve — so a test that
+     * wants a row DIALLED parks its secret here.
      *
-     * @return array{server_url:string,access_token:string,added_at:int}
+     * The added_at stamp is [review console-shell-010]'s: the drain ages rows
+     * from it, so a test that wants a row DIALLED stamps it now and a test
+     * that wants one EXPIRED stamps it past the window.
+     *
+     * @return array{server_url:string,token_ref:string,added_at:int}
      */
-    private static function row(string $url, string $token, ?int $addedAt = null): array
+    private function row(string $url, string $token, ?int $addedAt = null): array
     {
-        return ['server_url' => $url, 'access_token' => $token, 'added_at' => $addedAt ?? time()];
+        self::vault()->parkRevocation($token);
+
+        return self::refRow($url, $token, $addedAt);
     }
 
     /**
-     * @param list<array{server_url:string,access_token:string,added_at:int}> $rows
+     * The same row WITHOUT parking the secret — the shape a queue holds when
+     * the vault entry behind it is gone [review console-shell-011].
+     *
+     * @return array{server_url:string,token_ref:string,added_at:int}
+     */
+    private static function refRow(string $url, string $token, ?int $addedAt = null): array
+    {
+        return [
+            'server_url' => $url,
+            'token_ref' => TokenStore::fingerprint($token),
+            'added_at' => $addedAt ?? time(),
+        ];
+    }
+
+    /** The vault the drain resolves through (XDG is redirected in setUp). */
+    private static function vault(): TokenStore
+    {
+        return TokenStore::default();
+    }
+
+    /** Raw bytes of the config file the drain settles against. */
+    private function configBytes(): string
+    {
+        return (string) file_get_contents(Config::path());
+    }
+
+    /**
+     * @param list<array{server_url:string,token_ref:string,added_at:int}> $rows
      */
     private function configWithQueue(array $rows): Config
     {
@@ -157,7 +211,7 @@ final class AppBootRevocationDrainTest extends TestCase
         $rows = [];
         for ($i = 1; $i <= 6; $i++) {
             $url = "https://h{$i}.example";
-            $rows[] = self::row($url, "tok-{$i}");
+            $rows[] = $this->row($url, "tok-{$i}");
             // Every row takes the same fake 0.10 s: six sequential dials floor
             // at 0.60 s; the bounded gather finishes in two waves ≈ 0.20 s.
             $transport->set($url . '/auth/logout', 0.10, 200, '{}');
@@ -186,12 +240,12 @@ final class AppBootRevocationDrainTest extends TestCase
         $transport = self::latencyTransport();
         // Staggered latencies in reverse dial order: the SLOWEST row answers
         // first, so completion-order bookkeeping must not mis-settle rows.
-        $survivor = self::row('https://slow-fail.example', 'tok-slow-fail');
+        $survivor = $this->row('https://slow-fail.example', 'tok-slow-fail');
         $rows = [
-            self::row('https://ok.example', 'tok-ok'),
-            self::row('https://dead.example', 'tok-dead'),
+            $this->row('https://ok.example', 'tok-ok'),
+            $this->row('https://dead.example', 'tok-dead'),
             $survivor,
-            self::row('https://refused.example', 'tok-refused'),
+            $this->row('https://refused.example', 'tok-refused'),
         ];
         $transport->set('https://ok.example/auth/logout', 0.05, 200, '{}');
         $transport->set('https://dead.example/auth/logout', 0.15, 401, '{"error":"Unauthorized"}');
@@ -222,12 +276,12 @@ final class AppBootRevocationDrainTest extends TestCase
     public function testBootDrainDropsRowsPastTheDisclosedWindowWithAWarning(): void
     {
         $windowSeconds = Config::REVOCATION_MAX_AGE_DAYS * 86400;
-        $stale = self::row(
+        $stale = $this->row(
             'https://gone.example',
             'tok-gone',
             time() - $windowSeconds - 600,
         );
-        $survivor = self::row('https://flaky.example', 'tok-flaky');
+        $survivor = $this->row('https://flaky.example', 'tok-flaky');
 
         $transport = self::latencyTransport();
         $transport->set('https://flaky.example/auth/logout', 0.0, 500, '{"error":"boom"}');
@@ -262,8 +316,8 @@ final class AppBootRevocationDrainTest extends TestCase
     {
         $windowSeconds = Config::REVOCATION_MAX_AGE_DAYS * 86400;
         $rows = [
-            self::row('https://gone1.example', 'tok-g1', time() - $windowSeconds - 1),
-            self::row('https://gone2.example', 'tok-g2', time() - 2 * $windowSeconds),
+            $this->row('https://gone1.example', 'tok-g1', time() - $windowSeconds - 1),
+            $this->row('https://gone2.example', 'tok-g2', time() - 2 * $windowSeconds),
         ];
 
         $transport = self::latencyTransport();
@@ -282,5 +336,189 @@ final class AppBootRevocationDrainTest extends TestCase
             ]),
             $msg->message,
         );
+    }
+
+    // ---- bearer custody in the queue [review console-shell-011] ----
+
+    /**
+     * The queue row is a fingerprint, so the only place the bearer may appear
+     * is the wire: the drain resolves it out of the vault and dials with it.
+     */
+    public function testBootDrainDialsTheVaultSecretBehindTheRow(): void
+    {
+        $transport = self::latencyTransport();
+        $rows = [$this->row('https://vaulted.example', 'the-vaulted-bearer')];
+        $transport->set('https://vaulted.example/auth/logout', 0.0, 200, '{}');
+        $config = $this->configWithQueue($rows);
+        $api = new ApiClient('https://home.example', $transport);
+
+        $this->runDrain($api, $config);
+
+        self::assertSame(
+            ['Bearer the-vaulted-bearer'],
+            $transport->authHeaders['https://vaulted.example/auth/logout'] ?? [],
+            'the secret the vault named is what reached the Authorization header',
+        );
+        self::assertStringNotContainsString(
+            'the-vaulted-bearer',
+            $this->configBytes(),
+            'the bearer never travelled through config.json',
+        );
+    }
+
+    /**
+     * The acceptance grep: a queue write leaves NO bearer substring in
+     * config.json — only the fingerprint reference — while the vault holds the
+     * secret the next boot dials with.
+     */
+    public function testAQueueWritePutsNoBearerInConfigJson(): void
+    {
+        $bearer = 'eyJhbGciOi.signed-session-token';
+        $row = $this->invokeRevocationRow('https://queued.example', $bearer);
+
+        $this->invokePersistQueuedRevocation($row, $bearer);
+
+        $raw = $this->configBytes();
+        self::assertStringNotContainsString($bearer, $raw, 'the live bearer is not in the config file');
+        self::assertStringNotContainsString('access_token', $raw, 'the row shape names no bearer field');
+        self::assertStringContainsString($row['token_ref'], $raw, 'the row carries its vault fingerprint');
+        self::assertSame(
+            [['server_url' => 'https://queued.example', 'token_ref' => $row['token_ref'], 'added_at' => $row['added_at']]],
+            Config::load()->pendingRevocations,
+            'the queued row is the reference row',
+        );
+        self::assertSame(
+            $bearer,
+            self::vault()->revocationSecret($row['token_ref']),
+            'the secret rides the vault, which the drain resolves',
+        );
+    }
+
+    /**
+     * [review console-shell-011] The vault entry is gone (a row queued by an
+     * older build, or an entry retired out from under it): the revoke cannot be
+     * dialled at all, so the row leaves the queue with its own disclosure
+     * instead of stranding a bearer nothing can name.
+     */
+    public function testBootDrainDropsARowWhoseVaultSecretIsGoneWithAWarning(): void
+    {
+        $transport = self::latencyTransport();
+        $orphan = self::refRow('https://orphan.example', 'never-parked-bearer');
+        $survivor = $this->row('https://flaky.example', 'tok-flaky');
+        $transport->set('https://flaky.example/auth/logout', 0.0, 500, '{"error":"boom"}');
+        $config = $this->configWithQueue([$orphan, $survivor]);
+        $api = new ApiClient('https://home.example', $transport);
+
+        $msg = $this->runDrain($api, $config);
+
+        self::assertNotContains(
+            'https://orphan.example/auth/logout',
+            $transport->urls,
+            'a row with no secret behind it is dropped, not dialled',
+        );
+        self::assertSame([$survivor], Config::load()->pendingRevocations, 'the un-diallable row left the queue');
+        self::assertInstanceOf(ShowToastMsg::class, $msg);
+        self::assertSame(
+            Lang::t('boot.revocation_pending_one') . "\n" . Lang::t('boot.revocation_lost_one'),
+            $msg->message,
+            'the lost-secret warning stacks onto the pending-count warning',
+        );
+    }
+
+    /**
+     * [review console-shell-011] A pre-existing RAW row is honoured once: this
+     * boot dials with the bearer the file still names, the file is rewritten
+     * into the reference shape, and — because this row's revoke failed
+     * retryably — the secret is parked in the vault so the NEXT boot can still
+     * dial it. Nothing about the fossil survives the boot except the row.
+     */
+    public function testBootDrainHonoursARawFossilRowOnceAndRewritesIt(): void
+    {
+        @mkdir(Config::dir(), 0o700, true);
+        $bearer = 'eyJhbGciOi.fossil-bearer';
+        $stampedAt = time() - 60;
+        file_put_contents(Config::path(), (string) json_encode([
+            'servers' => [],
+            'pending_revocations' => [[
+                'server_url' => 'https://fossil.example',
+                'access_token' => $bearer,
+                'added_at' => $stampedAt,
+            ]],
+        ]));
+
+        $transport = self::latencyTransport();
+        $transport->set('https://fossil.example/auth/logout', 0.0, 500, '{"error":"boom"}');
+
+        // The boot reads the fossil: load() honours the bearer once (in-memory
+        // only) and rewrites the row on disk into the fingerprint shape.
+        $config = Config::load();
+        $ref = TokenStore::fingerprint($bearer);
+        self::assertSame(
+            [['server_url' => 'https://fossil.example', 'token_ref' => $ref, 'added_at' => $stampedAt]],
+            $config->pendingRevocations,
+            'the fossil row loads rewritten into the reference shape',
+        );
+        self::assertStringNotContainsString($bearer, $this->configBytes(), 'the rewrite took the bearer off the file');
+
+        $api = new ApiClient('https://home.example', $transport);
+        $msg = $this->runDrain($api, $config);
+
+        self::assertSame(
+            ['Bearer ' . $bearer],
+            $transport->authHeaders['https://fossil.example/auth/logout'] ?? [],
+            'the honoured fossil bearer is what this boot dialled with',
+        );
+        self::assertInstanceOf(ShowToastMsg::class, $msg, 'the retryable revoke stays on the record');
+        self::assertSame(
+            $bearer,
+            self::vault()->revocationSecret($ref),
+            'the honoured bearer was parked, so the next boot can still dial the retry',
+        );
+        self::assertSame(
+            [['server_url' => 'https://fossil.example', 'token_ref' => $ref, 'added_at' => $stampedAt]],
+            Config::load()->pendingRevocations,
+            'the row is still queued, in the reference shape, with its age intact',
+        );
+    }
+
+    /**
+     * A settled row also retires its parked secret, so the vault never hoards
+     * a bearer nothing will dial again [review console-shell-011].
+     */
+    public function testASettledRowRetiresItsParkedVaultSecret(): void
+    {
+        $transport = self::latencyTransport();
+        $rows = [$this->row('https://done.example', 'bearer-to-retire')];
+        $transport->set('https://done.example/auth/logout', 0.0, 200, '{}');
+        $config = $this->configWithQueue($rows);
+        $api = new ApiClient('https://home.example', $transport);
+
+        $this->runDrain($api, $config);
+
+        self::assertSame([], Config::load()->pendingRevocations, 'the confirmed row left the queue');
+        self::assertNull(
+            self::vault()->revocationSecret($rows[0]['token_ref']),
+            'the vault dropped the secret along with the row',
+        );
+    }
+
+    /**
+     * @param array{server_url:string,token_ref:string,added_at:int} $row
+     */
+    private function invokePersistQueuedRevocation(array $row, string $bearer): void
+    {
+        (new \ReflectionMethod(App::class, 'persistQueuedRevocation'))
+            ->invoke(null, $row, $bearer);
+    }
+
+    /**
+     * @return array{server_url:string,token_ref:string,added_at:int}
+     */
+    private function invokeRevocationRow(string $url, string $bearer): array
+    {
+        /** @var array{server_url:string,token_ref:string,added_at:int} $row */
+        $row = (new \ReflectionMethod(App::class, 'revocationRow'))->invoke(null, $url, $bearer);
+
+        return $row;
     }
 }

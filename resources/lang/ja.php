@@ -1355,6 +1355,8 @@ return [
     'boot.revocation_pending_many' => 'サーバーセッションの取り消し保留が {count} 件あります - 次回起動時に再試行されます。',
     'boot.revocation_expired_one' => 'サーバーセッションの取り消し保留 1 件が {days} 日を経過していたため破棄されました - 再試行は行われません。',
     'boot.revocation_expired_many' => 'サーバーセッションの取り消し保留 {count} 件が {days} 日を経過していたため破棄されました - 再試行は行われません。',
+    'boot.revocation_lost_one' => 'サーバーセッションの取り消し保留 1 件が破棄されました - 対応する保存済みサインインがトークン保管庫に存在しないため、そのトークンを取り消せませんでした。',
+    'boot.revocation_lost_many' => 'サーバーセッションの取り消し保留 {count} 件が破棄されました - 対応する保存済みサインインがトークン保管庫に存在しないため、それらのトークンを取り消せませんでした。',
     'servers.not_found' => 'サーバーが見つかりません: {server_id}',
     'servers.select_save_failed' => 'サーバーの選択を保存できませんでした',
     'servers.add_failed' => 'サーバーを追加できませんでした',
