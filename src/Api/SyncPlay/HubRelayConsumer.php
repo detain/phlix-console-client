@@ -126,7 +126,17 @@ final class HubRelayConsumer
 
     private ?AsyncTcpConnection $socket = null;
     private int $reconnectAttempts = 0;
-    private ?int $reconnectTimerId = null;
+
+    /**
+     * The backoff rung currently armed, as the closure that disarms it — the
+     * scheduler seam's own cancel token (finding console-playback-030, step
+     * S-playback-024), replacing the raw Workerman timer id that could only
+     * be cancelled through the process-wide `Timer` facade.
+     *
+     * @var \Closure(): void|null
+     */
+    private ?\Closure $disarmRung = null;
+
     private bool $opened = false;
     private bool $closing = false;
 
@@ -178,6 +188,25 @@ final class HubRelayConsumer
      * @var \Closure(): int
      */
     private readonly \Closure $clock;
+
+    /**
+     * Scheduler seam for the reconnect ladder (finding console-playback-030,
+     * step S-playback-024): production arms one-shots through Workerman's
+     * static `Timer` facade, which is process-wide — so before this seam
+     * existed the documented ladder law (rung timings, exhaustion, the
+     * S-playback-004 throw path) could only be reached by re-writing the
+     * facade's private event property from a test. The seam takes the rung's
+     * delay in seconds and the rung itself, and returns the closure that
+     * cancels it; tests inject a scripted scheduler and drive the ladder by
+     * firing rungs on demand, exactly as {@see SyncPlayService}'s React loop
+     * seam lets the C6 pins drive its own. The exact shapes are
+     * `fn (float $delaySeconds, Closure $rung): (Closure(): void)` — the rung
+     * takes no argument (the facade forwards none today) and the cancel
+     * closure is likewise nullary.
+     *
+     * @var \Closure(float, \Closure): \Closure
+     */
+    private readonly \Closure $scheduler;
 
     /**
      * The ONE backoff law behind the reconnect ladder (finding
@@ -232,6 +261,17 @@ final class HubRelayConsumer
      *                                horizon and the dedupe window are
      *                                driven by stated numbers, never by
      *                                wall-clock drift during the run.
+     * @param \Closure(float, \Closure): \Closure|null $scheduler
+     *                                Optional ladder-scheduler seam
+     *                                (console-playback-030): production
+     *                                omits it and arms rungs through the
+     *                                Workerman `Timer` facade; the closure
+     *                                receives the rung delay in seconds and
+     *                                the rung, and returns the callable that
+     *                                cancels that rung. Tests inject a
+     *                                scripted scheduler so the ladder law
+     *                                is drivable without the process-wide
+     *                                facade.
      */
     public function __construct(
         private readonly string $hubBaseUrl,
@@ -242,6 +282,7 @@ final class HubRelayConsumer
         ?\Closure $connectionFactory = null,
         private readonly ?int $relayPort = null,
         ?\Closure $clock = null,
+        ?\Closure $scheduler = null,
     ) {
         $this->tokenProvider = $tokenProvider;
         $this->onPendingCommand = $onPendingCommand;
@@ -249,6 +290,13 @@ final class HubRelayConsumer
         $this->connectionFactory = $connectionFactory
             ?? static fn (string $url): AsyncTcpConnection => WebSocketDialer::dial($url);
         $this->clock = $clock ?? static fn (): int => time();
+        $this->scheduler = $scheduler ?? static function (float $delay, \Closure $rung): \Closure {
+            $timerId = Timer::add($delay, $rung, [], false);
+
+            return static function () use ($timerId): void {
+                Timer::del($timerId);
+            };
+        };
         $this->reconnectBackoff = Backoff::new(self::RECONNECT_BASE_DELAY_SECONDS * 1000.0);
     }
 
@@ -270,10 +318,7 @@ final class HubRelayConsumer
 
         // A restart must not race a pending backoff timer from the previous
         // ladder (two connect()s would otherwise run concurrently).
-        if ($this->reconnectTimerId !== null) {
-            Timer::del($this->reconnectTimerId);
-            $this->reconnectTimerId = null;
-        }
+        $this->cancelArmedRung();
 
         // A second open() while a socket is still live must not create a
         // duplicate connection. Detach the old socket's onClose first so its
@@ -304,10 +349,7 @@ final class HubRelayConsumer
         $this->opened = false;
         $this->wsOpen = false;
 
-        if ($this->reconnectTimerId !== null) {
-            Timer::del($this->reconnectTimerId);
-            $this->reconnectTimerId = null;
-        }
+        $this->cancelArmedRung();
 
         if ($this->socket !== null) {
             // Detach the callback first, mirroring open(): a replaced socket's
@@ -585,8 +627,11 @@ final class HubRelayConsumer
         $this->reconnectAttempts++;
         $this->setStatus('reconnecting');
 
-        $this->reconnectTimerId = Timer::add($delay, function (): void {
-            $this->reconnectTimerId = null;
+        $this->disarmRung = ($this->scheduler)($delay, function (): void {
+            // The rung has fired — nothing is left to cancel. Clearing the
+            // token before the dial keeps a later close()/open() from
+            // cancelling (or pretending to cancel) a dead one-shot.
+            $this->disarmRung = null;
 
             // A dial that throws SYNCHRONOUSLY must not escape into Workerman's
             // timer dispatch: the throw surfaces through the vendor error
@@ -615,7 +660,26 @@ final class HubRelayConsumer
                 );
                 $this->setStatus('exhausted');
             }
-        }, [], false);
+        });
+    }
+
+    /**
+     * Cancel the backoff rung armed through {@see self::$scheduler}, if any.
+     *
+     * The rung's own cancel token — not the process-wide `Timer` facade — is
+     * what makes a restart or a close reachable from a test: an armed rung
+     * that survives {@see close()} would otherwise dial long after the caller
+     * asked for the socket to stop.
+     */
+    private function cancelArmedRung(): void
+    {
+        if ($this->disarmRung === null) {
+            return;
+        }
+
+        $disarm = $this->disarmRung;
+        $this->disarmRung = null;
+        $disarm();
     }
 
     /**

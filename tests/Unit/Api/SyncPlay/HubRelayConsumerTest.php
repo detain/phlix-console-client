@@ -709,6 +709,433 @@ final class HubRelayConsumerTest extends TestCase
     }
 
     /**
+     * The ladder law, driven through the scheduler seam (finding
+     * console-playback-030, step S-playback-024): the vendor ceiling
+     * schedule 1s, 2s, 4s, 8s, 16s, one rung armed at a time, and a terminal
+     * `exhausted` that arms nothing after the budget is spent. Before the
+     * seam this path was reachable only by rewriting the process-wide
+     * `Timer` facade's private event property; the rung timings were asserted
+     * nowhere and the docblock promise beside them had no teeth.
+     */
+    public function testLadderArmsTheCeilingScheduleAndEndsInOneLoudExhausted(): void
+    {
+        $harness = $this->createLadderHarness();
+        $harness['consumer']->open();
+
+        self::assertCount(1, $harness['connections'], 'open() dialed the first socket');
+
+        for ($rung = 1; $rung <= HubRelayConsumer::MAX_RECONNECT_ATTEMPTS; $rung++) {
+            $this->closeSocket($harness['connections'][$rung - 1]);
+            self::assertSame(
+                1,
+                $harness['pendingCount'](),
+                sprintf('exactly one rung may be armed at a time (before firing rung %d)', $rung),
+            );
+            $harness['fireNext']();
+            self::assertSame(
+                $rung + 1,
+                count($harness['connections']),
+                sprintf('firing rung %d dialed the next socket', $rung),
+            );
+        }
+
+        self::assertSame(
+            [1.0, 2.0, 4.0, 8.0, 16.0],
+            $harness['delays'],
+            'the hub-relay ladder must double from 1.0s on the vendor ceiling schedule',
+        );
+        self::assertSame(0, $harness['pendingCount'](), 'every armed rung fired — none left pending');
+        self::assertSame([], $harness['cancelled'], 'the natural ladder never cancels a rung');
+
+        // Budget spent: the next drop is terminal, not a sixth rung.
+        $this->closeSocket($harness['connections'][count($harness['connections']) - 1]);
+
+        self::assertSame([1.0, 2.0, 4.0, 8.0, 16.0], $harness['delays'], 'exhaustion arms no sixth rung');
+        self::assertSame(0, $harness['pendingCount'](), 'exhaustion leaves nothing armed to fire');
+        self::assertSame(
+            ['closed', 'exhausted'],
+            array_slice($harness['statuses'], -2),
+            'the terminal verdict is the last closed followed by exactly one exhausted',
+        );
+        self::assertSame(
+            1,
+            count(array_filter(
+                $harness['statuses'],
+                static fn (string $status): bool => $status === 'exhausted',
+            )),
+            'exhausted is emitted once for the whole ladder, never once per rung',
+        );
+    }
+
+    /**
+     * A measured open resets the budget, so the next failure waits 1.0s
+     * again rather than resuming where the dead ladder left off — the
+     * documented "calling open() again restarts the ladder from a fresh
+     * budget" law, pinned on the rung timings the seam now exposes.
+     */
+    public function testSuccessfulReconnectResetsTheBudgetSoTheNextLadderStartsAtOneSecond(): void
+    {
+        $harness = $this->createLadderHarness();
+        $harness['consumer']->open();
+
+        $this->closeSocket($harness['connections'][0]);
+        $harness['fireNext']();
+        $this->closeSocket($harness['connections'][1]);
+        $harness['fireNext']();
+
+        self::assertCount(3, $harness['connections']);
+        $successSocket = $harness['connections'][2];
+        $onConnect = $successSocket->onWebSocketConnect;
+        self::assertIsCallable($onConnect, 'the ladder dial installs the handshake handler');
+        $onConnect($successSocket);
+
+        self::assertContains('open', $harness['statuses'], 'the 101 is surfaced as open');
+        self::assertSame([], $harness['cancelled'], 'a successful handshake cancels nothing');
+
+        $this->closeSocket($successSocket);
+
+        self::assertSame(
+            [1.0, 2.0, 1.0],
+            $harness['delays'],
+            'the measured open reset the budget — the next failure waits 1.0s again',
+        );
+    }
+
+    /**
+     * `close()` must stop the ladder, not merely report that it did: the
+     * armed rung is cancelled through the seam's own token, so no dial can
+     * fire after the caller asked for the socket to stop. This is the law
+     * the raw timer id made unobservable from a test.
+     */
+    public function testCloseCancelsTheArmedRungSoNothingDialsAfterwards(): void
+    {
+        $harness = $this->createLadderHarness();
+        $harness['consumer']->open();
+
+        $this->closeSocket($harness['connections'][0]);
+        self::assertSame(1, $harness['pendingCount'](), 'the drop armed exactly one rung');
+
+        $harness['consumer']->close();
+
+        self::assertSame([1.0], $harness['cancelled'], 'close() cancels the outstanding rung');
+        self::assertSame([1.0], $harness['cancelAttempts'], 'exactly one cancel was asked for — the live rung');
+        self::assertSame(0, $harness['pendingCount'](), 'nothing is left armed after close()');
+        self::assertFalse($harness['consumer']->isOpen());
+        self::assertSame(
+            'closed',
+            $harness['statuses'][count($harness['statuses']) - 1],
+            'the caller-initiated close is the last status the UI sees',
+        );
+
+        // The budget the rung had already spent is reset with the rest, so a
+        // later open() starts a whole ladder rather than resuming a dead one.
+        $harness['consumer']->open();
+        $this->closeSocket($harness['connections'][count($harness['connections']) - 1]);
+
+        self::assertSame(
+            [1.0, 1.0],
+            $harness['delays'],
+            'the re-open restarted the ladder at 1.0s instead of resuming the cancelled rung',
+        );
+    }
+
+    /**
+     * A re-`open()` while a rung is armed must cancel it: two concurrent
+     * ladders would dial twice. Pinned beside the close() arm because the
+     * two share the seam's single cancel token.
+     */
+    public function testReopenCancelsTheArmedRungOfThePreviousLadder(): void
+    {
+        $harness = $this->createLadderHarness();
+        $harness['consumer']->open();
+
+        $this->closeSocket($harness['connections'][0]);
+        self::assertSame(1, $harness['pendingCount']());
+
+        $harness['consumer']->open();
+
+        self::assertSame([1.0], $harness['cancelled'], 'a restart cancels the outstanding rung');
+        self::assertSame(0, $harness['pendingCount'](), 'the cancelled rung is gone, not re-armed');
+        self::assertCount(2, $harness['connections'], 'the restart dialed exactly one new socket');
+        self::assertSame(
+            [1.0],
+            $harness['delays'],
+            'the restart itself arms nothing — the new socket has not dropped yet',
+        );
+    }
+
+    /**
+     * S-playback-004's throw path, now reachable: a dial that throws
+     * SYNCHRONOUSLY inside the ladder callback must be caught by the rung,
+     * surface exactly one `exhausted` and one class-only log line, spend no
+     * further rung, and leave the consumer alive enough that the caller's
+     * next `open()` dials again. "Bridge alive" is the whole point of the
+     * guard — the throw must not reach the pump the TUI runs on.
+     */
+    public function testThrowingDialInsideTheRungEndsTheLadderWithoutEscaping(): void
+    {
+        $dials = 0;
+        $connections = [];
+        $harness = $this->createLadderHarness(static function () use (&$dials, &$connections): AsyncTcpConnection {
+            $dials++;
+            if ($dials === 2) {
+                throw new \RuntimeException('dial exploded');
+            }
+            $connection = new RecordingConnection();
+            $connections[] = $connection;
+
+            return $connection;
+        });
+
+        $harness['consumer']->open();
+        self::assertCount(1, $connections, 'the initial dial built its socket');
+
+        $this->closeSocket($connections[0]);
+        self::assertSame(1, $harness['pendingCount'](), 'the drop armed rung 1');
+
+        $logFile = tempnam(sys_get_temp_dir(), 'phlix-hr-');
+        self::assertIsString($logFile);
+        $previous = ini_get('error_log');
+        ini_set('error_log', $logFile);
+        try {
+            // Must not throw: the rung is the boundary the guard was added at.
+            $harness['fireNext']();
+        } finally {
+            ini_set('error_log', $previous === false ? '' : (string) $previous);
+        }
+
+        $written = (string) file_get_contents($logFile);
+        unlink($logFile);
+
+        self::assertStringContainsString('Hub relay reconnect error: RuntimeException', $written);
+        self::assertStringNotContainsString(
+            'dial exploded',
+            $written,
+            'the message can carry the relay URL — only the class reaches the sink',
+        );
+        self::assertSame([1.0], $harness['delays'], 'the terminal rung spends no further budget');
+        self::assertSame(0, $harness['pendingCount'](), 'the fired rung cleared its own cancel token');
+        self::assertSame(
+            ['reconnecting', 'exhausted'],
+            array_slice($harness['statuses'], -2),
+            'the rung announced its dial and the throw landed on the terminal status — '
+            . 'the drop-arming reconnecting is the one before it',
+        );
+        self::assertSame(
+            1,
+            count(array_filter(
+                $harness['statuses'],
+                static fn (string $status): bool => $status === 'exhausted',
+            )),
+            'a throwing dial emits exactly one exhausted, never a second one per spent rung',
+        );
+
+        // The rung cleared its token before dialing, so the post-exhaustion
+        // close has nothing to cancel — not even a stray ask against a dead
+        // one-shot id, which in production would hand Timer::del() an
+        // arbitrary number and could tear down an unrelated vendor timer.
+        $harness['consumer']->close();
+        self::assertSame(
+            [],
+            $harness['cancelAttempts'],
+            'close() after a fired rung performs no cancel at all — the rung cleared its own token',
+        );
+
+        // Bridge alive: the caller restarts the whole ladder and it dials.
+        $harness['consumer']->open();
+        self::assertCount(2, $connections, 'open() after exhaustion dialed again');
+        self::assertSame(
+            'connecting',
+            $harness['statuses'][count($harness['statuses']) - 1],
+            'the restarted ladder reports its fresh dial',
+        );
+    }
+
+    /**
+     * The dedupe window driven the way production drives it: through the
+     * socket's own onMessage wiring with a scripted clock, so the double
+     * fan-out delivery of one voice command answers once and the same triple
+     * re-admits after the window. The pure-logic leg lives in
+     * HubRelayDedupeTest; this one pins that the LIVE handler chain —
+     * identity guard, pre-filter, horizons, window, dispatch — agrees.
+     */
+    public function testDuplicateTripleOverTheLiveSocketAnswersOnceInsideTheWindow(): void
+    {
+        $now = 1_750_000_000;
+        $received = [];
+        $connection = new RecordingConnection();
+        $consumer = new HubRelayConsumer(
+            hubBaseUrl: 'http://hub.example.com',
+            serverId: 'srv-123',
+            tokenProvider: static fn (): string => 'relay-token',
+            onPendingCommand: static function (PendingPlayMediaCommand $command) use (&$received): void {
+                $received[] = $command->mediaId;
+            },
+            connectionFactory: static fn (string $url): AsyncTcpConnection => $connection,
+            clock: static function () use (&$now): int {
+                return $now;
+            },
+        );
+
+        $consumer->open();
+        $onMessage = $connection->onMessage;
+        self::assertIsCallable($onMessage, 'the dialed socket carries the message handler');
+
+        $frame = (string) json_encode([
+            'type' => 'pending_command',
+            'command' => 'play_media',
+            'server_id' => 'srv-123',
+            'media_id' => 'media-1',
+            'title' => 'Dune',
+            'issued_at' => $now,
+            'source' => 'alexa',
+        ], JSON_THROW_ON_ERROR);
+
+        $onMessage($connection, $frame);
+        $onMessage($connection, $frame);
+
+        self::assertSame(
+            ['media-1'],
+            $received,
+            'a double fan-out inside the window loads the title once',
+        );
+
+        $now += HubRelayConsumer::DUPLICATE_COMMAND_WINDOW_SECONDS + 5;
+        $onMessage($connection, $frame);
+
+        self::assertSame(
+            ['media-1', 'media-1'],
+            $received,
+            'the same triple re-admits once the window has expired',
+        );
+    }
+
+    /**
+     * Invoke a stand-in socket's onClose exactly as Workerman would
+     * (TcpConnection.php:1180 hands it the connection).
+     */
+    private function closeSocket(AsyncTcpConnection $connection): void
+    {
+        /** @var \Closure $onClose */
+        $onClose = $connection->onClose;
+        self::assertIsCallable($onClose, 'the dialed socket carries a close handler before the drop');
+        $onClose($connection);
+    }
+
+    /**
+     * Scripted scheduler + recording sockets for the ladder pins: every rung
+     * arming is captured as a (delay, fire/cancel) pair, so the whole
+     * reconnect ladder runs on stated numbers with no wall clock and no
+     * process-wide `Timer` facade. The default arm of the seam — the real
+     * facade — stays pinned by ReconnectBackoffLawTest and by
+     * testThrowingTokenProviderIsErrorLoggedWithTheClass, both of which
+     * construct the consumer WITHOUT a scheduler and read the rungs off a
+     * bridge installed over the same fake loop.
+     *
+     * @return array{
+     *     consumer: HubRelayConsumer,
+     *     connections: list<RecordingConnection>,
+     *     statuses: list<string>,
+     *     delays: list<float>,
+     *     cancelled: list<float>,
+     *     cancelAttempts: list<float>,
+     *     pendingCount: \Closure(): int,
+     *     fireNext: \Closure(): void,
+     * }
+     */
+    private function createLadderHarness(?\Closure $connectionFactory = null): array
+    {
+        /** @var list<RecordingConnection> $connections */
+        $connections = [];
+        /** @var list<string> $statuses */
+        $statuses = [];
+        /** @var list<float> $delays */
+        $delays = [];
+        /** @var list<float> $cancelled */
+        $cancelled = [];
+        /**
+         * Every cancel the consumer ASKED for, live rung or not — the shape
+         * that convicts a rung which forgets to clear its own token: firing a
+         * rung must leave nothing behind for close() to cancel.
+         *
+         * @var list<float> $cancelAttempts
+         */
+        $cancelAttempts = [];
+        /** @var array<int, \Closure(): void> $pending */
+        $pending = [];
+        $nextId = 0;
+
+        $scheduler = static function (
+            float $delay,
+            \Closure $rung,
+        ) use (
+            &$pending,
+            &$delays,
+            &$cancelled,
+            &$cancelAttempts,
+            &$nextId,
+        ): \Closure {
+            $delays[] = $delay;
+            $id = ++$nextId;
+            $pending[$id] = $rung;
+
+            return static function () use (&$pending, &$cancelled, &$cancelAttempts, $id, $delay): void {
+                $cancelAttempts[] = $delay;
+                if (!isset($pending[$id])) {
+                    // Already fired: the ask is recorded, the cancel is not.
+                    return;
+                }
+                unset($pending[$id]);
+                $cancelled[] = $delay;
+            };
+        };
+
+        $factory = $connectionFactory ?? static function () use (&$connections): AsyncTcpConnection {
+            $connection = new RecordingConnection();
+            $connections[] = $connection;
+
+            return $connection;
+        };
+
+        $consumer = new HubRelayConsumer(
+            hubBaseUrl: 'http://hub.example.com',
+            serverId: 'srv-123',
+            tokenProvider: static fn (): string => 'relay-token',
+            onPendingCommand: static function (): void {
+            },
+            onStatusChange: static function (string $status) use (&$statuses): void {
+                $statuses[] = $status;
+            },
+            connectionFactory: $factory,
+            scheduler: $scheduler,
+        );
+
+        $pendingCount = static function () use (&$pending): int {
+            return count($pending);
+        };
+        $fireNext = static function () use (&$pending): void {
+            $id = array_key_first($pending);
+            if ($id === null) {
+                throw new \LogicException('HubRelayConsumerTest: no armed rung to fire.');
+            }
+            $rung = $pending[$id];
+            unset($pending[$id]);
+            $rung();
+        };
+
+        return [
+            'consumer' => $consumer,
+            'connections' => &$connections,
+            'statuses' => &$statuses,
+            'delays' => &$delays,
+            'cancelled' => &$cancelled,
+            'cancelAttempts' => &$cancelAttempts,
+            'pendingCount' => $pendingCount,
+            'fireNext' => $fireNext,
+        ];
+    }
+
+    /**
      * Invoke the private handleFrame() handler (same convention as
      * SyncPlayServiceTest's reflection access).
      */
