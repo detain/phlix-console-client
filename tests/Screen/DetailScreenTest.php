@@ -2367,7 +2367,12 @@ final class DetailScreenTest extends TestCase
 
     private static function privatePropOf(DetailScreen $screen, string $name): mixed
     {
-        return (new \ReflectionProperty($screen, $name))->getValue($screen);
+        // [step S-screens-022] The reaction/ratings fields this helper read
+        // by name moved onto the DetailMetadata seam; every name it is called
+        // with (isFavorited, favoriteRevert, isWatched, watchedRevert,
+        // likeLevel, likeRevert, ratings, previousRatings) is a public
+        // accessor on the seam carrying the same value the field held.
+        return $screen->metadata()->{$name}();
     }
 
     /**

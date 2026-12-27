@@ -10,13 +10,10 @@ declare(strict_types=1);
 namespace Phlix\Console\Screen;
 
 use Phlix\Console\Api\AuthError;
-use Phlix\Console\Api\Dto\CastMember;
 use Phlix\Console\Api\Dto\CrewMember;
 use Phlix\Console\Api\Dto\MediaItem;
 use Phlix\Console\Api\Dto\MediaRatings;
-use Phlix\Console\Api\Dto\Rating;
 use Phlix\Console\Api\Dto\ShuffleResult;
-use Phlix\Console\Api\Dto\SubtitleSearchCandidate;
 use Phlix\Console\Api\MediaQuery;
 use Phlix\Console\Download\DownloadException;
 use Phlix\Console\Download\DownloadProgress;
@@ -60,17 +57,15 @@ use Phlix\Console\Msg\SubtitleSearchFailedMsg;
 use Phlix\Console\Msg\SubtitleSearchLoadedMsg;
 use Phlix\Console\Msg\WatchedToggleFailedMsg;
 use Phlix\Console\Msg\WatchedToggleDoneMsg;
+use Phlix\Console\Screen\Detail\DetailMetadata;
+use Phlix\Console\Screen\Detail\DetailPickers;
+use Phlix\Console\Screen\Detail\DownloadState;
 use Phlix\Console\Store\FavoritesStore;
 use Phlix\Console\Store\MediaRange;
 use Phlix\Console\Store\MediaStore;
-use Phlix\Console\Ui\Bytes;
 use Phlix\Console\Ui\Chrome;
-use Phlix\Console\Ui\DisplayCells;
 use Phlix\Console\Ui\KeyRune;
-use Phlix\Console\Ui\ListWindow;
-use Phlix\Console\Ui\RatingBadge;
 use Phlix\Console\Ui\Skeleton;
-use Phlix\Console\Ui\Truncate;
 use Phlix\Console\Ui\UserRatingPicker;
 use SugarCraft\Core\Cmd;
 use SugarCraft\Core\ImageOverlay;
@@ -129,20 +124,6 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
     /** Below this many columns the hero poster is dropped and the metadata column takes the full panel width. */
     private const NARROW_COLS = 55;
     private const PAGE_LIMIT = 50;
-    /**
-     * [S-screens-024] Body rows the open pickers spend before their list:
-     * the "\n\n" lead costs 2, the title + blank line cost 2. The candidate
-     * run windows into what the panel has left (ListWindow idiom).
-     */
-    private const PICKER_LEAD_ROWS = 4;
-    /** [review console-screens-027] Display-cell cap on the avatar chip's initials: two graphemes can score four conservative cells (CJK/emoji clusters bill 2 apiece), and the chip box must stay bounded. */
-    private const INITIALS_MAX_CELLS = 4;
-    private const PLAY_NOTICE_KEY = 'detail.play_notice';
-    private const DOWNLOAD_BUSY_KEY = 'detail.download_busy';
-    private const DOWNLOAD_PROGRESS_KEY = 'detail.download_progress';
-    private const DOWNLOAD_PROGRESS_OPEN_KEY = 'detail.download_progress_open';
-    /** Heartbeat period for sampling the live byte counter into the view. */
-    private const DOWNLOAD_TICK_SECONDS = 0.25;
     private const HINT_KEY = 'detail.hint';
     private const CONTAINER_HINT_KEY = 'detail.container_hint';
     private const LOADING_HINT_KEY = 'detail.loading_hint';
@@ -165,27 +146,15 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
     private ?int $heroImageId = null;
     /** The hero's image-layer window digest (overlay mode), for release. */
     private ?string $heroDigest = null;
-    private bool $playNotice = false;
-    private int $synopsisScroll = 0;
-    private ?MediaRatings $ratings = null;
     private ?UserRatingPicker $ratingPicker = null;
-    /** @var ?list<array{id: string, name: string, library_id?: string}> Playlists offered by the 'a' add-to-playlist picker (null = closed). */
-    private ?array $playlistChoices = null;
-    private int $playlistChoice = 0;
-    /** @var ?list<SubtitleSearchCandidate> Candidates offered by the 'u' subtitle picker (null = closed). */
-    private ?array $subtitleCandidates = null;
-    private int $subtitleCandidate = 0;
-    private ?bool $isFavorited = null;
-    private ?bool $isWatched = null;
-    private ?int $likeLevel = null;
-    /** @var ?bool Favorite flag before an in-flight favorite toggle (null = none pending). */
-    private ?bool $favoriteRevert = null;
-    /** @var ?bool Watched flag before an in-flight watched toggle (null = none pending). */
-    private ?bool $watchedRevert = null;
-    /** @var ?int Like level before an in-flight like toggle (null = none pending). */
-    private ?int $likeRevert = null;
-    /** @var ?MediaRatings The ratings before the last optimistic rating set (for revert). */
-    private ?MediaRatings $previousRatings = null;
+    // Leaf mode: the metadata seam (favorite/watched/like flags and their
+    // revert slots, the ratings and their optimistic-set math, the play
+    // notice, the similar rail and the synopsis scroll) and the picker seam
+    // (the two overlay lists' open/closed state, cursor and frames) [step
+    // S-screens-022]. Both are immutable value objects the screen clone-
+    // mutates through withers; the screen keeps composition only.
+    private DetailMetadata $metadata;
+    private DetailPickers $pickers;
     // Container mode (null until a loaded item proves to be a series/season).
     private ?PosterGrid $childGrid = null;
     private ?MediaQuery $childQuery = null;
@@ -193,15 +162,12 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
     /** The child grid's sweep/ownership protocol state [phlix-console-screens-012]. */
     private GridSweep $childSweep;
 
-    // Rendered synopsis markdown, and the [wrap width, overview] it was produced from.
-    private ?string $synopsisCache = null;
-    /** @var array{0:int,1:string}|null */
-    private ?array $synopsisCacheKey = null;
+    // Rendered synopsis markdown now rides the metadata seam [step
+    // S-screens-022].
 
-    // Leaf mode: similar / More Like This.
-    /** @var list<MediaItem>|null */
-    private ?array $similar = null;
-    private int $similarSelectedIndex = 0;
+    // Leaf mode: similar / More Like This and the synopsis scroll ride on
+    // the metadata seam [step S-screens-022]; the ratingPicker overlay field
+    // above stays here — the picker is a composed Ui widget, not leaf data.
 
     // Container mode (series/season): missing episodes report.
     private ?MissingEpisodesLoadedMsg $missingEpisodes = null;
@@ -214,29 +180,13 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
     private readonly DownloadService $downloadService;
 
     /**
-     * Whether a download chain is in flight for this item. Set by the 'd'
-     * press, cleared by this item's own terminal message. Without it every
-     * press queued another downloadMedia → download pair, stacking duplicate
-     * chains and duplicate terminal toasts [review console-screens-023].
+     * The 'd' download chain's whole per-item state — busy marker, epoch
+     * ticket, sampled bytes and the shared live counter — as its own value
+     * object [step S-screens-022]. The four loose fields it replaces were
+     * clone-mutated by hand at every arm; the transitions live in the seam
+     * now, byte-identically.
      */
-    private bool $downloadBusy = false;
-
-    /**
-     * [step S-console-once-16] Download progress state. The epoch is a
-     * generation stamp: each press of 'd' opens a new one, and a tick or
-     * terminal carrying an older generation is inert. downloadBytes and
-     * downloadTotalBytes are the last sampled reading — refreshed from the
-     * live counter ($downloadProgress) by the render-loop heartbeat, never
-     * written from the transfer callbacks themselves.
-     */
-    private int $downloadEpoch = 0;
-
-    private int $downloadBytes = 0;
-
-    private ?int $downloadTotalBytes = null;
-
-    /** The live byte counter the download service writes into. */
-    private readonly DownloadProgress $downloadProgress;
+    private DownloadState $downloads;
 
     public function __construct(
         private readonly string $id,
@@ -249,7 +199,9 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
         private int $rows = 24,
     ) {
         $this->downloadService = new DownloadService(serverBase: $this->baseUrl);
-        $this->downloadProgress = new DownloadProgress();
+        $this->downloads = DownloadState::idle($this->id);
+        $this->metadata = new DetailMetadata($this->id);
+        $this->pickers = new DetailPickers();
         $this->childSweep = GridSweep::start();
     }
 
@@ -333,11 +285,7 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
                 return [$this, Cmd::send(ShowToastMsg::info(Lang::t('detail.no_playlists_notice')))];
             }
 
-            $next = clone $this;
-            $next->playlistChoices = $msg->playlists;
-            $next->playlistChoice = 0;
-
-            return [$next, null];
+            return [$this->withPickers($this->pickers->openPlaylistPicker($msg->playlists)), null];
         }
         if ($msg instanceof RatingsLoadedMsg) {
             // Drop ratings for a different stacked DetailScreen; fetchRatings stamps
@@ -346,7 +294,10 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
                 return [$this, null];
             }
 
-            return [$this->withRatings($msg->ratings), null];
+            $next = $this->withMetadata($this->metadata->withRatings($msg->ratings));
+            $next->rowsVersion++; // [S-screens-017] the meta line's badges ride the ratings
+
+            return [$next, null];
         }
         if ($msg instanceof SimilarLoadedMsg) {
             return $this->onSimilar($msg->mediaId, $msg->items);
@@ -412,9 +363,7 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
             // Apply the authoritative server echo (it outranks the optimistic
             // flip) and clear only this kind's pending slot — never a slot
             // another kind's stacked toggle owns [review console__screens-024].
-            $next = clone $this;
-            $next->isFavorited = $msg->isFavorite;
-            $next->favoriteRevert = null;
+            $next = $this->withMetadata($this->metadata->withFavorite($msg->isFavorite, null));
             $next->rowsVersion++; // [S-screens-017] metadata-memo invalidation
 
             return [$next, null];
@@ -429,10 +378,9 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
             // the shared slot used to let a stacked watched/like toggle
             // clobber it, reverting the wrong flag on any failure
             // [review console__screens-024].
-            $next = clone $this;
-            if ($this->favoriteRevert !== null) {
-                $next->isFavorited = $this->favoriteRevert;
-                $next->favoriteRevert = null;
+            $next = $this;
+            if ($this->metadata->favoriteRevert() !== null) {
+                $next = $this->withMetadata($this->metadata->withFavorite($this->metadata->favoriteRevert(), null));
                 $next->rowsVersion++; // [S-screens-017] metadata-memo invalidation
             }
 
@@ -453,9 +401,7 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
 
             // Apply the authoritative server echo and clear only this kind's
             // pending slot [review console__screens-024].
-            $next = clone $this;
-            $next->isWatched = $msg->isWatched;
-            $next->watchedRevert = null;
+            $next = $this->withMetadata($this->metadata->withWatched($msg->isWatched, null));
             $next->rowsVersion++; // [S-screens-017] metadata-memo invalidation
 
             return [$next, null];
@@ -469,10 +415,9 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
             // Revert the optimistic flip from this kind's own snapshot — a
             // shared slot let a stacked favorite/like toggle feed this arm
             // the WRONG flag value [review console__screens-024].
-            $next = clone $this;
-            if ($this->watchedRevert !== null) {
-                $next->isWatched = $this->watchedRevert;
-                $next->watchedRevert = null;
+            $next = $this;
+            if ($this->metadata->watchedRevert() !== null) {
+                $next = $this->withMetadata($this->metadata->withWatched($this->metadata->watchedRevert(), null));
                 $next->rowsVersion++; // [S-screens-017] metadata-memo invalidation
             }
 
@@ -486,9 +431,7 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
 
             // Apply the authoritative server echo and clear only this kind's
             // pending slot [review console__screens-024].
-            $next = clone $this;
-            $next->likeLevel = $msg->likeLevel;
-            $next->likeRevert = null;
+            $next = $this->withMetadata($this->metadata->withLike($msg->likeLevel, null));
             $next->rowsVersion++; // [S-screens-017] metadata-memo invalidation
 
             return [$next, null];
@@ -502,10 +445,9 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
             // Revert the optimistic flip from this kind's own snapshot —
             // previousItem->likeLevel could have been captured by a favorite
             // or watched press instead [review console__screens-024].
-            $next = clone $this;
-            if ($this->likeRevert !== null) {
-                $next->likeLevel = $this->likeRevert;
-                $next->likeRevert = null;
+            $next = $this;
+            if ($this->metadata->likeRevert() !== null) {
+                $next = $this->withMetadata($this->metadata->withLike($this->metadata->likeRevert(), null));
                 $next->rowsVersion++; // [S-screens-017] metadata-memo invalidation
             }
 
@@ -513,11 +455,8 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
         }
         if ($msg instanceof RatingSetMsg) {
             // Optimistic update already applied; clear the revert snapshot.
-            if ($this->previousRatings !== null) {
-                $next = clone $this;
-                $next->previousRatings = null;
-
-                return [$next, null];
+            if ($this->metadata->previousRatings() !== null) {
+                return [$this->withMetadata($this->metadata->withPreviousRatings(null)), null];
             }
 
             return [$this, null];
@@ -529,10 +468,11 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
             }
 
             // Revert the optimistic update and show a toast.
-            $next = clone $this;
-            if ($this->previousRatings !== null) {
-                $next->ratings = $this->previousRatings;
-                $next->previousRatings = null;
+            $next = $this;
+            if ($this->metadata->previousRatings() !== null) {
+                $next = $this->withMetadata(
+                    $this->metadata->withRatings($this->metadata->previousRatings())->withPreviousRatings(null)
+                );
                 $next->rowsVersion++; // [S-screens-017] the reverted badge recomposes
             }
 
@@ -582,16 +522,14 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
             // A tick from a dead generation, another stacked screen, or a
             // chain that already ended (terminal released the marker) is
             // dropped — and, crucially, not re-armed, so stale chains die.
-            if (!$this->downloadBusy || $msg->mediaId !== $this->id || $msg->generation !== $this->downloadEpoch) {
+            if (!$this->downloads->acceptsTick($msg->mediaId, $msg->generation)) {
                 return [$this, null];
             }
 
-            $next = clone $this;
-            $next->downloadBytes = $this->downloadProgress->bytes();
-            $next->downloadTotalBytes = $this->downloadProgress->totalBytes();
+            $next = $this->withDownloads($this->downloads->sampled());
             $next->rowsVersion++; // [S-screens-017] the sampled bytes ride the actions line
 
-            return [$next, $this->downloadTickCmd($this->downloadEpoch)];
+            return [$next, $this->downloads->tickCmd()];
         }
         if ($msg instanceof DownloadCompleteMsg) {
             // Ignore a download result for a different stacked DetailScreen [review console__screens-001].
@@ -600,17 +538,12 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
             }
 
             // The terminal result releases the busy marker so 'd' works
-            // again [review console-screens-023].
-            $next = clone $this;
-            $next->downloadBusy = false;
-
-            // The chain ends with the marker: clear the live counter and the
-            // last sampled reading so no late tick or re-render can show stale
-            // bytes [step S-console-once-16].
-            $this->downloadProgress->reset();
-            $next->downloadBytes = 0;
-            $next->downloadTotalBytes = null;
-            $next->downloadEpoch = 0;
+            // again [review console-screens-023], and the chain ends with
+            // the marker: the seam resets the live counter and the last
+            // sampled reading so no late tick or re-render can show stale
+            // bytes, and returns the generation to its start so a late tick
+            // from the dead chain stays inert [step S-console-once-16].
+            $next = $this->withDownloads($this->downloads->released());
             $next->rowsVersion++; // [S-screens-017] the actions line returns to the hint
 
             // Show download completed successfully.
@@ -623,17 +556,10 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
             }
 
             // A failure releases the marker too — the next press must not be
-            // locked out by the dead chain [review console-screens-023].
-            $next = clone $this;
-            $next->downloadBusy = false;
-
-            // The chain ends with the marker: clear the live counter and the
-            // last sampled reading so no late tick or re-render can show stale
-            // bytes [step S-console-once-16].
-            $this->downloadProgress->reset();
-            $next->downloadBytes = 0;
-            $next->downloadTotalBytes = null;
-            $next->downloadEpoch = 0;
+            // locked out by the dead chain [review console-screens-023]. The
+            // seam clears the counter, the sampled reading and the generation
+            // with it [step S-console-once-16].
+            $next = $this->withDownloads($this->downloads->released());
             $next->rowsVersion++; // [S-screens-017] the actions line returns to the hint
 
             return [$next, Cmd::send(ShowToastMsg::error(Lang::t('detail.download_failed', ['reason' => $msg->reason])))];
@@ -659,11 +585,7 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
 
             // The search found files: open the candidate picker so one can be
             // downloaded (the old count-only toast was a dead end).
-            $next = clone $this;
-            $next->subtitleCandidates = $msg->candidates;
-            $next->subtitleCandidate = 0;
-
-            return [$next, null];
+            return [$this->withPickers($this->pickers->openSubtitlePicker($msg->candidates)), null];
         }
         if ($msg instanceof SubtitleDownloadedMsg) {
             // Ignore if this result is for a different DetailScreen (user navigated away).
@@ -725,11 +647,11 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
             // App's gated shimmer tick now that this screen is Shimmering.
             return Chrome::frame($this->headerTitle(), "\n  " . Lang::t('detail.loading') . "\n\n" . Skeleton::bars($this->cols - 4, Chrome::skeletonHeight($this->rows), $this->shimmerPhase(), $this->theme()), Lang::t(self::LOADING_HINT_KEY), $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
-        if ($this->playlistChoices !== null) {
-            return $this->playlistPickerFrame();
+        if ($this->pickers->isPlaylistPickerOpen()) {
+            return $this->pickers->renderPlaylistPicker($this->headerTitle(), $this->crumbs, $this->theme(), $this->cols, $this->rows);
         }
-        if ($this->subtitleCandidates !== null) {
-            return $this->subtitlePickerFrame();
+        if ($this->pickers->isSubtitlePickerOpen()) {
+            return $this->pickers->renderSubtitlePicker($this->headerTitle(), $this->crumbs, $this->theme(), $this->cols, $this->rows);
         }
         if ($this->childGrid !== null) {
             return $this->containerView($this->item, $this->childGrid);
@@ -760,12 +682,12 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
         }
 
         // While the add-to-playlist picker is open it captures every keystroke.
-        if ($this->playlistChoices !== null) {
+        if ($this->pickers->isPlaylistPickerOpen()) {
             return $this->handlePlaylistPickerKey($msg);
         }
 
         // While the subtitle candidate picker is open it captures every keystroke.
-        if ($this->subtitleCandidates !== null) {
+        if ($this->pickers->isSubtitlePickerOpen()) {
             return $this->handleSubtitlePickerKey($msg);
         }
 
@@ -828,8 +750,7 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
                 return [$this, Cmd::send(new PlayRequestedMsg($this->item))];
             }
             // No signed stream on this item → nothing to direct-play.
-            $next = clone $this;
-            $next->playNotice = true;
+            $next = $this->withMetadata($this->metadata->withPlayNotice(true));
             $next->rowsVersion++; // [S-screens-017] the notice replaces the actions hint
 
             return [$next, null];
@@ -864,8 +785,7 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
             }
 
             // No signed stream on this item → nothing to cast; notice, not silence.
-            $next = clone $this;
-            $next->playNotice = true;
+            $next = $this->withMetadata($this->metadata->withPlayNotice(true));
             $next->rowsVersion++; // [S-screens-017] the notice replaces the actions hint
 
             return [$next, null];
@@ -943,20 +863,15 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
             // One chain at a time [review console-screens-023]: while a
             // download is in flight further presses are ignored, so repeated
             // 'd' taps cannot stack duplicate chains (and duplicate toasts).
-            if ($this->downloadBusy) {
+            if ($this->downloads->busy()) {
                 return [$this, null];
             }
 
             $mediaId = $this->id;
             $downloadService = $this->downloadService;
-            $epoch = $this->downloadEpoch + 1;
-            $this->downloadProgress->reset();
+            $downloads = $this->downloads->launch();
 
-            $next = clone $this;
-            $next->downloadBusy = true;
-            $next->downloadEpoch = $epoch;
-            $next->downloadBytes = 0;
-            $next->downloadTotalBytes = null;
+            $next = $this->withDownloads($downloads);
             $next->rowsVersion++; // [S-screens-017] the busy marker replaces the actions hint
 
             // Get signed URL, then download the file. The progress seam is
@@ -993,7 +908,7 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
                             $url,
                             $mediaId,
                             function (int $bytes, ?int $total): void {
-                                $this->downloadProgress->report($bytes, $total);
+                                $this->downloads->progress()->report($bytes, $total);
                             },
                         )->then(
                             function (\Phlix\Console\Download\DownloadResult $result) use ($mediaId): Msg {
@@ -1009,7 +924,7 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
                     }, function (\Throwable $e) use ($mediaId): Msg {
                         return $this->downloadTerminalMsg($mediaId, $e);
                     })),
-                $this->downloadTickCmd($epoch),
+                $downloads->tickCmd(),
             )];
         }
         return null;
@@ -1053,35 +968,18 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
      */
     private function handleSubtitlePickerKey(KeyMsg $msg): array
     {
-        $candidates = (array) $this->subtitleCandidates;
-
         if ($msg->type === KeyType::Escape) {
-            $next = clone $this;
-            $next->subtitleCandidates = null;
-            $next->subtitleCandidate = 0;
-
-            return [$next, null];
+            return [$this->withPickers($this->pickers->dismissSubtitlePicker()), null];
         }
 
-        if ($msg->type === KeyType::Up || ($msg->type === KeyType::Char && $msg->rune === 'k')) {
-            $next = clone $this;
-            $next->subtitleCandidate = max(0, $this->subtitleCandidate - 1);
-
-            return [$next, null];
-        }
-
-        if ($msg->type === KeyType::Down || ($msg->type === KeyType::Char && $msg->rune === 'j')) {
-            $next = clone $this;
-            $next->subtitleCandidate = min(max(0, count($candidates) - 1), $this->subtitleCandidate + 1);
-
-            return [$next, null];
+        $moved = $this->pickers->moveSubtitlePicker($msg);
+        if ($moved !== $this->pickers) {
+            return [$this->withPickers($moved), null];
         }
 
         if ($msg->type === KeyType::Enter) {
-            $choice = $candidates[$this->subtitleCandidate] ?? null;
-            $next = clone $this;
-            $next->subtitleCandidates = null;
-            $next->subtitleCandidate = 0;
+            $choice = $this->pickers->selectedSubtitleCandidate();
+            $next = $this->withPickers($this->pickers->dismissSubtitlePicker());
 
             if ($choice === null) {
                 return [$next, null];
@@ -1109,49 +1007,6 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
         return [$this, null];
     }
 
-    private function subtitlePickerFrame(): string
-    {
-        $candidates = (array) $this->subtitleCandidates;
-        $viewport = max(1, Chrome::bodyHeight($this->rows) - self::PICKER_LEAD_ROWS);
-        $offset = ListWindow::offset(count($candidates), $this->subtitleCandidate, $viewport);
-
-        $lines = [Lang::t('detail.subtitle_picker_title'), ''];
-        foreach (array_slice($candidates, $offset, $viewport, true) as $index => $candidate) {
-            $prefix = $index === $this->subtitleCandidate ? '▶ ' : '  ';
-            // [S-screens-024] The composed row pays the "  " body indent and
-            // the 2-cell cursor OUTSIDE this cut, so the label budget is
-            // cols-8 against the cols-4 content interior [S-screens-006 law];
-            // the old cols-4 budget composed cols-2 cells into the leaf,
-            // which word-wrapped the cursor row. The run windows around the
-            // cursor (ListWindow idiom) so a candidate list longer than the
-            // panel never walks into clipped rows.
-            $lines[] = $prefix . Width::truncate($this->subtitleCandidateLabel($candidate), max(1, $this->cols - 8));
-        }
-
-        return Chrome::frame(
-            $this->headerTitle(),
-            "\n\n  " . implode("\n  ", $lines),
-            Lang::t('detail.subtitle_picker_hint'),
-            $this->cols,
-            $this->rows,
-            $this->crumbs,
-            $this->theme(),
-        );
-    }
-
-    /**
-     * Human label for one search candidate: the provider's file name when it
-     * knows one, else the language (format in parentheses when declared).
-     */
-    private function subtitleCandidateLabel(SubtitleSearchCandidate $candidate): string
-    {
-        if ($candidate->name !== '') {
-            return $candidate->name;
-        }
-
-        return $candidate->format !== '' ? $candidate->language . ' (' . $candidate->format . ')' : $candidate->language;
-    }
-
     /**
      * Synopsis-scroll leaf bindings, extracted from the former handleKey() chain [step S-screens-05].
      *
@@ -1176,11 +1031,11 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
     private function handleSimilarKey(KeyMsg $msg): ?array
     {
         // Leaf: ←/→ navigate the similar items list.
-        if (($msg->type === KeyType::Left || $msg->type === KeyType::Right) && $this->similar !== null && $this->similar !== []) {
+        if (($msg->type === KeyType::Left || $msg->type === KeyType::Right) && $this->metadata->hasSimilar()) {
             return $this->navigateSimilar($msg->type === KeyType::Left ? -1 : 1);
         }
         // Leaf: Enter opens the selected similar item.
-        if ($msg->type === KeyType::Enter && $this->similar !== null && $this->similar !== []) {
+        if ($msg->type === KeyType::Enter && $this->metadata->hasSimilar()) {
             return $this->openSimilar();
         }
         return null;
@@ -1269,11 +1124,11 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
         // A rating save is in flight — its result may still revert the
         // optimistic value, so reopening the picker on top of it is inert
         // [review console__screens-024].
-        if ($this->previousRatings !== null) {
+        if ($this->metadata->previousRatings() !== null) {
             return [$this, null];
         }
 
-        $currentUserRating = $this->ratings?->userRating()?->score;
+        $currentUserRating = $this->metadata->ratings()?->userRating()?->score;
         $next = clone $this;
         $next->ratingPicker = UserRatingPicker::open($currentUserRating !== null ? (int) $currentUserRating : null, $this->cols, $this->rows);
 
@@ -1304,35 +1159,18 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
      */
     private function handlePlaylistPickerKey(KeyMsg $msg): array
     {
-        $choices = (array) $this->playlistChoices;
-
         if ($msg->type === KeyType::Escape) {
-            $next = clone $this;
-            $next->playlistChoices = null;
-            $next->playlistChoice = 0;
-
-            return [$next, null];
+            return [$this->withPickers($this->pickers->dismissPlaylistPicker()), null];
         }
 
-        if ($msg->type === KeyType::Up || ($msg->type === KeyType::Char && $msg->rune === 'k')) {
-            $next = clone $this;
-            $next->playlistChoice = max(0, $this->playlistChoice - 1);
-
-            return [$next, null];
-        }
-
-        if ($msg->type === KeyType::Down || ($msg->type === KeyType::Char && $msg->rune === 'j')) {
-            $next = clone $this;
-            $next->playlistChoice = min(max(0, count($choices) - 1), $this->playlistChoice + 1);
-
-            return [$next, null];
+        $moved = $this->pickers->movePlaylistPicker($msg);
+        if ($moved !== $this->pickers) {
+            return [$this->withPickers($moved), null];
         }
 
         if ($msg->type === KeyType::Enter) {
-            $choice = $choices[$this->playlistChoice] ?? null;
-            $next = clone $this;
-            $next->playlistChoices = null;
-            $next->playlistChoice = 0;
+            $choice = $this->pickers->selectedPlaylist();
+            $next = $this->withPickers($this->pickers->dismissPlaylistPicker());
 
             if ($choice === null) {
                 return [$next, null];
@@ -1356,33 +1194,6 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
         }
 
         return [$this, null];
-    }
-
-    private function playlistPickerFrame(): string
-    {
-        $choices = (array) $this->playlistChoices;
-        $viewport = max(1, Chrome::bodyHeight($this->rows) - self::PICKER_LEAD_ROWS);
-        $offset = ListWindow::offset(count($choices), $this->playlistChoice, $viewport);
-
-        $lines = [Lang::t('detail.playlist_picker_title'), ''];
-        foreach (array_slice($choices, $offset, $viewport, true) as $index => $playlist) {
-            $prefix = $index === $this->playlistChoice ? '▶ ' : '  ';
-            $label = $playlist['name'] !== '' ? $playlist['name'] : $playlist['id'];
-            // [S-screens-024] cols-8: the "  " indent and the '▶ ' cursor are
-            // composed outside this cut against the cols-4 interior; the run
-            // windows around the cursor like the subtitle picker.
-            $lines[] = $prefix . Width::truncate($label, max(1, $this->cols - 8));
-        }
-
-        return Chrome::frame(
-            $this->headerTitle(),
-            "\n\n  " . implode("\n  ", $lines),
-            Lang::t('detail.playlist_picker_hint'),
-            $this->cols,
-            $this->rows,
-            $this->crumbs,
-            $this->theme(),
-        );
     }
 
     /**
@@ -1440,24 +1251,20 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
      */
     private function applyRatingSelection(UserRatingPicker $picker): array
     {
-        $next = clone $this;
-        $next->ratingPicker = null;
-
         $rating = $picker->selectedRating();
         $isClearing = $picker->isClearing();
 
-        // Capture the previous ratings for potential revert
-        $previousRatings = $this->ratings;
-        $next->previousRatings = $previousRatings;
+        // Capture the previous ratings for potential revert, then apply the
+        // optimistic update [review console__screens-024]: the seam owns the
+        // user-rating math (clearedUserRating()/ratedOptimistically()).
+        $metadata = $this->metadata
+            ->withPreviousRatings($this->metadata->ratings())
+            ->withRatings($isClearing
+                ? $this->metadata->clearedUserRating()->ratings()
+                : $this->metadata->ratedOptimistically($rating ?? 0)->ratings());
 
-        // Optimistically update the model
-        if ($isClearing) {
-            $next->ratings = $this->ratings?->userRating() !== null
-                ? $this->withoutUserRating($this->ratings)
-                : $this->ratings;
-        } else {
-            $next->ratings = $this->withOptimisticUserRating($this->ratings, $rating ?? 0);
-        }
+        $next = $this->withMetadata($metadata);
+        $next->ratingPicker = null;
         $next->rowsVersion++; // [S-screens-017] the optimistic badge recomposes
 
         // Build the API promise
@@ -1485,51 +1292,6 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
     }
 
     /**
-     * Remove the user rating from the ratings object.
-     */
-    private function withoutUserRating(?MediaRatings $ratings): ?MediaRatings
-    {
-        if ($ratings === null) {
-            return null;
-        }
-
-        $filtered = array_filter(
-            $ratings->ratings,
-            static fn (Rating $r): bool => !($r->source === 'user' && $r->type === 'user'),
-        );
-
-        return new MediaRatings($ratings->itemId, array_values($filtered), $ratings->aggregateScore);
-    }
-
-    /**
-     * Add or update the user rating optimistically in the ratings object.
-     */
-    private function withOptimisticUserRating(?MediaRatings $ratings, int $score): MediaRatings
-    {
-        // Remove existing user rating if present
-        $withoutUser = $this->withoutUserRating($ratings);
-
-        // Create a new user rating
-        $userRating = new Rating(
-            id: 0,
-            mediaItemId: $this->id,
-            source: 'user',
-            type: 'user',
-            score: (float) $score,
-            votes: null,
-        );
-
-        $newRatings = $withoutUser !== null ? $withoutUser->ratings : [];
-        $newRatings[] = $userRating;
-
-        return new MediaRatings(
-            $this->id,
-            $newRatings,
-            $ratings?->aggregateScore,
-        );
-    }
-
-    /**
      * Toggle the favorite state of the current item (optimistic update).
      *
      * @return array{self, ?\Closure}
@@ -1542,16 +1304,14 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
 
         // A favorite toggle is already in flight — a second press must not
         // clobber the first one's revert snapshot [review console__screens-024].
-        if ($this->favoriteRevert !== null) {
+        if ($this->metadata->favoriteRevert() !== null) {
             return [$this, null];
         }
 
-        $next = clone $this;
-        $wasFavorited = $this->isFavorited ?? false;
-        $next->isFavorited = !$wasFavorited;
+        $wasFavorited = $this->metadata->isFavorited() ?? false;
         // Per-kind revert snapshot: only the favorite failure arm reads it,
         // so a stacked watched/like toggle can no longer overwrite it.
-        $next->favoriteRevert = $wasFavorited;
+        $next = $this->withMetadata($this->metadata->withFavorite(!$wasFavorited, $wasFavorited));
         $next->rowsVersion++; // [S-screens-017] metadata-memo invalidation
 
         $id = $this->id;
@@ -1584,15 +1344,13 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
 
         // A watched toggle is already in flight — a second press must not
         // clobber the first one's revert snapshot [review console__screens-024].
-        if ($this->watchedRevert !== null) {
+        if ($this->metadata->watchedRevert() !== null) {
             return [$this, null];
         }
 
-        $next = clone $this;
-        $wasWatched = $this->isWatched ?? false;
-        $next->isWatched = !$wasWatched;
+        $wasWatched = $this->metadata->isWatched() ?? false;
         // Per-kind revert snapshot: only the watched failure arm reads it.
-        $next->watchedRevert = $wasWatched;
+        $next = $this->withMetadata($this->metadata->withWatched(!$wasWatched, $wasWatched));
         $next->rowsVersion++; // [S-screens-017] metadata-memo invalidation
 
         $id = $this->id;
@@ -1643,19 +1401,17 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
 
         // A like toggle is already in flight — a second press must not clobber
         // the first one's revert snapshot [review console__screens-024].
-        if ($this->likeRevert !== null) {
+        if ($this->metadata->likeRevert() !== null) {
             return [$this, null];
         }
 
-        $currentLevel = $this->likeLevel ?? 0;
+        $currentLevel = $this->metadata->likeLevel() ?? 0;
 
         // Toggle to 0 if already at the target level, otherwise set to target.
         $newLevel = $currentLevel === $target ? 0 : $target;
 
-        $next = clone $this;
-        $next->likeLevel = $newLevel;
         // Per-kind revert snapshot: only the like failure arm reads it.
-        $next->likeRevert = $currentLevel;
+        $next = $this->withMetadata($this->metadata->withLike($newLevel, $currentLevel));
         $next->rowsVersion++; // [S-screens-017] metadata-memo invalidation
 
         $id = $this->id;
@@ -1680,18 +1436,11 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
      */
     private function navigateSimilar(int $delta): array
     {
-        if ($this->similar === null || $this->similar === []) {
+        if (!$this->metadata->hasSimilar()) {
             return [$this, null];
         }
 
-        $count = count($this->similar);
-
-        $next = clone $this;
-        $next->similarSelectedIndex = match (true) {
-            $delta < 0 => $this->similarSelectedIndex > 0 ? $this->similarSelectedIndex - 1 : $count - 1,
-            $delta > 0 => $this->similarSelectedIndex < $count - 1 ? $this->similarSelectedIndex + 1 : 0,
-            default => $this->similarSelectedIndex,
-        };
+        $next = $this->withMetadata($this->metadata->movedSimilar($delta));
         $next->rowsVersion++; // [S-screens-017] the rail's ▶ cursor rides INSIDE the column
 
         return [$next, null];
@@ -1704,16 +1453,10 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
      */
     private function openSimilar(): array
     {
-        if ($this->similar === null || $this->similar === []) {
+        $item = $this->metadata->selectedSimilar();
+        if ($item === null) {
             return [$this, null];
         }
-
-        $index = $this->similarSelectedIndex;
-        if (!isset($this->similar[$index])) {
-            return [$this, null];
-        }
-
-        $item = $this->similar[$index];
 
         return [$this, Cmd::batch(
             Cmd::send(new OpenDetailMsg($item->id, $item->name)),
@@ -1723,21 +1466,20 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
     private function scrollSynopsis(int $delta): self
     {
         $item = $this->item;
-        $scroll = $this->synopsisScroll + $delta;
+        $scroll = $this->metadata->synopsisScroll() + $delta;
         // Bottom clamp [review console-screens-033]: pin the offset at the last
         // page (contentRows - viewportRows) so scrolling past the end cannot
         // accumulate invisible drift that burns ↑ presses before the pane
         // visibly moves. Only the leaf body paints the synopsis, so a
         // container's scroll state stays top-clamped as before.
         if ($item !== null && !$item->isContainer()) {
-            $scroll = min($scroll, $this->synopsisMaxScroll($item));
+            $scroll = min($scroll, $this->metadata->synopsisMaxScroll($item, $this->columnWidth(), $this->bodyHeight(), $this->theme()));
         }
         $scroll = max(0, $scroll);
-        if ($scroll === $this->synopsisScroll) {
+        if ($scroll === $this->metadata->synopsisScroll()) {
             return $this;
         }
-        $next = clone $this;
-        $next->synopsisScroll = $scroll;
+        $next = $this->withMetadata($this->metadata->withSynopsisScroll($scroll));
         $next->rowsVersion++; // [S-screens-017] the scrolled window is part of the column
 
         return $next;
@@ -1783,18 +1525,12 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
         $next->item = $item;
         $next->loaded = true;
         $next->loading = false;
-        $next->isFavorited = $item->isFavorite;
-        $next->isWatched = $item->watched;
-        $next->likeLevel = $item->likeLevel;
         // Fresh server truth supersedes any in-flight optimistic flip; the
         // revert snapshots drop so a late result cannot overwrite what just
         // loaded — the rating slot included, since a RatingSetFailedMsg for
         // the same id would otherwise restore the pre-reload snapshot over
         // the freshly loaded ratings [review console__screens-024].
-        $next->favoriteRevert = null;
-        $next->watchedRevert = null;
-        $next->likeRevert = null;
-        $next->previousRatings = null;
+        $next->metadata = $this->metadata->withServerState($item->isFavorite, $item->watched, $item->likeLevel)->withPreviousRatings(null);
         // An open picker overlays data it was seeded from; the load replaces
         // that data, so the overlay drops with the rest of the pending state.
         $next->ratingPicker = null;
@@ -2108,385 +1844,15 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
      * slots, the similar list and cursor, the synopsis scroll, the play
      * notice and the download status) plus the geometry and theme id the
      * builder reads directly — a resize or a re-theme recomposes, and nothing
-     * else can serve stale pixels.
+     * else can serve stale pixels. The builder itself is the metadata seam's
+     * {@see DetailMetadata::column()} [step S-screens-022]: the screen keeps
+     * the memo and its key law, the seam owns the composition.
      */
     private function metadataColumn(MediaItem $item): string
     {
         $key = $this->rowsVersion . ':' . $this->columnWidth() . ':' . $this->bodyHeight() . ':' . $this->theme()->id;
 
-        return $this->memoRowLine('metadata', $key, fn (): string => $this->composeMetadataColumn($item));
-    }
-
-    /** The column composition the memo caches — the law lives at {@see metadataColumn()}. */
-    private function composeMetadataColumn(MediaItem $item): string
-    {
-        $width = $this->columnWidth();
-        $header = $this->leafHeaderLines($item, $width);
-        // The actions row carries one live state notice at a time: a refused
-        // play/cast first, otherwise the in-flight download marker so the
-        // silent waiting period after 'd' says so out loud [review console-screens-023].
-        $actions = $this->playNotice
-            ? Lang::t(self::PLAY_NOTICE_KEY)
-            : ($this->downloadBusy ? $this->downloadStatusLine() : Lang::t('detail.actions_hint'));
-
-        // Check if similar items should be rendered (non-empty).
-        $hasSimilar = $this->similar !== null && $this->similar !== [];
-        // CU-047: the section may spend only what the panel still has once the
-        // header, the one-line synopsis floor and the section's own title/hint
-        // and blanks are paid for (H + 1 + 1 + 1 + (S+2) + 1 + 1 <= BH).
-        $maxSimilarItems = max(1, $this->bodyHeight() - count($header) - 7);
-        $similarSection = $hasSimilar ? $this->renderSimilarSection($width, $maxSimilarItems) : [];
-        $similarLines = count($similarSection);
-
-        // The synopsis fills whatever room remains, scrollable with ↑/↓.
-        // Account for similar section if present (blank above + similar lines + blank below).
-        $reserved = count($header) + 3; // a blank above + a blank + the actions line below
-        if ($hasSimilar) {
-            $reserved += $similarLines + 2; // +2 for the blank lines above and below similar
-        }
-        $synopsisRows = max(1, $this->bodyHeight() - $reserved);
-        $synopsis = $this->synopsisWindow($item, $width, $synopsisRows);
-
-        $body = [...$header, '', ...$synopsis];
-        if ($hasSimilar) {
-            $body = [...$body, '', ...$similarSection];
-        }
-        $body = [...$body, '', $actions];
-
-        return implode("\n", $body);
-    }
-
-    /**
-     * The leaf panel's header block: title, meta line, genres, director, cast.
-     * Shared by metadataColumn() and synopsisMaxScroll() so the rows the
-     * scroll clamp reserves can never drift from what the body actually draws
-     * [review console-screens-033].
-     *
-     * @return list<string>
-     */
-    private function leafHeaderLines(MediaItem $item, int $width): array
-    {
-        $accent = Style::new()->bold();
-
-        $lines = [$accent->render(Width::truncate($item->name, $width))];
-        $lines[] = $this->metaLine($item);
-
-        if ($item->genres !== []) {
-            $lines[] = Width::truncate(implode(', ', $item->genres), $width);
-        }
-        $lines = $this->appendCrewLines($lines, $item, $width);
-        $lines = $this->appendCastLines($lines, $item, $width);
-
-        return $lines;
-    }
-
-    /**
-     * Render the "More Like This" section for leaf items.
-     *
-     * The item run is windowed around the ←/→ cursor (CU-047): an unwindows
-     * section pushed the navigate hint off the panel bottom and the wrapping
-     * cursor walked into clipped rows.
-     *
-     * @param int $maxItems item rows the section may show
-     *
-     * @return list<string>
-     */
-    private function renderSimilarSection(int $width, int $maxItems): array
-    {
-        if ($this->similar === null || $this->similar === []) {
-            return [];
-        }
-
-        $accent = Style::new()->bold();
-        $dim = Style::new()->faint();
-        $selected = Style::new()->reverse();
-
-        $lines = [];
-        $lines[] = $accent->render(Lang::t('detail.more_like_this'));
-
-        $offset = ListWindow::offset(count($this->similar), $this->similarSelectedIndex, $maxItems);
-
-        foreach (array_slice($this->similar, $offset, $maxItems) as $relative => $item) {
-            $isSelected = $offset + $relative === $this->similarSelectedIndex;
-            $prefix = $isSelected ? '▶ ' : '  ';
-            $yearStr = $item->year !== null ? (string) $item->year : '';
-            $title = Width::truncate($item->name, max(1, $width - 20));
-            $meta = $yearStr !== '' ? "  {$yearStr}" : '';
-
-            if ($isSelected) {
-                $lines[] = $selected->render($prefix . $title . $dim->render($meta));
-            } else {
-                $lines[] = $prefix . $title . $dim->render($meta);
-            }
-        }
-
-        $lines[] = $dim->render(Lang::t('detail.similar_navigate_hint'));
-
-        return $lines;
-    }
-
-    private function metaLine(MediaItem $item): string
-    {
-        $parts = [];
-        if ($item->type === 'episode' && $item->seasonNumber !== null && $item->episodeNumber !== null) {
-            $parts[] = sprintf('S%02dE%02d', $item->seasonNumber, $item->episodeNumber);
-            if ($item->episodeTitle !== null && $item->episodeTitle !== '') {
-                $parts[] = $item->episodeTitle;
-            }
-        } else {
-            $parts[] = ucfirst($item->type);
-        }
-        if ($item->year !== null) {
-            $parts[] = (string) $item->year;
-        }
-        if ($item->rating !== null && $item->rating !== '') {
-            $parts[] = $item->rating;
-        }
-        $length = $this->lengthLabel($item);
-        if ($length !== null) {
-            $parts[] = $length;
-        }
-
-        // Append TMDB/IMDb rating badges if ratings have loaded.
-        $ratings = $this->ratings;
-        if ($ratings !== null) {
-            foreach ($ratings->ratings as $rating) {
-                if (in_array($rating->source, ['tmdb', 'imdb'], true) && $rating->type === 'average') {
-                    $badge = new RatingBadge($rating->score);
-                    $rendered = $badge->render($this->theme());
-                    if ($rendered !== '') {
-                        $parts[] = $rendered;
-                    }
-                }
-            }
-        }
-
-        // Favorite marker: solid when favorited; while a favorite toggle is in
-        // flight the glyph trails a marker whichever way the press flipped it
-        // [review console__screens-024].
-        if ($this->favoriteRevert !== null) {
-            $parts[] = '♥…';
-        } elseif ($this->isFavorited === true) {
-            $parts[] = '♥';
-        }
-
-        // Watched marker, same pending treatment.
-        if ($this->watchedRevert !== null) {
-            $parts[] = '✓…';
-        } elseif ($this->isWatched === true) {
-            $parts[] = '✓';
-        }
-
-        // Like marker — pending shows the direction in flight (optimistic
-        // value, falling back to the snapshot when the press cleared it).
-        $likeLevel = $this->likeLevel ?? 0;
-        if ($this->likeRevert !== null) {
-            $pendingLevel = $likeLevel !== 0 ? $likeLevel : $this->likeRevert;
-            $parts[] = $pendingLevel > 0 ? '👍…' : '👎…';
-        } elseif ($likeLevel > 0) {
-            $parts[] = '👍';
-        } elseif ($likeLevel < 0) {
-            $parts[] = '👎';
-        }
-
-        return Width::truncate(implode('  ·  ', $parts), $this->columnWidth());
-    }
-
-    /**
-     * @param list<string> $lines
-     * @return list<string>
-     */
-    private function appendCrewLines(array $lines, MediaItem $item, int $width): array
-    {
-        $crew = $item->crew;
-        if ($crew === null || $crew === []) {
-            return $lines;
-        }
-        // Show director first if present.
-        foreach ($crew as $member) {
-            if ($member->job !== null && strcasecmp($member->job, 'director') === 0) {
-                $lines[] = Width::truncate(Lang::t('detail.directed_by') . $member->name, $width);
-                return $lines;
-            }
-        }
-
-        return $lines;
-    }
-
-    /**
-     * @param list<string> $lines
-     * @return list<string>
-     */
-    private function appendCastLines(array $lines, MediaItem $item, int $width): array
-    {
-        $cast = $item->cast;
-        if ($cast === null || $cast === []) {
-            return $lines;
-        }
-        $lines[] = '';
-        $accent = Style::new()->bold();
-        $dim = Style::new()->faint();
-        $lines[] = $accent->render(Lang::t('detail.cast_label'));
-        $maxShow = min(8, count($cast));
-        for ($i = 0; $i < $maxShow; $i++) {
-            $member = $cast[$i];
-            $avatar = $this->avatarForCastMember($member);
-            $role = $member->role !== null ? Lang::t('detail.cast_role', ['role' => $member->role]) : '';
-            // [review console-screens-027] The chip is 2 + cells(initials) wide —
-            // its pad spaces ride inside it — so a fixed $width - 3 budget
-            // assumed a 2-cell chip and let the composed row land two cells
-            // over the column (Layout pads to each column's max, and the
-            // overflow wrapped the whole row). Bill the chip's ACTUAL cells and
-            // cut with the conservative scorer, so CJK/emoji initials widen the
-            // box but never the row.
-            $nameBudget = max(1, $width - DisplayCells::string($avatar) - 1);
-            $lines[] = $avatar . ' ' . DisplayCells::truncate($member->name . $role, $nameBudget);
-        }
-        if (count($cast) > $maxShow) {
-            $remaining = count($cast) - $maxShow;
-            $lines[] = $dim->render(Lang::t('detail.more_cast', ['count' => $remaining]));
-        }
-
-        return $lines;
-    }
-
-    /**
-     * Render a minimal initials-based avatar for a cast member: the theme's
-     * avatar ramp supplies the chip colour (slot = crc32 of the name, the
-     * historical stable pick), so light terminals never get a saturated
-     * dark-field palette (M-CONSOLE-48).
-     */
-    private function avatarForCastMember(CastMember $member): string
-    {
-        $initials = $this->initials($member->name);
-        return $this->theme()->avatarStyle(crc32($member->name))->render(" {$initials} ");
-    }
-
-    /**
-     * Extract a two-character initials abbreviation from a name.
-     *
-     * Grapheme-cluster cuts (DisplayCells::graphemes, the same splitter the
-     * search field's backspace uses [review console__screens-052]) and
-     * codepoint case folding (mb_strtoupper), never byte substr()/
-     * strtoupper(): on UTF-8 names the byte pair split accented and non-Latin
-     * characters into mojibake tails, and byte strtoupper corrupts them
-     * outright (house idiom - see Truncate, FilterBar, SyncPlayModal). The
-     * cut moved off mb_substr because codepoint slices still broke names
-     * whose first visible letter is a cluster: 👨‍💻 lost the laptop to a
-     * dangling ZWJ, e\u{0301} kept its accent without its letter.
-     */
-    private function initials(string $name): string
-    {
-        $trimmed = trim($name);
-        $parts = preg_split('/\s+/', $trimmed);
-        if ($parts === false || count($parts) === 1) {
-            return $this->clampInitials(mb_strtoupper(implode('', array_slice(DisplayCells::graphemes($trimmed), 0, 2)), 'UTF-8'));
-        }
-        $first = DisplayCells::graphemes($parts[count($parts) - 1])[0] ?? '';
-        $second = DisplayCells::graphemes($parts[0])[0] ?? '';
-
-        return $this->clampInitials(mb_strtoupper($first . $second, 'UTF-8'));
-    }
-
-    /**
-     * [review console-screens-027] Cap the chip's contents at
-     * {@see self::INITIALS_MAX_CELLS} conservative cells. Two graphemes bill at
-     * most four today (each cluster scores ≤ 2 under the vendor + reservation
-     * scorer), so this is the chip's box law rather than a live cut — it keeps
-     * a future splitter change from widening the avatar silently.
-     */
-    private function clampInitials(string $initials): string
-    {
-        return DisplayCells::truncate($initials, self::INITIALS_MAX_CELLS);
-    }
-
-    /** A human runtime — TMDB minutes if present, else the probed duration seconds. */
-    private function lengthLabel(MediaItem $item): ?string
-    {
-        $minutes = $item->runtime ?? ($item->duration !== null ? intdiv($item->duration, 60) : null);
-        if ($minutes === null || $minutes <= 0) {
-            return null;
-        }
-        $h = intdiv($minutes, 60);
-        $m = $minutes % 60;
-
-        return $h > 0 ? ($m > 0 ? "{$h}h {$m}m" : "{$h}h") : "{$m}m";
-    }
-
-    /**
-     * Bottom bound for synopsisScroll: rendered content rows minus the
-     * viewport rows, derived from the same header/similar blocks the leaf
-     * body draws. Pinning the offset here means scrolling past the end can
-     * never accumulate invisible drift [review console-screens-033].
-     */
-    private function synopsisMaxScroll(MediaItem $item): int
-    {
-        $overview = $item->overview;
-        if ($overview === null || trim($overview) === '') {
-            return 0;
-        }
-
-        $width = $this->columnWidth();
-        try {
-            $rendered = $this->renderSynopsis($overview, $width);
-        } catch (\Throwable) {
-            // synopsisWindow() falls back to a single truncated line.
-            return 0;
-        }
-        $contentRows = count(explode("\n", rtrim($rendered, "\n")));
-
-        $headerCount = count($this->leafHeaderLines($item, $width));
-        $reserved = $headerCount + 3; // a blank above + a blank + the actions line below
-        if ($this->similar !== null && $this->similar !== []) {
-            $maxSimilarItems = max(1, $this->bodyHeight() - $headerCount - 7);
-            $reserved += count($this->renderSimilarSection($width, $maxSimilarItems)) + 2;
-        }
-        $viewportRows = max(1, $this->bodyHeight() - $reserved);
-
-        return max(0, $contentRows - $viewportRows);
-    }
-
-    /**
-     * Render the overview as markdown→ANSI (sugar-markdown), word-wrapped to the
-     * column, and return the scrolled window of $rows lines.
-     *
-     * @return list<string>
-     */
-    private function synopsisWindow(MediaItem $item, int $width, int $rows): array
-    {
-        $overview = $item->overview;
-        if ($overview === null || trim($overview) === '') {
-            return [Lang::t('detail.no_synopsis')];
-        }
-
-        try {
-            $rendered = $this->renderSynopsis($overview, $width);
-        } catch (\Throwable $e) {
-            // Fallback to plain text on render failure.
-            return [Width::truncate($overview, $width)];
-        }
-        $all = explode("\n", rtrim($rendered, "\n"));
-
-        $max = max(0, count($all) - $rows);
-        $offset = min($this->synopsisScroll, $max);
-
-        return array_slice($all, $offset, $rows);
-    }
-
-    /**
-     * Render the overview to ANSI once per (wrap width, overview) pair. view()
-     * runs every frame, so re-parsing the markdown each time would dominate the
-     * frame cost. The key includes the width because screens are cloned on
-     * resize and the clone carries the cache from before the resize.
-     */
-    private function renderSynopsis(string $overview, int $width): string
-    {
-        $key = [$width, $overview];
-        if ($this->synopsisCache === null || $this->synopsisCacheKey !== $key) {
-            $this->synopsisCache = Renderer::ansi()->withWordWrap($width)->render($overview);
-            $this->synopsisCacheKey = $key;
-        }
-        return $this->synopsisCache;
+        return $this->memoRowLine('metadata', $key, fn (): string => $this->metadata->column($item, $this->columnWidth(), $this->bodyHeight(), $this->theme(), $this->downloads));
     }
 
     /** A dim placeholder block the exact size of the hero, shown until it loads. */
@@ -2564,15 +1930,6 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
         return [$next, $this->fetchItem()];
     }
 
-    private function withRatings(MediaRatings $ratings): self
-    {
-        $next = clone $this;
-        $next->ratings = $ratings;
-        $next->rowsVersion++; // [S-screens-017] the meta line's badges ride the ratings
-
-        return $next;
-    }
-
     /**
      * Land the missing-episodes report: the notice row it may render has to be
      * paid for out of the grid's viewport budget, so a container that already
@@ -2630,9 +1987,7 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
             return [$this, null];
         }
 
-        $next = clone $this;
-        $next->similar = $items;
-        $next->similarSelectedIndex = 0;
+        $next = $this->withMetadata($this->metadata->withSimilar($items));
         $next->rowsVersion++; // [S-screens-017] the rail section is part of the column
 
         return [$next, null];
@@ -2690,13 +2045,13 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
 
     public function showsPlayNotice(): bool
     {
-        return $this->playNotice;
+        return $this->metadata->showsPlayNotice();
     }
 
     /** Whether a download chain for this item is currently in flight. */
     public function isDownloadBusy(): bool
     {
-        return $this->downloadBusy;
+        return $this->downloads->busy();
     }
 
     /**
@@ -2709,71 +2064,72 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
      * delivered by media id and clears this state itself, so this is the belt
      * for a chain whose terminal never landed at all; the generation goes to 0
      * so a late tick from the dead chain stays inert, exactly as the tick arm
-     * requires.
+     * requires. The seam owns the reset [step S-screens-022].
      */
     public function releasedAfterCover(): self
     {
-        if (!$this->downloadBusy) {
+        if (!$this->downloads->busy()) {
             return $this;
         }
 
-        $this->downloadProgress->reset();
-
-        $next = clone $this;
-        $next->downloadBusy = false;
-        $next->downloadBytes = 0;
-        $next->downloadTotalBytes = null;
-        $next->downloadEpoch = 0;
+        $next = $this->withDownloads($this->downloads->releasedAfterCover());
         $next->rowsVersion++; // [S-screens-017] the actions line returns to the hint
 
         return $next;
     }
 
-    /**
-     * Arm one render-loop heartbeat for the live download chain
-     * [step S-console-once-16]. The tick re-arms from its own arm while the
-     * chain is busy and simply stops once a terminal (or a supersede) drops
-     * the marker — no loop references escape the screen.
-     */
-    private function downloadTickCmd(int $generation): \Closure
-    {
-        $mediaId = $this->id;
-
-        return Cmd::tick(self::DOWNLOAD_TICK_SECONDS, static fn (): Msg => new DownloadTickMsg($mediaId, $generation));
-    }
-
-    /**
-     * The busy hint with live bytes once a tick has sampled them
-     * [step S-console-once-16]: a declared total renders a fraction, an
-     * undeclared length falls back to the honest open-ended form.
-     */
-    private function downloadStatusLine(): string
-    {
-        if ($this->downloadBytes > 0) {
-            if ($this->downloadTotalBytes !== null && $this->downloadTotalBytes > 0) {
-                return Lang::t(self::DOWNLOAD_PROGRESS_KEY, [
-                    'bytes' => Bytes::human($this->downloadBytes),
-                    'total' => Bytes::human($this->downloadTotalBytes),
-                    'percent' => (int) min(100, (int) floor($this->downloadBytes * 100 / $this->downloadTotalBytes)),
-                ]);
-            }
-
-            return Lang::t(self::DOWNLOAD_PROGRESS_OPEN_KEY, ['bytes' => Bytes::human($this->downloadBytes)]);
-        }
-
-        return Lang::t(self::DOWNLOAD_BUSY_KEY);
-    }
-
     /** @internal Test seam: the generation stamp of the live download chain. */
     public function downloadEpoch(): int
     {
-        return $this->downloadEpoch;
+        return $this->downloads->epoch();
     }
 
     /** @internal Test seam: the live byte counter the service writes into. */
     public function downloadProgress(): DownloadProgress
     {
-        return $this->downloadProgress;
+        return $this->downloads->progress();
+    }
+
+    /**
+     * @internal Test seam: the metadata slot the leaf column composes from —
+     * the favorite/watched/like flags, their revert slots, the ratings and
+     * their in-flight snapshot [step S-screens-022]. DetailScreenTest read
+     * these through reflection while they were loose fields; the seam keeps
+     * them private, so the screen hands the whole object over instead of
+     * eight delegating getters.
+     */
+    public function metadata(): DetailMetadata
+    {
+        return $this->metadata;
+    }
+
+    // ---- immutable seam copies (clone-mutate) ---------------------------
+
+    /** Replace the metadata seam on a clone of this frame. */
+    private function withMetadata(DetailMetadata $metadata): self
+    {
+        $next = clone $this;
+        $next->metadata = $metadata;
+
+        return $next;
+    }
+
+    /** Replace the picker seam on a clone of this frame. */
+    private function withPickers(DetailPickers $pickers): self
+    {
+        $next = clone $this;
+        $next->pickers = $pickers;
+
+        return $next;
+    }
+
+    /** Replace the download seam on a clone of this frame. */
+    private function withDownloads(DownloadState $downloads): self
+    {
+        $next = clone $this;
+        $next->downloads = $downloads;
+
+        return $next;
     }
 
     /**

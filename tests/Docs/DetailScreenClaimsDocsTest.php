@@ -124,7 +124,11 @@ final class DetailScreenClaimsDocsTest extends TestCase
 
     public function testEveryPromisedDetailSectionStillHasAProducer(): void
     {
-        $source = self::readRepoFile('src/Screen/DetailScreen.php');
+        // [step S-screens-022] the crew/cast/synopsis/similar renderers moved
+        // onto the metadata seam the frame composes; the promised sections
+        // are still produced by the detail screen's own code, one file down.
+        $source = self::readRepoFile('src/Screen/DetailScreen.php')
+            . self::readRepoFile('src/Screen/Detail/DetailMetadata.php');
         $promised = mb_strtolower(self::PINNED_BULLET . "\n" . self::PINNED_DETAIL_ROW);
 
         $missing = [];
@@ -149,7 +153,8 @@ final class DetailScreenClaimsDocsTest extends TestCase
 
     public function testTheMoreLikeThisRailLabelIsRealAndRendered(): void
     {
-        $screen = self::readRepoFile('src/Screen/DetailScreen.php');
+        // [step S-screens-022] the rail's Lang::t call rides the metadata seam.
+        $screen = self::readRepoFile('src/Screen/Detail/DetailMetadata.php');
         self::assertSame(
             1,
             preg_match("/Lang::t\('detail\.more_like_this'\)/", $screen),

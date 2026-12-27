@@ -310,7 +310,8 @@ final class ListCursorViewportTest extends TestCase
         $seam = (string) file_get_contents($root . 'Screen/WindowedList.php');
         self::assertStringContainsString('CursorList::paint(', $seam, 'the trait no longer routes through the cursor-list seam');
 
-        $detail = (string) file_get_contents($root . 'Screen/DetailScreen.php');
+        // [step S-screens-022] the rail's window moved onto the metadata seam.
+        $detail = (string) file_get_contents($root . 'Screen/Detail/DetailMetadata.php');
         self::assertStringContainsString('ListWindow::offset(', $detail, 'the More-Like-This section lost its window');
 
         $table = (string) file_get_contents($root . 'Ui/Table.php');

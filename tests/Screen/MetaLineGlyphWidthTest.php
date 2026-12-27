@@ -21,6 +21,7 @@ use Phlix\Console\Store\FavoritesStore;
 use Phlix\Console\Store\MediaStore;
 use Phlix\Console\Tests\Api\FakeTransport;
 use Phlix\Console\Ui\DisplayCells;
+use Phlix\Console\Ui\Theme;
 use PHPUnit\Framework\TestCase;
 use ReflectionMethod;
 use SugarCraft\Core\Util\Width;
@@ -79,7 +80,15 @@ final class MetaLineGlyphWidthTest extends TestCase
         $item = $screen->item();
         self::assertNotNull($item, 'the screen is loaded');
 
-        return (string) (new ReflectionMethod($screen, 'metaLine'))->invoke($screen, $item);
+        // [step S-screens-022] metaLine moved to the DetailMetadata seam;
+        // the column width and theme it read from the frame ride in as
+        // parameters now.
+        return $screen->metadata()->metaLine($item, $this->columnWidth($screen), $this->themeOf($screen));
+    }
+
+    private function themeOf(DetailScreen $screen): Theme
+    {
+        return (new ReflectionMethod($screen, 'theme'))->invoke($screen);
     }
 
     private function columnWidth(DetailScreen $screen): int

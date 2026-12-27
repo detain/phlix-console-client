@@ -148,18 +148,23 @@ final class PickerFrameBudgetTest extends TestCase
     /**
      * The single-source law ListCursorViewportTest enforces for the bare
      * lists: a picker that re-forks its own centering math drifts silently.
-     * DetailScreen keeps three windowed runs (similar rail + two pickers);
+     * [step S-screens-022] The three windowed runs (similar rail + two
+     * pickers) moved onto the DetailScreen seams — the rail to
+     * Detail/DetailMetadata.php, the pickers to Detail/DetailPickers.php —
+     * so the count is taken across the three files the frame composes.
      * PlaylistDetailScreen windows its members list and its add picker.
      */
     public function testPickersWindowThroughTheSharedHelper(): void
     {
         $root = dirname(__DIR__, 2) . '/src/Screen/';
 
-        $detail = (string) file_get_contents($root . 'DetailScreen.php');
+        $detail = (string) file_get_contents($root . 'DetailScreen.php')
+            . (string) file_get_contents($root . 'Detail/DetailMetadata.php')
+            . (string) file_get_contents($root . 'Detail/DetailPickers.php');
         self::assertSame(
             3,
             substr_count($detail, 'ListWindow::offset('),
-            'DetailScreen must window the similar rail AND both picker frames through ListWindow',
+            'the detail seams must window the similar rail AND both picker frames through ListWindow',
         );
 
         $playlistDetail = (string) file_get_contents($root . 'PlaylistDetailScreen.php');

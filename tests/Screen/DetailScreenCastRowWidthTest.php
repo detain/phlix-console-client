@@ -13,14 +13,15 @@ use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\MediaItem;
 use Phlix\Console\Media\PosterLoader;
 use Phlix\Console\Msg\DetailLoadedMsg;
+use Phlix\Console\Screen\Detail\DetailMetadata;
 use Phlix\Console\Screen\DetailScreen;
 use Phlix\Console\Store\FavoritesStore;
 use Phlix\Console\Store\MediaStore;
 use Phlix\Console\Tests\Api\FakeTransport;
 use Phlix\Console\Ui\DisplayCells;
+use Phlix\Console\Ui\Theme;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use ReflectionClass;
 use ReflectionMethod;
 use SugarCraft\Image\Mosaic;
 
@@ -79,7 +80,14 @@ final class DetailScreenCastRowWidthTest extends TestCase
         $item = $screen->item();
         self::assertNotNull($item, 'the screen is loaded');
 
-        return (array) (new ReflectionMethod($screen, 'appendCastLines'))->invoke($screen, [], $item, $width);
+        // [step S-screens-022] appendCastLines moved to the DetailMetadata
+        // seam; the theme its avatar chips bill rides in as a parameter.
+        return $screen->metadata()->appendCastLines([], $item, $width, $this->themeOf($screen));
+    }
+
+    private function themeOf(DetailScreen $screen): Theme
+    {
+        return (new ReflectionMethod($screen, 'theme'))->invoke($screen);
     }
 
     private function columnWidth(DetailScreen $screen): int
@@ -89,9 +97,9 @@ final class DetailScreenCastRowWidthTest extends TestCase
 
     private static function initials(string $name): string
     {
-        $screen = (new ReflectionClass(DetailScreen::class))->newInstanceWithoutConstructor();
-
-        return (string) (new ReflectionMethod(DetailScreen::class, 'initials'))->invoke($screen, $name);
+        // [step S-screens-022] initials() is the metadata seam's public law
+        // now — no reflection, and the seam is a plain leaf object.
+        return (new DetailMetadata('m1'))->initials($name);
     }
 
     public static function provideWideInitialCast(): iterable

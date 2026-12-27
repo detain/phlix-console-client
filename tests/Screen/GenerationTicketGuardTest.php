@@ -56,7 +56,13 @@ final class GenerationTicketGuardTest extends TestCase
         'AudiobooksScreen.php' => 1,
         'BrowseScreen.php' => 1,
         'CastScreen.php' => 1,
-        'DetailScreen.php' => 1,
+        // [phlix-console-client__screens::S-screens-022]: 1 → 0 — DetailScreen's
+        // $downloadEpoch retired with the field itself: the 'd' chain's
+        // generation now rides a Ticket inside src/Screen/Detail/DownloadState.php.
+        // The row stays at a zero pin so any regression back to a raw int
+        // reddens the guard, and the walker is recursive, so a fresh raw
+        // counter inside the Detail/ seam is caught too.
+        'DetailScreen.php' => 0,
         'MusicArtistsScreen.php' => 1,
         'MusicScreen.php' => 1,
     ];

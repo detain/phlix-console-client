@@ -9,10 +9,8 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\Screen;
 
-use Phlix\Console\Screen\DetailScreen;
+use Phlix\Console\Screen\Detail\DetailMetadata;
 use PHPUnit\Framework\TestCase;
-use ReflectionClass;
-use ReflectionMethod;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
@@ -29,10 +27,9 @@ final class DetailScreenInitialsTest extends TestCase
 {
     private static function initials(string $name): string
     {
-        $method = new ReflectionMethod(DetailScreen::class, 'initials');
-        $screen = (new ReflectionClass(DetailScreen::class))->newInstanceWithoutConstructor();
-
-        return $method->invoke($screen, $name);
+        // [step S-screens-022] initials() lives on the DetailMetadata seam
+        // now, public and reflection-free — the law this pins is unchanged.
+        return (new DetailMetadata('m1'))->initials($name);
     }
 
     public static function provideInitials(): iterable

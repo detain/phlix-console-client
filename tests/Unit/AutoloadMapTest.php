@@ -169,7 +169,13 @@ final class AutoloadMapTest extends TestCase
             if ($file->getExtension() !== 'php') {
                 continue;
             }
-            $fqcn = 'Phlix\\Console\\Screen\\' . $file->getBasename('.php');
+            // [step S-screens-022] src/Screen grew subdirectories (Detail/);
+            // the walk was always recursive, so the FQCN must be derived from
+            // the path RELATIVE to src/Screen, not from the bare basename —
+            // every nested screen seam links under its own sub-namespace.
+            $relative = substr($file->getPathname(), strlen($root) + 1);
+            $fqcn = 'Phlix\\Console\\Screen\\'
+                . str_replace('/', '\\', substr($relative, 0, -4));
             $loaded = class_exists($fqcn) || interface_exists($fqcn) || trait_exists($fqcn);
             if (!$loaded) {
                 $unresolved[] = $fqcn;
