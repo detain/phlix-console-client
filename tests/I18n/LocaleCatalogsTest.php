@@ -69,6 +69,13 @@ final class LocaleCatalogsTest extends TestCase
             // S-cadmin-040). Same class as the CON-S19 product terms above.
             'adminmenu.plugins',
             'player.hint_sleep', 'syncplay.modal_error_title',
+            // 'auto' — the international ABR term the live-rung chip's Auto
+            // label rides as a bare token, mirrored byte-for-byte (same class
+            // as player.hint_sleep; S-playback-054 [console-playback-072]).
+            // '  {rung}' is the pure placeholder token — the rung id interpolates
+            // through it, so every catalog mirrors en (syncplay.modal_title law).
+            // ja carries '自動' for chip_auto.
+            'player.chip_auto', 'player.chip_rung_brief',
             // 'No' — Spanish negation is spelled identically to English
             // (S-screens-23 active-toggle option; same class as es 'Error').
             'parental.no', 'admin.chrome.no',
@@ -107,6 +114,8 @@ final class LocaleCatalogsTest extends TestCase
             'adminmenu.dlna', 'adminmenu.webhooks',
             'filter.order_asc', 'filter.order_desc', 'filter.sort_genre',
             'palette.collections', 'palette.photos', 'player.hint_sleep', 'syncplay.modal_public',
+            // 'auto' + the pure '{rung}' token — mirrored (see es; S-playback-054).
+            'player.chip_auto', 'player.chip_rung_brief',
             // 'Navigation' — spelling-identical loanword in French software UI
             // (same class as palette.collections; S-shell-18 key reference).
             'keys.section.navigation',
@@ -168,6 +177,8 @@ final class LocaleCatalogsTest extends TestCase
         'de' => [
             'adminmenu.dashboard', 'adminmenu.plugins', 'adminmenu.dlna', 'adminmenu.webhooks',
             'filter.order_asc', 'filter.order_desc', 'player.hint_sleep',
+            // 'auto' + the pure '{rung}' token — mirrored (see es; S-playback-054).
+            'player.chip_auto', 'player.chip_rung_brief',
             'settings.server_line', 'syncplay.modal_name_label',
             // 'Navigation' — established German loanword, spelled identically
             // (Duden: die Navigation); S-shell-18 key reference.
@@ -229,6 +240,8 @@ final class LocaleCatalogsTest extends TestCase
         'it' => [
             'adminmenu.dashboard', 'adminmenu.backup', 'adminmenu.dlna',
             'detail.cast_label', 'filter.order_asc', 'filter.order_desc', 'player.hint_sleep',
+            // 'auto' + the pure '{rung}' token — mirrored (see es; S-playback-054).
+            'player.chip_auto', 'player.chip_rung_brief',
             'settings.server_line',
             // 'No' — Italian negation is spelled identically to English
             // (S-screens-23 active-toggle option; same class as es 'Error').
@@ -277,6 +290,8 @@ final class LocaleCatalogsTest extends TestCase
         'pt-br' => [
             'adminmenu.plugins', 'adminmenu.logs', 'adminmenu.backup', 'adminmenu.dlna', 'adminmenu.webhooks',
             'detail.item_one', 'filter.order_asc', 'filter.order_desc', 'library.items_one', 'player.hint_sleep',
+            // 'auto' + the pure '{rung}' token — mirrored (see es; S-playback-054).
+            'player.chip_auto', 'player.chip_rung_brief',
             // 'Status' — established Portuguese UI loanword (S-admin-31 2026-12).
             'admin.menu.status_header',
             // 'Status' — the same loanword in the live-tv and users recording/
@@ -324,6 +339,11 @@ final class LocaleCatalogsTest extends TestCase
             // '{brand}' pass-through — the product brand rides in as a
             // parameter, never baked prose (S-shell-20 · shell-052).
             'syncplay.modal_title',
+            // '  {rung}' — the pure placeholder token the live-rung chip's
+            // brief form rides; the rung id interpolates through it, so ja
+            // mirrors en byte-for-byte (same class as syncplay.modal_title;
+            // S-playback-054 [console-playback-072]).
+            'player.chip_rung_brief',
             // [S-admin-31cb] admin-fleet wave identities (measured): international tooling words
             // (Plugin/Plugins/Webhooks/Log(s)), spelling-identical Romance/Germanic
             // cognates (Type/Version/Name/Media/Status/Panel/item), the FFmpeg brand
@@ -553,6 +573,10 @@ final class LocaleCatalogsTest extends TestCase
         // '←→ ±10s' hint — pure arrows/digits carry no prose to translate
         // (S-playback-41 2026-12).
         'cast.hint_seek',
+        // '  {rung}' — the live-rung chip's brief form is the pure placeholder
+        // token; the rung id interpolates through it, so it carries no kana of
+        // its own (same class as syncplay.modal_title; S-playback-054).
+        'player.chip_rung_brief',
         // '{brand}' — the product brand parameter passes through with no
         // kana of its own (S-shell-20 · shell-052; same class as
         // player.hint_sleep).

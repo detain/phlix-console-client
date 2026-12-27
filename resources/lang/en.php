@@ -153,6 +153,20 @@ return [
     // screens binds BOTH q and Esc, so no row may advertise a lone key
     // [S-playback-017, finding console-playback-057].
     'player.hint_back' => '  q/Esc  back',
+    // [S-playback-054, findings console-playback-070/071/072] the contextual
+    // key chips and the live-rung chip of the honest playback strip: a chip
+    // rides only while its key is really armed, and the rung chip names what
+    // is serving the picture. Same fragment doctrine — leading double space,
+    // key glyph untranslated, only the word moves.
+    'player.hint_prev' => '  p prev',
+    'player.hint_chapters' => '  C chapters',
+    'player.hint_audio' => '  A audio',
+    'player.hint_subs' => '  S subs',
+    'player.chip_direct' => '  direct',
+    'player.chip_auto' => 'auto',
+    'player.chip_rung' => '  {rung} · transcode',
+    'player.chip_rung_brief' => '  {rung}',
+    'player.not_ready' => 'Not ready yet — transport keys act once playback starts.',
     'player.audio_switching_unavailable' => 'Audio track switching is not available in this player.',
     'player.subtitle_external_unavailable' => 'This subtitle track is not available in this player.',
     'player.nothing_available' => 'Nothing available for this item.',

@@ -163,6 +163,8 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     private const RESUME_FLOOR = 5.0;
     /** Hide the "Resumed from …" hint once the user is this far past the resume point. */
     private const RESUME_HINT_WINDOW = 45.0;
+    /** Minimum display cells the status row keeps for the title [S-playback-054]. */
+    private const STATUS_TITLE_FLOOR = 8;
     /** Fraction of duration past which a session is considered complete. */
     private const COMPLETE_THRESHOLD = 0.95;
 
@@ -446,6 +448,15 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
      * deferred resize is not lost (finding phlix-console-playback-039).
      */
     private bool $deferredResize = false;
+    /**
+     * Latched by the FIRST transport keypress the not-ready gate swallows
+     * [finding console-playback-071, S-playback-054]: inert-and-silent keys
+     * during the resolve/transcode wait read as a dead client, so the
+     * preparing frame answers the first ignored press with a one-line
+     * 'not ready yet' row. `onReady` clears the latch, so every preparing
+     * phase (initial open, quality switch, re-mint) gets its own answer.
+     */
+    private bool $notReadyHint = false;
     /** The SyncPlay service for group playback sync. */
     private SyncPlayService $syncPlayService;
     /** The open SyncPlay modal, or null when closed. */
@@ -1166,6 +1177,12 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
                 // Keep the direct-play diagnostic on screen while the fallback runs
                 // [review phlix-console-playback-061]; budget it like the error line.
                 $body .= "\n  " . Truncate::withEllipsis($this->prepareFailureReason, $this->cols - 6);
+            }
+            if ($this->notReadyHint) {
+                // [finding console-playback-071, S-playback-054] the answer to
+                // the first swallowed keypress: one line saying WHY the key did
+                // nothing. Same budget as the diagnostic row above.
+                $body .= "\n  " . Truncate::withEllipsis(Lang::t('player.not_ready'), $this->cols - 6);
             }
 
             return Chrome::frame($this->item->name, $body, Lang::t('player.esc_back'), $this->cols, $this->rows, theme: $this->theme());
@@ -2401,6 +2418,10 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         $next = clone $this;
         $next->inner = $started instanceof Player ? $started : $player;
         $next->deferredResize = false;
+        // The player is here — the 'not ready yet' row (if it was answering a
+        // swallowed keypress) has expired with the wait [finding
+        // console-playback-071, S-playback-054].
+        $next->notReadyHint = false;
         // A mid-playback quality switch rebuilt the player — re-seek to where the
         // viewer was (applied before resume, which is a no-op once resumed).
         if ($next->pendingSeek !== null) {
@@ -2571,6 +2592,23 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         }
 
         if ($this->inner === null) {
+            // [finding console-playback-071, S-playback-054] every key that
+            // reaches this gate WOULD act once the player is ready — the
+            // arms above consume Esc/q and the leave control, and everything
+            // below is an arm or a forward. So the press is not junk: it is
+            // swallowed by the prepare wait, and silence read as a dead
+            // client. The FIRST such press latches a one-line 'not ready
+            // yet' row on the preparing frame; later presses change nothing
+            // (the hint is already on screen) and onReady clears the latch,
+            // so each preparing phase — open, quality switch, re-mint —
+            // answers once.
+            if (!$this->notReadyHint) {
+                $next = clone $this;
+                $next->notReadyHint = true;
+
+                return [$next, null];
+            }
+
             return [$this, null]; // transport keys do nothing until the player is ready
         }
 
@@ -4211,7 +4249,14 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
             $next !== null ? $this->episodeLabel($next) : '-',
             $prompt,
             $this->captionsOn ? 'cc-on' : 'cc-off',
-            $this->variants !== [] ? 'abr' : '-',
+            // The chip's raw inputs (never rungChip() itself — the memo key is
+            // built on EVERY tick and must spend zero Lang::t lookups, the
+            // finding phlix-console-playback-044 law this key exists for).
+            $this->variants === [] ? 'direct' : ('tc:' . ($this->selectedQuality ?? 'auto')),
+            $this->markers !== null && $this->markers->chapters !== [] ? 'ch' : '-',
+            $this->audioTracks !== [] ? 'au' : '-',
+            $this->subtitleTracks !== [] ? 'su' : '-',
+            $this->prevItem() !== null ? 'pv' : '-',
             $this->sleepTimer->isActive() ? $this->sleepTimer->formatRemaining() : '-',
             $this->item->name,
             $this->cols,
@@ -4235,15 +4280,72 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
 
         $glyph = $inner->paused ? '⏸' : '▶';
         $nav = $this->nextItem() !== null ? Lang::t('player.hint_next') : '';
+        $prev = $this->prevItem() !== null ? Lang::t('player.hint_prev') : '';
         $cc = $this->captionsOn ? Lang::t('player.hint_captions_on') : Lang::t('player.hint_captions_off');
         $quality = $this->variants !== [] ? Lang::t('player.hint_quality') : '';
+        $chapters = $this->markers !== null && $this->markers->chapters !== [] ? Lang::t('player.hint_chapters') : '';
+        $audio = $this->audioTracks !== [] ? Lang::t('player.hint_audio') : '';
+        $subs = $this->subtitleTracks !== [] ? Lang::t('player.hint_subs') : '';
         $sleepTimerDisplay = $this->sleepTimer->isActive()
             ? Lang::t('player.hint_sleep') . $this->sleepTimer->formatRemaining()
             : '';
-        $hint = Lang::t('player.hint_main') . $cc . $quality . $nav . $sleepTimerDisplay . Lang::t('player.hint_back');
 
-        $title = Width::truncate($this->item->name, max(8, $this->cols - 60));
-        $line = sprintf('%s %s%s   ·   %s', $glyph, $title, $prompt, $hint);
+        // [findings console-playback-070/072, S-playback-054] the strip is
+        // composed from the CURRENT state: the live-rung chip names what is
+        // serving the picture, and every picker/episode chip rides only while
+        // its key is really armed (chapter/audio/subtitle pickers, the p arm).
+        // The budget ladder keeps the ALWAYS-true affordances first: the
+        // `q/Esc back` tail and the cc state never drop, the transport main
+        // row survives while it fits, and the state chips fill what is left in
+        // priority order, yielding from the tail. The title keeps its natural
+        // width but is capped so the core strip never runs off the frame — the
+        // old fixed cols-60 budget let the composed row overrun the terminal,
+        // and the row-level truncate then ate the KEY HINTS themselves (the
+        // tail) before the title ever gave up a cell.
+        $back = Lang::t('player.hint_back');
+        $core = Lang::t('player.hint_main') . $cc . $back;
+        $lead = DisplayCells::string($glyph . ' ')
+            + DisplayCells::string($prompt) + DisplayCells::string(' · ');
+        $title = Width::truncate(
+            $this->item->name,
+            max(self::STATUS_TITLE_FLOOR, $this->cols - $lead - DisplayCells::string($core)),
+        );
+
+        $hint = '';
+        $free = $this->cols - $lead
+            - DisplayCells::string($title) - DisplayCells::string($cc) - DisplayCells::string($back);
+        $main = Lang::t('player.hint_main');
+        if (DisplayCells::string($main) <= $free) {
+            $hint = $main;
+            $free -= DisplayCells::string($main);
+        }
+        $hint .= $cc;
+
+        $chip = $this->rungChip();
+        if (DisplayCells::string($chip) > $free) {
+            $chip = $this->rungChip(brief: true);
+        }
+
+        if (DisplayCells::string($chip) <= $free) {
+            $hint .= $chip;
+            $free -= DisplayCells::string($chip);
+        }
+
+        foreach ([$quality, $nav, $prev, $sleepTimerDisplay, $chapters, $audio, $subs] as $frag) {
+            if ($frag === '') {
+                continue;
+            }
+
+            if (DisplayCells::string($frag) > $free) {
+                break;
+            }
+
+            $hint .= $frag;
+            $free -= DisplayCells::string($frag);
+        }
+        $hint .= $back;
+
+        $line = sprintf('%s %s%s · %s', $glyph, $title, $prompt, $hint);
 
         // CU-054: these lines ride the full frame width and lead with ▶/⏸, so
         // truncate by conservative cells — a ⏸ the scorer calls 1 cell is
@@ -4251,6 +4353,30 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         // cols+1, wrap it, and scroll the pixel payloads out from under the
         // absolute chrome.
         return Style::new()->bold()->render(DisplayCells::truncate($line, max(1, $this->cols)));
+    }
+
+    /**
+     * The live-rung chip [finding console-playback-072, S-playback-054]: a
+     * compact statement of WHICH source is serving the picture — '  direct'
+     * for the item's own stream (the $variants law: the ladder populates ONLY
+     * from a live transcode job, so an empty ladder is the direct-play
+     * verdict), '  {rung} · transcode' for a pinned rung, with 'auto' while
+     * server-driven ABR owns the pick. Same 'Preparing…' chrome no longer
+     * means the same picture. $brief drops the '· transcode' tail for the
+     * width-starved arm — the rung alone still says the picture is served by
+     * the ladder, not the source.
+     */
+    private function rungChip(bool $brief = false): string
+    {
+        if ($this->variants === []) {
+            return Lang::t('player.chip_direct');
+        }
+
+        $rung = $this->selectedQuality ?? Lang::t('player.chip_auto');
+
+        return $brief
+            ? Lang::t('player.chip_rung_brief', ['rung' => $rung])
+            : Lang::t('player.chip_rung', ['rung' => $rung]);
     }
 
     /** "▶ Up next: S01E03 The Title · starting in 7 seconds…   n play now   q/Esc back". */

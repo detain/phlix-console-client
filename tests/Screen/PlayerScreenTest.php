@@ -61,6 +61,7 @@ use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Core\TickRequest;
+use SugarCraft\Core\Util\Ansi;
 use SugarCraft\Video\Decode\RgbFrame;
 use SugarCraft\Video\Msg\ResizeRebuildMsg;
 use SugarCraft\Video\Msg\TickMsg as VideoTickMsg;
@@ -1059,9 +1060,12 @@ final class PlayerScreenTest extends TestCase
 
     /**
      * [S-msg-17b] Companion gate pin: the same key on a not-yet-ready screen is
-     * swallowed by the ready gate (:2064) — no modal, no fetch armed. The modal
+     * swallowed by the ready gate — no modal, no fetch armed. The modal
      * emission above only proves the arm fires; this proves it fires *behind*
      * the gate (the Escape/L arms above it are the documented exceptions).
+     * [S-playback-054, finding console-playback-071] conformed: the swallow is
+     * no longer identity-pure — the first press latches the 'not ready yet'
+     * row — but it still arms nothing: no modal, no Cmd, no request.
      */
     public function testYKeyBeforeReadyOpensNothing(): void
     {
@@ -1069,9 +1073,9 @@ final class PlayerScreenTest extends TestCase
 
         [$next, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'y'));
 
-        self::assertSame($screen, $next, 'the gate returns the screen unchanged');
         self::assertNull($cmd, 'no fetch armed before the player is ready');
-        self::assertFalse($next->isSyncPlayModalOpen());
+        self::assertFalse($next->isSyncPlayModalOpen(), 'the gate swallows the y arm');
+        self::assertFalse($screen->isSyncPlayModalOpen(), 'the prior model is untouched (Elm law)');
     }
 
     /**
@@ -4071,14 +4075,29 @@ final class PlayerScreenTest extends TestCase
 
     // ---- before-ready guards + ended-seek edge -------------------------
 
+    /**
+     * [S-playback-054, finding console-playback-071] the gate still swallows
+     * transport keys — no Cmd, no player mutation — but it is no longer
+     * silent: the FIRST ignored press latches the one-line 'not ready yet'
+     * row, and later presses are inert against the already-shown hint.
+     */
     public function testTransportKeysBeforeReadyAreIgnored(): void
     {
         [$screen] = $this->screen(); // not readied — inner is null
 
-        [$same, $cmd] = $screen->update(new KeyMsg(KeyType::Space));
+        [$hinted, $cmd] = $screen->update(new KeyMsg(KeyType::Space));
 
-        self::assertSame($screen, $same);
-        self::assertNull($cmd);
+        self::assertNull($cmd, 'the swallowed press arms nothing');
+        self::assertStringContainsString(
+            'Not ready yet',
+            $hinted->view(),
+            'the first ignored keypress renders the one-line hint',
+        );
+
+        [$same, $cmd2] = $hinted->update(new KeyMsg(KeyType::Left));
+
+        self::assertSame($hinted, $same, 'a later press on a hinted screen is inert');
+        self::assertNull($cmd2, 'the later press arms nothing either');
     }
 
     public function testTickBeforeReadyIsIgnored(): void
@@ -5735,6 +5754,126 @@ final class PlayerScreenTest extends TestCase
             [self::FRESH_STREAM, 'https://srv/media/m1/stream?exp=200000000000&sig=fresh2'],
             $captured,
             'the re-mint re-opened on a distinct fresh signature',
+        );
+    }
+
+    // ---- S-playback-054: honest playback chrome (chip / contextual keys) ----
+
+    /** The status row of a rendered text-mode frame, ANSI stripped. */
+    private function statusRow(string $view): ?string
+    {
+        $lines = explode("\n", $view);
+
+        return Ansi::strip((string) end($lines));
+    }
+
+    /**
+     * The frame golden for the honest strip [findings console-playback-070/072]:
+     * direct-play rung chip, cc state, contextual tail — byte for byte at the
+     * 80-col house width. The old strip had NO source indicator at all and the
+     * fixed cols-60 title budget let the row overrun the frame so the final
+     * truncate ate the key hints before the title gave up a cell.
+     */
+    public function testStatusStripGoldenAtEightyColumns(): void
+    {
+        $ready = $this->ready($this->screen()[0]);
+
+        $row = $this->statusRow($ready->view());
+
+        self::assertNotNull($row, 'the status row renders');
+        self::assertSame(
+            '▶ The Matrix · Space ⏯  ←→ ±10s  [ ] speed  m mode  c cc  direct  q/Esc  back',
+            $row,
+        );
+        self::assertLessThanOrEqual(80, DisplayCells::string($row), 'the golden row fits the frame');
+    }
+
+    /**
+     * The live-rung chip names what is serving the picture and follows the
+     * ladder across a manual quality switch [finding console-playback-072].
+     */
+    public function testRungChipNamesTheLiveSourceAcrossTheSwitch(): void
+    {
+        $captured = [];
+        [$current] = $this->seededSessionScreen(new FakeTransport(), $captured);
+
+        self::assertStringContainsString('  direct  ', $current->view(), 'direct play says so on the strip');
+
+        // A live ladder with no pin: server-driven ABR reads as 'auto'. The
+        // full '· transcode' tail is width-starved at 80 cols, so the brief
+        // rung form rides — the disclosure the acceptance asks for is the
+        // rung word, and it never lies.
+        [$current, $plant] = $current->update(new TranscodeStatusMsg($this->completedLadderJob()));
+        $readyMsg = $this->firstOfType($this->runBatch($plant), PlayerReadyMsg::class);
+        self::assertInstanceOf(PlayerReadyMsg::class, $readyMsg);
+        [$current] = $current->update($readyMsg);
+        self::assertStringContainsString('auto', $current->view(), 'the unpinned ladder reads as auto');
+
+        // Pin a rung by hand: the chip names it.
+        [$current] = $current->update(new KeyMsg(KeyType::Char, 'v'));
+        [$current] = $current->update(new KeyMsg(KeyType::Down));
+        [$switched, $command] = $current->update(new KeyMsg(KeyType::Enter));
+        $readyMsg = $this->firstOfType($this->runBatch($command), PlayerReadyMsg::class);
+        self::assertInstanceOf(PlayerReadyMsg::class, $readyMsg);
+        [$after] = $switched->update($readyMsg);
+
+        self::assertStringContainsString('720p', $after->view(), 'the pinned rung rides the chip');
+        self::assertStringNotContainsString('direct', $after->view(), 'the chip no longer claims direct play');
+    }
+
+    /**
+     * The contextual chips surface only while their keys are really armed
+     * [finding console-playback-070]: chapters/audio ride on the default
+     * fixture (the markers + playback payloads carry both), the subtitle chip
+     * appears only once subtitle tracks exist — measured at 120 cols, where
+     * the width budget reaches the tail of the chip ladder.
+     */
+    public function testContextualChipsSurfaceOnlyWhenArmed(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->markersResponse())
+            ->json(200, $this->continueWatching())
+            ->json(200, $this->playbackResponse());
+        [$screen] = $this->screen(cols: 120, transport: $transport);
+        $ready = $this->ready($screen);
+
+        self::assertStringContainsString(
+            'C chapters',
+            $ready->view(),
+            'the chapter picker chip rides when chapters exist',
+        );
+        self::assertStringContainsString('A audio', $ready->view(), 'the audio picker chip rides when tracks exist');
+        self::assertStringNotContainsString(
+            'S subs',
+            $ready->view(),
+            'no subtitle tracks → the S chip is not advertised',
+        );
+        self::assertStringNotContainsString('p prev', $ready->view(), 'a lone movie has no predecessor arm');
+
+        $transport = (new FakeTransport())
+            ->json(200, $this->markersResponse())
+            ->json(200, $this->continueWatching())
+            ->json(200, $this->playbackResponse(subtitleTracks: $this->subtitleTracksPayload()));
+        [$subbed] = $this->screen(cols: 120, transport: $transport);
+        $readySubs = $this->ready($subbed);
+
+        self::assertStringContainsString('S subs', $readySubs->view(), 'the subtitle chip rides once tracks exist');
+    }
+
+    /**
+     * The chip rows interpolate byte-identically under en (the house
+     * zero-moved-goldens idiom) — the rung slot rides the pinned id or the
+     * localized Auto word.
+     */
+    public function testChipRowsInterpolateByteIdentically(): void
+    {
+        self::assertSame('  direct', Lang::t('player.chip_direct'));
+        self::assertSame('  720p · transcode', Lang::t('player.chip_rung', ['rung' => '720p']));
+        self::assertSame('  auto · transcode', Lang::t('player.chip_rung', ['rung' => Lang::t('player.chip_auto')]));
+        self::assertSame('  720p', Lang::t('player.chip_rung_brief', ['rung' => '720p']));
+        self::assertSame(
+            'Not ready yet — transport keys act once playback starts.',
+            Lang::t('player.not_ready'),
         );
     }
 }
