@@ -212,6 +212,7 @@ return [
 
     // ---- LibraryScreen -----------------------------------------------
     'library.no_items' => 'アイテムはありません',
+    'library.no_items_hint' => 'R でこのライブラリを再読み込みし、Esc で別のライブラリを選択してください。',
     'library.items_one' => '{count} 個のアイテム',
     'library.items_many' => '{count} 個のアイテム',
     'library.letter_needs_name_ascending' => 'A–Z ジャンプは名前順（A から Z）のときだけ使えます — / を押してから Tab で並び替えに移動し、←→で設定してください。',

@@ -45,6 +45,7 @@ use SugarCraft\Core\Msg;
 use SugarCraft\Core\Msg\KeyMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Core\SubscriptionCapable;
+use SugarCraft\Core\Util\Width;
 use SugarCraft\Gallery\PosterGrid;
 
 /**
@@ -225,8 +226,24 @@ final class LibraryScreen implements Teardownable, Breadcrumbed, CapturesSlash, 
         }
 
         $total = $this->grid->total();
+        $emptyHint = '';
         if ($total === 0) {
             $header = Lang::t('library.no_items');
+            // [phlix-console-client__screens::S-screens-064] 'No items' alone
+            // was a dead end: the Favorites/Recommendations empty states name
+            // the next action, so an empty grid says what to do here. The keys
+            // it names are armed on this screen — 'R' re-fetches and Esc
+            // pops back to the library list — the RecoveryAffordances law
+            // against publishing a key no handler answers.
+            //
+            // The sentence is the translation unit, so it WRAPS rather than
+            // rides Chrome::clampLine's ellipsis: clipping would delete the
+            // second named action, which is the finding. Two-space indent on
+            // every leg, budgeted to the panel interior (cols - 4) less that
+            // indent — the Capabilities::closingLine idiom. The grid renders
+            // nothing here, so the wrap costs no viewport row [M-CONSOLE-70].
+            $guide = Width::wrap(Lang::t('library.no_items_hint'), max(1, $this->cols - 6));
+            $emptyHint = '  ' . str_replace("\n", "\n  ", $guide);
         } else {
             // Catalog _one/_many keys [review console__copywriter, CU-011] — each
             // locale inflects its own noun (the house DetailScreen doctrine).
@@ -256,8 +273,8 @@ final class LibraryScreen implements Teardownable, Breadcrumbed, CapturesSlash, 
         }
 
         $body = $secondLine !== ''
-            ? $header . "\n" . $secondLine . "\n" . $this->grid->render(true)
-            : $header . "\n\n" . $this->grid->render(true);
+            ? $header . "\n" . $secondLine . "\n" . $emptyHint . $this->grid->render(true)
+            : $header . "\n\n" . $emptyHint . $this->grid->render(true);
 
         return Chrome::frame($this->name, $body, $this->filtering ? Lang::t('search.filter_hint') : self::HINT, $this->cols, $this->rows, $this->crumbs, $this->theme());
     }

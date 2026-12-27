@@ -212,6 +212,7 @@ return [
 
     // ---- LibraryScreen -----------------------------------------------
     'library.no_items' => 'Aucun élément',
+    'library.no_items_hint' => 'Appuyez sur R pour recharger cette bibliothèque ou sur Esc pour en choisir une autre.',
     'library.items_one' => '{count} élément',
     'library.items_many' => '{count} éléments',
     'library.letter_needs_name_ascending' => "A–Z exige un tri par nom, de A à Z — appuyez sur / puis sur Tabulation jusqu'au champ de tri et réglez-le avec ←→.",

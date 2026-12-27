@@ -212,6 +212,7 @@ return [
 
     // ---- LibraryScreen -----------------------------------------------
     'library.no_items' => 'Nessun elemento',
+    'library.no_items_hint' => "Premi R per ricaricare questa libreria o Esc per sceglierne un'altra.",
     'library.items_one' => '{count} elemento',
     'library.items_many' => '{count} elementi',
     'library.letter_needs_name_ascending' => "A–Z richiede l'ordinamento per nome, da A a Z — premi / poi Tab fino al campo di ordinamento e impostalo con ←→.",

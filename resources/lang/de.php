@@ -212,6 +212,7 @@ return [
 
     // ---- LibraryScreen -----------------------------------------------
     'library.no_items' => 'Keine Einträge',
+    'library.no_items_hint' => 'Drücke R, um diese Bibliothek neu zu laden, oder Esc, um eine andere Bibliothek zu wählen.',
     'library.items_one' => '{count} Eintrag',
     'library.items_many' => '{count} Einträge',
     'library.letter_needs_name_ascending' => 'Für A–Z-Sprünge muss die Bibliothek nach Name sortiert sein (A bis Z) — drücke / und wechsle mit Tab zum Sortierfeld; ändern mit ←→.',

@@ -13,7 +13,9 @@ use Phlix\Console\Msg\CollectionsFailedMsg;
 use Phlix\Console\Msg\FederationSharesFailedMsg;
 use Phlix\Console\Msg\InviteLinksFailedMsg;
 use Phlix\Console\Msg\LibrariesFailedMsg;
+use Phlix\Console\Msg\MediaRangeLoadedMsg;
 use Phlix\Console\Msg\MusicFailedMsg;
+use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\PhotosFailedMsg;
 use Phlix\Console\Msg\SharedWithMeFailedMsg;
 use Phlix\Console\Screen\BooksScreen;
@@ -21,11 +23,14 @@ use Phlix\Console\Screen\BrowseScreen;
 use Phlix\Console\Screen\CollectionsScreen;
 use Phlix\Console\Screen\FederationSharesScreen;
 use Phlix\Console\Screen\InviteLinksScreen;
+use Phlix\Console\Screen\LibraryScreen;
 use Phlix\Console\Screen\MusicScreen;
 use Phlix\Console\Screen\PhotosScreen;
 use Phlix\Console\Screen\SharedWithMeScreen;
 use Phlix\Console\Store\BooksStore;
+use Phlix\Console\Store\FacetsStore;
 use Phlix\Console\Store\LibrariesStore;
+use Phlix\Console\Store\MediaRange;
 use Phlix\Console\Store\MediaStore;
 use Phlix\Console\Store\MusicStore;
 use Phlix\Console\Store\PhotosStore;
@@ -168,5 +173,43 @@ final class RecoveryAffordancesTest extends TestCase
         [$loaded] = $screen->update(new \Phlix\Console\Msg\FavoritesLoadedMsg([]));
 
         $this->assertStringContainsString('Open an item and press F', $loaded->view());
+    }
+
+    /**
+     * [phlix-console-client__screens::S-screens-064] The library grid's empty
+     * state used to be a dead end: 'No items' named no next action. The
+     * guidance line names R (refresh) and Esc (back to the library list), and
+     * this pins the RecoveryAffordances law on both legs — a named key must
+     * be an armed one, so the test fires them for real.
+     */
+    public function testLibraryEmptyStateNamesTheArmedNextActions(): void
+    {
+        $api = new ApiClient('https://srv', new FakeTransport());
+        $screen = new LibraryScreen(
+            'lib-a',
+            'Movies',
+            new MediaStore($api),
+            new FacetsStore($api),
+            new PosterLoader(Mosaic::halfBlock()),
+            'https://srv',
+        );
+
+        // The start sweep's generation is 0 — the message arrives tagged to it.
+        [$empty] = $screen->update(new MediaRangeLoadedMsg(new MediaRange([], 0), 0));
+
+        $view = $empty->view();
+        $this->assertStringContainsString('No items', $view);
+        $this->assertStringContainsString('Press R to refresh', $view, 'the empty state names the refresh action');
+        $this->assertStringContainsString('Esc to choose another one', $view, 'the empty state names the way back');
+
+        [, $refresh] = $empty->update(new KeyMsg(KeyType::Char, 'R'));
+        $this->assertNotNull($refresh, "'R' must re-fetch, not just be named");
+
+        [, $back] = $empty->update(new KeyMsg(KeyType::Escape));
+        $this->assertInstanceOf(
+            NavigateBackMsg::class,
+            $back?->__invoke(),
+            "'Esc' must pop the screen, not just be named",
+        );
     }
 }

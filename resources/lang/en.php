@@ -220,6 +220,7 @@ return [
 
     // ---- LibraryScreen -----------------------------------------------
     'library.no_items' => 'No items',
+    'library.no_items_hint' => 'Press R to refresh this library, or Esc to choose another one.',
     'library.items_one' => '{count} item',
     'library.items_many' => '{count} items',
     'library.letter_needs_name_ascending' => 'A–Z jumps need the library sorted by name, A to Z — press / then Tab to the sort field and set it with ←→.',

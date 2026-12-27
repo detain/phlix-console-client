@@ -212,6 +212,7 @@ return [
 
     // ---- LibraryScreen -----------------------------------------------
     'library.no_items' => 'Sin elementos',
+    'library.no_items_hint' => 'Pulsa R para recargar esta biblioteca o Esc para elegir otra biblioteca.',
     'library.items_one' => '{count} elemento',
     'library.items_many' => '{count} elementos',
     'library.letter_needs_name_ascending' => 'Los saltos A–Z necesitan la biblioteca ordenada por nombre, de A a Z — pulsa / y usa Tab hasta el campo de orden y cámbialo con ←→.',
