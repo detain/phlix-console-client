@@ -4154,6 +4154,17 @@ final class App implements Model
         }
 
         $epoch = $prevEpoch + 1;
+        // The exit-notice cell is minted HERE, at the site that owns the
+        // companion, and handed to the session [owner item 72, step
+        // S-screens-022 fix r1]: the constructor documents $childExitSeam as
+        // the shared cell, but this construction omitted the argument, so the
+        // session minted a private one the App could never reach and the
+        // notice only ever settled through childExitCode()'s fallback
+        // observation. One cell now spans the play → clone chain the App
+        // drives, which is the shape the accessor at childExitSeam() promises
+        // for the vendor's $onExit argument.
+        $childExitSeam = AudiobookSession::freshChildExitSeam();
+
         $session = new AudiobookSession(
             $player,
             $audiobook,
@@ -4162,6 +4173,7 @@ final class App implements Model
             paused: false,
             epoch: $epoch,
             ticksSinceReport: 0,
+            childExitSeam: $childExitSeam,
         );
 
         return [$this->withNowPlaying($session), $this->audiobookTickCmd($epoch)];

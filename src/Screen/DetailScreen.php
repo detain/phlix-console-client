@@ -13,7 +13,6 @@ use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\CrewMember;
 use Phlix\Console\Api\Dto\MediaItem;
 use Phlix\Console\Api\Dto\MediaRatings;
-use Phlix\Console\Api\Dto\ShuffleResult;
 use Phlix\Console\Api\MediaQuery;
 use Phlix\Console\Download\DownloadException;
 use Phlix\Console\Download\DownloadProgress;
@@ -22,7 +21,6 @@ use Phlix\Console\I18n\ExceptionSentences;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\Media\PosterCardFactory;
 use Phlix\Console\Media\PosterLoader;
-use Phlix\Console\Msg\CastRequestedMsg;
 use Phlix\Console\Msg\ChildPosterLoadedMsg;
 use Phlix\Console\Msg\ChildrenFailedMsg;
 use Phlix\Console\Msg\ChildrenLoadedMsg;
@@ -31,7 +29,6 @@ use Phlix\Console\Msg\DetailLoadedMsg;
 use Phlix\Console\Msg\DetailPosterLoadedMsg;
 use Phlix\Console\Msg\DownloadCompleteMsg;
 use Phlix\Console\Msg\DownloadFailedMsg;
-use Phlix\Console\Msg\DownloadTickMsg;
 use Phlix\Console\Msg\FavoriteToggleFailedMsg;
 use Phlix\Console\Msg\FavoriteToggleDoneMsg;
 use Phlix\Console\Msg\LikeToggleFailedMsg;
@@ -41,14 +38,12 @@ use Phlix\Console\Msg\MissingEpisodesLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\OpenDetailMsg;
 use Phlix\Console\Msg\PlaylistChoicesLoadedMsg;
-use Phlix\Console\Msg\PlayRequestedMsg;
 use Phlix\Console\Msg\RatingSetFailedMsg;
 use Phlix\Console\Msg\RatingSetMsg;
 use Phlix\Console\Msg\RatingsLoadedMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShufflePlayDoneMsg;
 use Phlix\Console\Msg\ShufflePlayFailedMsg;
-use Phlix\Console\Msg\ShufflePlayMode;
 use Phlix\Console\Msg\SimilarFailedMsg;
 use Phlix\Console\Msg\SimilarLoadedMsg;
 use Phlix\Console\Msg\ShowToastMsg;
@@ -57,6 +52,9 @@ use Phlix\Console\Msg\SubtitleSearchFailedMsg;
 use Phlix\Console\Msg\SubtitleSearchLoadedMsg;
 use Phlix\Console\Msg\WatchedToggleFailedMsg;
 use Phlix\Console\Msg\WatchedToggleDoneMsg;
+use Phlix\Console\Screen\Detail\DetailContainerKeys;
+use Phlix\Console\Screen\Detail\DetailItemMessages;
+use Phlix\Console\Screen\Detail\DetailLeafKeys;
 use Phlix\Console\Screen\Detail\DetailMetadata;
 use Phlix\Console\Screen\Detail\DetailPickers;
 use Phlix\Console\Screen\Detail\DownloadState;
@@ -117,6 +115,13 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
     use TranslatesAuthErrors;
     use RowMemoized;
     use GridRowActions;
+    // The message/key dispatch families, extracted per owner ruling 74 [step
+    // S-screens-022 fix r1]: the async round-trip arms, the leaf key bindings
+    // and the container key dispatch. Bodies moved verbatim — the seams own
+    // the supersession law, the frame below keeps the composition they call.
+    use DetailItemMessages;
+    use DetailLeafKeys;
+    use DetailContainerKeys;
 
     private const HERO_WIDTH = 26;
     private const HERO_HEIGHT = 16;
@@ -248,80 +253,6 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
     }
 
     /**
-     * Item-detail message family (detail/poster/playlist-choices/ratings/
-     * similar/missing-episodes round-trips), extracted from the former
-     * update() chain [step S-screens-05].
-     *
-     * @return null|array{self, ?\Closure}  null when the message is not owned by this family
-     */
-    private function handleItemMsg(Msg $msg): ?array
-    {
-        if ($msg instanceof DetailLoadedMsg) {
-            // Ignore a detail result for a different stacked DetailScreen (the App
-            // routes resolved messages to the TOP screen — [review console__screens-001]).
-            if ($msg->item->id !== $this->id) {
-                return [$this, null];
-            }
-
-            return $this->onLoaded($msg->item);
-        }
-        if ($msg instanceof DetailPosterLoadedMsg) {
-            // Ignore a hero that resolved for a different stacked DetailScreen —
-            // the same guard the DetailLoadedMsg arm runs above: fetchHero stamps
-            // the requested id onto the carrier [review console-msg-001].
-            if ($msg->mediaId !== $this->id) {
-                return [$this, null];
-            }
-
-            return [$this->withHero($msg->marker, $msg->imageId, $msg->digest), null];
-        }
-        if ($msg instanceof DetailFailedMsg) {
-            return [$this->withError($msg->reason), null];
-        }
-        if ($msg instanceof PlaylistChoicesLoadedMsg) {
-            // 'a' resolved with nothing to choose: notice, and the picker
-            // never opens [S-console-once-14].
-            if ($msg->playlists === []) {
-                return [$this, Cmd::send(ShowToastMsg::info(Lang::t('detail.no_playlists_notice')))];
-            }
-
-            return [$this->withPickers($this->pickers->openPlaylistPicker($msg->playlists)), null];
-        }
-        if ($msg instanceof RatingsLoadedMsg) {
-            // Drop ratings for a different stacked DetailScreen; fetchRatings stamps
-            // the requested id onto the DTO so this comparison has teeth [review console__screens-001].
-            if ($msg->ratings->itemId !== $this->id) {
-                return [$this, null];
-            }
-
-            $next = $this->withMetadata($this->metadata->withRatings($msg->ratings));
-            $next->rowsVersion++; // [S-screens-017] the meta line's badges ride the ratings
-
-            return [$next, null];
-        }
-        if ($msg instanceof SimilarLoadedMsg) {
-            return $this->onSimilar($msg->mediaId, $msg->items);
-        }
-        if ($msg instanceof SimilarFailedMsg) {
-            // Silently ignore similar failures — similar items are non-critical.
-            return [$this, null];
-        }
-        if ($msg instanceof MissingEpisodesLoadedMsg) {
-            // Ignore a report for a different stacked DetailScreen [review console__screens-001].
-            if ($msg->mediaId !== $this->id) {
-                return [$this, null];
-            }
-
-            return $this->withMissingEpisodes($msg);
-        }
-        if ($msg instanceof MissingEpisodesFailedMsg) {
-            // Silently ignore missing-episodes failures — the row simply won't show.
-            return [$this, null];
-        }
-        return null;
-    }
-
-    /**
      * Child-grid message family (children/posters/failed), extracted from
      * the former update() chain [step S-screens-05].
      *
@@ -338,145 +269,6 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
         if ($msg instanceof ChildrenFailedMsg) {
             // Only a failure that blocked the first child load is surfaced.
             return [$msg->parentId === $this->id && !$this->childLoaded ? $this->withError($msg->reason) : $this, null];
-        }
-        return null;
-    }
-
-    /**
-     * Reaction-echo message family (favorite/watched/like/rating
-     * confirm-and-fail round-trips), extracted from the former update()
-     * chain [step S-screens-05].
-     *
-     * @return null|array{self, ?\Closure}  null when the message is not owned by this family
-     */
-    private function handleToggleMsg(Msg $msg): ?array
-    {
-        if ($msg instanceof FavoriteToggleDoneMsg) {
-            // Ignore a toggle result for a different stacked DetailScreen [review console__screens-001].
-            if ($msg->mediaId !== $this->id) {
-                return [$this, null];
-            }
-
-            // Invalidate caches so lists show fresh favorite status.
-            $this->favorites->invalidate();
-
-            // Apply the authoritative server echo (it outranks the optimistic
-            // flip) and clear only this kind's pending slot — never a slot
-            // another kind's stacked toggle owns [review console__screens-024].
-            $next = $this->withMetadata($this->metadata->withFavorite($msg->isFavorite, null));
-            $next->rowsVersion++; // [S-screens-017] metadata-memo invalidation
-
-            return [$next, null];
-        }
-        if ($msg instanceof FavoriteToggleFailedMsg) {
-            // A sibling screen's failure must not revert THIS screen's optimistic state [review console__screens-001].
-            if ($msg->mediaId !== $this->id) {
-                return [$this, null];
-            }
-
-            // Revert the optimistic flip from this kind's own snapshot —
-            // the shared slot used to let a stacked watched/like toggle
-            // clobber it, reverting the wrong flag on any failure
-            // [review console__screens-024].
-            $next = $this;
-            if ($this->metadata->favoriteRevert() !== null) {
-                $next = $this->withMetadata($this->metadata->withFavorite($this->metadata->favoriteRevert(), null));
-                $next->rowsVersion++; // [S-screens-017] metadata-memo invalidation
-            }
-
-            return [$next, Cmd::send(ShowToastMsg::error($msg->reason))];
-        }
-        if ($msg instanceof WatchedToggleDoneMsg) {
-            // Ignore a toggle result for a different stacked DetailScreen [review console__screens-001].
-            if ($msg->mediaId !== $this->id) {
-                return [$this, null];
-            }
-
-            // Targeted patch: flip just this item in the caches instead of
-            // nuking every stored page — the whole-store invalidate forced a
-            // refetch of every cached rail for one watched checkmark
-            // [review console__screens-063].
-            $this->media->patchWatched($msg->mediaId, $msg->isWatched);
-            $this->favorites->patchWatched($msg->mediaId, $msg->isWatched);
-
-            // Apply the authoritative server echo and clear only this kind's
-            // pending slot [review console__screens-024].
-            $next = $this->withMetadata($this->metadata->withWatched($msg->isWatched, null));
-            $next->rowsVersion++; // [S-screens-017] metadata-memo invalidation
-
-            return [$next, null];
-        }
-        if ($msg instanceof WatchedToggleFailedMsg) {
-            // A sibling screen's failure must not revert THIS screen's optimistic state [review console__screens-001].
-            if ($msg->mediaId !== $this->id) {
-                return [$this, null];
-            }
-
-            // Revert the optimistic flip from this kind's own snapshot — a
-            // shared slot let a stacked favorite/like toggle feed this arm
-            // the WRONG flag value [review console__screens-024].
-            $next = $this;
-            if ($this->metadata->watchedRevert() !== null) {
-                $next = $this->withMetadata($this->metadata->withWatched($this->metadata->watchedRevert(), null));
-                $next->rowsVersion++; // [S-screens-017] metadata-memo invalidation
-            }
-
-            return [$next, Cmd::send(ShowToastMsg::error($msg->reason))];
-        }
-        if ($msg instanceof LikeToggleDoneMsg) {
-            // Ignore a toggle result for a different stacked DetailScreen [review console__screens-001].
-            if ($msg->mediaId !== $this->id) {
-                return [$this, null];
-            }
-
-            // Apply the authoritative server echo and clear only this kind's
-            // pending slot [review console__screens-024].
-            $next = $this->withMetadata($this->metadata->withLike($msg->likeLevel, null));
-            $next->rowsVersion++; // [S-screens-017] metadata-memo invalidation
-
-            return [$next, null];
-        }
-        if ($msg instanceof LikeToggleFailedMsg) {
-            // A sibling screen's failure must not revert THIS screen's optimistic state [review console__screens-001].
-            if ($msg->mediaId !== $this->id) {
-                return [$this, null];
-            }
-
-            // Revert the optimistic flip from this kind's own snapshot —
-            // previousItem->likeLevel could have been captured by a favorite
-            // or watched press instead [review console__screens-024].
-            $next = $this;
-            if ($this->metadata->likeRevert() !== null) {
-                $next = $this->withMetadata($this->metadata->withLike($this->metadata->likeRevert(), null));
-                $next->rowsVersion++; // [S-screens-017] metadata-memo invalidation
-            }
-
-            return [$next, Cmd::send(ShowToastMsg::error($msg->reason))];
-        }
-        if ($msg instanceof RatingSetMsg) {
-            // Optimistic update already applied; clear the revert snapshot.
-            if ($this->metadata->previousRatings() !== null) {
-                return [$this->withMetadata($this->metadata->withPreviousRatings(null)), null];
-            }
-
-            return [$this, null];
-        }
-        if ($msg instanceof RatingSetFailedMsg) {
-            // A sibling screen's rating failure must not revert THIS screen's snapshot [review console__screens-001].
-            if ($msg->mediaId !== $this->id) {
-                return [$this, null];
-            }
-
-            // Revert the optimistic update and show a toast.
-            $next = $this;
-            if ($this->metadata->previousRatings() !== null) {
-                $next = $this->withMetadata(
-                    $this->metadata->withRatings($this->metadata->previousRatings())->withPreviousRatings(null)
-                );
-                $next->rowsVersion++; // [S-screens-017] the reverted badge recomposes
-            }
-
-            return [$next, Cmd::send(ShowToastMsg::error(Lang::t('detail.rating_save_failed') . $msg->reason))];
         }
         return null;
     }
@@ -506,63 +298,6 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
 
             // Shuffle failure is non-critical; just show a toast.
             return [$this, Cmd::send(ShowToastMsg::error($msg->reason))];
-        }
-        return null;
-    }
-
-    /**
-     * Download progress/terminal message family, extracted from the former update() chain [step S-screens-05].
-     *
-     * @return null|array{self, ?\Closure}  null when the message is not owned by this family
-     */
-    private function handleDownloadMsg(Msg $msg): ?array
-    {
-        if ($msg instanceof DownloadTickMsg) {
-            // Sample the live counter into the view [step S-console-once-16].
-            // A tick from a dead generation, another stacked screen, or a
-            // chain that already ended (terminal released the marker) is
-            // dropped — and, crucially, not re-armed, so stale chains die.
-            if (!$this->downloads->acceptsTick($msg->mediaId, $msg->generation)) {
-                return [$this, null];
-            }
-
-            $next = $this->withDownloads($this->downloads->sampled());
-            $next->rowsVersion++; // [S-screens-017] the sampled bytes ride the actions line
-
-            return [$next, $this->downloads->tickCmd()];
-        }
-        if ($msg instanceof DownloadCompleteMsg) {
-            // Ignore a download result for a different stacked DetailScreen [review console__screens-001].
-            if ($msg->mediaId !== $this->id) {
-                return [$this, null];
-            }
-
-            // The terminal result releases the busy marker so 'd' works
-            // again [review console-screens-023], and the chain ends with
-            // the marker: the seam resets the live counter and the last
-            // sampled reading so no late tick or re-render can show stale
-            // bytes, and returns the generation to its start so a late tick
-            // from the dead chain stays inert [step S-console-once-16].
-            $next = $this->withDownloads($this->downloads->released());
-            $next->rowsVersion++; // [S-screens-017] the actions line returns to the hint
-
-            // Show download completed successfully.
-            return [$next, Cmd::send(ShowToastMsg::success(Lang::t('detail.download_complete', ['filename' => $msg->filename, 'size' => $msg->sizeFormatted(), 'path' => $msg->filepath])))];
-        }
-        if ($msg instanceof DownloadFailedMsg) {
-            // Ignore a download failure for a different stacked DetailScreen [review console__screens-001].
-            if ($msg->mediaId !== $this->id) {
-                return [$this, null];
-            }
-
-            // A failure releases the marker too — the next press must not be
-            // locked out by the dead chain [review console-screens-023]. The
-            // seam clears the counter, the sampled reading and the generation
-            // with it [step S-console-once-16].
-            $next = $this->withDownloads($this->downloads->released());
-            $next->rowsVersion++; // [S-screens-017] the actions line returns to the hint
-
-            return [$next, Cmd::send(ShowToastMsg::error(Lang::t('detail.download_failed', ['reason' => $msg->reason])))];
         }
         return null;
     }
@@ -738,199 +473,6 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
     }
 
     /**
-     * Play / shuffle / cast leaf bindings, extracted from the former handleKey() chain [step S-screens-05].
-     *
-     * @return null|array{self, ?\Closure}  null when the message is not owned by this family
-     */
-    private function handlePlaybackKey(KeyMsg $msg): ?array
-    {
-        // Leaf: Play → direct-play the signed stream via the player; synopsis scroll.
-        if ($msg->type === KeyType::Char && ($msg->rune === 'p' || $msg->rune === 'P')) {
-            if ($this->item !== null && $this->item->streamUrl !== null) {
-                return [$this, Cmd::send(new PlayRequestedMsg($this->item))];
-            }
-            // No signed stream on this item → nothing to direct-play.
-            $next = $this->withMetadata($this->metadata->withPlayNotice(true));
-            $next->rowsVersion++; // [S-screens-017] the notice replaces the actions hint
-
-            return [$next, null];
-        }
-        // Leaf: s → shuffle-play this item's children (or the item itself if leaf).
-        if ($msg->type === KeyType::Char && ($msg->rune === 's' || $msg->rune === 'S')) {
-            if ($this->item === null) {
-                return [$this, null];
-            }
-
-            $mediaId = $this->id;
-
-            return [$this, Cmd::promise(fn () => $this->media->api()->shufflePlay($mediaId)->then(
-                static fn (ShuffleResult $result): Msg => new ShufflePlayDoneMsg(
-                    $mediaId,
-                    $result,
-                    ShufflePlayMode::fromWire($result->mode)
-                ),
-                static fn (\Throwable $e): Msg => self::expiredOr(
-                    $e,
-                    new ShufflePlayFailedMsg($mediaId, ExceptionSentences::sentence($e, 'detail-screen'))
-                ),
-            ))];
-        }
-        // Leaf: Cast → send the signed stream to a discovered device (mirrors `p`).
-        // A press with no stream URL now shows the SAME no-source notice 'p'
-        // does [review console-screens-030]: the hint bar always advertises
-        // cast, so a bare return made it a silent dead keypress.
-        if ($msg->type === KeyType::Char && $msg->rune === 'C') {
-            if ($this->item !== null && $this->item->streamUrl !== null) {
-                return [$this, Cmd::send(new CastRequestedMsg($this->item))];
-            }
-
-            // No signed stream on this item → nothing to cast; notice, not silence.
-            $next = $this->withMetadata($this->metadata->withPlayNotice(true));
-            $next->rowsVersion++; // [S-screens-017] the notice replaces the actions hint
-
-            return [$next, null];
-        }
-        return null;
-    }
-
-    /**
-     * Rating, playlist-picker, favorite, watched and like leaf bindings,
-     * extracted from the former handleKey() chain [step S-screens-05].
-     *
-     * @return null|array{self, ?\Closure}  null when the message is not owned by this family
-     */
-    private function handleReactionKey(KeyMsg $msg): ?array
-    {
-        // Leaf: r → open the user rating picker. [review m47] The picker
-        // needs an item to rate: over a FAILED load r/R is the retry the
-        // error frame's hint promises; while still loading it is inert —
-        // previously it opened a picker for a null item either way.
-        if ($msg->type === KeyType::Char && ($msg->rune === 'r' || $msg->rune === 'R')) {
-            if ($this->error !== null) {
-                return $this->retryLoad();
-            }
-
-            if ($this->item === null) {
-                return [$this, null];
-            }
-
-            return $this->openRatingPicker();
-        }
-        // Leaf: a → add this title to one of the user's playlists: opens a
-        // picker over GET /api/v1/collections; Enter fires the real
-        // POST /api/v1/collections/{id}/items/{media_id} [S-console-once-14].
-        if ($msg->type === KeyType::Char && $msg->rune === 'a') {
-            if ($this->item === null) {
-                return [$this, null];
-            }
-
-            return $this->openPlaylistPicker();
-        }
-        // Leaf: F → toggle favorite (optimistic update, revert on failure).
-        if ($msg->type === KeyType::Char && ($msg->rune === 'f' || $msg->rune === 'F')) {
-            return $this->toggleFavorite();
-        }
-        // Leaf: w → toggle watched (optimistic update, revert on failure).
-        if ($msg->type === KeyType::Char && ($msg->rune === 'w' || $msg->rune === 'W')) {
-            return $this->toggleWatched();
-        }
-        // Leaf: l → thumbs up (optimistic update, revert on failure).
-        // Pressing when already at +2 toggles back to 0.
-        if ($msg->type === KeyType::Char && ($msg->rune === 'l' || $msg->rune === 'L')) {
-            return $this->toggleLike(2);
-        }
-        // Leaf: j → thumbs down (optimistic update, revert on failure).
-        // Pressing when already at -2 toggles back to 0.
-        if ($msg->type === KeyType::Char && ($msg->rune === 'j' || $msg->rune === 'J')) {
-            return $this->toggleLike(-2);
-        }
-        return null;
-    }
-
-    /**
-     * Signed-download launch leaf binding, extracted from the former handleKey() chain [step S-screens-05].
-     *
-     * @return null|array{self, ?\Closure}  null when the message is not owned by this family
-     */
-    private function handleDownloadKey(KeyMsg $msg): ?array
-    {
-        // Leaf: d → fetch a signed download URL and download the media item.
-        if ($msg->type === KeyType::Char && ($msg->rune === 'd' || $msg->rune === 'D')) {
-            if ($this->item === null) {
-                return [$this, null];
-            }
-
-            // One chain at a time [review console-screens-023]: while a
-            // download is in flight further presses are ignored, so repeated
-            // 'd' taps cannot stack duplicate chains (and duplicate toasts).
-            if ($this->downloads->busy()) {
-                return [$this, null];
-            }
-
-            $mediaId = $this->id;
-            $downloadService = $this->downloadService;
-            $downloads = $this->downloads->launch();
-
-            $next = $this->withDownloads($downloads);
-            $next->rowsVersion++; // [S-screens-017] the busy marker replaces the actions hint
-
-            // Get signed URL, then download the file. The progress seam is
-            // now wired: the service reports live bytes into the shared holder
-            // and a batched heartbeat samples that counter into the view at
-            // ~4 Hz [step S-console-once-16]. What stays terminal-toast-only
-            // is the start/end notice model [step S-playback-37]: navigation
-            // away still issues no cancel — the transfer completes with its
-            // durability unchanged and its terminal message still lands.
-            // The observer watches throughout; the unwatched part is only
-            // the footer heartbeat, which loses its mounted screen on
-            // navigate-away. The docs' Downloads section records that
-            // shape [review S-console-once-16 r1], and DetailScreenTest
-            // pins both halves.
-            //
-            // Both legs of the chain carry rejection handlers [review
-            // console-screens-023 r1: issue 1a]. The r1 commit handled only
-            // the download leg: a downloadMedia() rejection (network down,
-            // 404, 5xx — the most common real-world failures) escaped
-            // Cmd::promise, the Program dispatched a generic ExceptionMsg
-            // that neither terminal arm consumes, and the marker set above
-            // stranded forever — 'd' stayed dead-keyed until restart. Both
-            // legs now funnel through downloadTerminalMsg(), which always
-            // resolves to a Msg this screen releases (or, for AuthError, an
-            // ordered pair that releases before navigating).
-            return [$next, Cmd::batch(
-                Cmd::promise(fn () => $this->media->api()->downloadMedia($mediaId)
-                    ->then(function (string $url) use ($mediaId, $downloadService): \React\Promise\PromiseInterface {
-                        // Start the actual download. The DownloadService handles filename
-                        // extraction, private-file modes, and cleanup on failure; the live
-                        // observer reports bytes into the shared holder, and the tick
-                        // chain carries them to the view [step S-console-once-16].
-                        return $downloadService->download(
-                            $url,
-                            $mediaId,
-                            function (int $bytes, ?int $total): void {
-                                $this->downloads->progress()->report($bytes, $total);
-                            },
-                        )->then(
-                            function (\Phlix\Console\Download\DownloadResult $result) use ($mediaId): Msg {
-                                return new DownloadCompleteMsg(
-                                    $mediaId,
-                                    $result->path,
-                                    $result->filename,
-                                    $result->size,
-                                );
-                            },
-                            fn (\Throwable $e): Msg => $this->downloadTerminalMsg($mediaId, $e),
-                        );
-                    }, function (\Throwable $e) use ($mediaId): Msg {
-                        return $this->downloadTerminalMsg($mediaId, $e);
-                    })),
-                $downloads->tickCmd(),
-            )];
-        }
-        return null;
-    }
-
-    /**
      * Subtitle-search leaf binding, extracted from the former handleKey() chain [step S-screens-05].
      *
      * @return null|array{self, ?\Closure}  null when the message is not owned by this family
@@ -1039,77 +581,6 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
             return $this->openSimilar();
         }
         return null;
-    }
-
-    /** @return array{self, ?\Closure} */
-    private function handleContainerKey(KeyMsg $msg, PosterGrid $grid): array
-    {
-        if ($msg->type === KeyType::Enter) {
-            $card = $grid->cursorCard();
-
-            return $card !== null
-                ? [$this, Cmd::send(new OpenDetailMsg($card->id, $card->title))]
-                : [$this, null];
-        }
-
-        // Container row: p / w act on the child under the cursor [review
-        // console-once-025]. Both belonged to the leaf alone, so playing one
-        // episode or marking it watched meant Enter into it, the key, then
-        // Back — the rail detour the finding names. The row action resolves
-        // the child through the shared GridRowActions seam.
-        if ($msg->type === KeyType::Char && ($msg->rune === 'p' || $msg->rune === 'P')) {
-            $card = $grid->cursorCard();
-
-            return $card !== null
-                ? [$this, $this->playCursorRowCmd($card->id)]
-                : [$this, null];
-        }
-        if ($msg->type === KeyType::Char && ($msg->rune === 'w' || $msg->rune === 'W')) {
-            $card = $grid->cursorCard();
-
-            return $card !== null
-                ? [$this, $this->toggleCursorRowWatchedCmd($card->id)]
-                : [$this, null];
-        }
-
-        // Container: s → shuffle-play this container's children.
-        if ($msg->type === KeyType::Char && ($msg->rune === 's' || $msg->rune === 'S')) {
-            if ($this->item === null) {
-                return [$this, null];
-            }
-
-            $mediaId = $this->id;
-
-            return [$this, Cmd::promise(fn () => $this->media->api()->shufflePlay($mediaId)->then(
-                static fn (ShuffleResult $result): Msg => new ShufflePlayDoneMsg(
-                    $mediaId,
-                    $result,
-                    ShufflePlayMode::fromWire($result->mode)
-                ),
-                static fn (\Throwable $e): Msg => self::expiredOr(
-                    $e,
-                    new ShufflePlayFailedMsg($mediaId, ExceptionSentences::sentence($e, 'detail-screen'))
-                ),
-            ))];
-        }
-
-        $moved = match ($msg->type) {
-            KeyType::Left => $grid->left(),
-            KeyType::Right => $grid->right(),
-            KeyType::Up => $grid->up(),
-            KeyType::Down => $grid->down(),
-            KeyType::PageUp => $grid->pageUp(),
-            KeyType::PageDown => $grid->pageDown(),
-            KeyType::Home => $grid->home(),
-            KeyType::End => $grid->end(),
-            default => $grid,
-        };
-
-        if ($moved === $grid) {
-            return [$this, null];
-        }
-
-        return $this->afterChildGridChange($moved);
     }
 
     // ---- rating picker -------------------------------------------------

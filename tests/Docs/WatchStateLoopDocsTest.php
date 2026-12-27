@@ -96,18 +96,48 @@ final class WatchStateLoopDocsTest extends TestCase
     {
         $handled = array_map(
             static fn (string $key): string => strtolower($key),
-            self::extractRuneLiterals(self::readRepoFile(self::DETAIL_SOURCE))
+            self::extractRuneLiterals(self::detailCompositionSource())
         );
 
         foreach (self::DETAIL_KEYS as $key) {
             self::assertContains(
                 strtolower($key),
                 $handled,
-                self::DETAIL_SOURCE . ' no longer handles `' . $key . '` — the detail-screen '
+                self::DETAIL_SOURCE . ' (with the src/Screen/Detail/ seams it composes) no longer '
+                . 'handles `' . $key . '` — the detail-screen '
                 . 'watch-state loop, the footer hint and the "Watching & ratings" table in '
                 . 'docs/clients/console.md must move together (M-CONSOLE-21).'
             );
         }
+    }
+
+    /**
+     * The detail screen's own source plus every handler seam it composes from
+     * src/Screen/Detail/ [owner ruling 74, step S-screens-022 fix r1].
+     *
+     * The M-CONSOLE-21 law is that the DETAIL SCREEN handles these keys — not
+     * that its bindings are spelled in one particular file. The reaction family
+     * (`r`/`F`/`w`/`l`/`j`) now lives in the leaf-key seam the frame `use`s, so
+     * the census reads the composition the user actually gets. Same retarget the
+     * sibling DetailScreenClaimsDocsTest records for the render seams: the pin
+     * follows the code, it does not loosen.
+     *
+     * @return string the frame's source concatenated with its handler seams
+     */
+    private static function detailCompositionSource(): string
+    {
+        $source = self::readRepoFile(self::DETAIL_SOURCE);
+
+        $seams = glob(dirname(__DIR__, 2) . '/src/Screen/Detail/*.php');
+        if ($seams === false || $seams === []) {
+            throw new RuntimeException('No src/Screen/Detail seams found; the detail census is vacuous.');
+        }
+        sort($seams);
+        foreach ($seams as $path) {
+            $source .= (string) file_get_contents($path);
+        }
+
+        return $source;
     }
 
     public function testTheDetailFooterHintTeachesEveryWatchStateKey(): void

@@ -38,17 +38,21 @@ final class GridPagerKeysDocsTest extends TestCase
     private static function pagerScreens(): array
     {
         $root = dirname(__DIR__, 2) . '/src/Screen';
-        $dir = opendir($root);
-        if ($dir === false) {
-            throw new RuntimeException("Unreadable {$root} — run from the repository checkout.");
-        }
 
         $screens = [];
-        while (($entry = readdir($dir)) !== false) {
-            if (!str_ends_with($entry, '.php')) {
+        // [S-screens-022 fix r1, owner ruling 74 item 75] The walk is
+        // RECURSIVE: the detail screen's pager arms now live in the
+        // src/Screen/Detail/DetailContainerKeys.php dispatch trait, so a
+        // depth-1 listing would silently drop a screen the docs rows still
+        // teach. Same widening as HintVocabularyTest and I18nGuardScopeTest.
+        $iterator = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS)
+        );
+        foreach ($iterator as $file) {
+            if (!$file->isFile() || $file->getExtension() !== 'php') {
                 continue;
             }
-            $source = (string) file_get_contents($root . '/' . $entry);
+            $source = (string) file_get_contents($file->getPathname());
             $hasAll = true;
             foreach (['PageUp', 'PageDown', 'Home', 'End'] as $arm) {
                 if (strpos($source, 'KeyType::' . $arm) === false) {
@@ -57,10 +61,9 @@ final class GridPagerKeysDocsTest extends TestCase
                 }
             }
             if ($hasAll) {
-                $screens[] = 'src/Screen/' . $entry;
+                $screens[] = 'src/Screen/' . ltrim(str_replace($root, '', $file->getPathname()), '/');
             }
         }
-        closedir($dir);
         sort($screens);
 
         return $screens;

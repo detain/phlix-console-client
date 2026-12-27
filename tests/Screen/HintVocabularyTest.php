@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\Screen;
 
+use FilesystemIterator;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\MediaItem;
 use Phlix\Console\Api\Hub\HubClient;
@@ -16,6 +17,8 @@ use Phlix\Console\Screen\PlaylistsScreen;
 use Phlix\Console\Screen\WatchHistoryScreen;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
 use SugarCraft\Core\Util\Ansi;
 
 /**
@@ -52,12 +55,31 @@ final class HintVocabularyTest extends TestCase
      */
     private const COLON_DEFERRED = [];
 
-    /** @return list<string> */
+    /**
+     * Every PHP file under src/Screen, recursively.
+     *
+     * [owner ruling 74, step S-screens-022 fix r1] This census used to be the
+     * depth-1 glob `src/Screen/*.php`, which left every seam the detail screen
+     * extracts into src/Screen/Detail/ invisible to all five laws below — a
+     * hardcoded-string lawbreak re-added inside a subdirectory could not redden
+     * this guard. The walk is recursive now, so a new nested seam dir is born
+     * inside the net (the same law the sibling GenerationTicketGuardTest
+     * already walks by).
+     *
+     * @return list<string>
+     */
     private function screenFiles(): array
     {
-        $paths = glob(\dirname(__DIR__, 2) . '/src/Screen/*.php');
+        $dir = \dirname(__DIR__, 2) . '/src/Screen';
+        $paths = [];
+        $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS));
+        foreach ($it as $file) {
+            if ($file->isFile() && $file->getExtension() === 'php') {
+                $paths[] = $file->getPathname();
+            }
+        }
 
-        self::assertNotFalse($paths);
+        self::assertNotEmpty($paths, 'the hint census is vacuous — src/Screen has no PHP files?');
         sort($paths);
 
         return $paths;

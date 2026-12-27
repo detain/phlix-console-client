@@ -206,7 +206,11 @@ final class AppSessionTranslationTest extends TestCase
         // [review console-once-025]: 46 → 47 — GridRowActions composes the
         // trait itself (a trait-of-trait holder, not a screen), so its
         // expiredSentenceOr reject arms ride the same roster.
-        self::assertSame(47, $users, 'the sweep converted 45 screens, S-screens-004 added the 46th and GridRowActions the 47th; the roster is part of the pin');
+        // [S-screens-022 fix r1, owner ruling 74]: 47 → 49 — DetailContainerKeys
+        // and DetailLeafKeys are trait-of-trait holders too (the GridRowActions
+        // precedent): the expiredOr reject arms the handler move carried out of
+        // DetailScreen.php ride the roster from the trait files.
+        self::assertSame(49, $users, 'the sweep converted 45 screens, S-screens-004 added the 46th, GridRowActions the 47th and the S-screens-022 dispatch traits the 48th-49th; the roster is part of the pin');
 
         $app = (string) file_get_contents(dirname(__DIR__) . '/src/App.php');
         foreach ($callShapes as $shape) {

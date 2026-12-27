@@ -476,9 +476,17 @@ final class AudiobookSession implements NowPlayingSession
      * the recorded code back. The captured variable is the cell: every clone
      * shares the closure, so the notice survives the clone chain.
      *
+     * Public so the OWNER of the player can mint the cell and hand the same
+     * one to the session [owner item 72, step S-screens-022 fix r1]:
+     * {@see \Phlix\Console\App::playAudiobook()} builds the companion first and
+     * the session second, so a cell minted privately here could never be the
+     * cell the construction site shares. Passing it in is what makes the
+     * session's notice cell an App-owned hand-off rather than a per-session
+     * secret the fallback in {@see childExitCode()} has to reconstruct.
+     *
      * @return \Closure(?int=): ?int
      */
-    private static function freshChildExitSeam(): \Closure
+    public static function freshChildExitSeam(): \Closure
     {
         $code = null;
 

@@ -10,7 +10,7 @@
  * Two laws:
  *
  * 1. The guard's $files list equals the derived non-admin census EXACTLY:
- *    every non-admin src/Screen/*.php plus the two hand-converted src/Ui
+ *    every non-admin PHP file under src/Screen/ (recursive) plus the two hand-converted src/Ui
  *    files (FilterBar, KeyReference). New screens are born inside the guard —
  *    extending it is deliberate work, not an omission. [S-admin-31] added the
  *    paired law for the admin group: $adminFiles holds migrated Admin*
@@ -56,7 +56,10 @@ declare(strict_types=1);
 
 namespace Phlix\Console\Tests\Docs;
 
+use FilesystemIterator;
 use PHPUnit\Framework\TestCase;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
 use RuntimeException;
 
 final class I18nGuardScopeTest extends TestCase
@@ -115,8 +118,14 @@ final class I18nGuardScopeTest extends TestCase
      * names (2026-12-27, rotated by [S-shell-014]): the pair the guard
      * prints and both doc figures must equal. Rotate deliberately with every
      * scope/keep change.
+     *
+     * [owner ruling 74, step S-screens-022 fix r1] 152 → 158: the screen
+     * census went recursive, so the six src/Screen/Detail/ seams the detail
+     * screen extracts into joined the net. Keeps unchanged at 288 — the moved
+     * code was byte-identical out of already-scanned files, so the widened
+     * net enrolls no new disclosure.
      */
-    private const PINNED_GUARD_FILES = 152;
+    private const PINNED_GUARD_FILES = 158;
     private const PINNED_GUARD_KEEPS = 288;
 
     public function testGuardFileListEqualsTheDerivedNonAdminScreenCensus(): void
@@ -516,15 +525,32 @@ final class I18nGuardScopeTest extends TestCase
         );
     }
 
-    /** @return list<string> repo-relative paths, sorted */
+    /**
+     * The non-admin screen census.
+     *
+     * [owner ruling 74, step S-screens-022 fix r1] widened from the depth-1
+     * `src/Screen/*.php` glob to a recursive walk: the detail screen's seams
+     * live under src/Screen/Detail/, and a depth-1 net made every file there
+     * invisible to the guard — display prose could be added inside a subseam
+     * without reddening anything. New nested screen dirs are born inside the
+     * net, the same law the playback/admin-API roots already follow.
+     *
+     * @return list<string> repo-relative paths, sorted
+     */
     private static function census(): array
     {
         $files = [];
-        foreach (glob(self::repoRoot() . '/src/Screen/*.php') ?: [] as $path) {
-            if (preg_match('/^Admin/', basename($path)) === 1) {
+        $root = self::repoRoot() . '/src/Screen';
+        $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS));
+        foreach ($it as $path) {
+            if (!$path->isFile() || $path->getExtension() !== 'php') {
                 continue;
             }
-            $files[] = 'src/Screen/' . basename($path);
+            $relative = 'src/Screen/' . ltrim(str_replace($root, '', $path->getPathname()), '/');
+            if (preg_match('#(^|/)Admin[^/]*\.php$#', $relative) === 1) {
+                continue;
+            }
+            $files[] = $relative;
         }
         foreach (self::UI_ANCHORS as $ui) {
             $files[] = $ui;

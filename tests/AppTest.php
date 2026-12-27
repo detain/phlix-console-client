@@ -4885,6 +4885,32 @@ final class AppTest extends TestCase
         self::assertSame(Lang::t('audio.died'), $toast->message);
     }
 
+    public function testPlayAudiobookHandsTheSessionTheAppOwnedExitNoticeCell(): void
+    {
+        // [owner item 72, step S-screens-022 fix r1] The AudiobookSession
+        // constructor documents $childExitSeam as the shared notice cell the
+        // vendor's $onExit is wired to, but this construction site omitted the
+        // argument, so the session minted a PRIVATE cell the App could never
+        // reach and the exit notice only ever settled through childExitCode()'s
+        // fallback observation. Pin the hand-off shape at the site that owns
+        // the companion: the cell is minted HERE and passed in.
+        $app = file_get_contents(dirname(__DIR__) . '/src/App.php');
+        self::assertIsString($app);
+        $start = strpos($app, 'private function playAudiobook');
+        self::assertIsInt($start, 'the session is still built at the playAudiobook site');
+        $end = strpos($app, "\n    }", $start);
+        self::assertIsInt($end);
+        $site = substr($app, $start, $end - $start);
+
+        self::assertStringContainsString('AudiobookSession::freshChildExitSeam()', $site, 'the App mints the notice cell it owns');
+        self::assertStringContainsString('childExitSeam: $childExitSeam,', $site, 'the minted cell is handed to the session');
+        self::assertLessThan(
+            strpos($site, 'new AudiobookSession('),
+            strpos($site, 'AudiobookSession::freshChildExitSeam()'),
+            'the cell exists before the session is built from it',
+        );
+    }
+
     // ---- metrics / HUD overlay -----------------------------------------
 
     /**
