@@ -42,6 +42,15 @@ return [
     'api.server_changed' => 'Le serveur a changé pendant le traitement de la requête.',
     'api.playlist_id_absent' => "Réponse invalide : la nouvelle liste de lecture n'a pas d'identifiant.",
     'api.download_url_absent' => "Réponse invalide : le téléchargement n'a pas d'URL.",
+    'api.no_refresh_token' => 'Aucun jeton d’actualisation disponible',
+    'api.unauthorized' => 'Non autorisé',
+    'api.operation_login' => 'connexion',
+    'api.operation_registration' => 'inscription',
+    'api.operation_token_refresh' => 'actualisation du jeton',
+    'api.server_changed_during' => 'Le serveur a changé pendant {operation}',
+    'api.invalid_token_bundle_during' => 'Le serveur a renvoyé un ensemble de jetons invalide pendant {operation}',
+    'api.hub_invite_unreachable' => 'Le point de terminaison des liens d’invitation du hub est injoignable sur une connexion d’origine serveur',
+    'api.hub_federation_unreachable' => 'Le point de terminaison de la fédération du hub est injoignable sur une connexion d’origine serveur',
 
     // ---- RecommendationsScreen ----------------------------------------
     'recommendations.title' => 'Pour vous',

@@ -311,6 +311,11 @@ final class LocaleCatalogsTest extends TestCase
             'admin.duplicates.items_one', 'admin.logs.title', 'admin.plugin_detail.crumb', 'admin.plugin_detail.title', 'admin.plugins.count_many', 'admin.plugins.count_one', 'admin.plugins.title', 'admin.transcoding.label_ffmpeg', 'admin.watch_history.col_status', 'admin.webhooks.placeholder_events', 'admin.webhooks.title',
             // [S-screens-048] the typed confirm tokens mirror en (see es).
             'confirm.word.delete', 'confirm.word.clear',
+            // 'login' — the established Brazilian Portuguese software loanword
+            // (o login), spelled identically to English; the auth flow label
+            // mirrors en byte-for-byte (same class as 'adminmenu.logs' and
+            // 'servers.badge_hub'; S-api-005 2026-12).
+            'api.operation_login',
         ],
         'ja' => ['photo_viewer.exif_header', 'player.hint_sleep',
             // '←→ ±10s' hint — key glyphs, arrows, and numbers carry no prose;

@@ -72,12 +72,19 @@ final class I18nGuardScopeTest extends TestCase
     private const ADMIN_API_ROOTS = ['src/Api/Admin'];
 
     /**
+     * [S-api-005] The converted core API clients, hand-pinned by name (the
+     * $coreFiles law): the rest of src/Api stays with its own waves, so this
+     * group has no derived census — entries must exist and stay unique.
+     */
+    private const API_CORE_FILES = ['src/Api/ApiClient.php', 'src/Api/Hub/HubClient.php'];
+
+    /**
      * [S-playback-046] The guard run the dated snapshot in docs/i18n.md
      * names (2026-12-25): the pair the guard prints and both doc figures
      * must equal. Rotate deliberately with every scope/keep change.
      */
-    private const PINNED_GUARD_FILES = 141;
-    private const PINNED_GUARD_KEEPS = 271;
+    private const PINNED_GUARD_FILES = 143;
+    private const PINNED_GUARD_KEEPS = 284;
 
     public function testGuardFileListEqualsTheDerivedNonAdminScreenCensus(): void
     {
@@ -135,7 +142,7 @@ final class I18nGuardScopeTest extends TestCase
             . 'the App shell display-prose conversion; core files must not fall outside the net.'
         );
 
-        foreach (array_merge(self::guardFiles(), self::adminGuardFiles(), self::adminApiGuardFiles()) as $file) {
+        foreach (array_merge(self::guardFiles(), self::adminGuardFiles(), self::adminApiGuardFiles(), self::apiCoreGuardFiles()) as $file) {
             self::assertNotContains(
                 $file,
                 $core,
@@ -172,7 +179,7 @@ final class I18nGuardScopeTest extends TestCase
         $playback = self::playbackGuardFiles();
         self::assertNotEmpty($playback, 'the playback guard group is empty — [S-playback-43] enrolled the fleet.');
 
-        foreach (array_merge(self::guardFiles(), self::adminGuardFiles(), self::coreGuardFiles(), self::adminApiGuardFiles()) as $file) {
+        foreach (array_merge(self::guardFiles(), self::adminGuardFiles(), self::coreGuardFiles(), self::adminApiGuardFiles(), self::apiCoreGuardFiles()) as $file) {
             self::assertNotContains(
                 $file,
                 $playback,
@@ -191,8 +198,46 @@ final class I18nGuardScopeTest extends TestCase
 
     public function testEveryGuardListedFileExists(): void
     {
-        foreach ([...self::guardFiles(), ...self::adminGuardFiles(), ...self::coreGuardFiles(), ...self::playbackGuardFiles(), ...self::adminApiGuardFiles()] as $file) {
+        foreach ([...self::guardFiles(), ...self::adminGuardFiles(), ...self::coreGuardFiles(), ...self::playbackGuardFiles(), ...self::adminApiGuardFiles(), ...self::apiCoreGuardFiles()] as $file) {
             self::assertFileExists(self::repoRoot() . '/' . $file, "guard lists $file but it is gone");
+        }
+    }
+
+    /**
+     * [S-api-005] Sixth group: the converted core API clients. Hand-pinned
+     * like $coreFiles (no derived census — the other src/Api files join with
+     * their own waves): entries must exist, stay unique, and name no file
+     * already in another group.
+     */
+    public function testApiCoreFilesEnterGuardScopeOnlyViaTheApiCoreGroup(): void
+    {
+        $api = self::apiCoreGuardFiles();
+        self::assertNotEmpty(
+            $api,
+            'the core API guard group is empty — [S-api-005] enrolled the converted core clients '
+            . '(src/Api/ApiClient.php, src/Api/Hub/HubClient.php); they must not fall outside the net.'
+        );
+        self::assertEquals(
+            self::API_CORE_FILES,
+            $api,
+            'the core API guard group drifted from the hand-pinned [S-api-005] roster — '
+            . 'extend scripts/check-i18n-hardcoded.php deliberately, wave by wave.'
+        );
+
+        foreach (array_merge(self::guardFiles(), self::adminGuardFiles(), self::coreGuardFiles(), self::playbackGuardFiles(), self::adminApiGuardFiles()) as $file) {
+            self::assertNotContains(
+                $file,
+                $api,
+                'the core API guard group duplicates a file from another group — a file belongs to exactly one group.'
+            );
+        }
+
+        foreach ($api as $file) {
+            self::assertStringStartsWith(
+                'src/Api/',
+                $file,
+                '$apiCoreFiles is for the core API clients — every other group has its own census.'
+            );
         }
     }
 
@@ -215,7 +260,7 @@ final class I18nGuardScopeTest extends TestCase
         $api = self::adminApiGuardFiles();
         self::assertNotEmpty($api, 'the admin API guard group is empty — [S-cadmin-030] enrolled the fleet.');
 
-        foreach (array_merge(self::guardFiles(), self::adminGuardFiles(), self::coreGuardFiles(), self::playbackGuardFiles()) as $file) {
+        foreach (array_merge(self::guardFiles(), self::adminGuardFiles(), self::coreGuardFiles(), self::playbackGuardFiles(), self::apiCoreGuardFiles()) as $file) {
             self::assertNotContains(
                 $file,
                 $api,
@@ -251,7 +296,7 @@ final class I18nGuardScopeTest extends TestCase
 
     public function testEveryRatchetKeepNamesAGuardedListedFile(): void
     {
-        $listed = array_map('basename', [...self::guardFiles(), ...self::adminGuardFiles(), ...self::coreGuardFiles(), ...self::playbackGuardFiles(), ...self::adminApiGuardFiles()]);
+        $listed = array_map('basename', [...self::guardFiles(), ...self::adminGuardFiles(), ...self::coreGuardFiles(), ...self::playbackGuardFiles(), ...self::adminApiGuardFiles(), ...self::apiCoreGuardFiles()]);
 
         foreach (self::keeps() as $file => $entries) {
             self::assertContains(
@@ -526,6 +571,21 @@ final class I18nGuardScopeTest extends TestCase
             foreach (glob(self::repoRoot() . '/' . $root . '/*.php') ?: [] as $path) {
                 $files[] = $root . '/' . basename($path);
             }
+        }
+        sort($files);
+
+        return $files;
+    }
+
+    /** @return list<string> guard $apiCoreFiles entries, sorted */
+    private static function apiCoreGuardFiles(): array
+    {
+        $files = self::depth1Strings('$apiCoreFiles');
+        if ($files === []) {
+            throw new RuntimeException('could not parse a $apiCoreFiles list from ' . self::GUARD);
+        }
+        if (count(array_unique($files)) !== count($files)) {
+            throw new RuntimeException('guard $apiCoreFiles list contains duplicates');
         }
         sort($files);
 

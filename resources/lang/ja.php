@@ -42,6 +42,15 @@ return [
     'api.server_changed' => 'リクエストの処理中にサーバーが変更されました。',
     'api.playlist_id_absent' => '無効な応答：作成したプレイリストに ID がありません。',
     'api.download_url_absent' => '無効な応答：ダウンロードに URL がありません。',
+    'api.no_refresh_token' => '利用可能なリフレッシュトークンがありません',
+    'api.unauthorized' => '認証されていません',
+    'api.operation_login' => 'サインイン',
+    'api.operation_registration' => '登録',
+    'api.operation_token_refresh' => 'トークンのリフレッシュ',
+    'api.server_changed_during' => '{operation} の最中にサーバーが変更されました',
+    'api.invalid_token_bundle_during' => '{operation} の最中にサーバーが無効なトークンバンドルを返しました',
+    'api.hub_invite_unreachable' => 'サーバー発信の接続ではハブの招待リンクエンドポイントに到達できません',
+    'api.hub_federation_unreachable' => 'サーバー発信の接続ではハブのフェデレーションエンドポイントに到達できません',
 
     // ---- RecommendationsScreen ----------------------------------------
     'recommendations.title' => 'おすすめ',

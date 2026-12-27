@@ -39,6 +39,15 @@ return [
     'api.server_changed' => 'The server changed while the request was in flight.',
     'api.playlist_id_absent' => 'Invalid response: the created playlist has no id.',
     'api.download_url_absent' => 'Invalid response: the download has no url.',
+    'api.no_refresh_token' => 'No refresh token available',
+    'api.unauthorized' => 'Unauthorized',
+    'api.operation_login' => 'login',
+    'api.operation_registration' => 'registration',
+    'api.operation_token_refresh' => 'token refresh',
+    'api.server_changed_during' => 'Server changed during {operation}',
+    'api.invalid_token_bundle_during' => 'Server returned an invalid token bundle during {operation}',
+    'api.hub_invite_unreachable' => 'The hub invite-link endpoint is unreachable on a server-origin connection',
+    'api.hub_federation_unreachable' => 'The hub federation endpoint is unreachable on a server-origin connection',
 
     // ---- RecommendationsScreen ----------------------------------------
     'recommendations.title' => 'For You',

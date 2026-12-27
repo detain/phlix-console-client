@@ -280,7 +280,7 @@ final class ApiClient
 
         return $this->exchange('POST', '/api/v1/auth/login', [], $body, auth: false)
             ->then(function (array $data) use ($generation): AuthResult {
-                $bundle = $this->parseAuthBundle($data, $generation, 'login');
+                $bundle = $this->parseAuthBundle($data, $generation, Lang::t('api.operation_login'));
                 $this->applyToken($bundle);
 
                 return new AuthResult(AuthUser::fromArray(Coerce::map($data['user'] ?? null)), $bundle);
@@ -320,7 +320,7 @@ final class ApiClient
                 );
             }
 
-            $bundle = $this->parseAuthBundle($data, $generation, 'registration');
+            $bundle = $this->parseAuthBundle($data, $generation, Lang::t('api.operation_registration'));
             $this->applyToken($bundle);
 
             return new AuthResult(AuthUser::fromArray(Coerce::map($data['user'] ?? null)), $bundle);
@@ -356,7 +356,7 @@ final class ApiClient
             /** @var Deferred<TokenBundle> $gate */
             $gate = new Deferred();
             if ($refreshToken === '') {
-                $gate->reject(new AuthError('No refresh token available', 401));
+                $gate->reject(new AuthError(Lang::t('api.no_refresh_token'), 401));
 
                 return $gate->promise();
             }
@@ -373,7 +373,7 @@ final class ApiClient
                             $this->refreshes->invalidate('refresh');
                         }
                         try {
-                            $bundle = $this->parseAuthBundle($data, $generation, 'token refresh');
+                            $bundle = $this->parseAuthBundle($data, $generation, Lang::t('api.operation_token_refresh'));
                         } catch (AuthError $error) {
                             $gate->reject($error);
 
@@ -1097,7 +1097,7 @@ final class ApiClient
                     return $body;
                 }
                 if ($status === 401) {
-                    throw new AuthError('Unauthorized', 401);
+                    throw new AuthError(Lang::t('api.unauthorized'), 401);
                 }
                 throw new ApiError(Lang::t('api.subtitle_fetch_failed', ['status' => $status]), $status);
             },
@@ -2414,19 +2414,19 @@ final class ApiClient
      *
      * @param array<array-key,mixed> $data      the decoded success payload
      * @param int                    $generation the connection generation the request started on
-     * @param string                 $operation  human label for the auth flow (error prose)
+     * @param string                 $operation  localized human label for the auth flow (error prose) [S-api-005]
      *
      * @throws AuthError when either guard trips — nothing is applied in that case
      */
     private function parseAuthBundle(array $data, int $generation, string $operation): TokenBundle
     {
         if ($generation !== $this->generation) {
-            throw new AuthError("Server changed during {$operation}", 401);
+            throw new AuthError(Lang::t('api.server_changed_during', ['operation' => $operation]), 401);
         }
 
         $bundle = TokenBundle::fromAuthResponse($data);
         if (!$bundle->isValid()) {
-            throw new AuthError("Server returned an invalid token bundle during {$operation}", 401);
+            throw new AuthError(Lang::t('api.invalid_token_bundle_during', ['operation' => $operation]), 401);
         }
 
         return $bundle;

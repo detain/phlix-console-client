@@ -42,6 +42,15 @@ return [
     'api.server_changed' => 'Der Server hat sich geändert, während die Anfrage lief.',
     'api.playlist_id_absent' => 'Ungültige Antwort: die neue Wiedergabeliste hat keine ID.',
     'api.download_url_absent' => 'Ungültige Antwort: der Download hat keine URL.',
+    'api.no_refresh_token' => 'Kein Aktualisierungstoken verfügbar',
+    'api.unauthorized' => 'Nicht autorisiert',
+    'api.operation_login' => 'Anmeldung',
+    'api.operation_registration' => 'Registrierung',
+    'api.operation_token_refresh' => 'Token-Aktualisierung',
+    'api.server_changed_during' => 'Der Server hat sich während {operation} geändert',
+    'api.invalid_token_bundle_during' => 'Der Server hat während {operation} ein ungültiges Token-Bundle zurückgegeben',
+    'api.hub_invite_unreachable' => 'Der Einladungslink-Endpunkt des Hubs ist über eine Verbindung mit Server-Ursprung nicht erreichbar',
+    'api.hub_federation_unreachable' => 'Der Föderations-Endpunkt des Hubs ist über eine Verbindung mit Server-Ursprung nicht erreichbar',
 
     // ---- RecommendationsScreen ----------------------------------------
     'recommendations.title' => 'Für dich',

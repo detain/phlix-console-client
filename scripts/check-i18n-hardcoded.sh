@@ -7,7 +7,9 @@
 # plus the migrated Admin* screens), the two hand-converted src/Ui files
 # (FilterBar, KeyReference), the converted core shell (src/App.php), the
 # playback fleet and — the conversion capstone [S-cadmin-030] — the admin API
-# fleet (every src/Api/Admin/*.php). The scope is pinned by
+# fleet (every src/Api/Admin/*.php) and — [S-api-005] — the converted core
+# API clients (src/Api/ApiClient.php, src/Api/Hub/HubClient.php, hand-pinned
+# in $apiCoreFiles). The scope is pinned by
 # tests/Docs/I18nGuardScopeTest.php — new files in the guarded groups are
 # born inside the guard. The rest of src/Ui is tracked separately in
 # docs/i18n.md; its conversion waves own it.

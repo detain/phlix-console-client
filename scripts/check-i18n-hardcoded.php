@@ -13,11 +13,16 @@ declare(strict_types=1);
  * [S-playback-43] added $playbackFiles, the playback fleet behind the
  * converted screens (SyncPlay/Cast/Audio/Transport service classes, the
  * SyncPlay wire-error mapper, and the playback src/Ui widgets).
+ * [S-api-005] added $apiCoreFiles, the converted core API clients.
  * [S-cadmin-030] — the conversion capstone — added $adminApiFiles, the admin
  * API fleet behind the migrated admin screens (every src/Api/Admin/*.php:
  * the client classes, the shared AdminRailHelpers belt trait and the client
  * factory), pinned derived-census-exact like the playback group so a new
- * admin client file is born inside the net. All lists
+ * admin client file is born inside the net.
+ * [S-api-005] added $apiCoreFiles, the two converted core API clients
+ * (src/Api/ApiClient.php and src/Api/Hub/HubClient.php) whose error-path
+ * prose now rides the catalog; hand-pinned like $coreFiles — their siblings
+ * in src/Api stay with their own waves. All lists
  * are pinned against their derived census by
  * tests/Docs/I18nGuardScopeTest.php: a new screen or playback file (or a
  * rename/delete) reddens that test until the lists follow, so the guard can
@@ -245,6 +250,23 @@ $adminApiFiles = [
 ];
 
 /**
+ * [S-api-005] the converted core API clients enter guard scope as their
+ * error-path prose lands in the catalog: ApiClient's typed-error raise sites
+ * (AuthError/ApiError messages on the refresh, subtitle and auth-bundle
+ * paths) and HubClient's server-origin short-circuit refusals. Hand-pinned
+ * like $coreFiles — the other src/Api files stay with their own waves. What
+ * the scan still flags here (log-only error_log prefixes, developer-facing
+ * exception prose on previous-chain diagnostics, wire-payload defaults) is
+ * disclosed row-by-row in docs/i18n.md ("Guard Keeps").
+ *
+ * @var list<string>
+ */
+$apiCoreFiles = [
+    'src/Api/ApiClient.php',
+    'src/Api/Hub/HubClient.php',
+];
+
+/**
  * Technical strings that are not user-facing prose (array keys, sort
  * directions, single-key chords, HTTP verbs, encoding names, ...). Key
  * glyphs in src/Ui/KeyReference.php column 0 land here deliberately.
@@ -271,6 +293,10 @@ $knownTechnical = [
     // fingerprint needles in carriesTlsSignature() are protocol constants,
     // never display prose.
     'Authorization', 'Bearer ', 'Location', 'Content-Length', 'Content-Type',
+    // HTTP header name [S-api-005]: the Accept negotiation constant in
+    // ApiClient's request builders is a protocol token, never display prose
+    // (same class as the entries above).
+    'Accept',
     '.tmp.', 'wrong version', 'unknown protocol', 'packet length',
     // IEC binary unit symbols [S-admin-31d]: locale-neutral technical tokens
     // in AdminDashboardScreen::humanBytes() (same class as the protocol
@@ -450,6 +476,22 @@ $ratchetKeeps = [
         '↵  add      Esc  cancel' => 'glyph hint bar — house-wide hint-bar keep class (docs-parsing/reflection law)',
         'AdminWebhooksScreen: a y/n gate never types' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
         'AdminWebhooksScreen: a delete gate must carry a string id payload.' => 'internal invariant message (LogicException throw arm) — developer-facing, never rendered display prose',
+    ],
+
+    'ApiClient.php' => [
+        'phlix-console: ' => 'log-only prefix (error_log in warnHubOnly) — never rendered display prose [S-api-005]',
+        ' is hub-only and the connection is server-origin — short-circuited [phlix-console-once-058]' => 'log-only tail of the warnHubOnly error_log line — never rendered display prose [S-api-005]',
+        'Phlix Console' => 'wire payload default (createSession $deviceName) — a device-name value sent to the server, never rendered client-side [S-api-005]',
+        'WebVTT response body of ' => 'head fragment of the size diagnostic carried as the NetworkError previous chain (log surface only, the toast renders the localized generic line) [S-api-005]',
+        ' bytes exceeds maximum of ' => 'middle fragment of the same previous-chain size diagnostic [S-api-005]',
+        ' bytes' => 'tail fragment of the same previous-chain size diagnostic [S-api-005]',
+        'Like level must be between -2 and 2, got %d.' => 'internal invariant message (InvalidArgumentException rejection arm) — developer-facing, never rendered display prose [S-api-005]',
+        'ApiClient: proactive refresh of an expired bearer failed: ' => 'log-only prefix (error_log) — never rendered display prose [S-api-005]',
+        'invalid JSON in HTTP ' => 'head fragment of the decode diagnostic carried as the NetworkError previous chain (log surface only) [S-api-005]',
+        ' response body: ' => 'middle fragment of the same previous-chain decode diagnostic [S-api-005]',
+        'expected a JSON object or array in HTTP ' => 'head fragment of the type diagnostic carried as the NetworkError previous chain (log surface only) [S-api-005]',
+        ' response body, got ' => 'tail fragment of the same previous-chain type diagnostic [S-api-005]',
+        'ApiClient::onTokenChanged hook failed: ' => 'log-only prefix (error_log) — never rendered display prose [S-api-005]',
     ],
 
     'AlbumScreen.php' => [
@@ -848,7 +890,7 @@ $problems = [];
 $keepHits = [];
 $disclosed = 0;
 
-foreach ([...$files, ...$adminFiles, ...$coreFiles, ...$playbackFiles, ...$adminApiFiles] as $relative) {
+foreach ([...$files, ...$adminFiles, ...$coreFiles, ...$playbackFiles, ...$adminApiFiles, ...$apiCoreFiles] as $relative) {
     $file = $repoRoot . '/' . $relative;
     if (!is_file($file)) {
         fwrite(STDERR, "ERROR: guard file-list entry does not exist: $relative\n");
@@ -934,6 +976,6 @@ if ($failed) {
 
 printf(
     "No hardcoded strings found. Check passed. (%d files, %d disclosed ratchet keeps)\n",
-    count($files) + count($adminFiles) + count($coreFiles) + count($playbackFiles) + count($adminApiFiles),
+    count($files) + count($adminFiles) + count($coreFiles) + count($playbackFiles) + count($adminApiFiles) + count($apiCoreFiles),
     $disclosed
 );

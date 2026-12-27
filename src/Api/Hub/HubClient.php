@@ -13,6 +13,7 @@ use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\ApiError;
 use Phlix\Console\Api\AuthError;
 use Phlix\Console\Api\Dto\Coerce;
+use Phlix\Console\I18n\Lang;
 use React\Promise\PromiseInterface;
 
 use function React\Promise\reject;
@@ -171,7 +172,7 @@ final class HubClient
                     ->then(static fn (array $resp): array => Coerce::sanitizedMap(Coerce::map($resp)));
             },
             static fn (): PromiseInterface => reject(
-                new ApiError('The hub invite-link endpoint is unreachable on a server-origin connection', 0),
+                new ApiError(Lang::t('api.hub_invite_unreachable'), 0),
             ),
         );
     }
@@ -196,7 +197,7 @@ final class HubClient
             fn (): PromiseInterface => $this->api->send('DELETE', self::INVITE_LINKS . '/' . rawurlencode($id))
                 ->then(static fn (array $resp): string => Coerce::str($resp['message'] ?? '')),
             static fn (): PromiseInterface => reject(
-                new ApiError('The hub invite-link endpoint is unreachable on a server-origin connection', 0),
+                new ApiError(Lang::t('api.hub_invite_unreachable'), 0),
             ),
         );
     }
@@ -281,7 +282,7 @@ final class HubClient
                 ->send('POST', self::FEDERATION . '/library-shares/incoming/' . rawurlencode($id) . '/accept')
                 ->then(static fn (array $resp): string => Coerce::str($resp['message'] ?? '')),
             static fn (): PromiseInterface => reject(
-                new ApiError('The hub federation endpoint is unreachable on a server-origin connection', 0),
+                new ApiError(Lang::t('api.hub_federation_unreachable'), 0),
             ),
         );
     }
@@ -305,7 +306,7 @@ final class HubClient
                 ->send('POST', self::FEDERATION . '/library-shares/incoming/' . rawurlencode($id) . '/reject')
                 ->then(static fn (array $resp): string => Coerce::str($resp['message'] ?? '')),
             static fn (): PromiseInterface => reject(
-                new ApiError('The hub federation endpoint is unreachable on a server-origin connection', 0),
+                new ApiError(Lang::t('api.hub_federation_unreachable'), 0),
             ),
         );
     }
@@ -331,7 +332,7 @@ final class HubClient
             fn (): PromiseInterface => $this->api->send('DELETE', self::FEDERATION . '/library-shares/outgoing/' . rawurlencode($id))
                 ->then(static fn (array $resp): string => Coerce::str($resp['message'] ?? '')),
             static fn (): PromiseInterface => reject(
-                new ApiError('The hub federation endpoint is unreachable on a server-origin connection', 0),
+                new ApiError(Lang::t('api.hub_federation_unreachable'), 0),
             ),
         );
     }

@@ -2461,7 +2461,7 @@ final class ApiClientTest extends TestCase
         ));
 
         self::assertInstanceOf(AuthError::class, $outcome);
-        self::assertStringContainsString('Server changed during login', $outcome->getMessage());
+        self::assertStringContainsString(Lang::t('api.server_changed_during', ['operation' => Lang::t('api.operation_login')]), $outcome->getMessage());
         self::assertSame([], $persisted, "A's bundle must not be persisted under B's identity");
         self::assertNull($client->token(), "A's bundle must not become B's token");
     }
@@ -2506,7 +2506,7 @@ final class ApiClientTest extends TestCase
         ));
 
         self::assertInstanceOf(AuthError::class, $outcome);
-        self::assertStringContainsString('Server changed during registration', $outcome->getMessage());
+        self::assertStringContainsString(Lang::t('api.server_changed_during', ['operation' => Lang::t('api.operation_registration')]), $outcome->getMessage());
         self::assertSame([], $persisted, "A's bundle must not be persisted under B's identity");
         self::assertNull($client->token(), "A's bundle must not become B's token");
     }
@@ -2526,7 +2526,7 @@ final class ApiClientTest extends TestCase
         $error = $this->awaitError($client->login('joe', 'secret'));
 
         self::assertInstanceOf(AuthError::class, $error);
-        self::assertStringContainsString('invalid token bundle', $error->getMessage());
+        self::assertStringContainsString(Lang::t('api.invalid_token_bundle_during', ['operation' => Lang::t('api.operation_login')]), $error->getMessage());
         self::assertSame('keep-me', $client->token()?->accessToken, 'the stored token is not overwritten by garbage');
         self::assertSame([], $persisted, 'nothing is persisted when the bundle fails validation');
     }
@@ -2544,7 +2544,7 @@ final class ApiClientTest extends TestCase
         $error = $this->awaitError($client->register('joe', 'joe@x.tld', 'secret'));
 
         self::assertInstanceOf(AuthError::class, $error);
-        self::assertStringContainsString('invalid token bundle', $error->getMessage());
+        self::assertStringContainsString(Lang::t('api.invalid_token_bundle_during', ['operation' => Lang::t('api.operation_registration')]), $error->getMessage());
         self::assertSame('keep-me', $client->token()?->accessToken);
         self::assertSame([], $persisted);
     }
@@ -2562,7 +2562,7 @@ final class ApiClientTest extends TestCase
         $error = $this->awaitError($client->refresh());
 
         self::assertInstanceOf(AuthError::class, $error);
-        self::assertStringContainsString('invalid token bundle', $error->getMessage());
+        self::assertStringContainsString(Lang::t('api.invalid_token_bundle_during', ['operation' => Lang::t('api.operation_token_refresh')]), $error->getMessage());
         self::assertSame('keep-me', $client->token()?->accessToken);
         self::assertSame([], $persisted);
         self::assertSame(1, $t->requestCount(), 'the rejected bundle is not retried');
@@ -2590,7 +2590,7 @@ final class ApiClientTest extends TestCase
         }
 
         self::assertInstanceOf(AuthError::class, $error);
-        self::assertSame('No refresh token available', $error->getMessage());
+        self::assertSame(Lang::t('api.no_refresh_token'), $error->getMessage());
         foreach ($warnings as $warning) {
             self::assertStringNotContainsString('refreshToken', $warning);
         }
