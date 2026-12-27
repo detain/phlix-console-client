@@ -7,7 +7,7 @@ namespace Phlix\Console\Tests\Unit\Api\SyncPlay;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Shared\Relay\SyncPlayDialect;
 use Phlix\Console\Api\SyncPlay\SyncPlayService;
-use Phlix\Console\Api\SyncPlay\WorkermanEventBridge;
+use Phlix\Console\Async\WorkermanEventBridge;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;

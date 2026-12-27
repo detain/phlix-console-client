@@ -11,7 +11,7 @@ use Phlix\Console\Api\Dto\SyncPlaySession;
 use Phlix\Console\Api\SyncPlay\HubRelayConsumer;
 use Phlix\Console\Api\SyncPlay\SyncPlayService;
 use Phlix\Console\Api\SyncPlay\WebSocketDialer;
-use Phlix\Console\Api\SyncPlay\WorkermanEventBridge;
+use Phlix\Console\Async\WorkermanEventBridge;
 use Phlix\Console\Config\Config;
 use Phlix\Console\Tests\Api\FakeTransport;
 use Phlix\Console\Tests\Api\RecordingConnection;

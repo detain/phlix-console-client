@@ -17,7 +17,7 @@ use Phlix\Console\Api\ServerAuthority;
 use Phlix\Console\Api\Cast\CastClient;
 use Phlix\Console\Api\Hub\HubClient;
 use Phlix\Console\Api\SyncPlay\SyncPlayService;
-use Phlix\Console\Api\SyncPlay\WorkermanEventBridge;
+use Phlix\Console\Async\WorkermanEventBridge;
 use Phlix\Console\Api\Dto\Album;
 use Phlix\Console\Api\Dto\Audiobook;
 use Phlix\Console\Api\Dto\AudiobookChapter;

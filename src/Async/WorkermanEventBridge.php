@@ -10,11 +10,17 @@
  * died with a TypeError swallowed by a discarded promise. This bridge
  * implements EventInterface by delegating every concern to the injected React
  * loop, making Workerman client sockets run on the loop the TUI already spins.
+ *
+ * Home: this is generic Workerman-on-React plumbing, not a SyncPlay concern.
+ * [S-playback-042 / console-playback-088] relocated it from Api\SyncPlay to
+ * Async so any consumer — SyncPlay, the hub relay, or whatever the upstream
+ * sugar-async extraction (recorded follow-up) lifts next — can import it
+ * without borrowing the watch-party namespace it happened to be born in.
  */
 
 declare(strict_types=1);
 
-namespace Phlix\Console\Api\SyncPlay;
+namespace Phlix\Console\Async;
 
 use LogicException;
 use React\EventLoop\LoopInterface;
@@ -30,9 +36,14 @@ use Workerman\Worker;
  * Bridges Workerman's event-loop contract onto a React event loop.
  *
  * Timer mapping: Workerman's single integer id space (delay() and repeat()
- * share one counter, mirroring Events\Select) over React TimerInterface
- * objects held in one map. Stream mapping keys by (int)$stream exactly like
- * Events\Select so a resource may carry one readable and one writable
+ * share one counter) over React TimerInterface objects held in one map. The
+ * counter is process-wide (static), not per-instance like Events\Select:
+ * Select restarts at 1 for every fresh pump, so once stop()/installOnce()
+ * re-arms a bridge, a stale id still held by vendor code would alias a live
+ * timer of the new pump and offDelay()/offRepeat(staleId) would cancel the
+ * wrong work [S-playback-042 / console-playback-050]. Process-unique ids
+ * make a stale delivery miss instead. Stream mapping keys by (int)$stream
+ * exactly like Events\Select so a resource may carry one readable and one writable
  * listener at a time. Signals delegate to React's addSignal/removeSignal.
  *
  * run() intentionally throws: the React loop is owned by the SugarCraft
@@ -63,8 +74,13 @@ final class WorkermanEventBridge implements EventInterface
     /** @var array<int, TimerInterface> React timers keyed by Workerman-style id. */
     private array $timers = [];
 
-    /** @var int Monotonic timer-id counter starting at 1, mirroring Events\Select. */
-    private int $nextTimerId = 1;
+    /**
+     * @var int Monotonic timer-id counter starting at 1, shared by every
+     *          bridge in the process (console-playback-050): ids are never
+     *          reused, so a stale id from a drained pump can never alias a
+     *          live timer of the next one.
+     */
+    private static int $nextTimerId = 1;
 
     /** @var array<int, resource> Readable streams currently registered with React. */
     private array $readStreams = [];
@@ -416,7 +432,7 @@ final class WorkermanEventBridge implements EventInterface
     {
         $this->refuseLateWork($periodic ? 'repeat()' : 'delay()');
 
-        $timerId = $this->nextTimerId++;
+        $timerId = self::$nextTimerId++;
         // React hands the Timer object to callbacks; Workerman callbacks take
         // only the stored args, so the wrapper discards React's argument.
         // One-shots also self-forget on fire — Select drops fired delays from

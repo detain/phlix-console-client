@@ -6,7 +6,7 @@ namespace Phlix\Console\Tests\Unit\Api\SyncPlay;
 
 use Phlix\Console\Api\SyncPlay\HubRelayConsumer;
 use Phlix\Console\Api\SyncPlay\PendingPlayMediaCommand;
-use Phlix\Console\Api\SyncPlay\WorkermanEventBridge;
+use Phlix\Console\Async\WorkermanEventBridge;
 use Phlix\Console\Tests\Api\FakeClockLoop;
 use Phlix\Console\Tests\Api\RecordingConnection;
 use PHPUnit\Framework\TestCase;

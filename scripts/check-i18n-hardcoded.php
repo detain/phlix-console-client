@@ -22,7 +22,10 @@ declare(strict_types=1);
  * [S-api-005] added $apiCoreFiles, the two converted core API clients
  * (src/Api/ApiClient.php and src/Api/Hub/HubClient.php) whose error-path
  * prose now rides the catalog; hand-pinned like $coreFiles — their siblings
- * in src/Api stay with their own waves. All lists
+ * in src/Api stay with their own waves. [S-playback-042] added
+ * $asyncBridgeFiles, the Workerman→React event bridge hand-pinned by name
+ * after its relocation from src/Api/SyncPlay to src/Async (it left the
+ * derived playback census with the directory). All lists
  * are pinned against their derived census by
  * tests/Docs/I18nGuardScopeTest.php: a new screen or playback file (or a
  * rename/delete) reddens that test until the lists follow, so the guard can
@@ -200,7 +203,6 @@ $playbackFiles = [
     'src/Api/SyncPlay/SyncPlayService.php',
     'src/Api/SyncPlay/TimeSync.php',
     'src/Api/SyncPlay/WebSocketDialer.php',
-    'src/Api/SyncPlay/WorkermanEventBridge.php',
     'src/Api/Cast/CastBackend.php',
     'src/Api/Cast/CastClient.php',
     'src/Audio/AudiobookSession.php',
@@ -267,6 +269,20 @@ $adminApiFiles = [
 $apiCoreFiles = [
     'src/Api/ApiClient.php',
     'src/Api/Hub/HubClient.php',
+];
+
+/**
+ * [S-playback-042] the Workerman→React event bridge relocated out of
+ * src/Api/SyncPlay to src/Async (generic async plumbing — the finding
+ * console-playback-088: a non-SyncPlay consumer must be able to import it
+ * without the misnamed path). It leaves the derived playback census with
+ * the directory and re-enters guard scope hand-pinned by name, the same
+ * law as $coreFiles; its disclosed keeps ride the unchanged basename.
+ *
+ * @var list<string>
+ */
+$asyncBridgeFiles = [
+    'src/Async/WorkermanEventBridge.php',
 ];
 
 /**
@@ -905,7 +921,7 @@ $problems = [];
 $keepHits = [];
 $disclosed = 0;
 
-foreach ([...$files, ...$adminFiles, ...$coreFiles, ...$playbackFiles, ...$adminApiFiles, ...$apiCoreFiles] as $relative) {
+foreach ([...$files, ...$adminFiles, ...$coreFiles, ...$playbackFiles, ...$adminApiFiles, ...$apiCoreFiles, ...$asyncBridgeFiles] as $relative) {
     $file = $repoRoot . '/' . $relative;
     if (!is_file($file)) {
         fwrite(STDERR, "ERROR: guard file-list entry does not exist: $relative\n");
@@ -991,6 +1007,6 @@ if ($failed) {
 
 printf(
     "No hardcoded strings found. Check passed. (%d files, %d disclosed ratchet keeps)\n",
-    count($files) + count($adminFiles) + count($coreFiles) + count($playbackFiles) + count($adminApiFiles) + count($apiCoreFiles),
+    count($files) + count($adminFiles) + count($coreFiles) + count($playbackFiles) + count($adminApiFiles) + count($apiCoreFiles) + count($asyncBridgeFiles),
     $disclosed
 );

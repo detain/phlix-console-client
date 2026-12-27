@@ -14,7 +14,7 @@ use Phlix\Console\Api\Dto\MediaItem;
 use Phlix\Console\Api\Dto\PhotoAlbum;
 use Phlix\Console\App;
 use Phlix\Console\Api\SyncPlay\SyncPlayService;
-use Phlix\Console\Api\SyncPlay\WorkermanEventBridge;
+use Phlix\Console\Async\WorkermanEventBridge;
 use Phlix\Console\Audio\NowPlayingSession;
 use Phlix\Console\I18n\Lang;
 use SugarCraft\Video\AudioPlayer;

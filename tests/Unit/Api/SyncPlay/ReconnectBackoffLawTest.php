@@ -12,7 +12,7 @@ namespace Phlix\Console\Tests\Unit\Api\SyncPlay;
 use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\SyncPlay\HubRelayConsumer;
 use Phlix\Console\Api\SyncPlay\SyncPlayService;
-use Phlix\Console\Api\SyncPlay\WorkermanEventBridge;
+use Phlix\Console\Async\WorkermanEventBridge;
 use Phlix\Console\Tests\Api\FakeClockLoop;
 use Phlix\Console\Tests\Api\FakeTransport;
 use Phlix\Console\Tests\Api\RecordingConnection;

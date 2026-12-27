@@ -6,6 +6,7 @@ namespace Phlix\Console\Api\SyncPlay;
 
 use InvalidArgumentException;
 use Phlix\Console\Api\BrowserTransport;
+use Phlix\Console\Async\WorkermanEventBridge;
 use Workerman\Connection\AsyncTcpConnection;
 
 /**

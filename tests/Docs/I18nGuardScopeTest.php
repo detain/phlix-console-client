@@ -32,6 +32,9 @@
  *    — the conversion capstone, pinned EXACT-equal to the derived
  *    src/Api/Admin census so a new admin client file is born inside the
  *    net like the playback roots are.
+ *    [S-playback-042] added a seventh group, $asyncBridgeFiles: the
+ *    Workerman→React event bridge, hand-pinned by name after its relocation
+ *    out of the derived playback roots (src/Api/SyncPlay → src/Async).
  * 2. Every $ratchetKeeps entry names a guard-listed file, and every kept
  *    value carries a non-empty reason. Keeps ratchet the guard down only
  *    with an explicit disclosure, and the guard itself fails on stale
@@ -77,6 +80,15 @@ final class I18nGuardScopeTest extends TestCase
      * group has no derived census — entries must exist and stay unique.
      */
     private const API_CORE_FILES = ['src/Api/ApiClient.php', 'src/Api/Hub/HubClient.php'];
+
+    /**
+     * [S-playback-042] The Workerman→React event bridge, hand-pinned after
+     * its relocation out of the playback roots (src/Api/SyncPlay →
+     * src/Async, console-playback-088). Like $coreFiles it has no derived
+     * census — entries must exist, stay unique, and name no file already in
+     * another group.
+     */
+    private const ASYNC_BRIDGE_FILES = ['src/Async/WorkermanEventBridge.php'];
 
     /**
      * [S-playback-046] The guard run the dated snapshot in docs/i18n.md
@@ -142,7 +154,7 @@ final class I18nGuardScopeTest extends TestCase
             . 'the App shell display-prose conversion; core files must not fall outside the net.'
         );
 
-        foreach (array_merge(self::guardFiles(), self::adminGuardFiles(), self::adminApiGuardFiles(), self::apiCoreGuardFiles()) as $file) {
+        foreach (array_merge(self::guardFiles(), self::adminGuardFiles(), self::adminApiGuardFiles(), self::apiCoreGuardFiles(), self::asyncBridgeGuardFiles()) as $file) {
             self::assertNotContains(
                 $file,
                 $core,
@@ -179,7 +191,7 @@ final class I18nGuardScopeTest extends TestCase
         $playback = self::playbackGuardFiles();
         self::assertNotEmpty($playback, 'the playback guard group is empty — [S-playback-43] enrolled the fleet.');
 
-        foreach (array_merge(self::guardFiles(), self::adminGuardFiles(), self::coreGuardFiles(), self::adminApiGuardFiles(), self::apiCoreGuardFiles()) as $file) {
+        foreach (array_merge(self::guardFiles(), self::adminGuardFiles(), self::coreGuardFiles(), self::adminApiGuardFiles(), self::apiCoreGuardFiles(), self::asyncBridgeGuardFiles()) as $file) {
             self::assertNotContains(
                 $file,
                 $playback,
@@ -198,7 +210,7 @@ final class I18nGuardScopeTest extends TestCase
 
     public function testEveryGuardListedFileExists(): void
     {
-        foreach ([...self::guardFiles(), ...self::adminGuardFiles(), ...self::coreGuardFiles(), ...self::playbackGuardFiles(), ...self::adminApiGuardFiles(), ...self::apiCoreGuardFiles()] as $file) {
+        foreach ([...self::guardFiles(), ...self::adminGuardFiles(), ...self::coreGuardFiles(), ...self::playbackGuardFiles(), ...self::adminApiGuardFiles(), ...self::apiCoreGuardFiles(), ...self::asyncBridgeGuardFiles()] as $file) {
             self::assertFileExists(self::repoRoot() . '/' . $file, "guard lists $file but it is gone");
         }
     }
@@ -224,7 +236,7 @@ final class I18nGuardScopeTest extends TestCase
             . 'extend scripts/check-i18n-hardcoded.php deliberately, wave by wave.'
         );
 
-        foreach (array_merge(self::guardFiles(), self::adminGuardFiles(), self::coreGuardFiles(), self::playbackGuardFiles(), self::adminApiGuardFiles()) as $file) {
+        foreach (array_merge(self::guardFiles(), self::adminGuardFiles(), self::coreGuardFiles(), self::playbackGuardFiles(), self::adminApiGuardFiles(), self::asyncBridgeGuardFiles()) as $file) {
             self::assertNotContains(
                 $file,
                 $api,
@@ -260,7 +272,7 @@ final class I18nGuardScopeTest extends TestCase
         $api = self::adminApiGuardFiles();
         self::assertNotEmpty($api, 'the admin API guard group is empty — [S-cadmin-030] enrolled the fleet.');
 
-        foreach (array_merge(self::guardFiles(), self::adminGuardFiles(), self::coreGuardFiles(), self::playbackGuardFiles(), self::apiCoreGuardFiles()) as $file) {
+        foreach (array_merge(self::guardFiles(), self::adminGuardFiles(), self::coreGuardFiles(), self::playbackGuardFiles(), self::apiCoreGuardFiles(), self::asyncBridgeGuardFiles()) as $file) {
             self::assertNotContains(
                 $file,
                 $api,
@@ -273,6 +285,44 @@ final class I18nGuardScopeTest extends TestCase
                 'src/Api/Admin/',
                 $file,
                 '$adminApiFiles is for the admin API fleet — every other group has its own census.'
+            );
+        }
+    }
+
+    /**
+     * [S-playback-042] Seventh group: the relocated Workerman→React event
+     * bridge. Hand-pinned like $coreFiles (no derived census — it left the
+     * playback roots when it moved out of src/Api/SyncPlay): entries must
+     * exist, stay unique, and name no file already in another group.
+     */
+    public function testAsyncBridgeFilesEnterGuardScopeOnlyViaTheAsyncGroup(): void
+    {
+        $async = self::asyncBridgeGuardFiles();
+        self::assertNotEmpty(
+            $async,
+            'the async bridge guard group is empty — [S-playback-042] enrolled src/Async/WorkermanEventBridge.php '
+            . 'when it relocated out of the playback roots; it must not fall outside the net.'
+        );
+        self::assertEquals(
+            self::ASYNC_BRIDGE_FILES,
+            $async,
+            'the async bridge guard group drifted from the hand-pinned [S-playback-042] roster — '
+            . 'update scripts/check-i18n-hardcoded.php deliberately with the rename/delete.'
+        );
+
+        foreach (array_merge(self::guardFiles(), self::adminGuardFiles(), self::coreGuardFiles(), self::playbackGuardFiles(), self::adminApiGuardFiles(), self::apiCoreGuardFiles()) as $file) {
+            self::assertNotContains(
+                $file,
+                $async,
+                'the async bridge guard group duplicates a file from another group — a file belongs to exactly one group.'
+            );
+        }
+
+        foreach ($async as $file) {
+            self::assertStringStartsWith(
+                'src/Async/',
+                $file,
+                '$asyncBridgeFiles is for the relocated async plumbing — every other group has its own census.'
             );
         }
     }
@@ -296,7 +346,7 @@ final class I18nGuardScopeTest extends TestCase
 
     public function testEveryRatchetKeepNamesAGuardedListedFile(): void
     {
-        $listed = array_map('basename', [...self::guardFiles(), ...self::adminGuardFiles(), ...self::coreGuardFiles(), ...self::playbackGuardFiles(), ...self::adminApiGuardFiles(), ...self::apiCoreGuardFiles()]);
+        $listed = array_map('basename', [...self::guardFiles(), ...self::adminGuardFiles(), ...self::coreGuardFiles(), ...self::playbackGuardFiles(), ...self::adminApiGuardFiles(), ...self::apiCoreGuardFiles(), ...self::asyncBridgeGuardFiles()]);
 
         foreach (self::keeps() as $file => $entries) {
             self::assertContains(
@@ -601,6 +651,21 @@ final class I18nGuardScopeTest extends TestCase
         }
         if (count(array_unique($files)) !== count($files)) {
             throw new RuntimeException('guard $adminApiFiles list contains duplicates');
+        }
+        sort($files);
+
+        return $files;
+    }
+
+    /** @return list<string> guard $asyncBridgeFiles entries, sorted */
+    private static function asyncBridgeGuardFiles(): array
+    {
+        $files = self::depth1Strings('$asyncBridgeFiles');
+        if ($files === []) {
+            throw new RuntimeException('could not parse a $asyncBridgeFiles list from ' . self::GUARD);
+        }
+        if (count(array_unique($files)) !== count($files)) {
+            throw new RuntimeException('guard $asyncBridgeFiles list contains duplicates');
         }
         sort($files);
 

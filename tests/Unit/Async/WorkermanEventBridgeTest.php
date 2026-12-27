@@ -9,10 +9,10 @@
 
 declare(strict_types=1);
 
-namespace Phlix\Console\Tests\Unit\Api\SyncPlay;
+namespace Phlix\Console\Tests\Unit\Async;
 
 use LogicException;
-use Phlix\Console\Api\SyncPlay\WorkermanEventBridge;
+use Phlix\Console\Async\WorkermanEventBridge;
 use Phlix\Console\Tests\Api\RecordingEventLoop;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -61,7 +61,10 @@ final class WorkermanEventBridgeTest extends TestCase
         $timerId = $this->bridge->delay(2.5, static function (): void {
         });
 
-        self::assertSame(1, $timerId, 'Workerman timer ids start at 1 (Events\Select parity)');
+        // console-playback-050: ids come from a process-wide static counter,
+        // so the exact value is suite-order dependent; positivity is the
+        // invariant, monotonicity and non-reuse are pinned below.
+        self::assertGreaterThan(0, $timerId, 'Workerman timer ids are positive ints');
         self::assertSame([2.5], $this->loop->oneShotIntervals);
     }
 
@@ -70,18 +73,75 @@ final class WorkermanEventBridgeTest extends TestCase
         $timerId = $this->bridge->repeat(0.7, static function (): void {
         });
 
-        self::assertSame(1, $timerId);
+        self::assertGreaterThan(0, $timerId, 'process-wide counter (console-playback-050): positive, exact value not pinned');
         self::assertSame([0.7], $this->loop->periodicIntervals);
     }
 
     public function testDelayAndRepeatShareOneMonotonicIdSpace(): void
     {
-        self::assertSame(1, $this->bridge->delay(1.0, static function (): void {
-        }));
-        self::assertSame(2, $this->bridge->repeat(2.0, static function (): void {
-        }));
-        self::assertSame(3, $this->bridge->delay(3.0, static function (): void {
-        }));
+        $first = $this->bridge->delay(1.0, static function (): void {
+        });
+        $second = $this->bridge->repeat(2.0, static function (): void {
+        });
+        $third = $this->bridge->delay(3.0, static function (): void {
+        });
+
+        self::assertSame($first + 1, $second, 'delay() and repeat() consume one shared counter');
+        self::assertSame($second + 1, $third);
+    }
+
+    /**
+     * console-playback-050: the counter is static, not per-instance like
+     * Events\Select. A second bridge — what installOnce() re-arms after a
+     * watchdog drain — continues the process-wide id space instead of
+     * restarting at 1, so ids are never reused process-wide.
+     */
+    public function testTimerIdsAreNeverReusedAcrossBridgeInstances(): void
+    {
+        $firstBridgeId = $this->bridge->repeat(0.5, static function (): void {
+            // Never fires: the id space is the subject, not invocation.
+        });
+
+        $secondBridge = new WorkermanEventBridge(new RecordingEventLoop());
+        $secondBridgeId = $secondBridge->repeat(0.5, static function (): void {
+            // Never fires.
+        });
+
+        self::assertGreaterThan(
+            $firstBridgeId,
+            $secondBridgeId,
+            'a fresh bridge must never re-issue an id the process already handed out'
+        );
+    }
+
+    /**
+     * The stale-delivery law console-playback-050 exists for: after a
+     * drained bridge's stop() vacates the seam and the next dial installs a
+     * fresh pump, a stale id still held by vendor code must MISS on the new
+     * bridge instead of aliasing one of its live timers.
+     */
+    public function testAStaleTimerIdFromADrainedBridgeCannotCancelTheNextPumpsTimer(): void
+    {
+        $staleId = $this->bridge->repeat(0.01, static function (): void {
+            // Never fires: stop() drains the table before any tick.
+        });
+        $this->bridge->stop();
+
+        $nextLoop = new RecordingEventLoop();
+        $next = new WorkermanEventBridge($nextLoop);
+        $liveId = $next->repeat(0.01, static function (): void {
+            // Never fires: the surviving timer is the subject.
+        });
+
+        self::assertGreaterThan($staleId, $liveId, 'the process-wide counter cannot re-issue the stale id');
+        self::assertFalse($next->offDelay($staleId), 'a stale delay-id delivery must miss, not alias');
+        self::assertFalse($next->offRepeat($staleId), 'a stale repeat-id delivery must miss, not alias');
+        self::assertSame(1, $next->getTimerCount(), 'the live timer survived the stale delivery');
+        self::assertSame([], $nextLoop->cancelledIntervals, 'the miss reached nothing on the new loop');
+
+        self::assertTrue($next->offRepeat($liveId), 'the real id still cancels its own timer');
+        self::assertSame(0, $next->getTimerCount());
+        self::assertSame([0.01], $nextLoop->cancelledIntervals, 'and the cancel reached the new loop');
     }
 
     public function testFiredOneShotReceivesTheStoredWorkermanArgs(): void

@@ -2,7 +2,7 @@
 
 /**
  * Full-coverage recording LoopInterface double for the Workerman→React bridge
- * delegation proofs ({@see \Phlix\Console\Api\SyncPlay\WorkermanEventBridge}).
+ * delegation proofs ({@see \Phlix\Console\Async\WorkermanEventBridge}).
  *
  * Sibling of {@see FakeClockLoop} — which deliberately REFUSES stream/signal
  * work to keep the reconnect-ladder tests inside their unit boundary. The
