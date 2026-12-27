@@ -29,10 +29,10 @@ use Workerman\Worker;
  * Pre-fix this died before any packet left the process: Workerman v5.2.2 has
  * no `Protocols\Wss` class, so `new AsyncTcpConnection('wss://…')` throws
  * RuntimeException at construction. The dialer's two-layer form (`ws`
- * framing + `transport = 'ssl'`) is what is under test here — the ONLY
- * loosened part is CA trust on the loopback harness (verify_peer off,
- * self-signed allowed); the construction path is byte-for-byte the
- * production one.
+ * framing + `transport = 'ssl'`) is what is under test here — and since
+ * [S-playback-011] the harness proves the NEVER-LOOSEN door end to end: the
+ * self-signed listener is trusted by PINNING its certificate as the sole
+ * `cafile` anchor with verification explicit-ON, not by switching trust off.
  *
  * Success is proven from BOTH sides: the parent (hand-rolled TLS WS
  * responder) asserts on the decrypted wire bytes (bearer offer header,
@@ -83,8 +83,10 @@ final class SyncPlayTlsDialRoundTripTest extends TestCase
         $marker = sys_get_temp_dir() . '/phlix-ws-tls-' . bin2hex(random_bytes(6)) . '.marker';
 
         // Built BEFORE the fork: the https base makes the production scheme
-        // logic pick wss://; the seam loosens ONLY CA trust; wsPort aims the
-        // real dial at the harness listener.
+        // logic pick wss://; the seam TIGHTENS trust — the harness pins its
+        // own self-signed certificate as the sole CA anchor (the dialer's
+        // merge inverts any loosening keys, phlix-console-playback-012);
+        // wsPort aims the real dial at the harness listener.
         $transport = (new FakeTransport())->json(200, $this->createEnvelope());
         $api = new ApiClient("https://127.0.0.1:$port", $transport);
         $api->setToken(new TokenBundle(self::JWT, 'r1'));
@@ -92,9 +94,7 @@ final class SyncPlayTlsDialRoundTripTest extends TestCase
             $api,
             null,
             static fn (string $url): AsyncTcpConnection => WebSocketDialer::dial($url, [
-                'verify_peer' => false,
-                'verify_peer_name' => false,
-                'allow_self_signed' => true,
+                'cafile' => (string) $certFile,
             ]),
             $port,
         );
@@ -196,6 +196,143 @@ final class SyncPlayTlsDialRoundTripTest extends TestCase
                 @unlink($keyFile);
             }
         }
+    }
+
+    /**
+     * The executed negative leg [finding phlix-console-playback-012]: the
+     * default-secure ctx (verification explicit-ON, allow_self_signed false,
+     * a foreign cafile anchor) must CONVICT a chain it does not trust — over
+     * a real handshake through the real dialer, not as a golden array. The
+     * child (forked client) reports what the socket decided; the parent runs
+     * the self-signed listener and never asserts on its own side of the
+     * doomed handshake.
+     */
+    public function testDefaultSecureContextConvictsAnUntrustedChainOverTheRealDialPath(): void
+    {
+        if (!function_exists('pcntl_fork') || !function_exists('posix_kill')) {
+            $this->markTestSkipped('fork-based harness needs pcntl_fork + posix_kill.');
+        }
+        if (!extension_loaded('openssl')) {
+            $this->markTestSkipped('TLS harness needs the openssl extension.');
+        }
+
+        $serverCert = null;
+        $serverKey = null;
+        $this->createSelfSignedPair($serverCert, $serverKey);
+        $foreignCert = null;
+        $foreignKey = null;
+        $this->createSelfSignedPair($foreignCert, $foreignKey);
+
+        $listenerContext = stream_context_create(['ssl' => [
+            'local_cert' => $serverCert,
+            'local_pk' => $serverKey,
+        ]]);
+        $server = @stream_socket_server(
+            'tcp://127.0.0.1:0',
+            $errno,
+            $errstr,
+            STREAM_SERVER_BIND | STREAM_SERVER_LISTEN,
+            $listenerContext,
+        );
+        $this->assertNotFalse($server, "loopback listener bind failed: [$errno] $errstr");
+        $name = (string) stream_socket_get_name($server, false);
+        $port = (int) substr($name, (int) strrpos($name, ':') + 1);
+
+        $marker = sys_get_temp_dir() . '/phlix-ws-tls-neg-' . bin2hex(random_bytes(6)) . '.marker';
+
+        $pid = -1;
+        $status = 0;
+        try {
+            $pid = pcntl_fork();
+            if ($pid === 0) {
+                $this->runRejectionChild($marker, (int) $port, (string) $foreignCert);
+                self::suicide();
+            }
+
+            $client = $this->acceptWithTimeout($server, 10.0);
+            $this->assertNotFalse($client, 'the production client never dialled the harness listener');
+
+            // The server drives its half and lets it die: a refused chain
+            // closes here, and WHO closes first is not the assertion.
+            $deadline = microtime(true) + 8.0;
+            while (microtime(true) < $deadline) {
+                $result = @stream_socket_enable_crypto(
+                    $client,
+                    true,
+                    STREAM_CRYPTO_METHOD_TLSv1_2_SERVER | STREAM_CRYPTO_METHOD_TLSv1_3_SERVER,
+                );
+                if ($result === true || $result === false) {
+                    break;
+                }
+                usleep(10_000);
+            }
+
+            $this->assertSame($pid, pcntl_waitpid($pid, $status), 'child did not exit');
+            $pid = -1;
+            $this->assertFileExists($marker, 'the client never reported its TLS verdict');
+
+            $verdict = (string) file_get_contents($marker);
+            $this->assertStringStartsWith(
+                'ERROR ',
+                $verdict,
+                'an untrusted chain must convict the socket — the default-secure ctx dialed it anyway',
+            );
+            $this->assertStringContainsString(
+                'certificate verify failed',
+                $verdict,
+                'the refusal must be the CA verdict, not an unrelated transport accident',
+            );
+        } finally {
+            if (is_resource($client ?? null)) {
+                fclose($client);
+            }
+            if (is_resource($server)) {
+                fclose($server);
+            }
+            if ($pid > 0) {
+                posix_kill($pid, SIGKILL);
+                pcntl_waitpid($pid, $status);
+            }
+            @unlink($marker);
+            foreach ([$serverCert, $serverKey, $foreignCert, $foreignKey] as $artifact) {
+                if ($artifact !== null) {
+                    @unlink($artifact);
+                }
+            }
+        }
+    }
+
+    /**
+     * Forked client: the honest production dial form (no loosening keys —
+     * verification stays explicit-ON) with a foreign cafile anchor. Writes
+     * the socket's verdict and SIGKILLs itself so inherited PHPUnit shutdown
+     * handlers never run twice.
+     */
+    private function runRejectionChild(string $marker, int $port, string $foreignCert): never
+    {
+        $loop = new Select();
+        Worker::$globalEvent = $loop;
+
+        $finish = static function (string $result) use ($marker, $loop): void {
+            file_put_contents($marker, $result);
+            $loop->stop();
+        };
+
+        $loop->repeat(12.0, static function () use ($finish): void {
+            $finish('TIMEOUT');
+        });
+
+        $connection = WebSocketDialer::dial("wss://127.0.0.1:$port/syncplay/room", ['cafile' => $foreignCert]);
+        $connection->onConnect = static function () use ($finish): void {
+            $finish('CONNECTED');
+        };
+        $connection->onError = static function ($_connection, $_code, $message) use ($finish): void {
+            $finish('ERROR ' . (is_string($message) ? $message : var_export($message, true)));
+        };
+        $connection->connect();
+
+        $loop->run();
+        self::suicide();
     }
 
     // ---- cert material ------------------------------------------------------
@@ -584,6 +721,127 @@ final class SyncPlayTlsDialRoundTripTest extends TestCase
         $this->assertSame('connect failed: Connection refused', $harness['messages'][0] ?? 'none');
     }
 
+    // ---- cleartext exposure warnings (S-playback-011, finding
+    // phlix-console-playback-011) --------------------------------------------
+    //
+    // The bearer JWT rides the handshake and the join frame carries the
+    // credential digest, so a plaintext ws:// dial must never be silent:
+    // warn-once for a credentialed cleartext dial to a non-loopback host
+    // (loopback is exempt — the bytes never leave the machine), and a
+    // separate honest line when the https-base hatch forces the downgrade.
+
+    public function testCleartextDialWithCredentialsToNonLoopbackHostWarnsOnce(): void
+    {
+        $log = $this->logCapture();
+        try {
+            $harness = $this->schemeHarness('http://srv');
+            $harness['service']->joinRoom(self::GROUP_ID)->then(null, static fn (): mixed => null);
+            $this->assertSame('ws://srv:8097/api/v1/syncplay/ws', $harness['urls'][0] ?? 'no dial');
+
+            // Climb the ladder: the reconnect rung dials the SAME exposure —
+            // the warning must stay a single line, not a per-rung shout.
+            $this->fireDialFailure($harness, 0, 'Connection refused');
+            $harness['clock']->fireNextOneShot();
+            $this->assertCount(2, $harness['urls']);
+        } finally {
+            $contents = $this->endLogCapture($log);
+        }
+
+        $this->assertSame(
+            1,
+            substr_count($contents, 'SyncPlay cleartext warning:'),
+            "exactly one honest cleartext line for the instance:\n$contents",
+        );
+        $this->assertStringContainsString('bearer token to srv', $contents);
+    }
+
+    public function testCleartextDialToLoopbackHostStaysSilent(): void
+    {
+        // LAN/localhost posture: the bytes never leave the machine, and the
+        // estate's own http://-on-loopback usage must not drown in warnings.
+        $log = $this->logCapture();
+        try {
+            $harness = $this->schemeHarness('http://127.0.0.1');
+            $harness['service']->joinRoom(self::GROUP_ID)->then(null, static fn (): mixed => null);
+            $this->assertSame('ws://127.0.0.1:8097/api/v1/syncplay/ws', $harness['urls'][0] ?? 'no dial');
+        } finally {
+            $contents = $this->endLogCapture($log);
+        }
+
+        $this->assertStringNotContainsString('SyncPlay cleartext warning:', $contents);
+    }
+
+    public function testCleartextDialWithoutCredentialsStaysSilent(): void
+    {
+        $log = $this->logCapture();
+        try {
+            $harness = $this->schemeHarness('http://srv', withToken: false);
+            $harness['service']->joinRoom(self::GROUP_ID)->then(null, static fn (): mixed => null);
+            $this->assertSame('ws://srv:8097/api/v1/syncplay/ws', $harness['urls'][0] ?? 'no dial');
+        } finally {
+            $contents = $this->endLogCapture($log);
+        }
+
+        $this->assertStringNotContainsString('SyncPlay cleartext warning:', $contents);
+    }
+
+    public function testHatchDowngradeFromHttpsBaseWarnsOnce(): void
+    {
+        // The deliberate escape hatch stays deliberate-in-the-log: an https
+        // base forced to ws:// by the scheme override names the downgrade.
+        $log = $this->logCapture();
+        try {
+            $harness = $this->schemeHarness('https://srv', 'ws');
+            $harness['service']->joinRoom(self::GROUP_ID)->then(null, static fn (): mixed => null);
+            $this->assertSame('ws://srv:8097/api/v1/syncplay/ws', $harness['urls'][0] ?? 'no dial');
+        } finally {
+            $contents = $this->endLogCapture($log);
+        }
+
+        $this->assertSame(
+            1,
+            substr_count($contents, 'SyncPlay TLS downgrade:'),
+            "one downgrade line naming the hatch:\n$contents",
+        );
+        $this->assertStringContainsString('PHLIX_SYNCPLAY_WS_SCHEME', $contents);
+    }
+
+    public function testInferredPlaintextOnHttpBaseDoesNotClaimATLSDowngrade(): void
+    {
+        // No override, no https base: nothing was downgraded — only the
+        // cleartext exposure line may fire.
+        $log = $this->logCapture();
+        try {
+            $harness = $this->schemeHarness('http://srv');
+            $harness['service']->joinRoom(self::GROUP_ID)->then(null, static fn (): mixed => null);
+        } finally {
+            $contents = $this->endLogCapture($log);
+        }
+
+        $this->assertStringNotContainsString('SyncPlay TLS downgrade:', $contents);
+    }
+
+    /** @return array{file: string, previous: string|false} */
+    private function logCapture(): array
+    {
+        $file = tempnam(sys_get_temp_dir(), 'phlix-warnlog-');
+        $this->assertIsString($file);
+        $previous = ini_get('error_log');
+        ini_set('error_log', $file);
+
+        return ['file' => $file, 'previous' => $previous === false ? '' : (string) $previous];
+    }
+
+    /** @param array{file: string, previous: string|false} $capture */
+    private function endLogCapture(array $capture): string
+    {
+        ini_set('error_log', (string) $capture['previous']);
+        $contents = (string) file_get_contents($capture['file']);
+        @unlink($capture['file']);
+
+        return $contents;
+    }
+
     /**
      * Records every production-seam dial URL and error surface without
      * touching the network (RecordingConnection + FakeClockLoop idiom from
@@ -593,7 +851,7 @@ final class SyncPlayTlsDialRoundTripTest extends TestCase
      *     connections: list<RecordingConnection>, codes: list<string>,
      *     messages: list<string>, clock: FakeClockLoop}
      */
-    private function schemeHarness(string $base, ?string $override = null): array
+    private function schemeHarness(string $base, ?string $override = null, bool $withToken = true): array
     {
         $urls = [];
         $connections = [];
@@ -602,7 +860,9 @@ final class SyncPlayTlsDialRoundTripTest extends TestCase
         $clock = new FakeClockLoop();
         $transport = (new FakeTransport())->json(200, $this->createEnvelope());
         $api = new ApiClient($base, $transport);
-        $api->setToken(new TokenBundle(self::JWT, 'r1'));
+        if ($withToken) {
+            $api->setToken(new TokenBundle(self::JWT, 'r1'));
+        }
 
         $service = new SyncPlayService(
             $api,

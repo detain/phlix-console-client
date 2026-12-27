@@ -6,6 +6,7 @@ namespace Phlix\Console\Tests\Unit\Api\SyncPlay;
 
 use InvalidArgumentException;
 use Phlix\Console\Api\ApiClient;
+use Phlix\Console\Api\BrowserTransport;
 use Phlix\Console\Api\Dto\SyncPlaySession;
 use Phlix\Console\Api\SyncPlay\HubRelayConsumer;
 use Phlix\Console\Api\SyncPlay\SyncPlayService;
@@ -46,6 +47,8 @@ final class WebSocketDialerTest extends TestCase
 {
     private ?EventInterface $globalEventBefore = null;
 
+    private string|false $priorCaEnv;
+
     protected function setUp(): void
     {
         // Dialing is only legal with a pump installed for the process — the
@@ -54,11 +57,23 @@ final class WebSocketDialerTest extends TestCase
         // it deliberately to pin the loud failure.
         $this->globalEventBefore = Worker::$globalEvent;
         Worker::$globalEvent = new WorkermanEventBridge(new RecordingEventLoop());
+
+        // The TLS floor goldens below are only meaningful against a clean
+        // anchor: an operator-set PHLIX_TLS_CA_BUNDLE would legitimately
+        // inject a cafile key into every context and redden them for the
+        // wrong reason. Saved in setUp, restored in tearDown.
+        $this->priorCaEnv = getenv(BrowserTransport::ENV_TLS_CA_BUNDLE);
+        putenv(BrowserTransport::ENV_TLS_CA_BUNDLE);
     }
 
     protected function tearDown(): void
     {
         Worker::$globalEvent = $this->globalEventBefore;
+        if ($this->priorCaEnv === false || $this->priorCaEnv === '') {
+            putenv(BrowserTransport::ENV_TLS_CA_BUNDLE);
+        } else {
+            putenv(BrowserTransport::ENV_TLS_CA_BUNDLE . '=' . $this->priorCaEnv);
+        }
     }
 
     public function testDialWithoutEventPumpFailsLoudInsteadOfDyingAtConnect(): void
@@ -124,9 +139,16 @@ final class WebSocketDialerTest extends TestCase
         );
 
         self::assertSame(
-            ['ssl' => ['SNI_enabled' => true, 'peer_name' => 'hub.example.com']],
+            ['ssl' => [
+                'SNI_enabled' => true,
+                'peer_name' => 'hub.example.com',
+                'verify_peer' => true,
+                'verify_peer_name' => true,
+                'allow_self_signed' => false,
+            ]],
             self::readProperty($connection, 'socketContext'),
-            'SNI + peer_name pinned to the URL host, verification left ON by default',
+            'SNI + peer_name pinned to the URL host with the trust floor written down EXPLICITLY '
+            . '(no implicit TLS decisions, phlix-console-playback-012)',
         );
     }
 
@@ -148,8 +170,13 @@ final class WebSocketDialerTest extends TestCase
         self::assertSame([], self::readProperty($connection, 'socketContext'));
     }
 
-    public function testSslOptionsMergeOverTheSecureDefaultsForTestHarnessesOnly(): void
+    public function testSslOptionsCanTightenButNeverLoosenTheTrustFloor(): void
     {
+        // RED-FIRST law (phlix-console-playback-012): the merge used to run
+        // `array_merge(defaults, $sslOptions)` last, so a caller could dial
+        // verify_peer => false through the same door a harness uses to pin a
+        // cafile — the golden here is the MEASURED shape after the inversion:
+        // the loosening keys arrive, the floor leaves intact.
         $connection = WebSocketDialer::dial('wss://127.0.0.1:8804/syncplay/srv', [
             'verify_peer' => false,
             'allow_self_signed' => true,
@@ -160,12 +187,105 @@ final class WebSocketDialerTest extends TestCase
                 'ssl' => [
                     'SNI_enabled' => true,
                     'peer_name' => '127.0.0.1',
-                    'verify_peer' => false,
-                    'allow_self_signed' => true,
+                    'verify_peer' => true,
+                    'verify_peer_name' => true,
+                    'allow_self_signed' => false,
                 ],
             ],
             self::readProperty($connection, 'socketContext'),
+            'verify_peer=>false / allow_self_signed=>true input is inverted by the merge',
         );
+    }
+
+    public function testVerifyPeerNameFalseInputIsInvertedToo(): void
+    {
+        // The name check is its own gate (BrowserTransportTlsTest law): an
+        // explicit false must not survive the merge either.
+        $connection = WebSocketDialer::dial('wss://hub.example.com:8804/syncplay/srv', [
+            'verify_peer_name' => false,
+        ]);
+
+        self::assertTrue(
+            self::readProperty($connection, 'socketContext')['ssl']['verify_peer_name'],
+            'a loosened name check is restored — trust may only move up this door',
+        );
+    }
+
+    public function testCafileTighteningPassesThroughTheMerge(): void
+    {
+        // The legitimate harness move: pin an anchor instead of disabling
+        // verification. SyncPlayTlsDialRoundTripTest drives exactly this
+        // shape against a real self-signed loopback listener.
+        $anchor = tempnam(sys_get_temp_dir(), 'phlix-anchor-');
+        self::assertIsString($anchor);
+        try {
+            $connection = WebSocketDialer::dial('wss://127.0.0.1:8804/syncplay/srv', [
+                'cafile' => $anchor,
+            ]);
+        } finally {
+            @unlink($anchor);
+        }
+
+        $context = self::readProperty($connection, 'socketContext')['ssl'];
+        self::assertSame($anchor, $context['cafile']);
+        self::assertTrue($context['verify_peer']);
+    }
+
+    public function testTlsCaBundleEnvHonoursTheEstatePinDoor(): void
+    {
+        // phlix-console-playback-012: BrowserTransport honours
+        // PHLIX_TLS_CA_BUNDLE; the WS dialer used to ignore it, so an
+        // enterprise/self-hosted CA anchor was unreachable without turning
+        // verification off. The env anchor lands in the ctx as cafile.
+        $anchor = tempnam(sys_get_temp_dir(), 'phlix-anchor-');
+        self::assertIsString($anchor);
+        putenv(BrowserTransport::ENV_TLS_CA_BUNDLE . '=' . $anchor);
+        try {
+            $connection = WebSocketDialer::dial('wss://hub.example.com:8804/syncplay/srv');
+
+            self::assertSame(
+                $anchor,
+                self::readProperty($connection, 'socketContext')['ssl']['cafile'],
+            );
+        } finally {
+            putenv(BrowserTransport::ENV_TLS_CA_BUNDLE);
+            @unlink($anchor);
+        }
+    }
+
+    public function testTlsCaBundleEnvBeatsACallerCafile(): void
+    {
+        // House env-doctrine (BrowserTransportTlsTest parity): env beats the
+        // parameter, so an operator anchor cannot be shadowed by a caller.
+        $anchor = tempnam(sys_get_temp_dir(), 'phlix-anchor-');
+        self::assertIsString($anchor);
+        putenv(BrowserTransport::ENV_TLS_CA_BUNDLE . '=' . $anchor);
+        try {
+            $connection = WebSocketDialer::dial('wss://hub.example.com:8804/syncplay/srv', [
+                'cafile' => '/tmp/phlix-caller-anchor.crt',
+            ]);
+
+            self::assertSame(
+                $anchor,
+                self::readProperty($connection, 'socketContext')['ssl']['cafile'],
+                'the env bundle is the active anchor; the caller pin is ignored',
+            );
+        } finally {
+            putenv(BrowserTransport::ENV_TLS_CA_BUNDLE);
+            @unlink($anchor);
+        }
+    }
+
+    public function testUnreadableCaBundleFailsLoud(): void
+    {
+        // Parity with BrowserTransport's law: a configured bundle that is not
+        // a readable file must never silently ride the system store.
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('TLS CA bundle is not readable:');
+
+        WebSocketDialer::dial('wss://hub.example.com:8804/syncplay/srv', [
+            'cafile' => '/nonexistent/phlix-anchor.crt',
+        ]);
     }
 
     // ---- IPv6 literals (phlix-console-playback-071) ------------------------
@@ -187,13 +307,19 @@ final class WebSocketDialerTest extends TestCase
         self::assertSame(8097, self::readProperty($connection, 'remotePort'));
         self::assertSame('/syncplay/room', self::readProperty($connection, 'remoteURI'));
         self::assertSame(
-            ['ssl' => ['SNI_enabled' => false, 'peer_name' => '::1']],
+            ['ssl' => [
+                'SNI_enabled' => false,
+                'peer_name' => '::1',
+                'verify_peer' => true,
+                'verify_peer_name' => true,
+                'allow_self_signed' => false,
+            ]],
             self::readProperty($connection, 'socketContext'),
-            'TLS identity is canonicalized to the bare IPv6 form, SNI off',
+            'TLS identity is canonicalized to the bare IPv6 form, SNI off, trust floor explicit',
         );
     }
 
-    public function testIpv6LiteralHarnessOptionsMergeOverTheCanonicalizedDefaults(): void
+    public function testIpv6LiteralHarnessOptionsMergeOverCanonicalizedDefaultsNeverLoosening(): void
     {
         $connection = WebSocketDialer::dial('wss://[::1]:8804/syncplay/srv', [
             'verify_peer' => false,
@@ -205,12 +331,14 @@ final class WebSocketDialerTest extends TestCase
                 'ssl' => [
                     'SNI_enabled' => false,
                     'peer_name' => '::1',
-                    'verify_peer' => false,
-                    'allow_self_signed' => true,
+                    'verify_peer' => true,
+                    'verify_peer_name' => true,
+                    'allow_self_signed' => false,
                 ],
             ],
             self::readProperty($connection, 'socketContext'),
-            'the loosening harness merges over canonicalized defaults, never re-brackets',
+            'the loosening harness merges over canonicalized defaults, never re-brackets, '
+            . 'and the trust floor is restored on the IPv6 leg too',
         );
     }
 

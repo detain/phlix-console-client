@@ -229,6 +229,20 @@ final class BrowserTransport implements Transport
     }
 
     /**
+     * The same pinned TLS context this transport builds for itself, for any
+     * other React consumer that must not re-decide trust implicitly
+     * [finding phlix-console-playback-012, DownloadService parity]: explicit
+     * verification flags, the TLS 1.2/1.3 floor, and the PHLIX_TLS_CA_BUNDLE
+     * anchor when configured (unreadable bundle fails loud, same law).
+     *
+     * @return array{verify_peer: bool, verify_peer_name: bool, capture_peer_cert: bool, crypto_method: int, cafile?: string}
+     */
+    public static function pinnedTlsContext(): array
+    {
+        return self::tlsContext(self::resolveCaBundle(null));
+    }
+
+    /**
      * Explicit client TLS context — verification ON, peer cert captured,
      * a TLSv1.2|TLSv1.3 crypto floor, optional pinned CA.
      *

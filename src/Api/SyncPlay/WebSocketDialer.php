@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Api\SyncPlay;
 
 use InvalidArgumentException;
+use Phlix\Console\Api\BrowserTransport;
 use Workerman\Connection\AsyncTcpConnection;
 
 /**
@@ -44,13 +45,20 @@ final class WebSocketDialer
      * `peer_name` pins the URL host — the bare form for IPv6 literals (the
      * SAN spelling), which are also the one case SNI stays off (RFC 6066);
      * for hostnames and IPv4 the name doubles as the SNI name. A test harness
-     * dialing a self-signed loopback listener loosens trust HERE only — the
-     * construction path itself is never bypassed.
+     * dialing a self-signed loopback listener TIGHTENS trust here — pinning
+     * its own certificate via `cafile` — but it can never loosen it: the
+     * merge restores the verification floor no matter what the caller asked
+     * for (finding phlix-console-playback-012; construction is never
+     * bypassed).
      *
      * @param array<string, mixed> $sslOptions extra stream-context `ssl` options
+     *        (tightening only: e.g. `cafile`; loosening of verify_peer,
+     *        verify_peer_name or allow_self_signed is inverted by the merge)
      *
      * @throws \RuntimeException when no Workerman event pump is installed
      *         (fail-loud stopguard; see {@see WorkermanEventBridge::pumpOrThrow()})
+     *         or when a configured CA bundle is not readable (parity with
+     *         {@see BrowserTransport}'s TLS-CA law)
      * @throws InvalidArgumentException when the URL is not a ws(s):// URL with a
      *         host, or the host is a malformed bracketed IPv6 literal
      */
@@ -114,13 +122,65 @@ final class WebSocketDialer
         // framing, then arm the crypto transport on the same socket.
         $connection = new AsyncTcpConnection(
             'ws://' . substr($url, strlen($scheme) + 3),
-            ['ssl' => array_merge(
-                ['SNI_enabled' => $sniEnabled, 'peer_name' => $peerName],
-                $sslOptions,
-            )],
+            ['ssl' => self::secureContext($peerName, $sniEnabled, $sslOptions)],
         );
         $connection->transport = 'ssl';
 
         return $connection;
+    }
+
+    /**
+     * The never-loosen TLS floor (findings phlix-console-playback-011/012).
+     *
+     * Verification is EXPLICIT here — the estate's "no implicit TLS
+     * decisions" law means `verify_peer`/`verify_peer_name` must be written
+     * down, not rested on PHP defaults that differ between SAPIs. The
+     * caller's `$sslOptions` merge last for tightening keys (a `cafile`
+     * pin, e.g. the loopback harnesses' self-signed anchor) but the three
+     * trust-floor keys are restored after the merge: a caller cannot dial
+     * `verify_peer => false`, `verify_peer_name => false` or
+     * `allow_self_signed => true` through this door. The CA anchor honours
+     * PHLIX_TLS_CA_BUNDLE (env beats the caller's `cafile`, house
+     * env-doctrine, {@see BrowserTransport::ENV_TLS_CA_BUNDLE}); a
+     * configured bundle that is not readable fails loud instead of
+     * silently riding the system store the operator meant to replace.
+     *
+     * @param array<string, mixed> $sslOptions
+     *
+     * @return array<string, mixed>
+     */
+    private static function secureContext(string $peerName, bool $sniEnabled, array $sslOptions): array
+    {
+        $context = array_merge(
+            [
+                'SNI_enabled' => $sniEnabled,
+                'peer_name' => $peerName,
+                'verify_peer' => true,
+                'verify_peer_name' => true,
+                'allow_self_signed' => false,
+            ],
+            $sslOptions,
+        );
+
+        // Invert loosening: assignments to existing keys keep their merged
+        // position, so the golden shape is stable whether or not the caller
+        // touched these keys at all.
+        $context['verify_peer'] = true;
+        $context['verify_peer_name'] = true;
+        $context['allow_self_signed'] = false;
+
+        $fromEnv = getenv(BrowserTransport::ENV_TLS_CA_BUNDLE);
+        $caFile = $fromEnv !== false && $fromEnv !== ''
+            ? $fromEnv
+            : (isset($context['cafile']) && is_string($context['cafile']) ? $context['cafile'] : null);
+        if ($caFile !== null && !is_readable($caFile)) {
+            throw new \RuntimeException('TLS CA bundle is not readable: ' . $caFile);
+        }
+
+        if ($caFile !== null) {
+            $context['cafile'] = $caFile;
+        }
+
+        return $context;
     }
 }

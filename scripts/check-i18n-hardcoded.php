@@ -721,6 +721,10 @@ $ratchetKeeps = [
         'SyncPlay group_state refused as stale: trusted stamp %d is more than %d ms behind adjusted-now %d' => 'log-only sprintf template (error_log) — SPEC §10.1 staleness skip diagnostic [S-cononce-010]',
         'SyncPlay group_state refused as a replay: stamp %d is more than %d ms below the last adopted %d' => 'log-only sprintf template (error_log) — SPEC §10.1 replay skip diagnostic [S-cononce-010]',
         'SyncPlay adjusted-position bounded drop: correction %d ms is within the %d ms floor plus %d ms tolerance — holding the raw position' => 'log-only sprintf template (error_log) — SPEC §5 bounded-correction drop diagnostic [S-cononce-012]',
+        'SyncPlay TLS downgrade: the https base %s is dialing plaintext ws:// because the scheme ' => 'log-only sprintf fragment (error_log) — cleartext exposure disclosure demanded by [finding phlix-console-playback-011]; never rendered display prose [S-playback-011]',
+        'override (%s / syncplay_ws_scheme) forced it.' => 'log-only sprintf fragment (error_log) — cleartext exposure disclosure demanded by [finding phlix-console-playback-011]; names the two spellings of the deliberate hatch [S-playback-011]',
+        'SyncPlay cleartext warning: the bearer token to %s dials unencrypted ws:// — the credential ' => 'log-only sprintf fragment (error_log) — cleartext exposure disclosure demanded by [finding phlix-console-playback-011]; never rendered display prose [S-playback-011]',
+        'is readable on the network path. Use an https server base (or a trusted LAN) for this server.' => 'log-only sprintf fragment (error_log) — cleartext exposure disclosure demanded by [finding phlix-console-playback-011]; the remediation sentence of the same line [S-playback-011]',
     ],
     'WatchHistoryScreen.php' => [
         "\n  Esc  cancel" => 'composed overlay prompt line (built around the rendered item list)',
@@ -728,6 +732,7 @@ $ratchetKeeps = [
     'WebSocketDialer.php' => [
         'WebSocketDialer requires a ws(s):// URL with a host, got "%s"' => 'internal invariant message (InvalidArgumentException throw arm) — developer-facing, never rendered display prose [S-playback-43]',
         'WebSocketDialer received a malformed IPv6 literal host, got "%s"' => 'internal invariant message (InvalidArgumentException throw arm) — developer-facing, never rendered display prose [S-playback-43]',
+        'TLS CA bundle is not readable: ' => 'internal invariant prefix (RuntimeException throw arm, PHLIX_TLS_CA_BUNDLE parity with BrowserTransport) — developer-facing, never rendered display prose [S-playback-011]',
     ],
     'WorkermanEventBridge.php' => [
         'WorkermanEventBridge watchdog: unhandled error in pump-dispatched callback; draining the bridge. ' => 'log-only prefix (error_log watchdog) — never rendered display prose [S-playback-43]',

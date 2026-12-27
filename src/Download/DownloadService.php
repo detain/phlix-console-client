@@ -21,6 +21,7 @@ use React\EventLoop\TimerInterface;
 use React\Http\Browser;
 use React\Promise\PromiseInterface;
 use React\Promise\Deferred;
+use React\Socket\Connector;
 use React\Stream\ReadableStreamInterface;
 use Psr\Http\Message\StreamInterface;
 
@@ -214,7 +215,13 @@ final class DownloadService
     ) {
         // Redirects are followed by hand (see fetch()) so every hop re-runs the
         // media-authority law [CON-4]; an injected Browser is the test seam.
-        $this->browser = $browser ?? (new Browser())->withFollowRedirects(false);
+        // [finding phlix-console-playback-012] The default Browser carries the
+        // SAME pinned TLS context as BrowserTransport (explicit verification +
+        // the PHLIX_TLS_CA_BUNDLE anchor) — a bare Browser left downloads on
+        // PHP's implicit defaults and outside the estate's CA-pin door.
+        $this->browser = $browser
+            ?? (new Browser(new Connector(['tls' => BrowserTransport::pinnedTlsContext()])))
+                ->withFollowRedirects(false);
         $this->downloadDir = self::resolveDownloadDir();
         $this->serverBase = $serverBase;
         $this->maxBytes = max(1, $maxBytes);

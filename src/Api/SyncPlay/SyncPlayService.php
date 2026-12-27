@@ -462,6 +462,22 @@ final class SyncPlayService
     private bool $tlsHonestSurfaced = false;
 
     /**
+     * Exactly-once latch (per service instance) for the cleartext-ws-with-
+     * credentials warning [finding phlix-console-playback-011]: a bearer
+     * JWT dialing plaintext ws:// to a non-loopback host rides the wire
+     * unencrypted, and until now nothing anywhere in the path said so.
+     */
+    private bool $cleartextCredentialWarned = false;
+
+    /**
+     * Exactly-once latch (per service instance) for the https-base hatch
+     * downgrade warning [finding phlix-console-playback-011]: the escape
+     * hatch (PHLIX_SYNCPLAY_WS_SCHEME / syncplay_ws_scheme) forcing `ws`
+     * under an https base is deliberate, but never silent.
+     */
+    private bool $hatchDowngradeWarned = false;
+
+    /**
      * @param (callable(string):AsyncTcpConnection)|null $connectionFactory
      * @param int|null                                    $wsPort SyncPlay WebSocket port override;
      *                                                            null → {@see DEFAULT_WS_PORT}.
@@ -1345,6 +1361,14 @@ final class SyncPlayService
         // Build WebSocket URL
         $wsUrl = $this->buildWebSocketUrl($session);
 
+        // Cleartext exposure must be loud, not merely inferable [finding
+        // phlix-console-playback-011]: the bearer JWT (and, on the join frame,
+        // the group credential digest) ride this socket, and until now no
+        // arm of the path — neither the http:// inference nor the documented
+        // escape hatch — said so. Runs BEFORE the dial so the trace exists
+        // even when the socket then fails to connect.
+        $this->warnOnCleartextDial($wsUrl, $session->serverUrl);
+
         // Create async TCP connection (Workerman-style; via the injectable
         // seam — S414. Production path constructs the identical object).
         $conn = ($this->connectionFactory)($wsUrl);
@@ -1840,6 +1864,79 @@ final class SyncPlayService
             $host,
             $port,
         );
+    }
+
+    /**
+     * Name the cleartext exposure at the moment of the dial [finding
+     * phlix-console-playback-011, merged NET-001/SEC-003].
+     *
+     * Two arms, each surfacing exactly once per service instance (the
+     * reconnect ladder would otherwise shout the same sentence every rung):
+     *  - a plaintext ws:// carrying credentials to a NON-loopback host: the
+     *    bearer JWT (and the join frame's credential) ride unencrypted. The
+     *    dial is not refused — LAN deployments legitimately run plaintext
+     *    :8097 and Config's own http:// posture is warn-never-block — but it
+     *    never stays silent either. Loopback targets are exempt: the bytes
+     *    never leave the machine.
+     *  - the https-base hatch downgrade: an explicit scheme override
+     *    (PHLIX_SYNCPLAY_WS_SCHEME / syncplay_ws_scheme) forcing ws:// under
+     *    an https API base is the operator's deliberate escape hatch (the
+     *    plaintext-only :8097 worker case TLS_ESCAPE_HATCH_HINT exists for),
+     *    and a deliberate decision must read as one in the log.
+     *
+     * The line rides the sanctioned off-tty error_log sink (stdout is the
+     * TUI canvas); only fixed prose plus the dialled host appear — never
+     * the token.
+     */
+    private function warnOnCleartextDial(string $wsUrl, string $serverUrl): void
+    {
+        $host = parse_url($wsUrl, PHP_URL_HOST);
+        if (!is_string($host) || $host === '') {
+            return;
+        }
+
+        $isPlaintext = strtolower((string) parse_url($wsUrl, PHP_URL_SCHEME)) === 'ws';
+        if (!$isPlaintext) {
+            return;
+        }
+
+        $httpsBase = str_starts_with(strtolower($serverUrl), 'https://');
+        if ($this->wsScheme === 'ws' && $httpsBase && !$this->hatchDowngradeWarned) {
+            $this->hatchDowngradeWarned = true;
+            error_log(sprintf(
+                'SyncPlay TLS downgrade: the https base %s is dialing plaintext ws:// because the scheme '
+                . 'override (%s / syncplay_ws_scheme) forced it.',
+                $host,
+                self::ENV_WS_SCHEME,
+            ));
+        }
+
+        if ($this->cleartextCredentialWarned || $this->getAuthToken() === '' || self::hostIsLoopback($host)) {
+            return;
+        }
+
+        $this->cleartextCredentialWarned = true;
+        error_log(sprintf(
+            'SyncPlay cleartext warning: the bearer token to %s dials unencrypted ws:// — the credential '
+            . 'is readable on the network path. Use an https server base (or a trusted LAN) for this server.',
+            $host,
+        ));
+    }
+
+    /**
+     * Loopback test for the cleartext warning: 127.0.0.0/8 (any spelling),
+     * ::1 (bracketed or bare, as parse_url hands each) and the localhost
+     * name. Everything else is "somebody else's wire".
+     */
+    private static function hostIsLoopback(string $host): bool
+    {
+        $bare = strtolower(trim($host, '[]'));
+        if ($bare === 'localhost' || $bare === '::1') {
+            return true;
+        }
+
+        return filter_var($bare, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false
+            && str_starts_with($bare, '127.');
     }
 
     /**
