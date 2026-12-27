@@ -328,6 +328,20 @@ use RuntimeException;
  * from this tree's measured walker red, never hand-edited; the named
  * follow-up debt (the quartet begging a concern trait) is untouched and
  * still owned by the next consolidation lane.
+ *
+ * S-screens-039 auth-wizard resize re-fit (measured rotation, this lane):
+ * ServerScreen now threads cols into buildForm and re-aims its input
+ * window on WindowSizeMsg (the Login resizedForm idiom, finding
+ * console-screens-041). The wizard's new private inputWidth() carries the
+ * repo-standard one-line window law (`max(8, $cols - 7)`) byte-identically,
+ * so it joins the pinned Login/Register pair: inputWidth:26a080404feb
+ * 2 -> 3, re-pinned from this tree's measured walker red, never
+ * hand-edited. The wizard's resizedForm copy has no submit-freeze leg
+ * (ServerScreen holds no in-flight flag), so it hashes outside the
+ * Login/Register resizedForm:7abcfadcefff pair and stays a singleton
+ * (absent by construction). Named follow-up debt: the three auth screens'
+ * inputWidth copies want one concern trait; owned by the next
+ * consolidation lane.
  */
 final class ScreenConcernSingleSourceTest extends TestCase
 {
@@ -437,7 +451,11 @@ final class ScreenConcernSingleSourceTest extends TestCase
         'init:d6e459fc085f' => 21,
         'init:e23ef3404b86' => 2,
         'initialWindowEnd:a846b8a5acdf' => 4,
-        'inputWidth:26a080404feb' => 2,
+        // [S-screens-039]: 2 → 3 — ServerScreen's resize re-fit added the
+        // standard one-line inputWidth law to the auth wizard. Measured red,
+        // re-pinned; hand-varying the body to dodge the ratchet would
+        // recreate the drift this guard exists to stop.
+        'inputWidth:26a080404feb' => 3,
         'isBusy:6ac4254d769d' => 9,
         // [S-screens-048]: 0 → 2 — the typed-confirm gate law makes the
         // byte-exact compare identical across the delete/clear VOs by design:

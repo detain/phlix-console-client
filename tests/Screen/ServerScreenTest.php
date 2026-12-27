@@ -13,6 +13,7 @@ use SugarCraft\Core\Model;
 use SugarCraft\Core\Msg\KeyMsg;
 use Phlix\Console\Msg\RequestQuitMsg;
 use SugarCraft\Core\Msg\WindowSizeMsg;
+use SugarCraft\Core\Util\Width;
 
 final class ServerScreenTest extends TestCase
 {
@@ -146,6 +147,68 @@ final class ServerScreenTest extends TestCase
         self::assertInstanceOf(ServerScreen::class, $next);
         self::assertSame(120, $next->cols);
         self::assertSame(40, $next->rows);
+    }
+
+    /**
+     * [review console-screens-041 / S-screens-039] The wizard's input window
+     * fits the frame it was built for: at 40 cols every form line stays
+     * inside the content panel's budget (cols - 4 = 36 cells). Red on the
+     * parent: buildForm() took no cols, so the uncapped value rendered in
+     * full and the frame silently clipped its tail past the right border.
+     */
+    public function testNarrowTerminalFormRowsFitTheFrameBudget(): void
+    {
+        $screen = $this->type(ServerScreen::create(cols: 40, rows: 24), str_repeat('x', 60));
+        self::assertInstanceOf(ServerScreen::class, $screen);
+
+        foreach (explode("\n", $screen->form->view()) as $line) {
+            self::assertLessThanOrEqual(36, Width::string($line), "form line escapes the 40-col frame: {$line}");
+        }
+    }
+
+    /**
+     * [review console-screens-041 / S-screens-039] A live resize re-aims the
+     * input window (the Login resizedForm idiom): lines back inside the
+     * budget, typed text carried, caret kept. Red on the parent: the
+     * WindowSizeMsg arm kept the frozen $this->form, so the 80-col value
+     * window spilled across the border of the 40-col frame.
+     */
+    public function testNarrowResizeReaimsTheInputWindow(): void
+    {
+        $screen = $this->type(ServerScreen::create(cols: 80, rows: 24), str_repeat('x', 60));
+
+        [$next] = $screen->update(new WindowSizeMsg(40, 24));
+        self::assertInstanceOf(ServerScreen::class, $next);
+
+        foreach (explode("\n", $next->form->view()) as $line) {
+            self::assertLessThanOrEqual(36, Width::string($line), "after resize to 40 cols: {$line}");
+        }
+
+        self::assertSame(str_repeat('x', 60), $next->form->getString('server'), 'a resize must not drop typed text');
+        $focused = $next->form->focusedField();
+        self::assertNotNull($focused);
+        self::assertSame('server', $focused->key(), 'the caret stays on the field being edited');
+    }
+
+    /**
+     * [review console-screens-041 / S-screens-039] Below Chrome's honest
+     * floor the named min-size guard overlay replaces the unreadable chrome
+     * wholesale — no frame, no form body — and the app heals on the next
+     * WindowSizeMsg. The guard itself shipped at the frame choke point
+     * (review m46); this pin proves the first-run wizard rides it.
+     */
+    public function testBelowTheMinimumTheGuardOverlayReplacesTheChrome(): void
+    {
+        $view = ServerScreen::create(cols: 12, rows: 6)->view();
+
+        self::assertStringContainsString('Resize', $view, 'the guard notice speaks instead of squeezed chrome');
+        self::assertStringNotContainsString('╭', $view, 'no unreadable frame is painted below the floor');
+        self::assertStringNotContainsString('https://host:8096', $view, 'the form body is replaced, not clipped into');
+        self::assertLessThanOrEqual(6, count(explode("\n", $view)), 'the notice never overruns the tiny window');
+
+        [$healed] = ServerScreen::create(cols: 12, rows: 6)->update(new WindowSizeMsg(80, 24));
+        self::assertInstanceOf(ServerScreen::class, $healed);
+        self::assertStringContainsString('Setup', $healed->view(), 'the wizard returns whole once the window grows back');
     }
 
     public function testViewRendersSetupTitle(): void

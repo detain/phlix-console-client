@@ -11,6 +11,15 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Fixed — the first-run server wizard re-fits its input when you resize the window (phlix-console-client__screens::S-screens-039 [console-screens-041]) — 2026-12-27
+
+Someone who starts the client in a narrow window, then drags it wider (or the other way round), gets a server-URL field that follows the frame: the typed URL and the caret stay visible inside the border instead of spilling across it.
+
+- **Why:** [finding console-screens-041] `ServerScreen::buildForm()` took no `$cols` and its `WindowSizeMsg` arm returned the frozen `$this->form`, so the wizard alone among the three auth screens kept the input window it was built with — a live capture at 40 cols showed the value's tail painted past the right border. Login and Register already re-fit through their private `resizedForm()` (the raw report's blanket claim corrected at the finding); the wizard never got the idiom.
+- **What:** `src/Screen/ServerScreen.php` threads `int $cols` into `buildForm()` (with the repo-standard `inputWidth()` window law and `->withWidth()` on the field), adds the `resizedForm(int $cols)` re-aim — the carried field keeps its typed value and the caret keeps its focus — and routes both the `WindowSizeMsg` arm and the two invalid-submit rebuilds through the current width. `tests/Screen/ServerScreenTest.php` is the acceptance: form rows fit the 40-col budget at build and after a live 80→40 resize (text + caret pinned), and below Chrome's honest floor the named `tooSmallNotice` guard replaces the chrome wholesale with no frame, no form body and no overrun, healing on the next `WindowSizeMsg`. The census ratchet records the third byte-identical `inputWidth` copy (`inputWidth:26a080404feb` 2 → 3, re-pinned from the measured walker red) with the auth-trio concern trait named as follow-up debt.
+- **Also:** the global min-size guard half of the finding was already shipped at the frame choke point (review m46, `Chrome::frame()` → `tooSmallNotice()`); this step proves the wizard rides it rather than re-cutting the chrome layer. No new catalog keys, no dependency change. `CHANGELOG.md` sits outside the seat's declared Files list, following this repo's landing practice.
+
+
 ### Fixed — a toast no longer paints across the window border, and the insecure-connection warning keeps its frame (phlix-console-client__screens::S-screens-037 [CONSOLE-SCREENS-QA-004]) — 2026-12-27
 
 Someone on an http:// server keeps the warning that used to be destroyed: the alert that appears on sign-in no longer truncates over the `╭ ⚠ This server uses an insecure connection …` banner, and no toast anywhere in the app garbles the box-drawing chrome around the screen any more.

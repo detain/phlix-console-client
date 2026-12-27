@@ -61,11 +61,25 @@ final class ServerScreen implements Model, Themed, CapturesSlash, TakesModifierC
 
     public static function create(?string $error = null, int $cols = 80, int $rows = 24): self
     {
-        return new self(self::buildForm(), $error, $cols, $rows);
+        return new self(self::buildForm($cols), $error, $cols, $rows);
     }
 
-    private static function buildForm(): Form
+    /**
+     * Editable window that fits the frame [review console screens-053]: the
+     * Chrome content panel is cols-4 cells and each input line carries the
+     * 2-cell '> ' prompt plus one cell for the cursor, leaving cols-7 for
+     * the value — an uncapped value would render in full and have its tail
+     * (caret included) silently clipped by the frame.
+     */
+    private static function inputWidth(int $cols): int
     {
+        return max(8, $cols - 7);
+    }
+
+    private static function buildForm(int $cols): Form
+    {
+        $width = self::inputWidth($cols);
+
         // [review console screens-038] sugar-forms timing belt: the required
         // chain runs on blur/submit, never per keystroke — the submit gate
         // (revalidate) is unconditional, so an empty submit still surfaces
@@ -76,9 +90,31 @@ final class ServerScreen implements Model, Themed, CapturesSlash, TakesModifierC
             Input::new('server')
                 ->withTitle(Lang::t('server.field_title'))
                 ->withPlaceholder('https://host:8096')
+                ->withWidth($width)
                 ->validateOn(ValidateOn::Blur)
                 ->required(),
         );
+    }
+
+    /**
+     * Re-aim the input window for a new terminal width [review console
+     * screens-041 / S-screens-039] — the wizard used to keep the form it was
+     * built with, so a resize left the value window frozen at the old width
+     * and its tail spilled across the frame border. The carried field keeps
+     * its typed value and the caret keeps its focus.
+     */
+    private function resizedForm(int $cols): Form
+    {
+        $width   = self::inputWidth($cols);
+        $focused = $this->form->focusedField();
+        $fields  = [];
+        foreach ($this->form->activeFields() as $field) {
+            $fields[] = $field instanceof Input ? $field->withWidth($width) : $field;
+        }
+
+        $form = Form::new(...$fields);
+
+        return $focused !== null ? $form->withFocus($focused->key()) : $form;
     }
 
     public function init(): ?\Closure
@@ -89,7 +125,7 @@ final class ServerScreen implements Model, Themed, CapturesSlash, TakesModifierC
     public function update(Msg $msg): array
     {
         if ($msg instanceof WindowSizeMsg) {
-            return [new self($this->form, $this->error, $msg->cols, $msg->rows), null];
+            return [new self($this->resizedForm($msg->cols), $this->error, $msg->cols, $msg->rows), null];
         }
 
         /** @var array{0: Form, 1: ?\Closure} $result sugar-forms' Form::update inherits Model's loose `:array` return, so narrow it. */
@@ -105,7 +141,7 @@ final class ServerScreen implements Model, Themed, CapturesSlash, TakesModifierC
         if ($form->isSubmitted()) {
             $url = Config::normalizeUrl($form->getString('server'));
             if ($url === '') {
-                $fresh = self::buildForm();
+                $fresh = self::buildForm($this->cols);
                 return [new self($fresh, Lang::t('server.invalid_url'), $this->cols, $this->rows), $fresh->init()];
             }
 
@@ -129,7 +165,7 @@ final class ServerScreen implements Model, Themed, CapturesSlash, TakesModifierC
         // because the form hasn't received any input yet. Catch this case to show
         // the validation error rather than silently ignoring the submit attempt.
         if ($msg instanceof KeyMsg && $msg->type === KeyType::Enter && trim($form->getString('server')) === '') {
-            $fresh = self::buildForm();
+            $fresh = self::buildForm($this->cols);
             return [new self($fresh, Lang::t('server.invalid_url'), $this->cols, $this->rows), $fresh->init()];
         }
 
