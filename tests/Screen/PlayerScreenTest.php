@@ -1543,6 +1543,161 @@ final class PlayerScreenTest extends TestCase
     }
 
     /**
+     * [finding console-msg-003, S-msg-003] The whole fallback loop, producer
+     * side — the {@see self::transcodeScreen()} scaffold finally wired. A real
+     * direct-play factory throw arms the START request; running that cmd lands
+     * a TranscodeStartedMsg BUILT FROM THE MOCKED JOB JSON (not hand-rolled),
+     * and rememberLadder keeps the rung the start response advertised. The
+     * incomplete job arms the poll tick: the closure hands back a real
+     * TickRequest whose produce() yields the TranscodePollMsg (replay idiom:
+     * testResizeRebuildLandsAfterDebounce), and dispatching it issues the
+     * status request whose completion promotes the screen to the HLS master
+     * build — the factory here only accepts a master.m3u8 URL, so a
+     * PlayerReadyMsg from the build cmd proves the promotion reached the
+     * transcoded source, not the unplayable original.
+     */
+    public function testTranscodeFallbackLoopStartsPollsAndPromotesTheCompletedMaster(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->markersResponse())  // 1: markers (init)
+            ->json(200, $this->continueWatching()) // 2: resume (init)
+            ->json(200, $this->playbackResponse()) // 3: audio tracks (init)
+            ->json(200, [                          // 4: POST /media/m1/transcode
+                'job_id' => 'job-1',
+                'status' => 'running',
+                'master_url' => '/hls/job-1/master.m3u8',
+                'progress' => 0.1,
+                'playlist_ready' => false,
+                'variants' => [[
+                    'id' => '720p',
+                    'label' => '720p',
+                    'width' => 1280,
+                    'height' => 720,
+                    'bitrate' => 3000000,
+                    'codecs' => 'avc1.4d401f',
+                    'url' => '/hls/job-1/media_v720p.m3u8',
+                    'is_original' => false,
+                    'is_copy' => false,
+                    'video_bitrate' => 2500000,
+                ]],
+            ])
+            ->json(200, [                          // 5: GET /transcode/job-1/status
+                'job_id' => 'job-1',
+                'status' => 'completed',
+                'master_url' => '/hls/job-1/master.m3u8',
+                'progress' => 100.0,
+                'playlist_ready' => true,
+            ]);
+        [$screen] = $this->transcodeScreen($transport);
+
+        // The factory throws on the direct-play URL — prepare fails for real.
+        $fail = $this->firstOfType($this->runBatch($screen->init()), PlayerPrepareFailedMsg::class);
+        self::assertInstanceOf(PlayerPrepareFailedMsg::class, $fail);
+
+        // The first failure switches to the transcode path and dispatches the
+        // START request — the :1818 then-arm the old tests never executed.
+        [$fallback, $startCmd] = $screen->update($fail);
+        self::assertTrue($fallback->isTranscoding(), 'the prepare failure starts the server transcode');
+
+        $started = $this->firstOfType($this->runBatch($startCmd), TranscodeStartedMsg::class);
+        self::assertInstanceOf(TranscodeStartedMsg::class, $started, 'the start request lands TranscodeStartedMsg');
+        self::assertSame('job-1', $started->job->jobId, 'the carrier is built from the mocked job JSON');
+        self::assertFalse($started->job->isPlayable(), 'the scripted job is still encoding');
+
+        [$polling, $tickCmd] = $fallback->update($started);
+        self::assertTrue($polling->isTranscoding(), 'an incomplete job keeps the screen in the poll chain');
+        self::assertSame('job-1', $polling->transcodeJob(), 'the poll chain tracks the started job');
+        self::assertCount(1, $polling->variants(), 'rememberLadder kept the rung the start response advertised');
+
+        // The incomplete start arms a tick, not a message: when its timer
+        // fires, the armed TickRequest's produce() yields the TranscodePollMsg.
+        self::assertNotNull($tickCmd, 'an incomplete job must arm the poll tick');
+        $request = $tickCmd();
+        self::assertInstanceOf(TickRequest::class, $request, 'the incomplete start arms a tick request');
+        self::assertSame(2.0, $request->seconds, 'the poll interval is the class constant');
+        $poll = ($request->produce)();
+        self::assertInstanceOf(TranscodePollMsg::class, $poll, 'the fired tick produces the poll message');
+
+        // Dispatching the poll issues the status request; it lands the job.
+        [$polling, $statusCmd] = $polling->update($poll);
+        $status = $this->firstOfType($this->runBatch($statusCmd), TranscodeStatusMsg::class);
+        self::assertInstanceOf(TranscodeStatusMsg::class, $status, 'the poll dispatch lands TranscodeStatusMsg');
+        self::assertTrue($status->job->isPlayable(), 'the scripted status job is complete and playable');
+
+        // Playable → the player-cmd is built against the HLS master.
+        [$playing, $buildCmd] = $polling->update($status);
+        self::assertInstanceOf(\Closure::class, $buildCmd, 'a playable status arms the player build');
+        $ready = $this->firstOfType($this->runBatch($buildCmd), PlayerReadyMsg::class);
+        self::assertInstanceOf(PlayerReadyMsg::class, $ready, 'the master URL built a player');
+        [$on] = $playing->update($ready);
+        self::assertTrue($on->isReady(), 'the promoted HLS stream is playing');
+        self::assertFalse($on->isTranscoding(), 'the fallback state is gone');
+    }
+
+    /**
+     * [finding console-msg-003, S-msg-003] The poll's reject arm: a status
+     * request that fails lands a PlayerPrepareFailedMsg carrying the
+     * transcode-specific sentence, and feeding it back over the latched
+     * transcodeTried ends the loop on the retryable prepare-failure frame —
+     * never an infinite 'Preparing…'.
+     */
+    public function testTranscodeStatusRejectionCarriesTheTranscodeFailedSentence(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->markersResponse())  // 1: markers (init)
+            ->json(200, $this->continueWatching()) // 2: resume (init)
+            ->json(200, $this->playbackResponse()) // 3: audio tracks (init)
+            ->json(200, [                          // 4: POST /media/m1/transcode
+                'job_id' => 'job-1',
+                'status' => 'running',
+                'master_url' => '',
+                'progress' => 0.25,
+                'playlist_ready' => false,
+            ])
+            ->fail(new \RuntimeException('status exploded')); // 5: the poll's status GET
+
+        [$screen] = $this->transcodeScreen($transport);
+
+        $fail = $this->firstOfType($this->runBatch($screen->init()), PlayerPrepareFailedMsg::class);
+        self::assertInstanceOf(PlayerPrepareFailedMsg::class, $fail);
+        [$fallback, $startCmd] = $screen->update($fail);
+        $started = $this->firstOfType($this->runBatch($startCmd), TranscodeStartedMsg::class);
+        self::assertInstanceOf(TranscodeStartedMsg::class, $started);
+
+        // Incomplete start → the poll arms; fire the tick and dispatch it.
+        [$polling, $tickCmd] = $fallback->update($started);
+        self::assertNotNull($tickCmd, 'an incomplete job must arm the poll tick');
+        $request = $tickCmd();
+        self::assertInstanceOf(TickRequest::class, $request);
+        $poll = ($request->produce)();
+        self::assertInstanceOf(TranscodePollMsg::class, $poll);
+        [$polling, $statusCmd] = $polling->update($poll);
+
+        $rejected = $this->firstOfType($this->runBatch($statusCmd), PlayerPrepareFailedMsg::class);
+        self::assertInstanceOf(
+            PlayerPrepareFailedMsg::class,
+            $rejected,
+            'a rejected status request lands a prepare failure, not a crash',
+        );
+        self::assertSame(
+            Lang::t('player.transcode_failed'),
+            $rejected->reason,
+            'the reject arm carries the transcode-specific sentence',
+        );
+
+        // Feeding it back ends the loop: the transcodeTried latch is already
+        // set, so the screen lands the retryable error frame.
+        [$failed] = $polling->update($rejected);
+        self::assertNotNull($failed->error(), 'the second failure ends the fallback on the error frame');
+        self::assertStringContainsString(
+            Lang::t('player.transcode_failed'),
+            $failed->error(),
+            'the transcode sentence is folded into the error',
+        );
+        self::assertStringContainsString('r  retry', $failed->view(), 'the frame offers the retry key');
+    }
+
+    /**
      * A ready screen with captions toggled on and a track loaded.
      *
      * @param list<array<string,mixed>> $tracks
