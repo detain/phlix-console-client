@@ -18,6 +18,7 @@ use Phlix\Console\Msg\RecommendationDismissDoneMsg;
 use Phlix\Console\Msg\RecommendationsFailedMsg;
 use Phlix\Console\Msg\RecommendationsLoadedMsg;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\CursorList;
 use Phlix\Console\Ui\Skeleton;
 use Phlix\Console\Ui\RecommendationCard;
 use SugarCraft\Core\Cmd;
@@ -245,20 +246,17 @@ final class RecommendationsScreen implements Model, Teardownable, CapturesSlash,
             return "\n\n  " . Lang::t('recommendations.empty');
         }
 
-        [$visible, $offset] = $this->listWindow($this->items, rowsPerItem: 2);
-
-        $cards = [];
         // [S-screens-006] The cursor row composes '▶ ' outside the card, and
         // the card itself leads '★ ' — 4 prefix cells against the cols-4
         // panel interior [LoginScreen.php:59-60 docblock law], so the title
-        // budget is cols-8. At cols-4 the composed row word-wraps on narrow
-        // terminals and steals a body row (probe: cols=40). Panel rows stay
-        // on the vendor Width [S-screens-058].
-        $titleWidth = min(50, max(1, $this->cols - 8));
-        foreach ($visible as $relative => $item) {
-            $prefix = $offset + $relative === $this->selectedIndex ? '▶ ' : '  ';
-            $cards[] = $prefix . $item->render($this->theme(), $titleWidth);
-        }
+        // budget is cols-8: the seam's labelBudget (interior minus the cursor)
+        // minus the card's own prefix. At cols-4 the composed row word-wraps on
+        // narrow terminals and steals a body row (probe: cols=40). Panel rows
+        // stay on the vendor Width [S-screens-058].
+        $titleWidth = min(50, CursorList::labelBudget($this->cols, 2));
+        $theme = $this->theme();
+        $render = static fn (RecommendationCard $item): string => $item->render($theme, $titleWidth);
+        $cards = $this->listWindow($this->items, $render, rowsPerItem: 2);
 
         return "\n\n" . implode("\n", $cards);
     }

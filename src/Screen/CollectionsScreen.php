@@ -22,6 +22,7 @@ use Phlix\Console\Msg\PlaylistCreateFailedMsg;
 use Phlix\Console\Msg\PlaylistCreateDoneMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\CursorList;
 use Phlix\Console\Ui\Help;
 use Phlix\Console\Ui\Skeleton;
 use Phlix\Console\Api\ApiClient;
@@ -526,13 +527,7 @@ final class CollectionsScreen implements Model, Teardownable, Breadcrumbed, Them
         // empty-list case: n-from-empty is the first-run creation path
         // [S-console-once-14b].
         if ($this->pendingCreate !== null) {
-            [$visible, $offset] = $this->listWindow($this->items, hiddenRows: 4);
-
-            $lines = [];
-            foreach ($visible as $relative => $item) {
-                $prefix = $offset + $relative === $this->selectedIndex ? '▶ ' : '  ';
-                $lines[] = $prefix . $this->renderItem($item);
-            }
+            $lines = $this->listWindow($this->items, $this->renderItem(...), hiddenRows: 4);
 
             return "\n\n" . $this->createOverlay() . implode("\n", $lines);
         }
@@ -543,13 +538,7 @@ final class CollectionsScreen implements Model, Teardownable, Breadcrumbed, Them
 
         // Show delete confirmation prompt if pending
         if ($this->pendingDelete !== null) {
-            [$visible, $offset] = $this->listWindow($this->items, hiddenRows: 4);
-
-            $lines = [];
-            foreach ($visible as $relative => $item) {
-                $prefix = $offset + $relative === $this->selectedIndex ? '▶ ' : '  ';
-                $lines[] = $prefix . $this->renderItem($item);
-            }
+            $lines = $this->listWindow($this->items, $this->renderItem(...), hiddenRows: 4);
 
             $prompt = "\n\n  ⚠ {$this->pendingDelete->prompt()}";
 
@@ -558,13 +547,7 @@ final class CollectionsScreen implements Model, Teardownable, Breadcrumbed, Them
             return $prompt . implode("\n", $lines);
         }
 
-        [$visible, $offset] = $this->listWindow($this->items);
-
-        $lines = [];
-        foreach ($visible as $relative => $item) {
-            $prefix = $offset + $relative === $this->selectedIndex ? '▶ ' : '  ';
-            $lines[] = $prefix . $this->renderItem($item);
-        }
+        $lines = $this->listWindow($this->items, $this->renderItem(...));
 
         return "\n\n" . implode("\n", $lines);
     }
@@ -575,10 +558,10 @@ final class CollectionsScreen implements Model, Teardownable, Breadcrumbed, Them
         // ('▶ '/'  ') composed OUTSIDE this cut, and the Chrome content panel
         // interior is cols-4 [LoginScreen.php:59-60 docblock law]: a cols-4
         // title composes a cols-2 row the bordered leaf word-wraps, stealing
-        // a body row exactly on the cursor row. Bill the prefix here — the
-        // title gets the interior minus 2. Panel rows stay on the vendor
+        // a body row exactly on the cursor row. The budget — interior minus
+        // cursor — is the seam's [S-screens-032]; the cut stays on the vendor
         // Width; the emoji reservation is full-width-line law [S-screens-058].
-        $name = Width::truncate($item->name ?: Lang::t('collections.unnamed'), max(1, $this->cols - 6));
+        $name = Width::truncate($item->name ?: Lang::t('collections.unnamed'), CursorList::labelBudget($this->cols));
 
         return "{$name}";
     }

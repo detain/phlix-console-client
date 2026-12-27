@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Screen;
 
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\CursorList;
 
 /**
  * The single owner of the rail-stack viewport logic [phlix-console-screens-037].
@@ -81,10 +82,14 @@ final class RailStack
         return GridSweep::fitCols($cols - self::SIDEBAR_WIDTH - self::SIDEBAR_GAP);
     }
 
-    /** Rails the panel shows at once (the vertical window size, floored at one). */
+    /**
+     * Rails the panel shows at once (the vertical window size, floored at one).
+     * A rail set has no lead/prompt rows of its own, so it bills the seam's
+     * viewport law with nothing hidden and RAIL_HEIGHT lines per entry.
+     */
     public static function visibleRailCount(int $rows): int
     {
-        return max(1, intdiv(max(1, Chrome::bodyHeight($rows)), self::RAIL_HEIGHT));
+        return CursorList::viewport(Chrome::bodyHeight($rows), 0, self::RAIL_HEIGHT);
     }
 
     /**
@@ -93,14 +98,15 @@ final class RailStack
      * below. Null when the range is empty (no rails, or the window fell past
      * the set) — there is nothing to hold and the caller releases nothing.
      *
+     * The overscan law itself is the cursor lists' — it lives in
+     * {@see CursorList::overscanWindow()} so a rail keep-set and a list
+     * keep-set cannot drift [review console-screens-034].
+     *
      * @return null|array{0:int, 1:int}
      */
     public static function keepWindow(int $count, int $scroll, int $visibleCount): ?array
     {
-        $start = max(0, $scroll - $visibleCount);
-        $end = min($count - 1, $scroll + $visibleCount + ($visibleCount - 1));
-
-        return $start > $end ? null : [$start, $end];
+        return CursorList::overscanWindow($count, $scroll, $visibleCount);
     }
 
     // ---- accessors -------------------------------------------------------
@@ -158,16 +164,13 @@ final class RailStack
     /**
      * The slide law {@see self::move()} and {@see self::reanchorTo()} share:
      * the window follows the cursor only once it has walked off either edge.
+     * The law itself is the cursor lists' — it lives in
+     * {@see CursorList::slideTo()} so a rail window and a list window cannot
+     * drift [review console-screens-034].
      */
     private static function slide(int $cursor, int $scroll, int $perScreen): self
     {
-        if ($cursor < $scroll) {
-            $scroll = $cursor;
-        } elseif ($cursor >= $scroll + $perScreen) {
-            $scroll = $cursor - $perScreen + 1;
-        }
-
-        return new self($cursor, $scroll);
+        return new self($cursor, CursorList::slideTo($cursor, $scroll, $perScreen));
     }
 
     /**

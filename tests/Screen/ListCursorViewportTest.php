@@ -287,6 +287,10 @@ final class ListCursorViewportTest extends TestCase
      * shared trait/helper — a peel of any single site (or a hand-rolled
      * window formula) reddens here. Table's own scrollY must delegate too,
      * or the two window families drift.
+     *
+     * [S-screens-032] the trait call now carries the screen's row renderer:
+     * the seam owns the window AND the cursor prefix, so a screen that
+     * re-derives either one is off the law.
      */
     public function testEveryNamedListScreenWindowsThroughTheSharedHelper(): void
     {
@@ -296,7 +300,15 @@ final class ListCursorViewportTest extends TestCase
             $source = (string) file_get_contents($root . 'Screen/' . $screen . '.php');
             self::assertStringContainsString('use WindowedList;', $source, "{$screen} dropped the windowing trait");
             self::assertStringContainsString('$this->listWindow($this->items', $source, "{$screen} lost its window call");
+            self::assertStringNotContainsString(
+                '[$visible, $offset] = $this->listWindow(',
+                $source,
+                "{$screen} unpacks a window tuple again — the seam paints the rows now",
+            );
         }
+
+        $seam = (string) file_get_contents($root . 'Screen/WindowedList.php');
+        self::assertStringContainsString('CursorList::paint(', $seam, 'the trait no longer routes through the cursor-list seam');
 
         $detail = (string) file_get_contents($root . 'Screen/DetailScreen.php');
         self::assertStringContainsString('ListWindow::offset(', $detail, 'the More-Like-This section lost its window');

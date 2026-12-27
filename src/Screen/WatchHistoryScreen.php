@@ -23,6 +23,7 @@ use Phlix\Console\Msg\WatchHistoryLoadedMsg;
 use Phlix\Console\Msg\WatchHistoryFailedMsg;
 use Phlix\Console\Ui\CellBar;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\CursorList;
 use Phlix\Console\Ui\Skeleton;
 use SugarCraft\Core\Cmd;
 use SugarCraft\Core\KeyType;
@@ -289,32 +290,28 @@ final class WatchHistoryScreen implements Model, Teardownable, Breadcrumbed, The
         // [S-console-once-21] the typed clear-all gate replaces the list body
         // with its prompt, PlaylistsScreen shape: warning, live echo, cancel.
         if ($this->pendingClear !== null) {
-            [$visible, $offset] = $this->listWindow($this->items, hiddenRows: 4);
             $prompt = "\n\n  ⚠ " . $this->pendingClear->prompt();
-            $lines = [];
-            foreach ($visible as $relative => $item) {
-                $prefix = $offset + $relative === $this->selectedIndex ? '▶ ' : '  ';
-                $lines[] = $prefix . $this->renderItem($item);
-            }
+            $lines = $this->listWindow($this->items, $this->renderItem(...), hiddenRows: 4);
 
             // Colon dialect extinct [S-screens-21]: house space form.
             return $prompt . implode("\n", $lines) . "\n  Esc  cancel";
         }
 
-        [$visible, $offset] = $this->listWindow($this->items);
-
-        $lines = [];
-        foreach ($visible as $relative => $item) {
-            $prefix = $offset + $relative === $this->selectedIndex ? '▶ ' : '  ';
-            $lines[] = $prefix . $this->renderItem($item);
-        }
+        $lines = $this->listWindow($this->items, $this->renderItem(...));
 
         return "\n\n" . implode("\n", $lines);
     }
 
     private function renderItem(RecentlyWatchedItem $item): string
     {
-        $name = Width::truncate($item->name, $this->cols - 30);
+        // The row composes its meta tail (progress bar, status glyph and the
+        // gaps around them) after the name, so the name gets the seam's label
+        // budget minus the 24-cell tail this screen reserves for it
+        // [S-screens-032]: the same cols-4-interior-minus-cursor law the other
+        // lists bill, with the layout floor replacing this screen's bare
+        // subtraction, which went negative (and blanked every name) on a narrow
+        // terminal. The cut stays on the vendor Width [S-screens-058].
+        $name = Width::truncate($item->name, CursorList::labelBudget($this->cols, 24));
         $progress = $item->progress();
         $progressBar = $this->renderProgressBar($progress);
         $status = $this->shortStatus($item->playbackStatus);

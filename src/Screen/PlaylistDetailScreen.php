@@ -377,13 +377,7 @@ final class PlaylistDetailScreen implements Model, Teardownable, Breadcrumbed, T
             return "\n\n  " . Lang::t('playlist_detail.empty');
         }
 
-        [$visible, $offset] = $this->listWindow($this->items);
-
-        $lines = [];
-        foreach ($visible as $relative => $item) {
-            $prefix = $offset + $relative === $this->selectedIndex ? '▶ ' : '  ';
-            $lines[] = $prefix . $this->renderItem($item);
-        }
+        $lines = $this->listWindow($this->items, $this->renderItem(...));
 
         return "\n\n" . implode("\n", $lines);
     }
