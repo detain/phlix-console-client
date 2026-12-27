@@ -71,6 +71,7 @@ $files = [
     'src/Screen/FavoritesScreen.php',
     'src/Screen/FederationSharesScreen.php',
     'src/Screen/GateBusyStates.php',
+    'src/Screen/GridRowActions.php',
     'src/Screen/GridSweep.php',
     'src/Screen/HistoryClearPendingAction.php',
     'src/Screen/HostsConfirmGate.php',
@@ -631,7 +632,7 @@ $ratchetKeeps = [
     ],
     'LibraryScreen.php' => [
         'Could not load more items.' => 'load-more failure toast — screen-local by design [S-screens-24 era]',
-        '↑↓←→  move      A–Z  jump      /  filter      c  clear      s  shuffle      R  refresh      Esc  back' => 'docs-parsing law: HINT constant parsed from source by GridKeysDocsTest',
+        '↑↓←→  move      A–Z  jump      /  filter      c  clear      p  play      w  watched      s  shuffle      R  refresh      Esc  back' => 'docs-parsing law: HINT constant parsed from source by GridKeysDocsTest',
         'Shuffled ' => 'composed half of the interpolated shuffle-count toast',
         ' items' => 'composed half of the interpolated shuffle-count toast',
     ],

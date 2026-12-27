@@ -15,6 +15,7 @@ use Phlix\Console\Msg\LibraryFailedMsg;
 use Phlix\Console\Msg\MediaRangeLoadedMsg;
 use Phlix\Console\Msg\NavigateBackMsg;
 use Phlix\Console\Msg\OpenDetailMsg;
+use Phlix\Console\Msg\PlayRequestedMsg;
 use Phlix\Console\Msg\SearchDebouncedMsg;
 use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\ShufflePlayFailedMsg;
@@ -1234,6 +1235,194 @@ final class LibraryScreenTest extends TestCase
         self::assertInstanceOf(ShowToastMsg::class, $toast);
         self::assertSame(ToastType::Error, $toast->type);
         self::assertSame($failed->reason, $toast->message, 'the failure sentence rides the toast');
+    }
+
+    // ---- review console-once-025: row `p` / `w` without the rail detour ----
+
+    /**
+     * [review console-once-025] `p` on a library-grid card direct-plays it:
+     * the key resolves the card through the detail seam (the list shape
+     * carries no stream_url), then hands the item to PlayRequestedMsg — no
+     * OpenDetailMsg, no leaf round-trip. The resolve is the third request
+     * after the init window + A–Z index.
+     */
+    public function testPlayKeyOnARowDirectPlaysWithoutOpeningDetail(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->pageResponse(0, 50, 200, 50))   // init: window
+            ->json(200, $this->letterIndexResponse())           // init: A–Z index
+            ->json(200, ['item' => [                            // 'p': child resolve
+                'id' => '0', 'name' => 'Item 0', 'type' => 'movie',
+                'stream_url' => 'https://srv/media/0/stream?sig=x',
+            ]]);
+
+        $screen = $this->loadedScreenOn($transport);
+
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
+        self::assertInstanceOf(\Closure::class, $cmd, 'the advertised p on a row must reach the play seam');
+
+        $msgs = $this->runBatch($cmd);
+        self::assertCount(1, $msgs, 'one message: play, not open-then-play');
+        self::assertInstanceOf(PlayRequestedMsg::class, $msgs[0]);
+        self::assertNotInstanceOf(OpenDetailMsg::class, $msgs[0], 'the rail detour is gone');
+        self::assertSame('0', $msgs[0]->item->id);
+        self::assertSame('https://srv/media/0/stream?sig=x', $msgs[0]->item->streamUrl);
+        self::assertStringEndsWith('/api/v1/media/0', $transport->requestAt(2)['url'], 'the cursor card is resolved by id');
+    }
+
+    /**
+     * The no-dead-key half [review console-screens-030]: a row whose detail
+     * carries no stream_url answers with the player's own no-source
+     * sentence, not silence.
+     */
+    public function testPlayKeyOnANonPlayableRowWarns(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->pageResponse(0, 50, 200, 50))
+            ->json(200, $this->letterIndexResponse())
+            ->json(200, ['item' => ['id' => '0', 'name' => 'Item 0', 'type' => 'movie']]);
+
+        $screen = $this->loadedScreenOn($transport);
+
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
+        $msg = $this->runBatch($cmd)[0];
+        self::assertInstanceOf(ShowToastMsg::class, $msg);
+        self::assertSame(ToastType::Warning, $msg->type);
+        self::assertSame(Lang::t('player.no_playable_source'), $msg->message, 'the leaf sentence, not a new coinage');
+    }
+
+    /**
+     * [review console-once-025] `w` on a row flips its watched state:
+     * resolve, POST the opposite of what the server says, toast the agreed
+     * state — and the next read of the cached page already agrees.
+     */
+    public function testWatchedKeyOnARowMarksItWatchedWithoutOpeningDetail(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->pageResponse(0, 50, 200, 50))
+            ->json(200, $this->letterIndexResponse())
+            ->json(200, ['item' => [                            // 'w': resolve
+                'id' => '0', 'name' => 'Item 0', 'type' => 'movie',
+                'user_data' => ['watched' => false],
+            ]])
+            ->json(200, ['message' => 'watched']);              // POST /watched
+
+        $screen = $this->loadedScreenOn($transport);
+
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'w'));
+        self::assertInstanceOf(\Closure::class, $cmd, 'the advertised w on a row must reach the watched seam');
+
+        $msgs = $this->runBatch($cmd);
+        self::assertCount(1, $msgs);
+        self::assertInstanceOf(ShowToastMsg::class, $msgs[0]);
+        self::assertSame(ToastType::Success, $msgs[0]->type);
+        self::assertSame(Lang::t('grid_row.marked_watched'), $msgs[0]->message);
+
+        $post = $transport->requestAt(3);
+        self::assertSame('POST', $post['method']);
+        self::assertStringEndsWith('/api/v1/media/0/watched', $post['url'], 'the POST names the cursor card');
+        self::assertSame(4, $transport->requestCount(), 'resolve + POST, nothing else — no rail detour');
+    }
+
+    /**
+     * The other direction: an already-watched card is marked unwatched
+     * (shift-W reaches the same arm), and the flip lands in the media
+     * store's cached detail slot — a follow-up `p` on the same row plays
+     * without re-fetching.
+     */
+    public function testWatchedKeyOnAWatchedRowMarksItUnwatchedAndPatchesTheCache(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->pageResponse(0, 50, 200, 50))
+            ->json(200, $this->letterIndexResponse())
+            ->json(200, ['item' => [
+                'id' => '0', 'name' => 'Item 0', 'type' => 'movie',
+                'stream_url' => 'https://srv/media/0/stream?sig=x',
+                'user_data' => ['watched' => true],
+            ]])
+            ->json(200, ['message' => 'unwatched']);            // POST /unwatched
+
+        $screen = $this->loadedScreenOn($transport);
+
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'W'));
+        $msg = $this->runBatch($cmd)[0];
+        self::assertInstanceOf(ShowToastMsg::class, $msg);
+        self::assertSame(ToastType::Success, $msg->type);
+        self::assertSame(Lang::t('grid_row.marked_unwatched'), $msg->message);
+        self::assertStringEndsWith('/api/v1/media/0/unwatched', $transport->requestAt(3)['url']);
+
+        [, $playCmd] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
+        $play = $this->runBatch($playCmd)[0];
+        self::assertInstanceOf(PlayRequestedMsg::class, $play);
+        self::assertSame(4, $transport->requestCount(), 'the follow-up play rides the patched detail cache — no re-fetch');
+    }
+
+    /**
+     * The auth half [step S-screens-021]: a 401 answering the row resolve
+     * names the dead session instead of toasting a generic failure.
+     */
+    public function testRowActionAuthRejectSaysTheSessionExpiredSentence(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->pageResponse(0, 50, 200, 50))
+            ->json(200, $this->letterIndexResponse())
+            ->json(401, ['error' => 'unauthorized']);           // 'p': resolve 401s
+
+        $screen = $this->loadedScreenOn($transport);
+
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
+        $msg = $this->runBatch($cmd)[0];
+        self::assertInstanceOf(ShowToastMsg::class, $msg);
+        self::assertSame(ToastType::Error, $msg->type);
+        self::assertSame(Lang::t('auth.session_expired'), $msg->message);
+    }
+
+    /**
+     * A non-auth failure keeps the row's own sentence — the other half of
+     * expiredSentenceOr.
+     */
+    public function testRowActionTransportFailureKeepsTheScreenSentence(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->pageResponse(0, 50, 200, 50))
+            ->json(200, $this->letterIndexResponse())
+            ->json(500, ['error' => 'boom']);
+
+        $screen = $this->loadedScreenOn($transport);
+
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'w'));
+        $msg = $this->runBatch($cmd)[0];
+        self::assertInstanceOf(ShowToastMsg::class, $msg);
+        self::assertSame(ToastType::Error, $msg->type);
+        self::assertSame(Lang::t('grid_row.load_failed'), $msg->message);
+    }
+
+    /**
+     * The letters p and w spend their A–Z buckets for the action — like the
+     * `s` shuffle and `R` refresh above — while every other letter still
+     * jumps. (The bucket guard: a jump on 'm' must still reach LetterRail.)
+     */
+    public function testRowActionLettersSpendOnlyTheirOwnBuckets(): void
+    {
+        $transport = (new FakeTransport())
+            ->json(200, $this->pageResponse(0, 50, 200, 50))
+            ->json(200, $this->letterIndexResponse());
+
+        $screen = $this->loadedScreenOn($transport);
+
+        [$jumped] = $screen->update(new KeyMsg(KeyType::Char, 'm'));
+        self::assertNotSame($screen, $jumped, 'an untouched letter still jumps the rail');
+    }
+
+    /** Load a screen whose window AND A–Z index come from $transport. */
+    private function loadedScreenOn(FakeTransport $transport): LibraryScreen
+    {
+        $screen = $this->screenWith($transport);
+        foreach ($this->runBatch($screen->init()) as $msg) {
+            [$screen] = $screen->update($msg);
+        }
+
+        return $screen;
     }
 
     // ---- async Cmd runners (shared shape with BrowseScreenTest) ---------

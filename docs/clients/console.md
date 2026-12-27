@@ -602,6 +602,8 @@ and will never press Enter for you.
 | `A–Z` | Jump to a letter in a grid (A–Z rail — live only while the grid is sorted by name in ascending order; if another sort or a descending order is active, a press answers with a notice explaining why) |
 | `R` | Refresh — re-fetch the home rails (on the home screen only `R` works; a library grid answers `r` too) |
 | `s` | Shuffle-play the focused card (home rails, library grids, media detail) |
+| `p` | Play the focused card directly (library grids, and the season/episode grid on a series or season detail) — the row is resolved to its signed stream and handed to the player without opening its detail first; a row with no playable source (a series or season card) answers with the no-source notice instead of vanishing. The letter spends its A–Z bucket, like `s` and `c` do [review console-once-025] |
+| `w` | Toggle watched on the focused card (library grids, and the child grid on a series or season detail) — writes `POST /api/v1/media/{id}/watched` or `/unwatched` and patches the cached pages, so the grid's next read agrees with the server. The letter spends its W bucket, like `s` does [review console-once-025] |
 | `c` | Clear the grid filter when one is set; otherwise jump to the letter C (like any letter key) (library grids) |
 | `u` / `n` | Jump to the Up Next rail (home; both letter cases accepted) |
 | `[` / `]` | Page the Most Watched rail (home, while it is focused) |

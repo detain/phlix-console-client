@@ -89,7 +89,7 @@ return [
     'detail.download_busy' => '⬇  Download in progress…',
     'detail.download_progress' => '⬇  Downloading {bytes} / {total} ({percent}%)',
     'detail.download_progress_open' => '⬇  Downloaded {bytes} so far…',
-    'detail.container_hint' => '↑↓←→  move      ↵  open      s  shuffle      Esc  back',
+    'detail.container_hint' => '↑↓←→  move      ↵  open      p  play      w  watched      s  shuffle      Esc  back',
     'detail.error_hint' => 'r  retry      Esc  back',
     'detail.loading_hint' => 'Esc  back',
     'detail.loading' => 'Loading…',
@@ -216,6 +216,14 @@ return [
     'library.items_one' => '{count} item',
     'library.items_many' => '{count} items',
     'library.letter_needs_name_ascending' => 'A–Z jumps need the library sorted by name, A to Z — press / then Tab to the sort field and set it with ←→.',
+
+    // ---- Grid row play/watched pair [review console-once-025] ----------
+    // Shared by the library grid and the detail screen's child grid: the two
+    // surfaces run one pair, so they say the same sentences.
+    'grid_row.load_failed' => 'Could not load this item.',
+    'grid_row.watch_failed' => 'Could not update the watched state.',
+    'grid_row.marked_watched' => 'Marked as watched.',
+    'grid_row.marked_unwatched' => 'Marked as unwatched.',
 
 
     // ---- SyncPlay errors ----------------------------------------------

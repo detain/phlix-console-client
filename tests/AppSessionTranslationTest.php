@@ -203,7 +203,10 @@ final class AppSessionTranslationTest extends TestCase
         }
         // [S-screens-004]: 45 → 46 — DeviceSessionsScreen's two reject arms
         // joined the choke point; the roster is part of the pin.
-        self::assertSame(46, $users, 'the sweep converted 45 screens and S-screens-004 added the 46th; the roster is part of the pin');
+        // [review console-once-025]: 46 → 47 — GridRowActions composes the
+        // trait itself (a trait-of-trait holder, not a screen), so its
+        // expiredSentenceOr reject arms ride the same roster.
+        self::assertSame(47, $users, 'the sweep converted 45 screens, S-screens-004 added the 46th and GridRowActions the 47th; the roster is part of the pin');
 
         $app = (string) file_get_contents(dirname(__DIR__) . '/src/App.php');
         foreach ($callShapes as $shape) {

@@ -1419,6 +1419,215 @@ final class DetailScreenTest extends TestCase
         self::assertSame('Season 1', $msg->name);
     }
 
+    /**
+     * [review console-once-025] `p` on a child-grid row direct-plays the
+     * episode under the cursor — the leaf's own key, now without the
+     * open-act-back rail detour. The row card is a list shape carrying no
+     * stream_url, so the action must resolve the child through the detail
+     * seam first: the third scripted response is the CHILD's detail.
+     */
+    public function testPlayKeyOnAChildRowDirectPlaysWithoutOpeningIt(): void
+    {
+        $screen = $this->loadedContainer('season', [
+            ['id' => 'e1', 'name' => 'Pilot', 'type' => 'episode'],
+        ]);
+
+        $this->transport
+            ->json(200, ['item' => [
+                'id' => 'e1', 'name' => 'Pilot', 'type' => 'episode',
+                'stream_url' => 'https://srv/media/e1/stream?sig=x',
+            ]]);
+
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
+        self::assertInstanceOf(\Closure::class, $cmd, 'the advertised p on a child row must reach the play seam');
+
+        $msgs = $this->runBatch($cmd);
+        self::assertCount(1, $msgs, 'the row plays with one message — no rail detour');
+        self::assertInstanceOf(PlayRequestedMsg::class, $msgs[0]);
+        self::assertNotInstanceOf(OpenDetailMsg::class, $msgs[0], 'playing must not open the leaf on the way');
+        self::assertSame('e1', $msgs[0]->item->id);
+        self::assertSame('https://srv/media/e1/stream?sig=x', $msgs[0]->item->streamUrl);
+        // Requests: 0 container detail, 1 children page, 2 missing-episodes
+        // (the season's load batch), 3 the child resolve the row action runs.
+        self::assertStringEndsWith('/api/v1/media/e1', $this->transport->requestAt(3)['url'], 'the child detail is resolved by id');
+    }
+
+    /**
+     * The no-dead-key half of the row-`p` arm [review console-screens-030]:
+     * a row whose detail carries no stream_url (a season, a series) answers
+     * with the player's own no-source sentence rather than silence.
+     */
+    public function testPlayKeyOnANonPlayableChildRowWarns(): void
+    {
+        $screen = $this->loadedContainer('series', [
+            ['id' => 's1', 'name' => 'Season 1', 'type' => 'season'],
+        ]);
+
+        $this->transport->json(200, ['item' => [
+            'id' => 's1', 'name' => 'Season 1', 'type' => 'season',
+        ]]);
+
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
+        self::assertInstanceOf(\Closure::class, $cmd);
+
+        $msg = $this->runBatch($cmd)[0];
+        self::assertInstanceOf(ShowToastMsg::class, $msg, 'a non-playable row is answered, not ignored');
+        self::assertSame(ToastType::Warning, $msg->type);
+        self::assertSame(Lang::t('player.no_playable_source'), $msg->message, 'the leaf sentence, not a new coinage');
+    }
+
+    /**
+     * [review console-once-025] `w` on a child-grid row flips the episode's
+     * watched state without opening it: resolve the child, POST the opposite
+     * of what the server says, toast the agreed state. The detail resolve is
+     * the third response, the POST echo the fourth.
+     */
+    public function testWatchedKeyOnAChildRowMarksItWatchedWithoutOpeningIt(): void
+    {
+        $screen = $this->loadedContainer('season', [
+            ['id' => 'e1', 'name' => 'Pilot', 'type' => 'episode'],
+        ]);
+
+        $this->transport
+            ->json(200, ['item' => [
+                'id' => 'e1', 'name' => 'Pilot', 'type' => 'episode',
+                'user_data' => ['watched' => false],
+            ]])
+            ->json(200, ['message' => 'watched']);
+
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'w'));
+        self::assertInstanceOf(\Closure::class, $cmd, 'the advertised w on a child row must reach the watched seam');
+
+        $msgs = $this->runBatch($cmd);
+        self::assertCount(1, $msgs, 'one toast, no rail detour');
+        self::assertInstanceOf(ShowToastMsg::class, $msgs[0]);
+        self::assertSame(ToastType::Success, $msgs[0]->type);
+        self::assertSame(Lang::t('grid_row.marked_watched'), $msgs[0]->message);
+
+        $post = $this->transport->requestAt(4);
+        self::assertSame('POST', $post['method']);
+        self::assertStringEndsWith('/api/v1/media/e1/watched', $post['url'], 'the POST names the CHILD, not the container');
+        self::assertSame(5, $this->transport->requestCount(), 'resolve + POST, nothing else');
+    }
+
+    /**
+     * The other direction of the row-`w` toggle: an already-watched child is
+     * marked UNwatched, and the flip lands in the detail cache the next row
+     * action reads through — a follow-up `p` plays without re-fetching.
+     */
+    public function testWatchedKeyOnAWatchedChildRowMarksItUnwatched(): void
+    {
+        $screen = $this->loadedContainer('season', [
+            ['id' => 'e1', 'name' => 'Pilot', 'type' => 'episode'],
+        ]);
+
+        $this->transport
+            ->json(200, ['item' => [
+                'id' => 'e1', 'name' => 'Pilot', 'type' => 'episode',
+                'stream_url' => 'https://srv/media/e1/stream?sig=x',
+                'user_data' => ['watched' => true],
+            ]])
+            ->json(200, ['message' => 'unwatched']);
+
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'W'));
+        $msg = $this->runBatch($cmd)[0];
+        self::assertInstanceOf(ShowToastMsg::class, $msg, 'shift-W reaches the same arm as lowercase w');
+        self::assertSame(ToastType::Success, $msg->type);
+        self::assertSame(Lang::t('grid_row.marked_unwatched'), $msg->message);
+
+        $post = $this->transport->requestAt(4);
+        self::assertSame('POST', $post['method']);
+        self::assertStringEndsWith('/api/v1/media/e1/unwatched', $post['url']);
+
+        [, $playCmd] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
+        $play = $this->runBatch($playCmd)[0];
+        self::assertInstanceOf(PlayRequestedMsg::class, $play);
+        self::assertSame(5, $this->transport->requestCount(), 'the follow-up play rides the patched detail cache — no re-fetch');
+    }
+
+    /**
+     * The auth half of the row arms [step S-screens-021]: a 401 answering the
+     * child resolve must say the session-expired sentence, not the screen's
+     * generic failure text — the TranslatesAuthErrors choke point the leaf's
+     * arms already walk.
+     */
+    public function testRowActionAuthRejectSaysTheSessionExpiredSentence(): void
+    {
+        $screen = $this->loadedContainer('season', [
+            ['id' => 'e1', 'name' => 'Pilot', 'type' => 'episode'],
+        ]);
+
+        $this->transport->json(401, ['error' => 'unauthorized']);
+
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
+        $msg = $this->runBatch($cmd)[0];
+        self::assertInstanceOf(ShowToastMsg::class, $msg);
+        self::assertSame(ToastType::Error, $msg->type);
+        self::assertSame(
+            Lang::t('auth.session_expired'),
+            $msg->message,
+            'a dead session is named as such instead of a generic load failure',
+        );
+    }
+
+    /**
+     * The POST half of the row-`w` arm: the resolve answers fine, the
+     * watched POST 401s, and the toast says session-expired.
+     */
+    public function testRowWatchedPostAuthRejectSaysTheSessionExpiredSentence(): void
+    {
+        $screen = $this->loadedContainer('season', [
+            ['id' => 'e1', 'name' => 'Pilot', 'type' => 'episode'],
+        ]);
+
+        $this->transport
+            ->json(200, ['item' => [
+                'id' => 'e1', 'name' => 'Pilot', 'type' => 'episode',
+                'user_data' => ['watched' => false],
+            ]])
+            ->json(401, ['error' => 'unauthorized']);
+
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'w'));
+        $msg = $this->runBatch($cmd)[0];
+        self::assertInstanceOf(ShowToastMsg::class, $msg);
+        self::assertSame(ToastType::Error, $msg->type);
+        self::assertSame(Lang::t('auth.session_expired'), $msg->message);
+    }
+
+    /**
+     * A non-auth transport failure keeps the row's own failure sentence —
+     * the other half of expiredSentenceOr.
+     */
+    public function testRowActionTransportFailureKeepsTheScreenSentence(): void
+    {
+        $screen = $this->loadedContainer('season', [
+            ['id' => 'e1', 'name' => 'Pilot', 'type' => 'episode'],
+        ]);
+
+        $this->transport->json(500, ['error' => 'boom']);
+
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
+        $msg = $this->runBatch($cmd)[0];
+        self::assertInstanceOf(ShowToastMsg::class, $msg);
+        self::assertSame(ToastType::Error, $msg->type);
+        self::assertSame(Lang::t('grid_row.load_failed'), $msg->message);
+    }
+
+    /**
+     * The empty-grid guard: `p`/`w` on a container with no children dispatch
+     * nothing instead of fataling on a null cursor card.
+     */
+    public function testPlayAndWatchedKeysOnAnEmptyContainerAreNoOps(): void
+    {
+        $screen = $this->loadedContainer('series', []);
+
+        [, $cmd] = $screen->update(new KeyMsg(KeyType::Char, 'p'));
+        self::assertNull($cmd, 'no cursor card, no play request');
+
+        [, $wCmd] = $screen->update(new KeyMsg(KeyType::Char, 'w'));
+        self::assertNull($wCmd, 'no cursor card, no watched request');
+    }
+
     public function testArrowMovesTheChildCursor(): void
     {
         $screen = $this->loadedContainer('series', [

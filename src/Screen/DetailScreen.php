@@ -121,6 +121,7 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
     use ResolvesUrls;
     use TranslatesAuthErrors;
     use RowMemoized;
+    use GridRowActions;
 
     private const HERO_WIDTH = 26;
     private const HERO_HEIGHT = 16;
@@ -1196,6 +1197,26 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
                 : [$this, null];
         }
 
+        // Container row: p / w act on the child under the cursor [review
+        // console-once-025]. Both belonged to the leaf alone, so playing one
+        // episode or marking it watched meant Enter into it, the key, then
+        // Back — the rail detour the finding names. The row action resolves
+        // the child through the shared GridRowActions seam.
+        if ($msg->type === KeyType::Char && ($msg->rune === 'p' || $msg->rune === 'P')) {
+            $card = $grid->cursorCard();
+
+            return $card !== null
+                ? [$this, $this->playCursorRowCmd($card->id)]
+                : [$this, null];
+        }
+        if ($msg->type === KeyType::Char && ($msg->rune === 'w' || $msg->rune === 'W')) {
+            $card = $grid->cursorCard();
+
+            return $card !== null
+                ? [$this, $this->toggleCursorRowWatchedCmd($card->id)]
+                : [$this, null];
+        }
+
         // Container: s → shuffle-play this container's children.
         if ($msg->type === KeyType::Char && ($msg->rune === 's' || $msg->rune === 'S')) {
             if ($this->item === null) {
@@ -1589,6 +1610,19 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
                 ),
             )),
         ];
+    }
+
+    /**
+     * The row-`w` seam [review console-once-025]: patch the flipped flag into
+     * both caches the grids refetch from, so the child grid's next read and
+     * the favorites rail agree with the server without a whole-store
+     * invalidate (the targeted-patch law of the leaf's WatchedToggleDoneMsg
+     * arm above [review console__screens-063]).
+     */
+    private function patchRowWatched(string $mediaId, bool $watched): void
+    {
+        $this->media->patchWatched($mediaId, $watched);
+        $this->favorites->patchWatched($mediaId, $watched);
     }
 
     /**

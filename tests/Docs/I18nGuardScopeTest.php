@@ -83,7 +83,7 @@ final class I18nGuardScopeTest extends TestCase
      * names (2026-12-25): the pair the guard prints and both doc figures
      * must equal. Rotate deliberately with every scope/keep change.
      */
-    private const PINNED_GUARD_FILES = 145;
+    private const PINNED_GUARD_FILES = 146;
     private const PINNED_GUARD_KEEPS = 290;
 
     public function testGuardFileListEqualsTheDerivedNonAdminScreenCensus(): void

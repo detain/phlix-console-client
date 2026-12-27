@@ -70,12 +70,13 @@ final class LibraryScreen implements Teardownable, Breadcrumbed, CapturesSlash, 
     use PosterFetchPolicy;
     use ResolvesUrls;
     use TranslatesAuthErrors;
+    use GridRowActions;
 
     private const PAGE_LIMIT = 50;
     private const SEARCH_DEBOUNCE = 0.3;
     private const LOAD_MORE_FAILED = "Could not load more items.";
     private const LETTER_JUMP_NEEDS_ASCENDING_KEY = 'library.letter_needs_name_ascending';
-    private const HINT = '↑↓←→  move      A–Z  jump      /  filter      c  clear      s  shuffle      R  refresh      Esc  back';
+    private const HINT = '↑↓←→  move      A–Z  jump      /  filter      c  clear      p  play      w  watched      s  shuffle      R  refresh      Esc  back';
 
     private MediaQuery $query;
     private PosterGrid $grid;
@@ -306,6 +307,25 @@ final class LibraryScreen implements Teardownable, Breadcrumbed, CapturesSlash, 
                 ),
             ))];
         }
+        // Row: p / w act on the card under the cursor [review console-once-025].
+        // Both belonged to the detail leaf alone, so playing a title or
+        // marking it watched meant Enter into it, the key, then Back. Like the
+        // `s` shuffle and `R` refresh above, the two letters spend their A–Z
+        // buckets for the action — the rail keeps every other letter.
+        if ($msg->type === KeyType::Char && ($msg->rune === 'p' || $msg->rune === 'P')) {
+            $card = $this->grid->cursorCard();
+
+            return $card !== null
+                ? [$this, $this->playCursorRowCmd($card->id)]
+                : [$this, null];
+        }
+        if ($msg->type === KeyType::Char && ($msg->rune === 'w' || $msg->rune === 'W')) {
+            $card = $this->grid->cursorCard();
+
+            return $card !== null
+                ? [$this, $this->toggleCursorRowWatchedCmd($card->id)]
+                : [$this, null];
+        }
         // '/' opens the filter/sort bar; other letters (and # / digit) jump A–Z.
         // (Quit is Ctrl-C globally, or Esc back to Browse — so letters are free.)
         if ($msg->type === KeyType::Char && $msg->rune === '/') {
@@ -342,6 +362,19 @@ final class LibraryScreen implements Teardownable, Breadcrumbed, CapturesSlash, 
         }
 
         return $this->afterGridChange($grid);
+    }
+
+    /**
+     * The row-`w` seam [review console-once-025]: patch the flipped flag into
+     * the media store's cached pages so the grid's next read of this library
+     * agrees with the server without a whole-store invalidate (the
+     * targeted-patch law of the detail screen's WatchedToggleDoneMsg arm
+     * [review console__screens-063]). A library grid has no favorites rail to
+     * keep in step, so this store is the only cache it feeds.
+     */
+    private function patchRowWatched(string $mediaId, bool $watched): void
+    {
+        $this->media->patchWatched($mediaId, $watched);
     }
 
     /**

@@ -91,7 +91,7 @@ return [
     'detail.download_busy' => '⬇  Descarga en curso…',
     'detail.download_progress' => '⬇  Descargando {bytes} / {total} ({percent}%)',
     'detail.download_progress_open' => '⬇  {bytes} descargados hasta ahora…',
-    'detail.container_hint' => '↑↓←→  mover      ↵  abrir      s  aleatorio      Esc  atrás',
+    'detail.container_hint' => '↑↓←→  mover      ↵  abrir      p  reproducir      w  visto      s  aleatorio      Esc  atrás',
     'detail.error_hint' => 'r  reintentar      Esc  atrás',
     'detail.loading_hint' => 'Esc  atrás',
     'detail.loading' => 'Cargando…',
@@ -208,6 +208,10 @@ return [
     'library.items_one' => '{count} elemento',
     'library.items_many' => '{count} elementos',
     'library.letter_needs_name_ascending' => 'Los saltos A–Z necesitan la biblioteca ordenada por nombre, de A a Z — pulsa / y usa Tab hasta el campo de orden y cámbialo con ←→.',
+    'grid_row.load_failed' => 'No se pudo cargar este elemento.',
+    'grid_row.watch_failed' => 'No se pudo actualizar el estado de visto.',
+    'grid_row.marked_watched' => 'Marcado como visto.',
+    'grid_row.marked_unwatched' => 'Marcado como no visto.',
 
 
     // ---- SyncPlay errors ----------------------------------------------

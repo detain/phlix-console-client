@@ -91,7 +91,7 @@ return [
     'detail.download_busy' => '⬇  ダウンロード中…',
     'detail.download_progress' => '⬇  ダウンロード中 {bytes} / {total} ({percent}%)',
     'detail.download_progress_open' => '⬇  これまで {bytes} ダウンロード…',
-    'detail.container_hint' => '↑↓←→  移動      ↵  開く      s  シャッフル      Esc  戻る',
+    'detail.container_hint' => '↑↓←→  移動      ↵  開く      p  再生      w  視聴済み      s  シャッフル      Esc  戻る',
     'detail.error_hint' => 'r  再試行      Esc  戻る',
     'detail.loading_hint' => 'Esc  戻る',
     'detail.loading' => '読み込み中…',
@@ -208,6 +208,10 @@ return [
     'library.items_one' => '{count} 個のアイテム',
     'library.items_many' => '{count} 個のアイテム',
     'library.letter_needs_name_ascending' => 'A–Z ジャンプは名前順（A から Z）のときだけ使えます — / を押してから Tab で並び替えに移動し、←→で設定してください。',
+    'grid_row.load_failed' => 'この項目を読み込めませんでした。',
+    'grid_row.watch_failed' => '視聴済み状態を更新できませんでした。',
+    'grid_row.marked_watched' => '視聴済みとしてマークしました。',
+    'grid_row.marked_unwatched' => '未視聴としてマークしました。',
 
 
     // ---- SyncPlay errors ----------------------------------------------
