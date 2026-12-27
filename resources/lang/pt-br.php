@@ -223,6 +223,7 @@ return [
     'syncplay.invalid_password' => 'A senha não está correta.',
     'syncplay.group_full' => 'Esse grupo de exibição está cheio.',
     'syncplay.queue_limit_exceeded' => 'A fila de reprodução desse grupo de exibição está cheia.',
+    'syncplay.send_failed' => 'Seu comando não chegou ao grupo de exibição.',
     'syncplay.reconnect_exhausted' => 'A reconexão com o grupo de exibição foi interrompida após várias tentativas.',
     'syncplay.unknown_error' => 'Ocorreu um erro de sincronização.',
 

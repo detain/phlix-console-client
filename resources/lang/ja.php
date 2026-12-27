@@ -218,6 +218,7 @@ return [
     'syncplay.invalid_password' => 'パスワードが正しくありません。',
     'syncplay.group_full' => 'そのウォッチグループは満員です。',
     'syncplay.queue_limit_exceeded' => 'そのウォッチグループの再生キューが満杯です。',
+    'syncplay.send_failed' => 'コマンドをウォッチグループに送信できませんでした。',
     'syncplay.reconnect_exhausted' => '繰り返しの失敗により、ウォッチグループへの再接続を停止しました。',
     'syncplay.unknown_error' => '同期エラーが発生しました。',
 

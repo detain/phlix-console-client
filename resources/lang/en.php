@@ -222,6 +222,7 @@ return [
     'syncplay.invalid_password' => 'That password is not correct.',
     'syncplay.group_full' => 'That watch group is full.',
     'syncplay.queue_limit_exceeded' => 'The playback queue for that watch group is full.',
+    'syncplay.send_failed' => 'Your command did not reach the watch group.',
     'syncplay.reconnect_exhausted' => 'Reconnecting to the watch group stopped after repeated failures.',
     'syncplay.unknown_error' => 'A sync error occurred.',
 

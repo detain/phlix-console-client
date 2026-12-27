@@ -114,6 +114,22 @@ final class TimeSync
     public const MAX_OFFSET_MS = 315_576_000_000;
 
     /**
+     * Freshness bound (ms) for the TRAINED-clock predicate
+     * ({@see self::isTrained()}). The sample window carries no expiry of
+     * its own — {@see self::getSampleAgeMs()} only exposes the inputs and
+     * the SPEC §5 "Freshness and degradation" paragraph leaves the policy
+     * to the client — and this is that policy: 60 000 ms is TWO heartbeat
+     * intervals (SyncPlayService's 30.0 s TIME_SYNC cadence), the same two
+     * consecutive aged-out rounds at which the reference client declares
+     * the sync lane degraded (`UNANSWERED_PING_DEGRADE_THRESHOLD = 2`,
+     * phlix-syncplay src/client.ts). Past that, the newest accepted sample
+     * describes a measurement lane silent longer than the estimator's own
+     * heartbeat can excuse: a stamp riding it is no longer synchronized
+     * time, it is a fossil.
+     */
+    public const TRAINED_SAMPLE_MAX_AGE_MS = 60_000;
+
+    /**
      * Accepted quads as {offset (ms), rtt (ms), timestamp (SECONDS — the
      * now()/1000 display bridge, see addSample), monoMs (monotonic ms at
      * ingest — the interval clock drift reads)}.
@@ -386,6 +402,35 @@ final class TimeSync
         $last = $this->samples[$count - 1];
 
         return (int) max(0, ($this->mono)() - $last['monoMs']);
+    }
+
+    /**
+     * THE TRAINED-CLOCK PREDICATE (findings phlix-console-playback-014/067,
+     * step S-playback-012): the clock may vouch for an outbound `server_time`
+     * stamp (and for a 'Synced' badge) exactly while the window holds an
+     * accepted sample that is still FRESH — `getSampleCount() > 0` AND
+     * `getSampleAgeMs()` at or under {@see self::TRAINED_SAMPLE_MAX_AGE_MS}.
+     * SPEC §5's sync-readiness law sets the floor (one accepted sample;
+     * deliberately not the isStable() law — waiting for stability would stall
+     * every stamp through the buffer warm-up); the age bound closes the
+     * freshness half the SPEC leaves to client policy: after a sleep, a
+     * frozen timer tab or a silently dead sync lane the aggregates keep
+     * serving a fossil offset with full confidence, and a fossil stamp is
+     * the same lie as an untrained one — the room anchors to a skew nobody
+     * has re-measured. Empty window, or an age past the bound, answers false:
+     * senders OMIT `server_time` (M-SYNCPLAY-12 legalizes absence — the
+     * server's `?? time()` arm owns a missing stamp) and the badge honests
+     * down to 'Syncing…'.
+     */
+    public function isTrained(): bool
+    {
+        if (count($this->samples) === 0) {
+            return false;
+        }
+
+        $age = $this->getSampleAgeMs();
+
+        return $age !== null && $age <= self::TRAINED_SAMPLE_MAX_AGE_MS;
     }
 
     /**

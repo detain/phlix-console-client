@@ -572,6 +572,20 @@ final class SyncPlayService
     }
 
     /**
+     * Whether this member's clock may vouch for a stamp or a 'Synced'
+     * badge (findings phlix-console-playback-014/067, step S-playback-012):
+     * the delegate to {@see TimeSync::isTrained()} — at least one accepted
+     * TIME_PONG sample AND that sample younger than the freshness bound.
+     * The outbound senders gate `server_time` on this same predicate, and
+     * PlayerScreen's remote-command badge arms read it through here, so the
+     * wire and the UI never disagree about what "synced" claims.
+     */
+    public function isClockTrained(): bool
+    {
+        return $this->timeSync->isTrained();
+    }
+
+    /**
      * Get current sync status string for UI display.
      */
     public function getSyncStatus(): string
@@ -647,11 +661,12 @@ final class SyncPlayService
      * only NOT_AUTHENTICATED / NOT_IN_GROUP). Shape law:
      *  - `position` is exact milliseconds, `is_playing` the honest local
      *    transport truth;
-     *  - `server_time` is stamped ONLY when the TimeSync has at least one
-     *    accepted TIME_PONG sample and is OMITTED ENTIRELY otherwise (MUST
-     *    law, M-SYNCPLAY-12: the absence is legal — the server owns the
-     *    missing stamp — while an unsynchronized value would poison the
-     *    drift gate);
+     *  - `server_time` is stamped ONLY while the TimeSync clock is TRAINED
+     *    (at least one accepted TIME_PONG sample AND that sample younger
+     *    than the freshness bound — finding phlix-console-playback-014) and
+     *    is OMITTED ENTIRELY otherwise (MUST law, M-SYNCPLAY-12: the absence
+     *    is legal — the server owns the missing stamp — while an
+     *    unsynchronized OR fossil value would poison the drift gate);
      *  - no NOT_HOST gate is applied here (that law belongs to the command
      *    senders only).
      *
@@ -670,9 +685,13 @@ final class SyncPlayService
             'is_playing' => $isPlaying,
         ];
 
-        // M-SYNCPLAY-12: stamp server_time only while sync-ready — the key
-        // is ABSENT, not null, while zero TIME_PONG samples are accepted.
-        if ($this->timeSync->getSampleCount() > 0) {
+        // M-SYNCPLAY-12 + finding phlix-console-playback-014: stamp
+        // server_time only while the clock is TRAINED — an accepted sample
+        // exists AND it is fresh; the key is ABSENT, not null, while zero
+        // TIME_PONG samples are accepted and while the newest one has aged
+        // past TimeSync::TRAINED_SAMPLE_MAX_AGE_MS (a fossil offset is the
+        // same lie as an untrained one).
+        if ($this->timeSync->isTrained()) {
             $fields['server_time'] = $this->timeSync->getSynchronizedTime();
         }
 
@@ -1052,17 +1071,27 @@ final class SyncPlayService
             'position' => $position,
         ];
 
-        // M-SYNCPLAY-12 (finding console-once-002): same law the report leg
-        // obeys — stamp server_time only while sync-ready; with zero accepted
-        // TIME_PONG samples the key is ABSENT, never a bare local-clock read
-        // dressed up as synchronized time.
-        if ($this->timeSync->getSampleCount() > 0) {
+        // M-SYNCPLAY-12 (findings console-once-002, console-playback-014):
+        // same law the report leg obeys — stamp server_time only while the
+        // clock is TRAINED; with zero accepted TIME_PONG samples (or one
+        // aged past the freshness bound) the key is ABSENT, never a bare
+        // local-clock read or a fossil offset dressed up as synchronized
+        // time.
+        if ($this->timeSync->isTrained()) {
             $fields['server_time'] = $this->timeSync->getSynchronizedTime();
         }
 
         $message = Framing::frame(SyncPlayDialect::TYPE_PLAYBACK_PLAY, $fields);
 
-        $this->wsConnection?->send($message);
+        // Finding phlix-console-playback-015: the write result is no longer
+        // discarded — the old unconditional `return SENT` made a dead
+        // half-open socket report success. Anything but a `true` from
+        // send() (false, or null from a partial write or the null-connection
+        // `?->` — the report leg pins the same `=== true` law) names itself
+        // SEND_FAILED instead.
+        if ($this->wsConnection?->send($message) !== true) {
+            return SyncPlayControlResult::SEND_FAILED;
+        }
 
         return SyncPlayControlResult::SENT;
     }
@@ -1090,15 +1119,20 @@ final class SyncPlayService
             'position' => $position,
         ];
 
-        // M-SYNCPLAY-12 (finding console-once-002): stamp only while
-        // sync-ready — see the sendPlay arm for the law.
-        if ($this->timeSync->getSampleCount() > 0) {
+        // M-SYNCPLAY-12 (findings console-once-002, console-playback-014):
+        // stamp only while the clock is TRAINED — see the sendPlay arm for
+        // the law.
+        if ($this->timeSync->isTrained()) {
             $fields['server_time'] = $this->timeSync->getSynchronizedTime();
         }
 
         $message = Framing::frame(SyncPlayDialect::TYPE_PLAYBACK_PAUSE, $fields);
 
-        $this->wsConnection?->send($message);
+        // Finding phlix-console-playback-015: honour the write result — see
+        // the sendPlay arm.
+        if ($this->wsConnection?->send($message) !== true) {
+            return SyncPlayControlResult::SEND_FAILED;
+        }
 
         return SyncPlayControlResult::SENT;
     }
@@ -1128,15 +1162,20 @@ final class SyncPlayService
             'to_position' => $toPosition,
         ];
 
-        // M-SYNCPLAY-12 (finding console-once-002): stamp only while
-        // sync-ready — see the sendPlay arm for the law.
-        if ($this->timeSync->getSampleCount() > 0) {
+        // M-SYNCPLAY-12 (findings console-once-002, console-playback-014):
+        // stamp only while the clock is TRAINED — see the sendPlay arm for
+        // the law.
+        if ($this->timeSync->isTrained()) {
             $fields['server_time'] = $this->timeSync->getSynchronizedTime();
         }
 
         $message = Framing::frame(SyncPlayDialect::TYPE_PLAYBACK_SEEK, $fields);
 
-        $this->wsConnection?->send($message);
+        // Finding phlix-console-playback-015: honour the write result — see
+        // the sendPlay arm.
+        if ($this->wsConnection?->send($message) !== true) {
+            return SyncPlayControlResult::SEND_FAILED;
+        }
 
         return SyncPlayControlResult::SENT;
     }

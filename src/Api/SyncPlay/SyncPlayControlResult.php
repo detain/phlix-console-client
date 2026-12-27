@@ -21,10 +21,16 @@ use Phlix\Console\I18n\Lang;
  * refusal arm now surfaces as a named case with a translated, user-visible
  * message; SENT is the only non-refusal.
  *
+ * SEND_FAILED (finding phlix-console-playback-015, step S-playback-012)
+ * closes the OTHER silent arm: the trio wrote the frame and returned SENT
+ * without ever reading `send()`'s bool — a dead half-open socket discarded
+ * the command and the host saw a successful toggle the group never heard.
+ * The senders now honour the return: anything but `true` names itself here.
+ *
  * Refusal wording reuses the frozen catalog keys already carried by the
  * error vocabulary (src/I18n/SyncPlayErrors.php: 'syncplay.not_host',
- * 'syncplay.not_in_group') — zero new user-facing strings, all seven
- * catalogs resolve both keys.
+ * 'syncplay.not_in_group') plus the one string this enum's third arm adds
+ * ('syncplay.send_failed') — all seven catalogs resolve all three keys.
  */
 enum SyncPlayControlResult: string
 {
@@ -38,6 +44,13 @@ enum SyncPlayControlResult: string
     case NOT_CONNECTED = 'not_connected';
 
     /**
+     * The socket refused the write: `send()` answered false (or null — a
+     * Workerman partial/unestablished write), so the command never reached
+     * the relay. The local player already moved; the group did not hear.
+     */
+    case SEND_FAILED = 'send_failed';
+
+    /**
      * Whether this outcome is a refusal (anything but a successful send).
      */
     public function isRefusal(): bool
@@ -48,7 +61,7 @@ enum SyncPlayControlResult: string
     /**
      * The user-visible refusal wording, or null for a successful send.
      *
-     * Both key arms are literal at the call site per the catalog-coverage
+     * All key arms are literal at the call site per the catalog-coverage
      * law (scripts/check-i18n-catalogs.php greps Lang::t('...') strings).
      */
     public function refusalMessage(): ?string
@@ -57,6 +70,7 @@ enum SyncPlayControlResult: string
             self::SENT => null,
             self::NOT_HOST => Lang::t('syncplay.not_host'),
             self::NOT_CONNECTED => Lang::t('syncplay.not_in_group'),
+            self::SEND_FAILED => Lang::t('syncplay.send_failed'),
         };
     }
 }

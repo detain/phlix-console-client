@@ -218,6 +218,7 @@ return [
     'syncplay.invalid_password' => 'Le mot de passe n’est pas correct.',
     'syncplay.group_full' => 'Ce groupe synchronisé est complet.',
     'syncplay.queue_limit_exceeded' => 'La file de lecture de ce groupe synchronisé est pleine.',
+    'syncplay.send_failed' => 'Votre commande n’a pas atteint le groupe synchronisé.',
     'syncplay.reconnect_exhausted' => 'La reconnexion au groupe synchronisé a été arrêtée après plusieurs échecs.',
     'syncplay.unknown_error' => 'Une erreur de synchronisation est survenue.',
 

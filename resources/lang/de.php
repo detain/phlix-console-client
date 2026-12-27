@@ -218,6 +218,7 @@ return [
     'syncplay.invalid_password' => 'Das Passwort ist nicht korrekt.',
     'syncplay.group_full' => 'Diese synchronisierte Gruppe ist voll.',
     'syncplay.queue_limit_exceeded' => 'Die Wiedergabeliste dieser synchronisierten Gruppe ist voll.',
+    'syncplay.send_failed' => 'Dein Befehl hat die synchronisierte Gruppe nicht erreicht.',
     'syncplay.reconnect_exhausted' => 'Neuverbindung zur synchronisierten Gruppe nach Fehlversuchen gestoppt.',
     'syncplay.unknown_error' => 'Ein Synchronisierungsfehler ist aufgetreten.',
 

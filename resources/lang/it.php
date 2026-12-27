@@ -218,6 +218,7 @@ return [
     'syncplay.invalid_password' => 'La password non è corretta.',
     'syncplay.group_full' => 'Quel gruppo di visione è pieno.',
     'syncplay.queue_limit_exceeded' => 'La coda di riproduzione di quel gruppo di visione è piena.',
+    'syncplay.send_failed' => 'Il comando non ha raggiunto il gruppo di visione.',
     'syncplay.reconnect_exhausted' => 'La riconnessione al gruppo di visione è fallita dopo ripetuti tentativi.',
     'syncplay.unknown_error' => 'Si è verificato un errore di sincronizzazione.',
 

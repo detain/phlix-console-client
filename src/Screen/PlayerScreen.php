@@ -25,6 +25,7 @@ use Phlix\Console\Api\Dto\SyncPlayPlaybackCommand;
 use Phlix\Console\Api\Dto\TranscodeJob;
 use Phlix\Console\Api\Dto\Trickplay;
 use Phlix\Console\Api\MediaQuery;
+use Phlix\Console\Api\SyncPlay\SyncPlayControlResult;
 use Phlix\Console\Api\SyncPlay\SyncPlayService;
 use Phlix\Console\Config\Config;
 use Phlix\Console\I18n\ExceptionSentences;
@@ -1248,12 +1249,14 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
 
         $wasEnded = $inner->ended;
         $seeked = $inner->seekToSeconds($skip->end);
-        $this->broadcastTransportSeek($inner->position(), $seeked->position()); // [S-console-once-30]
+        $broadcastCmd = $this->broadcastTransportSeek($inner->position(), $seeked->position()); // [S-console-once-30]
 
         $next = clone $this;
         $next->inner = $seeked;
 
-        return [$next, $wasEnded ? $this->tickCmd($seeked) : null];
+        $cmds = array_filter([$broadcastCmd, $wasEnded ? $this->tickCmd($seeked) : null]);
+
+        return [$next, $cmds === [] ? null : Cmd::batch(...$cmds)];
     }
 
     /**
@@ -1270,13 +1273,15 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
 
         $wasEnded = $inner->ended;
         $seeked = $inner->seekToSeconds(0.0);
-        $this->broadcastTransportSeek($inner->position(), $seeked->position()); // [S-console-once-30]
+        $broadcastCmd = $this->broadcastTransportSeek($inner->position(), $seeked->position()); // [S-console-once-30]
 
         $next = clone $this;
         $next->inner = $seeked;
         $next->resumeSeconds = null; // hide the "Resumed from …" hint
 
-        return [$next, $wasEnded ? $this->tickCmd($seeked) : null];
+        $cmds = array_filter([$broadcastCmd, $wasEnded ? $this->tickCmd($seeked) : null]);
+
+        return [$next, $cmds === [] ? null : Cmd::batch(...$cmds)];
     }
 
     // ---- resume --------------------------------------------------------
@@ -2597,7 +2602,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         $wasEnded = $inner->ended;
         $newPosition = $inner->position() + $delta;
         $seeked = $inner->seekToSeconds($newPosition);
-        $this->broadcastTransportSeek($inner->position(), $seeked->position()); // [S-console-once-30]
+        $broadcastCmd = $this->broadcastTransportSeek($inner->position(), $seeked->position()); // [S-console-once-30]
 
         $next = clone $this;
         $next->inner = $seeked;
@@ -2606,7 +2611,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         // init, and only behind the terminal graphics capability: a cell-text
         // terminal has no consumer for the sprite tiles, so it must spend zero
         // requests on them [review console-playback-040, S-playback-033].
-        $cmds = [];
+        $cmds = $broadcastCmd !== null ? [$broadcastCmd] : [];
         if ($this->graphicsCapable && !$this->trickplayFetchAttempted) {
             $next->trickplayFetchAttempted = true;
             $cmds[] = $this->fetchTrickplay();
@@ -2653,7 +2658,10 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
             $msg instanceof KeyMsg && $msg->type === KeyType::Space
             && $nextInner->paused !== $inner->paused
         ) {
-            $this->broadcastTransportToggle(!$nextInner->paused, $nextInner);
+            $broadcastCmd = $this->broadcastTransportToggle(!$nextInner->paused, $nextInner);
+            if ($broadcastCmd !== null) {
+                $cmd = Cmd::batch($cmd, $broadcastCmd);
+            }
         }
 
         $next = clone $this;
@@ -3281,10 +3289,12 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         $next = clone $this;
         $next->chapterMenu = null;
         $seeked = $this->inner->seekToSeconds($chapter->start);
-        $this->broadcastTransportSeek($this->inner->position(), $seeked->position()); // [S-console-once-30]
+        $broadcastCmd = $this->broadcastTransportSeek($this->inner->position(), $seeked->position()); // [S-console-once-30]
         $next->inner = $seeked;
 
-        return [$next, $wasEnded ? $this->tickCmd($seeked) : null];
+        $cmds = array_filter([$broadcastCmd, $wasEnded ? $this->tickCmd($seeked) : null]);
+
+        return [$next, $cmds === [] ? null : Cmd::batch(...$cmds)];
     }
 
     // ---- SyncPlay modal -------------------------------------------------
@@ -3541,21 +3551,32 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
      * position is read from the post-toggle inner player so the group
      * state matches what the host sees. The service's senders apply
      * their own NOT_HOST gate as a second line of defense.
+     *
+     * A refused SEND surfaces (finding phlix-console-playback-015, step
+     * S-playback-012): the trio used to return SENT whenever a socket
+     * object existed, so a dead half-open write moved the host's player
+     * while the group never heard — invisible theater again, just one
+     * layer down. A SEND_FAILED outcome now rides back as an error toast
+     * (the same ShowToastMsg door every other SyncPlay failure uses);
+     * the local toggle stands — the host DID toggle, only the broadcast
+     * was lost.
+     *
+     * @return ?\Closure a Cmd emitting the failure toast, null on success
+     *                  or when this member may not broadcast at all
      */
-    private function broadcastTransportToggle(bool $playing, Player $inner): void
+    private function broadcastTransportToggle(bool $playing, Player $inner): ?\Closure
     {
         if (!$this->syncPlayMayBroadcast()) {
-            return;
+            return null;
         }
 
         $positionMs = self::syncPlayPositionMs($inner->position());
-        if ($playing) {
-            $this->syncPlayService->sendPlay($positionMs);
 
-            return;
-        }
-
-        $this->syncPlayService->sendPause($positionMs);
+        return self::syncPlaySendOutcome(
+            $playing
+                ? $this->syncPlayService->sendPlay($positionMs)
+                : $this->syncPlayService->sendPause($positionMs),
+        );
     }
 
     /**
@@ -3564,17 +3585,37 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
      * contract. Automated mutations (resume prompt, quality re-apply,
      * sleep timer, the auto-play dispatch on ready) stay local by
      * design — this is called only from user-driven transport paths.
+     *
+     * @return ?\Closure a Cmd emitting the failure toast, null on success
+     *                  or when this member may not broadcast at all
      */
-    private function broadcastTransportSeek(float $fromSeconds, float $toSeconds): void
+    private function broadcastTransportSeek(float $fromSeconds, float $toSeconds): ?\Closure
     {
         if (!$this->syncPlayMayBroadcast()) {
-            return;
+            return null;
         }
 
-        $this->syncPlayService->sendSeek(
+        return self::syncPlaySendOutcome($this->syncPlayService->sendSeek(
             self::syncPlayPositionMs($fromSeconds),
             self::syncPlayPositionMs($toSeconds),
-        );
+        ));
+    }
+
+    /**
+     * The one surface for a control-send outcome (finding
+     * phlix-console-playback-015): SENT rides nothing; every refusal
+     * arms a toast carrying the outcome's translated wording. The
+     * key-literal catalog law lives in the enum's refusalMessage().
+     *
+     * @return ?\Closure
+     */
+    private static function syncPlaySendOutcome(SyncPlayControlResult $result): ?\Closure
+    {
+        if (!$result->isRefusal()) {
+            return null;
+        }
+
+        return Cmd::send(ShowToastMsg::error((string) $result->refusalMessage()));
     }
 
     /** Seconds (float) to the wire's integer milliseconds ([S-console-once-30]). */
@@ -3734,7 +3775,16 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
 
             case 'play':
                 $next->inner = $this->inner->seekToSeconds($positionSeconds)->play();
-                $next->syncPlayStatus = Lang::t('syncplay.status_synced');
+                // The 'Synced' badge is a claim about MY clock, not about
+                // the arriving frame (finding phlix-console-playback-067,
+                // step S-playback-012): an untrained or fossil estimator
+                // has no right to it — the honest line while the sync lane
+                // has not produced a fresh accepted sample is 'Syncing…',
+                // the same predicate the command senders gate server_time
+                // on. The playhead adoption below is unaffected.
+                $next->syncPlayStatus = $this->syncPlayService->isClockTrained()
+                    ? Lang::t('syncplay.status_synced')
+                    : Lang::t('syncplay.status_syncing');
                 if ($wasPumpDead) {
                     $cmd = $this->tickCmd($next->inner);
                 }
@@ -3742,7 +3792,11 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
 
             case 'seek':
                 $next->inner = $this->inner->seekToSeconds($positionSeconds);
-                $next->syncPlayStatus = Lang::t('syncplay.status_synced');
+                // Same badge law as the play arm above (finding
+                // phlix-console-playback-067).
+                $next->syncPlayStatus = $this->syncPlayService->isClockTrained()
+                    ? Lang::t('syncplay.status_synced')
+                    : Lang::t('syncplay.status_syncing');
                 if ($wasEnded) {
                     $cmd = $this->tickCmd($next->inner);
                 }

@@ -218,6 +218,7 @@ return [
     'syncplay.invalid_password' => 'La contraseña no es correcta.',
     'syncplay.group_full' => 'Ese grupo de visionado está lleno.',
     'syncplay.queue_limit_exceeded' => 'La cola de reproducción de ese grupo de visionado está llena.',
+    'syncplay.send_failed' => 'Tu comando no llegó al grupo de visionado.',
     'syncplay.reconnect_exhausted' => 'La reconexión con el grupo de visionado se detuvo tras varios fallos.',
     'syncplay.unknown_error' => 'Ocurrió un error de sincronización.',
 
