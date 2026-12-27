@@ -31,9 +31,17 @@
  *  §10.1 pong  the four-step pong ladder                               — HERE
  *  §4/§10.1    advisory stamp-trust legs (band, attestation, shape)    — HERE
  *  §10.2       recovery: fresh group_state is the only resume path     — HERE
- *  §10.1 latch post-leave intended-membership latch   — GAP (port has none;
- *              voluntary leave closes the socket, so the in-flight-echo
- *              class has no console producer today — ADR row)
+ *  §10.1 latch post-leave intended-membership latch   — HERE (refusal arm
+ *              in handleGroupState; the join-harness pin rides
+ *              SyncPlayLeaveRoomTest, the re-arm legs the create/join doors)
+ *  §3 dedupe   same-host host_elect replay is a whole no-op            — HERE
+ *  §2 envelope refused envelope is logged, never dark                  — HERE
+ *  §4.1 fold   group_state position clamps into [0, duration] — HERE
+ *              (SyncPlayPlausibleStampFuzzTest)
+ *  §4.2 nudge  out-of-band suggested_rate dropped, not clamped — HERE
+ *              (SyncPlayPlaybackSyncTest)
+ *  §4.3 typing indicators expire at the local TTL — HERE
+ *              (SyncPlayQueueChatDispatchTest)
  *  §10.1 fold  stale-replay monotonic-stamp watermark — GAP (not ported;
  *              ADR row — this is the vectors-first guard's primary catch)
  *  §9.3        one-seat-per-identity last-wins — server-side law, no
@@ -660,5 +668,158 @@ final class SpecConformanceTest extends TestCase
         self::assertTrue($service->isHost(), 'SPEC §10.2: re-join lands identity via the next fresh state');
         self::assertSame(7000, $service->getPlaybackPosition());
         self::assertGreaterThanOrEqual(1, $service->getMemberCount());
+    }
+
+    // ------------------------------------------------------------------
+    // SPEC §10.1 "Post-leave echo" — the intended-membership latch
+    // (finding phlix-console-once-035, step S-cononce-030).
+    // ------------------------------------------------------------------
+
+    /**
+     * §10.1: a voluntary leaveGroup() is a stronger claim than item 2's
+     * involuntary drop — while the latch is disarmed an inbound group_state
+     * is refused WHOLE through the 'malformed' drop lane: zero writes to the
+     * cached group and no onState, identity adoption, or host re-eval. The
+     * ONLY way back to adoption is an explicit join re-arming the flag
+     * (the leave/join call-site legs ride SyncPlayLeaveRoomTest; §10.2's
+     * drop-then-adopt vector above is the "onDisconnect does NOT disarm"
+     * leg — it would redden if the involuntary door learned to disarm).
+     */
+    public function testSpec101PostLeaveGroupStateEchoIsRefusedWhole(): void
+    {
+        $service = $this->service();
+
+        $states = 0;
+        $service->onGroupState(static function () use (&$states): void {
+            $states++;
+        });
+
+        // Construction arms the latch: a server-pushed first state is a
+        // legitimate adoption.
+        $frame = $this->groupState('u-7', ['playback_position' => 4000]);
+        $frame['group']['group_id'] = 'room-echo';
+        $frame['your_id'] = 'u-7';
+        $this->dispatch($service, $frame);
+        self::assertSame(1, $states, 'armed: the first state adopts');
+        self::assertSame(4000, $service->getPlaybackPosition());
+        self::assertSame('u-7', $service->getMemberId());
+
+        // Disarmed (what leaveRoom() does before its group_leave ships):
+        // the in-flight echo of the room just left writes nothing.
+        $this->property($service, 'wantsRoomMembership')->setValue($service, false);
+
+        $late = $this->groupState('u-7', ['playback_position' => 99_000]);
+        $late['group']['group_id'] = 'room-echo';
+        $late['your_id'] = 'stranger-id';
+        $this->dispatch($service, $late);
+
+        self::assertSame(1, $states, 'a refused frame fires no onGroupState');
+        self::assertSame(4000, $service->getPlaybackPosition(), 'a refused frame writes no position');
+        self::assertSame('u-7', $service->getMemberId(), 'a refused frame adopts no identity');
+
+        // Re-armed (what createRoom()/joinRoom() do before their dispatch):
+        // the very same frame is lawful again.
+        $this->property($service, 'wantsRoomMembership')->setValue($service, true);
+        $this->dispatch($service, $late);
+        self::assertSame(2, $states, 'an explicit re-join makes the next fresh state adoptable');
+        self::assertSame(99_000, $service->getPlaybackPosition());
+    }
+
+    // ------------------------------------------------------------------
+    // SPEC §3 "Known limits" — no frame-dedupe field, so announce-style
+    // callbacks compare the frame's claim against cached state.
+    // (finding phlix-console-once-036, step S-cononce-030)
+    // ------------------------------------------------------------------
+
+    public function testSpec3SameHostElectReplayIsAWholeNoOp(): void
+    {
+        $service = $this->service();
+
+        /** @var list<string> $seen */
+        $seen = [];
+        $service->onHostChanged(static function (string $hostId) use (&$seen): void {
+            $seen[] = $hostId;
+        });
+
+        $elect = ['type' => SyncPlayDialect::TYPE_HOST_ELECT, 'elected_id' => 'peer-9'];
+        $this->dispatch($service, $elect);
+        $this->dispatch($service, $elect);
+        self::assertSame(
+            ['peer-9'],
+            $seen,
+            'a duplicate election of the cached host is indistinguishable from a fresh event by any other means — handleHostElect announces only on a CHANGE (S-syncplay-41)',
+        );
+
+        // The GROUP_STATE host leg feeds the same cache: an election naming
+        // the host the last fold already carried is a replay, not an event.
+        $adopt = $this->groupState('gs-host');
+        $adopt['your_id'] = 'me-1';
+        $this->dispatch($service, $adopt);
+        $this->dispatch($service, ['type' => SyncPlayDialect::TYPE_HOST_ELECT, 'elected_id' => 'gs-host']);
+        self::assertSame(['peer-9'], $seen, 'the fold cached gs-host as the host: the election of it fires nothing');
+
+        // A changed election still fires.
+        $this->dispatch($service, ['type' => SyncPlayDialect::TYPE_HOST_ELECT, 'elected_id' => 'peer-10']);
+        self::assertSame(['peer-9', 'peer-10'], $seen, 'a real host change keeps its announce');
+    }
+
+    // ------------------------------------------------------------------
+    // SPEC §2 envelope law — the refusal is never dark (S-playback-02).
+    // (finding phlix-console-once-037, step S-cononce-030)
+    // ------------------------------------------------------------------
+
+    public function testSpec2EnvelopeRefusalNamesTheFrameOnTheSink(): void
+    {
+        $service = $this->service();
+
+        // An unknown protocol_version on a real type: refused whole, but the
+        // sanctioned off-tty sink must name the offender — the old arm died
+        // silently, so contract drift upstream was indistinguishable from
+        // an idle room.
+        $capture = $this->captureErrorLog(function () use ($service): void {
+            $this->dispatch($service, [
+                'type' => SyncPlayDialect::TYPE_GROUP_STATE,
+                'protocol_version' => 99,
+                'group' => ['host_id' => 'x', 'members' => []],
+            ]);
+        });
+        self::assertStringContainsString(
+            'SyncPlay inbound frame refused by the envelope gate: syncplay_group_state',
+            $capture,
+            'the envelope drop must reach the error_log sink naming the refused type',
+        );
+
+        // A frame with no usable type leg logs its debug class, never a
+        // blind mixed cast.
+        $capture = $this->captureErrorLog(function () use ($service): void {
+            $this->dispatch($service, ['protocol_version' => 1]);
+        });
+        self::assertStringContainsString(
+            'SyncPlay inbound frame refused by the envelope gate: null',
+            $capture,
+        );
+    }
+
+    /**
+     * Run $body with error_log pointed at a scratch file and hand back
+     * everything it wrote (the ErrorLogSinkSanitizeProbeTest shape).
+     */
+    private function captureErrorLog(\Closure $body): string
+    {
+        $logFile = tempnam(sys_get_temp_dir(), 'phlix-cononce-030-');
+        self::assertIsString($logFile);
+        $previous = ini_get('error_log');
+        ini_set('error_log', $logFile);
+
+        try {
+            $body();
+        } finally {
+            ini_set('error_log', $previous === false ? '' : (string) $previous);
+        }
+
+        $written = (string) file_get_contents($logFile);
+        unlink($logFile);
+
+        return $written;
     }
 }

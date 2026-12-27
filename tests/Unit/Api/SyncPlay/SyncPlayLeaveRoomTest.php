@@ -264,6 +264,181 @@ final class SyncPlayLeaveRoomTest extends TestCase
         self::assertSame(0, count($harness['connections']), 'no session, no socket ever dialed');
     }
 
+    /**
+     * [S-cononce-030, finding phlix-console-once-035] SPEC §10.1's
+     * intended-membership latch rides the REAL doors: leaveRoom() disarms
+     * before its group_leave ships, so an echo of the room just left that is
+     * still in flight server-side is refused whole — zero writes, no
+     * repaint — and every explicit join/create re-arms before its dispatch,
+     * making the next fresh state adoptable again. The drop paths (onClose,
+     * the dead ladder) never disarm: §10.2's recovery law makes the next
+     * fresh group_state the only resume path, and it must adopt.
+     */
+    public function testPostLeaveEchoIsRefusedWholeAndTheNextJoinReArms(): void
+    {
+        $harness = $this->createHarness();
+        $harness['join']();
+        $socket = $harness['connections'][0];
+        $harness['connect']($socket);
+
+        $service = $harness['service'];
+        $states = 0;
+        $service->onGroupState(static function () use (&$states): void {
+            $states++;
+        });
+
+        // Live room: a group_state adopts (position 4000 lands).
+        $this->dispatchGroupState($service, 4000);
+        self::assertSame(1, $states);
+        self::assertSame(4000, $service->getPlaybackPosition());
+
+        // Voluntary leave. The socket handlers are silenced by the teardown,
+        // so the in-flight echo rides the receive path directly — the same
+        // handleMessage the still-wired leg of a drop would drive.
+        $service->leaveRoom();
+        $echo = $this->captureErrorLog(static function () use ($service): void {
+            (new \ReflectionMethod($service, 'handleMessage'))->invoke(
+                $service,
+                json_encode(self::groupStateFrame(99_000), JSON_THROW_ON_ERROR),
+            );
+        });
+
+        self::assertStringContainsString('SyncPlay group_state refused after leave', $echo, 'the refusal is never dark (S-playback-02 law)');
+        self::assertSame(1, $states, 'the refused echo fired no repaint');
+        self::assertSame(0, $service->getPlaybackPosition(), 'leave cleared the room; the refused echo wrote nothing back');
+
+        // The ONLY way back to adoption is an explicit join: re-armed at the
+        // call site, the byte-identical frame is lawful again.
+        $harness['join']();
+        $socket2 = $harness['connections'][1];
+        $harness['connect']($socket2);
+        $this->dispatchGroupState($service, 99_000);
+        self::assertSame(2, $states, 'the re-join re-armed the latch');
+        self::assertSame(99_000, $service->getPlaybackPosition());
+    }
+
+    /**
+     * The disarm rides the CALL, not the send: a goodbye whose write throws
+     * (broken-pipe era) still leaves the latch disarmed — the caller asked to
+     * leave either way, and an echo arriving behind a failed send is exactly
+     * the class the latch exists to refuse.
+     */
+    public function testALeaveWithAThrowingGoodbyeStillDisarmsTheLatch(): void
+    {
+        $transport = new FakeTransport();
+        $clock = new FakeClockLoop();
+
+        $connection = new class extends AsyncTcpConnection {
+            public bool $throwNow = false;
+
+            /** @var list<string> */
+            public array $sent = [];
+
+            public function __construct()
+            {
+                // Skips parent — no socket, no DNS, no event loop.
+            }
+
+            public function send(mixed $sendBuffer, bool $raw = false): bool|null
+            {
+                if ($this->throwNow) {
+                    throw new \RuntimeException('broken pipe');
+                }
+
+                $this->sent[] = (string) $sendBuffer;
+
+                return true;
+            }
+
+            public function connect(): void
+            {
+            }
+
+            public function close(mixed $data = null, bool $raw = false): void
+            {
+            }
+
+            public function destroy(): void
+            {
+            }
+        };
+
+        $service = new SyncPlayService(new ApiClient('https://srv', $transport), $clock, static function (string $url) use ($connection): AsyncTcpConnection {
+            return $connection;
+        });
+
+        $transport->json(200, self::joinEnvelope());
+        $service->joinRoom(self::GROUP_ID)->then(null, static fn (): null => null);
+        /** @var \Closure $onConnect */
+        $onConnect = $connection->onWebSocketConnect;
+        $onConnect($connection);
+
+        $connection->throwNow = true;
+        $service->leaveRoom();
+
+        $echo = $this->captureErrorLog(static function () use ($service): void {
+            (new \ReflectionMethod($service, 'handleMessage'))->invoke(
+                $service,
+                json_encode(self::groupStateFrame(50_000), JSON_THROW_ON_ERROR),
+            );
+        });
+        self::assertStringContainsString('SyncPlay group_state refused after leave', $echo, 'the thrown goodbye must not leave the latch armed');
+        self::assertSame(0, $service->getPlaybackPosition(), 'the refused echo adopts nothing');
+    }
+
+    /**
+     * @param array<string, mixed> $frame
+     */
+    private function dispatchGroupState(SyncPlayService $service, int $position): void
+    {
+        $capture = $this->captureErrorLog(static function () use ($service, $position): void {
+            (new \ReflectionMethod($service, 'handleMessage'))->invoke(
+                $service,
+                json_encode(self::groupStateFrame($position), JSON_THROW_ON_ERROR),
+            );
+        });
+        self::assertSame('', $capture, 'an adopted state never touches the sink');
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private static function groupStateFrame(int $position): array
+    {
+        return [
+            'type' => SyncPlayDialect::TYPE_GROUP_STATE,
+            'group' => [
+                'group_id' => self::GROUP_ID,
+                'host_id' => 'member_host',
+                'members' => ['member_host' => ['id' => 'member_host', 'name' => 'Host One', 'is_host' => true]],
+                'playback_position' => $position,
+            ],
+        ];
+    }
+
+    /**
+     * Run $body with error_log pointed at a scratch file and hand back what
+     * it wrote (the ErrorLogSinkSanitizeProbeTest shape).
+     */
+    private function captureErrorLog(\Closure $body): string
+    {
+        $logFile = tempnam(sys_get_temp_dir(), 'phlix-cononce-030-');
+        self::assertIsString($logFile);
+        $previous = ini_get('error_log');
+        ini_set('error_log', $logFile);
+
+        try {
+            $body();
+        } finally {
+            ini_set('error_log', $previous === false ? '' : (string) $previous);
+        }
+
+        $written = (string) file_get_contents($logFile);
+        unlink($logFile);
+
+        return $written;
+    }
+
     /** @return array{method:string,url:string,headers:array<string,string>,body:string}|null */
     private function leaveRequest(FakeTransport $transport): ?array
     {

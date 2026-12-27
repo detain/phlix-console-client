@@ -368,10 +368,13 @@ final class SyncPlayPlausibleStampFuzzTest extends TestCase
     #[DataProvider('wildPositionProvider')]
     public function testGroupStateWildPositionFoldsToZero(int $wild): void
     {
-        // The seek-to-EOF kill: 2^62 adopted verbatim is a seek past the
-        // end of content, which the vendor clamps to EOF — the stream
-        // force-ends on one frame. The band folds it to 0 (top of content)
-        // instead.
+        // The seek-to-EOF kill: an epoch-scale magnitude adopted verbatim is
+        // a seek past the end of content, which the vendor clamps to EOF —
+        // the stream force-ends on one frame. No honest playhead is measured
+        // at these magnitudes, so the junk leg folds to 0 (top of content).
+        // A merely over-duration anchor is a different class and CLAMPS to
+        // the duration instead — see the clamp rows below (SPEC §4 state-
+        // fold alignment, finding phlix-console-once-039, S-cononce-030).
         $this->join();
         $this->connectLive();
 
@@ -385,7 +388,45 @@ final class SyncPlayPlausibleStampFuzzTest extends TestCase
             ],
         ]);
 
-        self::assertSame(0, $this->service->getPlaybackPosition(), 'a position outside [0, duration+slack) is refused, never adopted');
+        self::assertSame(0, $this->service->getPlaybackPosition(), 'a junk magnitude or a negative leg folds to 0, never adopted');
+    }
+
+    /**
+     * @return array<string, array{0: int, 1: int}>
+     */
+    public static function positionClampProvider(): array
+    {
+        return [
+            'just past the slack window clamps to duration' => [630_000, 600_000],
+            'far past duration clamps to duration' => [5_000_000, 600_000],
+            'negative clamps to the floor' => [-5_000, 0],
+        ];
+    }
+
+    /**
+     * SPEC §4 "State-fold alignment (LW-042)": the group_state fold applies
+     * the position bounds with CLAMPS, not the old fold-to-zero. A beyond-
+     * duration anchor lands at the end of content — honest UX where a
+     * rewind to the top throws the member off the group anchor; the slack
+     * window (report-cadence projection) is never painted onto the clamp.
+     */
+    #[DataProvider('positionClampProvider')]
+    public function testGroupStatePositionClampsIntoZeroToDuration(int $sent, int $expected): void
+    {
+        $this->join();
+        $this->connectLive();
+
+        $this->dispatch([
+            'type' => SyncPlayDialect::TYPE_GROUP_STATE,
+            'group' => [
+                'host_id' => 'member_host',
+                'members' => [],
+                'current_media_duration' => 600_000,
+                'playback_position' => $sent,
+            ],
+        ]);
+
+        self::assertSame($expected, $this->service->getPlaybackPosition(), 'acceptance: a group_state position is clamped to [0, duration]');
     }
 
     public function testGroupStatePositionBeyondDurationButInsideSlackSurvives(): void
@@ -416,7 +457,7 @@ final class SyncPlayPlausibleStampFuzzTest extends TestCase
                 'playback_position' => 630_000,
             ],
         ]);
-        self::assertSame(0, $this->service->getPlaybackPosition(), 'the upper bound is strict: [0, duration+slack)');
+        self::assertSame(600_000, $this->service->getPlaybackPosition(), 'the upper bound is strict: [0, duration+slack); past it the fold CLAMPS to the duration (S-cononce-030), not to zero');
     }
 
     public function testGroupStateHonestPositionWithUnknownDurationSurvives(): void

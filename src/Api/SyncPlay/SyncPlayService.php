@@ -175,6 +175,20 @@ final class SyncPlayService
     private const GROUP_POSITION_SLACK_MS = 30_000;
 
     /**
+     * Local TTL of a typing indicator (ms) — SPEC §4.3's consumer duty
+     * (finding phlix-console-once-040, step S-cononce-030): "Typing has no
+     * protocol-level cleanup floor", the wire carries only explicit
+     * `is_typing` flips, and a member whose socket drops mid-typing sends no
+     * `false`. Consumers MUST therefore expire a stale indicator locally on a
+     * few-second timer per typer, reset by each `true` and cleared on that
+     * member's departure. 5 s is the estate's own report cadence
+     * ({@see self::POSITION_REPORT_INTERVAL_SECONDS}) — long enough that a
+     * continuous typist re-arms before its indicator can blink out, short
+     * enough that a vanished one stops being claimed.
+     */
+    public const TYPING_TTL_MS = 5000;
+
+    /**
      * LW-050 consumer-bound trust window (§4 delivery policy): the :8097
      * `server_time` advisory leg arrives as UNIX SECONDS — §4's named unit
      * exception (the hub's same leg is ms, and the hub has no producer) —
@@ -287,6 +301,22 @@ final class SyncPlayService
     private ?string $groupPassword = null;
     private bool $isHost = false;
 
+    /**
+     * The host identity this client currently caches (display-sanitized):
+     * folded from GROUP_STATE's `host_id` leg and updated by every accepted
+     * HOST_ELECT. It is the compare leg for the same-host replay law (SPEC
+     * §3 "Known limits", finding phlix-console-once-036, step S-cononce-030):
+     * `handleHostElect` announces `onHostChanged` only when the elected id
+     * DIFFERS from this cache, so a duplicate election of the host already
+     * held is a whole no-op (the reference client's S-syncplay-41 arm; a
+     * replay is otherwise indistinguishable from a fresh event — no wire
+     * frame-id exists). Null means "no host cached" — an ungrouped or
+     * freshly dropped view — where every election is a change; the cache
+     * dies with the room view in {@see self::clearRoomState()} and
+     * {@see self::dropConnectionGeneration()}.
+     */
+    private ?string $currentHostId = null;
+
     /** @var list<SyncPlayUser> */
     private array $members = [];
 
@@ -321,9 +351,15 @@ final class SyncPlayService
     private ?string $lastChatSender = null;
     private ?string $lastChatMessage = null;
     /**
-     * Members holding a live typing indicator, keyed by member id.
+     * Members holding a live typing indicator, keyed by member id, each
+     * entry carrying the display name and the synchronized-ms stamp of the
+     * `true` leg that (re-)armed it. SPEC §4.3's consumer duty (finding
+     * phlix-console-once-040, step S-cononce-030): the wire has no cleanup
+     * floor — a typer whose socket drops mid-typing never sends `false` —
+     * so every entry rides the local {@see self::TYPING_TTL_MS} expiry,
+     * reset by each `true`.
      *
-     * @var array<string, string>
+     * @var array<string, array{name: string, stamp_ms: int}>
      */
     private array $typingMembers = [];
     /** Group-list size from the last GROUP_LIST reply (browse-scoped). */
@@ -398,6 +434,25 @@ final class SyncPlayService
      */
     private ?int $stateWatermarkMs = null;
     private ?string $stateWatermarkRoomId = null;
+
+    /**
+     * The intended-membership latch (SPEC §10.1 "Post-leave echo", finding
+     * phlix-console-once-035, step S-cononce-030): this client MUST NOT
+     * re-adopt the room it voluntarily left, and a `group_state` echo still
+     * in flight server-side MUST be refused. Armed at construction (a
+     * server-pushed first state is a legitimate adoption — §10.2's resume
+     * path), re-armed by every explicit createRoom()/joinRoom() BEFORE their
+     * dispatch (a throwing send sink still counts — the caller asked to join
+     * either way), and disarmed by leaveRoom() BEFORE its `group_leave`
+     * ships, so the refusal covers even the leg where the goodbye send throws
+     * and the REST fallback hangs. While disarmed an inbound group_state is
+     * refused whole through the same 'malformed'-drop lane the LW-044
+     * grouped refusals use: zero writes to cached state and no callback.
+     * The involuntary doors deliberately do NOT disarm: a drop or a dead
+     * ladder is not an intent to leave, and §10.2's recovery law makes the
+     * next fresh group_state the ONLY resume path, so it must adopt.
+     */
+    private bool $wantsRoomMembership = true;
 
     /**
      * The locally applied nudge rate (SPEC §4.2, finding
@@ -958,13 +1013,20 @@ final class SyncPlayService
     }
 
     /**
-     * Display names of the members currently typing.
+     * Display names of the members currently typing. The read sweeps the
+     * local TTL first (SPEC §4.3 consumer duty, finding
+     * phlix-console-once-040): an indicator whose typer went silent — or
+     * whose socket died mid-typing, the leg the wire never cleans up —
+     * stops being claimed once {@see self::TYPING_TTL_MS} has passed since
+     * its last `true`, whatever repaint path did or did not run.
      *
      * @return list<string>
      */
     public function getTypingNames(): array
     {
-        return array_values($this->typingMembers);
+        $this->sweepTyping();
+
+        return array_map(static fn (array $entry): string => $entry['name'], array_values($this->typingMembers));
     }
 
     /** Group-list size from the last GROUP_LIST reply (0 until seen). */
@@ -995,6 +1057,12 @@ final class SyncPlayService
      */
     public function createRoom(string $name, ?string $password = null, ?string $memberName = null): PromiseInterface
     {
+        // SPEC §10.1's latch re-arm rides the CALLER'S intent, not the
+        // outcome: armed here, before the REST dispatch, so a rejecting or
+        // throwing create still leaves this client willing to adopt the
+        // room it asked for (and its in-flight echoes lawful).
+        $this->wantsRoomMembership = true;
+
         // [S-console-once-07 r1] The hold switch is provisional until the REST
         // leg settles: capture the live room's access data and restore it on
         // rejection. The ladder replays whatever the hold says as the room's
@@ -1073,6 +1141,12 @@ final class SyncPlayService
      */
     public function joinRoom(string $roomId, ?SyncPlayGroup $knownRoom = null, ?string $password = null, ?string $memberName = null): PromiseInterface
     {
+        // SPEC §10.1's latch re-arm rides the CALLER'S intent, not the
+        // outcome: armed here, before the REST dispatch, so a rejecting or
+        // throwing join still leaves this client willing to adopt the room
+        // it asked for (and its in-flight echoes lawful).
+        $this->wantsRoomMembership = true;
+
         // [S-console-once-07 r1] Provisional hold switch, restored on REST
         // rejection: a failed join of another room must never overwrite the
         // live room's access data (see createRoom for the replay law).
@@ -1147,6 +1221,14 @@ final class SyncPlayService
 
         $roomId = $this->session->roomId;
 
+        // SPEC §10.1's intended-membership latch DISARMS here, BEFORE the
+        // `group_leave` ships — the law's own ordering — so the refusal
+        // covers every leg of this door: a socket send that throws, a
+        // write that returns false, or the REST fallback hanging unresolved
+        // can never leave a post-leave in-flight group_state echo to
+        // re-adopt the room this call just left.
+        $this->wantsRoomMembership = false;
+
         // Send leave message if connected
         $leftOverSocket = false;
         if ($this->connected && $this->wsConnection !== null) {
@@ -1194,6 +1276,7 @@ final class SyncPlayService
         $this->playbackPosition = 0;
         $this->playbackRate = 1.0;
         $this->currentMediaId = '';
+        $this->currentHostId = null;
         $this->clearRoomContext();
     }
 
@@ -1989,8 +2072,19 @@ final class SyncPlayService
         // dropped whole — never read, never dispatched. Absent versions and
         // the deprecated {type,data} error envelope stay tolerated exactly
         // like the server's BC lanes; see the validator's docblock for the
-        // arm-by-arm law and the silent-drop posture rationale.
+        // arm-by-arm law and the silent-drop posture rationale. The refusal
+        // is never dark (S-playback-02 law, finding phlix-console-once-037,
+        // step S-cononce-030): the library's onFrameDropped('malformed')
+        // vocabulary has no console transport, so the sanctioned off-tty
+        // error_log sink names the refused frame's type leg — untrusted wire
+        // text, so it rides the sink sanitized and 96-char bounded (the
+        // console-playback-084 shape), exactly like every other refusal arm.
         if (!Framing::validateEnvelope($message)) {
+            error_log(
+                'SyncPlay inbound frame refused by the envelope gate: '
+                . substr(Sanitize::untrustedForDisplay(self::describeEnvelopeType($message)), 0, 96)
+            );
+
             return;
         }
 
@@ -2102,6 +2196,24 @@ final class SyncPlayService
     }
 
     /**
+     * Name the type leg of an envelope-refused frame for the diagnostic
+     * sink. Never casts blind mixed: Framing::decode has already pinned the
+     * decoded shape to an array, but the gate convicts frames whose `type`
+     * is absent or non-string, and frames with a valid type beside a bad
+     * `protocol_version`. The type leg (or its class name when it is not a
+     * string) is what identifies the offender upstream; the output is
+     * display-safe by construction and the caller still bounds it.
+     *
+     * @param array<array-key, mixed> $message
+     */
+    private static function describeEnvelopeType(array $message): string
+    {
+        $type = $message['type'] ?? null;
+
+        return is_string($type) && $type !== '' ? $type : get_debug_type($type);
+    }
+
+    /**
      * Handle GROUP_STATE message - full group sync.
      * @param array<string, mixed> $message
      */
@@ -2109,6 +2221,30 @@ final class SyncPlayService
     {
         $group = $message['group'] ?? [];
         if (!is_array($group)) {
+            return;
+        }
+
+        // SPEC §10.1 "Post-leave echo — the intended-membership latch"
+        // (finding phlix-console-once-035, step S-cononce-030): a voluntary
+        // leaveGroup() is a stronger claim than item 2's involuntary drop —
+        // while the latch is disarmed an inbound group_state is refused
+        // WHOLE through the same 'malformed' drop lane LW-044's grouped
+        // refusals use: zero writes to the cached group, and no onGroupState,
+        // roster-diff onMemberLeft, identity adoption, or host re-eval fires
+        // for a refused frame. The room id rides the sink sanitized and
+        // 96-char bounded (the console-playback-084 shape) when the frame
+        // names one; a frame with no honest room leg still refuses, with a
+        // bare prefix. The ONLY way back to adoption is an explicit join —
+        // createRoom()/joinRoom() re-arm at their call site.
+        if (!$this->wantsRoomMembership) {
+            $refusedRoomId = $group['group_id'] ?? null;
+            error_log(
+                'SyncPlay group_state refused after leave'
+                . (is_string($refusedRoomId) && $refusedRoomId !== ''
+                    ? ': ' . substr(Sanitize::untrustedForDisplay($refusedRoomId), 0, 96)
+                    : '')
+            );
+
             return;
         }
 
@@ -2229,27 +2365,30 @@ final class SyncPlayService
         // raw server string is ever stored in service state.
         $currentMediaId = $group['current_media_id'] ?? '';
         $this->currentMediaId = is_string($currentMediaId) ? Sanitize::untrustedForDisplay($currentMediaId) : '';
-        // Position plausibility band (finding phlix-console-playback-017,
-        // step S-playback-013): an is_int leg alone admits 2^62, and the
-        // playhead consumer seeks the adopted anchor VERBATIM — the vendor
-        // clamps a past-EOF target to the end of content, so one poisoned
-        // frame force-ends the stream and every later member-sourced
-        // elapsed delta rides the absurd base. With a known
-        // `current_media_duration` the honest domain is [0, duration +
-        // slack) — the slack covers the server's in-flight projection
-        // (report cadence + drift tolerance), never epoch-scale junk; with
-        // duration unknown only the absolute epoch-ms ceiling applies (no
-        // honest playhead is measured in years). An out-of-band leg folds
-        // like junk: 0 — a rewind to the top of content, not a seek to its
-        // end.
+        // Position law of the state fold (finding phlix-console-playback-017
+        // band, step S-playback-013; SPEC §4 "State-fold alignment" clamp
+        // cure, finding phlix-console-once-039, step S-cononce-030): the
+        // playhead consumer seeks the adopted anchor VERBATIM, so the fold
+        // CLAMPS instead of the old fold-to-zero — a beyond-duration anchor
+        // lands at the end of content, not a rewind to its top that throws
+        // the member off the group anchor. The honest overshoot window
+        // (report cadence projection inside the drift tolerance) still adopts
+        // verbatim up to duration + GROUP_POSITION_SLACK_MS; the slack is
+        // never painted onto the clamp. Only epoch-scale junk — a magnitude
+        // no honest playhead reaches, the 1e18/2^62/PHP_INT_MAX class the
+        // band exists to kill — keeps the fold to 0, as does a non-int leg.
+        // With no positive duration this client holds, an over-duration
+        // position is unclappable and the §4 law invents no ceiling: it
+        // adopts under the absolute epoch-ms bound.
         $playbackPosition = $group['playback_position'] ?? 0;
         $durationMs = is_int($group['current_media_duration'] ?? null) ? $group['current_media_duration'] : 0;
-        $positionCeiling = $durationMs > 0
-            ? min(self::EPOCH_MS_CEIL, $durationMs + self::GROUP_POSITION_SLACK_MS)
-            : self::EPOCH_MS_CEIL;
-        $this->playbackPosition = (is_int($playbackPosition) && $playbackPosition >= 0 && $playbackPosition < $positionCeiling)
-            ? $playbackPosition
-            : 0;
+        if (!is_int($playbackPosition) || $playbackPosition >= self::EPOCH_MS_CEIL) {
+            $this->playbackPosition = 0;
+        } elseif ($durationMs > 0 && $playbackPosition >= $durationMs + self::GROUP_POSITION_SLACK_MS) {
+            $this->playbackPosition = $durationMs;
+        } else {
+            $this->playbackPosition = max(0, $playbackPosition);
+        }
         $playbackState = $group['playback_state'] ?? 'stopped';
         $this->playbackState = is_string($playbackState) ? Sanitize::untrustedForDisplay($playbackState) : 'stopped';
 
@@ -2322,11 +2461,23 @@ final class SyncPlayService
         // entries can arrive between two identical rosters, so this leg
         // never short-circuits.
         $rosterIdSet = array_flip(array_map(static fn (SyncPlayUser $u): string => $u->sessionId, $this->members));
+        // TTL sweep beside the roster wash (finding phlix-console-once-040,
+        // step S-cononce-030): the intersection prunes ids off the roster,
+        // the sweep prunes silent typists still ON it — the two together
+        // bound the live set between repaints.
+        $this->sweepTyping();
         $this->typingMembers = array_intersect_key($this->typingMembers, $rosterIdSet);
 
         // Update host status
         $hostId = $group['host_id'] ?? null;
         $this->isHost = ($hostId === $this->memberId);
+        // Host cache leg for the §3 same-host replay law: a string host_id
+        // re-keys the cached identity (sanitized, the same display form the
+        // HOST_ELECT compare runs on); an absent/non-string leg is not a
+        // signal and leaves the cache alone, like every other partial fold.
+        if (is_string($hostId)) {
+            $this->currentHostId = Sanitize::untrustedForDisplay($hostId);
+        }
 
         // Update member count.
         //
@@ -2443,6 +2594,11 @@ final class SyncPlayService
      */
     private function handleChatTyping(array $message): void
     {
+        // Sweep first: an expired indicator must not be counted as a live
+        // entry when the cap below is evaluated, and the onRoomContext
+        // repaint this handler always fires carries the swept set.
+        $this->sweepTyping();
+
         $memberId = Coerce::nstr($message['member_id'] ?? null);
         if ($memberId === null) {
             return;
@@ -2450,13 +2606,45 @@ final class SyncPlayService
 
         if (($message['is_typing'] ?? false) === true) {
             if (isset($this->typingMembers[$memberId]) || count($this->typingMembers) < self::MAX_TYPING_MEMBERS) {
-                $this->typingMembers[$memberId] = $this->displayNameFor($memberId);
+                // Every `true` RE-ARMS the TTL window (SPEC §4.3: the local
+                // timer is "reset by each true") — a continuous typist
+                // re-stamps on each frame instead of ageing out mid-sentence.
+                $this->typingMembers[$memberId] = [
+                    'name' => $this->displayNameFor($memberId),
+                    'stamp_ms' => $this->timeSync->getSynchronizedTime(),
+                ];
             }
         } else {
             unset($this->typingMembers[$memberId]);
         }
 
         ($this->onRoomContext ?? fn () => null)();
+    }
+
+    /**
+     * Expire typing indicators older than {@see self::TYPING_TTL_MS}
+     * (SPEC §4.3's local-expiry consumer duty, finding
+     * phlix-console-once-040, step S-cononce-030). The age rides the same
+     * synchronized-ms seam that armed the stamp, so a stamp written through
+     * the estimator and a sweep through it can never disagree across a local
+     * clock step. Returns whether anything was dropped.
+     */
+    private function sweepTyping(): bool
+    {
+        if ($this->typingMembers === []) {
+            return false;
+        }
+
+        $nowMs = $this->timeSync->getSynchronizedTime();
+        $expired = false;
+        foreach ($this->typingMembers as $memberId => $entry) {
+            if ($nowMs - $entry['stamp_ms'] >= self::TYPING_TTL_MS) {
+                unset($this->typingMembers[$memberId]);
+                $expired = true;
+            }
+        }
+
+        return $expired;
     }
 
     /**
@@ -2838,7 +3026,9 @@ final class SyncPlayService
      * your_id (75886e1), so the compare is symmetric on both sides and
      * subscribers only ever see display-safe text (finding
      * phlix-console-playback-050). The int cast and the `!== null` gate
-     * (no identity, no event) are carried forward unchanged.
+     * (no identity, no event) are carried forward unchanged; SPEC §3's
+     * same-host replay law adds the compare-and-skip against the cached
+     * host identity (finding phlix-console-once-036, step S-cononce-030).
      *
      * @param array<string, mixed> $message
      */
@@ -2848,6 +3038,18 @@ final class SyncPlayService
         if ($newHostId !== null) {
             $newHostIdStr = is_string($newHostId) ? $newHostId : (is_int($newHostId) ? (string) $newHostId : '');
             $electedId = Sanitize::untrustedForDisplay($newHostIdStr);
+            // SPEC §3 same-host replay law (finding phlix-console-once-036,
+            // step S-cononce-030): announce only on a CHANGE. A duplicate
+            // election naming the host this client already caches is a whole
+            // no-op — no callback, no re-evaluation — because no wire frame-id
+            // exists to distinguish a replay from a fresh event, so the only
+            // honest comparison is the frame's claim against cached state
+            // (the reference client's handleHostElect, S-syncplay-41).
+            if ($electedId === $this->currentHostId) {
+                return;
+            }
+
+            $this->currentHostId = $electedId;
             $this->isHost = ($electedId === $this->memberId);
             ($this->onHostChanged ?? fn () => null)($electedId);
         }
@@ -2934,12 +3136,15 @@ final class SyncPlayService
      * wrong-typed legs read as ABSENT, never fabricated (a missing rate is
      * never silently zero, a missing count is never silently -1).
      *
-     * Rate posture note: the library DROPS a rate outside [0.9, 1.1]; this
-     * client CLAMPS to the band instead. Both refusals share the same
-     * rationale (values beyond 1 ± NUDGE_RATE_STEP have no honest
-     * producer), the clamp realizes the acceptance law "adjusts local rate
-     * by suggested_rate clamped [0.9, 1.1]", and the divergence is bounded:
-     * it only ever fires on wire garbage the server cannot mint.
+     * Rate posture note: the library DROPS a rate outside [0.9, 1.1] as
+     * fabricated (`nudgeRateOrUndefined`) and so does this client — the
+     * old accept-and-clamp divergence was convicted by finding
+     * phlix-console-once-038 (step S-cononce-030): a clamped out-of-band
+     * rate launders a value no honest producer can mint (server rates are
+     * 1 ± k * NUDGE_RATE_STEP) into a real correction. Both refusals share
+     * the same rationale (values beyond 1 ± 0.1 have no honest producer);
+     * the fold above keeps an absent rate holding the last applied value
+     * (R-SP-W2-04 reset law), so a dropped rate changes nothing.
      *
      * @param array<string, mixed> $message
      *
@@ -2956,8 +3161,18 @@ final class SyncPlayService
         $suggestedRate = null;
         if (is_numeric($rate)) {
             $rateFloat = (float) $rate;
-            if (is_finite($rateFloat)) {
-                $suggestedRate = min(max($rateFloat, self::NUDGE_RATE_MIN), self::NUDGE_RATE_MAX);
+            // DROP-out-of-band, not clamped (SPEC §4.2's honest producer
+            // band, finding phlix-console-once-038, step S-cononce-030):
+            // the reference library's `nudgeRateOrUndefined` drops anything
+            // outside [0.9, 1.1] as FABRICATED rather than folding it into
+            // the band. A clamped 2.0 would pretend the server asked for
+            // 1.1 — minting a correction no honest producer ever sent and
+            // laundering the fabrication into a real rate change. This port
+            // used to clamp (the old posture note below); the divergence is
+            // closed. A finite in-band rate applies verbatim; anything else
+            // — including a finite-but-outside value — reads as ABSENT.
+            if (is_finite($rateFloat) && $rateFloat >= self::NUDGE_RATE_MIN && $rateFloat <= self::NUDGE_RATE_MAX) {
+                $suggestedRate = $rateFloat;
             }
         }
 
@@ -3192,6 +3407,10 @@ final class SyncPlayService
         $this->currentRoom = null;
         $this->members = [];
         $this->isHost = false;
+        // The host cache is part of the room view: with the roster gone
+        // there is no cached identity to replay against, and the next
+        // election (or fresh group_state) re-establishes it.
+        $this->currentHostId = null;
     }
 
     /**

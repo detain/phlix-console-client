@@ -42,8 +42,11 @@ use Phlix\Console\Screen\PlayerScreen;
  * sender included, host-stamped, never carrying a nudge) must be CONSUMED
  * — position folds into the group anchor, is_playing into the room state —
  * and a DIRECTED nudge's `suggested_rate` lands as the local correction
- * rate, clamped into the honest domain [0.9, 1.1] (the server's producer
- * band; GroupState NUDGE_RATE_STEP=0.1). Self-echo suppression is a
+ * rate inside the honest domain [0.9, 1.1] (the server's producer band;
+ * GroupState NUDGE_RATE_STEP=0.1) — and a rate OUTSIDE that band is DROPPED
+ * as fabricated, never clamped into it (SPEC §4.2, finding
+ * phlix-console-once-038, step S-cononce-030: a clamped 2.0 would pretend
+ * the server asked for 1.1). Self-echo suppression is a
  * COMMANDS-only law (§9.1 S294): a playback_sync frame whose member_id is
  * my own adopted id is consumed normally — for a host it is the only
  * re-anchor source. Non-numeric/NaN rates read as ABSENT (never applied,
@@ -432,21 +435,23 @@ final class SyncPlayPlaybackSyncTest extends TestCase
     }
 
     /**
-     * @return array<string, array{0: float, 1: float}>
+     * @return array<string, array{0: float, 1: float, 2: int}>
      */
-    public static function rateClampProvider(): array
+    public static function rateBandProvider(): array
     {
         return [
-            'in band, untouched' => [1.05, 1.05],
-            'above the producer ceiling' => [1.5, 1.1],
-            'below the producer floor' => [0.2, 0.9],
-            'absurd high' => [5.0, 1.1],
-            'absurd negative' => [-3.0, 0.9],
+            'in band, untouched' => [1.05, 1.05, 1],
+            'at the ceiling' => [1.1, 1.1, 1],
+            'at the floor' => [0.9, 0.9, 1],
+            'above the producer ceiling' => [1.5, 1.0, 0],
+            'below the producer floor' => [0.2, 1.0, 0],
+            'absurd high' => [5.0, 1.0, 0],
+            'absurd negative' => [-3.0, 1.0, 0],
         ];
     }
 
-    #[DataProvider('rateClampProvider')]
-    public function testSuggestedRateIsClampedIntoTheHonestDomain(float $sent, float $expected): void
+    #[DataProvider('rateBandProvider')]
+    public function testSuggestedRateOutsideTheHonestBandIsDroppedNotClamped(float $sent, float $expected, int $expectedFired): void
     {
         $this->join();
         $this->connect();
@@ -458,8 +463,8 @@ final class SyncPlayPlaybackSyncTest extends TestCase
 
         $this->dispatch($this->playbackSyncFrame(['is_playing' => true], ['suggested_rate' => $sent]));
 
-        self::assertSame($expected, $this->service->getPlaybackRate(), 'suggested_rate lands clamped into [0.9, 1.1] — the server producer band (GroupState NUDGE_RATE_STEP=0.1) — never past it');
-        self::assertSame(1, $fired);
+        self::assertSame($expected, $this->service->getPlaybackRate(), 'rates inside [0.9, 1.1] — the server producer band (GroupState NUDGE_RATE_STEP=0.1) — apply verbatim; anything outside is DROPPED as fabricated (the library nudgeRateOrUndefined law, finding phlix-console-once-038): the old accept-and-clamp arm folded a 2.0 into a 1.1 the server never minted');
+        self::assertSame($expectedFired, $fired, 'a dropped rate fires no correction event');
     }
 
     public function testGarbageOrAbsentRateNeverFabricatesACorrection(): void

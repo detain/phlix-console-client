@@ -8,6 +8,7 @@ use Phlix\Console\Api\ApiClient;
 use Phlix\Console\Api\Dto\SyncPlaySession;
 use Phlix\Shared\Relay\SyncPlayDialect;
 use Phlix\Console\Api\SyncPlay\SyncPlayService;
+use Phlix\Console\Api\SyncPlay\TimeSync;
 use Phlix\Console\Msg\SyncPlayRoomContextMsg;
 use Phlix\Console\Tests\Api\FakeTransport;
 use PHPUnit\Framework\TestCase;
@@ -233,6 +234,146 @@ final class SyncPlayQueueChatDispatchTest extends TestCase
             'is_typing' => false,
         ]);
         self::assertSame([], $service->getTypingNames());
+    }
+
+    /**
+     * SPEC §4.3's consumer duty (finding phlix-console-once-040, step
+     * S-cononce-030): "Typing has no protocol-level cleanup floor" — a
+     * member whose socket drops mid-typing sends no `false`, and nothing
+     * fabricates one. Consumers MUST expire a stale indicator locally on a
+     * few-second timer per typer, reset by each `true`. This is the local
+     * TTL: the indicator survives up to TYPING_TTL_MS after its last `true`
+     * and is gone at the TTL, with no wire leg to clear it. The clock is the
+     * service's own synchronized seam, driven through an injected TimeSync.
+     */
+    public function testTypingIndicatorExpiresAtTheLocalTtlWithoutAnyWireClear(): void
+    {
+        $nowMs = 1_788_300_000_000;
+        $service = $this->serviceWithClock($nowMs);
+        $this->dispatch($service, $this->groupState($this->roster()));
+
+        $this->dispatch($service, [
+            'type' => SyncPlayDialect::TYPE_CHAT_TYPING,
+            'member_id' => 'm1',
+            'is_typing' => true,
+        ]);
+        self::assertSame(['Alice'], $service->getTypingNames());
+
+        // One ms inside the window: still typing.
+        $nowMs += SyncPlayService::TYPING_TTL_MS - 1;
+        self::assertSame(['Alice'], $service->getTypingNames(), 'inside the TTL the indicator survives');
+
+        // The TTL elapses and the typer never sent `false` (its socket died):
+        // the local sweep expires it — the read path is the safety net.
+        $nowMs += 1;
+        self::assertSame([], $service->getTypingNames(), 'at the TTL the stale indicator is expired locally — SPEC §4.3 names no wire cleanup leg');
+    }
+
+    /**
+     * Each `true` RE-ARMS the window (SPEC §4.3: "reset by each true"), so a
+     * continuous typist never blinks out mid-sentence: three frames spaced
+     * just under the TTL each extend the indicator's life.
+     */
+    public function testEachTypingTrueResetsTheExpiryWindow(): void
+    {
+        $nowMs = 1_788_300_000_000;
+        $service = $this->serviceWithClock($nowMs);
+        $this->dispatch($service, $this->groupState($this->roster()));
+
+        $typing = static fn (): array => [
+            'type' => SyncPlayDialect::TYPE_CHAT_TYPING,
+            'member_id' => 'm1',
+            'is_typing' => true,
+        ];
+
+        $this->dispatch($service, $typing());
+        $nowMs += SyncPlayService::TYPING_TTL_MS - 100;
+        $this->dispatch($service, $typing());
+        $nowMs += SyncPlayService::TYPING_TTL_MS - 100;
+
+        self::assertSame(
+            ['Alice'],
+            $service->getTypingNames(),
+            'the re-armed stamp outruns the elapsed window: a typist that keeps sending stays live',
+        );
+
+        // Silence from here expires the (last re-armed) indicator.
+        $nowMs += SyncPlayService::TYPING_TTL_MS;
+        self::assertSame([], $service->getTypingNames(), 'once it goes silent, the last reset is what it ages from');
+    }
+
+    /**
+     * The sweep also runs on the INBOUND path, so the MAX_TYPING_MEMBERS cap
+     * is evaluated against the live set: a full map of expired typists frees
+     * its slots for a fresh one instead of dropping the newcomer at a bound
+     * nothing still occupies.
+     */
+    public function testTheCapIsCountedAfterTheSweep(): void
+    {
+        $nowMs = 1_788_300_000_000;
+        $service = $this->serviceWithClock($nowMs);
+
+        // Seed the map to its cap with typists that never re-assert.
+        $this->seedTypingToCap($service);
+        self::assertCount(SyncPlayService::MAX_TYPING_MEMBERS, $service->getTypingNames());
+
+        // A brand-new id at the cap is dropped while every slot is live.
+        $this->dispatch($service, [
+            'type' => SyncPlayDialect::TYPE_CHAT_TYPING,
+            'member_id' => 'fresh-1',
+            'is_typing' => true,
+        ]);
+        self::assertCount(
+            SyncPlayService::MAX_TYPING_MEMBERS,
+            $service->getTypingNames(),
+            'at the cap a new id is dropped (S-playback-014 law preserved)',
+        );
+
+        // Age every seeded entry past the TTL (fresh-1 was never added), then
+        // the same new id lands: the sweep ran before the cap test.
+        $nowMs += SyncPlayService::TYPING_TTL_MS;
+        $this->dispatch($service, [
+            'type' => SyncPlayDialect::TYPE_CHAT_TYPING,
+            'member_id' => 'fresh-1',
+            'is_typing' => true,
+        ]);
+        self::assertSame(
+            ['fresh-1'],
+            $service->getTypingNames(),
+            'expired entries free their cap slots before the bound is judged',
+        );
+    }
+
+    /**
+     * @param int $nowMs the mutable clock the injected TimeSync reads by reference
+     */
+    private function serviceWithClock(int &$nowMs): SyncPlayService
+    {
+        $service = $this->service();
+        (new \ReflectionProperty(SyncPlayService::class, 'timeSync'))->setValue(
+            $service,
+            new TimeSync(static function () use (&$nowMs): int {
+                return $nowMs;
+            }),
+        );
+
+        return $service;
+    }
+
+    /**
+     * Fill the typing map to MAX_TYPING_MEMBERS with distinct live ids (the
+     * roster wash is bypassed by dispatching the frames with no group_state
+     * roster — the cap leg accepts any string member_id between frames).
+     */
+    private function seedTypingToCap(SyncPlayService $service): void
+    {
+        for ($i = 0; $i < SyncPlayService::MAX_TYPING_MEMBERS; $i++) {
+            $this->dispatch($service, [
+                'type' => SyncPlayDialect::TYPE_CHAT_TYPING,
+                'member_id' => 'typer-' . $i,
+                'is_typing' => true,
+            ]);
+        }
     }
 
     public function testMalformedLegsKeepCoherentState(): void

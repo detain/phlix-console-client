@@ -117,7 +117,7 @@ final class I18nGuardScopeTest extends TestCase
      * scope/keep change.
      */
     private const PINNED_GUARD_FILES = 152;
-    private const PINNED_GUARD_KEEPS = 286;
+    private const PINNED_GUARD_KEEPS = 288;
 
     public function testGuardFileListEqualsTheDerivedNonAdminScreenCensus(): void
     {
