@@ -186,6 +186,20 @@ final class SyncPlayService
     private const ADVISORY_SERVER_TIME_MAX_SEC = 4_000_000_000;
 
     /**
+     * Clock-step tolerance window (ms) of the GROUP_STATE staleness guard
+     * (phlix-syncplay SPEC §10.1 "Stale replay", finding
+     * phlix-console-once-010, step S-cononce-010). The envelope `timestamp`
+     * is minted on the PRODUCER's clock (server `Messages::frame()`, hub
+     * `SyncPlayRelayWorker::canonicalFrame()` — both strip any payload copy
+     * and stamp server `microtime`-ms), so comparing it against this
+     * client's adjusted-now must swallow the estate's own repair-loop
+     * magnitude: 2000 ms, the same drift tolerance the server's
+     * `GroupState` carries. A trusted stamp more than this window below
+     * adjusted-now is a late frame and folds nowhere.
+     */
+    private const STATE_WATERMARK_TOLERANCE_MS = 2000;
+
+    /**
      * Hard ceiling on the roster this client holds from the wire (finding
      * phlix-console-playback-018, step S-playback-014). It mirrors phlix-
      * server `GroupState::MAX_MEMBERS` — the only honest producer of a
@@ -321,6 +335,25 @@ final class SyncPlayService
 
     /** Generation stamped at the moment the outstanding ping was sent. */
     private int $pingEpoch = 0;
+
+    /**
+     * Per-room GROUP_STATE high-water mark (SPEC §10.1 "Stale replay",
+     * finding phlix-console-once-010, step S-cononce-010): the trusted
+     * envelope stamp of the LAST ADOPTED group_state, and the room id that
+     * stamp was adopted for. The slot is single and scoped to the last
+     * adopted room — a trusted stamp for a DIFFERENT room is not the
+     * convicted class and adopts, moving the slot — and it deliberately
+     * survives {@see self::dropConnectionGeneration()} and
+     * {@see self::clearRoomState()}: the stale backlog in flight across a
+     * reconnect IS the replay class, and honest fresh frames always
+     * outrank a surviving watermark. A trusted stamp more than
+     * {@see self::STATE_WATERMARK_TOLERANCE_MS} below this client's
+     * adjusted-now, or below the watermark of the same room, is refused
+     * whole; absent/untrusted stamps on either side always adopt (absence
+     * is not evidence of staleness).
+     */
+    private ?int $stateWatermarkMs = null;
+    private ?string $stateWatermarkRoomId = null;
 
     /**
      * The locally applied nudge rate (SPEC §4.2, finding
@@ -1817,6 +1850,89 @@ final class SyncPlayService
         $group = $message['group'] ?? [];
         if (!is_array($group)) {
             return;
+        }
+
+        // SPEC §10.1 replay/staleness gate (finding phlix-console-once-010,
+        // step S-cononce-010) — runs BEFORE any adoption, so a refused frame
+        // has zero side effects: no identity write, no store write, no roster
+        // diff, no onGroupState repaint. Both producers mint the envelope
+        // `timestamp` server-side at emit (phlix-server Messages::frame() and
+        // hub SyncPlayRelayWorker::canonicalFrame() strip any payload copy and
+        // stamp microtime-ms), so within one producer's clock it is a send-time
+        // ordering no payload writer can forge.
+        //
+        // Room identity first: a group_state naming a room other than the live
+        // mirror is not ours to fold. An absent/non-string group_id is not a
+        // signal (the join-ack legs of older producers), and with no mirrored
+        // room there is nothing to mismatch — §10.2's recovery law makes a
+        // fresh group_state the ONLY resume path, so it must adopt.
+        $rawRoomId = $group['group_id'] ?? null;
+        $frameRoomId = is_string($rawRoomId) && $rawRoomId !== '' ? $rawRoomId : null;
+        if ($frameRoomId !== null && $this->currentRoom !== null && $frameRoomId !== $this->currentRoom->id) {
+            // The room id is untrusted wire text: sanitized and 96-char
+            // bounded before the sink, the console-playback-084 shape.
+            error_log(
+                'SyncPlay group_state refused: names a room other than the current one: '
+                . substr(Sanitize::untrustedForDisplay($frameRoomId), 0, 96)
+            );
+
+            return;
+        }
+
+        // The watermark slot is keyed on the frame's room when the wire
+        // names one, else on the live mirror — the same room identity the
+        // fold above just cleared.
+        $slotRoomId = $frameRoomId ?? $this->currentRoom?->id;
+
+        // Trust law (§4, the same bands normalizeWireStamp implements for
+        // playback_sync): finite, epoch-band, unit-normalized to ms; anything
+        // else reads as ABSENT (0) and adopts — absence is not evidence of
+        // staleness, and the guard is opportunistic, never stricter than the
+        // data allows.
+        $stampMs = self::normalizeWireStamp($message['timestamp'] ?? null);
+        if ($stampMs > 0) {
+            $adjustedNowMs = $this->timeSync->getSynchronizedTime();
+
+            // Leg 1 — late frame: more than the clock-step tolerance (2000 ms,
+            // the estate's own repair-loop magnitude) behind adjusted-now is
+            // backlog, not state, whatever the watermark says.
+            if ($stampMs < $adjustedNowMs - self::STATE_WATERMARK_TOLERANCE_MS) {
+                error_log(sprintf(
+                    'SyncPlay group_state refused as stale: trusted stamp %d is more than %d ms behind adjusted-now %d',
+                    $stampMs,
+                    self::STATE_WATERMARK_TOLERANCE_MS,
+                    $adjustedNowMs,
+                ));
+
+                return;
+            }
+
+            // Leg 2 — replay behind the room's high-water: a strict
+            // magnitude comparison, so an EQUAL or within-tolerance-older
+            // stamp adopts (same-millisecond refreshes are real on ms
+            // clocks) and a sustained server clock step cannot freeze the
+            // room behind a stale epoch. Only the SAME room's watermark
+            // convicts: a fresher room's state moves the slot.
+            if (
+                $this->stateWatermarkMs !== null
+                && $this->stateWatermarkRoomId === $slotRoomId
+                && $stampMs < $this->stateWatermarkMs - self::STATE_WATERMARK_TOLERANCE_MS
+            ) {
+                error_log(sprintf(
+                    'SyncPlay group_state refused as a replay: stamp %d is more than %d ms below the last adopted %d',
+                    $stampMs,
+                    self::STATE_WATERMARK_TOLERANCE_MS,
+                    $this->stateWatermarkMs,
+                ));
+
+                return;
+            }
+
+            // Adopted with a trusted stamp: the watermark FOLLOWS it in both
+            // directions and re-scopes to this frame's room. An untrusted
+            // stamp never touches the slot (nothing trustworthy to record).
+            $this->stateWatermarkMs = $stampMs;
+            $this->stateWatermarkRoomId = $slotRoomId;
         }
 
         // Identity adoption (SPEC §9.2, finding phlix-console-once-036): the

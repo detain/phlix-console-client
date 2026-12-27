@@ -714,6 +714,9 @@ $ratchetKeeps = [
         'SyncPlay inbound frame undecodable: ' => 'log-only prefix (error_log) — never rendered display prose [S-playback-43]',
         'SyncPlay inbound frame type has no handler: ' => 'log-only prefix (error_log) — never rendered display prose [S-playback-43]',
         'SyncPlay playback command carries no known action type: ' => 'log-only prefix (error_log) — never rendered display prose [S-playback-43]',
+        'SyncPlay group_state refused: names a room other than the current one: ' => 'log-only prefix (error_log) — SPEC §10.1 watermark skip diagnostic [S-cononce-010]',
+        'SyncPlay group_state refused as stale: trusted stamp %d is more than %d ms behind adjusted-now %d' => 'log-only sprintf template (error_log) — SPEC §10.1 staleness skip diagnostic [S-cononce-010]',
+        'SyncPlay group_state refused as a replay: stamp %d is more than %d ms below the last adopted %d' => 'log-only sprintf template (error_log) — SPEC §10.1 replay skip diagnostic [S-cononce-010]',
     ],
     'WatchHistoryScreen.php' => [
         "\n  Esc  cancel" => 'composed overlay prompt line (built around the rendered item list)',
