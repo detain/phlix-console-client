@@ -147,6 +147,9 @@ chafa is never auto-selected, and for a text-capable terminal the practical
 floor is the `symbols` tier, the last rung above `halfblock` in that ladder.
 The app itself does not follow
 `Mosaic::auto()` for posters: the unforced default is the half-block cell
-renderer. The other cell modes
+renderer, and the video reel resolves the same unforced verdict through the
+shared `RenderCapability` decision — one capability answer feeding both
+seats, never a second probe on the default path [finding
+console-playback-049]. The other cell modes
 (`quarterblock`, `ascii`, and its `ansi256`/`truecolor` tinted ramps) are
 explicit `--mode` picks at launch, not stages of an automatic fallback ladder.

@@ -50,6 +50,12 @@ final class MosaicFactory
      * the flourish is one `--mode=sixel` away. The universal cell renderer is
      * the honest default; graphics protocols stay reachable explicitly.
      *
+     * [finding console-playback-049, S-playback-041] The safe default is the
+     * app's single capability answer, {@see RenderCapability::UNFORCED_MODE}
+     * — the video seat resolves the same constant through
+     * {@see RenderCapability::videoMode()}, so poster and reel can no longer
+     * disagree on one host.
+     *
      * Cell modes (all tile): `halfblock` (≡ `ansi`, 24-bit colour blocks),
      * `quarterblock` (denser blocks), `ascii` (monochrome character ramp),
      * `ansi256` (256-colour chars), `truecolor` (24-bit-colour chars).
@@ -62,7 +68,9 @@ final class MosaicFactory
     public static function forMode(?string $mode): Mosaic
     {
         if ($mode === null || $mode === 'auto') {
-            return Mosaic::halfBlock();
+            // The unforced verdict lives on one constant both seats read.
+            return Mosaic::fromModeString(RenderCapability::UNFORCED_MODE)
+                ?? Mosaic::halfBlock();
         }
 
         return Mosaic::fromModeString($mode)

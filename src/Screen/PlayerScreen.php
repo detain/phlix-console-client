@@ -31,6 +31,7 @@ use Phlix\Console\Config\Config;
 use Phlix\Console\I18n\ExceptionSentences;
 use Phlix\Console\I18n\Lang;
 use Phlix\Console\I18n\SyncPlayErrors;
+use Phlix\Console\Media\RenderCapability;
 use Phlix\Console\Media\SiblingsHuntSeed;
 use Phlix\Console\Media\TrickplayCache;
 use Phlix\Console\Msg\AccessScheduleDeniedMsg;
@@ -97,8 +98,6 @@ use SugarCraft\Video\Msg\ResizeRebuildMsg;
 use SugarCraft\Video\Msg\TickMsg as VideoTickMsg;
 use SugarCraft\Video\Player;
 use SugarCraft\Video\Subtitle\WebVtt;
-use SugarCraft\Video\Render\Mode;
-use SugarCraft\Video\Render\RendererFactory;
 use SugarCraft\Style\Style;
 use React\Promise\PromiseInterface;
 
@@ -644,10 +643,18 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
      *
      * @param string|null $mode sugar-image protocol the app is rendering with
      *                          ('sixel'/'halfblock'/'quarterblock'/…). The player
-     *                          opens in the matching {@see Mode} so video plays in
-     *                          the same mode as the posters; an unknown/`null`
-     *                          mode (e.g. 'auto' → 'chafa') falls back to the
-     *                          terminal's best auto-detected mode.
+     *                          opens in the matching {@see \SugarCraft\Video\Render\Mode}
+     *                          so video plays in the same mode as the posters; an
+     *                          unknown/`null`/`'auto'` mode resolves through the
+     *                          app's single capability answer
+     *                          {@see RenderCapability::videoMode()} — the config-pinned
+     *                          half-block rung, NOT the live probe. [finding
+     *                          console-playback-049, S-playback-041] the probe
+     *                          fallback used to disagree with the poster path,
+     *                          which refuses to probe (CONSOLIDATED M17: it
+     *                          misdetects on tmux/generic terms); both seats now
+     *                          read the same constant, so one host shape can
+     *                          never answer twice.
      * @param array{cellWidth:int,cellHeight:int}|null $cellSize The terminal's detected
      *                          cell pixel size, straight from {@see \SugarCraft\Image\Mosaic::fontSize()}
      *                          (it reports either a complete measurement or nothing at all).
@@ -657,7 +664,7 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
      */
     public static function productionFactory(?string $mode = null, ?array $cellSize = null): \Closure
     {
-        $reelMode = ($mode !== null ? Mode::tryFrom($mode) : null) ?? RendererFactory::autoMode();
+        $reelMode = RenderCapability::videoMode($mode);
 
         // The measurement from Mosaic::fontSize() is all-or-nothing. When the
         // terminal never reported a cell box the args are simply omitted, so
